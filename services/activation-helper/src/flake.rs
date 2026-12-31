@@ -49,7 +49,16 @@ const SECRETS_LIST: &str = "secrets.json";
 const APART: &str = "apps-apart";
 /// Names in the folder that are the generator's own.
 pub(crate) const SERVER: &str = "folder-server";
-const OWN: [&str; 6] = ["flake.nix", LOCK, "hardware.json", SECRETS, APART, SERVER];
+const OWN: [&str; 8] = [
+    "flake.nix",
+    LOCK,
+    "hardware.json",
+    SECRETS,
+    APART,
+    SERVER,
+    crate::folder::PROGRAM_DIR,
+    crate::folder::BOOT_INPUTS,
+];
 /// Where a lock file says that the frozen source of a Doma build is. Nobody looks there: it is in the store by then.
 const FROZEN: &str = "/doma-source";
 
@@ -654,6 +663,26 @@ mod tests {
                 graphics: vec![CODE.into()],
                 ..Hardware::default()
             },
+        }
+    }
+
+    #[test]
+    fn a_snapshot_cannot_supply_the_folder_programs_or_the_boot_fingerprint() {
+        let folder = Try::new();
+        for name in [
+            SERVER,
+            crate::folder::PROGRAM_DIR,
+            crate::folder::BOOT_INPUTS,
+        ] {
+            fs::write(folder.snapshot().join(name), CODE).unwrap();
+        }
+        let flake = folder.write().unwrap();
+        for name in [
+            SERVER,
+            crate::folder::PROGRAM_DIR,
+            crate::folder::BOOT_INPUTS,
+        ] {
+            assert!(!flake.folder().join(name).exists());
         }
     }
 

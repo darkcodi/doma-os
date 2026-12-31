@@ -23,6 +23,7 @@ pub mod error;
 mod files;
 mod finished;
 pub mod flake;
+mod folder;
 pub mod generations;
 pub mod helper;
 pub mod initrd;

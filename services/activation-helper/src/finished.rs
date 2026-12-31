@@ -22,16 +22,6 @@ pub(crate) struct Listed {
     /// A patch is assembled locally, after checking the finished programs of its base.
     /// The previous format has no such field. Even an empty list still needs its base.
     archives: Option<Archives>,
-    /// Only present when the helper requested the build server recipe.
-    pub server: Option<Server>,
-}
-
-/// The only information from the local evaluation that goes to the build server.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
-pub(crate) struct Server {
-    pub system: String,
-    pub heic: bool,
-    pub outputs: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -155,8 +145,7 @@ impl Listed {
         self.programs.keys().map(PathBuf::as_path)
     }
 
-    /// A matching published hash still counts when the selected server
-    /// sends this path. Check it before letting the new file into the store.
+    /// A matching published hash still counts for a locally built patch base.
     pub fn matches(&self, path: &Path, nar_hash: &str) -> bool {
         self.programs
             .get(path)

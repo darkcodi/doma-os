@@ -1710,6 +1710,37 @@ async fn only_the_locally_bound_setup_reaches_the_generated_flake() {
 }
 
 #[tokio::test]
+async fn a_new_folder_without_installed_inputs_never_falls_back_to_nix_rust() {
+    let computer = Computer::started().await;
+    let profile = doma_snapshot::Source::Folder {
+        path: computer.path("profile"),
+        entry: None,
+    };
+    let build = computer.path("build");
+    fs::create_dir_all(build.join("nix/archives")).unwrap();
+    fs::write(build.join("flake.nix"), "{ }").unwrap();
+    fs::write(
+        build.join("flake.lock"),
+        include_bytes!("../../../flake.lock"),
+    )
+    .unwrap();
+    let freeze = || {
+        doma_snapshot::resolve(&profile, None, build.to_str(), &computer.path("snapshots")).unwrap()
+    };
+    let old = freeze();
+    fs::write(build.join("nix/archives/artifacts.nix"), "{ }").unwrap();
+    let modern = freeze();
+    assert_ne!(old.id, modern.id);
+    let (_, why) = error(computer.prepare(&modern).await);
+    assert!(why.contains("enable Build server"), "{why}");
+    assert!(computer.calls().is_empty());
+    assert_eq!(computer.running(), "first");
+    computer.prepare(&old).await.unwrap();
+    assert_eq!(computer.running(), "first");
+    assert!(computer.read("builds").contains("nixos-system"));
+}
+
+#[tokio::test]
 async fn even_an_owner_process_cannot_present_its_own_folder_programs() {
     use std::os::fd::AsFd;
     // Root is allowed to administer the store directly.
