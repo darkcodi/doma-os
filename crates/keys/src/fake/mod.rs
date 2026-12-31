@@ -145,6 +145,7 @@ struct World {
     computers: Vec<Computer>,
     asking: Vec<Asking>,
     never: BTreeSet<String>,
+    not_saved: Vec<String>,
     /// What the pretended guard says, and what it was asked.
     answers: VecDeque<Answer>,
     asked: Vec<Question>,
@@ -467,6 +468,11 @@ impl Fake {
     /// Apps can still read, and nothing that they save is kept.
     pub fn has_a_full_disk(&self, is_full: bool) {
         self.world().disk_is_full = is_full;
+    }
+
+    /// What the desktop has said about something that couldn't be saved.
+    pub fn said_not_saved(&self) -> Vec<String> {
+        self.world().not_saved.clone()
     }
 
     pub fn set_travel(&self, travel: Travel) {
@@ -1075,6 +1081,18 @@ impl Core for Fake {
 
     fn never_save(&self, site: &str) {
         self.world().never.insert(site.into());
+    }
+
+    fn save_again(&self, site: &str) {
+        self.world().never.remove(site);
+    }
+
+    fn not_saved(&self, said: &str) {
+        let mut world = self.world();
+        world.not_saved.push(said.into());
+        if let Some(desk) = &world.desk {
+            desk.send(Event::NotSaved { said: said.into() });
+        }
     }
 
     fn watch(&self) -> Arc<Feed> {

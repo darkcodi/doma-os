@@ -156,6 +156,10 @@ pub trait Core: Send + Sync {
     /// *Not for this site*, in the balloon after a sign-in.
     fn never_saves(&self, site: &str) -> bool;
     fn never_save(&self, site: &str);
+    /// *Offer to save here again*, in the list for this site.
+    fn save_again(&self, site: &str);
+    /// Somebody has clicked something, and it couldn't be saved. The part on the desktop says so, see [`Event::NotSaved`].
+    fn not_saved(&self, said: &str);
 
     /// What happens from now on. [`Feed::close`] ends it.
     fn watch(&self) -> Arc<Feed>;
