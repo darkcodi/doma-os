@@ -93,6 +93,13 @@ fn the_window_is_believed() {
     );
     click("keys", id("options.close"));
     close("keys", id("keys.title"));
+
+    // Search knows the names of all entries, so it only belongs to the real desktop, and believes that it is there.
+    in_session("pgrep -x doma-search");
+    // Another program of the owner comes to the socket for the parts, and can't listen to what somebody copies. Before, this waited for ever.
+    in_session(
+        "sh -c 'WAYLAND_DISPLAY=/run/user/$(id -u)/doma/wayland-shell timeout 5 wl-paste --watch true; test $? -eq 1'",
+    );
 }
 
 pub fn test() {
