@@ -139,17 +139,22 @@ fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path, system: bool) ->
     Ok(())
 }
 
-fn build(head: &str, apps: &Apps, target: &Path, system: bool) -> Result<()> {
+fn arguments(apps: &Apps, system: bool) -> Vec<String> {
     let mut args = if system {
         recipe::arguments(apps.contains("doma-try"))
     } else {
-        let mut args = vec!["build".to_owned(), "--locked".to_owned()];
+        let mut args = recipe::build_arguments();
         for &name in apps {
             args.extend(["-p", name, "--bin", name].map(str::to_owned));
         }
         args
     };
     args.push("--message-format=json-render-diagnostics".into());
+    args
+}
+
+fn build(head: &str, apps: &Apps, target: &Path, system: bool) -> Result<()> {
+    let args = arguments(apps, system);
     let profile: &[(&str, &str)] = if system { recipe::PROFILE } else { &[] };
     let messages = cargo_build(head, args, target, profile)?;
     check_artifacts(&messages, apps, target, system)
@@ -369,16 +374,32 @@ mod tests {
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false")));
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_LTO", "off")));
         let args = recipe::arguments(false);
-        assert_eq!(
-            &args[..2],
-            ["--doma-package-backend=doma-archives=llvm", "build"]
-        );
         assert!(args.iter().any(|s| s == "--locked"));
         assert!(args.iter().any(|s| s == "--bin=doma-compositor"));
         assert!(
             args.iter()
                 .all(|s| !matches!(s.as_str(), "--bin=doma-try" | "--release"))
         );
+    }
+
+    #[test]
+    fn app_patches_and_complete_builds_avoid_the_same_simd_traps() {
+        let apps = Apps::from([CALC]);
+        let patch = arguments(&apps, false);
+        assert!(!patch.iter().any(|s| s == "--workspace"));
+        for args in [patch, arguments(&apps, true)] {
+            let build = args.iter().position(|s| s == "build").unwrap();
+            assert_eq!(args[build + 1], "--locked");
+            for name in [
+                "doma-archives",
+                "filtra_kernels",
+                "tiny-skia",
+                "sha3",
+                "zip",
+            ] {
+                assert!(args[..build].contains(&format!("--doma-package-backend={name}=llvm")));
+            }
+        }
     }
 
     #[test]

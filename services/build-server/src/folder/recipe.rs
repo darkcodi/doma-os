@@ -76,16 +76,40 @@ pub const PROFILE: &[(&str, &str)] = &[
     ("CARGO_PROFILE_DEV_STRIP", "symbols"),
 ];
 
+/// A successful Cranelift build can still abort on an unsupported SIMD
+/// instruction. These are the crates that emitted the traps, including
+/// inlined and generic code from dependencies. In particular, the profile
+/// service hit an AVX2 shift during its first request on a virtual screen.
+/// Apply the exceptions to every shipped build, including app-only patches.
+pub fn build_arguments() -> Vec<String> {
+    let mut args: Vec<_> = [
+        "doma-archives",
+        "filtra_kernels",
+        "half",
+        "hpke",
+        "image",
+        "jxl-color",
+        "jxl-modular",
+        "ml-kem",
+        "moxcms",
+        "oo7",
+        "poly1305",
+        "resvg",
+        "sha3",
+        "tiny-skia",
+        "x-wing",
+        "zip",
+        "zune-jpeg",
+    ]
+    .map(|name| format!("--doma-package-backend={name}=llvm"))
+    .into();
+    args.extend(["build".into(), "--locked".into()]);
+    args
+}
+
 pub fn arguments(include_try: bool) -> Vec<String> {
-    // Cranelift currently replaces some AES instructions with traps when
-    // compiling doma-archives. A command override takes precedence over a
-    // saved package choice, and leaves every other compiler choice alone.
-    let mut args = vec![
-        "--doma-package-backend=doma-archives=llvm".into(),
-        "build".into(),
-        "--locked".into(),
-        "--workspace".into(),
-    ];
+    let mut args = build_arguments();
+    args.push("--workspace".into());
     args.extend(PROGRAMS.iter().map(|name| format!("--bin={name}")));
     if include_try {
         args.push("--bin=doma-try".into());
