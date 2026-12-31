@@ -17,21 +17,28 @@ let
   ];
   replace =
     program: entry:
-    pkgs.runCommandLocal "${program}-${entry.binarySha256}" {
-      inherit base program runtime;
-      inherit (entry)
-        fileSize
-        sha256
-        unpackedSize
-        binarySha256
-        ;
-      archive = archives.${program};
-      allowedReferences = runtime;
-      nativeBuildInputs = [
-        pkgs.zstd
-        pkgs.binutils-unwrapped
-      ];
-    } (builtins.readFile ./unpack.sh);
+    pkgs.runCommandLocal "${program}-${entry.binarySha256}"
+      {
+        inherit base program runtime;
+        inherit (entry)
+          fileSize
+          sha256
+          unpackedSize
+          binarySha256
+          ;
+        archive = archives.${program};
+        allowedReferences = runtime;
+      }
+      ''
+        # Only the executables. nativeBuildInputs would also pull in binutils development files.
+        export PATH=${
+          lib.makeBinPath [
+            pkgs.zstd
+            pkgs.binutils-unwrapped
+          ]
+        }:$PATH
+        ${builtins.readFile ./unpack.sh}
+      '';
   replacements = lib.mapAttrs replace manifest.programs;
   path = drv: builtins.unsafeDiscardStringContext drv.outPath;
 in

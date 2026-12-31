@@ -108,52 +108,50 @@ assert rejects (checked {
   };
 });
 assert unchanged.archives == [ ] && unchanged.archiveBase == original;
-pkgs.runCommandLocal "doma-program-archives"
-  {
-    nativeBuildInputs = [
+pkgs.runCommandLocal "doma-program-archives" { base = original; } ''
+  export PATH=${
+    lib.makeBinPath [
       pkgs.zstd
       pkgs.binutils-unwrapped
-    ];
-    base = original;
+    ]
+  }:$PATH
+  test "$(readlink ${unchanged}/bin/doma-explorer)" = "$(readlink "$base/bin/doma-explorer")"
+  grep -Fx 'Exec=${unchanged}/bin/doma-explorer' ${unchanged}/share/dbus-1/services/example.service
+  test -s ${unchanged}/share/doma/archives.json
+
+  mkdir bin
+  export program=doma-calculator archive="$PWD/packed.tar.zst"
+  cp -L "$base/bin/$program" bin/
+  hash() { sha256sum "$1" | cut -d' ' -f1; }
+  pack() {
+    tar --format=ustar --zstd -cf "$archive" "$@"
+    export fileSize=$(stat -c %s "$archive") sha256=$(hash "$archive")
+    export unpackedSize=$(stat -c %s "bin/$program") binarySha256=$(hash "bin/$program")
   }
-  ''
-    test "$(readlink ${unchanged}/bin/doma-explorer)" = "$(readlink "$base/bin/doma-explorer")"
-    grep -Fx 'Exec=${unchanged}/bin/doma-explorer' ${unchanged}/share/dbus-1/services/example.service
-    test -s ${unchanged}/share/doma/archives.json
+  unpack() { out="$PWD/$1" bash ${../archives/unpack.sh}; }
+  refused() {
+    if unpack "$1"; then echo "Accepted $1" >&2; exit 1; fi
+    test ! -x "$1/bin/$program"
+  }
 
-    mkdir bin
-    export program=doma-calculator archive="$PWD/packed.tar.zst"
-    cp -L "$base/bin/$program" bin/
-    hash() { sha256sum "$1" | cut -d' ' -f1; }
-    pack() {
-      tar --format=ustar --zstd -cf "$archive" "$@"
-      export fileSize=$(stat -c %s "$archive") sha256=$(hash "$archive")
-      export unpackedSize=$(stat -c %s "bin/$program") binarySha256=$(hash "bin/$program")
-    }
-    unpack() { out="$PWD/$1" bash ${../archives/unpack.sh}; }
-    refused() {
-      if unpack "$1"; then echo "Accepted $1" >&2; exit 1; fi
-      test ! -x "$1/bin/$program"
-    }
-
-    pack "bin/$program"
-    unpack valid
-    cmp "valid/bin/$program" "$base/bin/$program"
-    test -x "valid/bin/$program"
-    fileSize=1 refused compressed-size
-    sha256=$binarySha256 refused compressed-hash
-    binarySha256=$sha256 refused binary-hash
-    unpackedSize=1 refused binary-size
-    touch extra
-    pack "bin/$program" extra
-    refused additional-member
-    pack extra
-    refused wrong-name
-    cp -f ${pkgs.bash}/bin/bash "bin/$program"
-    pack "bin/$program"
-    refused different-runtime
-    ln -sfn "$base/bin/$program" "bin/$program"
-    pack "bin/$program"
-    refused symlink
-    touch "$out"
-  ''
+  pack "bin/$program"
+  unpack valid
+  cmp "valid/bin/$program" "$base/bin/$program"
+  test -x "valid/bin/$program"
+  fileSize=1 refused compressed-size
+  sha256=$binarySha256 refused compressed-hash
+  binarySha256=$sha256 refused binary-hash
+  unpackedSize=1 refused binary-size
+  touch extra
+  pack "bin/$program" extra
+  refused additional-member
+  pack extra
+  refused wrong-name
+  cp -f ${pkgs.bash}/bin/bash "bin/$program"
+  pack "bin/$program"
+  refused different-runtime
+  ln -sfn "$base/bin/$program" "bin/$program"
+  pack "bin/$program"
+  refused symlink
+  touch "$out"
+''
