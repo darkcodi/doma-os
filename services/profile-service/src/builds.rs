@@ -982,6 +982,25 @@ pub(crate) fn split(text: &str) -> (String, Option<String>) {
 
 /// Makes the system of a frozen profile ready.
 pub async fn build_now(service: &Arc<Service>, job: &Handle, wanted: &Wanted) -> Result<Prepared> {
+    // Selecting a folder in System Properties and rebuilding that profile
+    // need the same guarded programs and initial apps as Update. A disabled
+    // server may still reuse an identical, locally installed set of inputs.
+    let snapshot = &wanted.snapshot;
+    if folder::uses_server(
+        snapshot.build_folder.is_some(),
+        &snapshot.folder,
+        snapshot.setup.build_server.as_ref(),
+    ) {
+        return Ok(install_folder(service, job, wanted).await?.0);
+    }
+    build_without_server(service, job, wanted).await
+}
+
+async fn build_without_server(
+    service: &Arc<Service>,
+    job: &Handle,
+    wanted: &Wanted,
+) -> Result<Prepared> {
     let prepared = job
         .unless_cancelled(prepare(service, job, &wanted.snapshot, &wanted.machine))
         .await?;
