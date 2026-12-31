@@ -1,5 +1,8 @@
 //! Two whole computers: the real profile service carries what the real service of Doma Keys seals, over a repository with real Git.
 
+// Both harnesses have the same bus and folders.
+#![allow(clippy::duplicate_mod)]
+
 mod common;
 #[path = "../../keys/tests/common/mod.rs"]
 mod keys;
