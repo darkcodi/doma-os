@@ -177,6 +177,18 @@ Signing in never waits for Doma Keys longer than 3 seconds and works without it.
 
 If the password was changed while it was closed, or the file that opens it is damaged, a window comes once after the sign-in. It takes the old password or the 24 words. If you have neither, **Start anew** puts everything aside, deletes nothing, and makes an empty one.
 
+**You remember the old password after you have started anew?** Everything is still there, and root can bring it back. These lines put the new one aside instead. Restart the computer afterwards and sign in, and the window asks for the old password.
+
+```sh
+sudo systemctl stop 'doma-keys*'
+sudo -i
+cd /var/lib/doma-keys
+ls -d before-*                  # The number is the time in seconds. Take the folder that you want
+mkdir before-anew
+find . -mindepth 1 -maxdepth 1 ! -name 'before-*' -exec mv -t before-anew {} +
+find before-1798639200 -mindepth 1 -maxdepth 1 -exec mv -t . {} +
+```
+
 ## Inside
 
 Seven parts share the work, and only one of them ever opens an entry.
@@ -292,7 +304,7 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
 | `one-password.sealed` | Which way leads to 1Password, with the sign-in if there is one, and which version of each item is here. Sealed with P, and it never leaves this computer |
 | `check` | Nothing, sealed with M. It tells whether a key is the right one, such as the one that systemd has kept |
-| `before-<seconds>/` | What **Start anew** has put aside. Nothing in it is ever read again or deleted |
+| `before-<seconds>/` | What **Start anew** has put aside. Doma never reads or deletes anything in it, and [you can bring it back](#if-something-is-wrong) |
 | `old/` | The files of oo7, and a list of what oo7 had last. Sealed with A |
 
 **Slots.** Argon2id takes 64 MiB, one lane, and as many rounds as last 400 ms on this computer, from 3 to 12. There are two slots while a password changes: if the power fails before the disk has the new account password, the old one signs in and has to open this, too. The next sign-in after a restart removes the one that wasn't used.
@@ -320,16 +332,16 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 ## Sign-in, lock, sign-out
 
-1. **PAM checks the password first.** Only then `pam_exec` starts `doma-keys-sign-in`, so a wrong password never gets here, and none is ever used to make a vault. The rule is `optional`. If the service hangs, the sign-in takes 3 seconds longer. An account without a password, as in the live image, doesn't have the rule.
+1. **PAM checks the password first.** Only then `pam_exec` starts `doma-keys-sign-in`, so a wrong password never gets here, and none is ever used to make a vault. The rule is `optional`. If the service hangs, the sign-in takes 3 seconds longer. An account without a password, as in the live image, doesn't have the rule. If your own settings add another way to sign in, such as Kerberos or a fingerprint, the right password still opens Doma Keys. Whoever signs in without that password gets the window, which asks for it once.
 2. **The service says `taken` at once** and opens the slot afterwards. Whoever asks meanwhile waits.
 3. **The desk hands over the session bus** as an open connection. So the service answers apps itself, and no program of the owner has the passwords of all apps in its memory.
 4. **While it is open, systemd keeps M** in a sealed piece of memory (`FDSTORE`). If the service is replaced or crashes, it opens again without a password. After a lock, only A is kept there, and the names of the SSH keys.
 5. **The screen locks:** windows get a second to hand over what is half typed (`Closing`), and what hasn't been sent is sealed for the way. Then SSH keys, tokens and projects that a permission of the guard still covers stay in memory until that permission ends, so agents can work on. Nothing else can be used, seen or asked for, and no window opens that nobody could answer (`Question::quiet`). The names and public halves of SSH keys stay, because they are no secret. Whoever unlocks the screen within that second finds it open.
-6. **How it hears of that:** from logind on the system bus (`LockedHint`), where no program of the owner can be in between, and from the property `Locked` of the real session manager. The desk brings a second connection to the session bus for that. Only a yes counts: nothing that somebody says there opens anything. If the desk is gone and no new one comes within 10 seconds, it counts as locked. Without a desk from the start, such as after `doma keys unlock` over SSH, it stays open until that session ends.
+6. **How it hears of that:** from logind on the system bus (`LockedHint`), where no program of the owner can be in between, and from the property `Locked` of the real session manager. The desk brings a second connection to the session bus for that. Only a yes counts: nothing that somebody says there opens anything. If the desk is gone and no new one comes within 10 seconds, it counts as locked. After `doma keys unlock` over SSH, it stays open until that session ends, also if the screen here is locked all the time.
 7. **Unlocking the screen:** `doma-check-password` runs as the owner, so it can't get to the socket of root. It asks at `owner`, after PAM has said yes. The service listens to it because the guard says that the real lock screen has started it (`Role::Lock`). It answers at once and opens afterwards, so nobody waits for Argon2 before they see their desktop, and nobody can hold it up with wrong ones. **Unlock…** in the window and `doma keys unlock` have a count of their own each, and take longer after three wrong ones, up to 32 seconds. Other programs can't try a password at all.
 8. **Sign-out:** 3 seconds after the last session of the owner has ended, everything is forgotten and taken off systemd's shelf. Those 3 seconds are for somebody who signs in again right away, because PAM hands over the password before logind knows of the new session. The same happens if it is open for two minutes and nobody has a session.
 
-**A new password** comes from `passwd`, also with `sudo`, and makes a new slot while Doma Keys is open. While it is closed, nobody can do that, and the state is `OtherPassword`. What was typed stays on the shelf in stretched form, and becomes a slot as soon as M is there again. The same goes for a disk that is full at that moment: it tries again when the screen locks. The window comes once after the sign-in and asks for the old password.
+**A new password** comes from `passwd`, also with `sudo`, and makes a new slot while Doma Keys is open. While it is closed, nobody can do that, and the state is `OtherPassword`. What was typed stays on the shelf in stretched form, and becomes a slot as soon as M is there again. If somebody changes it right back, it never does. The same goes for a disk that is full at that moment: it tries again when the screen locks. The window comes once after the sign-in and asks for the old password.
 
 **An update to a system with Doma Keys in the middle of a session:** the next time that somebody unlocks the screen or signs in makes it.
 
