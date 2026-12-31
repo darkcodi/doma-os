@@ -3,6 +3,7 @@
 use crate::builds;
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
+use crate::held::Held;
 use crate::jobs::{Handle, Order};
 use crate::others;
 use crate::own::Agreed;
@@ -10,7 +11,7 @@ use crate::places::{Places, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
 use crate::{
     apps, arrivals,
-    included::{self, Found, Stamp},
+    included::{self, Found, LeftOut, Stamp},
     others::git_host,
 };
 use doma_bus::types::{Status, Uncommitted};
@@ -169,14 +170,19 @@ pub fn gather(writer: &Writer, loaded: &Loaded) -> Result<Found> {
     if let Err(failure) = crate::answers::settle(writer) {
         tracing::warn!("What apps may do isn't in the profile yet: {failure}");
     }
-    let (mut seen, _) = arrivals::bring_in(writer)?;
+    let mut held = Held::now(writer.service);
+    held.begin(writer, loaded);
+    let (mut seen, _) = arrivals::bring_in(writer, &mut held)?;
     let before = seen.clone();
     let mut look = || -> Result<Found> {
-        let gone = included::collect(writer, loaded, &mut seen)?;
-        let not_encrypted = others::encrypt_files(writer, loaded, &mut seen)?;
+        let mut protected = LeftOut::default();
+        let gone = included::collect(writer, loaded, &mut seen, &held, &mut protected)?;
+        let not_encrypted =
+            others::encrypt_files(writer, loaded, &mut seen, &held, &mut protected)?;
         Ok(Found {
             gone,
             not_encrypted,
+            protected,
             cleared_soon: seen.cleared_soon(places, &loaded.setup),
             waiting: arrivals::not_here_yet(&seen),
         })
@@ -211,6 +217,7 @@ impl Found {
                 && matches!(why.code.as_ref(), "needs-recovery-key" | "not-allowed");
             notices.push(not_encrypted(path, why));
         }
+        notices.extend(self.protected.sentences());
         let gone = self.gone.iter();
         notices.extend(gone.map(|path| format!("{path} is in the profile, but the file is gone.")));
         needs_key
@@ -654,7 +661,10 @@ pub(crate) fn take_back(
     }
     if let Some(found) = found {
         match edited_file(found) {
-            Some(path) => undo_file(&writer, &loaded, &repository, found, path)?,
+            Some(path) => {
+                let is_owner = matches!(agreed, Agreed::ToAll | Agreed::Window(_));
+                undo_file(&writer, &loaded, &repository, found, path, is_owner)?;
+            }
             None => drop(repository.undo(std::slice::from_ref(&found.id))?),
         }
         writer.reload();
@@ -707,14 +717,25 @@ fn edited_file(change: &Uncommitted) -> Option<&str> {
 
 /// Puts a file in the home folder back as it was in the last version. What was in it stays in History, in the version
 /// that [`Repository::undo`] makes.
+///
+/// A protected file changes only if the owner clicks here and has included it with a click, too. If they haven't, its copy never follows the
+/// file. Then this is about what somebody else has done to the copy, and only that is taken back.
 fn undo_file(
     writer: &Writer,
     loaded: &Loaded,
     repository: &Repository,
     change: &Uncommitted,
     path: &str,
+    is_owner: bool,
 ) -> Result<()> {
     let places = &writer.service.places;
+    let held = Held::now(writer.service);
+    let is_protected = held.at(places, path).is_some();
+    if is_protected && held.is_included(places, path) && !is_owner {
+        return Err(Failure::denied(format!(
+            "{path} is protected, so only you can put it back, in Your changes."
+        )));
+    }
     let said = change.difference.text.strip_prefix(path);
     if said.is_some_and(|how| how.starts_with(" added")) {
         return Err(Failure::refused(format!(
@@ -726,6 +747,11 @@ fn undo_file(
     let before = now();
     // Whatever was written until this moment is in the version that keeps it.
     gather(writer, loaded)?;
+    // Undo makes a version of what is there now, so this is the one before that.
+    let last = match is_protected {
+        true => repository.versions(0)?.into_iter().find(|one| one.current),
+        false => None,
+    };
     repository.undo(std::slice::from_ref(&change.id))?;
     if now() != before {
         return Err(Failure::refused(format!(
@@ -733,8 +759,17 @@ fn undo_file(
         )));
     }
     for stored in &change.files {
-        if places.active().join(stored).symlink_metadata().is_ok() {
-            arrivals::back_in_place(places, path, stored)?;
+        if places.active().join(stored).symlink_metadata().is_err() {
+            continue;
+        }
+        match is_protected {
+            false => arrivals::back_in_place(places, path, stored, &held.closed)?,
+            true if held.is_included(places, path) => {
+                if let Some(last) = &last {
+                    arrivals::back_from_a_version(places, repository, &last.id, path, stored)?;
+                }
+            }
+            true => {}
         }
     }
     Ok(())

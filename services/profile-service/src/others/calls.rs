@@ -8,6 +8,7 @@ use super::{Here, Work, git_host, nix, secrets};
 use crate::apps::{self, Exactly};
 use crate::builds;
 use crate::caller::Caller;
+use crate::held::Held;
 use crate::jobs::{Handle, Order};
 use crate::places::{self, set_local};
 use crate::service::{Loaded, News, Now, Service};
@@ -16,6 +17,7 @@ use crate::{Failure, Result};
 use doma_bus::types::{
     Access, Asking, BuildsAt, FileVersion, GitState, Opened, Repository, SourcePreparation, Sources,
 };
+use doma_guard::files::Include;
 use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
 use doma_snapshot::{
@@ -590,7 +592,10 @@ fn join(service: &Arc<Service>, snapshot: &Snapshot, work: &dyn Work) -> Result<
     service.forget_visit();
     writer.reload();
     let loaded = writer.loaded()?;
-    let new_files = crate::included::place(&writer, &loaded)?;
+    // The owner has looked at this repository and brings it here. So what it has now may also go into protected places.
+    let mut held = Held::now(service);
+    held.take_all(&writer, &loaded);
+    let new_files = crate::included::place(&writer, &loaded, &mut held)?;
     service.tell(News::Status);
     Ok(json!({"new-files": new_files, "snapshot": snapshot.id, "pushes": pushes}))
 }
@@ -789,9 +794,22 @@ pub async fn recover(service: &Arc<Service>, words: OwnedFd) -> Result<()> {
             true => known.repository()?.arriving()?,
             false => Vec::new(),
         };
+        // The words are of the owner, and still only what they have agreed to gets into a protected place: a program can put a file into the
+        // repository that these words open.
+        let mut held = Held::now(&known);
+        let agreed = secrets::Agreed::with(here, &held, &words)?;
         secrets::recover(here, &words)?;
-        crate::arrivals::open_waiting(here.places, &arriving)?;
-        let differ = secrets::open_files(here)?;
+        let is_chosen = |path: &str| {
+            let is_it = |file: &doma_history::FileChange| {
+                file.path == path && file.encrypted && file.place == doma_history::Place::Put
+            };
+            arriving.iter().any(is_it)
+        };
+        let there = agreed.put(here.places, &is_chosen)?;
+        crate::arrivals::open_waiting(here.places, &arriving, &held, &there)?;
+        let arrived = there.into_iter().map(|path| Include::Arrived { path });
+        held.say(&known, arrived.collect());
+        let differ = secrets::open_files(here, &held)?;
         if !differ.is_empty() {
             tracing::info!(
                 "Other files stay in place of encrypted ones: {}",
@@ -846,20 +864,46 @@ pub async fn file_versions(service: &Arc<Service>, path: &str) -> Result<Vec<Fil
         .await
 }
 
-pub async fn bring_back(service: &Arc<Service>, path: &str, version: &str) -> Result<String> {
+pub async fn bring_back(
+    service: &Arc<Service>,
+    caller: &Caller,
+    path: &str,
+    version: &str,
+) -> Result<String> {
+    let is_owner = caller.is_trusted(&service.places).await;
     let (path, version) = (path.to_owned(), version.to_owned());
     with_own(service, move |service, here| {
-        versions_of_files::bring_back(here, &*service.repository()?, &path, &version)
+        let held = Held::now(service);
+        only_the_owner(here, &held, &path, is_owner)?;
+        versions_of_files::bring_back(here, &*service.repository()?, &path, &version, &held)
     })
     .await
 }
 
-pub async fn file_version(service: &Arc<Service>, path: &str, version: &str) -> Result<Vec<u8>> {
+pub async fn file_version(
+    service: &Arc<Service>,
+    caller: &Caller,
+    path: &str,
+    version: &str,
+) -> Result<Vec<u8>> {
+    let is_owner = caller.is_trusted(&service.places).await;
     let (path, version) = (path.to_owned(), version.to_owned());
     with_own(service, move |service, here| {
+        only_the_owner(here, &Held::now(service), &path, is_owner)?;
         versions_of_files::read(here, &*service.repository()?, &path, &version)
     })
     .await
+}
+
+/// Earlier versions of a protected file are only for a window of Doma.
+fn only_the_owner(here: Here, held: &Held, path: &str, is_owner: bool) -> Result<()> {
+    let path = doma_profile::check_folder(path)?;
+    match held.at(here.places, &path) {
+        Some(_) if !is_owner => Err(Failure::denied(format!(
+            "{path} is protected. Its earlier versions are in Explorer."
+        ))),
+        _ => Ok(()),
+    }
 }
 
 // What a change of the profile means for everything else that is stored.
@@ -893,9 +937,11 @@ pub fn encrypt_files(
     writer: &crate::service::Writer<'_>,
     loaded: &Loaded,
     seen: &mut crate::included::Seen,
+    held: &Held,
+    left_out: &mut crate::included::LeftOut,
 ) -> Result<Vec<(String, Failure)>> {
     let own = Own::from(writer.service, loaded);
-    secrets::encrypt_files(own.here(writer.service), seen)
+    secrets::encrypt_files(own.here(writer.service), seen, held, left_out)
 }
 
 /// What the last look for updates found.

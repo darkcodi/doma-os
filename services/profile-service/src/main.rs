@@ -93,6 +93,7 @@ fn serve(line: Line) -> Result<()> {
         .map_err(|error| Failure::failed(format!("The profile service can't start: {error}")))?;
     runtime.block_on(async {
         let (service, mut news) = Service::new(places);
+        service.held.serves();
         doma_profile_service::printers::connect(&service);
         // Whoever asks first gets a real answer.
         let first = |service: &Arc<Service>| {
@@ -134,6 +135,8 @@ fn serve(line: Line) -> Result<()> {
         tokio::spawn(doma_profile_service::printers::follow(Arc::clone(&service)));
         let settling = Arc::clone(&service);
         tokio::spawn(async move {
+            // Otherwise the kernel refuses what goes into a protected folder.
+            doma_profile_service::protected::say_here(&settling).await;
             if let Err(failure) = settling.apart(|service| included::settle(service)).await {
                 tracing::warn!("Included files can't be written: {failure}");
             }

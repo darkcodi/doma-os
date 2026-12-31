@@ -3,6 +3,7 @@
 use crate::apps;
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
+use crate::held::Held;
 use crate::layers::{self, Layered};
 use crate::others;
 use crate::photo::{self, Photos};
@@ -384,6 +385,8 @@ pub(crate) fn change_with(
             .iter()
             .any(|change| matches!(change, Change::Set { key, .. } if key == "build"));
     if !applied.changed {
+        // A program may have written the very same line before.
+        remember_clicks(service, agreed, changes, &before.setup);
         // Starting Build server can fail after the profile was saved. Let
         // the owner's next Apply retry without changing the profile again.
         if matches!(agreed, Agreed::ToAll | Agreed::Window(_))
@@ -447,6 +450,7 @@ pub(crate) fn change_with(
     if before.profile.root() == after.profile.root() && before.computer == after.computer {
         after.preference_target = before.preference_target;
     }
+    remember_clicks(service, agreed, changes, &after.setup);
     others::profile_changed(writer, before, &after, changes);
     if let Some(click) = automatic {
         click.finish(
@@ -457,6 +461,19 @@ pub(crate) fn change_with(
     }
     writer.take(Some(Ok(after)));
     Ok(Outcome::Done(applied))
+}
+
+/// Has the guard remember which files the owner has included with a click. Whoever only edits the profile, or asks from a program that isn't a
+/// window of Doma, says nothing by that.
+fn remember_clicks(service: &Service, agreed: &Agreed, changes: &[Change], after: &Setup) {
+    let is_click = matches!(agreed, Agreed::ToAll | Agreed::Window(_));
+    let is_about_files =
+        |change: &Change| matches!(change, Change::SetFile { .. } | Change::Moved { .. });
+    if is_click && changes.iter().any(is_about_files) {
+        let mut held = Held::now(service);
+        let said = crate::held::clicks(&held, changes, after);
+        held.say(service, said);
+    }
 }
 
 /// What this computer is called after these changes.

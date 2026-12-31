@@ -9,6 +9,7 @@
 //! | [`watch`], [`layers`] | Edits by hand, and which files they can be in |
 //! | [`folders`] | Folders to keep, with the folder helper |
 //! | [`included`] | Copies of the owner's files in the repository |
+//! | [`held`], [`protected`] | Which of these files are protected and what the owner has said about them, and the list of what is protected |
 //! | [`changes`] | What isn't committed, pushed or active yet: Your changes, commits, pushes |
 //! | [`builds`] | Building and activating, with the activation helper |
 //! | [`apps`], [`sets`] | Apps that need no part of the system: getting them, and the sets of them on the disk |
@@ -38,6 +39,7 @@ pub mod downloads;
 pub mod error;
 pub mod flathub;
 pub mod folders;
+pub mod held;
 pub mod included;
 pub mod jobs;
 pub mod layers;

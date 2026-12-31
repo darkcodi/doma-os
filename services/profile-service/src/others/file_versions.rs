@@ -3,6 +3,7 @@
 use super::Here;
 use super::place::{Content, Home, Placed};
 use super::secrets;
+use crate::held::Held;
 use crate::{Failure, Result};
 use doma_bus::types::FileVersion;
 use doma_history::Repository;
@@ -66,9 +67,16 @@ pub fn bring_back(
     repository: &Repository,
     path: &str,
     version: &str,
+    held: &Held,
 ) -> Result<String> {
     let path = doma_profile::check_folder(path)?;
     let (found, content) = opened(here, repository, &path, version)?;
+    // For a protected file, only the owner gets here: they have clicked on this very version.
+    let is_protected = held.at(here.places, &path).is_some();
+    let home = match is_protected {
+        true => Home::with_the_owner(&here.places.home)?,
+        false => Home::open(&here.places.home, &held.closed)?,
+    };
     let time = found.version.time.parse::<jiff::Timestamp>();
     let label = match time {
         Ok(time) => {
@@ -84,12 +92,16 @@ pub fn bring_back(
         Content::Bytes {
             bytes: &content,
             // What was encrypted is nobody else's business here either.
-            mode: if found.encrypted { 0o600 } else { 0o644 },
+            mode: match found.encrypted || is_protected {
+                true => 0o600,
+                false => 0o644,
+            },
         }
     };
-    match Home::open(&here.places.home)?.put(&path, content, &label)? {
+    match home.put(&path, content, &label)? {
         Placed::There | Placed::Same => Ok(path),
         Placed::Beside(path) => Ok(path),
+        Placed::Protected => Err(Failure::refused(format!("{path} is protected."))),
         Placed::InTheWay => Err(Failure::refused(format!(
             "A folder on the way to {path} is a link now, so Doma doesn't write there."
         ))),

@@ -5,7 +5,7 @@ use crate::disk::{Folder, Found, Over};
 use crate::key::Public;
 use crate::place::{Kind, Place, below_home, check_name, name_from};
 use crate::trust::Belief;
-use crate::{Error, For, Result, Secrets};
+use crate::{Error, For, RecoveryKey, Result, Secrets};
 use rustix::fs::Mode;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -53,6 +53,26 @@ pub struct Secret {
     pub can_read: Vec<String>,
     /// Whether this computer can open it.
     pub opens_here: bool,
+}
+
+/// A file as it lies in the repository.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Stored {
+    /// `~/.aws/credentials`
+    pub name: String,
+    /// Encrypted.
+    pub bytes: Vec<u8>,
+    /// It is a symbolic link, and its content says where it leads.
+    pub is_link: bool,
+    pub is_program: bool,
+}
+
+impl std::fmt::Debug for Stored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stored")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Which side of a copy failed.
@@ -502,6 +522,74 @@ impl Secrets {
         })
     }
 
+    /// The files for a computer as they lie in the repository, still encrypted, if `wanted` says yes to their names. Each one once: what is only for
+    /// this computer comes before what is for all. Also for a computer that can't open them yet.
+    ///
+    /// For whoever has to look at a file before it goes anywhere. What is opened later is then what was looked at.
+    pub fn stored(&self, computer: &str, wanted: impl Fn(&str) -> bool) -> Result<Vec<Stored>> {
+        let mut found: Vec<Stored> = Vec::new();
+        let mut places: Vec<Place> = self
+            .paths()?
+            .iter()
+            .filter_map(|path| Place::parse(path))
+            .filter(|place| !matches!(place.kind, Kind::Password(_)))
+            .filter(|place| place.computer.as_deref().is_none_or(|own| own == computer))
+            .filter(|place| wanted(&place.name()))
+            .collect();
+        places.sort_by_key(|place| place.computer.is_none());
+        for place in places {
+            let name = place.name();
+            if found.iter().any(|known| known.name == name) {
+                continue;
+            }
+            let failed = |e| Error::io(&self.root.path_of(&place.path()), e);
+            let Found::File(mut file) = self.root.look(&place.path())? else {
+                continue;
+            };
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map_err(failed)?;
+            found.push(Stored {
+                name,
+                bytes,
+                is_link: matches!(place.kind, Kind::Link(_)),
+                is_program: file.metadata().map_err(failed)?.mode() & 0o100 != 0,
+            });
+        }
+        Ok(found)
+    }
+
+    /// Opens one of [`stored`](Secrets::stored), with the key of this computer or with the recovery key.
+    pub fn open_stored(
+        &self,
+        stored: &Stored,
+        recovery: Option<&RecoveryKey>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let key = recovery.map_or(&self.me, |recovery| &recovery.0);
+        cipher::open_all(&[key], &stored.bytes).map_err(|why| Secrets::closed(why, &stored.name))
+    }
+
+    /// Whether the file in the home folder is the same as the one that this computer has in the repository.
+    pub fn is_stored(&self, home: &Path, path: &str) -> Result<bool> {
+        let below = below_home(path)?.to_owned();
+        let belief = self.allowed(path)?.belief;
+        let kinds = [Kind::File(below.clone()), Kind::Link(below.clone())];
+        let (place, file) = match self.first(&belief, &kinds, path) {
+            Ok(found) => found,
+            Err(Error::NotFound(_)) => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let failed = |e| Error::io(&home.join(&below), e);
+        let there = match (Folder::open(home)?.look(&below)?, place.kind) {
+            (Found::File(mut there), Kind::File(_)) => hash(&mut there).map_err(failed)?,
+            (Found::Link(target), Kind::Link(_)) => Sha256::digest(target.as_bytes()).into(),
+            _ => return Ok(false),
+        };
+        let mut open = cipher::open(&[&self.me], BufReader::new(file))
+            .map_err(|why| Secrets::closed(why, path))?;
+        let stored = hash(&mut open).map_err(|_| Error::Damaged(path.to_owned()))?;
+        Ok(stored == there)
+    }
+
     /// Every secret in the repository, with the computers that can open it.
     pub fn list(&self) -> Result<Vec<Secret>> {
         let belief = self.book()?.belief;
@@ -577,7 +665,6 @@ fn only_for_the_owner(home: &Folder, below: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::RecoveryKey;
 
     #[test]
     fn a_file_that_changes_while_it_is_read() {

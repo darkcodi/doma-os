@@ -687,7 +687,9 @@ fn an_earlier_version_comes_back_beside_the_present_one() {
     let first = &versions[1].version.id;
     let content = file_versions::read(me.here(), &repository, "~/notes.txt", first).unwrap();
     assert_eq!(content, b"first");
-    let path = file_versions::bring_back(me.here(), &repository, "~/notes.txt", first).unwrap();
+    let held = doma_profile_service::held::Held::default();
+    let path =
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", first, &held).unwrap();
     assert!(
         path.starts_with("~/notes (") && path.ends_with(".txt"),
         "{path}"
@@ -695,9 +697,12 @@ fn an_earlier_version_comes_back_beside_the_present_one() {
     assert_eq!(read(me.home(path.strip_prefix("~/").unwrap())), "first");
     assert_eq!(read(me.home("notes.txt")), "third, not committed");
     std::fs::remove_file(me.home("notes.txt")).unwrap();
-    let path = file_versions::bring_back(me.here(), &repository, "~/notes.txt", first).unwrap();
+    let path =
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", first, &held).unwrap();
     assert_eq!(path, "~/notes.txt");
-    assert!(file_versions::bring_back(me.here(), &repository, "~/notes.txt", "HEAD").is_err());
+    assert!(
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", "HEAD", &held).is_err()
+    );
 }
 
 #[test]

@@ -1,15 +1,17 @@
 //! Puts files into the home folder without ever replacing one of the owner's, and without ever writing through a
-//! symbolic link: the file may come from a stranger, and so may a link on the way to it.
+//! symbolic link: the file may come from a stranger, and so may a link on the way to it. Nothing gets into a protected place, unless whoever
+//! calls this has made sure that the owner wants it (`crate::held`).
 
 use crate::{Failure, Result};
+use doma_guard::files::Closed;
 use rustix::fs::{
     AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, ResolveFlags, fstat, mkdirat, openat,
-    openat2, readlinkat, renameat_with, statat, symlinkat, unlinkat,
+    openat2, readlinkat, renameat, renameat_with, statat, symlinkat, unlinkat,
 };
 use rustix::io::Errno;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
@@ -20,8 +22,8 @@ const MOST_NAMES: u32 = 1000;
 /// What to put there.
 #[derive(Debug, Clone, Copy)]
 pub enum Content<'a> {
-    /// A copy of this file. On Btrfs it shares its data with the original.
-    File(&'a Path),
+    /// A copy of this file, from [`open_in`]. On Btrfs it shares its data with the original.
+    File(&'a File),
     Bytes {
         bytes: &'a [u8],
         /// Permission bits.
@@ -42,24 +44,36 @@ pub enum Placed {
     Beside(String),
     /// A folder on the way is a symbolic link, or a file. Nothing was written.
     InTheWay,
+    /// Only some programs may open what is there, and nobody may write there for others. Nothing was written.
+    Protected,
 }
 
 /// The owner's home folder.
 #[derive(Debug)]
-pub struct Home {
+pub struct Home<'a> {
     root: OwnedFd,
     path: PathBuf,
+    closed: &'a Closed,
 }
 
-impl Home {
-    pub fn open(path: &Path) -> Result<Home> {
+impl<'a> Home<'a> {
+    /// Nothing gets into `closed`. For a file that the owner has agreed to, there is [`Home::with_the_owner`].
+    pub fn open(path: &Path, closed: &'a Closed) -> Result<Home<'a>> {
         let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
         let root = openat2(CWD, path, flags, Mode::empty(), ResolveFlags::empty())
             .map_err(Failure::os(path))?;
         Ok(Home {
             root,
             path: path.to_owned(),
+            closed,
         })
+    }
+
+    /// For what the owner has agreed to, also in a protected place. **Take the very bytes that were looked at,** and no file that somebody can
+    /// change meanwhile.
+    pub fn with_the_owner(path: &Path) -> Result<Home<'static>> {
+        static NOTHING: std::sync::LazyLock<Closed> = std::sync::LazyLock::new(Closed::default);
+        Home::open(path, &NOTHING)
     }
 
     /// Whether anything is at this path, a broken link included.
@@ -71,10 +85,24 @@ impl Home {
     /// Puts something at `path`, which starts with `~/`. If something else is there, it goes beside it, with `label` in
     /// its name: `~/notes (from Amber).txt`.
     pub fn put(&self, path: &str, content: Content, label: &str) -> Result<Placed> {
+        self.write(path, content, Some(label))
+    }
+
+    /// The same in place of what is there, in one step.
+    pub fn replace(&self, path: &str, content: Content) -> Result<Placed> {
+        self.write(path, content, None)
+    }
+
+    /// Without a label, it takes the place of an older one.
+    fn write(&self, path: &str, content: Content, label: Option<&str>) -> Result<Placed> {
         let below = below(path)?;
         let name = below
             .file_name()
             .ok_or_else(|| Failure::refused(format!("{path} doesn't name a file.")))?;
+        // Before anything is made there, also no folder.
+        if self.closed.at(&self.path.join(&below)).is_some() {
+            return Ok(Placed::Protected);
+        }
         let parent = below.parent().unwrap_or(Path::new(""));
         let folder = match self.folder(parent) {
             Ok(folder) => folder,
@@ -83,11 +111,24 @@ impl Home {
             Err(error) => return Err(Failure::os(self.path.join(parent))(error)),
         };
         let at = |error: io::Error| Failure::io(path)(error);
+        if self.closed.below(&folder, name).map_err(at)?.is_some() {
+            return Ok(Placed::Protected);
+        }
         // Most of the time it isn't there, and then nothing has to be compared.
         if is_same(&folder, name, content).map_err(at)? {
             return Ok(Placed::Same);
         }
-        let draft = Draft::new(&folder, content).map_err(at)?;
+        let Some(label) = label else {
+            // It has the same name every time, so that nothing stays behind for good if this is interrupted.
+            let mut draft = std::ffi::OsString::from(".doma-arriving-");
+            draft.push(name);
+            let _ = unlinkat(&folder, &draft, AtFlags::empty());
+            let draft = Draft::new(&folder, content, Some(draft)).map_err(at)?;
+            renameat(&folder, &draft.name, &folder, name).map_err(|error| at(error.into()))?;
+            crate::written::note(path);
+            return Ok(Placed::There);
+        };
+        let draft = Draft::new(&folder, content, None).map_err(at)?;
         if draft.take(name).map_err(at)? {
             crate::written::note(path);
             return Ok(Placed::There);
@@ -164,10 +205,10 @@ pub fn beside(name: &OsStr, label: &str, number: u32) -> PathBuf {
 
 fn mode_of(content: Content) -> io::Result<u32> {
     Ok(match content {
-        Content::File(path) => {
+        Content::File(file) => {
             use std::os::unix::fs::PermissionsExt;
             // Whatever else somebody set on it, only this one bit means something here.
-            match std::fs::symlink_metadata(path)?.permissions().mode() & 0o100 {
+            match file.metadata()?.permissions().mode() & 0o100 {
                 0 => 0o644,
                 _ => 0o755,
             }
@@ -180,7 +221,24 @@ fn mode_of(content: Content) -> io::Result<u32> {
 /// Opens the content of a file, without following a link.
 pub(crate) fn open(path: &Path) -> io::Result<File> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let file = openat(CWD, path, flags, Mode::empty())?;
+    ordinary(openat(CWD, path, flags, Mode::empty())?)
+}
+
+/// The same for a file in this folder, without a link on the way there. Refuses one that is protected: the folder is one that other programs can
+/// change, and it could lead somewhere else by now.
+pub(crate) fn open_in(folder: &Path, below: &Path, closed: &Closed) -> io::Result<File> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let folder = openat(CWD, folder, flags, Mode::empty())?;
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS;
+    let file = ordinary(openat2(&folder, below, flags, Mode::empty(), resolve)?)?;
+    match closed.opened(&file)? {
+        None => Ok(file),
+        Some(_) => Err(io::Error::other("it is protected")),
+    }
+}
+
+fn ordinary(file: OwnedFd) -> io::Result<File> {
     if FileType::from_raw_mode(fstat(&file)?.st_mode) != FileType::RegularFile {
         return Err(io::Error::other("it isn't an ordinary file"));
     }
@@ -211,11 +269,11 @@ fn is_same(folder: &OwnedFd, name: impl AsRef<Path>, content: Content) -> io::Re
         Err(error) => return Err(error.into()),
     });
     match content {
-        Content::File(path) => {
-            let mut file = open(path)?;
+        Content::File(mut file) => {
             if file.metadata()?.len() != there.metadata()?.len() {
                 return Ok(false);
             }
+            file.rewind()?;
             same_bytes(&mut file, &mut there)
         }
         Content::Bytes { mut bytes, .. } => Ok(
@@ -251,8 +309,9 @@ pub(crate) fn same_bytes(a: &mut dyn Read, b: &mut dyn Read) -> io::Result<bool>
 }
 
 /// Copies a file, sharing the data where the file system can.
-pub(crate) fn copy(mut from: File, mut to: &File) -> io::Result<()> {
-    if rustix::fs::ioctl_ficlone(to, &from).is_err() {
+pub(crate) fn copy(mut from: &File, mut to: &File) -> io::Result<()> {
+    if rustix::fs::ioctl_ficlone(to, from).is_err() {
+        from.rewind()?;
         io::copy(&mut from, &mut to)?;
     }
     Ok(())
@@ -261,17 +320,22 @@ pub(crate) fn copy(mut from: File, mut to: &File) -> io::Result<()> {
 /// Complete, and not yet at its place. Goes away unless it gets one.
 struct Draft<'a> {
     folder: &'a OwnedFd,
-    name: String,
+    name: std::ffi::OsString,
 }
 
 impl<'a> Draft<'a> {
-    fn new(folder: &'a OwnedFd, content: Content) -> io::Result<Draft<'a>> {
+    fn new(
+        folder: &'a OwnedFd,
+        content: Content,
+        name: Option<std::ffi::OsString>,
+    ) -> io::Result<Draft<'a>> {
         let mode = mode_of(content)?;
         let mut number = 0;
         loop {
+            let some = || format!(".doma-{}-{number}.part", std::process::id()).into();
             let draft = Draft {
                 folder,
-                name: format!(".doma-{}-{number}.part", std::process::id()),
+                name: name.clone().unwrap_or_else(some),
             };
             let taken = match content {
                 Content::Link(target) => symlinkat(target, folder, &draft.name),
@@ -282,7 +346,7 @@ impl<'a> Draft<'a> {
                         Ok(file) => {
                             let mut file = File::from(file);
                             match content {
-                                Content::File(path) => copy(open(path)?, &file)?,
+                                Content::File(from) => copy(from, &file)?,
                                 Content::Bytes { bytes, .. } => file.write_all(bytes)?,
                                 Content::Link(_) => {}
                             }
@@ -347,7 +411,7 @@ mod tests {
     #[test]
     fn a_file_of_the_owner_is_never_replaced() {
         let folder = tempfile::tempdir().unwrap();
-        let home = Home::open(folder.path()).unwrap();
+        let home = Home::with_the_owner(folder.path()).unwrap();
         let read = |path: &str| std::fs::read_to_string(folder.path().join(path)).unwrap();
 
         let put = |path: &str, text: &str| home.put(path, bytes(text), "from Amber").unwrap();
@@ -397,7 +461,7 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         symlink(outside.path(), folder.path().join("elsewhere")).unwrap();
         std::fs::write(folder.path().join("file"), "").unwrap();
-        let home = Home::open(folder.path()).unwrap();
+        let home = Home::with_the_owner(folder.path()).unwrap();
         for path in ["~/elsewhere/keys", "~/elsewhere/a/b", "~/file/x"] {
             assert_eq!(
                 home.put(path, bytes("x"), "x").unwrap(),
@@ -425,10 +489,16 @@ mod tests {
         let script = from.path().join("script");
         std::fs::write(&script, "#!/bin/sh").unwrap();
         std::fs::set_permissions(&script, PermissionsExt::from_mode(0o6775)).unwrap();
-        let home = Home::open(folder.path()).unwrap();
+        let home = Home::with_the_owner(folder.path()).unwrap();
+        let closed = Closed::default();
+        let script = open_in(from.path(), Path::new("script"), &closed).unwrap();
+        for _ in 0..2 {
+            let done = home.replace("~/run", Content::File(&script)).unwrap();
+            assert!(matches!(done, Placed::There | Placed::Same));
+        }
         assert_eq!(
-            home.put("~/run", Content::File(&script), "x").unwrap(),
-            Placed::There
+            std::fs::read_to_string(folder.path().join("run")).unwrap(),
+            "#!/bin/sh"
         );
         let mode = std::fs::metadata(folder.path().join("run"))
             .unwrap()
@@ -446,11 +516,42 @@ mod tests {
             Placed::Same
         );
         assert_eq!(std::fs::read_link(folder.path().join("l")).unwrap(), target);
-        // A link where a file should be read isn't followed.
-        assert!(
-            home.put("~/m", Content::File(&folder.path().join("l")), "x")
-                .is_err()
+        // A link where a file should be read isn't followed, and none on the way there.
+        assert!(open_in(folder.path(), Path::new("l"), &closed).is_err());
+        symlink(from.path(), folder.path().join("way")).unwrap();
+        assert!(open_in(folder.path(), Path::new("way/script"), &closed).is_err());
+    }
+
+    #[test]
+    fn nothing_gets_into_a_protected_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |path: &str| folder.path().join(path);
+        std::fs::create_dir_all(at(".ssh")).unwrap();
+        std::fs::write(at(".ssh/id"), "mine").unwrap();
+        let closed = Closed::new(&Default::default(), &[], folder.path());
+        let home = Home::open(folder.path(), &closed).unwrap();
+        for path in ["~/.ssh/id", "~/.ssh/new", "~/.ssh/a/b", "~/.config/gh/x"] {
+            assert_eq!(home.put(path, bytes("x"), "x").unwrap(), Placed::Protected);
+            assert_eq!(home.replace(path, bytes("x")).unwrap(), Placed::Protected);
+        }
+        let link = Content::Link(Path::new("elsewhere"));
+        assert_eq!(
+            home.put("~/.config/gh", link, "x").unwrap(),
+            Placed::Protected
         );
+        assert_eq!(walk(folder.path()), [".ssh", "id"], "no folder either");
+        assert_eq!(
+            home.put("~/.ssh/config", bytes("x"), "x").unwrap(),
+            Placed::There
+        );
+        // What lies in the repository could lead there by now.
+        assert!(open_in(&at(".ssh"), Path::new("id"), &closed).is_err());
+        let own = Home::with_the_owner(folder.path()).unwrap();
+        assert_eq!(
+            own.replace("~/.ssh/id", bytes("new")).unwrap(),
+            Placed::There
+        );
+        assert_eq!(std::fs::read_to_string(at(".ssh/id")).unwrap(), "new");
     }
 
     #[test]
