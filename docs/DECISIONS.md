@@ -31,6 +31,7 @@ New questions go here, with a recommendation and the milestone that needs an ans
 | Doma is released under the MIT License | [LICENSE](../LICENSE) |
 | **Prepare a planned release on this PC only.** Prepare the screenshots and files and run the checks locally. Until the owner asks for the release, create no GitHub draft, upload no release archive and create no tag. Keep pushing main and the usual program cache. A change to the version or commit makes the preparation out of date. Run the required release checks on the exact commit before publishing. The owner chose this on 29 December 2026 | [Release pages](DEVELOPMENT.md#release-pages) |
 | **From 0.2.7 on, only `x.y.0` gets a new installer.** Patches reach people through Doma Update. Skip the installer files even in local preparation. The last installer for 0.2.x is 0.2.6. Leave earlier pages and files intact. The owner chose 15B on 30 December 2026 | [Release pages](DEVELOPMENT.md#release-pages), [Installer](INSTALLER.md) |
+| **Try shipping a changed app from the warm development build**, starting with Calculator, then Mail. Keep the checked programs of the base. Add each new archive once and attach the list from the tag as `programs.json`. Earlier releases must still work. The owner asked on 30 December 2026 to include this in 0.2.7 and prepare a test | [Patching an app](DEVELOPMENT.md#patching-an-app), [Finished programs](ARCHITECTURE.md#finished-programs) |
 
 ### The desktop
 

@@ -155,6 +155,51 @@ tests/queue.sh cargo test -p doma-build-engine --lib --no-run --message-format=j
 tests/queue.sh "$test_program" --ignored --exact process::tests::live_usage_reaches_the_server_during_a_silent_job_and_ends_on_cancel
 ```
 
+## Testing an app archive
+
+Use the clean commit and Bash variables from [Patching an app](DEVELOPMENT.md#patching-an-app). The checkout needs the base commit. Have the checked base programs, locked Nix inputs and tools in the local store first. No release or desktop switch is needed.
+
+**Assemble the whole patch offline.** `out` is for the upload and contains only new archives. Put a copy in a separate directory and supply every earlier archive the list still names. Set `archive_cache` to the folder with those saved files, if needed. For a first patch there are none.
+
+```sh
+set -euo pipefail
+[[ $(git rev-parse HEAD) == "$candidate" && -z $(git status --porcelain) ]]
+"$tools/doma-programs" verify nix/archives.json "$previous" "$out"
+stage="$work/offline"
+mkdir "$stage"
+cp "$out"/* "$stage/"
+while IFS= read -r archive; do
+  if [[ ! -f "$stage/$archive" ]]; then
+    cp "$archive_cache/$archive" "$stage/"
+  fi
+done < <(jq -r '.programs[].archive' nix/archives.json)
+build=$(tests/queue.sh nix build --offline --no-link --print-out-paths --impure \
+  --file nix/checks/local-archives.nix --argstr directory "$stage")
+cmp nix/archives.json "$build/share/doma/archives.json"
+```
+
+This test supplies the local files under their pinned hashes and exercises the package a profile would select. Check the plan if Nix wants to compile Doma. A changed service, mismatched base or different loader or libraries calls for a new base. Never substitute an executable from another build.
+
+**Try the installed Calculator.** For a patch that includes Calculator, first check the executable behind the link. Run the actual Start menu, arithmetic and clipboard case on a [virtual screen](#virtual-screens). It also checks that Calculator comes to rest. Use a short, private runtime path and working Bubblewrap.
+
+```sh
+hash=$(jq -er '.programs["doma-calculator"].binarySha256' nix/archives.json)
+printf '%s  %s\n' "$hash" "$build/bin/doma-calculator" | sha256sum --check -
+(
+  scratch=$(mktemp -d /tmp/doma-screen.XXXXXXXX)
+  trap 'rm -rf -- "$scratch"' EXIT
+  mkdir -m 700 "$scratch"/{home,run,state}
+  bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- "$(command -v bwrap)" --version
+  env -i PATH="$build/bin:$PATH" HOME="$scratch/home" XDG_RUNTIME_DIR="$scratch/run" \
+    DOMA_STATE="$scratch/state" "$build/bin/doma" test --screen --build "$build" \
+    --tests "$PWD" --case calculator.sum --keep none
+)
+```
+
+For Mail check `doma-mail` and run `mail.start-menu` in the same way. Try a later patch that keeps an earlier archive and one that restores an app to its base. Check the retained entry stays identical, the reverted entry disappears and neither app adds a file to the upload.
+
+`tests/queue.sh nix build --no-link .#checks.x86_64-linux.program-archives` checks incompatible programs, bad sizes and hashes, extra members and links with a small fixture. The virtual screen exercises the assembled app. Neither test replaces the [release checks](DEVELOPMENT.md#preparing-a-release-locally).
+
 ## What a check runs
 
 [`doma dev check`](DEVELOPMENT.md#from-a-failing-case-to-a-commit) picks tests by what changed, using [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html), [nextest filters](https://nexte.st/docs/filtersets/) and a map for everything Cargo can't see: assets, messages between programs, schemas and Nix modules.
