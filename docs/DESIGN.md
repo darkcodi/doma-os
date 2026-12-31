@@ -279,6 +279,7 @@ Tap `Super` and type, or choose **Search** in the Start menu. Search finds:
 - commands in the menus of the app in front
 - settings, which open at the right place
 - files and folders
+- entries of [Doma Keys](#doma-keys) by their names, which then open there. Search never has what is secret, and which one you chose isn't written down
 - the result of a sum
 
 An app that isn't installed is never among them, also not if nothing else fits: [Doma suggests no app](DECISIONS.md#settled). Software is an app like any other, and *install* finds it.
@@ -404,13 +405,13 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
 - **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
-- **Security** has Known holes.
+- **Security** has Doma Keys, Keys in your files and Known holes.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. Only the properties of an app have them, as those of a file do. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Known holes, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
+- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Doma Keys, Keys in your files, Known holes, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 | Page | What you set |
@@ -908,6 +909,51 @@ Once a day, Doma compares the packages in your projects with [the public list of
 ![The window Known holes: a list with zbus 6.8.0, what is wrong, the version 6.10.0 that repairs it and the project doma-os. Below it is the text of the entry, then Show ignored ones, Open the page, Copy for the agent and Ignore this one, and at the bottom Look once a day, Look now and Close](images/known-holes.png)
 
 The look starts ten minutes after you sign in, or at one in the afternoon on a computer that runs for days. Everything else on the computer goes first. On a battery it waits, but no longer than three days.
+
+### Keys in your files
+
+![The window Keys in your files: Doma found 4 keys that every program can read, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close](images/security-options/keys-in-files.png)
+
+Doma [looks for keys](SECURITY.md#keys-that-lie-around) that every program can read. The first look comes two days after the first start or the update, so that it isn't one more thing on the first day. A balloon says how many there are. After that, there is a balloon only for new ones. **Show** opens the window, which is in Control Panel and Search, too. It never opens by itself.
+
+- **One row for each kind of key in a file,** the newest first. An SSH key outside of `~/.ssh` that is older than a year is an *Old SSH key*. The list grows with its rows, up to twelve.
+- **The line below the list** says what a move changes for the selected key, such as *After a move, Cargo asks Doma Keys for it.* If it can't move, the line says why, and **Move into Doma Keys** is grey.
+- **Move into Doma Keys** starts at once and asks nothing. Several rows can move together. The keys of one `.env` always do.
+- **Protect the file…** opens the question of [Protected files](SECURITY_OPTIONS.md#a-protected-files) with the programs that need this file, as far as Doma knows them.
+- **Don't warn again** takes the row out of the list, for good. The same key in another file stays quiet, too, and so does a new key of the same kind in this file. `doma keys lying --all` still shows it.
+- **A right-click** has the same, **Show in Explorer**, **Look again** (`F5`) and **Look once a day**, which turns the daily look off.
+
+The look starts at the same time as that for [known holes](#known-holes), and everything else on the computer goes first. After ten minutes it ends, and the next one goes on from there. Files that haven't changed aren't read again.
+
+### Doma Keys
+
+![The window Doma Keys. At the left are all items, logins, SSH keys, tokens, projects and notes with their numbers, and Allowed now, Log, To look at and Deleted. The list shows what each entry is for, when it was used last and by whom. Below it is the login GitHub, with the tabs General, Who may use it, Used and Earlier values: its user name, its hidden password, a one-time code with a small clock, a passkey and the website](images/security-options/doma-keys.png)
+
+[Doma Keys](DOMA_KEYS.md) keeps everything secret. Its window is that of Outlook Express: everything is visible without opening anything. It is in the Start menu, in Control Panel under **Security**, and Search finds each entry by its name. Its program is `doma-keys`.
+
+- **At the left** are the kinds with their numbers, and below them **Allowed now**, **Log**, **To look at** and **Deleted**. **View › Passwords of apps** adds what apps have saved themselves.
+- **The list** begins with what was used last. **Find** looks at names, addresses and folders, and never at what is secret.
+- **General** has the fields of the chosen entry. A secret is a row of dots, always the same number, and **Show** and **Copy** are beside it. What shows hides again after a minute, with another entry, and when the screen locks. The status bar says what is on the clipboard for a minute.
+- **A one-time code** shows by itself, with a clock that empties. Only that clock moves, and only while somebody can see it.
+- **Who may use it** says it in a sentence for each kind. For what programs use, it has the choice **Ask, and let me allow it for 4 hours** or **Ask every time**, and what is allowed right now, with **Take back**.
+- **Used** has the lines of the log about this entry, and a double-click goes to one.
+- **Earlier values** has what was there before, dots here, too, with **Show**, **Copy** and **Use it again**.
+
+![Doma Keys with the log: the time, the program, what it did, the entry it used, and the answer, such as Once, Until 17:40, Your click or Not allowed. Below is what the first line was about: 3 commits by Claude Code in shop, with the key PC](images/security-options/doma-keys-log.png)
+
+**The log** says below the list in a sentence what happened, and whether the program saw the value. What only a program has said about itself is in the line **What**.
+
+**To look at** has one line for each thing, and one for many of a sort: *laptop knew 400 of these*. Below is what it means and what helps, with a button for that and **Ignore**.
+
+**The editor** has the fields that each kind usually has, and **Add** has more. A secret has dots there, too. What is typed over them takes its place, and only **Show** brings the old one. The log has a line for that. A project takes a whole `.env` from the clipboard. If the screen locks while somebody types, it is there again afterwards.
+
+**What can't be undone asks once:** **Delete for good…** and **Forget them all…**. **Delete** doesn't, because it can be undone for 30 days.
+
+**While it is locked,** the window has nothing in it but a padlock and **Unlock…**. It never says then that there is nothing. If no password opens it any more, it says which one it needs, and has the way with the 24 words and **Start anew**.
+
+**Until the 24 words are typed,** a yellow line above the list says that everything is only on this computer, and the first new entry leads to them.
+
+**File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. **Tools › Options…** has the three switches that the profile has for Doma Keys.
 
 ### Build Monitor
 

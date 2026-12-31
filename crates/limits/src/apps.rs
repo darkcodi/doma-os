@@ -26,6 +26,7 @@ const fn limits(app: &'static str, starts: &'static [&'static str], opens_others
 
 const APPS: &[Limits] = &[
     limits("calculator", &[], false),
+    limits("loose-keys", &[], true),
     limits("minesweeper", &[], false),
     limits("notepad", WINDOWS, false),
     limits("paint", WINDOWS, false),

@@ -16,8 +16,11 @@ clap.workspace = true
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-dev.workspace = true
+doma-key-programs.workspace = true
+doma-keys.workspace = true
 doma-known-holes.workspace = true
 doma-lookout.workspace = true
+doma-loose-keys.workspace = true
 doma-profile.workspace = true
 doma-profile-service = { path = "../services/profile-service" }
 doma-screens.workspace = true
@@ -33,11 +36,17 @@ tempfile.workspace = true
 tokio.workspace = true
 toml.workspace = true
 zbus = { workspace = true, features = ["p2p"] }
+zeroize = "1.9"
 
 [dev-dependencies]
+doma-guard = { path = "../crates/guard", default-features = false }
+doma-keys = { path = "../crates/keys", features = ["fake"] }
+rustix = { workspace = true, features = ["process", "pty", "stdio"] }
+
 flate2 = "1"
 tar.workspace = true
 doma-downloads.workspace = true
+doma-loose-keys = { workspace = true, features = ["fake"] }
 tracing.workspace = true
 doma-log.workspace = true
 

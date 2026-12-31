@@ -22,7 +22,7 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 **The window** has your entries at the left by kind, then the list, and the chosen entry below with **General**, **Who may use it**, **Used** and **Earlier values**. A password shows as dots until you click **Show**, and hides again after a minute.
 
-**Copy** puts a value into the clipboard for one minute. It also goes when the screen locks or you close the window. Until then, the program whose window is in front can read it.
+**Copy** puts a value into the clipboard for one minute. It also goes when the screen locks or you close the window, also if Doma Keys itself stays open then. Until then, the program whose window is in front can read it.
 
 **To look at** has weak passwords, those that you use twice, tokens that end within 14 days, new ones that no site has confirmed, and what a lost computer knew. It works them out here and asks nobody on the internet. Only the button **Check for leaked passwords…** asks somebody: [Have I Been Pwned](https://haveibeenpwned.com/API/v3) gets five letters of a checksum for each password, which fit hundreds of others.
 
@@ -103,11 +103,34 @@ A passkey signs you in at a website with a click, and there is no password that 
 - **While it is locked,** `ssh` still sees your keys, under names such as *PC, in Doma Keys, which is locked*. So an agent doesn't think that its key is wrong and make another one.
 - **`ssh -A`:** requests that come from another computer are always refused, and are in the log.
 - **`gh`** has one token for everything. **Everything it starts, for 4 hours** covers reading, and issues, pull requests, comments, labels, releases and runs. Everything else asks each time and says what it is, such as adding a key, inviting somebody or making a repository public. Doma reads that from the request itself. `cargo publish` asks each time, too.
+- **What `gh` can't do any more:** `gh auth token` prints *kept-in-doma-keys*. A script that needs the token itself takes `doma keys get gh`, which asks. And where `gh` starts Git over https for a private repository, GitHub refuses that word. `gh config set git_protocol ssh --host github.com` has it use your SSH key.
+- **`gh auth login` and `cargo login`:** the first one puts a new token into a file or the keyring again, `doma keys status` says so, and `doma keys move gh` moves it. The second one puts the new token into Doma Keys, after a question.
+- **Git over https** asks Doma Keys only where a server wants a password. Git gets to see that one, so a window asks, also if you typed the command. For GitHub it is the token of `gh`, unless there is one of its own.
+- **`cargo publish`** asks once at crates.io. At a registry of your own it asks twice, because Cargo first wants to read there, and Doma can't know whether everybody may.
+
 - **How many windows?** Up to two for each agent every 4 hours: one for pushing, and one for `gh`. They use two different keys, so one yes doesn't cover both. Three agents for a whole day are up to 12.
+
+### In a terminal
+
+`doma keys` is for you and for the programs that you start. It never says more than you allow, and logins don't show there at all.
+
+| Command | What it does | Asks |
+| --- | --- | --- |
+| `doma keys status` | Whether it is open, what is the matter, and whether `gh` and Cargo get their tokens from here | |
+| `doma keys list` | The names of SSH keys, tokens and projects | |
+| `doma keys run -- cargo run` | Starts a command with the values of the project in this folder, or with what its `.env` names. `--file .env.production` takes another file, and `--entry shop` one entry | Yes |
+| `doma keys get shop/DATABASE_URL` | Prints a value | Yes |
+| `doma keys add "Claude API"` | Puts a token in, from a pipe or typed. `--project` makes it a value of this project, `--for docker:ghcr.io` says which program looks for it, and `--replace` takes the place of another one | Only a program, or if there is one already |
+| `doma keys move gh`, `move cargo`, `move .env` | Moves tokens and keys out of their files, and says what it changes. `--back` puts them back, and `--dry-run` changes nothing | As `add`. The way back always |
+| `doma keys unlock`, `doma keys lock` | Opens it with your password, also over SSH, and closes it | |
+
+**What `run` is good for:** no value lies in a file, and none stands in what an agent reads and keeps. Where the output goes into a pipe or a file, each value in it is *<hidden by Doma Keys>*. Values with fewer than 6 letters aren't hidden, and a program that writes one in another way, such as in Base64, shows it. **It doesn't keep values away from the program that it starts,** or from others of yours that look into it.
+
+**A `.env` after a move** has a line such as `DATABASE_URL=doma://shop/DATABASE_URL`. Libraries that read such files leave a value alone that is in the environment already, so `doma keys run` in front of the command is all that changes. Docker Compose with `env_file` reads the line as it is.
 
 ### Turning it off
 
-`security.doma-keys = false` in the profile removes the add-on, the SSH agent and the way for `gh`, after an activation. The window, `doma keys` and the passwords of apps go on working, because apps have no other place for them. `keys.firefox = false` turns off only the add-on. With `keys.close-with-screen = false`, it stays open while the screen is locked.
+`security.doma-keys = false` in the profile removes the add-on, the SSH agent and the way for `gh`, after an activation. The window, `doma keys` and the passwords of apps go on working, because apps have no other place for them. `keys.firefox = false` turns off only the add-on. With `keys.close-with-screen = false`, it stays open while the screen is locked. **Tools › Options…** in the window has these three switches.
 
 **Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. This counts for each of your computers, because the setting travels.
 
@@ -169,7 +192,7 @@ flowchart LR
 | `services/keys-1password` | The part between the service and `op` |
 | `services/keys-commands` | `cargo-credential-doma`, `git-credential-doma` and `doma-key-look` |
 | `apps/keys`, `apps/keys-desk` | The window, and the part on the desktop |
-| `nix/modules/doma-keys.nix` | Users, sockets, PAM, the policy for Firefox, settings of SSH, Git, Cargo and `gh` |
+| `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, and `firefox.nix` the policy |
 
 ## Doors
 
@@ -180,7 +203,7 @@ systemd makes the sockets in `/run/doma-keys`, where only root can put anything.
 | `sign-in` | root | One line, `signed-in <user>` or `changed <user>`, then the password (at most 512 bytes) until the sender closes its half. The answer is `taken` |
 | `owner` | the owner | `crates/keys`: four bytes with the length, then JSON. Open files go along with the first byte |
 | `ssh` | the owner | The protocol of the SSH agent. `SSH_AUTH_SOCK` leads there, unless it is set already |
-| `gh` | the owner | HTTP from `gh`, which `doma-keys-github` answers |
+| `gh` | the owner | HTTP from `gh`, which `doma-keys-github` answers. It ends after ten quiet minutes, and the next `gh` starts it again |
 | `github` | `doma-keys-github` | As `owner`, with one request: a token, with the process of `gh` as an open file |
 | `1password` | `doma-keys` | `doma-keys-1password` answers there. The service is the one that asks, so this door leads out and not in |
 | `firefox/socket` | the owner, and the room of Firefox | Messages of the add-on, as Firefox frames them |
@@ -303,11 +326,12 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 | Apps, over the Secret Service | The name of the program or script without its path. If that says nothing, as for Java, the group of the session | What they have saved themselves, and what oo7 had if the name fits | What another one has saved, all of it with one question |
 
 - **"Doma's own file"** is what [the guard](SECURITY.md#becoming-root) finds out as root, with `Guard::who`: the same file on the disk as in an installed system, nothing loaded into it, and **the session manager** has started it. A start by systemd isn't enough, because every program can ask systemd for one, with a false desktop around it that clicks by itself.
-- **Typed** is only `ssh`, `ssh` below `git`, `ssh-keygen` below `git`, and `gh`, each of them the system's own file, and nothing in between. It is good for one sign-in, at a server that has proven itself and to which the typed words lead. `rights.rs` has the chains that look like it and aren't.
+- **Typed** is only `ssh`, `ssh` below `git`, `ssh-keygen` below `git`, and `gh`, each of them the system's own file or an app of your profile, and nothing in between. It is good for one sign-in, at a server that has proven itself and to which the typed words lead. `rights.rs` has the chains that look like it and aren't.
+- **A token goes only where its entry says.** A project can call its own registry `crates-io`, or bring settings that send Git somewhere else. So `cargo` and Git name the server that they are about to ask, and for another one than in the entry nobody gets anything, and nobody is asked.
 - **Whatever touches an entry that is there** asks and names that one by its own title. A program can't say where an entry belongs, whether it asks or whether it signs, and it hears only after a yes that another value is there. Otherwise it could try passwords.
 - **The window checks the other half:** its connection to the desktop has to come from the session manager, too. It can't be debugged. Menu commands over `desktop.sock` come only from the real Search, so no program can click **Copy** from outside.
 - **Values ask even if the owner typed the command,** because a program that was typed can [turn into another one](SECURITY.md#becoming-root) and read what comes out. For `git push` that would only use a key, and is in the log.
-- **Logins and notes don't exist for programs.** The answer is the same as for a name that nobody has.
+- **Logins and notes don't exist for programs.** The answer is the same as for a name that nobody has. For the same reason, no title of a window has the name of an entry, because every program can ask for those, and what the window remembers for the next time has none either.
 - **A private key never leaves,** except by **Export** or **Copy** in the window.
 
 ## Questions and the log
@@ -322,6 +346,17 @@ The service asks through [the guard](SECURITY.md#becoming-root), which has a win
 - **What is proven, and what is only said:** `ssh` hands over a signature of the server at the start (`session-bind@openssh.com`), and what it wants signed later belongs to that connection. For a commit, the service compares the text with the checksum. Branches, numbers and commands are only said.
 - **The log is the guard's,** `Kind::Key`: `program` has the short words (*Push to github.com*), `what` the exact ones, `used` the entry, and `item` its number with the sort of use. Lines about logins, notes and apps are `private`: only a real part of Doma reads them, or `doma` typed in a terminal. `seen` says that the program got the value itself. `doma hit` reads that after a bad crate: what was seen has to be replaced.
 - **The log and "used last" stay on this computer.** Otherwise each use would be a commit.
+
+## Between `gh` and GitHub
+
+**What Doma reads has to be what GitHub gets.** Otherwise a request could say *read* here and *delete* there. So `crates/key-programs/src/github.rs` writes a request with your token anew:
+
+- One server, one length and one token. A second one of each is refused.
+- Only headers that are known. `X-HTTP-Method-Override` isn't, and neither is what comes next year.
+- No forms, because a server also looks for the method in there.
+- The text for GraphQL has each name once, and no name that nobody here knows. What such a text does is worked out by `crates/keys/src/github.rs` in the service. What can't be told is refused without a question.
+
+The token goes only to `api.github.com` and `uploads.github.com`. A request with a token of somebody else, such as from `GH_TOKEN`, goes through as it is, and downloads from other servers get none. If your profile names a proxy (`network.proxy`), it goes through that.
 
 ## Firefox
 
@@ -416,6 +451,7 @@ It can stop after every step, because of the network, the lock or a power cut. *
 | --- | --- | --- |
 | **A program that runs as you** | Names of SSH keys, tokens and projects, and what they were used for. Can ask, and gets a pause after three no. Hears on the session bus what apps such as Chromium and `gh` fetch without encryption, and can start Chromium itself. With a false Firefox, up to five guesses an hour for a site whether a login is there | Values, and the list of your logins |
 | **A hook below a `git push` that you typed** | One sign-in at that server, in place of yours | Any other server |
+| **A program that you typed yourself** | It can turn into `gh`, and read or do everyday work at GitHub as if you had typed that. It is in the log | The token, and everything that asks each time |
 | **A program that you allowed** | The use of this key at this server until the permission ends. It can push something else than it said | The key itself, and other servers |
 | **A program that got a value** | That value, for good | Anything else |
 | **A website** | What you fill in there. A bad script on the right site reads that, too. A passkey says to it that Doma has checked who you are, though it was only a click | Anything without your click, other sites, passkeys |
@@ -456,5 +492,6 @@ The service takes about 5 MB and never wakes up by itself, unless you have signe
 - **The sign-in** is tried with the real PAM, greetd, logind and `passwd` in a small machine that is made in a minute, without root on your computer: `services/keys/trial/try.sh`. `vm-keys` does it with all of Doma.
 - **The service** is tried without its sockets in `services/keys/tests`: a folder, a made-up guard, and something that holds files as systemd does.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
+- **`gh`, Cargo and Git** are the real ones in the tests, with a made-up GitHub, a made-up registry and a made-up server. The build server has no `gh`, so that test says what to do.
 
-**Nobody has tried yet:** a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.

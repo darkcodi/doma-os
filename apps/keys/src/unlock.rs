@@ -139,6 +139,7 @@ impl Part for Unlock {
             Step::Words => text_area("unlock.field", self.typed.reveal())
                 .hint("All 24 words, one after the other")
                 .name("The 24 words")
+                .bar_when_needed()
                 .share(0.0)
                 .height(cx.look().size.keys.words),
             _ => password_field("unlock.field", self.typed.reveal()).name("Password"),

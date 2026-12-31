@@ -178,6 +178,8 @@ struct World {
     runs: BTreeSet<(i32, u64)>,
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
+    /// How often somebody has handed one over.
+    drafts: usize,
     only_i_read_it: bool,
     one_password: crate::one_password::OnePassword,
     /// The set of another computer, before this one belongs to it.
@@ -392,6 +394,34 @@ impl Fake {
     pub fn set_apps_open(&self, open: bool) {
         let mut world = self.world();
         world.status.apps_open = open;
+        world.changed();
+    }
+
+    /// As the screen does it. Whoever watches has a moment to hand over what is half typed, and with nobody there it happens at once.
+    pub fn lock(&self) {
+        self.tell(Event::Closing);
+        let before = {
+            let mut world = self.world();
+            if world.feeds.is_empty() {
+                return world.set_state(State::Locked);
+            }
+            world.drafts
+        };
+        let keys = self.clone();
+        std::thread::spawn(move || {
+            let has_come = || keys.world().drafts > before;
+            let until = std::time::Instant::now() + Duration::from_millis(250);
+            while !has_come() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            keys.set_state(State::Locked);
+        });
+    }
+
+    /// A full disk, or no guard.
+    pub fn has_problem(&self, problem: &str) {
+        let mut world = self.world();
+        world.status.problem = problem.into();
         world.changed();
     }
 
@@ -1021,8 +1051,8 @@ impl Core for Fake {
                 return Ok(Reply::Status(world.status.clone()));
             }
             Request::Lock => {
-                feed(&mut world.feeds, &Event::Closing);
-                world.set_state(State::Locked);
+                drop(world);
+                self.lock();
                 return Ok(Reply::Done);
             }
             Request::Look => {
@@ -1108,7 +1138,10 @@ impl Core for Fake {
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
             Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
-            Request::KeepDraft { draft } => world.draft = draft,
+            Request::KeepDraft { draft } => {
+                world.draft = draft;
+                world.drafts += 1;
+            }
             Request::Draft => return Ok(Reply::Secret(world.draft.clone().unwrap_or_default())),
             Request::LeakQuestions => return Ok(Reply::Leaks(vec!["0A1B2".into()])),
             Request::Leaked { answer, .. } => {

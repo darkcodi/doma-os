@@ -144,6 +144,7 @@ impl New {
             passphrase: Some(Secret::new("disk")),
             recovery_key: recovery.map(Secret::new),
             push: false,
+            keys: None,
         }
     }
 
@@ -403,6 +404,7 @@ fn from_the_owners_repository() {
     assert!(new.untouched());
     let installed = new.install(Order {
         push: true,
+        keys: None,
         ..new.order(&wanted, None)
     });
     assert!(installed.locked);
@@ -481,6 +483,7 @@ fn an_earlier_version_of_the_repository() {
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
     let installed = new.install(Order {
         push: true,
+        keys: None,
         ..new.order(&wanted, Some(&old.recovery))
     });
     // It can't push over the newer version, and says so. Everything else is done.
@@ -554,6 +557,7 @@ fn only_an_installation_that_worked_is_pushed() {
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
     let order = || Order {
         push: true,
+        keys: None,
         ..new.order(&wanted, None)
     };
     new.computer.fail("nixos-install", "I/O error");
@@ -597,6 +601,7 @@ fn stopping_while_it_is_pushed_only_leaves_that_out() {
     new.installer.verify(&wanted, &Job::quiet()).unwrap();
     let order = Order {
         push: true,
+        keys: None,
         ..new.order(&wanted, None)
     };
     let job = common::stop_when(
@@ -782,4 +787,159 @@ fn a_repository_without_named_computers_keeps_its_original_layout() {
     assert!(!profile.join("hosts/thinkpad/installation").exists());
     assert!(!profile.join("hosts/thinkpad/doma.toml").exists());
     assert_eq!(read(new.cleared(".aws/credentials")), "aws secret");
+}
+
+/// Every computer is lost, and with them the password of the Git host, which was in Doma Keys. There is the paper with the 24 words, and the
+/// Git host knows the key that follows from them.
+#[test]
+fn the_paper_alone_brings_everything_back() {
+    use doma_vault::{Entry, Files, InMemory, Stamp, Vault};
+    use std::sync::Arc;
+    let find = |name: &str| {
+        let folders = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(&folders)
+            .map(|folder| folder.join(name))
+            .find(|path| path.exists())
+    };
+    let Some(sshd) = find("sshd") else {
+        eprintln!("there is no sshd here, so this test shows nothing");
+        return;
+    };
+    let old = Old::new();
+    let folder = host(&old);
+    let words = RecoveryKey::parse(&old.recovery).unwrap();
+    let quiet = doma_history::Cancel::new();
+
+    // What the old computer had in Doma Keys.
+    let place = old.folder.path().join("vault");
+    let mut vault = Vault::begin(&place, Arc::<InMemory>::default(), "thinkpad").unwrap();
+    vault.set_words(&words, 1).unwrap();
+    let at = Stamp {
+        time: 1_767_000_000_000,
+        by: "thinkpad".into(),
+    };
+    let mut github = Entry::new("login", at.clone());
+    github.set("title", Some("GitHub"), at.clone());
+    github.set("password", Some("of the Git host"), at);
+    vault.add(github).unwrap();
+    let repository = Repository::open(&old.profile(), Options::default()).unwrap();
+    let there = repository.get_sealed(&folder, &quiet).unwrap();
+    let set = vault.to_send(&Files::new(), 1_767_000_000_000);
+    let sent = repository.send_sealed(&folder, &there, &set.unwrap().unwrap(), false, &quiet);
+    assert_eq!(sent.unwrap(), doma_history::SealedSent::Done);
+
+    // The Git host lets in nobody but the key of the paper, and only for reading.
+    let new = New::with_any_drive();
+    let server = old.folder.path().join("server");
+    fs::create_dir(&server).unwrap();
+    let made = std::process::Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-f"])
+        .arg(server.join("host"))
+        .status();
+    assert!(made.unwrap().success());
+    let git = find("git").unwrap();
+    let allowed = format!(
+        "restrict,command=\"{} upload-pack '{folder}'\" {}\n",
+        git.display(),
+        words.git_key().public()
+    );
+    fs::write(server.join("allowed"), allowed).unwrap();
+    let config = format!(
+        "HostKey {0}/host\nAuthorizedKeysFile {0}/allowed\nStrictModes no\nUsePAM no\nPidFile none\n\
+         PasswordAuthentication no\nKbdInteractiveAuthentication no\n",
+        server.display()
+    );
+    fs::write(server.join("config"), config).unwrap();
+    let programs = new.computer.places.programs.clone().unwrap();
+    let ssh = programs.join("ssh");
+    let _ = fs::remove_file(&ssh);
+    let proxy = format!("{} -i -f {}/config", sshd.display(), server.display());
+    let script = format!(
+        "#!/bin/sh\nexec {} -F /dev/null -o 'ProxyCommand={proxy}' \"$@\"\n",
+        find("ssh").unwrap().display()
+    );
+    fs::write(&ssh, script).unwrap();
+    fs::set_permissions(&ssh, PermissionsExt::from_mode(0o755)).unwrap();
+    let user = std::env::var("USER").unwrap_or_else(|_| "nobody".into());
+    let address = format!("ssh://{user}@host.test{folder}");
+
+    let paper = Secret::new(&old.recovery);
+    new.installer.git_key(&Job::quiet()).unwrap();
+    let without = new.installer.versions(&address, &Job::quiet());
+    assert_eq!(without.unwrap_err().kind, Kind::UnknownKey);
+    // Words of another paper open nothing here, and nothing of them stays.
+    let other = Secret::new(RecoveryKey::generate().words().as_str());
+    let other = new
+        .installer
+        .versions_with(&address, Some(&other), &Job::quiet());
+    assert_eq!(other.unwrap_err().kind, Kind::UnknownKey);
+    let versions = new
+        .installer
+        .versions_with(&address, Some(&paper), &Job::quiet());
+    let versions = versions.unwrap();
+    assert!(!new.computer.places.work.join("paper-key").exists());
+    let found = new.installer.keys(&paper, &Job::quiet()).unwrap().unwrap();
+    assert_eq!((found.entries, found.by.as_str()), (1, "thinkpad"));
+    assert_eq!(found.computers, ["thinkpad"]);
+    assert!(found.is_vouched && found.at.unwrap().starts_with("2025-12-29"));
+
+    let wanted = Wanted {
+        keyboard: None,
+        time_zone: "UTC".into(),
+        desktop: Desktop::Repository {
+            address: address.clone(),
+            version: versions[0].id.clone(),
+        },
+        which: known("thinkpad"),
+    };
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let installed = new.install(Order {
+        keys: Some(paper),
+        ..new.order(&wanted, Some(&old.recovery))
+    });
+    assert!(!installed.locked);
+    assert!(
+        installed.notes[0].contains("after the first sign-in"),
+        "{installed:?}"
+    );
+
+    // For the first sign-in, with the password of the account.
+    let state = new.computer.new_disk("persistent/system/var/lib/doma-keys");
+    let arrival = state.join("arrive");
+    let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode(&state), mode(&arrival)), (0o700, 0o600));
+    let arrival = fs::read(arrival).unwrap();
+    let has = |text: &str| {
+        arrival
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    };
+    assert!(!has("GitHub") && !has("of the Git host"));
+    let place = new.computer.places.work.join("first sign-in");
+    let mut keys = Vault::begin(&place, Arc::<InMemory>::default(), "thinkpad").unwrap();
+    assert!(keys.unpack(&arrival, b"another", 2).is_err());
+    keys.unpack(&arrival, b"geheim", 2).unwrap();
+    let (_, github) = keys.entries().next().unwrap();
+    assert_eq!(github.get("password"), Some("of the Git host"));
+    // The words themselves are nowhere on the new disk, and neither is what is in there.
+    let mut folders = vec![new.computer.new_disk("")];
+    while let Some(folder) = folders.pop() {
+        for file in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = file.path();
+            let Ok(kind) = file.file_type() else { continue };
+            if kind.is_dir() {
+                folders.push(path);
+            } else if kind.is_file() {
+                let bytes = fs::read(&path).unwrap_or_default();
+                for secret in ["of the Git host", &old.recovery] {
+                    let mut parts = bytes.windows(secret.len());
+                    assert!(
+                        !parts.any(|part| part == secret.as_bytes()),
+                        "{}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
 }

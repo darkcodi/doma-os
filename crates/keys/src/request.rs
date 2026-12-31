@@ -298,9 +298,17 @@ pub enum Find {
 pub enum Wants {
     /// `doma keys run -- cargo run`
     Start { command: String },
-    /// Only for a token of a registry, and such a token is for nothing else. The registry comes from the entry.
-    Publish { what: String, package: String },
-    /// For Docker, AWS, or Git over https. If the entry belongs somewhere else, the answer is [`Refusal::OtherServer`].
+    /// Only for a token of a registry. The registry comes from the entry.
+    Publish {
+        what: String,
+        package: String,
+        /// Where the token goes. If the entry belongs somewhere else, the answer is [`Refusal::OtherServer`]. A project can bring a registry
+        /// of its own under a name that the owner uses.
+        #[serde(default)]
+        server: Option<String>,
+    },
+    /// For Docker, AWS, Git over https, or to read from a registry that isn't public. If the entry belongs somewhere else, the answer is
+    /// [`Refusal::OtherServer`].
     Server { name: String },
     /// `doma keys get`
     Print,
@@ -487,6 +495,9 @@ pub struct Name {
     pub values: Vec<String>,
     #[serde(default)]
     pub ends: Option<jiff::civil::Date>,
+    /// See [`field::FROM`](crate::field::FROM). A helper looks here whether there is anything for it, before it asks for a value.
+    #[serde(default)]
+    pub from: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

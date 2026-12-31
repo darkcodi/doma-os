@@ -1,0 +1,139 @@
+//! What the profile of this computer has to do with the 24 words: there is one paper for everything, so the words of Doma Keys also open the
+//! passwords and encrypted files of the profile. And the address of the repository in which all of it is. Package 7.
+
+use doma_bus::ProfileProxy;
+use doma_bus::types::{Access, Secrets};
+use doma_secrets::RecoveryKey;
+use std::cell::RefCell;
+use std::io::Write;
+use std::sync::Arc;
+use std::time::Duration;
+use zeroize::Zeroizing;
+
+const PATIENCE: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Own {
+    /// The mark of the recovery key that it has, `7C429B16D830`.
+    pub mark: Option<String>,
+    /// There is a recovery key, and this computer can't read what it opens yet.
+    pub is_closed: bool,
+    /// Of the owner's repository.
+    pub address: Option<String>,
+}
+
+/// What came of handing the words over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Took {
+    /// It had them already.
+    Same,
+    /// It had none.
+    First,
+    /// It had others. They open only earlier versions now.
+    Another,
+    /// They have let this computer in.
+    LetIn,
+}
+
+/// Everything in here may wait, so call it from a thread of its own.
+pub trait Profile: Send + Sync {
+    fn read(&self) -> Result<Own, String>;
+    fn take(&self, words: &str) -> Result<Took, String>;
+}
+
+thread_local! {
+    static OTHER: RefCell<Option<Arc<dyn Profile>>> = const { RefCell::new(None) };
+}
+
+/// From now on, this thread has another profile. For tests.
+pub fn is(profile: Arc<dyn Profile>) {
+    OTHER.set(Some(profile));
+}
+
+pub(crate) fn profile() -> Arc<dyn Profile> {
+    OTHER
+        .with_borrow(Clone::clone)
+        .unwrap_or_else(|| Arc::new(Here))
+}
+
+struct Here;
+
+fn sentence(error: zbus::Error) -> String {
+    match error {
+        zbus::Error::MethodError(_, Some(why), _) => why,
+        error => {
+            tracing::warn!("the profile service: {error}");
+            "The part of Doma that has your profile doesn't answer.".into()
+        }
+    }
+}
+
+/// Through a pipe, so that nothing that listens on the bus hears them.
+fn hidden(words: &str) -> zbus::Result<zbus::OwnedFd> {
+    let (reader, mut writer) = std::io::pipe()?;
+    writer.write_all(words.as_bytes())?;
+    Ok(std::os::fd::OwnedFd::from(reader).into())
+}
+
+fn on_the_bus<T, W>(work: impl FnOnce(ProfileProxy<'static>) -> W) -> Result<T, String>
+where
+    W: Future<Output = zbus::Result<T>>,
+{
+    let failed = |error: std::io::Error| error.to_string();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    runtime.map_err(failed)?.block_on(async {
+        let asked = async {
+            let bus = zbus::Connection::session().await?;
+            work(ProfileProxy::new(&bus).await?).await
+        };
+        match tokio::time::timeout(PATIENCE, asked).await {
+            Ok(done) => done.map_err(sentence),
+            Err(_) => Err("The part of Doma that has your profile doesn't answer.".into()),
+        }
+    })
+}
+
+fn is_closed(access: &str) -> bool {
+    let access = serde_json::from_str::<Access>(access);
+    matches!(access, Ok(Access::Asking { .. } | Access::NotAllowed))
+}
+
+impl Profile for Here {
+    fn read(&self) -> Result<Own, String> {
+        let (access, secrets, setup) = on_the_bus(|profile| async move {
+            let (access, secrets) = (profile.access().await?, profile.secrets().await?);
+            // A profile that is broken right now has no address, and the words count all the same.
+            Ok((access, secrets, profile.setup().await.unwrap_or_default()))
+        })?;
+        let secrets: Secrets = serde_json::from_str(&secrets).unwrap_or_default();
+        let setup: Option<doma_profile::Setup> = serde_json::from_str(&setup).ok();
+        Ok(Own {
+            is_closed: is_closed(&access),
+            mark: secrets.recovery_id,
+            address: setup.and_then(|setup| setup.git.private),
+        })
+    }
+
+    fn take(&self, words: &str) -> Result<Took, String> {
+        let own = self.read()?;
+        let typed = RecoveryKey::parse(words).map_err(|error| error.to_string())?;
+        let took = match own {
+            Own {
+                is_closed: true, ..
+            } => Took::LetIn,
+            Own { mark: None, .. } => Took::First,
+            Own { mark, .. } if mark.as_deref() == Some(&typed.id()) => return Ok(Took::Same),
+            _ => Took::Another,
+        };
+        let words = Zeroizing::new(typed.words().to_string());
+        on_the_bus(|profile| async move {
+            match took {
+                Took::LetIn => profile.recover(hidden(&words)?.into()).await,
+                _ => profile.set_recovery_key(hidden(&words)?.into()).await,
+            }
+        })?;
+        Ok(took)
+    }
+}

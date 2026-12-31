@@ -185,6 +185,7 @@ fn the_menu_is_that_of_the_mock() {
             "Control Panel",
             "Device Manager",
             "Doma Explorer",
+            "Doma Keys",
             "Doma Update",
             "Event Viewer",
             "History",

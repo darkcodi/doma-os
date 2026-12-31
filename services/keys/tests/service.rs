@@ -330,6 +330,43 @@ fn a_locked_screen_leaves_only_apps_names_and_what_is_allowed() {
 }
 
 #[test]
+fn what_is_allowed_behind_a_locked_screen_goes_with_its_permission() {
+    let computer = Pc::new();
+    let service = computer.service();
+    computer.spawn(doma_keys_service::lock::watch_permissions(service.clone()));
+    sign_in(&service, "amber");
+    let read = Use::Read {
+        server: "ghcr.io".into(),
+    };
+    for (id, title) in [(1, "Docker"), (2, "Other")] {
+        let entry = put_in(&service, token(title, &format!("docker:{title}"), "value"));
+        computer.guard.has_allowed(Grant {
+            id,
+            kind: Sort::Key,
+            item: read.item(&entry),
+            until: Timestamp::now().checked_add(1.hour()).unwrap(),
+            ..Grant::default()
+        });
+    }
+    service.lock();
+    let titles = || {
+        let rows = core(&service).rows().into_iter();
+        rows.map(|row| row.title).collect::<Vec<_>>()
+    };
+    assert_eq!(titles().len(), 2);
+    let window = core(&service).watch();
+    computer.takes_back(1);
+    while titles() != ["Other"] {
+        waits_for(&window, |event| *event == Event::Changed);
+    }
+    // A program that has ended, or 4 hours that are over.
+    computer.takes_back(2);
+    while !titles().is_empty() {
+        waits_for(&window, |event| *event == Event::Changed);
+    }
+}
+
+#[test]
 fn whoever_unlocks_it_in_the_last_second_has_it_open() {
     let mut computer = Pc::new();
     computer.times.drafts = Duration::from_secs(3);
@@ -342,6 +379,14 @@ fn whoever_unlocks_it_in_the_last_second_has_it_open() {
         assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
     });
     assert_eq!(service.status().state, State::Open);
+
+    // And whoever locks the screen right after the sign-in, before it is open.
+    service.signed_out();
+    let trying = service.begins();
+    service.lock();
+    service.signed_in(trying, b"amber");
+    assert_eq!(service.status().state, State::Locked);
+    assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
     computer.closes_with_screen = false;
     let service = computer.service();
     service.screen_is_locked();

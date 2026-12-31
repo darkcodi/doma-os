@@ -8,7 +8,7 @@ use crate::rows::{self, Where};
 use crate::values::Which;
 use crate::when;
 use doma_guard::clean;
-use doma_keys::{KINDS, Kind, Row, State, Travel, field};
+use doma_keys::{KINDS, Kind, Row, State, Travel};
 use doma_toolkit::*;
 
 pub const MAIN: &str = "keys";
@@ -232,6 +232,11 @@ fn closed(app: &Keys) -> View {
         Some(id) => Some(button(id, "Try again").on_return().first_focus()),
         None => None,
     };
+    let problem = app
+        .status
+        .as_ref()
+        .map(|status| clean(&status.problem, 300));
+    let problem = problem.filter(|problem| !problem.is_empty());
     let words = column([
         text(what).text(Type::Title).id("keys.closed"),
         paragraph(more)
@@ -239,6 +244,13 @@ fn closed(app: &Keys) -> View {
             .soft()
             .max_width(360.0),
     ])
+    // A full disk, or no guard.
+    .children(problem.map(|problem| {
+        paragraph(problem)
+            .id("keys.problem")
+            .max_width(360.0)
+            .margins(6.0, 0.0, 0.0, 0.0)
+    }))
     .gap(2.0);
     let middle = column(
         [row([icon(picture, 32.0), words])
@@ -558,6 +570,14 @@ fn nothing_here(app: &Keys) -> View {
     empty("keys.empty", what, more).surface(Part::Sunk)
 }
 
+/// The column **For**. An app has a name that people know: `Signal`, and not `org.signal.signal`.
+fn about(row: &Row) -> String {
+    match row.kind {
+        Kind::App => clean(&doma_keys::apps::people(&row.about, &row.title), 60),
+        _ => clean(&row.about, 100),
+    }
+}
+
 fn items(app: &Keys, cx: &ViewCx) -> View {
     if app.list.is_empty() {
         return nothing_here(app);
@@ -593,7 +613,7 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
             let never = row.used.is_none() && row.deleted.is_none();
             let cells = [
                 named(rows::icon(&row.kind), title.as_str(), false),
-                text(clean(&row.about, 100)).cut_end(),
+                text(about(row)).cut_end(),
                 text(used).cut_end().when(never, View::soft),
                 text(by).cut_end(),
             ];
@@ -601,7 +621,7 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
                 .row(cx, cells)
                 .id(format!("{ROW}{}", row.id))
                 .name(title)
-                .value(clean(&row.about, 100))
+                .value(about(row))
                 .with_menu()
         })
         .bar_when_needed()
@@ -772,9 +792,4 @@ pub fn count_words(app: &Keys) -> String {
         }
         _ => pieces(all, "item"),
     }
-}
-
-/// Whether this is a field that people see as **the** value of an entry.
-pub fn is_main(kind: &Kind, name: &str) -> bool {
-    kind.main_field() == Some(name) || name == field::PASSWORD
 }
