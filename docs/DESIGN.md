@@ -199,7 +199,7 @@ A click in a field to sign in with opens a list right below it, in the look of a
 - **In a field for a new password,** the list opens also if you have no login there.
 - **While Doma Keys is locked,** it has one row: **Unlock Doma Keys…**
 
-**After a sign-in,** a balloon asks *Save this login?*, with **Save** and **Not for this site**: *sam at npmjs.com, in Doma Keys. Firefox fills it in next time.* If another password is there, it asks *Change this login?*, and **Replace…** opens a list at the pointer with one row, *Replace the password of sam*.
+**After a sign-in,** a balloon asks *Save this login?*, with **Save** and **Not for this site**: *sam at npmjs.com, in Doma Keys. Firefox fills it in next time.* If another password is there, it asks *Change this login?*, and **Replace…** opens a list at the pointer with one row, *Replace the password of sam*. If something can't be saved after the click, a balloon *Not saved* says what and why.
 
 ### Keys with a picture
 
