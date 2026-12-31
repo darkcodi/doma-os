@@ -1037,7 +1037,7 @@ fn a_folder_is_protected_in_its_properties() {
     s.click("properties.2");
     s.look("free");
     s.click("properties.protect");
-    s.click("properties.protect.who.1");
+    s.click("properties.protect.who.2");
     s.click("properties.protect.allow");
     // The list has only the parts of Doma here.
     s.click("protected.pick.other");
@@ -1051,14 +1051,14 @@ fn a_folder_is_protected_in_its_properties() {
     s.look("careful");
     s.app.press("Return");
     s.app.wait();
-    assert_eq!(s.app.node("properties.protect.who.5").name, "restic");
+    assert_eq!(s.app.node("properties.protect.who.6").name, "restic");
     for scale in [1.0, 1.5, 2.0] {
         s.app.set_scale(scale);
         s.look(&format!("folder-{scale}"));
     }
     s.click("properties.ok");
     let programs = s.service().guard.rules().programs("~/Scratch");
-    assert_eq!(programs.len(), 5);
+    assert_eq!(programs.len(), 6);
     // The computer has no guard that answers.
     s.service().guard_is_gone = Some(doma_protected_windows::service::GONE.into());
     let gone = s.service().protection();

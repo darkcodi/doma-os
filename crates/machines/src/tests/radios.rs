@@ -29,12 +29,10 @@ pub fn test() {
     radios("On", "enabled");
 
     subtest("Both are off after a restart, although that comes at once");
+    // Only somebody who sits in front of the computer may turn the switch of the kernel.
+    machine().wait_until_succeeds_within("runuser -u amber -- test -w /dev/rfkill", PATIENCE);
     amber("use-bluetooth off");
-    // The switch of the kernel comes a moment after BlueZ is done.
-    machine().wait_until_succeeds_within(
-        "rfkill --noheadings --output SOFT list bluetooth | grep -x blocked",
-        SOON,
-    );
+    bluetooth_is_blocked();
     amber("nmcli radio wifi off");
     machine().shutdown();
     machine().start();

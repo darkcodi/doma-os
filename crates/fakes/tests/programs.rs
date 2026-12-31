@@ -61,11 +61,7 @@ struct Computer(TempDir);
 impl Computer {
     fn new() -> Self {
         let pc = Self(TempDir::new().unwrap());
-        for (name, text) in [
-            ("bin/gh", GH),
-            ("bin/curl", CURL),
-            ("tests/nix.sh", NIX),
-        ] {
+        for (name, text) in [("bin/gh", GH), ("bin/curl", CURL), ("tests/nix.sh", NIX)] {
             pc.write(name, text);
             fs::set_permissions(pc.0.path().join(name), fs::Permissions::from_mode(0o755)).unwrap();
         }

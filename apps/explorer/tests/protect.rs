@@ -134,11 +134,11 @@ fn a_folder_is_protected_with_a_tick_and_ok() {
     open(&mut s, "~", "Documents", DOCUMENTS);
     let before = shown(&s, DOCUMENTS);
     assert!(!before.tick.on && !before.tick.fixed && before.thing.is_none());
-    assert_eq!(names(&before)[0], ("Notepad", true));
+    assert_eq!(names(&before)[0], ("Doma Keys", true));
     assert!(!s.files.has_wishes(sheet(&s, DOCUMENTS)));
     s.click(DOCUMENTS, "properties.protect");
     // Not Paint.
-    s.click(DOCUMENTS, "properties.protect.who.1");
+    s.click(DOCUMENTS, "properties.protect.who.2");
     assert!(s.files.has_wishes(sheet(&s, DOCUMENTS)));
     assert_eq!(
         s.service.guard.rules(),
@@ -147,7 +147,7 @@ fn a_folder_is_protected_with_a_tick_and_ok() {
     );
     s.click(DOCUMENTS, "properties.apply");
     let programs = s.service.guard.rules().programs("~/Documents");
-    assert_eq!(programs.len(), 4);
+    assert_eq!(programs.len(), 5);
     assert!(!programs.contains(&"doma-paint:bin/doma-paint".into()));
     assert!(!s.files.has_wishes(sheet(&s, DOCUMENTS)));
     let after = shown(&s, DOCUMENTS);
@@ -155,7 +155,7 @@ fn a_folder_is_protected_with_a_tick_and_ok() {
     // One more goes, and then all of it.
     s.click(DOCUMENTS, "properties.protect.who.0");
     s.click(DOCUMENTS, "properties.apply");
-    assert_eq!(s.service.guard.rules().programs("~/Documents").len(), 3);
+    assert_eq!(s.service.guard.rules().programs("~/Documents").len(), 4);
     s.click(DOCUMENTS, "properties.protect");
     s.click(DOCUMENTS, "properties.ok");
     assert_eq!(s.service.guard.rules(), Rules::default());
