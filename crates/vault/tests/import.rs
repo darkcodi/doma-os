@@ -119,7 +119,10 @@ fn the_same_login_from_another_program_is_the_same_entry() {
             .with(field::FROM, from)
             .with(field::PUBLIC_KEY, "ssh-ed25519 AAAAmadeup")
     };
-    let two = [key("1password:k"), key("ssh:SHA256:x")];
+    let two = [
+        key("1password:k"),
+        key("ssh:SHA256:x").with(field::PUBLIC_KEY, "ssh-ed25519 AAAAmadeup sam@pc"),
+    ];
     assert_eq!(
         counts(&there.vault.import(&two, NOW).unwrap()),
         [1, 0, 1, 0]

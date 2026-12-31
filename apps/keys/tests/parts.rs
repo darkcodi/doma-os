@@ -74,14 +74,8 @@ thread_local! {
     static LIST: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-/// This test program reads its own files.
-#[test]
-fn reader() {
-    doma_key_import::reader::testing::reader();
-}
-
 fn stage(keys: Fake, make: Make) -> Stage {
-    doma_key_import::reader::testing::read_here("reader");
+    doma_key_import::reader::testing::read_with(env!("CARGO_BIN_EXE_doma-key-reader").into());
     let folder = tempfile::tempdir().unwrap();
     let socket = folder.path().join("owner");
     keys.serve(&socket, Role::Window).unwrap();
@@ -96,7 +90,7 @@ fn stage(keys: Fake, make: Make) -> Stage {
     let mut app = Harness::new(APP, move |_: Start, cx: &mut Cx<Msg>| {
         *its_sender.lock().unwrap() = Some(cx.sender());
         let mut part = make().unwrap();
-        part.message(Msg::Opened, cx);
+        part.opened(cx);
         Alone {
             part: Some(part),
             made: its_made.clone(),

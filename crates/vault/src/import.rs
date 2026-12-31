@@ -52,7 +52,11 @@ fn identity<'a>(kind: &str, get: impl Fn(&str) -> Option<&'a str>) -> Option<[u8
             let user = some(field::USER).unwrap_or_default();
             [site, user, some(field::PASSWORD)?]
         }
-        Kind::SshKey => [some(field::PUBLIC_KEY)?, "", ""],
+        // Without the comment behind it.
+        Kind::SshKey => {
+            let mut words = some(field::PUBLIC_KEY)?.split_whitespace();
+            [words.next()?, words.next()?, ""]
+        }
         _ => return None,
     };
     let mut sum = Sha256::new_with_prefix(kind);

@@ -1,4 +1,5 @@
-//! The real program that reads a file, with usual and with hostile ones.
+//! The program that reads a file, with usual and with hostile ones. This test program is its own reader, with the same rights as the real one,
+//! which is in `apps/keys` and has only one line.
 
 use doma_key_import::reader::{read, testing};
 use doma_key_import::{Import, Question, Source, Trouble};
@@ -8,8 +9,13 @@ use std::fs::File;
 use std::io::{Seek, Write};
 use std::time::{Duration, Instant};
 
+#[test]
+fn itself() {
+    testing::reader();
+}
+
 fn ask(content: &[u8], name: &str, passphrase: &str) -> Result<Import, Trouble> {
-    testing::read_with(env!("CARGO_BIN_EXE_doma-key-reader").into());
+    testing::read_here("itself");
     let mut file = tempfile::tempfile().unwrap();
     file.write_all(content).unwrap();
     file.rewind().unwrap();
@@ -127,7 +133,7 @@ fn a_hostile_file_gets_a_sentence_and_nothing_else() {
 
 #[test]
 fn a_file_that_nobody_can_read_is_a_sentence() {
-    testing::read_with(env!("CARGO_BIN_EXE_doma-key-reader").into());
+    testing::read_here("itself");
     let folder = File::open("/").unwrap();
     let why = read(&folder, &Question::default()).unwrap_err();
     assert_eq!(why, Trouble::Other("This file can't be read.".into()));

@@ -324,6 +324,10 @@ impl Window for Leaks {
         }
     }
 
+    fn opened(&mut self, cx: &mut Cx<Msg>) {
+        part::ask(cx, KEY, QUESTIONS, Request::LeakQuestions);
+    }
+
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) -> Stays {
         match (event.id.as_str(), event.what) {
             ("", What::Close | What::Cancel) | ("leaks.close", What::Activate) => {
@@ -336,9 +340,8 @@ impl Window for Leaks {
         Stays::Open
     }
 
-    fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) -> Stays {
+    fn message(&mut self, message: Msg, _: &mut Cx<Msg>) -> Stays {
         match message {
-            Msg::Opened => part::ask(cx, KEY, QUESTIONS, Request::LeakQuestions),
             Msg::Happened(Happened::Status(status)) if status.state != State::Open => {
                 self.stops.store(true, Ordering::Relaxed);
             }

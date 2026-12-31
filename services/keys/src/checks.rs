@@ -7,6 +7,7 @@ mod leaks;
 mod weak;
 
 use crate::core::{Here, Open, id};
+use doma_key_programs::keys::tidy;
 use doma_keys::{
     About, Bytes, Exported, Hint, How, Id, Kind, NewEntry, Refusal, Reply, Request, field, host,
 };
@@ -160,9 +161,29 @@ pub fn more(open: &mut Open, request: Request) -> Result<Reply, Refusal> {
             leaks::answered(open, &question, &answer)?;
             Ok(Reply::Done)
         }
-        Request::Import { entries } => import(open, &entries, Timestamp::now()),
+        Request::Import { mut entries } => {
+            entries.iter_mut().for_each(one_form);
+            import(open, &entries, Timestamp::now())
+        }
         Request::Export { how } => export(open, how),
         _ => Err(Refusal::NotKnown),
+    }
+}
+
+/// An SSH key gets the form that every other one has, or it would be another value each time. One that the agent can't use, such as a very
+/// short RSA key, becomes a note, so that it neither gets lost nor stops the others.
+fn one_form(entry: &mut NewEntry) {
+    if tidy(entry).is_ok() {
+        return;
+    }
+    entry.kind = Kind::Note;
+    for (name, _) in &mut entry.fields {
+        let other = match name.as_str() {
+            field::PRIVATE_KEY => format!("{}Private key", field::HIDDEN),
+            field::PUBLIC_KEY => format!("{}Public key", field::MORE),
+            _ => continue,
+        };
+        *name = other;
     }
 }
 
@@ -355,6 +376,26 @@ pub(crate) mod tests {
             bring(&mut open, vec![login("npm", "sam", "one")]),
             [0, 0, 0, 1]
         );
+    }
+
+    #[test]
+    fn a_key_that_nobody_can_use_is_a_note_and_a_right_one_is_there_once() {
+        let (_folder, mut open) = empty();
+        let made_up = NewEntry::ssh_key("Old", Secret::new("made-up"))
+            .with(field::PUBLIC_KEY, "ssh-dss AAAA");
+        let new = doma_key_programs::keys::Key::new("sam@pc").unwrap();
+        let file = Secret::new(new.file().unwrap().as_str());
+        let right = NewEntry::ssh_key("PC", file).with(field::FROM, &new.origin());
+        let both = || vec![made_up.clone(), right.clone()];
+        assert_eq!(bring(&mut open, both()), [2, 0, 0, 0]);
+        let of = |title: &str| open.row(&find(&open, title)).unwrap();
+        assert_eq!((of("Old").kind, of("PC").kind), (Kind::Note, Kind::SshKey));
+        assert!(new.line().starts_with(of("PC").public_key.trim()));
+        let old = crate::core::path(&find(&open, "Old"));
+        let old = open.vault.get(&old).unwrap();
+        assert_eq!(old.get("hidden/Private key"), Some("made-up"));
+        // The key is known again. The note has nothing to be known by.
+        assert_eq!(bring(&mut open, vec![right.clone()]), [0, 0, 1, 0]);
     }
 
     #[test]

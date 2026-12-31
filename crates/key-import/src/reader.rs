@@ -131,7 +131,7 @@ pub mod testing {
         }
     }
 
-    /// Names the program itself, for the tests of it.
+    /// Names the program itself, for the tests of the package that has it.
     pub fn read_with(program: PathBuf) {
         let _ = READER.set((program, Vec::new()));
     }

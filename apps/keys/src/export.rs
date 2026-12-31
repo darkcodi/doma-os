@@ -357,6 +357,11 @@ impl Window for Export {
         )
     }
 
+    fn opened(&mut self, cx: &mut Cx<Msg>) {
+        part::ask(cx, KEY, STATUS, Request::Status);
+        part::ask(cx, KEY, ROWS, Request::Rows { apps: false });
+    }
+
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) -> Stays {
         let is_free = self.busy.is_empty();
         match (event.id.as_str(), event.what) {
@@ -394,10 +399,6 @@ impl Window for Export {
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) -> Stays {
         match message {
-            Msg::Opened => {
-                part::ask(cx, KEY, STATUS, Request::Status);
-                part::ask(cx, KEY, ROWS, Request::Rows { apps: false });
-            }
             Msg::Happened(Happened::Status(status)) => self.was_told(status),
             Msg::Answer { what, answer, .. } => match (what, answer) {
                 (STATUS, Ok(Reply::Status(status))) => self.was_told(status),
