@@ -1,7 +1,7 @@
 //! Downloads a file that is known beforehand by its size and checksum, so it doesn't matter who delivers it, or how often it
 //! breaks off. What has arrived stays: the next attempt goes on where this one stopped, also after a restart.
 //!
-//! The installer fetches the missing parts of a system with it, and Try Doma the image.
+//! The installer fetches the missing parts of a system with it.
 
 use sha2::{Digest, Sha256};
 use std::fs::{File, TryLockError};
@@ -87,7 +87,7 @@ pub fn hash(
 }
 
 /// Where a file is until it is complete.
-pub fn part_of(place: &Path) -> PathBuf {
+fn part_of(place: &Path) -> PathBuf {
     let mut part = place.to_owned().into_os_string();
     part.push(".part");
     part.into()
@@ -128,7 +128,7 @@ impl Wanted {
             .map_err(at(&part))?;
         // Two at once would write into each other's bytes. Some disks know no locks, and there it goes on without one.
         if let Err(TryLockError::WouldBlock) = file.try_lock() {
-            let busy = io::Error::other("another window is downloading it already");
+            let busy = io::Error::other("another program is downloading it already");
             return Err(at(&part)(busy));
         }
 
@@ -265,5 +265,42 @@ impl Wanted {
                 )))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Quiet;
+
+    impl Watch for Quiet {
+        fn is_stopped(&self) -> bool {
+            false
+        }
+
+        fn pause(&self, _: Duration) -> bool {
+            false
+        }
+
+        fn arrived(&mut self, _: u64) {}
+    }
+
+    #[test]
+    fn a_second_download_leaves_the_file_to_the_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let place = folder.path().join("system");
+        let first = File::create(part_of(&place)).unwrap();
+        first.lock().unwrap();
+        let wanted = Wanted {
+            // Nobody may be asked.
+            addresses: vec!["http://127.0.0.1:1/system".into()],
+            size: 1,
+            sha256: String::new(),
+        };
+        let Err(Trouble::Disk(_, why)) = wanted.fetch(&agent(), &place, &mut Quiet) else {
+            panic!("it has downloaded into the file of another program");
+        };
+        assert!(why.to_string().contains("another program"), "{why}");
     }
 }

@@ -135,7 +135,7 @@ fn job(service: &Service, store: &Store, peer: &str) -> Result<Job> {
         workspace: store.source.clone(),
         target: store.target.clone(),
         project_key: crate::folder::client_key(peer)?,
-        args: recipe::arguments(false),
+        args: recipe::arguments(),
         env: recipe::PROFILE
             .iter()
             .map(|&(key, value)| (key.into(), value.into()))
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(local.tools.project.linker, Some(Linker::Mold));
         assert_eq!(local.tools.project.packages["doma-lock"], Backend::Llvm);
         assert_eq!(local.permissions, Default::default());
-        assert_eq!(local.args, recipe::arguments(false));
+        assert_eq!(local.args, recipe::arguments());
         let compilers = &local.args[..local.args.iter().position(|arg| arg == "build").unwrap()];
         for name in [
             "doma-archives",
@@ -295,12 +295,7 @@ mod tests {
                 .all(|arg| arg.starts_with("--doma-package-backend="))
         );
         assert!(local.args.contains(&"--locked".into()));
-        assert!(
-            !local
-                .args
-                .iter()
-                .any(|a| a.contains("release") || a.contains("doma-try"))
-        );
+        assert!(!local.args.iter().any(|a| a.contains("release")));
         assert_eq!(local.env["CARGO_PROFILE_DEV_LTO"], "off");
         assert_eq!(local.env["CARGO_PROFILE_DEV_DEBUG_ASSERTIONS"], "false");
         assert_eq!(local.env["CARGO_PROFILE_DEV_PANIC"], "abort");

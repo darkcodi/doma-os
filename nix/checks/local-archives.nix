@@ -90,9 +90,7 @@ if complete then
   );
   assert stage "the update plan" (
     finished == null
-    &&
-      builtins.length config.doma.artifacts
-      == builtins.length (lib.attrNames (removeAttrs manifest.programs [ "doma-try" ]))
+    && builtins.length config.doma.artifacts == builtins.length (lib.attrNames manifest.programs)
     && lib.all (item: lib.elem item.path local) config.doma.artifacts
   );
   assert package.outPath == candidate.packages.${manifest.system}.doma.outPath;

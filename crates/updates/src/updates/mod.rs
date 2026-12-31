@@ -816,7 +816,6 @@ fn archive_bytes(next: &Value, build: &Build, platform: &str, places: &Places) -
                 || !version.split('.').all(decimal)
                 || !programs.contains_key("doma")
                 || !programs.contains_key("doma-boot-menu.efi")
-                || programs.contains_key("doma-try") != version.ends_with(".0")
             {
                 return None;
             }
@@ -869,11 +868,9 @@ fn archive_bytes(next: &Value, build: &Build, platform: &str, places: &Places) -
         {
             return None;
         }
-        // Try Doma is only in the installer, never a download for this system.
-        if name != "doma-try"
-            && !here
-                .as_ref()
-                .is_some_and(|here| here["programs"][name] == *entry)
+        if !here
+            .as_ref()
+            .is_some_and(|here| here["programs"][name] == *entry)
         {
             total = total.checked_add(compressed)?;
         }
