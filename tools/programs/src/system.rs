@@ -6,7 +6,6 @@ use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    process::Command,
 };
 
 pub const EFI: &str = "doma-boot-menu.efi";
@@ -70,27 +69,7 @@ impl System<'_> {
             "the first complete pin needs firmware"
         );
         ensure!(
-            Command::new("git")
-                .args(["merge-base", "--is-ancestor", &previous.source, self.source])
-                .status()?
-                .success()
-                && Command::new("git")
-                    .args([
-                        "diff",
-                        "--quiet",
-                        "--no-ext-diff",
-                        &previous.source,
-                        self.source,
-                        "--",
-                        "Cargo.toml",
-                        "Cargo.lock",
-                        "rust-toolchain.toml",
-                        "crates/boot-menu",
-                        "crates/splash",
-                        "crates/look/assets"
-                    ])
-                    .status()?
-                    .success(),
+            crate::same_boot_inputs(&previous.source, self.source)?,
             "firmware inputs changed or history is missing. Supply a fresh firmware build."
         );
         Ok(None)

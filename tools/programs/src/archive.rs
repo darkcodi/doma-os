@@ -68,7 +68,7 @@ fn firmware(input: &mut impl Read) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(crate) fn check_firmware(path: &Path, expected: &str) -> Result<String> {
+pub fn check_firmware(path: &Path, expected: &str) -> Result<String> {
     ensure!(
         path.symlink_metadata()?.is_file(),
         "expected a firmware file"

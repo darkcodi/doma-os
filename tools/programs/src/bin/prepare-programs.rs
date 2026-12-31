@@ -3,34 +3,19 @@
 //! folder. Write only a candidate, never a source pin or published files.
 use anyhow::{Context, Result, bail, ensure};
 use doma_programs::{METADATA, Manifest, Pack, System, linux, pack, pack_system, recipe, verify};
-use serde::Deserialize;
+mod common;
+use common::{cargo_build, checkpoint, git};
 use serde_json::Value;
 use std::{
     collections::BTreeSet,
     env, fs,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 
 const CALC: &str = "doma-calculator";
 const MAIL: &str = "doma-mail";
 const PIN: &str = "nix/archives.json";
 type Apps = BTreeSet<&'static str>;
-
-fn output(program: &str, args: &[&str]) -> Result<String> {
-    let result = Command::new(program).args(args).output()?;
-    ensure!(
-        result.status.success(),
-        "{program} {args:?} failed: {}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    Ok(String::from_utf8(result.stdout)?)
-}
-
-fn git(args: &[&str]) -> Result<String> {
-    output("git", args)
-}
 
 fn ancestor(rev: &str, head: &str) -> Result<()> {
     ensure!(
@@ -46,26 +31,6 @@ fn ancestor(rev: &str, head: &str) -> Result<()> {
     );
     git(&["merge-base", "--is-ancestor", rev, head]).context("not an ancestor of the source")?;
     Ok(())
-}
-
-// A queued build can refresh its inputs. Catch even a file edited and then
-// put back while we waited, and refuse indexes that hide local changes.
-fn checkpoint(head: &str) -> Result<Vec<(i64, i64, u64)>> {
-    let mut stamps = Vec::new();
-    for entry in git(&["ls-files", "-vz"])?.split_terminator('\0') {
-        let path = entry
-            .strip_prefix("H ")
-            .context("hidden or incomplete checkout")?;
-        let meta = fs::symlink_metadata(path)?;
-        ensure!(meta.is_file(), "unexpected link or submodule at {path}");
-        stamps.push((meta.ctime(), meta.ctime_nsec(), meta.ino()));
-    }
-    ensure!(
-        git(&["status", "--porcelain=v1", "-z", "-uall"])?.is_empty()
-            && git(&["rev-parse", "HEAD"])?.trim() == head,
-        "the checkout must stay clean at {head}"
-    );
-    Ok(stamps)
 }
 
 fn classify(paths: &str) -> Result<Apps> {
@@ -174,16 +139,6 @@ fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path, system: bool) ->
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct Job {
-    owner_pid: u32,
-    status: Option<i32>,
-    args: Vec<String>,
-    commit: String,
-    server_id: String,
-    id: String,
-}
-
 fn build(head: &str, apps: &Apps, target: &Path, system: bool) -> Result<()> {
     let mut args = if system {
         recipe::arguments(apps.contains("doma-try"))
@@ -195,58 +150,9 @@ fn build(head: &str, apps: &Apps, target: &Path, system: bool) -> Result<()> {
         args
     };
     args.push("--message-format=json-render-diagnostics".into());
-    let cargo = output("sh", &["-c", "command -v cargo"])?;
-    let status = output("doma-build-server", &["status"])?;
-    eprintln!("{}\n{status}", cargo.trim());
-    ensure!(
-        Path::new(cargo.trim())
-            .canonicalize()?
-            .ends_with("doma-cargo")
-            && env::var_os("DOMA_BUILD_LOCAL").is_none()
-            && env::var_os("DOMA_BUILD_CHANNEL").is_none()
-            && status.starts_with("Build server is enabled.")
-            && Command::new("doma-build-server")
-                .args(["active", "--"])
-                .args(&args)
-                .status()?
-                .success(),
-        "select a Doma build server and its Cargo launcher"
-    );
-    let mut command = Command::new("tests/queue.sh");
-    // No ambient profile or cross-compilation flags. The Build server
-    // applies the compiler and linker choices for this workspace.
-    for (key, _) in env::vars_os() {
-        if key.as_encoded_bytes().starts_with(b"CARGO_PROFILE_") {
-            command.env_remove(key);
-        }
-    }
-    if system {
-        command.envs(recipe::PROFILE.iter().copied());
-    }
-    let child = command
-        .arg("cargo")
-        .args(&args)
-        .env("CARGO_TARGET_DIR", target)
-        .env_remove("CARGO_BUILD_TARGET")
-        .env_remove("CARGO_INCREMENTAL")
-        .env_remove("RUSTFLAGS")
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let pid = child.id();
-    let result = child.wait_with_output()?;
-    // For a server job queue.sh execs the launcher, keeping its process ID.
-    let history: Vec<Job> = serde_json::from_str(&output("doma-build-server", &["history"])?)?;
-    let job = history
-        .iter()
-        .find(|j| j.owner_pid == pid && j.commit == head && j.args == args)
-        .context("this build is missing from Build Server history")?;
-    eprintln!("Build Server job {} on {}", job.id, job.server_id);
-    ensure!(
-        result.status.success() && job.status == Some(0),
-        "build failed"
-    );
-    check_artifacts(&result.stdout, apps, target, system)
+    let profile: &[(&str, &str)] = if system { recipe::PROFILE } else { &[] };
+    let messages = cargo_build(head, args, target, profile)?;
+    check_artifacts(&messages, apps, target, system)
 }
 
 fn main() -> Result<()> {

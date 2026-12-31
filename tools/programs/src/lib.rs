@@ -1,6 +1,9 @@
 //! A full pin names each program by content. Older app-only pins describe
 //! replacements relative to one checked base. Only new bytes are staged.
 mod archive;
+mod firmware;
+pub use archive::check_firmware;
+pub use firmware::same_boot_inputs;
 mod manifest;
 #[path = "../../../services/build-server/src/folder/recipe.rs"]
 pub mod recipe;
