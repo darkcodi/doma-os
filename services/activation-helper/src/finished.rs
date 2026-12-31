@@ -21,7 +21,7 @@ pub(crate) struct Listed {
     programs: BTreeMap<PathBuf, Program>,
     /// A patch is assembled locally, after checking the finished programs of its base.
     /// The previous format has no such field. Even an empty list still needs its base.
-    archives: Option<Vec<Archive>>,
+    archives: Option<Archives>,
     /// Only present when the helper requested the build server recipe.
     pub server: Option<Server>,
 }
@@ -55,6 +55,38 @@ struct Archive {
     file_size: u64,
 }
 
+/// Fixed-output downloads. A complete release has no NAR base. Folder
+/// assembly uses the same local recipes and an empty list of downloads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct Archives(Vec<Archive>);
+
+impl Archives {
+    pub fn check(&self, places: &Places) -> Result<()> {
+        for archive in &self.0 {
+            places.in_store(&archive.path)?;
+            places.in_store(&archive.program)?;
+            if !(1..=536_870_912).contains(&archive.file_size) {
+                return Err(Error::build("The size of a program download is invalid."));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Nix lists these as builds in a dry run. A previous download or its unpacked program suffices.
+    pub fn bytes(&self) -> u64 {
+        self.0
+            .iter()
+            .filter(|archive| !archive.path.exists() && !archive.program.exists())
+            .map(|archive| archive.file_size)
+            .sum()
+    }
+}
+
 /// What Nix knows about a path that is in the store.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,13 +114,7 @@ impl Listed {
             if self.needs.is_empty() || !self.names_all() {
                 return Err(Self::missing_base());
             }
-            for archive in archives {
-                places.in_store(&archive.path)?;
-                places.in_store(&archive.program)?;
-                if !(1..=536_870_912).contains(&archive.file_size) {
-                    return Err(Error::build("The size of a program download is invalid."));
-                }
-            }
+            archives.check(places)?;
         }
         Ok(())
     }
@@ -105,14 +131,8 @@ impl Listed {
         Error::build("The programs on this computer don't match this update.")
     }
 
-    /// Nix lists these as builds in a dry run. A previous download or its unpacked program suffices.
     pub fn archive_bytes(&self) -> u64 {
-        self.archives
-            .iter()
-            .flatten()
-            .filter(|archive| !archive.path.exists() && !archive.program.exists())
-            .map(|archive| archive.file_size)
-            .sum()
+        self.archives.as_ref().map_or(0, Archives::bytes)
     }
 
     /// Whether the source says what each of the programs has to be. If not, it was changed after they were packed.

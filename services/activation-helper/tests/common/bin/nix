@@ -33,6 +33,10 @@ case "$1 $2" in
     # What the source says about its finished programs, if the test has put that there.
     printf '{"plan":"%s","listed":%s' "$here/store/$name-nixos-system-test.drv" \
         "$(cat "$here/listed" 2>/dev/null || echo null)"
+    case $* in *doma.artifacts*)
+        printf ',"artifacts":%s' "$(cat "$here/artifacts" 2>/dev/null || echo null)"
+        ;;
+    esac
     # The set of its apps, if somebody asks for that and the Doma build knows it.
     case $* in *doma.apps.set*)
         if [ -e "$here/apps-in-system" ]; then
