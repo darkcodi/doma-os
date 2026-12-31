@@ -133,7 +133,7 @@ fn a_push_with_and_without_a_question() {
         assert!(!is_asked(), "a typed push asks");
         pushed() == "Two\nOne"
     });
-    close("terminal", id("terminal.screen"));
+    machine().send_chars("exit\n");
 }
 
 pub fn test() {
@@ -195,10 +195,10 @@ pub fn test() {
     subtest("A new password opens it from then on");
     and_it_says("A new password", || {
         machine().succeed(as_owner(
-            "printf 'amber\\nblue\\nblue\\n' | /run/wrappers/bin/passwd",
+            "printf 'amber\\nhorse\\nhorse\\n' | /run/wrappers/bin/passwd",
         ));
     });
     and_it_says("Signed out", signs_out);
-    and_it_says("Signed in: Open", || sign_in_with("blue"));
+    and_it_says("Signed in: Open", || sign_in_with("horse"));
     has_saved("sesame");
 }

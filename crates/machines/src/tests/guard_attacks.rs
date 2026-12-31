@@ -23,7 +23,7 @@ pub fn test() {
     machine().start();
     sign_in();
     wait_for_window("welcome");
-    agent_starts("claude -c '. /etc/agent'");
+    agent_starts("agent -c '. /etc/agent'");
 
     subtest("Nobody asks the guard itself, answers for the owner, or writes into its log");
     let call = "busctl call os.doma.Guard /os/doma/Guard os.doma.Guard1";

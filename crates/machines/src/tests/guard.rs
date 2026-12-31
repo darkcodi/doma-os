@@ -30,7 +30,7 @@ pub fn test() {
     // It opens by itself on a computer without a profile, and would take the keyboard.
     wait_for_window("welcome");
     // It goes on in the background, and the shell takes the next line.
-    agent_starts("claude -c '. /etc/agent' &");
+    agent_starts("agent -c '. /etc/agent' &");
 
     subtest("What the owner types runs at once");
     assert_eq!(types("sudo id -u"), (0, "0\n".into()));

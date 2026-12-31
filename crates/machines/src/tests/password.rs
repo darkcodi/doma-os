@@ -8,7 +8,7 @@
 use doma_machines::*;
 
 const HASH: &str = "/persistent/doma/accounts/amber.hash";
-const NEW: &str = "blue";
+const NEW: &str = "horse";
 
 /// As its owner does it, in the terminal of the session. Returns once the account has the new one.
 fn change(old: &str, new: &str) {

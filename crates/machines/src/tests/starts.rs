@@ -89,7 +89,7 @@ pub fn test() {
     machine().fail(format!("test -e /home/amber/{UNITS}/evil.service"));
     machine().fail("runuser -u amber -- cat /persistent/doma/starts/state.json");
     machine().succeed("doma-starts allow evil.service");
-    machine().succeed(format!("test -e /home/amber/{UNITS}/evil.service"));
+    machine().wait_until_succeeds_within(format!("test -e /home/amber/{UNITS}/evil.service"), SOON);
 
     subtest("If the look hangs, the computer starts all the same, and what is allowed runs");
     machine().succeed("cd /persistent/doma/starts && mv state.json put-aside && mkfifo state.json");

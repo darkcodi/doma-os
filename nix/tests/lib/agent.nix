@@ -1,10 +1,11 @@
-# Stands in for Claude Code, and has its name: a shell that does what is written into a file, and says how it went. The owner starts it in
-# Terminal with `claude -c '. /etc/agent'` (`crates/machines/src/agent.rs`).
+# Stands in for Claude Code: a shell that does what is written into a file, and says how it went. The owner starts it in Terminal with
+# `agent -c '. /etc/agent'` (`crates/machines/src/agent.rs`), or as `claude`, which Doma knows by that name.
 { pkgs, ... }:
 {
   environment.systemPackages = [
-    (pkgs.runCommand "claude" { } ''
+    (pkgs.runCommand "agent" { } ''
       mkdir -p $out/bin
+      cp ${pkgs.bash}/bin/bash $out/bin/agent
       cp ${pkgs.bash}/bin/bash $out/bin/claude
     '')
   ];
