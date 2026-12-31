@@ -10,6 +10,9 @@
 //!     user: sam
 //! ```
 //!
+//! Since the end of 2026, `gh auth login` gets a token that ends after a few hours, and a second one that gets the next pair. Each of those works
+//! once. So only one program on one computer can have such a pair, and it stays with `gh`.
+//!
 //! These files are changed line by line, so that everything else in them stays as somebody has written it.
 
 use super::{Failed, Open, Places, Plan, Uses, odd};
@@ -23,6 +26,8 @@ use zeroize::Zeroizing;
 
 const HOST: &str = "github.com";
 const SETTING: &str = "http_unix_socket";
+/// Where `gh` writes a pair that ends.
+const RENEWED: &str = "refreshable_oauth_token";
 
 /// `name: value` with its place. A comment is none.
 struct Line<'a> {
@@ -109,6 +114,27 @@ impl<'a> Account<'a> {
         tokens.filter(|line| line.name == "oauth_token" && !line.text.is_empty())
     }
 
+    /// `gh` renews it itself.
+    fn has_one_that_ends(&self) -> bool {
+        self.lines.iter().any(|line| line.name == RENEWED)
+    }
+
+    /// Where a line with the token goes: for the server, and for the account, which `gh auth logout` looks at.
+    fn places_for_a_token(&self, text: &str) -> Vec<(usize, usize)> {
+        let mut places = vec![(self.from, self.indent)];
+        let users = self.lines.iter().position(|line| line.name == "users");
+        let own = users.and_then(|users| {
+            let mut below = self.lines[users + 1..].iter();
+            below.find(|line| line.name == self.user && line.indent > self.lines[users].indent)
+        });
+        if let Some(own) = own.filter(|own| own.text.is_empty()) {
+            let end = text[own.at..].find('\n').map(|end| own.at + end + 1);
+            let deeper = (own.indent - self.indent).max(1);
+            places.extend(end.map(|end| (end, own.indent + deeper)));
+        }
+        places
+    }
+
     /// The accounts at this server.
     fn users(&self) -> usize {
         let inside = |line: &&Line<'_>| !(line.indent == self.indent && line.name == "users");
@@ -162,6 +188,7 @@ fn run(program: &Path, words: &[&str]) -> Command {
 /// Has `gh` take its token out of the keyring. If that doesn't work, a copy stays there, and `gh` goes through Doma Keys all the same.
 ///
 /// It would take the account out of its settings, too. So it gets a copy of them, and a stop in the middle never leaves somebody signed out.
+/// **It would also end the token at GitHub,** which Doma Keys has now, and take what Git's helpers have for GitHub.
 pub(super) fn sign_out(program: &Path, account: &str, changes: &[super::Change]) -> bool {
     let done = || -> std::io::Result<bool> {
         let copy = tempfile::tempdir()?;
@@ -171,9 +198,25 @@ pub(super) fn sign_out(program: &Path, account: &str, changes: &[super::Change])
             let file = hosts.unwrap_or(Path::new("")).join(name);
             std::fs::copy(file, copy.path().join(name))?;
         }
-        let mut gh = run(program, &["auth", "logout", "--user", account]);
-        let gh = gh.env("GH_CONFIG_DIR", copy.path()).stdout(Stdio::null());
-        Ok(gh.status()?.success())
+        let sign_out = |more: &[&str]| {
+            let mut gh = run(
+                program,
+                &[&["auth", "logout", "--user", account], more].concat(),
+            );
+            gh.env("GH_CONFIG_DIR", copy.path())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .stderr(Stdio::piped())
+                .output()
+        };
+        let mut done = sign_out(&["--no-revoke"])?;
+        // An older one never ends a token, and doesn't know the word.
+        if !done.status.success()
+            && String::from_utf8_lossy(&done.stderr).contains("unknown flag: --no-revoke")
+        {
+            done = sign_out(&[])?;
+        }
+        Ok(done.status.success())
     };
     let done = done().unwrap_or(false);
     if !done {
@@ -239,6 +282,23 @@ fn helpers(text: &str, is_one: fn(&str) -> bool) -> Vec<Range<usize>> {
     found
 }
 
+/// Whether the token in the keyring is one that ends. An older `gh` has none, and doesn't know these words.
+fn ends(program: &Path) -> bool {
+    let words = ["auth", "status", "--no-refresh", "--json", "hosts"];
+    let said = run(program, &words).output();
+    let said = said.map(|said| said.stdout).unwrap_or_default();
+    let said: serde_json::Value = serde_json::from_slice(&said).unwrap_or_default();
+    let mut accounts = said["hosts"][HOST].as_array().into_iter().flatten();
+    accounts.any(|one| one["refreshable"] == true)
+}
+
+fn needs_one_that_stays<T>() -> Result<T, Failed> {
+    odd(
+        "gh has a token that ends after a few hours, and renews it itself. Doma Keys needs one that stays. \
+         “gh auth refresh --expiring=false --hostname github.com” gets it in your browser. Then do this again.",
+    )
+}
+
 /// Moves the token of `gh`. **Nothing to do** if it has none, or if it asks Doma Keys already.
 pub fn gh(places: &Places) -> Result<Plan, Failed> {
     let hosts = Open::at(places, &places.gh.join("hosts.yml"))?;
@@ -263,6 +323,9 @@ pub fn gh(places: &Places) -> Result<Plan, Failed> {
             "gh knows more than one account at GitHub, and Doma Keys keeps one token for it. {name} stays as it is."
         ));
     }
+    if account.has_one_that_ends() {
+        return needs_one_that_stays();
+    }
     let mut plan = Plan::default();
     let (token, text) = match (real.first(), is_ours) {
         (Some(line), _) => {
@@ -275,6 +338,9 @@ pub fn gh(places: &Places) -> Result<Plan, Failed> {
             let Some(program) = program() else {
                 return Ok(plan);
             };
+            if ends(&program) {
+                return needs_one_that_stays();
+            }
             let said = run(&program, &["auth", "token"]).output();
             let said = said.ok().filter(|said| said.status.success());
             let said = Zeroizing::new(said.map(|said| said.stdout).unwrap_or_default());
@@ -283,12 +349,11 @@ pub fn gh(places: &Places) -> Result<Plan, Failed> {
                 return Ok(plan);
             }
             // What stands here counts before the keyring.
-            let line = format!("{:1$}oauth_token: {PLACEHOLDER}\n", "", account.indent);
-            let text = with(
-                hosts.text(),
-                std::iter::once(account.from..account.from),
-                &line,
-            );
+            let mut text = hosts.text().to_owned();
+            for (at, indent) in account.places_for_a_token(hosts.text()).iter().rev() {
+                text.insert_str(*at, &format!("{:indent$}oauth_token: {PLACEHOLDER}\n", ""));
+            }
+            let text = Zeroizing::new(text);
             plan.signs_out = Some((program, account.user.into()));
             (Secret::new(token), text)
         }
@@ -329,6 +394,9 @@ pub fn gh_is(places: &Places) -> Uses {
     };
     let account = Account::of(open.text());
     let mut tokens = account.iter().flat_map(Account::tokens).peekable();
+    if account.as_ref().is_some_and(Account::has_one_that_ends) {
+        return Uses::AFile(places.short(&file));
+    }
     let has_a_name = account
         .as_ref()
         .is_some_and(|account| !account.user.is_empty());

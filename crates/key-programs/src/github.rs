@@ -124,7 +124,7 @@ impl Tokens for Service {
             Ok(Reply::Secret(token)) => Ok(token),
             Ok(_) => Err("Doma Keys gave another kind of answer.".into()),
             Err(Refusal::NoSuchEntry) => Err(
-                "Doma Keys has no token for GitHub. “gh auth login” makes one, and “doma keys move gh” puts it there."
+                "Doma Keys has no token for GitHub. “gh auth login --no-expiring” makes one, and “doma keys move gh” puts it there."
                     .into(),
             ),
             Err(Refusal::Locked) => Err(

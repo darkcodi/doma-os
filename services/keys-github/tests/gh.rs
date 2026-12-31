@@ -21,6 +21,9 @@ use std::thread;
 
 const TOKEN: &str = "gho_madeup_only_doma_knows";
 
+/// Where `gh` gets a token after somebody has said yes in the browser.
+const TOKEN_AT: &str = "POST /login/oauth/access_token";
+
 type Seen = Arc<Mutex<Vec<String>>>;
 
 /// Everything that belongs to one computer of Sam.
@@ -284,6 +287,12 @@ fn one(mut stream: TcpStream, seen: &Seen) {
         body.extend(&piece[..piece.len() - 2]);
     }
     let first = first.trim().trim_end_matches(" HTTP/1.1").to_owned();
+    // The first sign-in gets a token that ends, and the next one another kind.
+    let is_new = !seen
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|line| line.contains(TOKEN_AT));
     let query = String::from_utf8_lossy(&body);
     let is_query = first.ends_with("/graphql");
     let what = if is_query {
@@ -303,6 +312,21 @@ fn one(mut stream: TcpStream, seen: &Seen) {
         "assets":[{"id":2,"name":"old.bin","url":"https://api.github.com/repos/sam/shop/releases/assets/2","size":4}]}"#;
     let (status, more, answer) = match first.as_str() {
         "GET /" => ("200 OK", "X-Oauth-Scopes: repo, read:org\r\n", "{}"),
+        "POST /login/device/code" => (
+            "200 OK",
+            "",
+            r#"{"device_code":"d","user_code":"ABCD-1234","verification_uri":"https://github.com/login/device","expires_in":60,"interval":1}"#,
+        ),
+        TOKEN_AT if is_new => (
+            "200 OK",
+            "",
+            r#"{"access_token":"gho_ends","token_type":"bearer","scope":"repo,read:org,gist","expires_in":28800,"refresh_token":"ghr_next","refresh_token_expires_in":15897600}"#,
+        ),
+        TOKEN_AT => (
+            "200 OK",
+            "",
+            r#"{"access_token":"gho_madeup_only_doma_knows","token_type":"bearer","scope":"repo,read:org,gist"}"#,
+        ),
         _ if is_query && query.contains("mutation PullRequestCreate") => (
             "200 OK",
             "",
@@ -370,7 +394,13 @@ fn gh_does_its_work_without_a_token_and_without_a_network() {
     );
     fs::write(settings.join("hosts.yml"), &hosts).unwrap();
     let mut window = Client::at(&world.folder().join("owner")).unwrap();
+    // As somebody who has said yes to *Authenticate Git with your GitHub credentials?*
+    let setup = ["auth", "setup-git", "--hostname", "github.com"];
+    assert!(world.command(&setup).status().unwrap().success());
     plan(&places).unwrap().run(&mut window, false).unwrap();
+    let git = fs::read_to_string(home.join(".gitconfig")).unwrap();
+    assert_eq!(git.matches("\thelper = doma # In place of gh\n").count(), 2);
+    assert!(!git.contains("git-credential"), "{git}");
     let left = fs::read_to_string(settings.join("hosts.yml")).unwrap();
     assert!(!left.contains(TOKEN), "{left}");
 
@@ -506,17 +536,60 @@ fn gh_does_its_work_without_a_token_and_without_a_network() {
 #[ignore = "needs gh and a keyring, named in DOMA_GH and DOMA_KEYRING"]
 fn a_token_in_the_keyring_moves_too() {
     let world = World::new();
+    // `with-token` asks GitHub whose it is.
+    let sign_in = "auth login --with-token --hostname github.com --git-protocol ssh";
+    with_a_keyring(&world, sign_in, "in_the_keyring");
+    assert_eq!(world.keys.rows()[0].user, "sam");
+    // `gh auth logout` would have it ended at GitHub, and then Doma Keys has a dead one.
+    let seen = world.seen();
+    assert!(
+        seen.iter().all(|line| !line.starts_with("DELETE")),
+        "{seen:?}"
+    );
+    let row = world.keys.rows().pop().unwrap();
+    assert_eq!(world.keys.value(&row.id, "token").unwrap().reveal(), TOKEN);
+}
+
+/// What `gh auth login` gets by itself since the end of 2026: a token for eight hours. It stays, and somebody hears what to do.
+#[test]
+#[ignore = "needs gh and a keyring, named in DOMA_GH and DOMA_KEYRING"]
+fn a_token_that_ends_is_changed_for_one_that_stays() {
+    let world = World::new();
+    let sign_in = "auth login --web --hostname github.com --git-protocol ssh --skip-ssh-key";
+    with_a_keyring(&world, sign_in, "one_that_ends_and_one_that_stays");
+    let row = world.keys.rows().pop().unwrap();
+    assert_eq!(world.keys.value(&row.id, "token").unwrap().reveal(), TOKEN);
+}
+
+#[test]
+#[ignore = "only below another test"]
+fn one_that_ends_and_one_that_stays() {
+    let Some(places) = Places::of_the_owner() else {
+        return;
+    };
+    let why = plan(&places).err().unwrap().to_string();
+    let words = why.split_once("“gh ").unwrap().1.split_once('”').unwrap().0;
+    // As the sentence says it.
+    let mut gh = Command::new("gh");
+    let gh = gh.args(words.split(' ')).env("BROWSER", "true");
+    assert!(gh.status().unwrap().success(), "{why}");
+    let moved = plan(&places).unwrap();
+    let moved = moved.run(&mut Client::connect().unwrap(), false).unwrap();
+    assert!(!moved.stays_in_the_keyring);
+}
+
+/// Signs in with these words of `gh`, and then runs this test, with a keyring around both.
+fn with_a_keyring(world: &World, sign_in: &str, test: &str) {
     let home = world.home.path();
     let keyring = std::env::var("DOMA_KEYRING").unwrap();
     let gh = std::env::var("DOMA_GH").unwrap();
-    // `with-token` asks GitHub whose it is.
     let script = format!(
         "printf amber | {keyring} --login >/dev/null 2>&1 & \
          until busctl --user --quiet status org.freedesktop.secrets; do :; done >/dev/null 2>&1; \
-         echo {TOKEN} | {gh} auth login --with-token --hostname github.com --git-protocol ssh; \
-         cat .config/gh/hosts.yml; {test} --exact in_the_keyring --include-ignored --nocapture; \
+         echo {TOKEN} | {gh} {sign_in}; \
+         cat .config/gh/hosts.yml; {program} --exact {test} --include-ignored --nocapture; \
          kill $!",
-        test = std::env::current_exe().unwrap().display(),
+        program = std::env::current_exe().unwrap().display(),
     );
     let settings = home.join(".config/gh");
     fs::create_dir_all(&settings).unwrap();
@@ -534,13 +607,11 @@ fn a_token_in_the_keyring_moves_too() {
     bus.args(["30", "dbus-run-session", "--", "sh", "-c", &script])
         .env("PATH", format!("{folder}:{path}"))
         .env("DOMA_KEYS", world.folder())
+        .env("BROWSER", "true")
         .env("XDG_RUNTIME_DIR", home.join("run"));
     let output = bus.output().unwrap();
     let (works, text) = said(&output, &["in the keyring"]);
     assert!(works && text.contains("1 passed"), "{text}");
-    assert_eq!(world.keys.rows()[0].user, "sam");
-    let row = world.keys.rows().pop().unwrap();
-    assert_eq!(world.keys.value(&row.id, "token").unwrap().reveal(), TOKEN);
 }
 
 /// The part of the test above that runs with that keyring around it.
@@ -552,9 +623,34 @@ fn in_the_keyring() {
     };
     let hosts = || fs::read_to_string(places.gh.join("hosts.yml")).unwrap();
     assert!(!hosts().contains(TOKEN), "gh has put it into the keyring");
+    // Settings without a token in them, so that gh can only have it from the keyring.
+    let other = places.home.join("other");
+    fs::create_dir(&other).unwrap();
+    for name in ["hosts.yml", "config.yml"] {
+        fs::copy(places.gh.join(name), other.join(name)).unwrap();
+    }
+    let in_the_keyring = || {
+        let mut gh = Command::new("gh");
+        let gh = gh.args(["auth", "token"]).env("GH_CONFIG_DIR", &other);
+        String::from_utf8(gh.output().unwrap().stdout).unwrap()
+    };
+    assert_eq!(in_the_keyring().trim(), TOKEN);
     let plan = plan(&places).unwrap();
     assert_eq!(plan.entries().len(), 1);
-    plan.run(&mut Client::connect().unwrap(), false).unwrap();
+    let moved = plan.run(&mut Client::connect().unwrap(), false).unwrap();
+    assert!(!moved.stays_in_the_keyring);
+    let settings = hosts();
+    assert_eq!(
+        settings.matches("oauth_token: kept-in-doma-keys").count(),
+        2
+    );
+    // Whoever signs out later isn't told that there is no token.
+    fs::copy(places.gh.join("hosts.yml"), other.join("hosts.yml")).unwrap();
+    let mut out = Command::new("gh");
+    out.args(["auth", "logout", "--hostname", "github.com"])
+        .env("GH_CONFIG_DIR", &other);
+    assert!(out.status().unwrap().success());
+    assert_eq!(in_the_keyring(), "");
     assert!(
         hosts().contains("oauth_token: kept-in-doma-keys"),
         "{}",
@@ -563,9 +659,4 @@ fn in_the_keyring() {
     assert!(hosts().contains("user: sam"), "{}", hosts());
     let token = Command::new("gh").args(["auth", "token"]).output().unwrap();
     assert_eq!(token.stdout, b"kept-in-doma-keys\n");
-    let secrets = Command::new("sh")
-        .args(["-c", "grep -rl gho_madeup ~/.local/share 2>/dev/null; true"])
-        .output()
-        .unwrap();
-    assert!(secrets.stdout.is_empty());
 }

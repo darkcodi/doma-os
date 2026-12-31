@@ -466,6 +466,21 @@ fn git_goes_on_where_gh_has_given_it_the_token() {
     assert_eq!(plan.says().count(), 2);
 }
 
+/// Each half of such a pair works once, and two computers would take it from each other. After a few hours, Doma Keys would have a dead one.
+#[test]
+fn a_token_that_ends_stays_with_gh() {
+    let mut world = World::new(Role::Window);
+    let hosts = "github.com:\n    users:\n        sam:\n            refreshable_oauth_token:\n                access_token: gho_madeup12345\n                refresh_token: ghr_madeup12345\n                expires_in: \"28800\"\n    git_protocol: ssh\n    user: sam\n";
+    world.write(".config/gh/hosts.yml", hosts);
+    let why = gh(&world.places).err().unwrap().to_string();
+    assert!(why.contains("“gh auth refresh --expiring=false"), "{why}");
+    assert_eq!(world.read(".config/gh/hosts.yml"), hosts);
+    assert_eq!(
+        gh_is(&world.places),
+        Uses::AFile("~/.config/gh/hosts.yml".into())
+    );
+}
+
 /// Somebody has written it by hand, and another line in there would break it.
 #[test]
 fn what_gh_wouldnt_write_stays_as_it_is() {
