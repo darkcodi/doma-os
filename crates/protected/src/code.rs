@@ -151,6 +151,11 @@ impl Code {
         self.add(0x85, 0, 0, 0, what as i32)
     }
 
+    /// A function that the kernel has for such programs, by its number among the types.
+    pub fn call_function(&mut self, number: u32) -> &mut Code {
+        self.add(0x85, 0, 2, 0, number as i32)
+    }
+
     /// Looks for what is at this place of the small memory, and has where it is or nothing in register 0.
     pub fn look_up(&mut self, table: &Table, place: i16) -> &mut Code {
         self.table(1, table)

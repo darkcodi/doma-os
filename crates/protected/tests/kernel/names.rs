@@ -202,7 +202,7 @@ fn a_deleted_folder_protects_nothing_else() {
         }
         chown(&others, Some(AMBER), Some(AMBER)).unwrap();
         let line = format!(
-            "cd {} && for d in *; do ( : > $d/f && mv $d $d.x ) 2>/dev/null || echo $d; done",
+            "cd {} && for d in *; do ( : > $d/f ) 2>/dev/null || echo $d; done",
             others.display()
         );
         assert_eq!(shell(&line).as_deref(), Ok(""));

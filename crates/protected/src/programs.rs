@@ -241,7 +241,7 @@ impl Hook {
 
     /// Whether this kernel should let it ask for the path of the program. If it doesn't, a note has only the name.
     pub fn may_say_program(self) -> bool {
-        self.is_about_a_file() && !matches!(self, Hook::Link | Hook::Connect)
+        self.is_about_a_file() && !matches!(self, Hook::Link | Hook::CreateFolder | Hook::Connect)
     }
 
     /// Whether it is about a file, and not about the code of a program.
@@ -373,6 +373,21 @@ impl Writer<'_> {
             ("file", "f_inode"),
         ];
         self.follow(1, task, &way, nothing)
+    }
+
+    /// The task in register 7 as one that nobody vouches for, in register 1. From there, a program can go up from one process to the next. The
+    /// kernel would look through all of its types at each step otherwise, to find out how far it trusts what comes next, and that takes two
+    /// milliseconds each time. A task that is gone meanwhile reads as zeros.
+    fn from_here(&mut self) -> io::Result<()> {
+        self.code.copy(1, 7);
+        if let Ok(function) = self.types.function("bpf_rdonly_cast") {
+            let task = self.types.structure("task_struct")?;
+            self.code
+                .set(2, task as i32)
+                .call_function(function)
+                .copy(1, 0);
+        }
+        Ok(())
     }
 
     /// The place of a file's name, for `look_above`.
@@ -728,7 +743,8 @@ impl Writer<'_> {
         let field = |name| self.types.field("task_struct", name);
         let (leader, parent) = (field("group_leader")?, field("real_parent")?);
         let (since, process) = (field("start_boottime")?, field("tgid")?);
-        self.code.load(6, 7, leader);
+        self.from_here()?;
+        self.code.load(6, 1, leader);
         for step in 0..FAMILY {
             let next = format!("{which} not for process {step}");
             for everything in [false, true] {
@@ -859,7 +875,8 @@ impl Writer<'_> {
             .store_number(6, 8, number as i32)
             .load(1, 10, -80)
             .store(6, DOUBT as i16, 1);
-        self.code.load(1, 7, leader);
+        self.from_here()?;
+        self.code.load(1, 1, leader);
         for step in 0..PROCESSES {
             let place = (CHAIN + step * PROCESS) as i16;
             self.code
