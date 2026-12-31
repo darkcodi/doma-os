@@ -476,8 +476,7 @@ fn create(core: &dyn Core, by: &Asker, asked: &FromPage) -> Result<Value, End> {
     }
 }
 
-/// The login that this account has already: the one with a passkey for the same account, or the one with the same name at this site. Never one
-/// in the archive of 1Password, or the new passkey would be offered nowhere.
+/// The login that this account has already: the one with a passkey for the same account, or the one with the same name at this site.
 fn account_of(
     core: &dyn Core,
     all: &[One],
@@ -486,13 +485,15 @@ fn account_of(
     account: &str,
 ) -> Option<Id> {
     let user = options.user();
-    let mut there = all.iter().filter(|one| !one.entry.is_put_away());
+    // In the archive of 1Password it would be offered nowhere, and in a vault that is shared, others could delete it.
+    let is_own = |row: &Row| !row.is_put_away() && row.shared.is_empty();
+    let mut there = all.iter().filter(|one| is_own(&one.entry));
     if let Some(one) = there.find(|one| one.passkey.user == user) {
         return Some(one.entry.id.clone());
     }
     let fits = |row: &Row| {
         row.deleted.is_none()
-            && !row.is_put_away()
+            && is_own(row)
             && row.kind == Kind::Login
             && row.user.trim().eq_ignore_ascii_case(account)
             && row
@@ -695,6 +696,17 @@ mod tests {
             keys.value(&own, field::PASSWORD).unwrap().reveal(),
             "made-up"
         );
+    }
+
+    #[test]
+    fn a_passkey_never_goes_where_others_can_delete_it() {
+        let (keys, mut shop) = (Fake::new(), Website::new(SHOP, "shop.example"));
+        // Somebody in a shared vault of 1Password has put an item there that looks like the owner's.
+        let theirs = NewEntry::login("Shop", SHOP, "sam", Secret::new("made-up"));
+        let theirs = keys.add(theirs.with(field::SHARED, "Team"));
+        make(&keys, &mut shop, "sam");
+        assert!(keys.details(&theirs).unwrap().row.passkeys.is_empty());
+        assert_eq!(keys.rows().len(), 2);
     }
 
     #[test]
