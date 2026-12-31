@@ -32,12 +32,16 @@ case "$*" in
 esac
 "#;
 
-const NIX: &str = r#"#!/usr/bin/env bash
+const NIX: &str = r##"#!/usr/bin/env bash
 set -eu
 echo "nix $*" >> "$HERE/calls"
-[[ "$*" = "eval --raw --option allow-import-from-derivation false "*".finished.text" ]]
-cat "$HERE/needs"
-"#;
+case "$*" in
+  "eval --raw --option allow-import-from-derivation false "*".finished.text") cat "$HERE/needs" ;;
+  "derivation show git+file://"*"#packages.x86_64-linux.build-server-tools") cat "$HERE/tool-list" ;;
+  "derivation show /nix/store/"*) cat "$HERE/tool-parts" ;;
+  *) exit 9 ;;
+esac
+"##;
 
 const CURL: &str = r#"#!/usr/bin/env bash
 set -eu
@@ -48,6 +52,11 @@ case "$before" in
     cat "$HERE/info" > "$to" ;;
   https://github.com/darkcodi/doma-os/releases/download/programs-releases/*.nar.zst)
     [[ "$*" = *"--head"* ]] && [ -e "$HERE/program" ] ;;
+  */requests)
+    [[ "$*" = *"--head"* ]]
+    sed -n 's/^url = "\(.*\)"$/\1/p' "$before" | while read -r url; do
+      if grep -q "^$(basename "$url" .narinfo)$" "$HERE/cached"; then echo "200 $url"; else echo "404 $url"; fi
+    done ;;
   *) exit 9 ;;
 esac
 "#;
@@ -63,6 +72,7 @@ impl Computer {
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for name in [
+            "nix/build-tools.sh",
             "nix/programs.sh",
             "tests/hooks/pre-push",
             "tools/programs/metadata.txt",
@@ -258,6 +268,49 @@ fn push_checks_each_archive_at_the_pushed_commit_without_nix() {
         }
         pc.write(file, &original);
     }
+}
+
+/// The first start of a build server gets its tools, and compiles what cache.nixos.org does not have.
+#[test]
+fn a_push_waits_until_the_cache_has_every_build_tool() {
+    let pc = Computer::new();
+    pc.write("nix/build-tools.nix", "marker");
+    pc.prepare("1.2.3");
+    let (rust, clippy) = ("a".repeat(32), "b".repeat(32));
+    let needs =
+        json!({"rust.drv": {"outputs": ["dev", "out"]}, "clippy.drv": {"outputs": ["out"]}});
+    let tools = json!({"derivations": {"tools.drv": {"inputs": {"drvs": needs}}}}).to_string();
+    let parts = json!({"derivations": {
+        "rust.drv": {"outputs": {
+            "dev": {"path": format!("{}-rust-dev", "c".repeat(32))},
+            "out": {"path": format!("{rust}-rust-1.2")},
+            "doc": {"path": format!("{}-rust-doc", "d".repeat(32))},
+        }},
+        "clippy.drv": {"outputs": {"out": {"path": format!("{clippy}-clippy-1.2")}}},
+    }});
+    pc.write("tool-list", &tools);
+    pc.write("tool-parts", &parts.to_string());
+    // Nobody needs the documentation, so nobody asks for it.
+    pc.write("cached", &format!("{rust}\n{clippy}\n{}\n", "c".repeat(32)));
+    pc.check("", true);
+    let refused = |why: &str| {
+        let result = pc.run("nix/programs.sh --check", "");
+        assert!(!result.status.success());
+        let said = String::from_utf8_lossy(&result.stderr);
+        assert!(said.contains(why), "{said}");
+    };
+    pc.write("cached", &format!("{rust}\n{}\n", "c".repeat(32)));
+    refused("would compile clippy-1.2.");
+    for list in [
+        "{}",
+        r#"{"derivations":{"tools.drv":{"inputs":{"drvs":{}}}}}"#,
+    ] {
+        pc.write("tool-list", list);
+        refused("what the tools are made of");
+    }
+    pc.write("tool-list", &tools);
+    pc.write("tool-parts", r#"{"derivations":{}}"#);
+    refused("where the parts of the tools are");
 }
 
 #[test]

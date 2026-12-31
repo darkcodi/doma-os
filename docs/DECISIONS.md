@@ -433,6 +433,7 @@ These details needed a first value before anyone could write code. Nobody has re
 | How app isolation works | [Below](#app-isolation) |
 | What could take the place of each C library, in what order, and what stays C | [Pure Rust](PURE_RUST.md) |
 | Acceptance tests 14 to 33 | [Testing](TESTING.md#proposed-additions) |
+| Where a build server gets the compiler, Clippy and rustfmt, so that no computer compiles them | [Development](DEVELOPMENT.md#when-rust-moves) |
 | What follows the design in milestone 0, and the order from milestone 4 on | [Roadmap](ROADMAP.md#the-milestones) |
 
 ### App isolation

@@ -33,7 +33,7 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 
 **With Doma on two computers**, keep the files on the laptop and compile on the PC. This works for Doma itself and for other Rust projects.
 
-1. On the PC set up the local build server as above and turn on **Allow other computers to build and run tests here**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
+1. On the PC set up the local build server as above and turn on **Allow other computers to build and run tests here**. The first start can take a while, because Doma downloads the compiler, libraries and tools, about 1 GB. It compiles none of them. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
 3. On the PC choose **Get a code**. On the laptop open **Build server** and choose **Set up…**, **Remote build server** and **Next**. Enter the PC's Tailscale address and the **One-time code**, then choose **Finish**. Nothing starts on the laptop, and it downloads no compiler.
 
@@ -198,6 +198,30 @@ For the second one, it downloads no package. cache.nixos.org has a list of files
 
 **If an app is missing from that list,** it can be installed, and a part of it doesn't work. An app that should ask for permission says that it isn't allowed to, for example. Add its name to the file for those by hand, and run the script again.
 
+## When Rust moves
+
+A new Rust needs three lines: the version in `rust-toolchain.toml`, and in `nix/build-tools.nix` a commit of nixos-unstable with its checksum. The nixpkgs in `flake.lock` has to know that version, too.
+
+**Why there is a second nixpkgs.** cache.nixos.org has Clippy and rustfmt only for the one Rust that a nixpkgs uses for its own packages. The stable nixpkgs in `flake.lock` stays at an older Rust, so whoever took the two from there would compile them, which takes a slow computer very long. The commit in `nix/build-tools.nix` is one in which the new Rust is that one. A build server gets `rustc`, Cargo, Clippy and rustfmt from it, and everything else from `flake.lock`. All four come together, because Clippy works only with the compiler it was built with.
+
+```sh
+rev=$(curl --fail --silent --show-error --location https://channels.nixos.org/nixos-unstable/git-revision)
+echo "$rev"
+nix store prefetch-file --unpack --name source "https://github.com/NixOS/nixpkgs/archive/$rev.tar.gz"   # Prints the checksum
+```
+
+Commit both, and ask the cache:
+
+```sh
+nix/build-tools.sh --check
+```
+
+- **It names what every build server would compile.** It takes a few seconds, and it downloads and builds none of the tools. `nix/programs.sh --check` runs it before a push of `main`.
+- **If nixos-unstable has another Rust than you want,** Nix says so. For an older one, take an earlier commit of that channel. For a newer one, wait: nixos-unstable usually follows some weeks after a new Rust.
+- **After a change of nixpkgs in `flake.lock`,** nothing has to follow here. Only a newer glibc there needs a newer commit, and Nix says that, too.
+- **On a computer with enough power,** `tests/queue.sh nix build --no-link .#checks.x86_64-linux.build-server` downloads the tools and tries them: a small program with a macro, Clippy and rustfmt.
+- **With another build of the compiler,** each build server compiles its projects once more, and some of the finished programs can change.
+
 ## Finished programs
 
 Use the same [Build server](#building-rust-on-another-computer) and the same clean, persistent Git checkout for `main`, system releases and app patches. Commit the source first. Leave the previous `nix/archives.json` in place and keep the full Git history. Avoid editing the checkout while a job waits or runs.
@@ -292,7 +316,7 @@ jq -e --arg v "$version" '.format == 2 and .version == $v' nix/archives.json
 nix/programs.sh --check
 ```
 
-**Before every push of main, run `nix/programs.sh --check`.** It checks the complete list, the source commit and GitHub's inventories, including retained files, without downloading programs. To have Git check the exact commit that will become `main`, set `git config core.hooksPath tests/hooks` once. The script only checks. It has no build or upload mode.
+**Before every push of main, run `nix/programs.sh --check`.** It checks the complete list, the source commit and GitHub's inventories, including retained files, without downloading programs. It also asks whether cache.nixos.org has [every tool of the build server](#when-rust-moves), and needs Nix for that. To have Git check the exact commit that will become `main`, set `git config core.hooksPath tests/hooks` once. The script only checks. It has no build or upload mode.
 
 ## The list of printers
 

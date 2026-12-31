@@ -149,7 +149,7 @@ tests/queue.sh cargo fmt -p doma-explorer
 | `crates/preview` | `doma-preview` | Talks to QEMU, for the tests in virtual machines | None of its own. `crates/machines` and `crates/small-vm` use it |
 | `crates/installer` | `doma-installer` | Checks, partitions and installs | On files instead of disks |
 | `crates/dev` | `doma-dev` | `doma dev`: from a failing case to a verified commit | Small real repositories, in sandboxes |
-| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt, greetd and, as far as apps need it, Nix on a virtual screen, and tests the scripts in `tests/`, `nix/programs.sh`, `nix/boot-menu/install.sh` and `nix/modules/root-reset.sh`. `tests/only_rust.rs` refuses files and calls of other languages, `tests/release_pages.rs` reads the pages of releases, and `tests/links.rs` follows every link in the docs | On a bus of its own |
+| `crates/fakes` | `doma-fakes` | `doma-fake`, which stands in for the root helpers, the prompt, greetd and, as far as apps need it, Nix on a virtual screen, and tests the scripts in `tests/`, `nix/programs.sh`, `nix/build-tools.sh`, `nix/boot-menu/install.sh` and `nix/modules/root-reset.sh`. `tests/only_rust.rs` refuses files and calls of other languages, `tests/release_pages.rs` reads the pages of releases, and `tests/links.rs` follows every link in the docs | On a bus of its own |
 | `crates/machines` | `doma-machines` | Tests of whole systems in virtual machines, and what they share. `crates/inside` (`doma-inside`) is the program that they have inside of the machines | The tests themselves, see [below](#the-system-in-virtual-machines) |
 
 ## Services
@@ -276,6 +276,7 @@ Select named non-VM tests for the changed package and its users. `cargo tree --w
 | What the kernel refuses, `crates/protected`, or a new kernel in `flake.lock` | `tests/queue.sh cargo test -p doma-guard-service --lib -- files::`. Only with explicit permission, `doma-small-vm files` with `crates/protected/tests/kernel` and with `services/guard/tests/kernel.rs`, about four minutes together. For an `x.y.0`, `vm-protected` |
 | A new crate | Put it into one of the folders above and add it here |
 | nixpkgs in `flake.lock`, or an app that needs a part of the system | `nix/catalog/update.sh`, see [Development](docs/DEVELOPMENT.md#when-nixpkgs-moves) |
+| `rust-toolchain.toml`, or a tool of the build server | `nix/build-tools.sh --check` for the commit, see [Development](docs/DEVELOPMENT.md#when-rust-moves) |
 | How a set of apps is made, `nix/app-set` or `nix/modules/apps.nix` | The checks `app-set` and `settings`, and for an `x.y.0` `vm-switch`. A set that comes out otherwise has to be made anew on every computer |
 | What happens between the menu before the start and the sign-in | `tests/queue.sh cargo test -p doma-profile-service --test arrive --test notes`, the check `units`, and for an `x.y.0` `vm-commits` |
 | What happens to the Nix store after a power cut, `nix/modules/store.*` | The check `whole-store`, and for an `x.y.0` `vm-apps` |
@@ -302,7 +303,8 @@ nix run .#vm                                          # A Doma computer to look 
 | `nix/catalog` | The list of all apps for Software, and that of the apps that need a part of the system. `update.sh` makes both |
 | `nix/firefox` | How Firefox gets the look, made from `look.toml`: preferences for a policy, and style sheets. Nothing in it changes Firefox itself |
 | `nix/try` | Packs `apps/try` for other Linux systems, as `.deb` and AppImage. The check `try-doma` does that with a file that is no image, and starts the program without a Nix store |
-| `nix/programs.sh` | **`--check` before every push of main** checks the committed list, source and files on GitHub. Only an explicit legacy tag uses the old cache. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
+| `nix/programs.sh` | **`--check` before every push of main** checks the committed list, source and files on GitHub. Only an explicit legacy tag uses the old cache. It runs `nix/build-tools.sh`, too. See [Finished programs](docs/DEVELOPMENT.md#finished-programs) |
+| `nix/build-tools.nix` | The tools of a build server. `build-tools.sh --check` asks whether cache.nixos.org has all of them, and whoever moves Rust [changes the commit in there](docs/DEVELOPMENT.md#when-rust-moves) |
 | `nix/programs.json` | Only for legacy sources. Remove it in the same commit as the first complete `nix/archives.json`. Keep old tags and downloads intact |
 | `tools/programs` | Separate Rust workspace. `prepare-firmware` checks or builds the boot menu, `prepare-programs --all` builds and packs the system, `doma-programs` verifies the files and `deliver` checks and adds missing archives. [Local test](docs/TESTING.md#testing-an-app-archive) |
 | `nix/archives.json`, `nix/archives/` | The complete list of programs and how Nix checks and assembles them. Archives stay in `programs`, `programs-2` and so on. Attach the tagged list as `programs.json` to the [release](docs/DEVELOPMENT.md#publishing-a-release) |
