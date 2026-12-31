@@ -300,12 +300,24 @@ fn all_of_it_comes_in_or_nothing() {
     let set = there.folder.path().join("set/entries");
     let blocked = "0123456789abcdef"
         .chars()
-        .find(|digit| !set.join(digit.to_string()).exists());
+        .rfind(|digit| !set.join(digit.to_string()).exists());
     std::fs::write(set.join(blocked.unwrap().to_string()), "in the way").unwrap();
     let mut file: Vec<NewEntry> = (1..200)
         .map(|number| of_1password(number, "sam", "new", 1_710_000_000))
         .collect();
     assert!(there.vault.import(&file, NOW).is_err());
+    let left = || -> Vec<_> {
+        let folders = std::fs::read_dir(&set).unwrap().flatten();
+        let files =
+            folders.flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten());
+        let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.starts_with('.')).collect()
+    };
+    assert_eq!(
+        left(),
+        Vec::<String>::new(),
+        "they would fill the disk for good"
+    );
     assert_eq!(there.vault.entries().count(), 1);
     assert_eq!(
         only(&there.vault, "Site 1").get(field::PASSWORD),
@@ -379,4 +391,79 @@ fn an_older_file_finds_an_entry_by_where_it_was_from_before() {
     let own = only(&there.vault, "Site 1");
     assert_eq!(own.get(field::FROM), Some("1password:other/number"));
     assert_eq!(own.get(field::PASSWORD), Some("two"));
+}
+
+/// Somebody has taken the password away at 1Password, for a passkey. The file still has the one from before.
+#[test]
+fn a_password_that_is_gone_there_doesnt_count_here() {
+    let mut there = place();
+    let mut login = NewEntry::new(Kind::Login, "Shop")
+        .with(field::WEBSITE, "https://shop.example")
+        .with(field::USER, "sam")
+        .with(field::FROM, "1password:v/shop");
+    (login.made, login.changed) = (at(1_600_000_000), at(1_720_000_000));
+    let old = (
+        field::PASSWORD.into(),
+        Secret::new("before"),
+        at(1_710_000_000).unwrap(),
+    );
+    let older = (
+        field::PASSWORD.into(),
+        Secret::new("first"),
+        at(1_700_000_000).unwrap(),
+    );
+    login.earlier = vec![older, old];
+    let mut second = login.clone().with(field::FROM, "1password:v/other");
+    second.earlier.clear();
+    there.vault.import(&[login, second.clone()], NOW).unwrap();
+    // The next file has one more.
+    second.earlier = vec![(
+        field::PASSWORD.into(),
+        Secret::new("other"),
+        at(1_710_000_000).unwrap(),
+    )];
+    there.vault.import(&[second], NOW + 1).unwrap();
+    for (from, before) in [
+        ("1password:v/shop", vec!["before", "first"]),
+        ("1password:v/other", vec!["other"]),
+    ] {
+        let mut entries = there.vault.entries();
+        let own = entries.find(|(_, entry)| entry.get(field::FROM) == Some(from));
+        let own = own.unwrap().1;
+        assert_eq!(own.get(field::PASSWORD), None, "{from}");
+        assert_eq!(earlier(own), before);
+    }
+}
+
+/// A file with a key has a name and a comment, and neither says more than what the owner calls the key.
+#[test]
+fn the_file_of_a_key_doesnt_rename_it() {
+    let mut there = place();
+    let key = |title: &str, note: &str| {
+        NewEntry::ssh_key(title, Secret::new("made-up"))
+            .with(field::FROM, "ssh:SHA256:x")
+            .with(field::PUBLIC_KEY, "ssh-ed25519 AAAAmadeup")
+            .with(field::NOTE, note)
+    };
+    let mut first = key("Server", "for the backups");
+    first.changed = at(1_700_000_000);
+    there.vault.import(&[first], NOW).unwrap();
+    let file = key("id_ed25519", "sam@pc").moved_from("~/.ssh/id_ed25519");
+    there.vault.import(&[file], NOW + 1).unwrap();
+    let own = only(&there.vault, "Server");
+    assert_eq!(own.get(field::NOTE), Some("for the backups"));
+    assert_eq!(own.get(field::WAS_IN), Some("~/.ssh/id_ed25519"));
+}
+
+/// What is there already takes no more room, so it doesn't count.
+#[test]
+fn a_large_file_comes_in_twice_as_well() {
+    let mut there = place();
+    let file: Vec<NewEntry> = (0..8_000)
+        .map(|number| of_1password(number, "sam", "pw", 1_700_000_000))
+        .collect();
+    let first = there.vault.import(&file, NOW).unwrap();
+    assert_eq!(counts(&first), [8_000, 0, 0, 0]);
+    let second = there.vault.import(&file, NOW).unwrap();
+    assert_eq!(counts(&second), [0, 0, 8_000, 0]);
 }

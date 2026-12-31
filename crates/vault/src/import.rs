@@ -99,15 +99,11 @@ impl Vault {
     /// Puts everything into the vault, or nothing if the disk is full. What came from the same place before is changed, and keeps its
     /// earlier values.
     pub fn import(&mut self, entries: &[NewEntry], now: u64) -> Result<Imported> {
-        if self.entries().count() + entries.len() > MOST {
-            return Err(Error::Other(
-                "These are too many entries for Doma Keys.".into(),
-            ));
-        }
         let mut index = Index::default();
         for (name, entry) in self.entries() {
             index.add(name, entry);
         }
+        let there = self.entries().count();
         let mut done = Imported::default();
         // New ones and changed ones, by their names.
         let mut work: BTreeMap<String, Entry> = BTreeMap::new();
@@ -150,13 +146,20 @@ impl Vault {
                     done.deleted += 1;
                     continue;
                 }
+                if there + done.new >= MOST {
+                    return Err(Error::Other(
+                        "These are too many entries for Doma Keys.".into(),
+                    ));
+                }
                 let (name, entry) = (Vault::new_name()?, entry_of(new, now));
                 index.add(&name, &entry);
                 work.insert(name, entry);
                 done.new += 1;
                 continue;
             };
-            let is_own = by_from.contains(&name);
+            // The file of a key says nothing about it but the key, so it doesn't get another name because of its file.
+            let is_only_a_key = new.kind == Kind::SshKey && new.changed.is_none();
+            let is_own = by_from.contains(&name) && !is_only_a_key;
             let Some(old) = own(&name) else { continue };
             let mut entry = old.clone();
             take_in(&mut entry, new, is_own, now);
@@ -211,15 +214,26 @@ fn take_in(entry: &mut Entry, new: &NewEntry, is_own: bool, now: u64) {
     }
     for (name, text, until) in &new.earlier {
         if !had(entry, name, text) {
-            let newest = entry.since(name).map_or(now, |at| at.time);
-            let until = milliseconds(*until).unwrap_or(1);
-            entry.put(
-                name,
-                Some(text.reveal()),
-                stamp(until.min(newest.saturating_sub(1))),
-            );
+            let gone = new.changed.and_then(milliseconds).unwrap_or(now);
+            put_earlier(entry, name, text, *until, gone.min(now));
         }
     }
+}
+
+/// A value from before. **It never becomes the one that counts:** if the file has none for this field, somebody has taken it away there, at
+/// the time `gone`.
+fn put_earlier(entry: &mut Entry, name: &str, text: &Secret, until: Timestamp, gone: u64) {
+    if entry.since(name).is_none() {
+        entry.put(name, None, stamp(gone));
+    }
+    let newest = entry.since(name).map_or(gone, |at| at.time);
+    let until = milliseconds(until).unwrap_or(1);
+    // Whatever time the other program says.
+    entry.put(
+        name,
+        Some(text.reveal()),
+        stamp(until.min(newest.saturating_sub(1))),
+    );
 }
 
 fn milliseconds(time: Timestamp) -> Option<u64> {
@@ -244,10 +258,7 @@ fn entry_of(new: &NewEntry, now: u64) -> Entry {
         entry.put(name, Some(text.reveal()), at(new.changed));
     }
     for (name, text, until) in &new.earlier {
-        // Before the value that counts, whatever the other program says.
-        let newest = at(new.changed).time.saturating_sub(1);
-        let earlier = at(Some(*until)).time.min(newest);
-        entry.put(name, Some(text.reveal()), stamp(earlier));
+        put_earlier(&mut entry, name, text, *until, at(new.changed).time);
     }
     entry
 }
