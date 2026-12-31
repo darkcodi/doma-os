@@ -95,13 +95,28 @@ fn bring(service: &Arc<Service>, before: &Copy, rules: &Rules) -> Result<Option<
     }))
 }
 
+/// The file is there and says nothing. Somebody may be about to write it, as an editor that empties it first.
+fn is_blank(copy: &Copy) -> bool {
+    copy.text.trim().is_empty() && copy.path.exists()
+}
+
 /// Makes both say the same. `last` is the file as this service has left it: whoever has changed it since has done that while the service ran.
-async fn settle(service: &Arc<Service>, files: &Files, last: &mut Option<Copy>) -> Result<()> {
-    let clicked = service.protected.clicked.swap(false, Ordering::Relaxed);
-    let before = last.take();
+/// `is_quiet`: nobody has written in the profile for a moment. The watcher sees to that, and calls again if somebody is writing now.
+async fn settle(
+    service: &Arc<Service>,
+    files: &Files,
+    last: &mut Option<Copy>,
+    is_quiet: bool,
+) -> Result<()> {
     let Some(now) = service.apart(|service| copy(service)).await? else {
+        *last = None;
         return Ok(());
     };
+    if !is_quiet && (is_blank(&now) || last.as_ref().is_some_and(|last| *last != now)) {
+        return Ok(());
+    }
+    let clicked = service.protected.clicked.swap(false, Ordering::Relaxed);
+    let before = last.take();
     let said = match now.text.trim().is_empty() {
         true => clicked.then(Rules::default),
         false => read_protected(&now.text),
@@ -156,6 +171,7 @@ pub async fn follow(service: Arc<Service>) {
     };
     let mut last = None;
     let mut is_new = true;
+    let mut is_quiet = true;
     loop {
         if std::mem::take(&mut is_new)
             && let Err(error) = files.here().await
@@ -163,13 +179,13 @@ pub async fn follow(service: Arc<Service>) {
             // Without a guard, nothing is different: the kernel knows what it was told.
             tracing::info!("The guard doesn't know the profile service: {error}");
         }
-        if let Err(failure) = settle(&service, &files, &mut last).await {
+        if let Err(failure) = settle(&service, &files, &mut last, is_quiet).await {
             tracing::info!("Which files are protected isn't in the profile yet: {failure}");
         }
         tokio::select! {
-            () = service.protected.changed.notified() => {}
-            Some(_) = changed.next() => {}
-            Some(new) = owner.next() => is_new = new.is_some(),
+            () = service.protected.changed.notified() => is_quiet = true,
+            Some(_) = changed.next() => is_quiet = false,
+            Some(new) = owner.next() => (is_new, is_quiet) = (new.is_some(), false),
             else => return,
         }
     }
