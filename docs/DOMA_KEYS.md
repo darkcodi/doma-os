@@ -120,6 +120,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 - **When a site wants one,** the window has your accounts there. Some sites offer it in the list at the field for the user name instead, as *Passkey: sam*.
 - **Use a security key** in that window leads to Firefox's own question, for a key that you plug in. If Doma Keys has nothing for a site, Firefox asks at once, and with Doma Keys turned off as well.
 - **Closing the window is a no,** and the site can't ask again by itself. A click in the page can. A page that loads itself again and again gets three windows in a minute, and then none.
+- **If a site has lost a passkey,** because its server failed or you closed the page too early, it still shows up there. **Edit…** in the window of Doma Keys has **Remove** beside it. It stays under **Earlier values**.
 - **While you have a passkey for an account,** a site that knows it doesn't get a second one. If a site has forgotten to say so, you have two, and the list shows the day of each, or the time if both are from one day.
 - **Before the 24 words are typed,** a passkey is only on this computer. So keep the password of such an account, too. Websites hear whether a passkey is on another computer already, because some offer to take the password away then. A new one never is.
 - **In the archive of 1Password,** a login keeps its passkey, but the list has it only if the site asks for that very one.

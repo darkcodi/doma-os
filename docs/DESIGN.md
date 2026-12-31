@@ -967,13 +967,13 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 ![Doma Keys with the log: the time, the program, what it did, the entry it used, and the answer, such as Once, Until 17:40, Your click or Not allowed. Below is what the first line was about: 3 commits by Claude Code in shop, with the key PC](images/security-options/doma-keys-log.png)
 
-**The log** says below the list in a sentence what happened, and whether the program saw the value. What only a program has said about itself is in the line **What**.
+**The log** says below the list in a sentence what happened, and whether the program saw the value. What only a program has said about itself is in the line **What**. If the log or **Allowed now** can't be read, the window says so, and never that there is nothing.
 
 **To look at** has one line for each thing, and one for many of a sort: *laptop knew 400 of these*. Below is what it means and what helps, with a button for that and **Ignore**.
 
-**The editor** has the fields that each kind usually has, and **Add** has more. A secret has dots there, too. What is typed over them takes its place, and only **Show** brings the old one. The log has a line for that. A project takes a whole `.env` from the clipboard. If the screen locks while somebody types, it is there again afterwards.
+**The editor** has the fields that each kind usually has, and **Add** has more. A secret has dots there, too. What is typed over them takes its place, and only **Show** brings the old one. The log has a line for that. A project takes a whole `.env` from the clipboard. **Remove** beside a passkey takes that away with **Save**, and until then the button says **Keep**. If the screen locks while somebody types, it is there again afterwards.
 
-**What can't be undone asks once:** **Delete for good…** and **Forget them all…**. **Delete** doesn't, because it can be undone for 30 days.
+**What can't be undone asks once:** **Delete for good…**, **Forget them all…**, and **Ignore** for a line of **To look at** that stands for many. **Delete** doesn't, because it can be undone for 30 days.
 
 **While it is locked,** the window has nothing in it but a padlock and **Unlock…**. It never says then that there is nothing. If no password opens it any more, it says which one it needs, and has the way with the 24 words and **Start anew**.
 
