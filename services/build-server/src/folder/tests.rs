@@ -296,7 +296,20 @@ fn local_handoff_checks_bytes_and_refuses_replaced_directories() -> Result<()> {
     )]);
     let read = || {
         let mut wire = std::io::Cursor::new(vec![]);
-        outputs::read(&mut wire, &plan, &files, &builder, &Cancellation::default())
+        let mut job = Recorder::start(&state, record(computer(), None))?;
+        let result = outputs::read(
+            &mut wire,
+            &plan,
+            &files,
+            &builder,
+            &Cancellation::default(),
+            &mut job,
+        );
+        assert_eq!(
+            job.record.progress(),
+            Some(("Returning files", u64::from(result.is_ok()), 1))
+        );
+        result
     };
     let mut handoff = read()?;
     fs::write(&program, b"evil")?;

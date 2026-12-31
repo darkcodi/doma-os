@@ -309,7 +309,7 @@ fn exchange(
             {
                 ensure!(answer == id, "The server built a different Folder update.");
                 job.stage("Returning files")?;
-                let file = outputs::read(wire, &request.plan, &files, builder, stop)?;
+                let file = outputs::read(wire, &request.plan, &files, builder, stop, job)?;
                 send(wire, &true)?;
                 let Reply::Done(transfer) = receive(wire)? else {
                     bail!("The build server did not finish sending the programs. Try again.");

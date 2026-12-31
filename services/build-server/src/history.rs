@@ -78,6 +78,8 @@ impl Record {
             ("Building", "crate" | "crates") => "Compiling",
             ("Building", "package" | "packages") => "Building",
             ("Testing", "test" | "tests") => "Testing",
+            ("Returning files", "file" | "files") => "Returning files",
+            ("Saving the results", "file" | "files") => "Saving the results",
             _ => return None,
         };
         let (done, total) = (done.parse().ok()?, total.parse().ok()?);
@@ -472,6 +474,20 @@ impl Recorder {
         self.record.usage = sample;
         self.record.usage_updated_ms = sample.map(|_| millis());
         self.save()
+    }
+
+    pub(crate) fn file_progress(&mut self, stage: &str, done: usize, total: usize) -> Result<()> {
+        // The record already contains Cargo's full report. Coalesce quick
+        // copies, with no timer and no delay at either end of the transfer.
+        let last = u128::from(self.record.elapsed_ms);
+        if done == 0
+            || done == total
+            || self.start.elapsed().as_millis().saturating_sub(last) >= 250
+        {
+            let unit = if total == 1 { "file" } else { "files" };
+            self.stage(&format!("{stage} · {done} of {total} {unit}"))?;
+        }
+        Ok(())
     }
 
     pub(crate) fn finish(&mut self, status: i32) -> Result<()> {

@@ -105,6 +105,7 @@ pub(super) fn read(
     files: &Manifest,
     builder: &Builder,
     stop: &Cancellation,
+    job: &mut Recorder,
 ) -> Result<File> {
     let programs = describe(plan, files)?;
     let cache = &builder.state.cache;
@@ -116,7 +117,7 @@ pub(super) fn read(
         let target = Store::target_path(&key, &key)?;
         send(wire, &Vec::<PathBuf>::new())?;
         let root = File::open(cache)?;
-        return handoff(cache, &programs, stop, |name| {
+        return handoff(cache, &programs, stop, job, "Returning files", |name| {
             files::open(&root, &target.join(path(name)))
         });
     }
@@ -138,14 +139,20 @@ pub(super) fn read(
         }
     }
     send(wire, &wanted)?;
+    let mut received = 0;
+    if !wanted.is_empty() {
+        job.file_progress("Returning files", 0, wanted.len())?;
+    }
     let limit = size + size / 8 + 1024 * 1024;
     let mut input = BufReader::new(wire.take(limit));
     files::receive(&mut input, files, &wanted, |name, hash, _, bytes| {
         ensure!(!stop.cancelled(), "The build was cancelled.");
-        files::install(&root, name, hash, false, bytes)
+        files::install(&root, name, hash, false, bytes)?;
+        received += 1;
+        job.file_progress("Returning files", received, wanted.len())
     })?;
     index.save()?;
-    handoff(cache, &programs, stop, |name| {
+    handoff(cache, &programs, stop, job, "Saving the results", |name| {
         files::open(&root, &path(name))
     })
 }
@@ -154,13 +161,16 @@ fn handoff(
     cache: &Path,
     programs: &[Program<'_>],
     stop: &Cancellation,
+    job: &mut Recorder,
+    stage: &str,
     open: impl Fn(&str) -> Result<File>,
 ) -> Result<File> {
     let mut out = tempfile::tempfile_in(cache)?;
     let description = serde_json::to_vec(programs)?;
     out.write_all(&(description.len() as u64).to_be_bytes())?;
     out.write_all(&description)?;
-    for program in programs {
+    job.file_progress(stage, 0, programs.len())?;
+    for (i, program) in programs.iter().enumerate() {
         ensure!(!stop.cancelled(), "The build was cancelled.");
         let source = open(program.name)?;
         ensure!(
@@ -175,6 +185,7 @@ fn handoff(
             program.sha256,
         )?;
         ensure!(body.limit() == 0, "The returned program is incomplete.");
+        job.file_progress(stage, i + 1, programs.len())?;
     }
     Ok(File::open(format!("/proc/self/fd/{}", out.as_raw_fd()))?)
 }
