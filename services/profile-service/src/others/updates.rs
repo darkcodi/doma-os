@@ -513,8 +513,29 @@ async fn test(
         apps: set.as_deref(),
         catalog: catalog.as_ref(),
     };
+    let guarded = async |snapshot: &Snapshot| {
+        // This offer was for packages only. Edits in the meantime need a
+        // fresh look and an explicit Folder install, even if the server is on.
+        let frozen = snapshot.clone();
+        let same = service
+            .apart(move |service| running_source(&service.places, &frozen.manifest()?))
+            .await
+            .map_err(|failure| Error::Failed(failure.text))?;
+        if !same || snapshot.build_folder != present.folder {
+            return Err(Error::Changed);
+        }
+        // Reuse the installed Cargo inputs. The helper independently checks
+        // the frozen source against the running system before assembling.
+        let prepared = builds::prepare(service, handle, snapshot, &machine)
+            .await
+            .map_err(|failure| Error::Failed(failure.text))?;
+        let system = PathBuf::from(prepared.system);
+        let (_, set) = sets::checked_folder(&system, &snapshot.setup.software.apps)
+            .map_err(|failure| Error::Failed(failure.text))?;
+        Ok((system, set.path))
+    };
     tokio::select! {
-        tried = trial::try_out(&bench, found, found.may_compile(), handle) => tried,
+        tried = trial::try_with_folder(&bench, found, found.may_compile(), handle, guarded) => tried,
         () = handle.stop.set() => Err(Error::Cancelled),
     }
 }
@@ -768,16 +789,31 @@ async fn make_ready(
     let snapshot = snapshot.to_owned();
     let snapshot = service.apart(move |service| {
         let store = service.places.snapshots();
-        Ok(Snapshot::open(&store, &snapshot)?)
+        let snapshot = Snapshot::open(&store, &snapshot)?;
+        let marker = snapshot
+            .folder
+            .join(DOMA_SOURCE)
+            .join("nix/archives/artifacts.nix");
+        let guarded = snapshot.manifest()?.build == Build::Folder
+            && marker.try_exists().map_err(Failure::io(&marker))?;
+        Ok((snapshot, guarded))
     });
-    let snapshot = snapshot.await?;
+    let (snapshot, guarded) = snapshot.await?;
     let machine = builds::machine(&service.places, &*service.loaded()?);
     let prepared = builds::prepare(service, handle, &snapshot, &machine);
     let prepared = handle.unless_cancelled(prepared).await?;
     // It is on the disk since the trial, and stays there from now on.
     let system = Path::new(&prepared.system);
     let apps = &snapshot.setup.software.apps;
-    apps::for_system(service, handle, system, apps, Exactly::These).await?;
+    if guarded {
+        let system = system.to_owned();
+        let apps = apps.clone();
+        service
+            .apart(move |service| sets::from_folder(&service.places, &system, &apps))
+            .await?;
+    } else {
+        apps::for_system(service, handle, system, apps, Exactly::These).await?;
+    }
     Ok(Some(Ready {
         prepared,
         snapshot: snapshot.id,

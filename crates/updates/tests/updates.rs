@@ -1909,6 +1909,75 @@ fn a_doma_from_this_computer_is_tried_out_as_it_is() {
 }
 
 #[test]
+fn a_package_trial_on_a_cargo_folder_only_uses_the_guarded_system_and_apps() {
+    let both = [("firefox", "exit 0"), ("nvim", "exit 0")];
+    let workshop = Workshop::with_sets(&both, &both);
+    let owner = &workshop.owner;
+    let source = owner.folder.path().join("doma");
+    fs::create_dir_all(source.join("nix/archives")).unwrap();
+    fs::write(source.join("nix/archives/artifacts.nix"), "{ }").unwrap();
+    fs::write(source.join("flake.lock"), own_lock(OLD, OLD_TIME)).unwrap();
+    fs::write(source.join("flake.nix"), "{ }").unwrap();
+    let found = owner
+        .get_as(source.to_str().unwrap(), &Recorded::new())
+        .unwrap();
+    let state = owner.places().state;
+    fs::write(state.join("local.toml"), format!("build = {source:?}\n")).unwrap();
+    let bench = Bench {
+        nix: &workshop.nix,
+        profile: &owner.profile(),
+        machine: &workshop.machine,
+        state: &state,
+        ssh_key: None,
+        running: &workshop.running,
+        apps: Some(&owner.folder.path().join("apps")),
+        catalog: None,
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    assert!(
+        runtime
+            .block_on(try_out(&bench, &found, true, &Quiet))
+            .is_err()
+    );
+    assert!(workshop.asked().is_empty());
+    let system = workshop.nix.places.store.join(SYSTEM);
+    let set = workshop.nix.places.store.join(SET);
+    let run = || {
+        doma_updates::updates::trial::try_with_folder(
+            &bench,
+            &found,
+            false,
+            &Quiet,
+            async |snapshot| {
+                assert_eq!(snapshot.build_folder.as_deref(), source.to_str());
+                assert_ne!(
+                    fs::read(snapshot.folder.join("flake.lock")).unwrap(),
+                    lock()
+                );
+                Ok((system.clone(), set.clone()))
+            },
+        )
+    };
+    let tried = runtime.block_on(run()).unwrap();
+    assert_eq!(tried.system, system);
+    assert_eq!(tried.set.as_ref(), Some(&set));
+    assert!(
+        workshop
+            .asked()
+            .lines()
+            .all(|line| line.starts_with("path-info "))
+    );
+    // The private trial still starts the apps. A missing one keeps the old profile.
+    fs::remove_file(set.join("bin/firefox")).unwrap();
+    assert!(matches!(runtime.block_on(run()), Err(Error::Refused(_))));
+    assert_eq!(owner.lock().unwrap(), lock());
+    assert!(workshop.left_over().is_empty());
+}
+
+#[test]
 fn a_computer_that_the_profile_does_not_know_yet() {
     let workshop = Workshop::new(["exit 0"; 2], ["exit 0"; 2]);
     let other = workshop.owner.profile().join("hosts/thinkpad");
