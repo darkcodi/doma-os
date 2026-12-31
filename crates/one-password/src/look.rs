@@ -1523,18 +1523,23 @@ fn preview(work: &[Work], up: &Up) -> Preview {
         only_here: up.stays.len(),
         ..Preview::default()
     };
+    // Names and tags aren't worth a word.
+    let is_told = |one: &Work, name: &str| doma_keys::is_secret(&one.entry.kind, name);
     for one in work {
         if one.does == Does::Archives {
             first.put_away += 1;
             continue;
         }
         let is_other = |(name, _): &(String, Option<Secret>)| {
-            // Names and tags aren't worth a word, and what was missing isn't another one.
-            doma_keys::is_secret(&one.entry.kind, name) && one.entry.fields.contains_key(name)
+            // What was missing isn't another one.
+            is_told(one, name) && one.entry.fields.contains_key(name)
         };
         match one.is_new {
             true => first.come += 1,
             false if one.merged.take.iter().any(is_other) => first.different += 1,
+            false if one.merged.sends.iter().any(|(name, _)| is_told(one, name)) => {
+                first.newer += 1
+            }
             false => first.same += 1,
         }
     }

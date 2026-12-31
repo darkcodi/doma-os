@@ -728,6 +728,8 @@ pub struct Preview {
     pub same: usize,
     /// On both sides, and something comes from 1Password. What was here goes into **Earlier values**.
     pub different: usize,
+    /// On both sides, and what is here is newer or missing there. 1Password gets it once Doma may change logins there ([`Changes`]).
+    pub newer: usize,
     /// Deleted here some time ago, and still at 1Password. They go into its archive.
     pub put_away: usize,
     /// From a file of 1Password, and deleted there since. They stay here and don't go there again.

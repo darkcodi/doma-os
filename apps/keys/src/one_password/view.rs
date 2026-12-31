@@ -395,7 +395,9 @@ fn waits(same: &SameAs, why: &Trouble) -> View {
 
 fn what_happens(same: &SameAs, state: &OnePassword, first: &Preview, cx: &ViewCx) -> View {
     let is_free = same.is_free();
-    let numbers = words::first(first).into_iter().enumerate();
+    let app = state.app.as_ref();
+    let may_change = app.is_none_or(|app| app.changes == Changes::All);
+    let numbers = words::first(first, may_change).into_iter().enumerate();
     let numbers = numbers.map(|(at, (count, words))| {
         [
             text(count.to_string())
