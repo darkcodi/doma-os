@@ -37,7 +37,7 @@ fn parse<T: DeserializeOwned>(text: &str) -> Result<T, String> {
 
 /// `Claude Code wants to push to GitHub`
 fn sentence(shown: &Shown) -> String {
-    let who = words::app(&shown.by.name);
+    let who = words::program(&shown.by.name);
     let who = if shown.by.name.is_empty() {
         "A program".into()
     } else {

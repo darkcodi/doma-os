@@ -154,7 +154,8 @@ impl Files {
             .as_ref()
             .filter(|_| refused.why == Why::NotListed);
         let mut facts = vec![("File".to_owned(), refused.file.clone())];
-        if !refused.starter.is_empty() {
+        // The window shows the whole chain, if there is one.
+        if !refused.starter.is_empty() && case.by.line.is_empty() {
             facts.push(("Started by".into(), refused.starter.clone()));
         }
         let note = match for_good {
