@@ -74,6 +74,19 @@ impl Index {
             let from = (entry.kind.clone(), from.to_owned());
             self.from.entry(from).or_default().push(name.into());
         }
+        // An item that was moved to another vault has another number there since then. An older file still has the one from before.
+        for earlier in entry.earlier(field::FROM) {
+            let earlier = earlier.text.iter().filter(|from| !from.is_empty());
+            for from in earlier {
+                let names = self
+                    .from
+                    .entry((entry.kind.clone(), from.clone()))
+                    .or_default();
+                if !names.iter().any(|own| own == name) {
+                    names.push(name.into());
+                }
+            }
+        }
         // An entry that stays the same as an item of 1Password can come from anywhere. The item is `<account>/<vault>/<number>`.
         let item = entry.elsewhere(ITEM);
         if let Some((_, item)) = item.and_then(|item| item.text.split_once('/')) {
