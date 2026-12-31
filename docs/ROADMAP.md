@@ -274,7 +274,7 @@ Proof outside of virtual machines and stand-ins:
 4. **Open in VM.**
 5. The owner uses it on a real computer, and decides about [what was decided without him](DECISIONS.md#app-isolation).
 
-**Done when** test 33 passes, and the owner has agreed to the windows. The test passes in a virtual machine (`vm-rooms`), [with the finished package](STATUS.md#apps-that-ask).
+**Done when** test 33 passes, and the owner has agreed to the windows. The test passed in a virtual machine (`vm-rooms`), [with the finished package](STATUS.md#apps-that-ask).
 
 ### Small fixes in version 0.3.0
 
