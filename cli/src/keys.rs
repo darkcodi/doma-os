@@ -6,7 +6,8 @@ mod lying;
 use crate::error::{Error, Result};
 use crate::output::Said;
 use clap::Subcommand;
-use doma_key_programs::moving::{self, Failed, Places, Plan, Which};
+use doma_key_programs::mover::{self, How};
+use doma_key_programs::moving::{self, Failed, Places};
 use doma_key_programs::{cargo, credential, env, prompt, run as command};
 use doma_keys::one_password::Standing;
 use doma_keys::{
@@ -172,7 +173,7 @@ fn status() -> Result<Said> {
     json["is-open"] = status.is_open().into();
     let mut text = words(&status);
     if let Some(places) = Places::of_the_owner() {
-        let (gh, cargo) = (moving::gh_is(&places), moving::cargo_is(&places));
+        let (gh, cargo) = (mover::gh_is(&places), moving::cargo_is(&places));
         // The profile has turned it off, and somebody hasn't put the token back before.
         let is_off = gh == moving::Uses::DomaKeys && !places.socket.exists();
         for (name, program, uses) in [("gh", "gh", gh), ("cargo", "Cargo", cargo)] {
@@ -530,19 +531,30 @@ fn shift(args: &Move) -> Result<Said> {
     let places = Places::of_the_owner().ok_or_else(|| Error::failed("There is no home folder."))?;
     let file = Path::new(&args.what);
     let file = std::path::absolute(file).map_err(Error::reading(file))?;
-    if args.back {
-        return back(args, &places, &file);
-    }
-    let plan = match args.what.as_str() {
-        "gh" => moving::gh(&places),
-        "cargo" => moving::cargo(&places),
-        _ => {
-            let which = if args.all { Which::All } else { Which::Keys };
-            moving::env(&places, &file, which)
-        }
+    let how = How {
+        back: args.back,
+        all: args.all,
+        replaces: args.replace,
+        is_dry: args.dry_run,
     };
-    let plan = plan.map_err(failed)?;
-    if plan.is_empty() {
+    let done = match args.what.as_str() {
+        "gh" => mover::gh(&places, how),
+        what => mover::does(&places, what, &file, how),
+    };
+    let done = done.map_err(|why| match why {
+        Failed::Keys(Refusal::NoSuchEntry) if args.back => {
+            Error::not_found("Doma Keys has nothing that could go back there.")
+        }
+        why => failed(why),
+    })?;
+    if args.dry_run && !(done.entries.is_empty() && done.changes.is_empty() && !args.back) {
+        return Ok(planned(&done));
+    }
+    if args.back {
+        return Ok(is_back(&done));
+    }
+    let changes = &done.changes;
+    let Some(moved) = done.moved else {
         let mut said = Said::new(
             &json!({ "moved": [], "changes": [] }),
             match args.what.as_str() {
@@ -553,18 +565,13 @@ fn shift(args: &Move) -> Result<Said> {
                 _ => "Nothing in this file looks like a key. --all moves every value.",
             },
         );
-        plan.notes().for_each(|note| said.add(note));
+        done.notes.iter().for_each(|note| said.add(note));
         return Ok(said);
-    }
-    let changes: Vec<&str> = plan.says().collect();
-    if args.dry_run {
-        return Ok(planned(&plan));
-    }
-    let moved = plan.run(&mut connect()?, args.replace).map_err(failed)?;
+    };
     let names: Vec<String> = moved.entries.iter().map(|name| plain(name)).collect();
     let json = json!({
         "moved": moved.entries,
-        "changes": if moved.waits_for_words { Vec::new() } else { changes.clone() },
+        "changes": changes,
         "waits-for-words": moved.waits_for_words,
         "stays-in-the-keyring": moved.stays_in_the_keyring,
     });
@@ -585,88 +592,34 @@ fn shift(args: &Move) -> Result<Said> {
     if moved.stays_in_the_keyring {
         said.add("A copy of the token is still in the keyring, because gh couldn't take it out.");
     }
-    plan.notes().for_each(|note| said.add(note));
+    done.notes.iter().for_each(|note| said.add(note));
     Ok(said)
 }
 
-fn planned(plan: &Plan) -> Said {
-    let entries: Vec<&str> = plan
-        .entries()
-        .iter()
-        .map(|entry| entry.plain(field::TITLE))
-        .collect();
-    let changes: Vec<&str> = plan.says().collect();
+fn planned(done: &mover::Said) -> Said {
+    let (entries, changes) = (&done.entries, &done.changes);
     let mut said = Said::new(
         &json!({ "would-move": entries, "changes": changes }),
         "Nothing has changed yet. This would happen:",
     );
-    for entry in &entries {
+    for entry in entries {
         said.add(&format!("Doma Keys gets “{}”.", plain(entry)));
     }
     changes.iter().for_each(|change| said.add(change));
     said
 }
 
-/// The way back. Each value comes after a question, because this command could be anybody's.
-fn back(args: &Move, places: &Places, file: &Path) -> Result<Said> {
-    let mut keys = connect()?;
-    let names = keys.names().map_err(refused)?;
-    let mut give = |from: &str, of: &[&str]| {
-        let given = keys.give(Find::From(from.into()), of, Wants::Print);
-        given.map_err(refused)
-    };
-    let nothing = || Error::not_found("Doma Keys has nothing that could go back there.");
-    let has = |from: &str| names.iter().find(|name| name.from == from);
-    let plan = match args.what.as_str() {
-        "gh" => {
-            has(github::TOKEN).ok_or_else(nothing)?;
-            let given = match give(github::TOKEN, &[field::TOKEN, field::USER]) {
-                // An entry that somebody has made without the name of the account.
-                Err(error) if error.code == "not-found" => give(github::TOKEN, &[field::TOKEN])?,
-                given => given?,
-            };
-            let user = given.get(1).map_or("", |(_, user)| user.reveal());
-            moving::gh_back(places, user, &given[0].1)
-        }
-        "cargo" => {
-            let mut tokens = Vec::new();
-            let all = moving::cargo_origins(&names);
-            for from in &all {
-                let registry = from.strip_prefix("cargo:").unwrap_or(from);
-                let token = give(from, &[field::TOKEN])?.remove(0).1;
-                tokens.push((registry, token));
-            }
-            if tokens.is_empty() {
-                return Err(nothing());
-            }
-            moving::cargo_back(places, &tokens)
-        }
-        _ => {
-            let from = moving::env_origin(file)
-                .ok_or_else(|| Error::refused("It is gh, cargo, or a .env file."))?;
-            let name = has(&from).ok_or_else(nothing)?;
-            moving::env_back(places, file, &name.title, &give(&from, &[])?)
-        }
-    };
-    let plan = plan.map_err(failed)?;
-    if args.dry_run {
-        return Ok(planned(&plan));
-    }
-    plan.write().map_err(failed)?;
-    let changes: Vec<&str> = plan.says().collect();
+fn is_back(done: &mover::Said) -> Said {
     let mut said = Said::new(
-        &json!({ "changes": changes }),
-        match changes.is_empty() {
+        &json!({ "changes": done.changes }),
+        match done.changes.is_empty() {
             true => "It is there already.",
             false => "It is back, and it stays in Doma Keys, too.",
         },
     );
-    changes
-        .iter()
-        .copied()
-        .chain(plan.notes())
-        .for_each(|change| said.add(change));
-    Ok(said)
+    let more = done.changes.iter().chain(&done.notes);
+    more.for_each(|change| said.add(change));
+    said
 }
 
 fn unlock() -> Result<Said> {

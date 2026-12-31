@@ -34,3 +34,7 @@ path = "src/bin/git-credential-doma.rs"
 [[bin]]
 name = "doma-key-look"
 path = "src/bin/doma-key-look.rs"
+
+[[bin]]
+name = "doma-key-move"
+path = "src/bin/doma-key-move.rs"

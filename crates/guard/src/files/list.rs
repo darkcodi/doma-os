@@ -71,7 +71,9 @@ pub const USUAL: [Thing; 6] = [
                 "openssh*:bin/ssh-keygen",
             ],
         )],
-        helpers: &[],
+        // **Move in SSH keys…** takes the private file away, and **Put everything back…** writes it there again. A key only gets out of that window
+        // through the service, which asks.
+        helpers: &["doma-keys:bin/doma-keys"],
         only: "",
     },
     Thing {
@@ -84,7 +86,8 @@ pub const USUAL: [Thing; 6] = [
         rooms: &[],
         open: &["config.yml*"],
         programs: &[("gh", &["gh:bin/gh"])],
-        helpers: &[],
+        // `doma keys move gh`, and **Put everything back…**.
+        helpers: &["doma-key-move:bin/doma-key-move", "doma-keys:bin/doma-keys"],
         only: "",
     },
     Thing {
@@ -166,16 +169,21 @@ pub const USUAL: [Thing; 6] = [
         folders: &[".local/share/keyrings"],
         rooms: &[],
         open: &[],
+        // It has nothing in there any more once Doma Keys has taken its files over, and its unit stays for a visit to an older Doma.
         programs: &[("the password store", &["oo7-server:libexec/oo7-daemon*"])],
-        helpers: &[],
-        // Once Doma Keys has replaced oo7, it is "the app that saved it". Until then, that would be too much of a promise.
-        only: "",
+        // The desk hands the files to Doma Keys, and takes them away after 30 days. The window writes them there again.
+        helpers: &[
+            "doma-keys-desk:bin/doma-keys-desk",
+            "doma-keys:bin/doma-keys",
+        ],
+        only: "the app that saved it",
     },
 ];
 
 /// Parts of Doma that open only what somebody has picked in their window, or save there: name, icon and program. The window has them ready when a
 /// folder is added, beside those that `Files::using` finds. Explorer needs no entry, and Mail opens no files of the owner.
-pub const FOR_FOLDERS: [(&str, &str, &str); 5] = [
+pub const FOR_FOLDERS: [(&str, &str, &str); 6] = [
+    ("Doma Keys", "keys", "doma-keys:bin/doma-keys"),
     ("Notepad", "note", "doma-notepad:bin/doma-notepad"),
     ("Paint", "paint", "doma-paint:bin/doma-paint"),
     ("Picture Viewer", "viewer", "doma-viewer:bin/doma-viewer"),
@@ -329,6 +337,26 @@ mod tests {
                 .collect();
             assert_eq!(fits, [id], "{path}");
         }
+        // Doma's own, as the finished programs come and as Nix compiles them.
+        for (id, helper) in [
+            ("ssh-keys", "doma-keys"),
+            ("github-token", "doma-key-move"),
+            ("github-token", "doma-keys"),
+            ("firefox", "doma-portal"),
+            ("passwords", "doma-keys-desk"),
+        ] {
+            for package in [format!("doma-assemble-{helper}"), format!("{helper}-0.3.0")] {
+                let path =
+                    format!("/nix/store/fhydhyv46w7dz1m0jm3bnvbxyim32xh0-{package}/bin/{helper}");
+                let found = InStore::of(Path::new(&path)).unwrap();
+                let helpers = Thing::of(id).unwrap().helpers.iter();
+                let mut helpers = helpers.map(|helper| Program::from(*helper));
+                assert!(helpers.any(|program| program.fits(&found)), "{path}");
+            }
+        }
+        // It shows any file that somebody names.
+        let doma = |thing: &Thing| thing.helpers.contains(&"doma:bin/doma");
+        assert!(!USUAL.iter().any(doma));
         let scp = InStore::of(Path::new(
             "/nix/store/fhydhyv46w7dz1m0jm3bnvbxyim32xh0-openssh-10.6p2/bin/scp",
         ))

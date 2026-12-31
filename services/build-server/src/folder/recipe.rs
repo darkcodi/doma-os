@@ -32,6 +32,7 @@ pub const PROGRAMS: &[&str] = &[
     "doma-history",
     "doma-installer",
     "doma-key-look",
+    "doma-key-move",
     "doma-key-reader",
     "doma-keys",
     "doma-keys-1password",

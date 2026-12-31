@@ -7,6 +7,7 @@
 //! - [`credential`]: Git over https, which gets it, too.
 //! - [`run`]: any command with the values of a project, which it and all that it starts can read.
 //! - [`moving`]: the token of `gh`, those of Cargo and a [`.env`](env) go into Doma Keys, and back again.
+//! - [`mover`]: `doma keys move`, with a program of its own for the file of `gh`, which is protected.
 //! - [`prompt`]: asks somebody at a terminal for something secret.
 //!
 //! None of it decides anything. That is up to the service, which knows who asks. **Only [`agent`] and [`github`] run beside the service. The
@@ -24,6 +25,7 @@ pub mod hosts;
 pub mod keys;
 pub mod look;
 pub mod move_in;
+pub mod mover;
 pub mod moving;
 pub mod prompt;
 mod proxy;

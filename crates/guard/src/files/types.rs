@@ -514,7 +514,7 @@ mod tests {
                 "Firefox",
                 "1Password",
                 "Telegram",
-                "the password store"
+                "the app that saved it"
             ]
         );
         for step in [

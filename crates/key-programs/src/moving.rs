@@ -88,7 +88,7 @@ impl Places {
 }
 
 /// Where a program gets its token. Looking doesn't ask anybody, and doesn't open the keyring.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Uses {
     /// It has none, or it is somewhere else.
     Nothing,
@@ -181,7 +181,7 @@ pub struct Plan {
 }
 
 /// What came of it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Moved {
     /// The names of the entries in Doma Keys.
     pub entries: Vec<String>,

@@ -95,6 +95,7 @@ impl Role {
         }
         match who.typed_part.as_str() {
             "doma" => Role::Typed,
+            _ if moves_for_the_owner(who) => Role::Typed,
             _ => Role::Program,
         }
     }
@@ -119,6 +120,18 @@ pub struct Free {
     /// Only for the first use of this process: its number and its start. A hook below a typed `git push` can turn into `ssh`, and nobody can
     /// tell the two apart. So what somebody has typed is worth one sign-in, and the next one asks.
     pub once_for: Option<(i32, u64)>,
+}
+
+/// The owner has typed `doma keys move gh`. `doma` starts this one for it, because only this one may open the file of `gh`, and it does nothing else.
+fn moves_for_the_owner(who: &Who) -> bool {
+    let [mover, doma, ..] = &who.programs[..] else {
+        return false;
+    };
+    mover.name == "doma-key-move"
+        && mover.of_system
+        && doma.name == "doma"
+        && doma.of_system
+        && doma.typed
 }
 
 /// These start `ssh` for one server, which stands in what somebody has typed, and nothing else.
@@ -376,6 +389,33 @@ mod tests {
             Role::Program
         );
         assert_eq!(Role::of(&service("doma-keys")), Role::Program);
+    }
+
+    #[test]
+    fn doma_keys_move_gh_is_typed_if_doma_was() {
+        let chain = |all: [(&str, bool, bool); 2]| Who {
+            programs: all
+                .map(|(name, of_system, typed)| Program {
+                    name: name.into(),
+                    of_system,
+                    typed,
+                    ..Program::default()
+                })
+                .into(),
+            ..Who::default()
+        };
+        let mover = ("doma-key-move", true, false);
+        assert_eq!(Role::of(&chain([mover, ("doma", true, true)])), Role::Typed);
+        for all in [
+            // An agent has started `doma`, or this one by itself.
+            [mover, ("doma", true, false)],
+            [mover, ("bash", true, true)],
+            // Any program can have these names.
+            [("doma-key-move", false, false), ("doma", true, true)],
+            [mover, ("doma", false, true)],
+        ] {
+            assert_eq!(Role::of(&chain(all)), Role::Program);
+        }
     }
 
     #[test]

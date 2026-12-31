@@ -15,6 +15,7 @@ workspace = true
 # `unstable` has signatures with a context, for the keys that also hold against a quantum computer.
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc", "unstable"] }
 base64 = "0.22"
+doma-beside.workspace = true
 doma-bus.workspace = true
 doma-guard = { path = "../guard", default-features = false }
 doma-key-finder.workspace = true
