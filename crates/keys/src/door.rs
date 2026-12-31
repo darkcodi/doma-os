@@ -282,6 +282,25 @@ pub fn receive_from<T: DeserializeOwned>(
     longest: usize,
     from: Option<&Peer>,
 ) -> io::Result<Option<(T, Vec<OwnedFd>)>> {
+    let Some((text, files)) = receive_text(stream, longest, from)? else {
+        return Ok(None);
+    };
+    // The usual error repeats what it couldn't read, and that could be a password at the wrong place.
+    let message = serde_json::from_slice(&text).map_err(|_| {
+        io::Error::new(
+            ErrorKind::InvalidData,
+            "a message that nobody here can read",
+        )
+    })?;
+    Ok(Some((message, files)))
+}
+
+/// The same before anybody has read it, for whoever wants to answer also what can't be read.
+pub fn receive_text(
+    stream: &UnixStream,
+    longest: usize,
+    from: Option<&Peer>,
+) -> io::Result<Option<(Zeroizing<Vec<u8>>, Vec<OwnedFd>)>> {
     let mut files = Vec::new();
     let mut length = [0; 4];
     if !fill(stream, &mut length, &mut files, from)? {
@@ -299,14 +318,7 @@ pub fn receive_from<T: DeserializeOwned>(
     if from.is_some_and(|from| !from.is_there()) {
         return Err(ErrorKind::ConnectionAborted.into());
     }
-    // The usual error repeats what it couldn't read, and that could be a password at the wrong place.
-    let message = serde_json::from_slice(&text).map_err(|_| {
-        io::Error::new(
-            ErrorKind::InvalidData,
-            "a message that nobody here can read",
-        )
-    })?;
-    Ok(Some((message, files)))
+    Ok(Some((text, files)))
 }
 
 /// The first message in both directions. See [above](self).
