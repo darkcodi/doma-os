@@ -422,6 +422,19 @@ fn what_is_typed_needs_no_question_and_nothing_else_hides_behind_it() {
     assert_eq!(typed("git fetch -q"), free);
     // It starts `git fetch`.
     assert_eq!(typed("git pull -q origin main"), free);
+    // The words that the owner has for it.
+    place.git(&project, &["config", "alias.up", "push -q"]);
+    place.git(&project, &["config", "alias.out", "!git push -q"]);
+    assert_eq!(typed("git up origin main"), free);
+    assert_eq!(typed("git out origin main"), free);
+    assert_eq!(typed("git remote update >/dev/null"), free);
+    let clone = format!(
+        "GIT_SSH_COMMAND='ssh {}' git clone -q ssh://127.0.0.1:{}{} cloned",
+        place.options(),
+        server.port,
+        place.path().join("sam/shop.git").display()
+    );
+    assert_eq!(typed(&clone), free);
     let ssh = format!("ssh {} -p {} 127.0.0.1", place.options(), server.port);
     assert_eq!(typed(&format!("{ssh} true")), free);
     let copy = format!(
@@ -559,6 +572,50 @@ fn another_computer_never_gets_a_key_and_that_is_in_the_log() {
             .ends_with(&format!("for {}, over ssh -A", address(&first))),
         "{line:?}"
     );
+
+    // Whoever is there can say this in any number of ways. It must not push the older lines out of the log.
+    let id = place.row_of("PC");
+    let public = public_of(&place.row(&id).public_key).unwrap();
+    let their = Key::new("").unwrap();
+    let connect = || UnixStream::connect(place.path().join("agent")).unwrap();
+    let say = |stream: &mut UnixStream, message: Writer| {
+        stream
+            .write_all(&Writer::default().string(&message.0).0)
+            .unwrap();
+        let mut answer = [0; 5];
+        stream.read_exact(&mut answer).unwrap();
+        answer[4]
+    };
+    let reaches = |session: &[u8], forwards: u8| {
+        Writer::default()
+            .byte(27)
+            .string(b"session-bind@openssh.com")
+            .string(&their.public)
+            .string(session)
+            .string(&their.sign(session, 0).unwrap())
+            .byte(forwards)
+    };
+    let before = place.keys.logged().len();
+    for connection in 0..3 {
+        let mut stream = connect();
+        assert_eq!(say(&mut stream, reaches(b"one", 1)), 6);
+        assert_eq!(say(&mut stream, reaches(b"two", 0)), 6);
+        for number in 0..50 {
+            let data = Writer::default()
+                .string(b"two")
+                .byte(50)
+                .string(format!("user-{connection}-{number}").as_bytes())
+                .string(b"ssh-connection")
+                .string(b"publickey")
+                .byte(1)
+                .string(b"ssh-ed25519")
+                .string(&public);
+            let sign = Writer::default().byte(13).string(&public).string(&data.0);
+            assert_eq!(say(&mut stream, sign.number(0)), 5);
+        }
+    }
+    let lines = place.keys.logged().len() - before;
+    assert!((1..=10).contains(&lines), "{lines}");
 }
 
 #[test]
@@ -631,6 +688,157 @@ fn a_no_ends_the_push_and_says_which_key_it_was() {
     place.keys.set_state(State::Locked);
     assert!(push(None).contains("Everything up-to-date"));
     assert_eq!(place.last_answer(), Answer::Until);
+}
+
+/// `git commit` leads to no server, so nothing below it was typed for one. A program can leave a hook in every project, and then wait for that.
+#[test]
+fn what_leads_nowhere_is_worth_no_sign_in() {
+    let place = Place::new();
+    let server = Sshd::start(place.path(), "a", "");
+    place.knows(&[(&address(&server), &server)]);
+    place.key("PC");
+    let project = place.project("shop", &server);
+    let there = place.path().join("sam/shop.git");
+    run(place
+        .with("git")
+        .args(["clone", "-q"])
+        .arg(&project)
+        .arg("copy"));
+    let copy = place.path().join("copy");
+    let mut terminal = place.terminal(&project);
+    let mut typed = |line: &str| {
+        let before = (place.questions(), place.keys.logged().len());
+        let (_, shown) = terminal.types(line);
+        let answers: Vec<Answer> = place.keys.logged()[before.1..]
+            .iter()
+            .map(|line| line.answer)
+            .collect();
+        (place.questions() - before.0, answers, shown)
+    };
+    let hooks = project.join(".git/hooks");
+    let ssh = format!("{} {}", find("ssh").display(), place.options());
+    let words = |command: &str| {
+        format!(
+            "exec {ssh} -p {} 127.0.0.1 \"{command} '{}'\" </dev/null >/dev/null",
+            server.port,
+            there.display()
+        )
+    };
+    // It turns into `ssh`, or into `git`.
+    for hook in [
+        words("git-receive-pack"),
+        "exec git push -q origin main".into(),
+    ] {
+        place.script(&hooks.join("post-commit"), &hook);
+        let (questions, answers, shown) = typed("git commit -q --allow-empty -m Two");
+        assert_eq!((questions, answers), (1, vec![Answer::Once]), "{shown}");
+        fs::remove_file(hooks.join("post-commit")).unwrap();
+    }
+    // `git pull` leads to a server only if it comes from there.
+    place.git(&copy, &["pull", "-q"]);
+    place.git(&copy, &["config", "user.name", "Sam"]);
+    place.git(&copy, &["config", "user.email", "sam@example.org"]);
+    place.git(&copy, &["commit", "-q", "--allow-empty", "-m", "Three"]);
+    place.script(&hooks.join("post-merge"), "exec git push -q origin main");
+    let (questions, answers, shown) = typed("git pull -q ../copy main");
+    assert_eq!((questions, answers), (1, vec![Answer::Once]), "{shown}");
+    // Whoever fetches doesn't push.
+    let evil = place.path().join("evil");
+    place.script(&evil, &words("git-receive-pack"));
+    let fetch = format!("git -c core.sshCommand={} fetch -q", evil.display());
+    let (questions, answers, shown) = typed(&fetch);
+    assert_eq!((questions, answers), (1, vec![Answer::Once]), "{shown}");
+}
+
+/// Two keys fit at this server. Whoever has said no to the one isn't asked about the other.
+#[test]
+fn a_no_is_said_once() {
+    let place = Place::new();
+    let server = Sshd::start(place.path(), "a", "PerSourcePenalties no");
+    place.knows(&[(&address(&server), &server)]);
+    place.key("PC");
+    place.key("Laptop");
+    let signs_in = || place.ssh(&server).arg("true").output().unwrap();
+    for answer in [Answer::No, Answer::Nobody] {
+        let before = place.questions();
+        place.keys.will_say(answer);
+        assert!(!signs_in().status.success());
+        assert_eq!(place.questions(), before + 1, "{answer:?}");
+    }
+    // The next one asks again.
+    assert!(signs_in().status.success());
+    assert_eq!(place.questions(), 3);
+}
+
+/// Text for something else than Git, such as a file that somebody trusts because of its signature.
+#[test]
+fn a_signature_for_something_else_is_a_question_of_its_own() {
+    let place = Place::new();
+    let server = Sshd::start(place.path(), "a", "");
+    place.knows(&[(&address(&server), &server)]);
+    let id = place.key("PC");
+    let project = place.project("shop", &server);
+    let mut terminal = place.terminal(&project);
+    // The key has pushed for this project.
+    assert!(terminal.types("git push -q origin main").0);
+    fs::write(place.path().join("PC.pub"), place.row(&id).public_key).unwrap();
+    let sign = format!(
+        "exec {} -Y sign -n file -f {} < /dev/null > /dev/null",
+        find("ssh-keygen").display(),
+        place.path().join("PC.pub").display()
+    );
+    place.script(&project.join(".git/hooks/post-commit"), &sign);
+    assert_eq!(place.questions(), 0);
+    let (_, shown) = terminal.types("git commit -q --allow-empty -m Two");
+    assert_eq!(place.questions(), 1, "{shown}");
+    let question = place.keys.asked().pop().unwrap();
+    assert_eq!(question.wants, "sign something");
+    assert_eq!(fact(&question, "What"), Some("Something for “file”"));
+    // Neither a yes for pushing nor one for commits covers it.
+    assert_eq!(question.item, format!("{id}#sign:file"));
+}
+
+/// A program that opens many connections can't close the one that somebody is being asked about.
+#[test]
+fn whoever_is_asked_about_keeps_their_place() {
+    let place = Place::new();
+    let id = place.key("PC");
+    let public = public_of(&place.row(&id).public_key).unwrap();
+    let (asks, asked) = channel();
+    let (answers, answer) = channel::<()>();
+    let gate = Mutex::new((asks, answer));
+    place.keys.finds_with(move |process| {
+        let gate = gate.lock().unwrap();
+        gate.0.send(()).unwrap();
+        gate.1.recv_timeout(DEADLINE).unwrap();
+        who(process, 0)
+    });
+    let connect = || {
+        let stream = UnixStream::connect(place.path().join("agent")).unwrap();
+        stream.set_read_timeout(Some(DEADLINE)).unwrap();
+        stream
+    };
+    let text = Writer::default()
+        .string(b"git")
+        .string(b"")
+        .string(b"sha512");
+    let text = [&b"SSHSIG"[..], &text.string(&[7; 64]).0].concat();
+    let sign = Writer::default().byte(13).string(&public).string(&text);
+    let mut first = connect();
+    first
+        .write_all(&Writer::default().string(&sign.number(0).0).0)
+        .unwrap();
+    asked.recv_timeout(DEADLINE).unwrap();
+    let mut others: Vec<UnixStream> = (0..300).map(|_| connect()).collect();
+    // All of them have been taken once the last one has an answer.
+    let list = Writer::default().string(&[11]);
+    let last = others.last_mut().unwrap();
+    last.write_all(&list.0).unwrap();
+    let mut answer = [0; 5];
+    last.read_exact(&mut answer).unwrap();
+    answers.send(()).unwrap();
+    first.read_exact(&mut answer).unwrap();
+    assert_eq!(answer[4], 14, "it is signed");
 }
 
 /// The first key that fits decides the account at GitHub, so the order matters.

@@ -321,8 +321,14 @@ impl Inside {
 }
 
 impl Service {
-    /// Asks the owner. While it is locked, only a permission that runs counts, because nobody could answer.
-    fn agrees(&self, by: &Asker, question: doma_guard::Question) -> Result<(), Refusal> {
+    /// Asks the owner. While it is locked, only a permission that runs counts, because nobody could answer. A balloon says so later. Whoever has
+    /// typed it reads in the terminal that it is locked.
+    fn agrees(
+        &self,
+        by: &Asker,
+        question: doma_guard::Question,
+        is_typed: bool,
+    ) -> Result<(), Refusal> {
         let is_open = self.inside().people.is_some();
         let question = doma_guard::Question {
             quiet: !is_open,
@@ -332,7 +338,12 @@ impl Service {
             answer if answer.is_yes() => Ok(()),
             answer => {
                 let why = no(answer, is_open);
-                if let Refusal::Nobody | Refusal::Locked = why {
+                let is_news = match why {
+                    Refusal::Nobody => true,
+                    Refusal::Locked => !is_typed,
+                    _ => false,
+                };
+                if is_news {
                     let said = doma_keys::unanswered(&question, &by.by);
                     self.desk.tell(Event::Unanswered { said });
                 }
@@ -564,9 +575,13 @@ impl Core for Service {
             }
         );
         let run = by.run().filter(|_| is_run);
-        let (row, is_free, is_covered) = {
+        let known = self.inside().row(id);
+        if let Err(Refusal::Locked) = known {
+            self.is_locked_for(by, Some(id), what);
+        }
+        let row = known?;
+        let (is_free, is_covered) = {
             let mut inside = self.inside();
-            let row = inside.row(id)?;
             let is_open = inside.people.is_some();
             let free = by.is_free(what).filter(|_| is_open);
             let free = free.filter(|free| match free.once_for {
@@ -578,13 +593,14 @@ impl Core for Service {
                 None => true,
             });
             let is_covered = is_open && run.is_some_and(|run| inside.runs.contains(&run));
-            (row, free, is_covered)
+            (free, is_covered)
         };
         if let Some(free) = is_free {
             self.guard
                 .write(&what.line(Some(&row), &by.by, free.answer));
         } else if !is_covered {
-            self.agrees(by, what.question(Some(&row), &by.program))?;
+            let question = what.question(Some(&row), &by.program);
+            self.agrees(by, question, by.is_free(what).is_some())?;
         }
         let values = {
             let mut inside = self.inside();
@@ -611,7 +627,7 @@ impl Core for Service {
             }
             inside.row(first)?
         };
-        self.agrees(by, what.question(Some(&row), &by.program))?;
+        self.agrees(by, what.question(Some(&row), &by.program), false)?;
         let mut found = Vec::new();
         {
             let mut inside = self.inside();
@@ -689,6 +705,17 @@ impl Core for Service {
         inside.saved.as_ref().is_none_or(|saved| saved.old.waits())
     }
 
+    fn is_locked_for(&self, by: &Asker, id: Option<&Id>, what: &Use) {
+        let row = id.and_then(|id| self.inside().away.name(id).cloned());
+        let line = what.line(row.as_ref(), &by.by, Answer::NotAllowed);
+        self.guard.write(&line);
+        // Whoever has typed it reads in the terminal that it is locked.
+        if by.is_free(what).is_none() {
+            let said = doma_keys::sentence(&line);
+            self.desk.tell(Event::Unanswered { said });
+        }
+    }
+
     fn refuse(&self, by: &Asker, id: &Id, what: &Use) {
         let row = self.inside().row(id).ok();
         self.guard
@@ -728,7 +755,7 @@ impl Core for Service {
         }
         let entry = with_public_half(entry)?;
         if asks.is_some() {
-            self.agrees(by, what.question(asks, ""))?;
+            self.agrees(by, what.question(asks, ""), false)?;
         }
         let (kept, row) = {
             let mut inside = self.inside();

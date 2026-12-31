@@ -67,14 +67,19 @@ pub fn look(pid: i32, found: &Mutex<Look>) -> Option<()> {
         change(&mut found.lock().unwrap_or_else(PoisonError::into_inner));
     };
     let first = chain.first();
-    let git = around(&chain);
+    let gits = around(&chain);
     match first.name.as_str() {
         "ssh" => {
             let told = git::ssh(&first.words)?;
             let place = told_by(first, &told);
             note(&|look| look.told = Some(place.clone()));
-            let git = git?;
-            let meant = git.meant(false);
+            let (git, above) = gits.split_first()?;
+            let mut meant = git.leads(&told.work);
+            // `git pull` starts `git fetch`, and a hook of `git commit` can turn into `git push`. Only the first of them leads there by itself.
+            for git in above {
+                let theirs = git.leads(&told.work);
+                meant.retain(|place| theirs.contains(place));
+            }
             note(&|look| look.meant.clone_from(&meant));
             if let Work::Push(_) = told.work {
                 let push = git.push();
@@ -85,7 +90,7 @@ pub fn look(pid: i32, found: &Mutex<Look>) -> Option<()> {
             let text = signs(first)?;
             note(&|look| look.text = STANDARD.encode(&text));
             // Whoever may push there with this key may sign for it, too.
-            let meant = git?.meant(true);
+            let meant = gits.first()?.pushes_to(None);
             note(&|look| look.meant.clone_from(&meant));
         }
         _ => {}
@@ -93,15 +98,16 @@ pub fn look(pid: i32, found: &Mutex<Look>) -> Option<()> {
     Some(())
 }
 
-/// The `git` that has started it.
-fn around(chain: &Chain) -> Option<Git<'_>> {
-    let git = chain.programs.get(1)?;
-    (git.name == "git").then_some(())?;
-    Some(Git {
+/// The `git` that has started it, and each `git` around that one.
+fn around(chain: &Chain) -> Vec<Git<'_>> {
+    let above = chain.programs.iter().skip(1);
+    let gits = above.take_while(|program| program.name == "git");
+    let gits = gits.map(|git| Git {
         words: &git.words,
-        folder: git.folder.as_deref()?,
+        folder: git.folder.as_deref().unwrap_or(Path::new("/")),
         environment: environment(git.pid),
-    })
+    });
+    gits.collect()
 }
 
 fn told_by(ssh: &Program, told: &Told) -> Place {
@@ -219,13 +225,20 @@ impl Git<'_> {
     /// Its command and what follows, also behind a name that the owner has given it, such as `git p`.
     fn called(&self) -> Option<(String, Vec<String>)> {
         const KNOWN: [&str; 6] = ["push", "fetch", "pull", "clone", "ls-remote", "commit"];
+        // With one of these, the shell does something else, too.
+        const SIGNS: [char; 10] = [';', '&', '|', '$', '`', '(', '<', '>', '#', '\n'];
         let called = git::called(self.words)?;
         let (what, rest) = (called.what.to_owned(), called.rest.to_vec());
         if KNOWN.contains(&called.what) {
             return Some((what, rest));
         }
         let alias = self.said(&["config", "--get", &format!("alias.{what}")]);
-        let alias = alias.filter(|alias| !alias.starts_with('!'));
+        let alias = alias.and_then(|alias| match alias.strip_prefix('!') {
+            None => Some(alias),
+            // `!git push` is the same as `push`.
+            Some(line) if line.contains(SIGNS) => None,
+            Some(line) => Some(line.trim_start().strip_prefix("git ")?.to_owned()),
+        });
         let Some(alias) = alias else {
             return Some((what, rest));
         };
@@ -275,18 +288,20 @@ impl Git<'_> {
         })
     }
 
-    /// Where the typed command leads. `signs`: where its commits go one day.
-    fn meant(&self, signs: bool) -> Vec<Place> {
+    /// Where this command leads, if this is what it does at a server. **Most commands lead nowhere:** `git commit` needs no server, so what
+    /// wants one below it is something else.
+    fn leads(&self, work: &Work) -> Vec<Place> {
         let Some((what, rest)) = self.called() else {
             return Vec::new();
         };
-        let pushes = signs || what == "push";
-        let named = match what.as_str() {
-            _ if signs => None,
-            "push" => git::pushes(&rest).remote,
-            "fetch" | "pull" | "clone" | "ls-remote" => git::fetches(&rest).map(str::to_owned),
-            // `git remote update`, `git lfs`, `git submodule`: each address of the project.
-            _ => {
+        match (work, what.as_str()) {
+            (Work::Push(_), "push") => self.pushes_to(git::pushes(&rest).remote),
+            (Work::Get(_), "fetch" | "pull" | "clone" | "ls-remote") => {
+                let named = git::fetches(&rest).map(str::to_owned);
+                self.to(named, false)
+            }
+            // `git remote update` goes to each address of the project.
+            (Work::Get(_), "remote" | "archive") => {
                 let all = self.said(&["remote", "-v"]).unwrap_or_default();
                 let all = all
                     .lines()
@@ -294,11 +309,20 @@ impl Git<'_> {
                 let mut all: Vec<String> = all.map(str::to_owned).collect();
                 all.sort();
                 all.dedup();
-                return self.places(all);
+                self.places(all)
             }
-        };
-        let remote = named.or_else(|| self.usual(pushes));
-        self.places(match remote {
+            _ => Vec::new(),
+        }
+    }
+
+    /// Where the commits of this project go.
+    fn pushes_to(&self, remote: Option<String>) -> Vec<Place> {
+        self.to(remote, true)
+    }
+
+    /// This remote, or the usual one.
+    fn to(&self, remote: Option<String>, pushes: bool) -> Vec<Place> {
+        self.places(match remote.or_else(|| self.usual(pushes)) {
             Some(remote) => self.addresses(&remote, pushes),
             None => Vec::new(),
         })
