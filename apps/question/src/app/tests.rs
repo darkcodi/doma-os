@@ -83,6 +83,92 @@ fn root_says_who_wants_what() {
     );
 }
 
+/// What Doma Keys asks, with a key that is there.
+fn about_a_key(what: &doma_keys::Use) -> Shown {
+    let now = doma_keys::fake::content::now();
+    let mut rows = doma_keys::fake::content::rows(&now).into_iter();
+    let row = rows.find(|row| row.title == "PC").unwrap();
+    let mut shown: Shown = serde_json::from_str(KEY).unwrap();
+    shown.question = what.question(Some(&row), "");
+    shown
+}
+
+fn push_to(server: doma_keys::Server) -> doma_keys::Use {
+    doma_keys::Use::Push {
+        server,
+        user: "git".into(),
+        repository: "darkcodi/doma-os".into(),
+        to: vec!["fix-tray".into()],
+        commits: Some(3),
+        is_forced: false,
+    }
+}
+
+/// `docs/images/security-options/key-question.png` is this window.
+#[test]
+fn a_push_is_the_approved_picture() {
+    let shown = about_a_key(&push_to(doma_keys::Server::proven(
+        "github.com",
+        "SHA256:x",
+    )));
+    let in_the_file: Shown = serde_json::from_str(KEY).unwrap();
+    let (own, file) = (&shown.question, &in_the_file.question);
+    assert_eq!(
+        (&own.title, &own.wants, &own.facts, own.minutes),
+        (&file.title, &file.wants, &file.facts, file.minutes)
+    );
+    let (app, _) = open("key", serde_json::to_string(&shown).unwrap());
+    let words = words(&app);
+    let mut at = 0;
+    for part in [
+        "Key for GitHub",
+        "Claude Code wants to push to GitHub.",
+        "What:",
+        "3 commits to fix-tray in darkcodi/doma-os",
+        "Key:",
+        "“PC”, which stays here",
+        "Started by:",
+        "claude › bash › git › ssh",
+        "Once",
+        "Everything it starts, for 4 hours",
+        "Allow",
+        "Don't allow",
+    ] {
+        let found = words[at..].find(part);
+        at += found.unwrap_or_else(|| panic!("{part} is missing or too early in:\n{words}"));
+    }
+}
+
+/// Nobody has checked what the server is, so there is one line more and one choice less.
+#[test]
+fn what_is_only_said_stands_in_lines_of_its_own() {
+    let evil = "github.com\u{202e}\nKey: none";
+    let mut shown = about_a_key(&push_to(doma_keys::Server::said(evil)));
+    shown.waiting = 2;
+    let (app, _) = open("key", serde_json::to_string(&shown).unwrap());
+    assert_eq!(
+        app.node("ask.text").name,
+        "Claude Code wants to push to a server."
+    );
+    let all = words(&app);
+    assert!(all.contains("It says github.com? Key: none. Nobody has checked that"));
+    assert!(all.contains("2 more questions are waiting."), "{all}");
+    assert!(!all.contains("Everything it starts"));
+    // An entry with **Ask: every time**, and a server where the key is new.
+    let mut new = doma_keys::Server::proven("10.0.0.4", "SHA256:x");
+    new.is_new = true;
+    let mut shown = about_a_key(&push_to(new));
+    (shown.question.minutes, shown.waiting) = (0, 1);
+    let (mut app, said) = open("key", serde_json::to_string(&shown).unwrap());
+    let all = words(&app);
+    assert!(all.contains("This key wasn't used there before"));
+    assert!(all.contains("1 more question is waiting."));
+    assert!(!all.contains("Everything it starts"));
+    ready(&mut app);
+    app.press("Return");
+    assert_eq!(*said.borrow(), [json!({ "answer": "once" })]);
+}
+
 #[test]
 fn each_click_says_one_line() {
     let once = json!({ "answer": "once" });
@@ -242,7 +328,36 @@ fn nonsense_is_no_question() {
 /// The harness looks for mistakes in the layout. `examples/picture.rs` saves the windows.
 #[test]
 fn every_window_at_every_scale() {
-    for (kind, text) in all() {
+    use doma_keys::Use;
+    let long = "a-long-name-without-a-single-place-to-break-".repeat(8);
+    let keys = [
+        push_to(doma_keys::Server::said(&long)),
+        Use::SignIn {
+            server: doma_keys::Server::proven("10.0.0.4", "SHA256:x"),
+            user: "sam".into(),
+            command: long.clone(),
+        },
+        Use::Sign {
+            what: "commit".into(),
+            title: long.clone(),
+            author: "Sam".into(),
+            server: None,
+        },
+        Use::Start {
+            command: "cargo run".into(),
+            values: vec![long.clone(), "PORT".into()],
+        },
+        Use::Keep {
+            fields: vec!["private-key".into()],
+            changes: false,
+        },
+    ];
+    let keys = keys.map(|what| {
+        let mut shown = about_a_key(&what);
+        shown.waiting = 3;
+        ("key", serde_json::to_string(&shown).unwrap())
+    });
+    for (kind, text) in all().into_iter().chain(keys) {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let (mut app, _) = open_at(kind, text.clone(), scale);
             ready(&mut app);

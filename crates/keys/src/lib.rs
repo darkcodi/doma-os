@@ -62,4 +62,4 @@ pub use request::{
 pub use rights::{Asker, Free, May, ROLES, Role, may};
 pub use secret::Secret;
 pub use status::{About, Asking, Computer, Hint, State, Status, Travel, Why};
-pub use uses::{MINUTES, SERVER_WAITS, Server, Use, entry_of, sentence, what_it_saw};
+pub use uses::{MINUTES, SERVER_WAITS, Server, Use, entry_of, sentence, unanswered, what_it_saw};

@@ -43,6 +43,7 @@ oo7 = { version = "0.7", features = ["unstable"] }
 zeroize = { version = "1.9", features = ["serde"] }
 
 [dev-dependencies]
+rustix = { workspace = true, features = ["pty", "stdio"] }
 doma-guard = { workspace = true, features = ["fake"] }
 doma-key-import.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }

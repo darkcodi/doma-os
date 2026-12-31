@@ -93,7 +93,11 @@ fn ssh_command(options: &Options) -> String {
     let path = |path: &std::path::Path| quoted(&path.to_string_lossy().replace('%', "%%"));
     let mut command = quoted(&options.ssh.to_string_lossy());
     if let Some(key) = &options.key {
-        command.push_str(&format!(" -i {} -o IdentitiesOnly=yes", path(key)));
+        // No agent: Doma Keys would ask the owner, who may not be there.
+        command.push_str(&format!(
+            " -i {} -o IdentitiesOnly=yes -o IdentityAgent=none",
+            path(key)
+        ));
     }
     if let Some(known) = &options.known_hosts {
         let known = known.to_string_lossy().replace('%', "%%");

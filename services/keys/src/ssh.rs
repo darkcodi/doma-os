@@ -33,6 +33,8 @@ pub const FOR_GIT: &str = "/run/doma-keys-git";
 
 /// Answers on this socket until the service ends.
 pub fn serve(listener: UnixListener, core: Arc<dyn Core>) -> io::Result<()> {
+    // Here the program speaks first. Each connection has this from its listener, so the kernel says of its very first message who has sent it.
+    rustix::net::sockopt::set_socket_passcred(&listener, true)?;
     let mut open: VecDeque<Weak<UnixStream>> = VecDeque::new();
     for stream in listener.incoming() {
         let stream = match stream {
@@ -220,25 +222,20 @@ impl Program<'_> {
 
     /// `ssh -A`. The owner has let that computer ask, and nobody can tell who asks there.
     fn refuse(&self, by: &Asker, seen: &Seen, asked: &Asked, id: &Id) {
-        let name = |key: &[u8]| {
-            let key = checksum(key);
-            Self::named(seen, &key).unwrap_or(key)
-        };
-        let from = asked.through.last().map(|server| name(&server.key));
+        let name = |key: &[u8]| Self::named(seen, &checksum(key));
+        let from = asked.through.last().and_then(|server| name(&server.key));
         let (server, user) = match asked.what {
             agent::Use::SignIn { user, server } => {
-                let server = server.as_ref().map(|key| name(key));
-                (
-                    server.unwrap_or_else(|| "another server".into()),
-                    user.clone(),
-                )
+                let server = server.as_ref().and_then(|key| name(key));
+                let server = server.unwrap_or_else(|| "another server".into());
+                (server, user.clone())
             }
             agent::Use::Signature { .. } => (String::new(), String::new()),
         };
         let what = Use::Forwarded {
             server,
             user,
-            from: from.unwrap_or_default(),
+            from: from.unwrap_or_else(|| "another computer".into()),
         };
         self.core.refuse(by, id, &what);
     }

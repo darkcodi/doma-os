@@ -444,9 +444,15 @@ impl Fake {
     }
 
     fn agrees(&self, question: Question, by: &Asker) -> Result<(), Refusal> {
+        let said = crate::unanswered(&question, &by.by);
         match self.ask(question, by).answer {
             answer if answer.is_yes() => Ok(()),
-            Answer::Nobody => Err(Refusal::Nobody),
+            Answer::Nobody => {
+                if let Some(desk) = &self.world().desk {
+                    desk.send(Event::Unanswered { said });
+                }
+                Err(Refusal::Nobody)
+            }
             _ => Err(Refusal::No),
         }
     }
