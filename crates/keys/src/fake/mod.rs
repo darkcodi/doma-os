@@ -152,6 +152,8 @@ struct World {
     offered: Vec<Offer>,
     /// Lists that wait for a click: whether it is a balloon, and who waits.
     open: BTreeMap<u64, (bool, Sender<Option<usize>>)>,
+    /// How many rows have come to a list since it opened.
+    rows: BTreeMap<u64, usize>,
     /// Lists that somebody has closed.
     closed: BTreeSet<u64>,
     feeds: Vec<Arc<Feed>>,
@@ -961,7 +963,24 @@ impl Core for Fake {
         };
         let chosen = chosen.recv_timeout(offer.place.patience()).ok().flatten();
         self.close(offer.number);
-        chosen.filter(|row| *row < offer.choices.len())
+        let more = self.world().rows.remove(&offer.number).unwrap_or_default();
+        chosen.filter(|row| *row < offer.choices.len() + more)
+    }
+
+    fn add_rows(&self, offer: u64, more: Vec<crate::firefox::Choice>) {
+        let mut world = self.world();
+        if world.open.contains_key(&offer) {
+            *world.rows.entry(offer).or_default() += more.len();
+            if let Some(desk) = &world.desk {
+                desk.send(Event::Rows { offer, more });
+            }
+        }
+    }
+
+    fn has(&self, id: &Id, field: &str, value: &Secret) -> bool {
+        let world = self.world();
+        let found = world.item(id).ok().and_then(|item| item.get(field));
+        world.open().is_ok() && found == Some(value)
     }
 
     fn close(&self, offer: u64) {
