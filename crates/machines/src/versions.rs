@@ -284,18 +284,29 @@ pub fn app_is_installed(name: &str, patience: Duration) {
     shows("software", line.patience(patience));
 }
 
+/// Where the profile is, from the home folder. In a repository, each computer has a folder of its own. An older profile has its
+/// files at the top.
+pub fn profile_folder() -> String {
+    let found = amber(
+        "ls -d .config/doma/hosts/*/doma.toml .config/doma/doma.toml 2> /dev/null | head -n 1",
+    );
+    let folder = found.trim().strip_suffix("/doma.toml");
+    folder.expect("there is no profile").into()
+}
+
 /// Writes into the profile by hand which apps there should be, all at once. It is on the disk then.
 pub fn write_apps(apps: &[&str]) {
     let list = Regex::new(r"(?s)\napps = \[.*?\]").expect("a mistake");
-    let profile = amber("cat .config/doma/doma.toml");
+    let folder = profile_folder();
+    let profile = amber(format!("cat {folder}/doma.toml"));
     assert_eq!(list.find_iter(&profile).count(), 1, "{profile}");
     let changed = list.replace(&profile, format!("\napps = {}", Value::from(apps)));
     machine().write_file("/tmp/doma.toml", changed.as_bytes());
     // The draft is on the disk of the profile, or the last step would be a copy and not a move. After a power cut, the profile can
     // still have the name of the draft as well.
-    let (profile, draft) = (".config/doma", ".config/doma/.git/draft");
+    let draft = ".config/doma/.git/draft";
     amber(format!(
-        "rm -f {draft} && cp /tmp/doma.toml {draft} && sync {draft} && mv {draft} {profile}/doma.toml && sync {profile}"
+        "rm -f {draft} && cp /tmp/doma.toml {draft} && sync {draft} && mv {draft} {folder}/doma.toml && sync {folder}"
     ));
 }
 
