@@ -603,7 +603,11 @@ impl Visit {
         let mut rows: Vec<Line> = Vec::new();
         for (fits, row) in logins
             .iter()
-            .filter(|(_, row)| !is_code || row.has_code)
+            // What only has a passkey has nothing to fill in. Its row comes below, if the page waits for it.
+            .filter(|(_, row)| match is_code {
+                true => row.has_code,
+                false => row.has_password || row.has_code || row.passkeys.is_empty(),
+            })
             .take(ROWS)
         {
             let own = |row: &Row| match row.user.trim() {

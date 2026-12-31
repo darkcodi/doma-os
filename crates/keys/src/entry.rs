@@ -435,6 +435,9 @@ pub struct Row {
     pub folder: String,
     #[serde(default)]
     pub has_code: bool,
+    /// Not so for a login that only has a passkey.
+    #[serde(default)]
+    pub has_password: bool,
     #[serde(default)]
     pub passkeys: Vec<PasskeyRow>,
     /// The line for a server. No secret, so the SSH agent can name its keys also while it is locked.
@@ -532,6 +535,7 @@ impl Row {
             tags: all_of(field::TAG),
             folder: plain(field::FOLDER),
             has_code: get(field::CODE).is_some(),
+            has_password: get(field::PASSWORD).is_some(),
             passkeys: after(field::PASSKEY).filter_map(passkey).collect(),
             public_key: plain(field::PUBLIC_KEY),
             values,
@@ -710,6 +714,15 @@ mod tests {
             Row::of_new(&NewEntry::project("a", "/a", one)).about,
             "1 value"
         );
+        let login = |password: &str| {
+            Row::of_new(&NewEntry::login(
+                "a",
+                "https://a.example",
+                "sam",
+                Secret::new(password),
+            ))
+        };
+        assert!(login("x").has_password && !login("").has_password);
     }
 
     #[test]

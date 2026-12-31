@@ -39,6 +39,14 @@ if (isSecureContext && window.PublicKeyCredential) {
     return answer?.passkeys === true;
   };
 
+  // Firefox only asks in a window that somebody is in, and that of Doma has just closed.
+  const isBack = async () => {
+    if (!document.hasFocus()) await new Promise((done) => {
+      addEventListener("focus", done, { once: true });
+      setTimeout(done, 1000);
+    });
+  };
+
   // A frame of another site gets nothing. Only Firefox can ask for a security key there and say in the answer where it was.
   const isAlone = () => {
     try {
@@ -127,7 +135,10 @@ if (isSecureContext && window.PublicKeyCredential) {
         if (answer?.credential) return finish(answer.credential);
       } catch {}
       if (!open.has(passkey)) return;
-      if (!answer?.refused) return asBefore();
+      if (!answer?.refused) {
+        await isBack();
+        return asBefore();
+      }
       saidNo = answer.refused === "NotAllowedError";
       ends();
       failed(problem(answer.refused));
