@@ -5,13 +5,16 @@
 //! try_op ask FOLDER PROGRAM [CERTIFICATE]    a sign-in of somebody who doesn't exist, with a password of two lines: it ends as soon as
 //!                                            op asks for it. Only in a sandbox without a network
 //! try_op look FOLDER PROGRAM CERTIFICATE USER WORD    everything after a sign-in, at a made-up server that has made a session
+//! try_op line SOCKET SECONDS                  in place of the service, at the real unit without a network: the same nobody, and then
+//!                                             it stays for a while
 //! ```
 
 use doma_keys::one_password::{At, Draft, Got, Key, Piece, Put, SignIn, Sort, Write};
 use doma_keys::{Id, Secret};
 use doma_keys_1password::program::Wanted;
 use doma_keys_1password::{Op, Program};
-use doma_one_password::{Account, There};
+use doma_one_password::{Account, Helps, Line, There};
+use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 const LONG: Duration = Duration::from_secs(30);
@@ -19,6 +22,32 @@ const LONG: Duration = Duration::from_secs(30);
 fn op(folder: &str, program: &str, certificate: &str) -> Op<'static> {
     let op = Op::new(Program::Here(program.into()), folder.into(), None);
     op.with("SSL_CERT_FILE", certificate, LONG)
+}
+
+struct Says;
+
+impl Helps for Says {
+    fn sign_in(&mut self) -> Option<SignIn> {
+        None
+    }
+
+    fn signed_in(&mut self, account: &str, _: Secret) {
+        println!("signed in at {account}");
+    }
+
+    fn fetches(&mut self, done: u64, all: u64) {
+        println!("fetches {done} of {all}");
+    }
+}
+
+fn nobody(password: &str) -> SignIn {
+    SignIn {
+        address: "my.1password.com".into(),
+        email: "sam@example.invalid".into(),
+        secret_key: Secret::new("A3-HUNTER-AAAAAA-AAAAA-AAAAA-AAAAA-AAAAA"),
+        password: Secret::new(password),
+        ..SignIn::default()
+    }
 }
 
 fn look(mut op: Op<'_>) {
@@ -126,14 +155,19 @@ fn main() {
                 .first()
                 .unwrap_or(&"/etc/ssl/certs/ca-bundle.crt");
             let nobody = SignIn {
-                address: "my.1password.com".into(),
-                email: "sam@example.invalid".into(),
                 secret_key: Secret::new("A3-AAAAAA-AAAAAA-AAAAA-AAAAA-AAAAA-AAAAA"),
-                password: Secret::new("a\nb"),
-                ..SignIn::default()
+                ..nobody("a\nb")
             };
             let mut op = op(folder, program, certificate);
             println!("{:?}", op.sign_in(nobody, &mut |_| {}));
+        }
+        ["line", socket, seconds] => {
+            let stream = UnixStream::connect(socket).expect("the socket is there");
+            let mut says = Says;
+            let mut line = Line::new(stream, &mut says);
+            println!("said: {:?}", line.sign_in(nobody("hunter2")));
+            let seconds = seconds.parse().expect("a number");
+            std::thread::sleep(Duration::from_secs(seconds));
         }
         ["look", folder, program, certificate, user, word] => {
             look(op(folder, program, certificate).with_session(user, Secret::new(word)));
