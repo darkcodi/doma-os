@@ -1,6 +1,8 @@
 //! Both sides in memory: a 1Password with a phone, and computers with real entries. Everything that can break in between breaks when a test says
 //! so. **[`Pc`] is how the service has to do it, too.**
 
+mod through;
+
 use doma_keys::one_password::{
     At, Fate, Got, Item, Key, Line, List, MARK, Piece, Sort, Trouble, Write,
 };
@@ -12,6 +14,13 @@ use doma_vault::Stamp;
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+/// `app_look.rs` runs the same tests with the app of 1Password between a look and the phone.
+pub fn is_app() -> bool {
+    let own = std::env::current_exe().unwrap();
+    let name = own.file_name().unwrap().to_string_lossy().into_owned();
+    name.starts_with("app_")
+}
 
 pub const ACCOUNT: &str = "SAM";
 /// The vault for new ones.
@@ -65,6 +74,10 @@ pub struct Phone {
     pub shouts: bool,
     /// It says yes to another note, and keeps the old one.
     pub sleeps: bool,
+    /// These can't be read, once.
+    pub hiccups: std::collections::BTreeSet<Key>,
+    /// Somebody uses the phone right before the next write.
+    pub before_write: Option<Box<dyn FnOnce(&mut Phone) + Send>>,
 }
 
 pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
@@ -80,7 +93,7 @@ pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
 impl Phone {
     pub fn new() -> Phone {
         Phone {
-            between: crate::between(),
+            between: is_app().then(through::between),
             vaults: vec![OWN.into(), "shared".into()],
             account: ACCOUNT.into(),
             ..Phone::default()
@@ -170,6 +183,22 @@ impl Phone {
         new
     }
 
+    /// **Duplicate** in the app: everything but the number is the same.
+    pub fn copy(&mut self, key: &Key) -> Key {
+        let old = self.things[key].clone();
+        let new = self.add(key.vault(), &old.item.category, &old.item.title, Vec::new());
+        let thing = self.things.get_mut(&new).unwrap();
+        let (made, changed) = (thing.item.made, thing.item.changed);
+        thing.item = Item {
+            key: new.clone(),
+            version: 1,
+            made,
+            changed,
+            ..old.item
+        };
+        new
+    }
+
     pub fn password(&self, key: &Key) -> &str {
         value(&self.things[key].item, "password")
     }
@@ -254,10 +283,18 @@ impl There for Phone {
 
     fn get(&mut self, keys: &[Key]) -> Result<Vec<Got>, Trouble> {
         self.asks()?;
+        let hiccups = std::mem::take(&mut self.hiccups);
         if let Some(done) = self.through(|between, phone| between.get(phone, keys)) {
-            return done;
+            let mut got = done?;
+            for (key, got) in keys.iter().zip(&mut got) {
+                if hiccups.contains(key) {
+                    *got = Got::Not("try again".into());
+                }
+            }
+            return Ok(got);
         }
         let get = |key: &Key| match self.things.get(key) {
+            _ if hiccups.contains(key) => Got::Not("try again".into()),
             Some(thing) if !thing.is_deleted && self.has_vault(key) => {
                 Got::Item(Box::new(thing.item.clone()))
             }
@@ -281,6 +318,9 @@ impl There for Phone {
 
     fn write(&mut self, write: &Write) -> Result<Item, Trouble> {
         self.asks()?;
+        if let Some(then) = self.before_write.take() {
+            then(self);
+        }
         if let Some(done) = self.through(|between, phone| between.write(phone, write)) {
             return done;
         }
@@ -386,6 +426,8 @@ pub struct Pc {
     pub typed: Vec<String>,
     /// So many steps have changed something.
     pub steps: usize,
+    /// Somebody does this right before so many more steps.
+    pub then: Option<(usize, Box<dyn FnOnce(&mut Pc) + Send>)>,
     last: u32,
 }
 
@@ -404,6 +446,7 @@ impl Pc {
             types: None,
             typed: Vec::new(),
             steps: 0,
+            then: None,
             last: 0,
         }
     }
@@ -492,6 +535,16 @@ impl Pc {
         own.entry = empty;
         own.notes.retain(|name, _| !name.starts_with("common/"));
         own.is_erased = true;
+    }
+
+    /// Without a clock: something in the vault has changed by itself.
+    pub fn delete_now(&mut self, id: &Id, yes: bool) {
+        let own = self.entries.get_mut(id).unwrap();
+        let at = own.entry.next(0, &self.name);
+        match yes {
+            true => own.entry.delete(at),
+            false => own.entry.bring_back(at),
+        }
     }
 
     pub fn text(&self, id: &Id, name: &str) -> &str {
@@ -602,6 +655,11 @@ impl Here for Pc {
     }
 
     fn apply(&mut self, step: Step) -> Result<Option<u64>, Trouble> {
+        match self.then.take() {
+            Some((0, then)) => then(self),
+            Some((left, then)) => self.then = Some((left - 1, then)),
+            None => {}
+        }
         if let Some((id, name, text)) = self.types.take() {
             let own = self.entries.get_mut(&id).unwrap();
             let at = own.entry.next(0, &self.name);
@@ -737,6 +795,9 @@ pub fn meet(one: &mut Pc, two: &mut Pc) -> bool {
                 .entry(name.clone())
                 .or_insert_with(|| theirs.clone());
             *mine = mine.clone().max(theirs.clone());
+        }
+        if own.entry.is_erased() {
+            own.notes.retain(|name, _| !name.starts_with("common/"));
         }
     }
     become_one(&mut both);

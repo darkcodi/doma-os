@@ -11,10 +11,6 @@ use std::io;
 use std::os::unix::net::UnixStream;
 use world::{ACCOUNT, Pc, Phone};
 
-fn between() -> Option<Box<dyn world::Between + Send>> {
-    None
-}
-
 /// `op` in front of the made-up 1Password. It forgets its session after so many jobs.
 struct Op {
     phone: Phone,

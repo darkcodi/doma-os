@@ -24,11 +24,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use world::{Pc, time};
 
-#[allow(dead_code)]
-fn between() -> Option<Box<dyn world::Between + Send>> {
-    None
-}
-
 /// The service, as far as it is about the app.
 struct Service {
     link: Link,
@@ -842,7 +837,7 @@ fn a_false_app_hears_nothing() {
     let Err(Trouble::App(AtApp::Stranger(name))) = own.look() else {
         panic!("a stranger is no 1Password");
     };
-    assert!(name.starts_with("app-"), "{name}");
+    assert!(name.starts_with("by_app-"), "{name}");
     assert!(heard.lock().unwrap().is_empty());
     assert!(own.pc.key(&id).is_none());
     // Nobody was asked, so it goes on once the real one is there.

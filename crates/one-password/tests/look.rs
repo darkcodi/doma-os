@@ -1,21 +1,13 @@
 //! Doma Keys and 1Password as the same: every way in which two sides can become different, and what may never happen on the way back.
 
 #[allow(dead_code)]
-pub mod world;
+mod world;
 
 use doma_keys::one_password::{Fate, Key, Sort, Trouble, Why, Write};
 use doma_keys::{Id, Kind, field};
 use doma_one_password::{There, id_for};
 use std::collections::BTreeSet;
 use world::{ACCOUNT, OWN, Pc, Phone, meet, piece, value};
-
-/// `app_look.rs` has all of this once more, with the app of 1Password in between.
-#[allow(dead_code)]
-const IS_APP: bool = false;
-#[allow(dead_code)]
-fn between() -> Option<Box<dyn world::Between + Send>> {
-    None
-}
 
 /// One login on both sides.
 fn both() -> (Phone, Pc, Key, Id) {
@@ -260,7 +252,7 @@ fn reading_and_writing_changes_nothing() {
     let own = id_for(ACCOUNT, &code);
     let tags = ["tag", "tag 2", "tag 3", "tag 4"].map(|name| pc.text(&own, name));
     // The app says nothing about favorites.
-    let favorite = if crate::IS_APP { "" } else { "Favorite" };
+    let favorite = if world::is_app() { "" } else { "Favorite" };
     assert_eq!(tags, [OWN, "work", "home", favorite]);
     // The same code in another form is no change.
     pc.set(&mut phone, &own, field::CODE, Some("JBSW Y3DP"));
@@ -285,11 +277,11 @@ fn the_phone_is_there_at_the_same_moment() {
     phone.is_faster = Some((key.clone(), "from the phone".into()));
     pc.look(&mut phone).unwrap();
     // `op` writes over it. The app refuses that, and then the later one counts. Nothing is lost either way.
-    let (counts, other) = match crate::IS_APP {
+    let (counts, other) = match world::is_app() {
         true => ("from the phone", "from the pc"),
         false => ("from the pc", "from the phone"),
     };
-    if crate::IS_APP {
+    if world::is_app() {
         assert!(phone.writes.is_empty());
         pc.look(&mut phone).unwrap();
     }
@@ -1003,7 +995,7 @@ fn whatever_happens_all_three_are_the_same_in_the_end() {
     let seeds = std::env::var("DOMA_SEEDS").ok();
     let seeds: u64 = seeds.and_then(|seeds| seeds.parse().ok()).unwrap_or(
         // The app of 1Password takes ten times as long.
-        if crate::IS_APP { 40 } else { 300 },
+        if world::is_app() { 40 } else { 300 },
     );
     let doubles = (0..seeds).filter(|seed| lives(*seed)).count() as u64;
     // One computer sees an item before it moves, the other one after that, and somebody changes it on both. Then there are two with two
