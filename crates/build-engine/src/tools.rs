@@ -14,12 +14,15 @@ pub(crate) fn find(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// `DOMA_BUILD_WORKER` names it, or it is beside this program in `bin/` of its build, or in `PATH`.
 pub(crate) fn worker(explicit: &Option<PathBuf>) -> Result<PathBuf> {
     let path = explicit
         .clone()
         .or_else(|| env::var_os("DOMA_BUILD_WORKER").map(PathBuf::from))
         .or_else(|| {
-            let beside = env::current_exe().ok()?.parent()?.join("doma-build-worker");
+            let beside = doma_beside::program()
+                .ok()?
+                .with_file_name("doma-build-worker");
             beside.is_file().then_some(beside)
         })
         .or_else(|| find("doma-build-worker"))
@@ -262,5 +265,56 @@ impl Tools {
                 .take(200)
                 .collect(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    /// Set in the processes that the test below starts.
+    const AS_THE_SERVER: &str = "DOMA_TEST_AS_THE_SERVER";
+
+    /// In the store, each program is in a folder of its own, and only `bin/` of the build has links to both. In Cargo's target
+    /// folder, both are real files. This test starts itself in the server's place, as somebody does by hand.
+    #[test]
+    fn the_worker_is_found_beside_the_server() -> Result<()> {
+        if env::var_os(AS_THE_SERVER).is_some() {
+            println!("\nfound: {:?}", worker(&None));
+            return Ok(());
+        }
+        let test = env::current_exe()?;
+        // On the same disk as the test, so that it only needs a second name.
+        let folder = tempfile::tempdir_in(test.parent().unwrap())?;
+        let root = folder.path().canonicalize()?;
+        for part in ["worker/bin", "build/bin", "build/share/doma", "debug"] {
+            fs::create_dir_all(root.join(part))?;
+        }
+        fs::write(root.join("build/share/doma/session.toml"), "")?;
+        let stored = root.join("worker/bin/doma-build-worker");
+        fs::write(&stored, "")?;
+        symlink(&stored, root.join("build/bin/doma-build-worker"))?;
+        symlink(&test, root.join("build/bin/doma-build-server"))?;
+        let built = root.join("debug/doma-build-worker");
+        fs::write(&built, "")?;
+        fs::hard_link(&test, root.join("debug/doma-build-server"))?;
+
+        for (server, worker) in [
+            ("debug/doma-build-server", built),
+            ("build/bin/doma-build-server", stored),
+        ] {
+            let output = Command::new(root.join(server))
+                .args(["--exact", "--nocapture"])
+                .arg("tools::tests::the_worker_is_found_beside_the_server")
+                .env(AS_THE_SERVER, "1")
+                .env("PATH", "")
+                .env_remove("DOMA_BUILD_WORKER")
+                .output()?;
+            let said = String::from_utf8_lossy(&output.stdout);
+            let found = said.lines().find_map(|line| line.strip_prefix("found: "));
+            assert_eq!(found, Some(&*format!("Ok({worker:?})")), "{server}");
+        }
+        Ok(())
     }
 }
