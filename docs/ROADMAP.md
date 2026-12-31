@@ -295,7 +295,7 @@ Proof outside of virtual machines and stand-ins:
 
 ### The VM tests before version 0.3.0
 
-They were all shortened on 31 December 2026 and [have never run in that form](STATUS.md#the-vm-tests-that-have-never-run). They run for the first time after the refactoring for 0.3.0, one at a time, so that their times are right. What fails is fixed then.
+They were all shortened on 31 December 2026 and [ran for 0.3.0](STATUS.md#the-vm-tests-that-have-never-run) on that day, on different states. All of them together on one version, and the full suite, are still to come, for 0.3.1.
 
 ### Small fixes after version 0.3.0
 

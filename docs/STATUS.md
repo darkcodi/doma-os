@@ -175,7 +175,7 @@ The VM tests were made anew on 31 December 2026, so that each but `vm-install` t
 
 `nix run .#check` runs them all: format, clippy, more than 5,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. A complete run takes about an hour and a half on the owner's PC. The 195 cases on virtual screens are extra, with `doma test`.
 
-**Every test in a virtual machine is shorter since 31 December 2026,** and [none of the shorter ones has run yet](#the-vm-tests-that-have-never-run). What is written here as seen was seen in the longer ones.
+**Every test in a virtual machine is shorter since 31 December 2026,** and [the shorter ones ran for 0.3.0](#the-vm-tests-that-have-never-run). What is written here as seen was seen in the longer ones.
 
 Two tests of the compositor fail now and then, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text`.
 
