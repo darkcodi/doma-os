@@ -102,7 +102,10 @@ pub mod lower {
     }
 
     pub fn sheet(parts: impl IntoIterator<Item = View>) -> View {
-        let parts = column(parts).align(Align::Stretch).padding(12.0);
+        // The sheet has a line around it, inside of the room.
+        let parts = column(parts)
+            .align(Align::Stretch)
+            .paddings(10.0, 11.0, 10.0, 11.0);
         scroll("keys.lower", parts)
             .bar_when_needed()
             .surface(Part::Sheet)
