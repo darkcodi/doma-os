@@ -6,7 +6,7 @@ use super::{Files, No};
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
 use doma_guard::clean;
-use doma_guard::files::{InProfile, InRoom, Step};
+use doma_guard::files::{InProfile, InRoom, Include, Step};
 use doma_guard::proof::{Bus, Connection};
 use doma_protected::Reach;
 use doma_who::Chain;
@@ -331,6 +331,17 @@ impl Interface {
             true => Ok(()),
             false => Err(Error::Refused("This isn't in the Trash.".into())),
         }
+    }
+
+    async fn include(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        changes: &str,
+    ) -> Result<String, Error> {
+        self.only(bus, &header, &[PROFILE]).await?;
+        let changes: Vec<Include> = read(changes)?;
+        json(&self.files.includes(&changes)?)
     }
 
     #[zbus(signal)]

@@ -92,6 +92,8 @@ pub struct Service {
     pub answers: crate::answers::Seen,
     /// The state of [`crate::protected`].
     pub protected: crate::protected::Turn,
+    /// The state of [`crate::held`].
+    pub held: crate::held::Known,
     /// The state of [`crate::others`].
     pub others: Others,
     /// The state of [`crate::builds`].
@@ -275,6 +277,7 @@ impl Service {
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),
             protected: crate::protected::Turn::default(),
+            held: crate::held::Known::default(),
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),
@@ -375,7 +378,8 @@ impl Service {
             _lock: lock,
         };
         // Whoever holds the writer removes its note before it lets go. So this is about a program that was killed.
-        if others::use_here::take_back_interrupted(&self.places)? {
+        let closed = || crate::held::Held::now(self).closed;
+        if others::use_here::take_back_interrupted(&self.places, closed)? {
             writer.reload();
         }
         Ok(writer)

@@ -7,6 +7,18 @@ use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+
+/// Whether this file may not be copied. See [`never_copy`].
+static CLOSED: OnceLock<Question> = OnceLock::new();
+
+type Question = Box<dyn Fn(&File) -> bool + Send + Sync>;
+
+/// For a program that may open more than others, such as protected files: asks this about each file before it is read. What is frozen lies open to
+/// every program. The first one counts, for as long as the program runs.
+pub fn never_copy(is_closed: impl Fn(&File) -> bool + Send + Sync + 'static) {
+    let _ = CLOSED.set(Box::new(is_closed));
+}
 
 /// A folder that nothing gets out of.
 #[derive(Debug)]
@@ -89,7 +101,11 @@ impl Root {
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
             return Err(Trouble::NotAFile);
         }
-        Ok(File::from(file))
+        let file = File::from(file);
+        match CLOSED.get().is_some_and(|is_closed| is_closed(&file)) {
+            true => Err(Trouble::Io(io::Error::other("it is protected"))),
+            false => Ok(file),
+        }
     }
 
     /// Where a link points, without following it or any other.

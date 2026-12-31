@@ -36,7 +36,9 @@ pub mod tries;
 
 use crate::Guard;
 use doma_guard::Kind;
-use doma_guard::files::{InRoom, Program, Refused, State, Step, Thing, rows};
+use doma_guard::files::{
+    Elsewhere, InRoom, Include, Included, Program, Refused, State, Step, Thing, rows,
+};
 use doma_protected::Reach;
 use jiff::Timestamp;
 use keep::{Kept, Known, OpenRoom, Picked, Running, Trashed};
@@ -66,6 +68,8 @@ const MOST_PICKED: usize = 5000;
 const MOST_ROOMS: usize = 500;
 /// So many places are remembered where one link has led.
 const MOST_LINKS: usize = 20;
+/// Beside the list: which protected files the owner has included in their repository. An older guard would drop that from the list itself.
+const INCLUDED: &str = "included.json";
 
 /// Parts of Doma that may open things as processes, or that hold something for others. Nobody may look into these.
 const OWN: [&str; 4] = [
@@ -136,6 +140,7 @@ struct Side {
 #[derive(Default)]
 pub(crate) struct World {
     pub kept: Kept,
+    pub included: Included,
     pub running: Running,
     pub found: Found,
     /// Without that, nobody knows who may open anything, so nothing is protected yet.
@@ -479,9 +484,11 @@ impl Files {
     pub fn new(setup: Setup) -> Files {
         let kept: Option<Kept> = keep::load(&setup.kept);
         let running: Option<Running> = keep::load(&setup.running);
+        let included: Option<Included> = keep::load(&setup.kept.with_file_name(INCLUDED));
         let world = World {
             all_anew: true,
             kept: kept.unwrap_or_default(),
+            included: included.unwrap_or_default(),
             running: running.unwrap_or_default(),
             ..World::default()
         };
@@ -1301,9 +1308,46 @@ impl Files {
         }
     }
 
+    /// What the owner has said about protected files in their repository. **What isn't written down doesn't count:** the profile service would go by
+    /// it, and nobody would know of it after the next start.
+    pub(crate) fn includes(&self, changes: &[Include]) -> Result<Included, doma_bus::Error> {
+        let _turn = locked(&self.disk);
+        let before = self.world().included.clone();
+        let mut now = before.clone();
+        for change in changes {
+            now.apply(change);
+        }
+        if now != before {
+            let file = self.kept.with_file_name(INCLUDED);
+            if let Err(error) = keep::save(&file, &now) {
+                tracing::error!("What is included can't be written down: {error}");
+                return Err(doma_bus::Error::Failed(
+                    "The disk is full or can't be written to.".into(),
+                ));
+            }
+            self.world().included = now.clone();
+        }
+        Ok(now)
+    }
+
     /// Everything that the window shows.
     pub fn state(&self) -> State {
         let world = self.world();
+        let links = world.kept.led_to.iter().flat_map(|(place, all)| {
+            let of = |thing: &&str| places_of(thing).contains(place);
+            let thing = world.kept.rules.protected().into_iter().find(of);
+            all.iter().map(move |path| Elsewhere {
+                thing: thing.unwrap_or(place).into(),
+                path: path.clone(),
+                in_trash: false,
+            })
+        });
+        let trashed = world.kept.in_trash.iter().map(|(path, of)| Elsewhere {
+            thing: of.thing.clone(),
+            path: path.clone(),
+            in_trash: true,
+        });
+        let elsewhere = links.chain(trashed).collect();
         let mut rows = rows(&world.kept.rules);
         for row in &mut rows {
             row.is_there = world.is_there.contains(&row.id) || !world.kept.rules.on;
@@ -1334,6 +1378,7 @@ impl Files {
             rows,
             rules: world.kept.rules.clone(),
             began_with: world.kept.began_with.clone(),
+            elsewhere,
         }
     }
 

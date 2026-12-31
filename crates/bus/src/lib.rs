@@ -664,6 +664,10 @@ pub trait GuardFiles {
     /// Keeps something protected that Explorer has moved to the Trash. Takes the thing it was from and where it is now. Only for Explorer.
     #[zbus(no_autostart)]
     fn trashed(&self, thing: &str, item: &str) -> zbus::Result<()>;
+    /// Takes a list of `Include` and returns `Included`: what the owner has said about protected files in their repository. Only for the profile
+    /// service.
+    #[zbus(no_autostart)]
+    fn include(&self, changes: &str) -> zbus::Result<String>;
     /// The list has changed.
     #[zbus(signal)]
     fn files_changed(&self) -> zbus::Result<()>;

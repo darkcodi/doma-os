@@ -138,7 +138,7 @@ pub use agenix::{AGENIX_LIST, ForAgenix};
 pub use cipher::readers_of;
 pub use compare::{Changed, Merged, Version, What};
 pub use computers::{Access, Asking, Renewed};
-pub use content::{Opened, Replace, Secret};
+pub use content::{Opened, Replace, Secret, Stored};
 pub use disk::is_leftover;
 pub use drawer::{COMPUTER, Drawer, InMemory, TRUSTS, forget_damaged};
 pub use error::{Error, Result};

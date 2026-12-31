@@ -3,7 +3,7 @@
 use super::list::{Thing, USUAL};
 use super::program::fits;
 use super::rules::{in_words, is_folder, name_of};
-use super::{InStore, Program, Rules};
+use super::{Elsewhere, InStore, Program, Rules};
 use crate::clean;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,8 @@ pub struct State {
     /// The usual things that were there already when this began on this computer, by their IDs. If there are any, `doma-notifications` says once
     /// that they are protected now: a backup that runs as the owner misses them from then on.
     pub began_with: Vec<String>,
+    /// What is protected beside the places on the list, for [`super::Closed`]: where a link has led, and what is in the Trash.
+    pub elsewhere: Vec<Elsewhere>,
 }
 
 impl State {

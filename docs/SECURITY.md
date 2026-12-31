@@ -277,7 +277,7 @@ Nothing of [app isolation](APP_ISOLATION_DESIGN.md) runs as root. The program th
 
 ## Secrets
 
-Some files and passwords should be there again after a new installation and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and nobody else can read them.
+Some files and passwords should be there again after a new installation and are nobody else's business. [Include them encrypted](PROFILES.md#files-in-your-repository). They are then in your private repository, and nobody else can read them. Programs that you start can: the key of this computer lies in `~/.local/state/doma`, where all of them can read it. So a [protected file](PROTECTED_FILES.md#in-your-repository) is included only after your click.
 
 **Each installation makes a key of its own,** so a new one can't read your secrets at first. Your **recovery key** opens them: 24 words that you make in Control Panel, under **Users and Passwords**, and type in once, in the installer or later. The new key protects future copies. An old key may still open earlier versions. Each setup has its own `secrets/keys.toml` and recovery words. Everybody with access to the repository can read every unencrypted file, including earlier versions, on every computer. Store the words away from your computer.
 
@@ -345,6 +345,7 @@ Every program of yours could read your SSH keys. Now the kernel lets only a few 
 | A guard that somebody makes crash | systemd holds the protection, and starts the guard again for as long as it takes |
 | Somebody who moves a key to where nobody looks for it at the next start: with another link, with a new name for a folder above it, or by waiting for the Trash | The folders above keep their names, and the guard remembers all places where a link has led and what is in the Trash |
 | A program that hides its refusal behind a harmless one | The guard marks each refusal that is worth a balloon, and the balloon is about all of them |
+| A program that has Doma copy a protected file, or write one, with a line in your profile | The profile service asks the guard what is protected and what you have [included with a click](PROTECTED_FILES.md#in-your-repository). Both are with root |
 | A click by a program on **Allow** | [The window for root](#becoming-root) and this one are the same: a user of its own, and only a real mouse and keyboard |
 
 **It stops programs that collect files, and not one that was written against exactly this.** Whoever may start `ssh` can sign in with your key, and can start it with settings that hand the key to somebody else. `gh auth token` prints the token. So SSH keys are only safe from such a program in Doma Keys. What is open after a start of the computer until the guard is ready, for a visit to an older Doma, or on a drive that another program shows, is open to it as well. The whole list is [there](PROTECTED_FILES.md#what-it-doesnt-stop).
