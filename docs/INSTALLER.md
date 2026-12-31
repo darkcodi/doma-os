@@ -62,7 +62,7 @@ Open **Doma Update** in the Start menu and choose **Install**. Sign out and in a
 - **Apps that you have already keep their access.** Only new ones ask. [Apps from before](APP_ISOLATION.md#apps-from-before) says how to have an older one ask, too.
 - **What starts by itself today goes on starting,** and the projects that you have now stay as they are. Doma asks only about new ones.
 - **[Mail](DESIGN.md#mail) needs an app password** from your Google Account, and that needs 2-Step Verification. Some accounts don't allow app passwords.
-- **The [build server](DEVELOPMENT.md#building-rust-on-another-computer) is off** until you turn it on in Control Panel.
+- **The [build server](DEVELOPMENT.md#building-rust-on-another-computer) is off** until you set it up in Control Panel. To build on this computer, it downloads about 1 GB first.
 - **Keep your profile repository private.** The entries of Doma Keys travel through it, encrypted, and only if nobody else can read it. It also has the addresses of your Gmail accounts and of senders whose pictures you allow, and that of another computer that builds for you. Messages, passwords of Mail and the keys of the build server stay out of it, so sign in to Gmail and pair the computers again on a new one.
 
 **To go back,** choose the version before in **History**. If Doma Keys has something that the older version won't have, Doma says so first and offers to [write your keys back into their files](DOMA_KEYS.md#turning-it-off). If you start an earlier version before the sign-in, check the keyboard layout: Doma can use the one from that version for the passphrase of the disk and for the password.
