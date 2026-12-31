@@ -1,6 +1,6 @@
 //! Everybody around Doma Keys in the machine of `trial/apps.nix`, in one program that does what its name says:
 //!
-//! - `doma-session-manager` starts the desk, and whatever `/run/trial/open` asks for, as the real one does for its own parts.
+//! - `doma-session-manager` starts the desk, the way to the app of 1Password, and whatever `/run/trial/open` asks for, as the real one does for its own parts.
 //! - `doma-keys-desk` hands over the session bus and the files of oo7, and takes them away after 30 days.
 //! - Under every other name it is an app that saves and reads passwords: `chromium save cookies KEY`, `chromium read cookies`,
 //!   `stranger read cookies`. It says what it got, or why it got nothing. `stranger nonsense` sends something that nobody could have sealed.
@@ -42,6 +42,11 @@ fn manage() -> Result<(), Box<dyn Error>> {
     std::fs::write("/tmp/session", now.as_secs_f64().to_string())?;
     let own = std::env::current_exe()?;
     Command::new(own.with_file_name("doma-keys-desk")).spawn()?;
+    // Only in the machine with 1Password. It is the real one.
+    let link = own.with_file_name("doma-keys-link");
+    if link.exists() {
+        Command::new(link).spawn()?;
+    }
     loop {
         // One line for each program: its name, and what it is told. It opens anew for each writer.
         for line in BufReader::new(File::open("/run/trial/open")?).lines() {

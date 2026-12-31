@@ -75,6 +75,11 @@ name = "keys-desk"
 program = "doma-keys-desk"
 socket = "shell"
 
+# Makes the connections to the app of 1Password for Doma Keys. The app takes them only from a program of the owner. It sleeps until then.
+[[part]]
+name = "keys-link"
+program = "doma-keys-link"
+
 # Notices apps that are stuck. It sleeps until the kernel says that one has been busy for a minute.
 [[part]]
 name = "watcher"
