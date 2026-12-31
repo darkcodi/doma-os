@@ -1,5 +1,5 @@
 //! **Import…**: a file of 1Password, a table, `.env` files and SSH keys, with what is left out by name. An encrypted copy of Doma Keys comes
-//! back here as well. Package 9.
+//! back here as well.
 //!
 //! The window never looks into a file itself: `doma-key-reader` does that without any rights (`crates/key-import`), and then it ends. The
 //! window has the entries only between the second page and the click on **Import**.
