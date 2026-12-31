@@ -89,6 +89,7 @@ dependencies = [
  "anyhow",
  "base64",
  "hex",
+ "memchr",
  "serde",
  "serde_json",
  "sha2",

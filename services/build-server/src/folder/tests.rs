@@ -498,3 +498,41 @@ fn folder_cargo_refuses_old_peers_before_disclosing_source_or_retrying() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn folder_refuses_cached_intrinsic_traps_without_diagnostics() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = state(dir.path(), "pc");
+    let mut service = server(&state)?;
+    let worker = service.folder_worker;
+    service.folder_worker = Box::new(move |service, store, peer, plan, stop, emit| {
+        let result = worker(service, store, peer, plan, stop, emit)?;
+        fs::write(
+            store.target.join("debug/doma-profile-service"),
+            b"\0llvm.x86.avx2.psll.q is not yet supported.\n",
+        )?;
+        Ok(result)
+    });
+    let listener = state.local_listener()?;
+    let serving = thread::spawn(move || -> Result<()> {
+        for _ in 0..2 {
+            assert!(service.handle_local(listener.accept()?.0).is_err());
+        }
+        Ok(())
+    });
+    let builder = state.folder_builder()?.unwrap();
+    let source = source(dir.path())?;
+    for _ in 0..2 {
+        let error = builder.build(&source, &plan()).unwrap_err().to_string();
+        assert!(error.contains("doma-profile-service"), "{error}");
+        assert!(error.contains("llvm.x86.avx2.psll.q"), "{error}");
+    }
+    serving.join().unwrap()?;
+    let jobs = state.history()?;
+    assert!(jobs.iter().all(|job| job.status == Some(101)));
+    assert!(
+        jobs.iter()
+            .any(|job| job.report.as_ref().unwrap().units[0].fresh)
+    );
+    Ok(())
+}

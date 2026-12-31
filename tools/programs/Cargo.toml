@@ -14,6 +14,7 @@ default-run = "doma-programs"
 anyhow = "1"
 base64 = "0.22"
 hex = "0.4"
+memchr = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -23,6 +24,9 @@ zstd = { version = "0.13", default-features = false }
 
 # The tools are normally built once with the default profile. Hashing the
 # entire returned set and compressing changed programs are the hot paths.
+[profile.dev.package.memchr]
+opt-level = 3
+
 [profile.dev.package.sha2]
 opt-level = 3
 

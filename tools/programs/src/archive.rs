@@ -1,6 +1,6 @@
 //! The only member is a plain executable. Check the exact header and padding we
 //! wrote, so verification never has to interpret archive paths or links.
-use crate::{EFI, Program, manifest::LIMIT};
+use crate::{EFI, Program, guard, manifest::LIMIT};
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -177,7 +177,7 @@ pub(crate) fn prepare(
         runtime(&binary)? == required,
         "strip changed the runtime of {name}"
     );
-    let binary_sha256 = digest(File::open(&binary)?)?;
+    let binary_sha256 = digest(guard::executable(name, File::open(&binary)?))?;
     if binary_sha256 == base_hash {
         return Ok(None);
     }
@@ -211,7 +211,7 @@ pub(crate) fn system(
     let binary_sha256 = if name == EFI {
         check_firmware(binary, expected.context("missing firmware hash")?)?
     } else {
-        let hash = digest(File::open(binary)?)?;
+        let hash = digest(guard::executable(name, File::open(binary)?))?;
         if old.is_none_or(|p| p.binary_sha256 != hash) {
             runtime(binary)?;
         }
@@ -281,7 +281,8 @@ pub(crate) fn verify(name: &str, program: &Program, dir: &Path) -> Result<()> {
         elf(&mut binary)?.to_vec()
     };
     ensure!(
-        digest(h.as_slice().chain(&mut binary))? == program.binary_sha256 && binary.limit() == 0,
+        digest(guard::executable(name, h.as_slice().chain(&mut binary)))? == program.binary_sha256
+            && binary.limit() == 0,
         "binary size or SHA-256 mismatch"
     );
 

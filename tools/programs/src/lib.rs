@@ -4,6 +4,8 @@ mod archive;
 mod firmware;
 pub use archive::check_firmware;
 pub use firmware::same_boot_inputs;
+#[path = "../../../services/build-server/src/folder/guard.rs"]
+mod guard;
 mod manifest;
 #[path = "../../../services/build-server/src/folder/recipe.rs"]
 pub mod recipe;

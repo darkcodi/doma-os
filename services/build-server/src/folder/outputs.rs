@@ -140,7 +140,11 @@ pub(super) fn read(
         ensure!(!stop.cancelled(), "The build was cancelled.");
         let mut body = files::open(&root, &path(program.name))?.take(program.size);
         out.write_all(&program.size.to_be_bytes())?;
-        files::checked_copy(&mut body, &mut out, program.sha256)?;
+        files::checked_copy(
+            &mut guard::executable(program.name, &mut body),
+            &mut out,
+            program.sha256,
+        )?;
         ensure!(body.limit() == 0, "The returned program is incomplete.");
     }
     Ok(File::open(format!("/proc/self/fd/{}", out.as_raw_fd()))?)

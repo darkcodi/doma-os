@@ -263,3 +263,26 @@ fn complete_system_reuses_every_unchanged_archive_and_pins_firmware() -> Result<
     )?;
     Ok(())
 }
+
+#[test]
+fn reject_a_trap_split_across_reads_before_reusing_an_archive() -> Result<()> {
+    let root = fixture()?;
+    let path = root.path().join(CALC);
+    let mut bytes = fs::read(&path)?;
+    bytes.resize(bytes.len().next_multiple_of(65536) + 65536 - 2, 0);
+    bytes.extend_from_slice(b"llvm.x86.avx2.psll.q is not yet supported.\n");
+    fs::write(&path, &bytes)?;
+    let previous = Program {
+        binary_sha256: hex::encode(Sha256::digest(&bytes)),
+        unpacked_size: bytes.len() as u64,
+        bucket: "programs".into(),
+        archive: "previous.tar.zst".into(),
+        sha256: "a".repeat(64),
+        file_size: 100,
+    };
+    let err = archive::system(CALC, &path, None, Some(&previous), "programs", root.path())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("llvm.x86.avx2.psll.q"), "{err}");
+    Ok(())
+}
