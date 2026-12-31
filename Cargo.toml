@@ -64,6 +64,7 @@ doma-inside = { path = "crates/inside" }
 doma-installer = { path = "crates/installer" }
 doma-platform = { path = "crates/platform" }
 doma-numbers = { path = "crates/numbers" }
+doma-keys-1password = { path = "services/keys-1password" }
 doma-one-password = { path = "crates/one-password" }
 doma-picture-reader = { path = "services/picture-reader" }
 doma-permission-windows = { path = "crates/permission-windows" }
