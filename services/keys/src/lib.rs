@@ -22,6 +22,7 @@
 //! | [`apps`] | The passwords of apps, as the Secret Service on the owner's session bus |
 //! | [`saved`], [`old`] | Those passwords on the disk, and what oo7 had |
 //! | [`travel`] | The set for the repository, the other computers and the 24 words |
+//! | [`one_password`] | Keeps it the same as 1Password |
 //! | [`checks`] | Weak, reused, leaked and ending ones, for **To look at** |
 
 pub mod apps;
@@ -35,6 +36,7 @@ pub mod gate;
 pub mod guard;
 pub mod lock;
 pub mod old;
+pub mod one_password;
 pub mod own;
 pub mod passkeys;
 pub mod saved;
