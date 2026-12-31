@@ -298,9 +298,9 @@ Proof outside of virtual machines and stand-ins:
 
 They were all shortened on 31 December 2026 and [have never run in that form](STATUS.md#the-vm-tests-that-have-never-run). They run for the first time after the refactoring for 0.3.0, one at a time, so that their times are right. What fails is fixed then.
 
-### Small fixes in version 0.3.0
+### Small fixes after version 0.3.0
 
-The owner added these four on 28 December 2026. The tests of 0.2.3 [found them](STATUS.md#found-while-023-was-tested), and each one is a piece of work of its own.
+The owner added these four on 28 December 2026 and wanted them in 0.3.0. They are still open there. In the first one, [Doma Keys](DOMA_KEYS.md#sign-in-lock-sign-out) already opens with both passwords until the disk has the new one. The tests of 0.2.3 [found them](STATUS.md#found-while-023-was-tested), and each one is a piece of work of its own.
 
 1. **A new password and a power cut.** Whenever the power fails while a password is changed, one password has to open both the computer and the passwords of apps afterwards. Today the passwords of apps change about a second before the disk has the new one. Turning the order around isn't enough, because a gap stays between the two steps. So the next sign-in has to be able to finish the change. The same goes for a change in the first half minute after the very first sign-in, while `~/.local/share` is still being kept. The test is `vm-password`.
 2. **The black moment** between "Starting Doma" and "Unlock the disk". First measure where it comes from, then change something. A mistake here is a computer that doesn't start. `vm-boot-menu` and `vm-unlock` would show it, and they run only for an `x.y.0`.

@@ -1,6 +1,6 @@
 # Status
 
-What works in version 0.2.3, on 28 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
+What works in version 0.3.0, on 31 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
 **One real computer runs Doma: the owner's ThinkPad.** Everything else was seen in virtual machines and on virtual screens. Doma was installed on the ThinkPad on 26 December, out of another Linux and without a USB drive. There, the screen is bright enough, the keys for the volume and the brightness work, closing the lid puts it to sleep, opening it leads to the lock screen, and Wi-Fi works before and after.
 
@@ -156,7 +156,7 @@ All of these work with made-up devices or services.
 | [Was I hit?](SECURITY.md#was-i-hit) | A project with npm, pnpm or uv: their caches are known only from their documentation. A real bad crate, luckily |
 | [Security Settings](DESIGN.md#security-settings) | A real activation after a click, and that the piece is really off then |
 | [Nothing starts by itself](SECURITY.md#nothing-starts-by-itself) | The first start after the update on a computer with years of files, and how long the step takes there. How often the balloon comes in a normal week with Claude Code and Codex |
-| [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too. How often *~/.bashrc has changed since you signed in* comes in a normal week, for example with rustup, direnv and Claude Code's updates of itself. An update from 0.2.7 while windows are open |
+| [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too. How often *~/.bashrc has changed since you signed in* comes in a normal week, for example with rustup, direnv and Claude Code's updates of itself. An update from 0.2.6 while windows are open |
 | [No package younger than 7 days](SECURITY.md#no-package-younger-than-7-days) | An installed Doma. The rule was tried with real packages, but the file `/.cargo/config.toml` was never made by a real start. Two computers with a build server between them, too |
 | [Protected files](PROTECTED_FILES.md) | All of it. An older `vm-protected` passed, with the real kernel, Cargo, `git push`, the windows and a restart in one test. On a virtual screen, the real guard and the real windows worked together with a stand-in for the kernel. Small virtual machines with this kernel, the real `ssh` and the real services refused what they should. A day with a real Firefox, 1Password, Telegram and `gh`, inside and outside of their rooms. How often a program is refused that should be on the list. Whether the sign-in waits on the laptop, and how long the first look at the store of Nix takes there: 3 seconds on a fast PC |
 | [`gh`, Cargo and Git over https with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A real token at the real GitHub, `gh auth login` in a real browser, `cargo publish` at crates.io, and a proxy of a company. `gh`, Cargo and Git themselves are the real ones in the tests |
@@ -259,7 +259,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 ### Found while the app layer was tested
 
-None of these is dangerous. They come before version 0.3.0:
+None of these is dangerous. They are still open in version 0.3.0:
 
 - **An old set of apps stays on the disk too long.** At its end, an older `vm-apps` took the apps out that nobody needed any more, and one set was still there after two minutes. It costs only space, and nothing looks at it any more.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.

@@ -341,15 +341,15 @@ It goes into Mozilla's channel for add-ons that a policy installs (`enterprise`)
 
 | Version | What goes on the GitHub release |
 | --- | --- |
-| Patch, such as 0.2.7 | The page with its pictures. Attach the tagged `nix/archives.json` as `programs.json` alongside the source downloads. Skip building, packing and uploading all five installer files, even during local preparation |
-| `x.y.0`, such as 0.3.0 | The page, `programs.json` and five matching installer files. Include `doma.iso`, `doma.iso.sha256`, `try-doma.sh`, the Try Doma `.deb` and the AppImage |
+| Patch, such as 0.3.1 | The page with its pictures. Attach the tagged `nix/archives.json` as `programs.json` alongside the source downloads. Skip building, packing and uploading all five installer files, even during local preparation |
+| `x.y.0`, such as 0.4.0 | The page, `programs.json` and five matching installer files. Include `doma.iso`, `doma.iso.sha256`, `try-doma.sh`, the Try Doma `.deb` and the AppImage |
 
 Write the page for somebody who wants to see what is new. Its text goes in `docs/releases/vVERSION.md` and its pictures in `docs/images/releases/vVERSION/`. Keep this order.
 
 1. **One large picture of the desktop,** and two or three sentences: what this version is, and why somebody would want it.
 2. **In short:** three to five lines, which [a program reads, too](#in-short).
 3. **What's new:** a table with two columns. It has only the biggest changes, 8 to 10 of them, and the most visible ones first. Each is a picture, a bold name, and one or two short sentences about what you can do now, not about how it is made. Below the table stands *...and many more!* A folded list of small things can follow, with at most ten lines.
-4. **Update** says how to install the update in Doma Update. **Try it** warns about losing files. For `x.y.0`, link all five downloads under that tag. For a patch, link to **Try it** on the installer page for that series, [0.2.6](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it) until 0.3.0, then `x.y.0`. Never point a download at the patch tag or `latest`. Say which version starts, how to update after signing in and [when a restore can fail](INSTALLER.md#getting-everything-back).
+4. **Update** says how to install the update in Doma Update. **Try it** warns about losing files. For `x.y.0`, link all five downloads under that tag. For a patch, link to **Try it** on the page of the `x.y.0` it belongs to, such as [0.3.0](https://github.com/darkcodi/doma-os/releases/tag/v0.3.0#try-it) for 0.3.1. Never point a download at the patch tag or `latest`. Say which version starts, how to update after signing in and [when a restore can fail](INSTALLER.md#getting-everything-back).
 5. **Good to know:** what doesn't work yet and what nobody has tried, from [Status](STATUS.md).
 6. Fold **licenses and source code** away in `<details>`. Include the files and checksum when there is a new installer. Keep the [sources of the other programs](INSTALLER.md#making-an-image) with the version that ships them.
 

@@ -1,12 +1,12 @@
 # Installer
 
-[Try or install Doma 0.2.6](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it). Until 0.3.0, both the live desktop and a fresh installation start at 0.2.6. To get a later [release](https://github.com/darkcodi/doma-os/releases/latest), sign in after installation, open **Doma Update** in the Start menu and choose **Install**.
+[Try or install Doma 0.3.0](https://github.com/darkcodi/doma-os/releases/tag/v0.3.0#try-it). Until 0.4.0, both the live desktop and a fresh installation start at 0.3.0. To get a later [release](https://github.com/darkcodi/doma-os/releases/latest), sign in after installation, open **Doma Update** in the Start menu and choose **Install**.
 
 From 0.2.7 on, only versions ending in `.0` bring a new image and new copies of Try Doma. The first image was installed on one laptop, out of another Linux, and nobody has tried it from a real USB drive yet.
 
 ## Getting everything back
 
-**Check the installer version before erasing a disk.** The 0.2.6 installer can refuse a profile saved by a newer Doma. Even a Notepad setting that Doma moved into your profile can cause this. Updating an installed system leaves the installer on the drive unchanged. Keep a separate backup and use an installer that understands your profile.
+**Check the installer version before erasing a disk.** An installer can refuse a profile saved by a newer Doma, and one new setting is enough for that. So the 0.2.6 installer can refuse a profile from 0.3.0, and the 0.3.0 installer one from a later version. Updating an installed system leaves the installer on the drive unchanged. Keep a separate backup and use an installer that understands your profile.
 
 Whatever you committed and pushed is in your [private repository](PROFILES.md): apps, services, shortcuts and settings, the [files you included](PROFILES.md#files-in-your-repository), your [secrets](SECURITY.md#secrets), and the whole history. So a computer that is erased, broken or lost isn't the end of your setup. You need two things for it: a way into your Git host, and your **recovery key**.
 
@@ -110,7 +110,7 @@ It needs a desktop with Wayland. On X11 it opens no window, says so and names wh
 
 ### With a terminal
 
-Put `doma.iso`, `doma.iso.sha256` and `try-doma.sh` from the [same installer](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it) into one folder on that computer and type there:
+Put `doma.iso`, `doma.iso.sha256` and `try-doma.sh` from the [same installer](https://github.com/darkcodi/doma-os/releases/tag/v0.3.0#try-it) into one folder on that computer and type there:
 
 ```sh
 bash try-doma.sh            # Try Doma

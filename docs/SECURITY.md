@@ -111,7 +111,7 @@ Doma's own apps still wait for your click before they change the system. If anot
 
 ### Becoming root
 
-Until version 0.2.7, every program that ran as you could become root without a question. Now a program needs your click, and what you type yourself still needs nothing. ([Decided](DECISIONS.md#the-product))
+Before version 0.3.0, every program that ran as you could become root without a question. Now a program needs your click, and what you type yourself still needs nothing. ([Decided](DECISIONS.md#the-product))
 
 | Who wants root | What happens |
 | --- | --- |
