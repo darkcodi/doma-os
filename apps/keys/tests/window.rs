@@ -766,3 +766,47 @@ fn a_full_disk_is_said_and_nothing_is_lost() {
     app.click("keys.trouble.ok");
     let _ = Fake::new();
 }
+
+#[test]
+fn thousands_of_entries_are_no_burden() {
+    let world = World::of_the_pictures();
+    for number in 0..3000 {
+        let title = format!("Shop {number}");
+        world.keys.add(NewEntry::login(
+            &title,
+            "https://shop.example",
+            "sam",
+            Secret::new("made-up"),
+        ));
+    }
+    let mut app = world.open();
+    assert_eq!(value(&app, "keys.place.all"), "3017");
+    app.press("Ctrl+F");
+    app.type_text("shop 2999");
+    app.wait();
+    assert_eq!(app.node("keys.title").name, "Shop 2999");
+    assert_eq!(app.node("keys.status").name, "1 of 3017 items");
+}
+
+#[test]
+fn without_a_guard_it_says_why_nobody_can_open_it() {
+    let world = World::of_the_pictures();
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("owner");
+    world.keys.serve(&socket, Role::Program).unwrap();
+    world
+        .keys
+        .has_problem("Doma's guard isn't running, so nobody can tell who asks.");
+    let mut app = world.open_with(&socket, &[], Json::Null);
+    wait_closed(&mut app);
+    app.wait_until("it says so", |app| app.has("keys.problem"));
+    picture(&mut app, MAIN, "no-guard");
+    assert_eq!(
+        app.node("keys.closed").name,
+        "Doma can't tell who opens this window"
+    );
+    assert_eq!(
+        app.node("keys.problem").name,
+        "Doma's guard isn't running, so nobody can tell who asks."
+    );
+}

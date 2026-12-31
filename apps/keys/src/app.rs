@@ -387,6 +387,15 @@ impl Keys {
     }
 
     pub(crate) fn why_closed(&self) -> Option<Closed> {
+        let has_problem = |status: &Status| !status.problem.is_empty();
+        if self.refused.is_some() && self.status.as_ref().is_some_and(has_problem) {
+            return Some((
+                "warning",
+                "Doma can't tell who opens this window",
+                "So it shows nothing. Your entries are still there.",
+                Some("keys.refresh"),
+            ));
+        }
         if self.refused.is_some() {
             return Some((
                 "info",
@@ -1983,6 +1992,7 @@ impl App for Keys {
             && *state != LockState::Open
         {
             self.values.forget();
+            self.parts.retain_mut(|part| part.locked() == Stays::Open);
         }
     }
 

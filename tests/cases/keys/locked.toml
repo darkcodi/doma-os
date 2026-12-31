@@ -1,0 +1,72 @@
+# docs/DOMA_KEYS.md: a value that shows is gone as soon as the screen locks, and it doesn't come back by itself.
+schema = 1
+title = "The screen locks while a password shows"
+fixture = "keys"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish together; do :; done"]
+
+[[step]]
+do = "run"
+command = ["keys"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "keys", role = "list-item", name = "GitHub" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", role = "list-item", name = "GitHub" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.title" }
+until = { name = "GitHub" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.show.password" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.field.password" }
+until = { value = "made-up password, 16" }
+timeout-ms = 10000
+
+# The service says that it closes, as it does when the screen locks.
+[[step]]
+do = "run"
+command = ["doma-fake", "keys-wish", "lock"]
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.closed" }
+until = { name = "Doma Keys is locked" }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys-wish", "open"]
+
+[[step]]
+do = "wait"
+target = { window = "keys", role = "list-item", name = "GitHub" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "keys", role = "list-item", name = "GitHub" }
+
+[[expect]]
+do = "wait"
+target = { window = "keys", id = "keys.field.password" }
+until = { value = "hidden" }
+timeout-ms = 10000

@@ -411,4 +411,4 @@ impl Part for MoveIn {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -6,7 +6,7 @@ use doma_keys::Role;
 use doma_keys::fake::Fake;
 
 /// Without a guard, a browser and other apps.
-struct Nobody;
+pub(crate) struct Nobody;
 
 impl Outside for Nobody {
     fn follow_guard(&mut self, _: &mut Cx<News>) {}

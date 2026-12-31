@@ -400,6 +400,13 @@ impl Fake {
         });
     }
 
+    /// A full disk, or no guard.
+    pub fn has_problem(&self, problem: &str) {
+        let mut world = self.world();
+        world.status.problem = problem.into();
+        world.changed();
+    }
+
     pub fn set_travel(&self, travel: Travel) {
         let mut world = self.world();
         world.status.travel = travel;
