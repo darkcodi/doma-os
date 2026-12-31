@@ -64,8 +64,10 @@ fn open_doma_keys(password: Secret) {
     // The service answers at once, and opens the entries afterwards.
     let opened = doma_keys::Client::connect()
         .and_then(|mut keys| keys.unlock(doma_keys::Secret::new(password.expose())));
-    if let Err(e) = opened {
-        eprintln!("Doma Keys stays locked: {e}");
+    match opened {
+        // Control Panel starts this, too, to try a new password. That opens nothing.
+        Ok(_) | Err(doma_keys::Refusal::NotForYou) => {}
+        Err(e) => eprintln!("Doma Keys stays locked: {e}"),
     }
 }
 

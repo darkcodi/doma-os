@@ -6,7 +6,7 @@
 
 use crate::away::Away;
 use crate::service::{Inside, Service, Typer, now, refused};
-use crate::{checks, disk, travel};
+use crate::{checks, disk, one_password, travel};
 use doma_guard::Answer;
 use doma_key_programs::keys::Key as SshKey;
 use doma_keys::firefox::Offer;
@@ -311,7 +311,7 @@ impl Inside {
     }
 
     /// An entry is another one than before.
-    fn has_changed(&mut self) {
+    pub(crate) fn has_changed(&mut self) {
         self.problem.clear();
         self.keep_here();
         if let Some(people) = &self.people {
@@ -660,10 +660,10 @@ impl Core for Service {
             return;
         }
         let password = self.password();
-        if let Some(saved) = &mut self.inside().saved {
-            if let Err(e) = saved.take_old(files, password.as_ref()) {
-                tracing::warn!("What oo7 has can't be taken over: {e}");
-            }
+        if let Some(saved) = &mut self.inside().saved
+            && let Err(e) = saved.take_old(files, password.as_ref())
+        {
+            tracing::warn!("What oo7 has can't be taken over: {e}");
         }
         self.tell(&Event::Changed);
     }
@@ -1060,6 +1060,10 @@ impl Core for Service {
                 files
                     .map(Reply::Files)
                     .map_err(|e| Refusal::Other(disk::why(&e)))
+            }
+            Request::OnePassword(wish) => {
+                let state = one_password::more(self, wish)?;
+                Ok(Reply::OnePassword(Box::new(state)))
             }
             Request::LeakQuestions
             | Request::Leaked { .. }

@@ -42,10 +42,12 @@ fn hear(stream: &UnixStream) -> io::Result<Word> {
     let (what, user) = what
         .split_once(' ')
         .ok_or_else(|| odd("Nobody is named."))?;
+    // `pam_exec` hands over the zero at the end, too. The lock screen and the window don't, and it has to be the same password.
+    let password = all[line + 1..filled].split(|byte| *byte == 0).next();
     Ok(Word {
         what: what.into(),
         user: user.into(),
-        password: Zeroizing::new(all[line + 1..filled].to_vec()),
+        password: Zeroizing::new(password.unwrap_or_default().to_vec()),
     })
 }
 

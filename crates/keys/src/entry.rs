@@ -460,6 +460,9 @@ pub struct Row {
     /// Git signs commits with this SSH key, see [`field::SIGNS`].
     #[serde(default)]
     pub signs: bool,
+    /// See [`Row::is_put_away`]. The service knows it from what the entry has in common with its item.
+    #[serde(default)]
+    pub put_away: bool,
 }
 
 impl Row {
@@ -542,6 +545,7 @@ impl Row {
             deleted: None,
             asks_always: plain(field::ASKS) == "always",
             signs: *kind == Kind::SshKey && plain(field::SIGNS) == "yes",
+            put_away: false,
         }
     }
 
@@ -569,6 +573,12 @@ impl Row {
         let from = self.from.split_once(':').map_or("", |(_, rest)| rest);
         let mut own = self.websites.iter().map(String::as_str).chain([from]);
         !host(server).is_empty() && own.any(|own| host(own).eq_ignore_ascii_case(host(server)))
+    }
+
+    /// It is in the archive of 1Password. The window has it, and Firefox doesn't offer it.
+    pub fn is_put_away(&self) -> bool {
+        let tag = crate::one_password::ARCHIVED;
+        self.put_away || self.tags.iter().any(|own| own == tag)
     }
 
     /// For a registry such as crates.io. Such a token publishes, and does nothing else.
