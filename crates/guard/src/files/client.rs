@@ -20,6 +20,14 @@ pub struct Files {
     proxy: GuardFilesProxy<'static>,
 }
 
+/// [`State::closed`], or `None` if the guard doesn't answer. For programs that ask this one thing and then go through all files of the owner.
+pub async fn closed(home: &Path) -> Option<Vec<PathBuf>> {
+    let state = async { Files::system().await?.state().await };
+    let state = tokio::time::timeout(PATIENCE, state).await.ok()?;
+    let state = state.map_err(|error| tracing::warn!("Nobody says what is protected: {error}"));
+    Some(state.ok()?.closed(home))
+}
+
 fn text(path: &Path) -> Result<&str, Error> {
     let odd = || {
         Error::Refused(format!(

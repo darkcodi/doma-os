@@ -19,7 +19,7 @@ mod rules;
 mod types;
 
 #[cfg(feature = "bus")]
-pub use client::Files;
+pub use client::{Files, closed};
 pub use list::{FOR_FOLDERS, Thing, USUAL, room_home};
 pub use program::{InStore, Program};
 pub use rules::{

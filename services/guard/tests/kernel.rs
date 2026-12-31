@@ -434,11 +434,14 @@ fn the_next_one_finds_everything() {
     amber("mkdir -p dotfiles evil .local/share/keyrings .local/share/Trash/files && echo x > .local/share/keyrings/login && echo x > .local/share/Trash/files/id").unwrap();
     amber("mv .ssh dotfiles/ssh && ln -s dotfiles/ssh .ssh").unwrap();
     amber("echo secret > Documents/7/7 && ln Documents/7/7 second").unwrap();
+    amber("echo secret > .netrc && echo x > new").unwrap();
     // Only Explorer may say this, and there is none here.
     let file = "/var/lib/doma/guard/files.json";
     let mut kept: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let trash = format!("{HOME}/.local/share/Trash/files");
     kept["in-trash"] = json!({ format!("{trash}/id"): { "thing": "ssh-keys", "trash": trash } });
+    // A single file, as from the window for keys that lie around.
+    kept["rules"]["things"]["~/.netrc"] = json!({});
     fs::write(file, kept.to_string()).unwrap();
     root("systemctl", &["start", SERVICE]);
     for line in [
@@ -447,10 +450,21 @@ fn the_next_one_finds_everything() {
         "cat .local/share/Trash/files/id",
         "mv .local/share/Trash/files other",
         "mv .local/share other",
+        "cat .netrc",
+        "mv new .netrc",
+        "rm -f .netrc",
+        "ln .netrc other",
     ] {
         refused(line);
     }
     until("the second name", || amber("cat second").is_err());
+    // Whoever may do it puts another file in its place, as editors do.
+    let own = |name: &str| format!("{HOME}/{name}");
+    root("chmod", &["600", &own("new")]);
+    root("mv", &["-f", &own("new"), &own(".netrc")]);
+    until("the file that was written anew", || {
+        amber("cat .netrc").is_err()
+    });
 
     // The link belongs to everybody. What it leads to now is protected, and what it led to before still is.
     amber("ln -sfn evil .ssh").unwrap();

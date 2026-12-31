@@ -742,6 +742,12 @@ impl Chain {
         is_service.then_some(program.name.as_str())
     }
 
+    /// The name of the first process, if its file is one of Doma's own. **Everybody may start it,** so this says nothing about who wants something.
+    pub fn program_of_doma(&self) -> Option<&str> {
+        let program = self.first();
+        program.is_real.then_some(program.name.as_str())
+    }
+
     /// Whether the first process is the real `doma-room`, which runs an app in a room, with the tools of the system in it. Everybody may
     /// start it with any app, so this says nothing about what is in the room.
     pub fn is_room_of_doma(&self) -> bool {

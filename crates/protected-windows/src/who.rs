@@ -144,8 +144,8 @@ impl Who {
 }
 
 /// Above the list: `Only these may open your SSH keys. You can always do so in Explorer.`
-pub fn about(thing: &str) -> String {
-    let what = crate::what(&in_words(thing));
+pub fn about(thing: &str, is_file: bool) -> String {
+    let what = crate::what(&in_words(thing), is_file);
     format!("Only these may open {what}. You can always do so in Explorer.")
 }
 

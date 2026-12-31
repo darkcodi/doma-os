@@ -8,7 +8,7 @@ use crate::service::Fault;
 use crate::view;
 use doma_guard::files::{Row, Seen, State, Step, folder_id};
 use doma_protected_windows::picker::{self, Wanted};
-use doma_protected_windows::{Apps, Picker, Protection, Who, thing_in};
+use doma_protected_windows::{Apps, Picker, Protection, Who, new_in, thing_in};
 use doma_toolkit::{Columns, Event, Selection, View, ViewCx, WindowSpec};
 use std::path::Path;
 use std::sync::Arc;
@@ -26,14 +26,28 @@ pub enum Msg {
     Listed(Listed),
     /// Who has something open in the folder that was chosen.
     Using(String, Vec<Seen>),
+    /// Another program proposes a file, and this is what the guard says about each of the programs that need it.
+    Proposed(Result<Proposed, String>),
     Seen(u64, Result<Seen, String>),
     Done(Result<(), String>),
 }
 
-/// A folder that is about to get on the list.
+/// A folder or a file that is about to get on the list.
 pub struct Adding {
     pub folder: String,
+    pub is_file: bool,
     pub who: Who,
+    /// What the owner should know about programs that need it and can't be on its list.
+    pub note: String,
+}
+
+/// A file from the window for keys that lie around.
+pub struct Proposed {
+    file: String,
+    is_file: bool,
+    /// It is on the list already.
+    is_known: bool,
+    programs: Vec<(String, Seen)>,
 }
 
 pub struct ProtectedFiles {
@@ -217,23 +231,84 @@ impl ProtectedFiles {
     }
 
     pub fn add(&mut self, cx: &mut Cx<Msg>) {
-        if let Some(Adding { folder, who }) = self.adding.take() {
+        if let Some(Adding { folder, who, .. }) = self.adding.take() {
             self.selected = Some(folder.clone());
             let programs = who.programs();
             self.change(vec![Step::Add { folder, programs }], cx);
         }
     }
 
+    /// Somebody else has opened the window for this file. Nothing happens before **OK**.
+    fn propose(&mut self, file: &str, programs: Vec<String>, cx: &mut Cx<Msg>) {
+        let home = self.folders.home.clone();
+        let path = home.join(file.strip_prefix("~/").unwrap_or(file));
+        let (guard, read_apps) = (self.guard.clone(), self.read_apps.clone());
+        cx.ask(async move {
+            let find = move || {
+                let real = |path: &Path| path.canonicalize();
+                let gone = |_| "This file isn't there any more.".to_owned();
+                let path = real(&path).map_err(gone)?;
+                let id = folder_id(&real(&home).unwrap_or(home), &path)?;
+                Ok::<_, String>((id, path.is_file(), Arc::new(read_apps())))
+            };
+            let found = tokio::task::spawn_blocking(find).await;
+            let found = found.unwrap_or_else(|error| Err(error.to_string()));
+            let (file, is_file, apps) = match found {
+                Ok(found) => found,
+                Err(why) => return Msg::Proposed(Err(why)),
+            };
+            let state = guard.state().await;
+            let is_known = state.is_ok_and(|state| state.rows.iter().any(|row| row.id == file));
+            let mut known = Vec::new();
+            for name in programs {
+                let wanted = Wanted::Typed(name.clone());
+                // Who isn't installed needs nothing.
+                if let Ok(seen) = picker::look(apps.clone(), guard.clone(), wanted).await {
+                    known.push((name, seen));
+                }
+            }
+            Msg::Proposed(Ok(Proposed {
+                file,
+                is_file,
+                is_known,
+                programs: known,
+            }))
+        });
+    }
+
+    fn has_proposed(&mut self, proposed: Proposed) {
+        self.selected = Some(proposed.file.clone());
+        if proposed.is_known {
+            return;
+        }
+        let mut who = Who::default();
+        let mut note = String::new();
+        for (name, seen) in &proposed.programs {
+            if !who.add(seen) && note.is_empty() {
+                note = format!("{name} will be refused at first. {}", seen.why_not);
+            }
+        }
+        self.adding = Some(Adding {
+            folder: proposed.file,
+            is_file: proposed.is_file,
+            who,
+            note,
+        });
+    }
+
     // Another program.
 
     pub fn allow(&mut self, cx: &mut Cx<Msg>) {
+        let of_row = |row: &Row| (row.id.clone(), row.is_file);
         let thing = match (&self.adding, &self.open) {
-            (Some(adding), _) => Some(adding.folder.clone()),
-            (None, Some(open)) => Some(open.clone()),
-            (None, None) => self.row().map(|row| row.id.clone()),
+            (Some(adding), _) => Some((adding.folder.clone(), adding.is_file)),
+            (None, Some(open)) => self.row_named(open).map(of_row),
+            (None, None) => self.row().map(of_row),
         };
-        let Some(thing) = thing else { return };
-        self.picker = Some(Picker::new(&thing));
+        let Some((thing, is_file)) = thing else {
+            return;
+        };
+        self.picker = Some(Picker::about(&thing, is_file));
         if self.apps.is_none() {
             let read = self.read_apps.clone();
             cx.block(move || Msg::Apps(Arc::new(read())));
@@ -319,10 +394,16 @@ impl Page for ProtectedFiles {
             }
             Msg::Using(folder, using) => {
                 if self.chooser.take().is_some() {
-                    let who = Who::suggested(&using);
-                    self.adding = Some(Adding { folder, who });
+                    self.adding = Some(Adding {
+                        folder,
+                        is_file: false,
+                        who: Who::suggested(&using),
+                        note: String::new(),
+                    });
                 }
             }
+            Msg::Proposed(Ok(proposed)) => self.has_proposed(proposed),
+            Msg::Proposed(Err(why)) => cx.report(Fault::new(why)),
             Msg::Seen(turn, seen) => {
                 if let Some(picker) = &mut self.picker {
                     picker.has_seen(turn, seen);
@@ -337,9 +418,13 @@ impl Page for ProtectedFiles {
         }
     }
 
-    fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
+    fn go_to(&mut self, place: &str, _: &Desk, cx: &mut Cx<Msg>) -> Option<String> {
         if place == "on" {
             return Some(view::protected::ON.into());
+        }
+        if let Some((file, programs)) = new_in(place) {
+            self.propose(&file, programs, cx);
+            return Some(view::protected::LIST.into());
         }
         self.selected = Some(thing_in(place));
         Some(view::protected::LIST.into())

@@ -3,6 +3,7 @@
 use super::kernel::Key;
 use doma_guard::files::{InRoom, Rules};
 use doma_guard::{Grant, files::Program};
+use jiff::Timestamp;
 use rustix::fs::{Mode, OFlags};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,9 @@ pub struct Kept {
     /// Where each folder of the list has really been since it is protected, if a link led there: all of these stay protected. Every program can
     /// change that link, so the last one alone could be a decoy. The owner lets go of them by taking the line off the list.
     pub led_to: BTreeMap<String, Vec<PathBuf>>,
+    /// Since when each thing on the list has been protected without a gap, for `doma hit`. **A visit to an older Doma isn't in here,** because
+    /// nobody writes that down.
+    pub since: BTreeMap<String, Timestamp>,
 }
 
 /// Something that Explorer has moved to the Trash.

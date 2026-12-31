@@ -248,6 +248,15 @@ async fn the_usual_things_are_protected() {
     .await;
     assert_eq!(tried.files.state().began_with.len(), 2);
 
+    // For `doma hit`: since when nobody else could open it.
+    let since = || tried.files.state().rows[0].since;
+    let first = since();
+    assert!(first.is_some_and(|at| at <= jiff::Timestamp::now()));
+    assert!(tried.files.apply(&[step("open", "telegram")]).await);
+    assert_eq!(tried.files.state().rows[4].since, None);
+    assert!(tried.files.apply(&[step("close", "telegram")]).await);
+    assert_eq!(since(), first);
+
     // The one switch, and back.
     assert!(tried.files.apply(&[Step::TurnOff]).await);
     assert!(
@@ -255,8 +264,14 @@ async fn the_usual_things_are_protected() {
             && tried.seen().allowed.is_empty()
             && tried.seen().above.is_empty()
     );
+    assert_eq!(since(), None);
     assert!(tried.files.apply(&[Step::TurnOn]).await);
     assert_eq!(tried.programs(".ssh"), ["ssh", "ssh-add", "ssh-keygen"]);
+    let again = since();
+    assert!(again > first);
+    // The next service knows it, too.
+    let tried = tried.again().await;
+    assert_eq!(tried.files.state().rows[0].since, again);
 }
 
 #[tokio::test]
@@ -660,6 +675,9 @@ async fn allowed_for_good_or_for_a_while() {
         question.also,
         [("github-token".into(), "your GitHub token".into())]
     );
+    let log = tried.files.guard.log.read(Some(Kind::File)).unwrap();
+    let of: BTreeSet<&str> = log.iter().map(|line| line.item.as_str()).collect();
+    assert_eq!(of, BTreeSet::from(["github-token", "ssh-keys"]));
     assert!(!question.note.is_empty(), "it copies files to anywhere");
     assert!(tried.programs(".ssh").contains(&"restic".into()));
     assert_eq!(tried.programs(".config/gh"), ["restic"]);

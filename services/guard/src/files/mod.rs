@@ -38,6 +38,7 @@ use crate::Guard;
 use doma_guard::Kind;
 use doma_guard::files::{InRoom, Program, Refused, State, Step, Thing, rows};
 use doma_protected::Reach;
+use jiff::Timestamp;
 use keep::{Kept, Known, OpenRoom, Picked, Running, Trashed};
 use kernel::{Kernel, Key};
 use places::{Expected, FileId, Found as Place, Home};
@@ -154,6 +155,8 @@ pub(crate) struct World {
     /// What the profile service heard the last time. Once the profile says the same, that is no wish.
     pub told: Option<doma_guard::files::Rules>,
     is_there: BTreeSet<String>,
+    /// Those on the list that are a single file.
+    files: BTreeSet<String>,
     troubles: BTreeMap<String, String>,
     /// Why nothing is protected.
     trouble: String,
@@ -190,8 +193,11 @@ enum At {
 #[derive(Default)]
 struct Round {
     places: Vec<(Asked, places::Place)>,
-    /// These aren't there yet.
+    /// These aren't there yet. A single file that is on the list is in here, too: programs write a new one and put it in the place of the old
+    /// one, and that is another file for the kernel.
     missing: Vec<PathBuf>,
+    /// The lists that are one of those.
+    files: BTreeSet<String>,
     /// A link is on the way to these.
     linked: Vec<PathBuf>,
     /// Where the links lead now, by the names on the list.
@@ -414,6 +420,21 @@ impl World {
         want.guarded = self.found.own.clone();
         want.code = self.found.code.clone();
         want
+    }
+
+    /// Notes since when everything on the list is protected. Whether that is new.
+    fn counts_since(&mut self, is_closed: bool) -> bool {
+        let before = self.kept.since.clone();
+        let Kept { rules, since, .. } = &mut self.kept;
+        let things: BTreeSet<&str> = rules.protected().into_iter().collect();
+        since.retain(|thing, _| is_closed && things.contains(thing.as_str()));
+        // Without the programs, only the last service protects something, and that has its times already.
+        if is_closed && self.is_ready {
+            for thing in things {
+                since.entry(thing.into()).or_insert_with(Timestamp::now);
+            }
+        }
+        *since != before
     }
 
     /// Something on the list has another name now, and so has everything that belongs to it.
@@ -980,15 +1001,20 @@ impl Files {
     /// Notes what has come of a look for something.
     fn has_looked(&self, round: &mut Round, asked: Asked, found: Option<Place>) {
         let whole = self.home.whole(&asked.place);
+        if let (At::Listed { .. } | At::Before(_), Some(Place::Here(place))) = (&asked.at, &found)
+            && !place.is_folder
+        {
+            round.missing.extend([whole.clone(), place.path.clone()]);
+            round.files.insert(asked.list.clone());
+        }
         match (&asked.at, found) {
             (At::Listed { .. }, Some(Place::Here(place))) => {
                 if place.path != whole {
                     round.linked.push(whole);
                     if let Some(other) = self.is_on_another(&asked, &place.path) {
                         let words = doma_guard::files::in_words(&other);
-                        let why = format!(
-                            "This folder leads into {words}, and there only that list counts."
-                        );
+                        let why =
+                            format!("This leads into {words}, and there only that list counts.");
                         round.troubles.insert(asked.list, why);
                         return;
                     }
@@ -1121,6 +1147,7 @@ impl Files {
             lost,
             gone,
             troubles,
+            files,
             is_hidden,
             ..
         } = round;
@@ -1171,8 +1198,12 @@ impl Files {
             world.kept.has_begun = true;
             is_kept_new = true;
         }
-        let is_new = is_kept_new || world.is_there != is_there || world.troubles != troubles;
+        let is_new = is_kept_new
+            || world.is_there != is_there
+            || world.files != files
+            || world.troubles != troubles;
         world.is_there = is_there;
+        world.files = files;
         world.troubles = troubles;
         drop(world);
         let Side {
@@ -1208,8 +1239,10 @@ impl Files {
         {
             tracing::error!("systemd doesn't let go of the protection: {error}");
         }
+        let is_old = side.before.as_ref().is_some_and(|old| !old.is_empty());
+        let is_closed = is_on && (is_ready && side.kernel.is_some() || is_old);
         drop(side);
-        if is_kept_new {
+        if self.world().counts_since(is_closed) || is_kept_new {
             self.write_kept();
         }
         (searches, is_new)
@@ -1274,7 +1307,12 @@ impl Files {
         let mut rows = rows(&world.kept.rules);
         for row in &mut rows {
             row.is_there = world.is_there.contains(&row.id) || !world.kept.rules.on;
+            if world.files.contains(&row.id) {
+                row.is_file = true;
+                row.icon = "file".into();
+            }
             row.trouble = world.troubles.get(&row.id).cloned().unwrap_or_default();
+            row.since = world.kept.since.get(&row.id).copied();
             for allowed in row.programs.iter_mut().filter(|allowed| !allowed.is_usual) {
                 let known = allowed
                     .programs

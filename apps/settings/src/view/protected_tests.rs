@@ -4,7 +4,7 @@ use super::tests::Screen;
 use crate::pages::protected::ReadApps;
 use crate::testing::Fake;
 use doma_guard::files::{Program, Rules, Seen, Step};
-use doma_protected_windows::Apps;
+use doma_protected_windows::{Apps, address_of_new};
 use doma_taskbar::installed::Places;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -52,7 +52,11 @@ pub fn apps(home: &Path) -> ReadApps {
 }
 
 fn open(place: &str) -> Screen {
-    let screen = Screen::at(Fake::new(), &format!("{PAGE}{place}"));
+    knowing(Screen::at(Fake::new(), &format!("{PAGE}{place}")))
+}
+
+/// With a guard that knows these programs.
+fn knowing(screen: Screen) -> Screen {
     let bin = screen.home().canonicalize().unwrap().join("bin");
     // As the guard would say it for the real ones.
     let real = |file: &str| {
@@ -252,6 +256,37 @@ fn a_folder_is_added_with_who_uses_it() {
     screen.pictures("protected-files-folder");
     screen.click("settings.protected-files.remove");
     assert_eq!(screen.protected.files.rules(), Rules::default());
+}
+
+/// **Protect the file…** in the window for keys that lie around opens this address. Every program can, so nothing happens before **OK**.
+#[test]
+fn an_address_proposes_a_single_file() {
+    let file = "~/.netrc";
+    let address = address_of_new(file, &["restic", "bash", "none"]);
+    let mut screen = knowing(Screen::new(Fake::new()));
+    fs::write(screen.home().join(".netrc"), "password x").unwrap();
+    let go = |screen: &mut Screen| {
+        screen.app.activate_window(crate::app::MAIN);
+        screen.fill("settings.address", &address);
+        screen.press("Return");
+        screen.app.wait();
+    };
+    go(&mut screen);
+    assert_eq!(screen.app.active_window(), "protected-files.add");
+    assert_eq!(screen.name(&format!("{WHO}.0")), "restic");
+    let note = screen.name("settings.protected-files.open");
+    assert!(
+        note.starts_with("bash will be refused at first. "),
+        "{note}"
+    );
+    screen.pictures("protected-files-file");
+    assert!(screen.protected.files.steps().is_empty());
+    screen.click("settings.protected-files.ok");
+    assert_eq!(screen.programs_of(file), ["restic:bin/restic"]);
+    // The next time, it leads to the line that is there.
+    go(&mut screen);
+    assert_eq!(screen.app.active_window(), "protected-files");
+    assert!(screen.app.node(&format!("{LIST}.6")).selected);
 }
 
 #[test]

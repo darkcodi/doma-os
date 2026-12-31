@@ -82,7 +82,7 @@ pub struct Wishes {
 pub enum Step {
     TurnOn,
     TurnOff,
-    /// Protects a folder of the owner. Who may open it is only taken if it wasn't protected before.
+    /// Protects a folder of the owner, or a single file. Who may open it is only taken if it wasn't protected before.
     Add {
         folder: String,
         #[serde(default)]
@@ -114,7 +114,7 @@ pub enum Step {
     Other,
 }
 
-/// Whether this names a folder of the owner, and not a usual thing.
+/// Whether this names a folder or a file of the owner, and not a usual thing.
 pub fn is_folder(thing: &str) -> bool {
     thing.starts_with(['~', '/'])
 }
@@ -410,8 +410,8 @@ fn below<'a>(file: &'a str, folder: &str) -> Option<&'a str> {
     file.strip_prefix(folder)?.strip_prefix('/')
 }
 
-/// Turns a folder that somebody has picked into its name on the list, or says why it can't be protected. `home` and `folder` are whole paths
-/// without links in them.
+/// Turns a folder or a file that somebody has picked into its name on the list, or says why it can't be protected. `home` and `folder` are whole
+/// paths without links in them.
 pub fn folder_id(home: &Path, folder: &Path) -> Result<String, String> {
     let text = |path: &Path| path.to_str().map(str::to_owned).ok_or(ODD.to_owned());
     let id = match folder.strip_prefix(home) {
@@ -425,7 +425,7 @@ pub fn folder_id(home: &Path, folder: &Path) -> Result<String, String> {
 
 const ODD: &str = "The name of this folder has letters that Doma can't read.";
 
-/// Whether a folder can be on the list, by its name there, and why not. [`Rules::apply`] looks at this, too, because a profile can say
+/// Whether a folder or a file can be on the list, by its name there, and why not. [`Rules::apply`] looks at this, too, because a profile can say
 /// anything. **The guard looks once more when it has the folder,** at where it really is: a link can lead to one that can't.
 pub fn can_be_protected(id: &str) -> Result<(), String> {
     // Every program has something in these. Without them, nothing starts any more.
@@ -439,6 +439,22 @@ pub fn can_be_protected(id: &str) -> Result<(), String> {
         ".nix-profile",
         ".local/state/nix",
         ".config/autostart",
+    ];
+    /// Single files that a key can lie in, and that programs of all kinds read. Most of those can't be on a list at all, such as `bash`.
+    const READ_BY_ALL: [&str; 13] = [
+        ".profile",
+        ".bashrc",
+        ".bash_profile",
+        ".bash_login",
+        ".bash_logout",
+        ".inputrc",
+        ".zshrc",
+        ".zshenv",
+        ".zprofile",
+        ".zlogin",
+        ".config/fish/config.fish",
+        ".gitconfig",
+        ".config/git/config",
     ];
     if id == "~" {
         return Err("Your whole home folder can't be protected, because every program needs something in it. Choose a folder in it.".into());
@@ -465,6 +481,12 @@ pub fn can_be_protected(id: &str) -> Result<(), String> {
         ));
     }
     // The homes of apps in rooms are below one of these, and belong to their apps.
+    if READ_BY_ALL.iter().any(|file| rest == Path::new(file)) {
+        let name = rest.file_name().unwrap_or_default().to_string_lossy();
+        return Err(format!(
+            "{name} can't be protected, because every shell or every Git reads it. Take the key out of it instead."
+        ));
+    }
     let usual = USUAL
         .iter()
         .find(|thing| thing.places().any(|place| rest.starts_with(place)));
@@ -852,6 +874,13 @@ mod tests {
         ] {
             assert!(id(folder).is_err(), "{folder}");
         }
+        // A single file, but none that every new shell reads.
+        assert_eq!(id("/home/sam/.netrc").unwrap(), "~/.netrc");
+        for file in [".bashrc", ".config/git/config"] {
+            let why = id(&format!("/home/sam/{file}")).unwrap_err();
+            assert!(why.ends_with("Take the key out of it instead."), "{why}");
+        }
+        assert!(id("/home/sam/.config/git/credentials").is_ok());
         let words = id("/home/sam/.ssh").unwrap_err();
         assert_eq!(
             words,

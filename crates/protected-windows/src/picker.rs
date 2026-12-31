@@ -187,9 +187,14 @@ pub struct Picker {
 impl Picker {
     /// `thing` can be a folder that isn't on the list yet.
     pub fn new(thing: &str) -> Picker {
+        Picker::about(thing, false)
+    }
+
+    /// The same for what can also be a single file.
+    pub fn about(thing: &str, is_file: bool) -> Picker {
         Picker {
             thing: thing.into(),
-            words: crate::what(&doma_guard::files::in_words(thing)),
+            words: crate::what(&doma_guard::files::in_words(thing), is_file),
             ..Picker::default()
         }
     }

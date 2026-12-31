@@ -62,6 +62,7 @@ Doma has to be sure that it is the real `ssh`, and that nothing else runs in it.
 - **One switch turns all of it off:** the box **Protect these files**. From then on everything is as before Doma had this.
 - **One of the usual six that you remove** stays in the list and says *every program*. The button is then called **Protect**.
 - **The same list is in the properties of a folder** in Explorer, on the tab **Protected**.
+- **A single file can be on the list, too.** [Keys in your files](DESIGN.md#keys-in-your-files) has **Protect the file…** for that, with the programs that need it. If one of them can't be on a list, such as `git`, the window says so before you click on **OK**: it is refused until you allow it for 4 hours. A file that every shell or every Git reads can't be protected, such as `~/.bashrc`. Take the key out of it instead.
 - **When you add a folder, Doma suggests programs:** those that have something open in there right now, and Notepad, Paint, Picture Viewer, Snipping Tool and the print window. Explorer needs no entry.
 - **Not every folder can be protected.** Your whole home folder, `~/.config` and what Doma itself needs can't, because then nothing would start any more. A folder that another program shows can't either, such as one of `rclone mount`, and none on NFS. The line says so.
 - **Allow a program… takes the one that runs in the end.** Chromium is only a small script around the package `chromium-unwrapped`, so that package gets onto the list. A program that is written in Python or for a shell, such as `yt-dlp`, only gets the 4 hours, and the window says why.
@@ -118,6 +119,7 @@ allow = ["libreoffice:*", "restic:bin/restic"]
 
 **Small things that work differently:**
 
+- What looks through your files by itself leaves out what is protected: [Known holes](DESIGN.md#known-holes), [Keys in your files](DESIGN.md#keys-in-your-files) and the [question about a new project](DESIGN.md#a-new-project), which says *Doma can't read* where a file would start something. So they say nothing about projects in a protected folder. No balloon comes because of them.
 - `sed -i` on `~/.ssh/config` fails, because it makes a new file beside it. Editors work.
 - `ssh-copy-id` needs `-f`, because it tries to open the private key.
 - A job in the background that has lost the program that started it doesn't have the 4 hours any more.
@@ -169,6 +171,7 @@ The guard looks for them when it starts, after each new system or set of apps, a
 - **Explorer and the profile service count as processes,** not as programs, because anybody can start a second Explorer on a screen of their own. They call `here`, and the guard checks that the session or systemd has started them. What they start gets nothing, but for copies of themselves.
 - **A note about a refusal has the program and all that have started it,** up to ten of them, as they were in that moment. Many programs have ended before anybody could look into `/proc`.
 - **A folder counts for as long as it is there.** The kernel knows a folder by its place in memory, and gives that to another one later. So a small program takes it off the list in the moment when it is gone.
+- **A single file is written anew by many programs,** which then put the new one in the place of the old one. For the kernel, that is another file. Only an allowed program or Explorer can do that, and the guard protects the new one within milliseconds, by its name.
 
 ## Files that count by themselves
 

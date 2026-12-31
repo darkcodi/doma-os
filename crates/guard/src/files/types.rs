@@ -1,13 +1,13 @@
 //! What travels between the guard and whoever shows or changes the list, as JSON. **Only add fields, with a default.**
 
-use super::list::USUAL;
+use super::list::{Thing, USUAL};
 use super::program::fits;
 use super::rules::{in_words, is_folder, name_of};
 use super::{InStore, Program, Rules};
 use crate::clean;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Everything that the window shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -26,6 +26,31 @@ pub struct State {
     pub began_with: Vec<String>,
 }
 
+impl State {
+    /// Where only the programs on a list can open anything, as whole paths, also behind a link. For whoever goes through all files of the owner
+    /// by itself: the kernel would refuse each one in there. Reads the disk.
+    pub fn closed(&self, home: &Path) -> Vec<PathBuf> {
+        if !self.on || !self.trouble.is_empty() {
+            return Vec::new();
+        }
+        let mut closed = Vec::new();
+        for thing in self.rules.protected() {
+            let places: Vec<PathBuf> = match Thing::of(thing) {
+                Some(usual) => usual.places().map(|place| home.join(place)).collect(),
+                None => vec![match thing.strip_prefix("~/") {
+                    Some(rest) => home.join(rest),
+                    None => thing.into(),
+                }],
+            };
+            for place in places {
+                closed.extend(place.canonicalize().ok().filter(|real| *real != place));
+                closed.push(place);
+            }
+        }
+        closed
+    }
+}
+
 /// One protected thing.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
@@ -39,14 +64,18 @@ pub struct Row {
     pub icon: String,
     /// `~/.ssh`
     pub place: String,
-    /// A folder that the owner has added. **Remove** takes it off the list. A usual thing stays there and says that it isn't protected.
+    /// A folder or a file that the owner has added. **Remove** takes it off the list. A usual thing stays there and says that it isn't protected.
     pub is_own: bool,
+    /// It is a single file. Only the guard knows that, and an older one never says it.
+    pub is_file: bool,
     pub is_protected: bool,
     /// There is something to protect. If not, it is protected as soon as it comes.
     pub is_there: bool,
     pub programs: Vec<Allowed>,
     /// In place of the names of the programs, if it isn't empty.
     pub only: String,
+    /// Since when only its programs could open it, without a gap. `None` if every program can, or if nobody knows.
+    pub since: Option<Timestamp>,
     /// What is wrong with this one, as a sentence. Such as a Firefox that was open before this began: its room stays open until it is closed.
     pub trouble: String,
 }
@@ -401,6 +430,37 @@ mod tests {
         );
         let newer: Refused = serde_json::from_str(r#"{"why":"asleep"}"#).unwrap();
         assert_eq!(newer.why, Why::NotListed);
+    }
+
+    #[test]
+    fn whoever_goes_through_all_files_knows_where_not_to() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().canonicalize().unwrap();
+        std::fs::create_dir_all(home.join("dotfiles/ssh")).unwrap();
+        std::os::unix::fs::symlink("dotfiles/ssh", home.join(".ssh")).unwrap();
+        let mut state = State {
+            on: true,
+            ..State::default()
+        };
+        for step in [
+            Step::Add {
+                folder: "~/.netrc".into(),
+                programs: Default::default(),
+            },
+            Step::Open {
+                thing: "telegram".into(),
+            },
+        ] {
+            assert!(state.rules.apply(&step));
+        }
+        let closed = state.closed(&home);
+        for place in [".ssh", "dotfiles/ssh", ".config/gh", ".netrc"] {
+            assert!(closed.contains(&home.join(place)), "{place}");
+        }
+        assert!(!closed.contains(&home.join(".local/share/TelegramDesktop/tdata")));
+        // Every program can open all of it.
+        state.trouble = "This version of Linux can't protect files.".into();
+        assert!(state.closed(&home).is_empty());
     }
 
     #[test]

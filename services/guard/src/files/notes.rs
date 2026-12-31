@@ -26,6 +26,9 @@ const QUIET_PARTS: [&str; 9] = [
     "doma-watcher",
 ];
 
+/// Shells and Git start these in each project, and their look goes on without what they can't open.
+const HOOKS: [&str; 2] = ["doma-project", "doma-push-check"];
+
 impl Files {
     /// What the kernel has refused. It looks through a lot of `/proc` for each program, so it has a thread of its own, one batch after the other:
     /// thousands of programs that are refused in the same moment hold up nobody who waits for the guard.
@@ -251,7 +254,9 @@ impl Files {
             return clean(&self.guard.short(file), 200);
         }
         let place = Thing::of(thing).map_or(thing, |thing| thing.place);
-        match file.as_os_str().is_empty() {
+        // A single file can be on the list by itself.
+        let is_itself = Path::new(place).file_name() == Some(file.as_os_str());
+        match file.as_os_str().is_empty() || is_itself {
             true => clean(place, 200),
             // Which folder it is in, if there are more of them, isn't known.
             false => clean(&format!("{} in {place}", file.display()), 200),
@@ -400,6 +405,12 @@ fn why_of(doubt: Doubt, is_named: bool) -> Why {
 /// Whether a part of Doma has done it by itself.
 fn is_quiet(chain: &Chain) -> bool {
     let first = chain.first();
+    if chain
+        .program_of_doma()
+        .is_some_and(|name| HOOKS.contains(&name))
+    {
+        return true;
+    }
     QUIET_PARTS.contains(&first.name.as_str())
         && (chain.part_of_doma().is_some()
             || chain.service_of_doma().is_some()

@@ -147,10 +147,13 @@ pub fn windows(page: &ProtectedFiles) -> Vec<WindowSpec> {
         .chooser
         .as_ref()
         .map(|_| chooser::window(CHOOSER, "Add folder", WINDOW));
-    let adding = page
-        .adding
-        .as_ref()
-        .map(|_| WindowSpec::dialog(ADDING, "Add folder", WINDOW, picker::WIDE).icon("folder"));
+    let adding = page.adding.as_ref().map(|adding| {
+        let (title, icon) = match adding.is_file {
+            true => ("Protect a file", "file"),
+            false => ("Add folder", "folder"),
+        };
+        WindowSpec::dialog(ADDING, title, WINDOW, picker::WIDE).icon(icon)
+    });
     let programs = page.who().map(|(line, _)| {
         WindowSpec::dialog(PROGRAMS, line.name.as_str(), WINDOW, picker::WIDE)
             .icon(line.icon.as_str())
@@ -182,7 +185,8 @@ pub fn window_view(page: &ProtectedFiles, window: &str, cx: &ViewCx) -> View {
                 button(OK, "OK").on_return(),
                 button(CANCEL, "Cancel").on_escape(),
             ];
-            small(&adding.folder, &adding.who, "", buttons, cx)
+            let about = who::about(&adding.folder, adding.is_file);
+            small(about, &adding.who, true, &adding.note, buttons, cx)
         }),
         PROGRAMS => page.who().map(|(line, who)| {
             let buttons = [
@@ -194,7 +198,8 @@ pub fn window_view(page: &ProtectedFiles, window: &str, cx: &ViewCx) -> View {
                 true => "",
                 false => "It isn't protected now, so every program can open it.",
             };
-            small(&line.id, &who, open, buttons, cx)
+            let about = who::about(&line.id, line.is_file);
+            small(about, &who, line.is_protected, open, buttons, cx)
         }),
         PICKER => page.picker.as_ref().map(|own| own.view(page.apps(), cx)),
         _ => None,
@@ -204,20 +209,21 @@ pub fn window_view(page: &ProtectedFiles, window: &str, cx: &ViewCx) -> View {
 
 /// Who may open one thing, with a box for each.
 fn small(
-    thing: &str,
+    about: String,
     who: &doma_protected_windows::Who,
+    enabled: bool,
     note: &str,
     buttons: impl IntoIterator<Item = View>,
     cx: &ViewCx,
 ) -> View {
     let list = who
-        .view(WHO, note.is_empty())
+        .view(WHO, enabled)
         .height(cx.look().size.row * 8.0)
         .rigid();
     let note = (!note.is_empty()).then(|| parts::words("settings.protected-files.open", note));
     let buttons = row(buttons).gap(cx.look().size.button.between).rigid();
     column(
-        [paragraph(who::about(thing)).rigid(), list]
+        [paragraph(about).rigid(), list]
             .into_iter()
             .chain(note)
             .chain([buttons]),

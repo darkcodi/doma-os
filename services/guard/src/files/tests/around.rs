@@ -114,6 +114,72 @@ async fn a_link_that_somebody_changes_lets_go_of_nothing() {
     assert_eq!(tried.trouble("ssh-keys"), "");
 }
 
+/// Programs write a new file and put it in the place of the old one, and that is another file for the kernel.
+#[tokio::test]
+async fn a_single_file_stays_protected_when_it_is_written_anew() {
+    const CONFIG: &str = "~/.kube/config";
+    let tried = Tried::new(&[".kube", "dotfiles"]).await;
+    let write = |name: &str| fs::write(tried.home(name), "key").unwrap();
+    let replace = |name: &str| {
+        write("new");
+        fs::rename(tried.home("new"), tried.home(name)).unwrap();
+    };
+    let of = |name: &str| tried.thing(name);
+    write(".kube/config");
+    write(".kube/other");
+    tried
+        .does(&[step("add", CONFIG), allow(CONFIG, "restic:bin/restic")])
+        .await;
+    assert_eq!(tried.programs(".kube/config"), ["restic"]);
+    assert_eq!(of(".kube/other"), None);
+    assert_eq!(tried.above(".kube"), Some((CONFIG.into(), false)));
+    let row = tried.files.state().rows.pop().unwrap();
+    assert!(row.is_file && row.is_there, "{row:?}");
+    assert_eq!((row.icon.as_str(), row.trouble.as_str()), ("file", ""));
+    // Some hooks of the kernel know only its name.
+    let number = tried.number(".kube/config").unwrap();
+    tried
+        .files
+        .heard(vec![note(number, 1, "config".as_ref())])
+        .await;
+    assert_eq!(tried.files.refused()[0].file, CONFIG);
+
+    for _ in 0..3 {
+        replace(".kube/config");
+        until("the new file", || {
+            of(".kube/config").as_deref() == Some(CONFIG)
+        })
+        .await;
+    }
+    fs::remove_file(tried.home(".kube/config")).unwrap();
+    tried.files.refresh().await;
+    assert!(!tried.files.state().rows.pop().unwrap().is_there);
+    write(".kube/config");
+    until("a file after nothing", || of(".kube/config").is_some()).await;
+
+    // Behind a link, too.
+    write("dotfiles/netrc");
+    link(&tried, ".netrc", "dotfiles/netrc");
+    tried.does(&[step("add", "~/.netrc")]).await;
+    let is_mine = || of("dotfiles/netrc").as_deref() == Some("~/.netrc");
+    assert!(is_mine());
+    replace("dotfiles/netrc");
+    until("the new one behind the link", is_mine).await;
+
+    // Nothing that every shell reads, and nothing that somebody could wait for.
+    write(".bashrc");
+    assert!(!tried.files.apply(&[step("add", "~/.bashrc")]).await);
+    let pipe = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
+    let fifo = rustix::fs::FileType::Fifo;
+    rustix::fs::mknodat(rustix::fs::CWD, tried.home("pipe"), fifo, pipe, 0).unwrap();
+    tried.does(&[step("add", "~/pipe")]).await;
+    assert_eq!(of("pipe"), None);
+    assert_eq!(
+        tried.trouble("~/pipe"),
+        "This is neither a folder nor a file."
+    );
+}
+
 #[tokio::test]
 async fn many_links_push_the_real_one_out_of_nothing() {
     let tried = Tried::new(&["dotfiles/config/gh"]).await;

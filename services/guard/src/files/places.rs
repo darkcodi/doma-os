@@ -107,7 +107,8 @@ const NOT_A_FOLDER: &str = "This isn't a folder.";
 const FOREIGN: &str = "This folder leads to a place that can't be protected.";
 const SLOW: &str = "Another program shows this folder, so Doma can't protect it.";
 
-/// Looks for a folder of a list. A usual one has to be where it belongs, or in another folder that could be protected.
+/// Looks for a folder of a list, or for a single file that the owner has put on it. A usual one has to be where it belongs, or in another folder
+/// that could be protected.
 pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
     let wanted = home.whole(name);
     let held = match open(&wanted, OFlags::PATH | OFlags::CLOEXEC, Mode::empty()) {
@@ -129,9 +130,18 @@ pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
         }
     }
     match place(home, held, path) {
-        Found::Here(place) if !place.is_folder => Found::Not(NOT_A_FOLDER.into()),
+        Found::Here(place) if !place.is_folder && is_usual => Found::Not(NOT_A_FOLDER.into()),
+        // Nothing can be read out of a socket or a device that belongs to the owner, and somebody may wait for one.
+        Found::Here(place) if !place.is_folder && !is_a_file(&place.held) => {
+            Found::Not("This is neither a folder nor a file.".into())
+        }
         found => found,
     }
+}
+
+fn is_a_file(held: &OwnedFd) -> bool {
+    let about = rustix::fs::fstat(held);
+    about.is_ok_and(|about| FileType::from_raw_mode(about.st_mode) == FileType::RegularFile)
 }
 
 /// Where something is that is held. `None` if it is gone.
@@ -324,7 +334,8 @@ impl Expected {
         inotify::add_watch(&self.watch, folder, flags).ok()
     }
 
-    /// Waits for these from now on, and for nothing else: for `places` to come, and for each link on the way to `linked` to be another one.
+    /// Waits for these from now on, and for nothing else: for `places` to come, or for another file in the place of one that is there, and for
+    /// each link on the way to `linked` to be another one.
     pub fn wait_for(&mut self, places: &[PathBuf], linked: &[PathBuf]) {
         let mut names: BTreeMap<i32, BTreeSet<OsString>> = BTreeMap::new();
         for link in linked.iter().flat_map(|place| place.ancestors()) {
@@ -460,7 +471,9 @@ mod tests {
             .collect();
         assert_eq!(above, [at("Documents")]);
         fs::write(at("file"), "").unwrap();
-        assert_eq!(found(&home, "~/file", false), Err(NOT_A_FOLDER.into()));
+        // The owner can put a single file on the list. The usual ones are folders.
+        assert_eq!(found(&home, "~/file", false), Ok(at("file")));
+        assert_eq!(found(&home, "~/file", true), Err(NOT_A_FOLDER.into()));
     }
 
     #[test]

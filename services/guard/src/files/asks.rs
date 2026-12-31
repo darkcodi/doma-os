@@ -138,6 +138,13 @@ impl Files {
             &refused.thing,
             verdict.clone(),
         );
+        // Each thing has a line of its own, so that `doma hit` finds out what somebody could open.
+        for thing in also.iter().filter(|thing| said.also.contains(thing)) {
+            if verdict.answer.is_yes() {
+                let what = format!("open {}", in_words(thing));
+                self.write_answer(&case.by, &what, thing, verdict.clone());
+            }
+        }
         Ok(verdict)
     }
 
