@@ -30,14 +30,17 @@ function post(message, page) {
   return number;
 }
 
+// A page can give itself an address of a megabyte, and only its start matters.
+const short = (address) => address?.slice(0, 2000).toWellFormed();
+
 browser.runtime.onMessage.addListener((message, sender) => {
   const page = {
     tab: sender.tab.id,
     document: sender.documentId,
     frame: sender.frameId,
     origin: sender.origin,
-    url: sender.url,
-    top: sender.tab.url,
+    url: short(sender.url),
+    top: short(sender.tab.url),
     private: sender.tab.incognito,
   };
   const number = post(message, page);
@@ -100,5 +103,5 @@ function arrived(message) {
 // Somebody clicks the key in the toolbar. The frame that they work in says which fields it has, and without any, there is still a list.
 browser.action.onClicked.addListener(async (tab) => {
   const taken = await browser.tabs.sendMessage(tab.id, { do: "ask" }).catch(() => false);
-  if (!taken) post({ ask: "button" }, { tab: tab.id, frame: 0, url: tab.url, top: tab.url, private: tab.incognito });
+  if (!taken) post({ ask: "button" }, { tab: tab.id, frame: 0, url: short(tab.url), top: short(tab.url), private: tab.incognito });
 });

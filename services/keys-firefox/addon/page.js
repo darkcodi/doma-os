@@ -48,12 +48,15 @@ function seen(field) {
   return field.contains(field.getRootNode().elementFromPoint(x, y));
 }
 
+// Half a letter at the end would make the whole message unreadable for the service.
+const short = (text) => text.slice(0, 80).toWellFormed();
+
 const about = (field) => ({
   type: field.type,
-  autocomplete: field.autocomplete,
-  name: field.name.slice(0, 80),
-  id: field.id.slice(0, 80),
-  label: (field.labels?.[0]?.innerText ?? field.ariaLabel ?? field.placeholder ?? "").slice(0, 80),
+  autocomplete: short(field.autocomplete),
+  name: short(field.name),
+  id: short(field.id),
+  label: short(field.labels?.[0]?.innerText ?? field.ariaLabel ?? field.placeholder ?? ""),
   filled: field.value !== "",
   seen: seen(field),
 });
