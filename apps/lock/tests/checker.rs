@@ -6,11 +6,17 @@ use doma_lock::lock::{Do, Lock};
 use doma_lock::person::Person;
 use doma_lock::secret::Secret;
 use doma_lock::talk::Say;
+use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 const SOON: Duration = Duration::from_secs(20);
+
+/// Set in the process that `the_checker_is_found_in_the_build` starts.
+const IN_A_BUILD: &str = "DOMA_TEST_IN_A_BUILD";
 
 /// Does what the real program does with [`Do`], without a window.
 struct Screen {
@@ -178,4 +184,37 @@ fn a_missing_program_leaves_the_session_covered() {
     let gone = Check::begin(&nowhere, drop);
     let why = gone.unwrap_err();
     assert!(why.contains("can't be started"), "{why}");
+}
+
+/// In the store, each program is in a folder of its own, and only `bin/` of the build has links to both. This test starts
+/// itself through such a link, as the session manager starts the lock screen.
+#[test]
+fn the_checker_is_found_in_the_build() {
+    if std::env::var_os(IN_A_BUILD).is_some() {
+        println!("\nfound: {}", Program::here().unwrap().path.display());
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    for part in ["checker/bin", "build/bin", "build/share/doma"] {
+        fs::create_dir_all(root.join(part)).unwrap();
+    }
+    fs::write(root.join("build/share/doma/session.toml"), "").unwrap();
+    let real = root.join("checker/bin/doma-check-password");
+    fs::write(&real, "").unwrap();
+    let lock = root.join("build/bin/doma-lock");
+    let checker = root.join("build/bin/doma-check-password");
+    symlink(std::env::current_exe().unwrap(), &lock).unwrap();
+    symlink(&real, &checker).unwrap();
+
+    let output = Command::new(&lock)
+        .args(["--exact", "the_checker_is_found_in_the_build"])
+        .arg("--nocapture")
+        .env(IN_A_BUILD, "1")
+        .env_remove("DOMA_SCREEN")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    let found = said.lines().find_map(|line| line.strip_prefix("found: "));
+    assert_eq!(found.map(PathBuf::from), Some(checker), "{output:?}");
 }

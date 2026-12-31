@@ -1819,6 +1819,7 @@ dependencies = [
 name = "doma-lock"
 version = "0.2.6"
 dependencies = [
+ "doma-beside",
  "doma-bus",
  "doma-desktop",
  "doma-layouts",
