@@ -170,8 +170,8 @@ fn advanced_leads_to_history_the_recovery_key_and_the_event_viewer() {
 #[test]
 fn the_keyboard_alone_gets_to_everything_on_advanced() {
     let (mut app, service) = start(Fake::default(), &[ADVANCED]);
-    // The five tabs come first.
-    (0..5).for_each(|_| app.press("Tab"));
+    // The four tabs come first.
+    (0..4).for_each(|_| app.press("Tab"));
     assert!(app.node("about.tab.advanced").focused);
     for (button, asked) in windows_behind_advanced() {
         app.press("Tab");
