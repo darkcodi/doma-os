@@ -552,9 +552,11 @@ impl Keys {
 
     /// How high the lower half is. The sentence about a line of the log needs less room than an entry.
     pub(crate) fn below(&self) -> f32 {
-        match self.place.has_entries() {
-            true => self.below,
-            false => self.below_log,
+        match self.place {
+            // An advice of two lines, and its buttons.
+            Where::ToLookAt => self.below_log.max(Look::built_in().size.keys.below_look),
+            Where::Log | Where::Allowed => self.below_log,
+            _ => self.below,
         }
     }
 

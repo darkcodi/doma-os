@@ -552,6 +552,20 @@ fn each_kind_has_its_fields() {
 }
 
 #[test]
+fn a_note_of_several_lines_shows_whole() {
+    let world = World::of_the_pictures();
+    let text = "8841-2207\n1930-5562\n4410-9083\n2217-0056\n7730-1194\n3052-8871\n6649-3308\n";
+    world
+        .keys
+        .add(NewEntry::note("Recovery", Secret::new(text)));
+    let mut app = world.open();
+    world.choose(&mut app, "Recovery");
+    app.click("keys.show.note");
+    app.wait_until("it shows", |app| value(app, "keys.field.note") == text);
+    picture(&mut app, MAIN, "note-shown");
+}
+
+#[test]
 fn earlier_values_come_back() {
     let world = World::of_the_pictures();
     let mut app = world.open();

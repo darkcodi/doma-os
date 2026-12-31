@@ -974,8 +974,13 @@ impl Editor {
                 false => sizes.note,
             };
             let area = text_area(id, text.unwrap_or_default()).hint(hint);
-            let area = done(area.share(0.0).height(height)).disabled(self.saving || text.is_none());
-            return area.on_purpose(Flaw::Crooked);
+            let area = done(area.bar_when_needed())
+                .share(0.0)
+                .height(height)
+                .disabled(self.saving || text.is_none())
+                .on_purpose(Flaw::Crooked);
+            // As wide as the fields above it.
+            return column([area]).align(Align::Stretch).grow();
         }
         match text {
             Some(text) if !is_hidden || line.shows => done(text_field(id, text).hint(hint)),

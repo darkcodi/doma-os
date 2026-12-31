@@ -203,7 +203,11 @@ fn line(app: &Keys, details: &Details, field: &Field, cx: &ViewCx) -> Option<[Vi
             .iter()
             .position(|site| Some(site.as_str()) == plain)?;
         let is_first = at == 0;
-        let shown = clean(host(plain?), 100);
+        let shown = match host(plain?) {
+            // `file:///etc/passwd` has none.
+            "" => clean(plain?, 100),
+            host => clean(host, 100),
+        };
         let is_page = app.address(plain?).is_some() && row.kind == Kind::Login;
         let what = match is_page {
             true => link(format!("{SITE}{at}"), shown),
@@ -327,8 +331,16 @@ fn secret(app: &Keys, row: &Row, (name, key): (&str, &str), title: &str, cx: &Vi
     let done = |view: View| view.name(title).min_width(40.0).grow();
     let value = match shown {
         Some(text) if is_long => {
-            let area = text_area(id, text.as_str()).read_only().text(Type::Mono);
-            done(area.share(0.0)).height(cx.look().size.keys.long_shown)
+            // What somebody has written, or a file.
+            let letters = if name == field::NOTE {
+                Type::Body
+            } else {
+                Type::Mono
+            };
+            let area = text_area(id, text.as_str()).read_only().text(letters);
+            let area = area.bar_when_needed().name(title).share(0.0);
+            let area = area.height(cx.look().size.keys.long_shown);
+            column([area]).align(Align::Stretch).grow()
         }
         Some(text) => done(text_field(id, text.as_str()).read_only()),
         None => done(password_field(id, "x".repeat(SECRET)).read_only()),
