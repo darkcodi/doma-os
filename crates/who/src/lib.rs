@@ -542,6 +542,8 @@ pub fn name_of_part(name: &str) -> &'static str {
         "doma-explorer" => "Explorer",
         "doma-installer" => "The installer",
         "doma-printers" => "Printers",
+        "doma-keys" => "Doma Keys",
+        "doma-loose-keys" => "Keys in your files",
         _ => "Doma",
     }
 }
