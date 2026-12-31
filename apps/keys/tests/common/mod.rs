@@ -60,6 +60,10 @@ impl Outside for Pretended {
     fn app(&mut self, app: &'static str, _: &mut Cx<Msg>) {
         self.did(format!("app {app}"));
     }
+
+    fn start(&mut self, app: part::OtherApp, _: &mut Cx<Msg>) {
+        self.did(format!("start {app:?}"));
+    }
 }
 
 pub struct World {

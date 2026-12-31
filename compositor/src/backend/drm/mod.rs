@@ -933,7 +933,7 @@ fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) 
         InputEvent::Keyboard { event } if is_said_by_the_kernel(&event) => {}
         event if state.is_asking() && answers_by_itself(&event) => {}
         // Whoever uses a pen or a mouse that a program has made can still click beside it.
-        event if state.is_list_under_pointer(&event) && answers_by_itself(&event) => {}
+        event if state.is_answer_under_pointer(&event) && answers_by_itself(&event) => {}
         event => {
             if matches!(event, InputEvent::Keyboard { .. }) {
                 state.next_key_is_by_program(answers_by_itself(&event));

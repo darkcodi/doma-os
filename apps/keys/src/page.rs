@@ -2,6 +2,7 @@
 
 use crate::app::{Keys, SECRET};
 use crate::log;
+use crate::one_password::words as there;
 use crate::rows;
 use crate::values::Which;
 use crate::view::{self, current, lower};
@@ -101,11 +102,17 @@ fn several(app: &Keys, count: usize) -> View {
 fn below_title(row: &Row, cx: &ViewCx) -> String {
     let day = |at: Timestamp| when::day(at, cx.now());
     let kind = row.kind.one();
+    let there = match there::is_there_too(row) {
+        true => ", also in 1Password",
+        false => "",
+    };
     match row.deleted {
         Some(deleted) => format!("{kind}, deleted on {}", day(deleted)),
-        None if day(row.made) == day(row.changed) => format!("{kind}, made on {}", day(row.made)),
+        None if day(row.made) == day(row.changed) => {
+            format!("{kind}, made on {}{there}", day(row.made))
+        }
         None => format!(
-            "{kind}, made on {}, changed on {}",
+            "{kind}, made on {}, changed on {}{there}",
             day(row.made),
             day(row.changed)
         ),
@@ -128,6 +135,7 @@ fn general(app: &Keys, details: &Details, cx: &ViewCx) -> View {
     for field in rows::in_order(&row.kind, &details.fields) {
         lines.extend(line(app, details, field, cx));
     }
+    lines.extend(in_1password(app, row));
     let form = form(lines).label_width(Track::Fit).gap(12.0).line_gap(5.0);
     let words = about(row);
     let words = (!words.is_empty()).then(|| {
@@ -138,7 +146,38 @@ fn general(app: &Keys, details: &Details, cx: &ViewCx) -> View {
     });
     let line = separator().margins(8.0, 0.0, 9.0, 0.0);
     let parts = [head, line, form].into_iter().chain(words);
-    scroll("keys.general", column(parts).align(Align::Stretch)).bar_when_needed()
+    page_that_scrolls("keys.general", parts)
+}
+
+/// What is unusual about it in 1Password, and what isn't the same there.
+fn in_1password(app: &Keys, row: &Row) -> Option<[View; 2]> {
+    let first = there::of_entry(row);
+    let stays: Vec<String> = there::stays(&app.one_password, &row.id).collect();
+    if first.is_none() && stays.is_empty() {
+        return None;
+    }
+    let words = column(
+        first
+            .into_iter()
+            .chain(stays)
+            .enumerate()
+            .map(|(at, words)| paragraph(words).id(format!("keys.1password.{at}"))),
+    )
+    .align(Align::Stretch)
+    .gap(3.0)
+    .grow();
+    let words = self::row([icon("info", 16.0), words])
+        .gap(6.0)
+        .align(Align::Start);
+    Some([self::words("1Password").align_self(Align::Start), words])
+}
+
+/// It reaches into the room below the page. At 150%, a login with everything in it is a little higher than at 100%, and its last line would
+/// be cut off.
+fn page_that_scrolls(id: &str, parts: impl IntoIterator<Item = View>) -> View {
+    scroll(id, column(parts).align(Align::Stretch))
+        .bar_when_needed()
+        .margins(0.0, 0.0, -6.0, 0.0)
 }
 
 /// A sentence for the kinds that work in a way of their own.
@@ -508,7 +547,7 @@ fn who(app: &Keys, row: &Row, cx: &ViewCx) -> View {
                     heading("Allowed right now").margins(12.0, 0.0, 4.0, 0.0),
                     log::grants_for(app, row, cx),
                 ]);
-            scroll("keys.who.page", column(parts).align(Align::Stretch)).bar_when_needed()
+            page_that_scrolls("keys.who.page", parts)
         }
     }
 }
@@ -543,7 +582,11 @@ pub fn old_values(details: &Details) -> Vec<Old> {
                 label: clean(label(&field.name), 40),
                 since: value.since,
                 until,
-                on: clean(&value.on, 40),
+                on: match value.on.as_str() {
+                    // It came from there, and no computer has typed it.
+                    doma_keys::one_password::BY => "1Password".into(),
+                    on => clean(on, 40),
+                },
                 is_gone: value.is_gone,
             });
             until = value.since;

@@ -318,7 +318,7 @@ impl State {
             let letter = symbol.key_char().filter(|c| !c.is_control() && *c != ' ');
             self.seat.typed = !command && letter.is_some();
             // Before the app, which has the keyboard, and after everything that is a shortcut.
-            if self.is_for_list(modifiers, symbol) {
+            if self.is_a_false_answer() || self.is_for_list(modifiers, symbol) {
                 self.seat.swallowed.insert(code);
                 return FilterResult::Intercept(None);
             }

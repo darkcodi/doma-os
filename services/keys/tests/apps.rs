@@ -702,6 +702,13 @@ async fn a_program_that_seals_nonsense_hears_an_error_and_everybody_else_goes_on
             stranger.service("OpenSession", &begins).await;
         assert_eq!(session.map(drop), Err("NoSession".into()));
     }
+    // As libsecret writes it if the first bit is set. The same goes for GNOME, Git and `secret-tool`.
+    let mut large = vec![0xf7_u8; 129];
+    large[0] = 0;
+    let begins = (seals, Variant::from(large));
+    let session: Said<(OwnedVariant, OwnedObjectPath)> =
+        stranger.service("OpenSession", &begins).await;
+    assert!(session.is_ok());
     let begins = (seals, Variant::from(vec![7_u8; 128]));
     let (_, session): (OwnedVariant, OwnedObjectPath) =
         stranger.service("OpenSession", &begins).await.unwrap();

@@ -167,6 +167,10 @@ pub enum About {
     Unreadable(u32),
     /// So many entries are from a newer Doma on another computer. This one hands them on as they are, and can't show them.
     Newer(u32),
+    /// These logins are for the same account of the same site, with another password each. 1Password and an import can bring that along.
+    Twice(Vec<Id>),
+    /// Something about 1Password, see [`crate::one_password::hints`].
+    OnePassword(crate::one_password::Matter),
     /// From a newer Doma. A window leaves it out.
     Other,
 }

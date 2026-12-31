@@ -584,6 +584,30 @@ fn each_kind_has_its_fields() {
 }
 
 #[test]
+fn an_entry_that_others_can_change_names_their_vault() {
+    let world = World::of_the_pictures();
+    // The title is from somebody else, too, and must not push the vault out of sight.
+    let long = "Bank of Sam, the real one and not the other one from last year";
+    let new = NewEntry::login(long, "bank.example", "sam", Secret::from("made-up"))
+        .with(field::SHARED, "Family");
+    let id = world.keys.add(new);
+    let mut app = world.open();
+    let row = format!("keys.item.{id}");
+    world.choose(&mut app, long);
+    app.wait_until("it shows", |app| app.node("keys.title").name == long);
+    assert_eq!(app.node(&row).name, format!("{long} in Family"));
+    let vault = app.node(&format!("keys.vault.{id}")).bounds;
+    let list = app.node(&row).bounds;
+    let end = vault.x + vault.width - list.x;
+    assert!(
+        end <= 160.0,
+        "it is in the first column and not over the next one: {end}"
+    );
+    assert!(all_of(&app, MAIN).contains("In the vault Family, which others can change, too"));
+    picture(&mut app, MAIN, "shared");
+}
+
+#[test]
 fn a_copy_leaves_the_entry_where_it_is() {
     let world = World::of_the_pictures();
     let mut app = world.open();

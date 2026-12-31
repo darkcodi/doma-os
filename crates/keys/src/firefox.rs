@@ -100,6 +100,9 @@ pub struct FromPage {
     pub mediation: String,
     /// As `PublicKeyCredentialRequestOptionsJSON` or `…CreationOptionsJSON`.
     pub options: Value,
+    /// With [`Ask::GetPasskey`] and [`Ask::CreatePasskey`]: somebody has clicked or typed in the page right before. Without that, a tab opens
+    /// only a few windows in a minute.
+    pub clicked: bool,
 }
 
 /// Firefox says all of this, and no page can.
@@ -240,6 +243,9 @@ pub struct Choice {
     /// Only if the entry belongs to another host than the page, such as `example.org` for `shop.example.org`.
     #[serde(default)]
     pub at: String,
+    /// The vault at 1Password that others can write to, too. Whoever does that has chosen the site and the name of this entry.
+    #[serde(default)]
+    pub shared: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,7 +264,8 @@ pub enum What {
     Code,
     Open,
     Unlock,
-    /// Nothing fits here, and 1Password is being asked. Nobody can click it, and what comes stands below it.
+    /// Nothing fits here, and 1Password is being asked. Nobody can click it, and what comes stands below it. Once something has come, or
+    /// nothing more does ([`crate::Core::add_rows`]), the list has [`Choice::looked`] in its place.
     Looks,
     /// There is an entry for this site from 1Password, and it has neither a password nor a passkey here. There may be a passkey at 1Password.
     /// It opens the entry.
@@ -286,6 +293,8 @@ pub enum What {
 pub fn opens(choices: &[Choice], by_key: bool, is_new: bool) -> bool {
     let fits = |choice: &Choice| match choice.what {
         What::Login | What::Passkey | What::NewPasskey | What::Code | What::Unlock => true,
+        // Somebody looks for the login here, and hears where it is, or that Doma is just asking.
+        What::Looks | What::OnlyThere => true,
         What::NewPassword => is_new,
         _ => false,
     };
@@ -318,6 +327,7 @@ impl Choice {
             what,
             name: String::new(),
             at: String::new(),
+            shared: String::new(),
         }
     }
 
@@ -334,6 +344,10 @@ impl Choice {
         let name = match self.at.is_empty() {
             true => name,
             false => format!("{name} ({})", doma_guard::clean(&self.at, 60)),
+        };
+        let name = match self.shared.is_empty() {
+            true => name,
+            false => format!("{name}, shared in {}", doma_guard::clean(&self.shared, 40)),
         };
         Some(match self.what {
             What::Login => name,
@@ -354,6 +368,19 @@ impl Choice {
             What::ReplaceIt => format!("Replace the password of {name}"),
             What::NotNow | What::Other => return None,
         })
+    }
+
+    /// What stands in the place of [`What::Looks`] afterwards.
+    pub fn looked(has_more: bool) -> &'static str {
+        match has_more {
+            true => "From 1Password:",
+            false => "Nothing new in 1Password",
+        }
+    }
+
+    /// Whether somebody can click it.
+    pub fn is_for_clicks(&self) -> bool {
+        self.what != What::Looks && self.words().is_some()
     }
 
     /// The picture in front.

@@ -67,6 +67,7 @@ pub fn hints(open: &Open, now: Timestamp) -> Vec<Hint> {
     ends.sort();
     hints.extend(ends.into_iter().map(|(day, id)| hint(id, About::Ends(day))));
 
+    hints.extend(doubles(open));
     hints.extend(twice(open));
     let weak = passwords(open)
         // Whoever changes a leaked one hears then whether the new one is weak.
@@ -76,6 +77,42 @@ pub fn hints(open: &Open, now: Timestamp) -> Vec<Hint> {
         .map(|(id, ..)| hint(id, About::Weak));
     hints.extend(weak);
     hints.retain(|hint| !is_ignored(&open.here, hint));
+    hints
+}
+
+/// Logins for the same account of the same site that have another password each, so nobody knows which one counts. **Not one out of a vault
+/// that others can write to:** that one always stays beside the owner's.
+fn doubles(open: &Open) -> Vec<Hint> {
+    let mut by_account: BTreeMap<(String, String), Vec<(Id, &str)>> = BTreeMap::new();
+    for (id, entry, password) in passwords(open) {
+        let of = |name: &str| entry.get(name).unwrap_or_default().trim().to_lowercase();
+        let (site, user) = (of(field::WEBSITE), of(field::USER));
+        let is_shared = entry.get(field::SHARED).is_some();
+        if !host(&site).is_empty() && !user.is_empty() && !is_shared {
+            let all = by_account.entry((host(&site).to_owned(), user));
+            all.or_default().push((id, password));
+        }
+    }
+    let mut hints: Vec<Hint> = by_account
+        .into_values()
+        .map(|mut all| {
+            let is_put_away = |id: &Id| open.row(id).is_some_and(|row| row.is_put_away());
+            if all.len() > 1 {
+                all.retain(|(id, _)| !is_put_away(id));
+            }
+            all
+        })
+        .filter(|all| all.iter().any(|(_, password)| *password != all[0].1))
+        .map(|all| {
+            let mut ids: Vec<Id> = all.into_iter().map(|(id, _)| id).collect();
+            ids.sort();
+            Hint {
+                id: Some(ids.remove(0)),
+                about: About::Twice(ids),
+            }
+        })
+        .collect();
+    hints.sort_by(|a, b| a.id.cmp(&b.id));
     hints
 }
 
@@ -157,7 +194,7 @@ fn is_ignored(here: &Here, hint: &Hint) -> bool {
 /// Something about this entry has changed, so what was ignored about it is a question again. Call it after every change.
 pub fn is_different(here: &mut Here, id: &Id) {
     here.ignored.retain(|hint| {
-        let about_it = matches!(&hint.about, About::SameAs(others) if others.contains(id));
+        let about_it = matches!(&hint.about, About::SameAs(others) | About::Twice(others) if others.contains(id));
         hint.id.as_ref() != Some(id) && !about_it
     });
 }
@@ -346,6 +383,39 @@ pub(crate) mod tests {
             about,
         });
         assert_eq!(hints(&open, now()), expected);
+    }
+
+    #[test]
+    fn two_logins_for_one_account_are_a_question() {
+        let (_folder, mut open) = empty();
+        let at = |title: &str, user: &str, password: &str| {
+            let site = "https://shop.example/login";
+            NewEntry::login(title, site, user, Secret::new(password))
+                .with(field::FROM, &format!("1password:{title}"))
+        };
+        let old = at("old", "sam", "w8Lr3nQyU5-tHj6c");
+        let new = at("new", "Sam", "h2Vd8kXsN9-mGf4p");
+        let others = at("others", "sam", "x7Kq9mPzT4-vRw2b").with(field::SHARED, "Family");
+        let another = at("another", "sam-bot", "q3Fg7hJkL2-bNm8v");
+        bring(&mut open, vec![old, new, others, another]);
+        let mut ids = [find(&open, "old"), find(&open, "new")];
+        ids.sort();
+        let [first, second] = ids;
+        let twice = Hint {
+            id: Some(first),
+            about: About::Twice(vec![second.clone()]),
+        };
+        assert_eq!(hints(&open, now()), [twice.clone()]);
+        open.here.ignored = vec![twice];
+        assert_eq!(hints(&open, now()), []);
+        // The same password in both does no harm, and is no question.
+        change(&mut open, &second, field::USER, "SAM");
+        assert_eq!(hints(&open, now()).len(), 1);
+        let (old, new) = (find(&open, "old"), find(&open, "new"));
+        for id in [old, new] {
+            change(&mut open, &id, field::PASSWORD, "n4Tz6yCxW1-rEp9s");
+        }
+        assert_eq!(hints(&open, now()), []);
     }
 
     #[test]

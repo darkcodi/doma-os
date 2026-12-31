@@ -116,7 +116,7 @@ impl Alert {
             "Doma Keys",
             text,
             "SSH, Git, gh, Cargo and your projects then look for their keys in the files where they had them before. Put everything back first, \
-             and they find them there.",
+             and they find them there. Passkeys have no such file: at those websites you need your password until Doma Keys is back.",
         )
         .main("Put everything back…", Choice::PutKeysBack)
         .button(anyway, Choice::WithoutKeys)
@@ -289,6 +289,12 @@ mod tests {
         Ok(Reply::Paths(
             paths.iter().map(|path| path.to_string()).collect(),
         ))
+    }
+
+    #[test]
+    fn whoever_goes_without_doma_keys_hears_of_what_cant_come_along() {
+        let alert = Alert::without_keys("Doma Keys is off then.", "Go anyway");
+        assert!(alert.more.contains("Passkeys have no such file"));
     }
 
     #[test]

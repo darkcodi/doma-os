@@ -6,7 +6,7 @@
 
 use crate::Msg;
 use doma_keys::window::{APP, Place};
-use doma_keys::{Client, Event, Id, Request, door, old};
+use doma_keys::{Client, Event, Request, door, old};
 use doma_toolkit::{Cx, Sender};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
@@ -85,9 +85,8 @@ impl Link {
     }
 
     /// Opens the window. The session starts it, as every part of Doma.
-    pub fn open(&self, id: Option<Id>, cx: &mut Cx<Msg>) {
+    pub fn open(&self, place: Place, cx: &mut Cx<Msg>) {
         cx.spawn(async move {
-            let place = id.map(Place::entry).unwrap_or_default();
             let words = place.arguments();
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
             let opened: zbus::Result<u32> = async {

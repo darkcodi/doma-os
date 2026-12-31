@@ -12,21 +12,24 @@
 
 use crate::passkeys;
 use doma_guard::{By, Program};
-use doma_keys::door::{Peer, greet, receive_from, send};
+use doma_keys::door::{Peer, greet, receive_text, send};
 use doma_keys::firefox::{
     Ask, CHANGES_AFTER, Choice, FromPage, LONGEST, Offer, Place, SAVES, ToPage, What, opens,
 };
+use doma_keys::one_password::Standing;
 use doma_keys::{
-    Asker, Code, Core, Event, Id, Kind, NewEntry, Recipe, Row, Secret, Use, field, generate,
+    Asker, Code, Core, Event, Feed, Id, Kind, NewEntry, Recipe, Row, Secret, Use, field, generate,
 };
 use doma_keys_firefox::fields::{For, sort};
 use doma_keys_firefox::sites::{Fits, Site};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use serde::Deserialize;
 use std::collections::{HashMap, VecDeque};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -55,7 +58,7 @@ const ROWS: usize = 12;
 const OPENS: Duration = Duration::from_secs(3);
 /// A name from the page before counts for so long.
 const NAMES: Duration = Duration::from_secs(10 * 60);
-/// What a list can bring from elsewhere comes within this time.
+/// What a list can bring from 1Password comes within this time, or nobody waits for it any more.
 const ELSEWHERE: Duration = Duration::from_secs(8);
 
 /// Answers on this socket until the service ends.
@@ -259,6 +262,13 @@ struct Here {
     pending: HashMap<Form, Pending>,
 }
 
+/// All that anybody needs of a message to send it back.
+#[derive(Deserialize)]
+struct Unread {
+    ask: Ask,
+    number: u64,
+}
+
 struct Visit {
     core: Arc<dyn Core>,
     known: Arc<Known>,
@@ -338,12 +348,20 @@ impl Visit {
                 }
                 continue;
             }
-            let asked: FromPage = match receive_from(stream, LONGEST, Some(peer)) {
-                Ok(Some((asked, _))) => asked,
-                Ok(None) => return Ok(()),
-                // From an add-on that is newer.
-                Err(error) if error.kind() == ErrorKind::InvalidData => continue,
-                Err(error) => return Err(error),
+            let Some((text, _)) = receive_text(stream, LONGEST, Some(peer))? else {
+                return Ok(());
+            };
+            let Ok(asked) = serde_json::from_slice::<FromPage>(&text) else {
+                // From an add-on that is newer, or a page has put something odd into its question. It must not wait for ever.
+                if let Ok(Unread { ask, number }) = serde_json::from_slice(&text) {
+                    last = Some(number);
+                    self.is_driven(&FromPage {
+                        ask,
+                        number,
+                        ..FromPage::default()
+                    });
+                }
+                continue;
             };
             last = Some(asked.number);
             if is_driven || asked.is_driven {
@@ -511,23 +529,29 @@ impl Visit {
             at,
         };
         let mut rows = self.rows(&asks);
-        let shows = |rows: &[Line]| {
-            let choices: Vec<Choice> = rows.iter().map(|row| row.choice.clone()).collect();
-            opens(&choices, is_wanted, at == For::NewPassword)
-        };
-        if !shows(&rows) {
-            // Something may be on its way from another place, such as from the phone.
-            if !self.core.looks_elsewhere(&site.short_name())
-                || !self.something_comes(&asks, &mut rows)
-            {
-                return;
+        // Before anybody looks at 1Password, so that nothing gets lost that comes at once.
+        let news = self.core.watch();
+        // It may be on the phone already.
+        let is_for_a_login = matches!(at, For::User | For::Password);
+        if is_for_a_login
+            && !rows.iter().any(|row| row.does.fits())
+            && self.core.looks_elsewhere(&site.short_name())
+        {
+            if !is_wanted {
+                // What comes stands right below it, and nothing else is in the way.
+                rows.retain(|row| matches!(row.does, Does::Show(_) | Does::NotNow));
             }
+            rows.insert(0, Line::new(Does::Nothing));
         }
-        if let Some((row, does)) = self.choose(&asks, rows) {
+        let choices: Vec<Choice> = rows.iter().map(|row| row.choice.clone()).collect();
+        if !opens(&choices, is_wanted, at == For::NewPassword) {
+            return news.close();
+        }
+        if let Some((row, does)) = self.choose(&asks, rows, &news) {
             let count = self.logins(&site).len();
             self.does(&asks, &row, &does, left_alone);
             // Only now, because whoever has clicked in the list is the owner. A number before that would say to everybody where they have logins.
-            if !matches!(does, Does::NotNow | Does::Unlock) {
+            if !matches!(does, Does::NotNow | Does::Unlock | Does::Nothing) {
                 self.send(&ToPage::Button {
                     tab: asked.page.tab,
                     text: match count {
@@ -556,66 +580,80 @@ impl Visit {
     }
 
     /// Shows the list and waits for the click. Rows that come meanwhile are at its end.
-    fn choose(&self, asks: &Asks<'_>, rows: Vec<Line>) -> Option<(Choice, Does)> {
+    fn choose(&self, asks: &Asks<'_>, rows: Vec<Line>, news: &Feed) -> Option<(Choice, Does)> {
         let offer = self.offer(asks.asked, &asks.site.name(), &rows);
         let number = offer.number;
         let form = (number_of(asks.asked), asks.asked.form);
         self.here().list = Some((form, number));
-        let rows = Mutex::new(rows);
-        let lines = || rows.lock().unwrap_or_else(PoisonError::into_inner);
-        let news = self.core.watch();
+        let looks = rows.first().is_some_and(|row| row.does == Does::Nothing);
+        let is_short = looks && rows.iter().all(|row| row.does != Does::Open);
+        let list = Mutex::new(List {
+            number,
+            rows,
+            looks,
+            is_short,
+        });
+        let (ends, ended) = std::sync::mpsc::channel::<()>();
         let chosen = thread::scope(|scope| {
             scope.spawn(|| {
                 while let Some(event) = news.next() {
-                    if event != Event::Changed {
-                        continue;
-                    }
-                    let mut there = lines();
-                    let mut more = self.rows(asks);
-                    more.retain(|row| there.iter().all(|other| other.does != row.does));
-                    if !more.is_empty() {
-                        let choices = more.iter().map(|row| row.choice.clone()).collect();
-                        there.extend(more);
-                        self.core.add_rows(number, choices);
+                    match event {
+                        Event::Changed => self.brings(asks, &list),
+                        // See `Core::looks_elsewhere`: until then, it says that somebody looks.
+                        Event::Status(status) if status.one_password != Standing::Looks => {
+                            self.has_looked(asks, &list);
+                        }
+                        _ => {}
                     }
                 }
             });
+            if looks {
+                let list = &list;
+                scope.spawn(move || {
+                    if ended.recv_timeout(ELSEWHERE) == Err(RecvTimeoutError::Timeout) {
+                        self.has_looked(asks, list);
+                    }
+                });
+            }
             let chosen = self.core.offer(offer);
             news.close();
+            drop(ends);
             chosen
         });
         self.here().list.take_if(|(_, open)| *open == number);
-        let row = lines().get(chosen?).cloned()?;
+        let row = List::of(&list).rows.get(chosen?).cloned()?;
         Some((row.choice, row.does))
     }
 
-    /// Nothing fits yet. Whether that changes in the next seconds.
-    fn something_comes(&self, asks: &Asks<'_>, rows: &mut Vec<Line>) -> bool {
-        let news = self.core.watch();
-        let (told, hears) = std::sync::mpsc::channel();
-        thread::scope(|scope| {
-            scope.spawn(|| {
-                while let Some(event) = news.next() {
-                    if event == Event::Changed && told.send(()).is_err() {
-                        break;
-                    }
-                }
-            });
-            let end = Instant::now() + ELSEWHERE;
-            let mut found = false;
-            while !found
-                && hears
-                    .recv_timeout(end.saturating_duration_since(Instant::now()))
-                    .is_ok()
-            {
-                *rows = self.rows(asks);
-                found = rows
-                    .iter()
-                    .any(|row| matches!(row.does, Does::Fill(_) | Does::Code(_)));
-            }
-            news.close();
-            found
-        })
+    /// Something has changed here while a list is open. What is new for it comes to its end.
+    fn brings(&self, asks: &Asks<'_>, list: &Mutex<List>) {
+        let mut list = List::of(list);
+        let mut more = self.rows(asks);
+        more.retain(|row| list.rows.iter().all(|other| other.does != row.does));
+        if list.is_short {
+            // Only what somebody waits for.
+            more.retain(|row| row.does.fits() || matches!(row.does, Does::Show(_)));
+        }
+        if !more.is_empty() {
+            let choices = more.iter().map(|row| row.choice.clone()).collect();
+            list.rows.extend(more);
+            self.core.add_rows(list.number, choices);
+        }
+    }
+
+    /// 1Password has answered, or nobody waits for it any more. A list that has nothing for anybody goes away by itself.
+    fn has_looked(&self, asks: &Asks<'_>, list: &Mutex<List>) {
+        if !List::of(list).looks {
+            return;
+        }
+        self.brings(asks, list);
+        let mut list = List::of(list);
+        list.looks = false;
+        let has_something = |row: &Line| !matches!(row.does, Does::Nothing | Does::NotNow);
+        match list.rows.iter().any(has_something) {
+            true => self.core.add_rows(list.number, Vec::new()),
+            false => self.core.close(list.number),
+        }
     }
 
     /// The logins for this site, the best one first. Then the one that was used last, and then the oldest.
@@ -682,16 +720,23 @@ impl Visit {
                     site.map_or("", |site| doma_keys::host(site))
                 }
             };
-            let does = match (is_code, can_fill) {
+            // 1Password has it without a password, and never says whether there is a passkey.
+            let is_only_there = !row.has_password && !row.has_code && !row.vault.is_empty();
+            let does = match (is_code, can_fill && !is_only_there) {
                 (true, _) => Does::Code(row.id.clone()),
                 (false, true) => Does::Fill(row.id.clone()),
                 // The key in the toolbar, on a page without a field to sign in.
                 (false, false) => Does::Show(row.id.clone()),
             };
-            let what = if is_code { What::Code } else { What::Login };
+            let what = match (is_code, is_only_there) {
+                (true, _) => What::Code,
+                (false, true) => What::OnlyThere,
+                (false, false) => What::Login,
+            };
             rows.push(Line {
                 choice: Choice {
                     at: at.into(),
+                    shared: row.shared.clone(),
                     ..Choice::of(what, &name)
                 },
                 does,
@@ -750,6 +795,7 @@ impl Visit {
                     push(&mut self.known.lock().left_alone, field);
                 }
             }
+            Does::Nothing => {}
         }
         tracing::debug!("{:?} was chosen in the list for Firefox.", row.what);
     }
@@ -1039,6 +1085,10 @@ impl Visit {
         match (own.next(), own.next()) {
             (None, _) => Some(News::New),
             (Some(_), Some(_)) if user.is_empty() => None,
+            // It has only a passkey, so there is no other password that this one could replace.
+            (Some(row), _) if !row.has_password && !row.passkeys.is_empty() => {
+                Some(News::Made(row.clone()))
+            }
             (Some(row), _) => Some(News::Other(row.clone())),
         }
     }
@@ -1051,7 +1101,7 @@ fn code_now(code: &Code) -> Secret {
 
 enum News {
     New,
-    /// Doma has made this password for that login.
+    /// Doma has made this password for that login, or the login had only a passkey until now.
     Made(Row),
     /// The login has another one.
     Other(Row),
@@ -1077,12 +1127,40 @@ enum Does {
     Open,
     Unlock,
     NotNow,
+    /// 1Password is being asked.
+    Nothing,
+}
+
+impl Does {
+    /// Somebody can sign in with it, so nobody has to look at 1Password for them.
+    fn fits(&self) -> bool {
+        matches!(
+            self,
+            Does::Fill(_) | Does::Code(_) | Does::Passkey(_) | Does::Unlock
+        )
+    }
 }
 
 #[derive(Debug, Clone)]
 struct Line {
     choice: Choice,
     does: Does,
+}
+
+/// A list that is open, and that can get more rows.
+struct List {
+    number: u64,
+    rows: Vec<Line>,
+    /// 1Password is still being asked.
+    looks: bool,
+    /// The list has only what was found there, and nothing else to do.
+    is_short: bool,
+}
+
+impl List {
+    fn of(list: &Mutex<List>) -> MutexGuard<'_, List> {
+        list.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Line {
@@ -1092,6 +1170,7 @@ impl Line {
             Does::NewPassword => What::NewPassword,
             Does::Unlock => What::Unlock,
             Does::NotNow => What::NotNow,
+            Does::Nothing => What::Looks,
             _ => What::Open,
         };
         Line {

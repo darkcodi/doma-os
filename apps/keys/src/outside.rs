@@ -1,7 +1,7 @@
 //! What isn't the service of Doma Keys: the log and **Allowed now**, which the guard keeps, the browser, and other apps.
 
 use crate::app::Own;
-use crate::part::Msg;
+use crate::part::{Msg, OtherApp};
 use doma_bus::{SessionProxy, handler};
 use doma_guard::{Entry, Grant, Guard, Kind};
 use doma_toolkit::Cx;
@@ -30,6 +30,8 @@ pub trait Outside: 'static {
     fn site(&mut self, address: String, cx: &mut Cx<Msg>);
     /// Starts another app of Doma. Ends in [`Own::Opened`].
     fn app(&mut self, app: &'static str, cx: &mut Cx<Msg>);
+    /// The same for what the window about 1Password needs.
+    fn start(&mut self, app: OtherApp, cx: &mut Cx<Msg>);
 }
 
 /// This computer.
@@ -58,18 +60,35 @@ async fn guarded() -> Result<Guarded, String> {
     })
 }
 
-async fn open(app: &str, words: &[&str]) -> Result<(), String> {
-    let failed = |error: zbus::Error| match error {
+fn failed(error: zbus::Error) -> String {
+    match error {
         zbus::Error::MethodError(_, Some(why), _) => why,
         error => {
             tracing::warn!("{error}");
             "The part of Doma that starts apps doesn't answer.".into()
         }
-    };
+    }
+}
+
+async fn open(app: &str, words: &[&str]) -> Result<(), String> {
+    open_one_of(&[app], words).await
+}
+
+/// The first of these that is installed.
+async fn open_one_of(apps: &[&str], words: &[&str]) -> Result<(), String> {
     let bus = Connection::session().await.map_err(failed)?;
     let session = SessionProxy::new(&bus).await.map_err(failed)?;
-    let opened = session.open(app, words, "").await;
-    opened.map(drop).map_err(failed)
+    let mut last = Ok(());
+    for app in apps {
+        last = match session.open(app, words, "").await {
+            Ok(_) => return Ok(()),
+            Err(zbus::Error::MethodError(name, why, _)) if name.ends_with(".NotFound") => {
+                Err(why.unwrap_or_default())
+            }
+            Err(error) => return Err(failed(error)),
+        };
+    }
+    last
 }
 
 impl Outside for Here {
@@ -121,5 +140,23 @@ impl Outside for Here {
     fn app(&mut self, app: &'static str, cx: &mut Cx<Msg>) {
         let what = "The other window can't be opened.";
         cx.spawn(async move { Msg::Own(Own::Opened(what, soon(open(app, &[])).await)) });
+    }
+
+    fn start(&mut self, app: OtherApp, cx: &mut Cx<Msg>) {
+        // The name of its desktop file, and the one that it had before.
+        const ONE_PASSWORD: [&str; 2] = ["com.onepassword.OnePassword", "1password"];
+        let what = match app {
+            OtherApp::OnePassword => "1Password can't be opened.",
+            OtherApp::GetOnePassword => "Software can't be opened.",
+        };
+        cx.spawn(async move {
+            let opened = async {
+                match app {
+                    OtherApp::OnePassword => open_one_of(&ONE_PASSWORD, &[]).await,
+                    OtherApp::GetOnePassword => open("software", &["_1password-gui"]).await,
+                }
+            };
+            Msg::Own(Own::Opened(what, soon(opened).await))
+        });
     }
 }
