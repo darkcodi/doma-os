@@ -1,6 +1,6 @@
 use super::*;
 use crate::fake::{Made, SESSION, SHELL, proc, terminal};
-use crate::{Fellow, MARK};
+use crate::{Fellow, MARK, Sight};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -155,6 +155,7 @@ fn a_part_of_doma_never_believes_everybody() {
     assert!(judges(part()) && judges(service()));
     assert!(judges(part().change(WINDOW, |it| it.limit = MARK)));
     assert!(judges(part().change(WINDOW, |it| it.limit = 0)));
+    assert!(judges(service().change(WINDOW, |it| it.limit = OUTSIDE)));
     assert!(judges(
         service().change(WINDOW, |it| it.unit = "session.slice/x.scope")
     ));
@@ -204,6 +205,97 @@ fn the_kernel_names_who_has_made_a_socket() {
     // This test isn't installed, so it may open windows here, and knows nobody.
     assert!(is_own_desktop([connection.as_fd()]));
     assert_eq!(crate::fellow(1, None), Fellow::Unknown);
+}
+
+/// The program that has started it ends, and systemd gets it. It is the same process.
+#[test]
+fn who_has_started_outside_of_the_session_never_becomes_a_service() {
+    const OTHER: i32 = 4000;
+    let prompt = |parent, limit| {
+        Computer::new()
+            .with(OTHER, SYSTEMD, "tmp/other")
+            .with(WINDOW, parent, "bin/doma-confirm")
+            .change(WINDOW, |it| {
+                it.unit = "session.slice/doma-confirm.service";
+                it.limit = limit;
+            })
+    };
+    let usual = Made::default().limit;
+    assert!(!prompt(OTHER, usual).stays(), "it may open anywhere");
+    // Before it did, it has taken this away from itself.
+    let after = prompt(SYSTEMD, OUTSIDE).chain(WINDOW);
+    assert_eq!(after.service_of_doma(), None);
+    assert_eq!(after.is_no_service_any_more(), Some("doma-confirm.service"));
+    // One that systemd has started has all of it.
+    let real = prompt(SYSTEMD, usual).chain(WINDOW);
+    assert_eq!(real.service_of_doma(), Some("doma-confirm"));
+    assert_eq!(real.is_no_service_any_more(), None);
+}
+
+#[test]
+fn a_portal_that_has_started_outside_of_the_session_never_becomes_the_real_one() {
+    const PORTAL: i32 = 4000;
+    let portal = |limit| {
+        let unit = "session.slice/doma-portal.service";
+        Computer::new()
+            .with(PORTAL, SYSTEMD, "bin/doma-portal")
+            .change(PORTAL, |it| {
+                (it.unit, it.limit) = (unit, limit);
+                it.words = &["doma-portal"];
+            })
+            .with(WINDOW, PORTAL, "bin/doma-portal")
+            .change(WINDOW, |it| {
+                it.words = &["doma-portal", "dialog"];
+                (it.unit, it.limit) = (unit, limit);
+            })
+    };
+    let real = portal(Made::default().limit);
+    assert_eq!(real.chain(PORTAL).service_of_doma(), Some("doma-portal"));
+    assert_eq!(real.chain(PORTAL).sight(), Sight::Proven);
+    assert_eq!(real.chain(WINDOW).sight(), Sight::Proven);
+    let other = portal(OUTSIDE);
+    assert_eq!(other.chain(PORTAL).service_of_doma(), None);
+    assert_eq!(other.chain(PORTAL).sight(), Sight::Nothing);
+    assert_eq!(other.chain(WINDOW).sight(), Sight::Nothing);
+}
+
+/// This test is outside of every session, so it does to itself what a real program of Doma does there.
+#[test]
+fn a_program_outside_of_the_session_marks_itself_for_good() {
+    let limit = || getrlimit(Resource::Msgqueue);
+    settle();
+    let marked = limit();
+    assert_eq!(marked.maximum, Some(OUTSIDE));
+    assert_eq!(Reader::default().mark(Path::new("/proc/self")), OUTSIDE);
+    let back = Rlimit {
+        current: Some(crate::UNMARKED),
+        maximum: Some(crate::UNMARKED),
+    };
+    assert!(setrlimit(Resource::Msgqueue, back).is_err());
+    assert!(stays_outside() && limit() == marked, "once is enough");
+}
+
+/// Whoever starts a service can put something between it and the kernel, and then what it does to itself never happens.
+#[test]
+fn a_service_with_somebody_in_between_isnt_believed() {
+    let service = Computer::new()
+        .with(WINDOW, SYSTEMD, "bin/doma-confirm")
+        .change(WINDOW, |it| it.unit = "session.slice/doma-confirm.service");
+    let proc = service.chain(WINDOW);
+    assert_eq!(proc.service_of_doma(), Some("doma-confirm"));
+    let own = vec![service.folder.path().join("bin")];
+    let reader = Reader::new(service.folder.path().join("proc"), own);
+    let status = service.folder.path().join(format!("proc/{WINDOW}/status"));
+    let usual = fs::read_to_string(&status).unwrap();
+    for (line, believed) in [
+        ("Seccomp:\t0\nTracerPid:\t0\n", true),
+        ("Seccomp:\t2\n", false),
+        ("TracerPid:\t4711\n", false),
+    ] {
+        fs::write(&status, format!("{usual}{line}")).unwrap();
+        let chain = reader.of_pid(WINDOW).unwrap();
+        assert_eq!(chain.service_of_doma().is_some(), believed, "{line}");
+    }
 }
 
 /// `doma-portal dialog` belongs to whoever has started it, and the portal gives it no desktop that isn't the one of its session.
