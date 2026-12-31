@@ -90,6 +90,16 @@ async fn is_somebody_there(bus: &Connection, own: &[OwnedObjectPath]) -> bool {
     own.is_empty()
 }
 
+/// Whether each of these has a locked screen. One over SSH has none, so somebody is there.
+async fn are_locked(bus: &Connection, sessions: &[OwnedObjectPath]) -> bool {
+    for session in sessions {
+        if !is_locked(bus, session).await {
+            return false;
+        }
+    }
+    !sessions.is_empty()
+}
+
 /// Closing takes a second, and nothing here may stand still for that.
 fn lock(service: &Arc<Service>) {
     let service = service.clone();
@@ -206,8 +216,12 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
                 std::sync::Arc::new(std::io::ErrorKind::ConnectionReset.into()),
             )),
         }
-        own = sessions(&bus, owner).await?;
+        let before = std::mem::replace(&mut own, sessions(&bus, owner).await?);
         had_session |= !own.is_empty();
+        // Whoever has opened it in that session, such as over SSH, isn't there any more. The screen here can have been locked all the time.
+        if before.iter().any(|session| !own.contains(session)) && are_locked(&bus, &own).await {
+            lock(&service);
+        }
         one_password.somebody_is_there(is_somebody_there(&bus, &own).await);
     }
 }

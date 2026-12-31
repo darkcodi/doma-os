@@ -1064,6 +1064,27 @@ let
         "required pam_permit.so"
       ];
     };
+    # Other ways to sign in stand between the two, such as Kerberos at a university. One of them too few, and `deny` would refuse everybody.
+    a-right-password-jumps-over-every-other-way =
+      let
+        after =
+          more:
+          let
+            rules = withKeys (configWith { inherit more; }) "login" "auth";
+            jump = lib.head (builtins.match ".*success=([0-9]+) .*" (lib.head rules));
+          in
+          rule (lib.elemAt rules (lib.toInt jump + 1));
+      in
+      {
+        expr = map after [
+          { }
+          { security.krb5.enable = true; }
+          { services.sssd.enable = true; }
+        ];
+        expected = lib.genList (
+          _: "optional pam_exec.so expose_authtok quiet quiet_log doma-keys-sign-in"
+        ) 3;
+      };
     # It hears of a new one only once the account has it, and costs as much to guess as in Doma Keys.
     a-new-password-gets-to-doma-keys = {
       expr = map rule (withKeys plain "passwd" "password");
