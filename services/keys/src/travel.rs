@@ -528,7 +528,8 @@ pub struct Held {
 /// It is about to be locked. Seals what the repository doesn't have yet for the way.
 pub fn closing(open: &mut Open) -> Held {
     let is_done = open.vault.is_together().unwrap_or_default();
-    let files = match is_in(open) && !is_done {
+    let has_news = open.vault.has_news().unwrap_or(true);
+    let files = match is_in(open) && !is_done && has_news {
         true => open.vault.whole(now()).unwrap_or_else(|error| {
             tracing::warn!("What is new here waits for the next sign-in: {error}");
             None

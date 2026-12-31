@@ -40,6 +40,11 @@ pub(crate) struct Seen {
     pub there: String,
     /// The entries and computers of this one, as they were when a set with exactly those came back from there.
     pub together: String,
+    /// What was there at the last look, by what it [says](Vault::says).
+    pub lies_there: String,
+    /// What this computer has said last, and in whose places it has put that back since. See [`Vault::has_news`].
+    pub said: String,
+    pub put_over: BTreeSet<String>,
 }
 
 pub(crate) struct Kept {
