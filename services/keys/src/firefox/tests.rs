@@ -780,3 +780,21 @@ fn a_password_goes_into_the_login_that_had_only_a_passkey() {
     let kept = firefox.keys.value(&row.id, field::PASSWORD).unwrap();
     assert_eq!(kept.reveal(), "right-horse-1");
 }
+
+/// Whoever lies about the page can't fill the memory of the service.
+#[test]
+fn what_stays_known_is_short() {
+    let long = "x".repeat(100_000);
+    let mut asked: FromPage = serde_json::from_value(click()).unwrap();
+    asked.page.document = Some(long.clone());
+    assert_eq!(number_of(&asked), None);
+    asked.page.document = Some("d-1".into());
+    assert_eq!(number_of(&asked).as_deref(), Some("d-1"));
+    assert_eq!(beginning(&long).len(), 80);
+    assert_eq!(Site::of(&format!("https://{long}.example")), None);
+    let known = Known::default();
+    for site in 0..1000 {
+        known.may_look(&format!("{site}.example"));
+    }
+    assert!(known.lock().looked.len() <= 200 && known.may_look("5.example"));
+}

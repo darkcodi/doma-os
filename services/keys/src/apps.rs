@@ -17,15 +17,15 @@ use crate::old::plain;
 use crate::saved::{LONGEST, to_bytes, to_text};
 use doma_keys::apps::{May, attributes, may, name, of};
 use doma_keys::{
-    Asker, Core, Details, Event, Id, Kind, NewEntry, OldFile, Refusal, Secret, Use, field,
+    Asker, Core, Details, Event, Id, Kind, NewEntry, OldFile, Refusal, Secret, Use, field, old,
 };
 use futures_util::StreamExt;
 use jiff::Timestamp;
 use oo7::Key;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -51,6 +51,12 @@ const GIVEN: Duration = Duration::from_secs(60);
 const KNOWN: Duration = Duration::from_secs(5);
 /// Of one program at the same time. More are only made by one that wants to be in the way.
 const MOST: usize = 64;
+/// The number with which an app and this service agree on a key, and the one with which each message is sealed. **oo7's library takes others for
+/// a mistake of its own and gives up,** and that would be the end of the whole service.
+const LARGEST_NUMBER: usize = 128;
+/// Of all files of oo7 together.
+const MOST_OF_OO7: u64 = 4 * old::LONGEST;
+const START: usize = 16;
 const QUESTIONS: usize = 16;
 
 #[derive(Debug, zbus::DBusError)]
@@ -114,6 +120,13 @@ fn item_path(id: &Id) -> OwnedObjectPath {
 
 fn id_of(item: &OwnedObjectPath) -> Option<Id> {
     Id::parse(item.as_str().rsplit('/').next()?)
+}
+
+/// Each of them only once. Somebody could name the same one a million times.
+fn once(mut paths: Vec<OwnedObjectPath>) -> Vec<OwnedObjectPath> {
+    let mut known = HashSet::new();
+    paths.retain(|path| known.insert(path.clone()));
+    paths
 }
 
 fn has_ended(process: &OwnedFd) -> bool {
@@ -245,15 +258,13 @@ impl Apps {
         let mut files = files.into_iter();
         let missing = || zbus::Error::Failure("The desk has brought no session bus.".into());
         let bus = UnixStream::from(files.next().ok_or_else(missing)?);
-        let old = files.filter_map(|file| read(File::from(file)));
-        let old: Vec<OldFile> = old.collect();
         // Nobody hears anything before that is done. The desk can be here before somebody has signed in, and then it waits, too.
         self.comes.send_modify(|count| *count += 1);
         let apps = self.clone();
         tokio::spawn(async move {
             let opened = apps.open.subscribe().wait_for(|open| *open).await.is_ok();
             let core = apps.core.clone();
-            if opened && let Err(why) = beside(move || core.take_old(old)).await {
+            if opened && let Err(why) = beside(move || core.take_old(read(files))).await {
                 tracing::error!("What oo7 has isn't taken over: {why}");
             }
             apps.comes.send_modify(|count| *count -= 1);
@@ -441,8 +452,11 @@ impl Apps {
                 let what = what(entry);
                 let read = move || {
                     let mut values = core.click(&by, &id, &what, &[field::SAVED])?;
-                    // From now on it is known whose it is, and not only for a month.
-                    core.give_to_app(&id, &name(&by.who))?;
+                    // From now on it is known whose it is, and not only for a month. With a full disk it isn't, and the app needs its
+                    // password all the same.
+                    if let Err(why) = core.give_to_app(&id, &name(&by.who)) {
+                        tracing::warn!("Whose password this is can't be written down: {why}");
+                    }
                     let value = values.pop().ok_or(Refusal::NoSuchEntry)?;
                     Ok(value.1)
                 };
@@ -492,6 +506,9 @@ impl Apps {
         }
         match &session.key {
             None => Ok(to_text(&value)),
+            Some(_) if secret.1.len() != START => {
+                Err(Error::NoSession("It isn't sealed as it has to be.".into()))
+            }
             Some(key) => {
                 let plain = oo7::crypto::decrypt(&*value, key, &secret.1);
                 let mut plain = plain.map_err(|e| Error::NoSession(format!("{e}")))?;
@@ -566,21 +583,34 @@ fn too_much() -> Error {
     Error::Bus(zbus::fdo::Error::LimitsExceeded(why.into()).into())
 }
 
-fn read(file: File) -> Option<OldFile> {
-    // The desk names it. Nothing hangs on that, but it is the name under which it goes back.
-    let place = std::fs::read_link(format!("/proc/self/fd/{}", {
-        use std::os::fd::AsRawFd;
-        file.as_raw_fd()
-    }));
-    let name = place.ok()?.file_name()?.to_str()?.to_owned();
-    let mut bytes = Vec::new();
-    let read = file.take(crate::old::LONGEST).read_to_end(&mut bytes);
-    if let Err(why) = read {
-        tracing::warn!("{name} of oo7 can't be read: {why}");
-        return None;
+/// The files of oo7. They lie in memory, so not more than the service has room for: every program can put something there.
+fn read(files: impl Iterator<Item = OwnedFd>) -> Vec<OldFile> {
+    let mut left = MOST_OF_OO7;
+    let mut read = Vec::new();
+    for file in files.map(File::from) {
+        // The desk names it. Nothing hangs on that, but it is the name under which it goes back.
+        let place = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()));
+        let place = place.unwrap_or_default();
+        let name = place.file_name().unwrap_or_default().to_string_lossy();
+        // oo7 has written a new one meanwhile, and that one comes with the next desk.
+        let name = name.strip_suffix(" (deleted)").unwrap_or(&name).to_owned();
+        if !name.ends_with(".keyring") {
+            continue;
+        }
+        let most = left.min(old::LONGEST);
+        let mut bytes = Vec::new();
+        match file.take(most + 1).read_to_end(&mut bytes) {
+            Ok(length) if length as u64 > most => {
+                tracing::error!("{name} of oo7 is too large, so it isn't taken over.");
+            }
+            Ok(length) => {
+                left -= length as u64;
+                read.push(OldFile { name, bytes });
+            }
+            Err(why) => tracing::warn!("{name} of oo7 can't be read: {why}"),
+        }
     }
-    name.ends_with(".keyring")
-        .then_some(OldFile { name, bytes })
+    read
 }
 
 fn plain_field(entry: &Details, name: &str) -> String {
@@ -616,6 +646,9 @@ impl Service {
             "dh-ietf1024-sha256-aes128-cbc-pkcs7" => {
                 let broken = |e: &dyn std::fmt::Display| Error::NoSession(e.to_string());
                 let theirs = Key::try_from(input).map_err(|e| broken(&e))?;
+                if !(1..=LARGEST_NUMBER).contains(&theirs.as_ref().len()) {
+                    return Err(broken(&"That is no number for a key."));
+                }
                 let ours = Key::generate_private_key().map_err(|e| broken(&e))?;
                 let public = Key::generate_public_key(&ours).map_err(|e| broken(&e))?;
                 let key = Key::generate_aes_key(&ours, &theirs).map_err(|e| broken(&e))?;
@@ -672,7 +705,7 @@ impl Service {
         let who = self.0.caller(bus, &header).await?;
         let all = self.0.all().await?;
         let (mut may, mut wants) = (Vec::new(), Vec::new());
-        for object in objects {
+        for object in once(objects) {
             let id = id_of(&object);
             let entry = all.iter().find(|entry| Some(&entry.row.id) == id.as_ref());
             match entry {
@@ -717,7 +750,7 @@ impl Service {
         let who = self.0.caller(bus, &header).await?;
         let all = self.0.all().await?;
         let mut secrets = HashMap::new();
-        for item in items {
+        for item in once(items) {
             let id = id_of(&item);
             let entry = all.iter().find(|entry| Some(&entry.row.id) == id.as_ref());
             // What is locked is left out, as this interface wants it.
@@ -1109,7 +1142,7 @@ impl Drop for Place {
     }
 }
 
-/// One question for each app whose passwords these are. Returns what the owner has allowed.
+/// One question for each app whose passwords these are, until somebody says no. Returns what the owner has allowed.
 fn ask(core: &dyn Core, by: &Asker, wants: &[Details]) -> Vec<(Id, Secret)> {
     let mut of: BTreeMap<String, Vec<&Details>> = BTreeMap::new();
     for entry in wants {
@@ -1140,7 +1173,10 @@ fn ask(core: &dyn Core, by: &Asker, wants: &[Details]) -> Vec<(Id, Secret)> {
                     given.push((id, secret));
                 }
             }
-            Err(why) => tracing::info!("An app didn't get a password: {why}"),
+            Err(why) => {
+                tracing::info!("An app didn't get a password: {why}");
+                break;
+            }
         }
     }
     given
@@ -1178,7 +1214,7 @@ impl Prompt {
         tokio::spawn(async move {
             let given = tokio::select! {
                 given = answer => given.unwrap_or_default(),
-                // The window stays until the owner answers, and nothing comes of that.
+                // The window stays until the owner answers, and this program gets nothing from that any more.
                 () = over.notified() => Vec::new(),
             };
             let allowed: Vec<_> = given.iter().map(|(id, _)| item_path(id)).collect();

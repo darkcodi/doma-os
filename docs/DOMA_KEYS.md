@@ -34,17 +34,18 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 ### In and out
 
-**Import…** takes an export of 1Password (`.1pux`), a table (CSV) of Firefox, Chrome, Bitwarden, KeePassXC and others, the `.env` file of a project, a private SSH key, and an encrypted copy of Doma Keys. It shows what comes in and names what it has to leave out. Then all of it comes in, or nothing does.
+**Import…** takes an export of 1Password (`.1pux`), a table (CSV) of Firefox, Chrome, Bitwarden, KeePassXC and others, the `.env` file of a project, a private SSH key, and an encrypted copy of Doma Keys. It shows what comes in and names what it has to leave out. Then all of it comes in, or nothing does, also if the power fails in the middle.
 
 - **Twice is no problem.** The same file again changes and doubles nothing, and a login that is there already from another program stays one. A newer file brings the new password, and the one before is in **Earlier values**. A value that you have changed here after the file was made stays.
+- **A `.env` that Doma Keys has been in already** has names such as `doma://shop/STRIPE_KEY` in it. They are left alone, so they never take the place of the real value.
 - **What you have deleted here stays deleted,** and the last page says how many that are.
 - **Not in a file of 1Password:** passkeys, because 1Password doesn't give them away. Attached files aren't taken over either. The entry then says **File in 1Password** with their name.
 - **The file afterwards:** once the 24 words are typed, the last page offers to delete it, without the Trash, where it would lie around. A `.env` and an SSH key stay where they are used.
 - **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched, and the last page has the way to [keeping both the same](#the-same-as-1password).
 
-**Export…** saves an encrypted copy, a table for another password manager, or your SSH keys as files. A window of its own asks before everything goes out at once. Only the 24 words open the copy, so it needs them first, and **Import…** brings it back without undoing anything newer. The table has your logins and nothing else, and the window says how many entries have no place in it.
+**Export…** saves an encrypted copy, a table for another password manager, or your SSH keys as files. A window of its own asks before everything goes out at once. Only the 24 words open the copy, so it needs them first, and **Import…** brings it back without undoing anything newer. If a part of the copy is damaged, the rest comes back, and the last page says how many entries are missing. The table has the name, website, user name, password, one-time code and note of each login and nothing else, and the window says how many entries have no place in it. At most 20 SSH keys go out in a minute, and the others stay ticked for the next click.
 
-**Generator…** makes a password by length, digits and signs, and leaves out letters that look like others. The usual one has 20 letters.
+**Generator…** makes a password by length, digits and signs, and leaves out letters that look like others. The usual one has 20 letters. **Copy** puts it on the clipboard for a minute, also if you close the window.
 
 ### The same as 1Password
 
@@ -332,13 +333,15 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 **A closed vault never says that there is nothing.** An app that hears that makes a new key and writes it over the old one. It waits 20 seconds and then gets the error `IsLocked`. The same goes for a no: the key stays as it is. But Chromium throws away the cookies that it can't read, whatever it hears, so a no to Chromium signs you out of websites.
 
-**Passwords of apps** are an entry each, with the app that has saved it, what the app wants to have back, and the password. The [name of an app](../crates/keys/src/apps.rs) is that of its program or script, and for Electron that of its folder. It is the same after an update, from the Start menu and in a terminal. A tool that hands on what it gets, such as `secret-tool`, counts as the program that has started it. An app that reads its own isn't in the log, because Mail does that every few minutes.
+**Passwords of apps** are an entry each, with the app that has saved it, what the app wants to have back, and the password. The [name of an app](../crates/keys/src/apps.rs) is that of its program or script, and for Electron that of its folder. It is the same after an update, from the Start menu and in a terminal. A tool that hands on what it gets, such as `secret-tool`, counts as the program that has started it. An app that reads or changes its own isn't in the log, because some do that every few minutes, and the log would soon have no room for anything else.
+
+**No app can take the place of the others:** all passwords of apps together may have 32 MB, with their earlier values, because they lie in memory. After that only small ones get in, and what was deleted goes first. A file of oo7 may have 4 MB, eight of them can wait for their password, and what oo7 can't have written stays where it is. Every program can put something there.
 
 **From oo7:** at each sign-in, the desk also hands over oo7's files. The service seals new ones at once and opens them with the password that was just typed. Nobody has written down which app saved those entries. So an app gets without a window what fits its name, such as Chromium what says `chromium`, and from then on the entry is its own. Mail's go only to the real Mail. After 30 days, whatever nobody has fetched is a question for everybody, and a yes makes it that program's own. The window says so. Otherwise a script that runs at night would ask every night.
 
-- **A file that opens with another password** waits, with a line in **To look at**. Until then, an app that finds nothing hears that something is locked.
+- **A file that opens with another password** waits, with a line in **To look at**. Until then, an app that finds nothing hears that something is locked. The same goes for a file that couldn't be saved here, because the disk is full.
 - **oo7's files leave the home folder after 30 days,** and not before the 24 words are typed, because every program could copy them and try passwords elsewhere. The service keeps them, and **Put everything back…** writes them there again before you go to an older Doma. They have what oo7 had, and open with the password that you had then.
-- **oo7 never replaces what is here,** with one exception. If an app has changed in an older Doma exactly what it had there, and nobody has changed it here, the change counts. That is a visit in an older Doma that goes on here, such as a new token of Mail.
+- **oo7 never replaces what is here,** with one exception. If an app has changed in an older Doma exactly what it had there, later than here, and nobody has changed it here, the change counts. That is a visit in an older Doma that goes on here, such as a new token of Mail.
 - **An older Doma without the files makes another key** for Chromium. What was here first still counts then, and the other one is an earlier value with a line in **To look at**. Otherwise Chromium's saved passwords would be gone.
 - **The update must not stop oo7 in the middle of a session.** Its unit and its line for `passwd` stay in the system, however many updates come. Nothing starts it any more. Doma Keys waits for its name on the message bus, and gets it at the next sign-in.
 - **An app that is faster than the desktop** waits, too: `doma-keys-apps` keeps its question on the message bus for up to 30 seconds.
@@ -413,11 +416,13 @@ The token goes only to `api.github.com` and `uploads.github.com`. A request with
 
 ## Firefox
 
-- **A policy installs the add-on** from `/etc/firefox/doma/keys.xpi`. It is about 460 lines, more than a third of them for passkeys. It looks at a field only after a real click or Arrow Down, describes it, and fills it in. Rust decides what the field is for and which entries fit.
+- **A policy installs the add-on** from `/etc/firefox/doma/keys.xpi`. It is about 460 lines, more than a third of them for passkeys. It looks at a field only after a real click, a key in it, or the key in the toolbar, describes it, and fills it in. Rust decides what the field is for and which entries fit. What somebody types leaves the page only after Rust has said that they sign in there.
+- **It finds the messenger** by a link in the home folder, `~/.mozilla/native-messaging-hosts/os.doma.keys.json`, because Firefox looks nowhere else. `doma-firefox-look` puts it into every home folder with a profile, also into that of the room, and replaces nothing. The messenger runs only while there is something to say, and ends a minute later.
 - **Only for this site:** Firefox says the address, and the page can't. An entry fits a host and what is below it, never across names that many share, such as `co.uk`, and only with `https` or on this computer itself, where the port belongs to it. A frame gets what fits the frame.
-- **The list is a window of Doma,** so no page can cover or change it. It opens only if the window with the keyboard belongs to the Firefox that asks. Its first line says for which site it is, and a row whose entry belongs to another host names that. **The click in it is the consent.** While it is open, the compositor gives it the arrows, Enter and Escape from the real keyboard. Nothing that a program sends counts, and nothing in its first half second.
-- **It isn't in the way:** in a field where nothing fits, a click opens nothing. Arrow Down and the key in the toolbar always do. After Escape it stays away until the page is loaded again.
-- **Who the service listens to:** Doma's own messenger below a Firefox that is installed. Any program could put another messenger into Firefox and pass a click on a forum on as one at the bank. Under remote control, Firefox gets nothing. The number at the key is only for the page in front.
+- **The list is a window of Doma,** so no page can cover or change it. It opens only if the window with the keyboard belongs to the Firefox that asks. Its first line says for which site it is, and a row whose entry belongs to another host names that. **The click in it is the consent.** While it is open, the compositor gives it the arrows, Enter and Escape from the real keyboard. Nothing that a program sends counts, and no choice in its first half second. Whoever types on, clicks beside it, scrolls or goes to another window closes it, and Firefox has all keys again.
+- **What comes later is at the end of the list,** such as a login that was made on the phone a moment ago. No other row moves.
+- **It isn't in the way:** in a field where nothing fits, a click opens nothing. Arrow Down always does in a field to sign in with, and the key in the toolbar on every page. After Escape it stays away from this field until the page is loaded again.
+- **Who the service listens to:** Doma's own messenger below a Firefox that is installed. Any program could put another messenger into Firefox and pass a click on a forum on as one at the bank. Under remote control, Firefox gets nothing. **The number at the key comes after a click in the list,** and not before. Otherwise a false Firefox could go through many sites and read where you have logins.
 - **A new login** is offered in a balloon once its field has gone from the page, and not if the field comes back. A program could fake that click. So it only saves what was just typed, and **Replace…** opens a list that no program can click. A login changes at most once in 10 minutes. In a private window, nothing is offered. For each site, at most five forms an hour are looked at, because whether a balloon comes says whether a password is right.
 - **A new password that Doma makes** is on the disk before the page gets it. If you miss the balloon, it is in **To look at**, so nobody is locked out by a password that they never saw.
 - **Passkeys** are kept in the login, one field for each. The service makes and signs them (ES256, the one kind that every site has to take), and a new one is on the disk before the page hears of it. `services/keys-firefox/src/passkeys.rs` has the bytes of the standard, and `services/keys/src/passkeys.rs` who gets what.
@@ -425,7 +430,7 @@ The token goes only to `api.github.com` and `uploads.github.com`. A request with
 - **Whatever isn't for Doma goes on to Firefox,** as if there were no add-on: a site that has no passkey here, the site of somebody else, a frame of another site, a page that wants a key at USB or another kind of key. So a page never hears from Doma why it got nothing. Only after a click it hears that there is one already.
 - **The add-on promises passkeys only while the service answers,** and asks it each time, and never in a frame of another site. Otherwise websites would offer them first where nobody has any.
 - **Secrets for a page** (`prf`, for example to encrypt notes): they are worked out from the key of the passkey, so both computers give the same ones. How that is done can never change.
-- **Mozilla has to sign the add-on.** Until that is done, there is no policy, and the window says that the add-on isn't there yet. **Firefox itself goes on offering to save passwords until then,** also with `keys.firefox = false`. Firefox never goes back to an older add-on, so each one has to work with older and newer services.
+- **Mozilla has to sign the add-on,** which [the owner starts](DEVELOPMENT.md#the-add-on-of-doma-keys). Until that is done, there is no policy, and the window says that the add-on isn't there yet. **Firefox itself goes on offering to save passwords until then,** also with `keys.firefox = false`. Firefox never goes back to an older add-on, so each one has to work with older and newer services. Turned off, the policy says `blocked`, which takes the add-on out of Firefox.
 
 ## Both computers
 
@@ -456,22 +461,22 @@ Each computer signs the set that it writes, because the key alone isn't enough: 
 
 ## What goes in and out
 
-**A file is never read in the window.** `doma-key-reader` gets it as an open file, gives up everything but its memory before it looks at the first byte, and ends after one answer. So a file that takes it over finds nothing else to take, and what the reader had in memory is gone. The window has the entries only until the click on **Import**, and the service writes them all with one step.
+**A file is never read in the window.** `doma-key-reader` gets it as an open file, gives up everything but its memory before it looks at the first byte, and ends after one answer. So a file that takes it over finds nothing else to take, and what the reader had in memory is gone. The window has the entries only until the click on **Import**, and the service writes them all in one step: each file beside its place first, then a list of them, and only then each into its place. After a power cut, the next start finishes what is on that list and throws away what is on none.
 
 **What is the same entry** (`crates/vault/src/import.rs`):
 
 1. The same number from the same program: `1password:<vault>/<item>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
-2. The same site, name and password, or the same key, wherever it came from. It then only gets what it didn't have yet.
+2. The same site, name and password, or the same key, wherever it came from. Every address of an entry counts, because a browser has another login for each. It then only gets what it didn't have yet.
 3. **Two entries that one program has under two numbers stay two,** also with the same password. Otherwise a table would make one of two items that 1Password still has.
 4. A table has no numbers, so its rows get one from their title, site and name.
 
-**A change goes by its time.** If a file says when something changed, and what is here is newer, the value of the file becomes an earlier one. A table says nothing, so there the file counts. Values that are in **Earlier values** already are no news.
+**A change goes by its time.** If a file says when something changed, and what is here is newer, the value of the file becomes an earlier one. A table says nothing, so there the file counts. Values that are in **Earlier values** already are no news. A password that 1Password itself only has among its earlier ones, because somebody uses a passkey there by now, never becomes the one that counts here.
 
-**An SSH key** becomes a file of OpenSSH without a passphrase, whatever form it had. One with a passphrase needs that once.
+**An SSH key** becomes a file of OpenSSH without a passphrase, whatever form it had. One with a passphrase needs that once. A file with a key that is here already changes neither its name nor its note.
 
 **Weak** is worked out without a list of a million passwords: it counts words that can be said aloud, names, years, rows of keys and repetitions for less than letters that a program has drawn (`services/keys/src/checks/weak.rs`). Eight drawn letters and digits are enough, *horsebattery* isn't.
 
-**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about two thousand was meant. What it finds counts for that value only: with another password, the line is gone.
+**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about two thousand was meant. What it finds counts for that value only: with another password, the line is gone. The window also names those whose line you have ignored, because *none of them* would be wrong.
 
 ## Inside: the same as 1Password
 
@@ -528,7 +533,7 @@ It can stop after every step, because of the network, the lock or a power cut. *
 
 | Who | Gets | Doesn't get |
 | --- | --- | --- |
-| **A program that runs as you** | Names of SSH keys, tokens and projects, and what they were used for. Can ask, and gets a pause after three no. Hears on the session bus what apps such as Chromium and `gh` fetch without encryption, and can start Chromium itself. With a false Firefox, up to five guesses an hour for a site whether a login is there | Values, and the list of your logins |
+| **A program that runs as you** | Names of SSH keys, tokens and projects, and what they were used for. For which app and which account a password is saved. Can ask, and gets a pause after three no. Hears on the session bus what apps such as Chromium and `gh` fetch without encryption, and can start Chromium itself. With a false Firefox, up to five guesses an hour for a site whether a login is there | Values, and the list of your logins |
 | **A hook below a `git push` that you typed** | One sign-in at that server, in place of yours | Any other server |
 | **A program that you typed yourself** | It can turn into `gh`, and read or do everyday work at GitHub as if you had typed that. It is in the log | The token, and everything that asks each time |
 | **A program that you allowed to use GitHub once** | What `gh` does every day, for a minute | The token, and everything that asks each time |

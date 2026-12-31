@@ -139,11 +139,35 @@ struct Remembers {
     /// Fields in which somebody has pressed Escape.
     left_alone: VecDeque<(Document, String)>,
     /// The name that somebody has typed or filled in last, by the tab and the site, and the login that it belongs to.
-    names: VecDeque<((i32, i64, String), Instant, String, Option<Id>)>,
+    names: VecDeque<Name>,
     /// When what was sent at a site was looked at.
     looked: HashMap<String, VecDeque<Instant>>,
     /// When the password of a login was changed from here.
     changed: HashMap<Id, Instant>,
+}
+
+/// A tab of one Firefox, and the site that is in it.
+type Tab = (i32, i64, String);
+
+struct Name {
+    tab: Tab,
+    since: Instant,
+    name: String,
+    login: Option<Id>,
+}
+
+/// The number of the document, which Firefox makes and which is short. Whoever lies could fill the memory with something else.
+fn number_of(asked: &FromPage) -> Option<String> {
+    asked
+        .page
+        .document
+        .clone()
+        .filter(|number| number.len() <= 100)
+}
+
+/// As much of a name as the add-on sends.
+fn beginning(text: &str) -> String {
+    text.chars().take(80).collect()
 }
 
 /// Keeps the newest ones.
@@ -167,6 +191,10 @@ impl Known {
             times.retain(|time| time.elapsed() < HOUR);
             !times.is_empty()
         });
+        // Nobody signs in at so many sites in an hour.
+        if known.looked.len() >= 200 && !known.looked.contains_key(site) {
+            return false;
+        }
         let times = known.looked.entry(site.into()).or_default();
         if times.len() >= SAVES {
             return false;
@@ -186,18 +214,28 @@ impl Known {
         is_first
     }
 
-    fn name(&self, at: &(i32, i64, String)) -> Option<(String, Option<Id>)> {
+    fn name(&self, tab: &Tab) -> Option<(String, Option<Id>)> {
         let mut known = self.lock();
-        known.names.retain(|(_, time, ..)| time.elapsed() < NAMES);
+        known.names.retain(|one| one.since.elapsed() < NAMES);
         let mut names = known.names.iter().rev();
-        let (.., name, id) = names.find(|(place, ..)| place == at)?;
-        Some((name.clone(), id.clone()))
+        let one = names.find(|one| one.tab == *tab)?;
+        Some((one.name.clone(), one.login.clone()))
     }
 
-    fn has_name(&self, at: (i32, i64, String), name: &str, id: Option<Id>) {
+    fn has_name(&self, tab: Tab, name: &str, login: Option<Id>) {
         let mut known = self.lock();
-        known.names.retain(|(place, ..)| *place != at);
-        push(&mut known.names, (at, Instant::now(), name.into(), id));
+        known.names.retain(|one| one.tab != tab);
+        let since = Instant::now();
+        let name = name.into();
+        push(
+            &mut known.names,
+            Name {
+                tab,
+                since,
+                name,
+                login,
+            },
+        );
     }
 }
 
@@ -257,10 +295,15 @@ fn is_readable(stream: &UnixStream, patience: Option<Duration>) -> io::Result<bo
 
 fn visit_of(stream: UnixStream, core: Arc<dyn Core>, known: Arc<Known>) -> io::Result<()> {
     let peer = Peer::of(&stream)?;
-    let asker = core.who(peer.process());
-    let Some((firefox, by)) = asker.and_then(|by| Some((firefox_of(&by)?, by))) else {
+    let Some(by) = core.who(peer.process()) else {
+        return Ok(());
+    };
+    let Some(firefox) = firefox_of(&by) else {
         // In the log of the computer and not in that of the owner: every program can do this all day.
-        tracing::warn!("Another program than Doma's messenger in Firefox wanted to be heard.");
+        tracing::warn!(
+            "Another program than Doma's messenger in Firefox wanted to be heard: {}",
+            by.who.by.line
+        );
         return Ok(());
     };
     let is_driven = greet(&stream, &peer)?.is_driven;
@@ -415,7 +458,7 @@ impl Visit {
 
     fn close_list(&self, asked: &FromPage) {
         let mut here = self.here();
-        let form = (asked.page.document.clone(), asked.form);
+        let form = (number_of(asked), asked.form);
         if let Some((_, number)) = here.list.take_if(|(open, _)| *open == form) {
             drop(here);
             self.core.close(number);
@@ -423,10 +466,10 @@ impl Visit {
     }
 
     fn document(&self, asked: &FromPage) -> Option<Document> {
-        Some((self.firefox, asked.page.document.clone()?))
+        Some((self.firefox, number_of(asked)?))
     }
 
-    fn tab(&self, asked: &FromPage, site: &Site) -> (i32, i64, String) {
+    fn tab(&self, asked: &FromPage, site: &Site) -> Tab {
         (self.firefox, asked.page.tab, site.short_name())
     }
 
@@ -463,7 +506,8 @@ impl Visit {
         }
         let name = asked.fields.get(asked.at).map(|field| {
             // Its place too, because a page can leave out everything else.
-            format!("{} {} {} {}", asked.at, field.r#type, field.name, field.id)
+            let parts = [&field.r#type, &field.name, &field.id].map(|part| beginning(part));
+            format!("{} {parts:?}", asked.at)
         });
         let left_alone = self.document(asked).zip(name);
         let is_wanted = is_button || asked.by_key;
@@ -531,7 +575,7 @@ impl Visit {
     fn choose(&self, asks: &Asks<'_>, rows: Vec<Line>) -> Option<(Choice, Does)> {
         let offer = self.offer(asks.asked, &asks.site.name(), &rows);
         let number = offer.number;
-        let form = (asks.asked.page.document.clone(), asks.asked.form);
+        let form = (number_of(asks.asked), asks.asked.form);
         self.here().list = Some((form, number));
         let rows = Mutex::new(rows);
         let lines = || rows.lock().unwrap_or_else(PoisonError::into_inner);
@@ -901,12 +945,12 @@ impl Visit {
             here.pending.clear();
         }
         here.pending
-            .insert((asked.page.document, asked.form), pending);
+            .insert((number_of(&asked), asked.form), pending);
     }
 
     /// The field has come back, so the site didn't take it.
     fn back(&self, asked: &FromPage) {
-        let form = (asked.page.document.clone(), asked.form);
+        let form = (number_of(asked), asked.form);
         let mut here = self.here();
         let offer = here.pending.get_mut(&form).and_then(|one| one.offer.take());
         drop(here);
@@ -916,7 +960,7 @@ impl Visit {
     }
 
     fn gone(&self, asked: &FromPage) {
-        let form = (asked.page.document.clone(), asked.form);
+        let form = (number_of(asked), asked.form);
         let mut here = self.here();
         let Some(one) = here
             .pending

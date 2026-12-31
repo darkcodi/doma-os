@@ -363,10 +363,29 @@ pub fn greet(stream: &UnixStream, peer: &Peer) -> io::Result<Greeting> {
         })
 }
 
+/// The user who has made this socket. In a room, its process has no number, so rustix would only see an error.
+fn listener(stream: &UnixStream) -> io::Result<u32> {
+    // SAFETY: three numbers, and 0 is one of each.
+    let mut who: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+    let into = std::ptr::from_mut(&mut who).cast();
+    let (socket, level, what) = (stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED);
+    // SAFETY: the kernel writes these three numbers, and is told how much room they have.
+    if unsafe { libc::getsockopt(socket, level, what, into, &mut size) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(who.uid)
+}
+
+/// Root, or in a room somebody whom it doesn't know: there is only the owner in there, so it can't be one of the owner's programs.
+fn may_listen(user: u32, own: u32) -> bool {
+    const NOBODY: u32 = 65534;
+    user == 0 || user == NOBODY && own != NOBODY || IS_A_TRIAL && user == own
+}
+
 /// The other side. **Checks who listens before anything is said:** systemd has made the real socket, and nobody but root could.
 pub fn greet_back(stream: &UnixStream, is_driven: bool) -> io::Result<()> {
-    let listens = rustix::net::sockopt::socket_peercred(stream)?.uid;
-    if !(listens.is_root() || IS_A_TRIAL && listens == rustix::process::getuid()) {
+    if !may_listen(listener(stream)?, rustix::process::getuid().as_raw()) {
         return Err(ErrorKind::PermissionDenied.into());
     }
     let greeting = receive::<Greeting>(stream, 1024)?;
@@ -515,6 +534,14 @@ impl Client {
     /// The five letters of each question about leaked passwords.
     pub fn leak_questions(&mut self) -> Result<Vec<String>, Refusal> {
         expect!(self.ask(&Request::LeakQuestions), Leaks)
+    }
+
+    /// Those that were in the list, also the ignored ones. An older service only says what isn't ignored.
+    pub fn found_leaks(&mut self) -> Result<Vec<Hint>, Refusal> {
+        match self.ask(&Request::FoundLeaks) {
+            Err(Refusal::NotKnown) => self.hints(),
+            answer => expect!(answer, Hints),
+        }
     }
 
     /// The key of an app in a room, as bytes. Only for the portal.
@@ -1048,5 +1075,21 @@ pub fn found(core: &dyn Core, find: &Find) -> Result<Row, Refusal> {
         (Some(_), false) => Err(Refusal::Several),
         (None, _) if !core.status().is_open() => Err(Refusal::Locked),
         (None, _) => Err(Refusal::NoSuchEntry),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A room knows only the owner, and the kernel says 65534 there about everybody else, also about root.
+    #[test]
+    fn only_root_makes_the_socket() {
+        assert!(may_listen(0, 1000) && may_listen(65534, 1000));
+        assert!(!may_listen(1001, 1000));
+        // Only in a build for tests.
+        assert_eq!(may_listen(1000, 1000), IS_A_TRIAL);
+        let (one, _other) = UnixStream::pair().unwrap();
+        assert_eq!(listener(&one).unwrap(), rustix::process::getuid().as_raw());
     }
 }

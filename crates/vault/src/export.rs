@@ -33,7 +33,10 @@ impl Vault {
                 "None of your computers has made this copy. Doma leaves it alone.".into(),
             ));
         }
-        let mut done = Imported::default();
+        let mut done = Imported {
+            unread: set.unread,
+            ..Imported::default()
+        };
         let mut new = Vec::new();
         for (path, theirs) in set.entries {
             let shows = crate::is_there(&theirs);
