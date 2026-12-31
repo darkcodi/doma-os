@@ -1,55 +1,38 @@
-# docs/INSTALLER.md, "Where Doma comes from": where Doma comes from is a choice in System Properties. The main branch can be chosen even if
-# GitHub doesn't answer, as here, where there is no network.
+# The old address opens Doma Update. Even offline, choosing a branch alone leaves the profile alone.
 schema = 1
-title = "The main branch of the official repository becomes a change in the profile"
+title = "The old Updates tab leads to the source fields in Doma Update"
 fixture = "studio"
 
 [[step]]
 do = "run"
 command = ["about", "doma:system/updates"]
-wait-ready = true
+wait-ready = false
 
 [[step]]
 do = "wait"
-target = { id = "about.build" }
-until = { name = "Official releases" }
+target = { window = "updates", id = "updates.origin" }
+until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "about.change-build" }
-
-[[step]]
-do = "wait"
-target = { id = "origin.official" }
-until = { checked = true }
-timeout-ms = 10000
+target = { window = "updates", id = "updates.origin" }
 
 [[step]]
 do = "click"
-target = { id = "origin.main" }
+target = { window = "updates", id = "updates.origin.main" }
 
-[[step]]
+[[expect]]
 do = "wait"
-target = { id = "origin.branch" }
+target = { window = "updates", id = "updates.branch" }
 until = { value = "main" }
 timeout-ms = 10000
 
-[[step]]
-do = "click"
-target = { id = "origin.use" }
-
 [[expect]]
-do = "wait"
-target = { id = "origin.use" }
-until = { gone = true }
-timeout-ms = 20000
-
-[[expect]]
-do = "wait"
-target = { id = "about.next-build" }
-timeout-ms = 20000
+do = "check"
+target = { window = "updates", id = "updates.source.use" }
+until = { disabled = true }
 
 [[expect]]
 do = "profile"
-changed = ["build"]
+changed = []

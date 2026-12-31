@@ -1,17 +1,8 @@
 //! The logic of System Properties, without a window.
 //!
 //! [`About::act`] is what a person does, [`About::answer`] and [`About::news`] what the service says. Neither waits. What
-//! has to be asked is in [`About::take_asks`], what has to happen outside in [`About::take_effects`].
-//!
-//! Two things change this computer from here, and both show what they would change first: another Doma build, and on a computer
-//! without a profile, everything from the owner's repository.
-//!
-//! ```text
-//! where Doma comes from ──┐
-//!                         ├──▶ what changes ──▶ done
-//! address of the profile ─┘
-//! ```
-//!
+//! has to be asked is in [`About::take_asks`]. Doma Update handles changing the running build.
+//! A restore from a repository always shows what will change first.
 //! The snapshot that was opened is the one that is used. Nothing here ever reads the address a second time.
 
 mod origin;
@@ -21,21 +12,14 @@ pub use origin::*;
 pub use review::*;
 
 use crate::ask::{Answer, Ask, Asked, Code, Desk, Failure, Load, News, Reply, Ticket};
-use crate::chooser::{self, Chooser, Step};
-use crate::offers::{self, Place};
 use crate::words::{self, place, plain};
-use doma_bus::types::{
-    BuildsAt, Job, JobState, Opened, Pending, PendingState, Sources, Status, Unchecked, Updates,
-};
-use doma_profile::{Change, Computers, Setup, is_official_build};
+use doma_bus::types::{Job, JobState, Opened, Sources, Status, Unchecked};
+use doma_profile::{Change, Setup, is_official_build};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 /// One of the reviews that are open. Stays the same for as long as it is.
 pub type Key = usize;
 
-/// The locked versions, as the list of differences calls them.
-const LOCK: &str = "lock";
 /// Where Control Panel makes a recovery key, and where one is typed in on a computer that can't open anything yet.
 const RECOVERY_KEY: &str = "doma:settings/users/recovery-key";
 /// Names of others are cut, or they could push everything else out of a sentence.
@@ -52,10 +36,8 @@ fn short(name: &str) -> String {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Act {
-    /// **Change…** at the Doma build.
-    ChangeBuild,
-    /// Puts a new build in place, once it is ready.
-    Activate,
+    /// Show the same Doma Update window as the Start menu.
+    Updates,
     TryAgain,
     CloseAbout,
     /// One of the tabs of System Properties.
@@ -81,34 +63,10 @@ pub enum Act {
     Computer(String),
     CloseSource,
 
-    /// Where Doma comes from.
-    Source(Source),
-    /// A line in the menu of branches.
-    Branch(usize),
-    Repository(String),
-    /// The address of the repository is complete.
-    RepositoryDone,
-    Folder(String),
-    Browse,
-    UseSource,
-    CloseOrigin,
-
-    /// Looks for a newer version.
-    Check,
-    Update,
-    /// Ends that, before anything has changed.
-    StopUpdate,
-    /// The menu of **Other versions…** opens.
-    Versions,
-    /// The build of one of them.
-    Version(String),
-
     /// The click that makes it so.
     UseNow(Key),
     ShowChanges(Key),
     CloseUse(Key),
-
-    Chooser(chooser::Act),
 }
 
 /// The tabs of System Properties.
@@ -118,18 +76,11 @@ pub enum Tab {
     General,
     Name,
     Hardware,
-    Updates,
     Advanced,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
-        Tab::General,
-        Tab::Name,
-        Tab::Hardware,
-        Tab::Updates,
-        Tab::Advanced,
-    ];
+    pub const ALL: [Tab; 4] = [Tab::General, Tab::Name, Tab::Hardware, Tab::Advanced];
 
     /// What it is called in an address and in what is saved: `doma:system/hardware`.
     pub fn key(self) -> &'static str {
@@ -137,7 +88,6 @@ impl Tab {
             Tab::General => "general",
             Tab::Name => "name",
             Tab::Hardware => "hardware",
-            Tab::Updates => "updates",
             Tab::Advanced => "advanced",
         }
     }
@@ -146,20 +96,12 @@ impl Tab {
             Tab::General => "General",
             Tab::Name => "Computer name",
             Tab::Hardware => "Hardware",
-            Tab::Updates => "Updates",
             Tab::Advanced => "Advanced",
         }
     }
     pub fn named(key: &str) -> Option<Tab> {
         Tab::ALL.into_iter().find(|tab| tab.key() == key)
     }
-}
-
-/// What has to happen outside of the model.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Effect {
-    /// Ask what there is of Doma, and answer with [`About::offered`].
-    Ask(Ticket, offers::Ask),
 }
 
 /// The window **Restore your setup**.
@@ -197,8 +139,6 @@ impl SourceDialog {
 pub struct Review {
     pub key: Key,
     pub opened: Opened,
-    /// Everything from the owner's repository. Otherwise it is another Doma build for the profile of this computer.
-    pub restores: bool,
     pub state: UseState,
 }
 
@@ -215,17 +155,6 @@ pub enum UseState {
     Failed(Failure),
 }
 
-/// The line below **Doma build** while another one is on its way.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NextBuild {
-    pub text: String,
-    /// That it needs a restart, and why.
-    pub restart: Option<String>,
-    pub percent: Option<u8>,
-    pub can_activate: bool,
-    pub failed: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Why {
     Sources,
@@ -234,55 +163,28 @@ enum Why {
     Open,
     /// Whether its build is an official release.
     Check(Key),
-    Apply,
     /// This computer gets another name.
     Rename,
     Build,
-    Activate,
     Job(String),
     Use(Key),
-    Folder,
-    /// **Stop** beside the newer version.
-    Stop,
     Aside,
 }
 
 #[derive(Debug)]
 pub struct About {
     desk: Desk<Why>,
-    effects: Vec<Effect>,
     about_open: bool,
     /// The one in front.
     tab: Tab,
     name: Naming,
     sources: Load<Sources>,
-    updates: Load<Updates>,
-    /// What repositories offer, as far as somebody wanted to know.
-    offers: BTreeMap<Place, Load<BuildsAt>>,
-    offers_open: BTreeMap<Ticket, offers::Ask>,
-    next_offer: Ticket,
-    /// Doma looks for a newer version.
-    checking: bool,
-    /// What the look is doing now.
-    looking: Option<String>,
-    /// The newer version is being downloaded, tried out and taken into the profile. Another window can have begun that.
-    getting: Option<Job>,
-    /// This one has begun it, and goes on with it afterwards.
-    taking: bool,
-    /// **Stop** was clicked, and it hasn't ended yet.
-    stopping: bool,
     status: Status,
     setup: Option<Box<Setup>>,
     dialog: Option<SourceDialog>,
-    /// Never at the same time as `dialog`.
-    origin: Option<OriginDialog>,
     reviews: Vec<Review>,
     next: Key,
-    /// For the folder with the source of a build.
-    chooser: Option<Box<Chooser>>,
-    working: Option<Job>,
     note: Option<Failure>,
-    gone: bool,
 }
 
 /// What survives a restart of the app.
@@ -294,7 +196,9 @@ pub struct Saved {
     tab: String,
     /// The address in the open dialog.
     address: Option<String>,
-    origin: Option<OriginDialog>,
+    /// A previous System Properties session could leave its source dialog open.
+    #[serde(skip_serializing)]
+    origin: Option<serde_json::Value>,
     reviews: Vec<SavedReview>,
 }
 
@@ -322,47 +226,34 @@ impl About {
         let saved = saved.unwrap_or_default();
         let mut about = About {
             desk: Desk::default(),
-            effects: Vec::new(),
             about_open: !saved.about_closed && address.is_none(),
             tab: Tab::named(&saved.tab).unwrap_or_default(),
             name: Naming::default(),
             sources: Load::Loading,
-            updates: Load::Loading,
-            offers: BTreeMap::new(),
-            offers_open: BTreeMap::new(),
-            next_offer: 1,
-            checking: false,
-            looking: None,
-            getting: None,
-            taking: false,
-            stopping: false,
             status: Status::default(),
             setup: None,
             dialog: None,
-            origin: None,
             reviews: Vec::new(),
             next: 1,
-            chooser: None,
-            working: None,
             note: None,
-            gone: false,
         };
         about.ask_all();
-        for saved in saved.reviews {
-            let key = about.add(saved.opened, saved.restores);
+        let updates = saved.tab == "updates"
+            || saved.origin.is_some()
+            || saved.reviews.iter().any(|r| !r.restores);
+        for saved in saved.reviews.into_iter().filter(|r| r.restores) {
+            let key = about.add(saved.opened);
             if let Some(job) = saved.job {
                 about.set_use(key, UseState::Working(Some(started(job.clone()))));
                 about.desk.ask(Why::Job(job.clone()), Ask::Job(job));
             }
         }
-        match (address.or(saved.address), saved.origin) {
-            (Some(address), _) => about.show_dialog(address),
-            (None, Some(origin)) => {
-                about.origin = Some(origin);
-                about.ask_there();
-            }
-            // Whoever closed the last window and opens the app again wants to see it.
-            (None, None) => about.about_open |= about.reviews.is_empty(),
+        if let Some(address) = address.or(saved.address) {
+            about.show_dialog(address);
+        } else if updates {
+            about.act(Act::Updates);
+        } else {
+            about.about_open |= about.reviews.is_empty();
         }
         about
     }
@@ -370,7 +261,7 @@ impl About {
     pub fn save(&self) -> Saved {
         let reviews = self.reviews.iter().map(|review| SavedReview {
             opened: review.opened.clone(),
-            restores: review.restores,
+            restores: true,
             job: match &review.state {
                 UseState::Working(Some(job)) => Some(job.id.clone()),
                 _ => None,
@@ -380,7 +271,7 @@ impl About {
             about_closed: !self.about_open,
             tab: self.tab.key().into(),
             address: self.dialog.as_ref().map(|d| d.address.clone()),
-            origin: self.origin.clone(),
+            origin: None,
             reviews: reviews.collect(),
         }
     }
@@ -401,7 +292,6 @@ impl About {
         self.desk.ask_anew(Why::Sources, Ask::Sources);
         self.desk.ask_anew(Why::Status, Ask::Status);
         self.desk.ask_anew(Why::Setup, Ask::Setup);
-        self.ask_offers(offers::Ask::Updates);
     }
 
     // What the view shows
@@ -423,7 +313,6 @@ impl About {
     pub fn is_over(&self) -> bool {
         !self.about_open
             && self.dialog.is_none()
-            && self.origin.is_none()
             && self.reviews.is_empty()
             // The last words to the service still have to go out.
             && !self.desk.is_waiting(|why| *why == Why::Aside)
@@ -439,9 +328,6 @@ impl About {
     }
     fn review_mut(&mut self, key: Key) -> Option<&mut Review> {
         self.reviews.iter_mut().find(|review| review.key == key)
-    }
-    pub fn chooser(&self) -> Option<&Chooser> {
-        self.chooser.as_deref()
     }
     pub fn computer(&self) -> Option<&str> {
         self.status.computer.as_deref()
@@ -465,74 +351,16 @@ impl About {
         }
     }
 
-    /// Another Doma. What was added to a branch only changes the locked versions.
-    fn pending_build(&self) -> Option<&Pending> {
-        let find = |key: &str| {
-            let mut pending = self.status.pending.iter();
-            pending.find(|p| p.difference.key == key)
-        };
-        find("build").or_else(|| find(LOCK))
-    }
-
-    /// The build that waits to be the running one.
-    pub fn next_build(&self) -> Option<NextBuild> {
-        let pending = self.pending_build()?;
-        let wanted = self.setup.as_ref().map(|s| build_words(&s.build));
-        let wanted = match pending.difference.key.as_str() {
-            LOCK => "the update".into(),
-            _ => wanted.unwrap_or_else(|| plain(&pending.difference.text)),
-        };
-        let activating = matches!(&self.working, Some(job) if job.kind == "activate");
-        let compiling = self.working.as_ref().map(|job| job.text.as_str());
-        let compiling = compiling.filter(|text| text.starts_with("Compiling Doma"));
-        let (text, can_activate) = match pending.state {
-            PendingState::Failed => {
-                let error = pending.error.as_deref().unwrap_or("The build failed.");
-                (plain(error), false)
-            }
-            _ if activating => (format!("Switching to {wanted}"), false),
-            PendingState::Waiting => (format!("{wanted} waits to be built"), false),
-            // Its finished programs aren't there. Whoever waits should know that this isn't a matter of minutes.
-            PendingState::Building if compiling.is_some() => (plain(compiling?), false),
-            PendingState::Building => (format!("Building {wanted}"), false),
-            PendingState::Built => (format!("{wanted} is ready"), true),
-            PendingState::NeedsRestart => (format!("{wanted} starts with the next restart"), false),
-            PendingState::NeedsSignIn => (format!("{wanted} starts when you sign in again"), false),
-        };
-        let can_activate = can_activate && pending.snapshot.is_some();
-        Some(NextBuild {
-            restart: self.status.restart.clone().filter(|_| can_activate),
-            // An address stays as it is.
-            text: match text.strip_prefix("the ") {
-                Some(rest) => format!("The {rest}"),
-                None => text,
-            },
-            percent: self
-                .working
-                .as_ref()
-                .filter(|_| pending.state == PendingState::Building || activating)
-                .and_then(|job| job.percent),
-            can_activate,
-            failed: pending.state == PendingState::Failed,
-        })
-    }
-
     // Asking
 
     pub fn take_asks(&mut self) -> Vec<Asked> {
         self.desk.take()
     }
-    pub fn take_effects(&mut self) -> Vec<Effect> {
-        std::mem::take(&mut self.effects)
-    }
 
     /// There is one at a time, and whatever the one before was waiting for doesn't matter any more.
     fn close_dialogs(&mut self) {
         self.dialog = None;
-        self.origin = None;
-        self.chooser = None;
-        self.desk
-            .forget(|why| matches!(why, Why::Open | Why::Apply));
+        self.desk.forget(|why| *why == Why::Open);
     }
 
     fn show_dialog(&mut self, address: String) {
@@ -543,13 +371,12 @@ impl About {
         });
     }
 
-    fn add(&mut self, opened: Opened, restores: bool) -> Key {
+    fn add(&mut self, opened: Opened) -> Key {
         let key = self.next;
         self.next += 1;
         self.reviews.push(Review {
             key,
             opened,
-            restores,
             state: UseState::Reviewing,
         });
         self.check_build(key);
@@ -595,16 +422,7 @@ impl About {
 
     pub fn act(&mut self, act: Act) {
         match act {
-            Act::ChangeBuild => self.show_origin(),
-            Act::Activate => {
-                let snapshot = self.pending_build().and_then(|p| p.snapshot.clone());
-                if let (Some(snapshot), true) =
-                    (snapshot, self.next_build().is_some_and(|b| b.can_activate))
-                {
-                    self.note = None;
-                    self.desk.ask_anew(Why::Activate, Ask::Activate(snapshot));
-                }
-            }
+            Act::Updates => self.show("updates", None),
             Act::TryAgain => {
                 self.note = None;
                 self.sources = Load::Loading;
@@ -636,18 +454,6 @@ impl About {
                     self.desk.forget(|why| *why == Why::Open);
                 }
             }
-            Act::Browse if self.origin.is_some() => {
-                let what = chooser::What::There {
-                    files: false,
-                    folders: true,
-                    many: false,
-                };
-                let chooser = Chooser::new("The source of a Doma build", "Open", what, "~");
-                self.desk
-                    .ask_anew(Why::Folder, Ask::Folder(chooser.folder.clone()));
-                self.chooser = Some(Box::new(chooser));
-            }
-            Act::Browse => {}
             Act::Go => self.go(),
             Act::Computer(name) => {
                 if let Some(SourceDialog {
@@ -659,19 +465,7 @@ impl About {
                     *chosen = Some(name);
                 }
             }
-            Act::CloseSource | Act::CloseOrigin => self.close_dialogs(),
-            Act::Source(source) => self.choose_source(source),
-            Act::Branch(at) => self.choose_branch(at),
-            Act::Repository(text) => self.type_repository(text),
-            Act::RepositoryDone => self.ask_there(),
-            Act::Folder(text) => self.type_folder(text),
-            Act::UseSource => self.use_source(),
-            Act::Check => self.check(),
-            Act::Update => self.update(),
-            Act::StopUpdate => self.stop(),
-            Act::Versions => self.look_for_versions(),
-            Act::Version(build) => self.use_version(build),
-
+            Act::CloseSource => self.close_dialogs(),
             Act::UseNow(key) => {
                 if let Some(review) = self.review_mut(key)
                     && review.can_confirm()
@@ -684,26 +478,6 @@ impl About {
             Act::ShowChanges(_) => self.show("changes", None),
             // The service goes on by itself, and Your changes shows how far it is.
             Act::CloseUse(key) => self.reviews.retain(|review| review.key != key),
-
-            Act::Chooser(act) => {
-                let Some(chooser) = &mut self.chooser else {
-                    return;
-                };
-                match chooser.act(act) {
-                    Step::Stay => {}
-                    Step::Look => {
-                        let folder = chooser.folder.clone();
-                        self.desk.ask_anew(Why::Folder, Ask::Folder(folder));
-                    }
-                    Step::Cancelled => self.chooser = None,
-                    Step::Chosen(paths) => {
-                        self.chooser = None;
-                        if let Some(path) = paths.into_iter().next() {
-                            self.type_folder(path);
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -769,12 +543,6 @@ impl About {
 
             (Why::Open, reply) => self.opened(reply),
             (Why::Check(key), reply) => self.checked_build(key, reply),
-            (Why::Apply, Ok(_)) => {
-                self.origin = None;
-                self.desk.ask_anew(Why::Status, Ask::Status);
-                self.desk.ask_anew(Why::Setup, Ask::Setup);
-                self.desk.ask_anew(Why::Build, Ask::Build);
-            }
             (Why::Rename, Ok(_)) => {
                 self.name = Naming::default();
                 self.desk.ask_anew(Why::Status, Ask::Status);
@@ -785,14 +553,10 @@ impl About {
                 // Whoever has said no knows why.
                 self.name.problem = (failure.code != Code::Refused).then_some(failure.text);
             }
-            (Why::Apply, Err(failure)) => match &mut self.origin {
-                Some(dialog) => dialog.step = OriginStep::Failed(failure),
-                None => self.note = Some(failure),
-            },
-            (Why::Build | Why::Activate, Ok(Answer::Name(job))) => {
+            (Why::Build, Ok(Answer::Name(job))) => {
                 self.desk.ask(Why::Job(job.clone()), Ask::Job(job));
             }
-            (Why::Build | Why::Activate, reply) => self.note = Some(failure(reply)),
+            (Why::Build, reply) => self.note = Some(failure(reply)),
 
             (Why::Job(_), Ok(Answer::Job(job))) => self.moved(job),
             (Why::Job(id), Err(f)) if f.code == Code::NotFound => {
@@ -805,17 +569,10 @@ impl About {
                 self.set_use(key, UseState::Working(Some(started(job))));
             }
             (Why::Use(key), reply) => self.set_use(key, UseState::Failed(failure(reply))),
-            (Why::Folder, reply) => {
-                if let Some(chooser) = &mut self.chooser {
-                    chooser.seen(match reply {
-                        Ok(Answer::Entries(entries)) => Ok(entries),
-                        reply => Err(failure(reply)),
-                    });
-                }
+            (Why::Aside, Err(failure)) => {
+                self.about_open = true;
+                self.note = Some(failure);
             }
-            // It is over, or about to be. Its job says how.
-            (Why::Stop, reply) => self.stopping &= reply.is_ok(),
-            (Why::Aside, Err(failure)) => self.note = Some(failure),
             (Why::Aside, Ok(_)) => {}
         }
     }
@@ -825,16 +582,6 @@ impl About {
     }
 
     fn opened(&mut self, reply: Reply) {
-        if let Some(dialog) = &mut self.origin {
-            match reply {
-                Ok(Answer::Opened(opened)) if !opened.snapshot.is_empty() => {
-                    self.origin = None;
-                    self.add(*opened, false);
-                }
-                reply => dialog.step = OriginStep::Failed(failure(reply)),
-            }
-            return;
-        }
         let Some(dialog) = &mut self.dialog else {
             return;
         };
@@ -853,7 +600,7 @@ impl About {
             }
             Ok(Answer::Opened(opened)) => {
                 self.dialog = None;
-                self.add(*opened, true);
+                self.add(*opened);
             }
             reply => dialog.step = SourceStep::Failed(failure(reply)),
         }
@@ -888,9 +635,6 @@ impl About {
 
     /// The service came back and doesn't know this job any more.
     fn lost_job(&mut self, id: &str) {
-        if self.working.as_ref().is_some_and(|j| j.id == id) {
-            self.working = None;
-        }
         for review in &mut self.reviews {
             if matches!(&review.state, UseState::Working(Some(job)) if job.id == id) {
                 review.state = UseState::Failed(Failure::new(
@@ -903,7 +647,6 @@ impl About {
 
     /// A job moved on.
     fn moved(&mut self, job: Job) {
-        let over = !matches!(job.state, JobState::Running | JobState::Waiting);
         if let Some(review) = self.reviews.iter_mut().find(
             |review| matches!(&review.state, UseState::Working(Some(ours)) if ours.id == job.id),
         ) {
@@ -919,28 +662,6 @@ impl About {
                 JobState::Cancelled => UseState::Reviewing,
                 JobState::Failed => UseState::Failed(error(job)),
             };
-            return;
-        }
-        if matches!(&*job.kind, "look-for-updates" | "update") {
-            self.versions_moved(job);
-        } else if job.kind == "build" || job.kind == "activate" {
-            // An older one can still wait for apps, and has nothing to do with the system.
-            if self
-                .working
-                .as_ref()
-                .is_some_and(|w| begun(w) > begun(&job))
-            {
-                return;
-            }
-            if job.state == JobState::Failed {
-                // A failed build is in the status, with its reason. Nobody else says why a switch failed.
-                if job.kind == "activate" {
-                    self.note = Some(error(job));
-                }
-                self.working = None;
-            } else {
-                self.working = (!over).then_some(job);
-            }
         }
     }
 
@@ -955,11 +676,9 @@ impl About {
             News::StatusChanged => {
                 self.desk.ask_anew(Why::Status, Ask::Status);
                 self.desk.ask_anew(Why::Sources, Ask::Sources);
-                self.ask_offers(offers::Ask::Updates);
             }
             News::Gone => self.service_gone(),
             News::Back => {
-                self.gone = false;
                 self.note = None;
                 self.ask_all();
                 // The service may have ended before it had an answer.
@@ -972,7 +691,6 @@ impl About {
                         UseState::Working(Some(job)) => Some(job.id.clone()),
                         _ => None,
                     });
-                let jobs = jobs.chain(self.working.as_ref().map(|j| j.id.clone()));
                 for job in jobs.collect::<Vec<_>>() {
                     self.desk.ask_anew(Why::Job(job.clone()), Ask::Job(job));
                 }
@@ -981,19 +699,11 @@ impl About {
     }
 
     fn service_gone(&mut self) {
-        self.gone = true;
-        // Its jobs ended with it.
-        self.checking = false;
-        self.getting = None;
-        self.taking = false;
-        self.stopping = false;
         for why in self.desk.give_up() {
             match why {
-                Why::Open | Why::Apply => {
+                Why::Open => {
                     if let Some(dialog) = &mut self.dialog {
                         dialog.step = SourceStep::Failed(Failure::gone());
-                    } else if let Some(dialog) = &mut self.origin {
-                        dialog.step = OriginStep::Failed(Failure::gone());
                     } else {
                         self.note = Some(Failure::gone());
                     }
@@ -1003,15 +713,13 @@ impl About {
                     self.name.problem = Some(Failure::gone().text);
                 }
                 Why::Use(key) => self.set_use(key, UseState::Failed(Failure::gone())),
-                Why::Build | Why::Activate => self.note = Some(Failure::gone()),
+                Why::Build => self.note = Some(Failure::gone()),
                 // Asked again when it is back.
                 Why::Sources
                 | Why::Status
                 | Why::Setup
                 | Why::Job(_)
                 | Why::Check(_)
-                | Why::Folder
-                | Why::Stop
                 | Why::Aside => {}
             }
         }
@@ -1036,11 +744,6 @@ fn started(id: String) -> Job {
         code: None,
         result: None,
     }
-}
-
-/// Jobs are numbered in the order in which they start.
-fn begun(job: &Job) -> Option<u64> {
-    job.id.rsplit('-').next()?.parse().ok()
 }
 
 fn error(job: Job) -> Failure {

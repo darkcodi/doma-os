@@ -2,8 +2,7 @@
 
 use crate::fold::fold;
 use crate::model::{
-    About, Icon as LineIcon, Key, Line, Newer, OriginDialog, OriginStep, Review, Source,
-    SourceDialog, SourceStep, UseState, lines,
+    About, Icon as LineIcon, Key, Line, Review, SourceDialog, SourceStep, UseState, lines,
 };
 use crate::sheet;
 use crate::ui::{self, app_icon};
@@ -15,13 +14,7 @@ use std::collections::HashMap;
 
 /// The control IDs, all in one place. Those of the design come from there.
 pub mod ids {
-    pub const CHANGE_BUILD: &str = "about.change-build";
-    pub const ACTIVATE: &str = "about.activate";
     pub const TRY_AGAIN: &str = "about.try-again";
-    pub const VERSIONS: &str = "about.versions";
-    pub const CHECK: &str = "about.check";
-    pub const UPDATE: &str = "about.update";
-    pub const STOP: &str = "about.stop";
     /// The tabs, and in front of the name of one.
     pub const TABS: &str = "about.tabs";
     pub const TAB: &str = "about.tab.";
@@ -33,19 +26,6 @@ pub mod ids {
     pub const HISTORY: &str = "about.history";
     pub const RECOVERY_KEY: &str = "about.recovery-key";
     pub const EVENTS: &str = "about.event-viewer";
-
-    pub const OFFICIAL: &str = "origin.official";
-    pub const MAIN: &str = "origin.main";
-    pub const FORK: &str = "origin.fork";
-    pub const FORK_MAIN: &str = "origin.forkMain";
-    pub const FOLDER: &str = "origin.folder";
-    pub const BRANCH: &str = "origin.branch";
-    pub const REPOSITORY: &str = "origin.repo";
-    pub const THEIR_BRANCH: &str = "origin.their-branch";
-    pub const FOLDER_PATH: &str = "origin.dir";
-    pub const FOLDER_BROWSE: &str = "origin.browse";
-    pub const ORIGIN_CANCEL: &str = "origin.cancel";
-    pub const USE_ORIGIN: &str = "origin.use";
 
     pub const ADDRESS: &str = "source.address";
     pub const COMPUTER: &str = "source.computer.";
@@ -64,8 +44,6 @@ pub mod ids {
 pub mod windows {
     pub const ABOUT: &str = "about";
     pub const SOURCE: &str = "source";
-    pub const ORIGIN: &str = "origin";
-    pub const CHOOSER: &str = "question";
     pub const USE: &str = "use-";
 }
 
@@ -94,10 +72,7 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
     }
     for review in about.reviews() {
         let key = format!("{}{}", windows::USE, review.key);
-        let title = match review.restores {
-            true => "Restore your setup",
-            false => "Change Doma",
-        };
+        let title = "Restore your setup";
         list.push(WindowSpec::new(key, title, 500.0, 443.0).min_size(460.0, 360.0));
     }
     let parent = about.is_about_open().then_some(windows::ABOUT);
@@ -108,22 +83,6 @@ pub fn all_windows(about: &About) -> Vec<WindowSpec> {
             "Restore your setup",
             parent,
             width,
-        ));
-    }
-    if about.origin().is_some() {
-        let width = open.origin[0];
-        list.push(question_window(
-            windows::ORIGIN,
-            "Doma build",
-            parent,
-            width,
-        ));
-    }
-    if let Some(chooser) = about.chooser() {
-        list.push(ui::chooser_window(
-            windows::CHOOSER,
-            chooser,
-            Some(windows::ORIGIN),
         ));
     }
     list
@@ -154,47 +113,6 @@ pub fn trouble_line(about: &About) -> Option<View> {
     Some(line.gap(10.0).rigid())
 }
 
-/// Which Doma runs, and where it comes from.
-pub fn build_line(about: &About) -> View {
-    let (build, from) = about.build();
-    let comma = if from.is_empty() { "" } else { ", " };
-    row([
-        row([label("about.build", build), text(comma)])
-            .gap(0.0)
-            .rigid(),
-        label("about.build-from", from.as_str())
-            .cut_middle()
-            .tooltip(from),
-    ])
-    .gap(0.0)
-}
-
-/// A newer Doma, or the one that is on its way. Nothing as long as nobody knows.
-pub fn newer_lines(about: &About, cx: &ViewCx) -> Vec<View> {
-    let mut lines = Vec::new();
-    lines.extend(about.newer(cx.now()).map(newer_view));
-    if let Some(next) = about.next_build() {
-        let words = label("about.next-build", next.text.as_str()).tooltip(next.text.as_str());
-        let words = match next.failed {
-            true => words.ink(Paint::No),
-            false => words,
-        };
-        let mut parts = vec![words.grow()];
-        if let Some(percent) = next.percent {
-            parts.push(how_far("about.progress", percent).width(90.0));
-        }
-        if next.can_activate {
-            parts.push(button(ids::ACTIVATE, "Activate"));
-        }
-        lines.push(row(parts).gap(10.0).min_height(23.0));
-        lines.extend(
-            next.restart
-                .map(|restart| label("about.needs-restart", restart).wrapped()),
-        );
-    }
-    lines
-}
-
 /// The running version of the profile.
 pub fn profile_line(about: &About) -> View {
     let (message, revision) = about.profile();
@@ -205,165 +123,6 @@ pub fn profile_line(about: &About) -> View {
             .rigid()
     });
     row([message].into_iter().chain(revision)).gap(0.0)
-}
-
-/// What is new, and what can be done about it.
-fn newer_view(newer: Newer) -> View {
-    let mut all = Vec::new();
-    if newer.others {
-        all.push(button(ids::VERSIONS, "Other versions…").with_menu());
-    }
-    if newer.check {
-        all.push(button(ids::CHECK, "Check now"));
-    }
-    if newer.update {
-        all.push(button(ids::UPDATE, "Update"));
-    }
-    if let Some(can) = newer.stop {
-        all.push(button(ids::STOP, "Stop").enabled(can));
-    }
-    let mut parts = vec![
-        label("about.newer", newer.title).wrapped(),
-        label("about.newer-text", newer.text)
-            .wrapped()
-            .busy(newer.busy),
-    ];
-    if let Some(percent) = newer.percent {
-        parts.push(how_far("about.getting", percent).margins(6.0, 0.0, 0.0, 0.0));
-    }
-    if !all.is_empty() {
-        parts.push(buttons(all).margins(8.0, 0.0, 0.0, 0.0));
-    }
-    column(parts)
-}
-
-// Doma build
-
-pub fn radio_of(source: Source) -> &'static str {
-    match source {
-        Source::Releases => ids::OFFICIAL,
-        Source::Branch => ids::MAIN,
-        Source::ForkReleases => ids::FORK,
-        Source::ForkBranch => ids::FORK_MAIN,
-        Source::Folder => ids::FOLDER,
-    }
-}
-
-pub fn origin_view(about: &About, dialog: &OriginDialog) -> View {
-    let source = dialog.source;
-    let own = doma_profile::repository_name(doma_profile::OFFICIAL_REPOSITORY);
-    let sources = [
-        (
-            Source::Releases,
-            "Official releases".into(),
-            format!("Finished versions from {own}."),
-        ),
-        (
-            Source::Branch,
-            about.branch_words(Source::Branch),
-            "The newest changes, before they are released. Less tested.".into(),
-        ),
-        (
-            Source::ForkReleases,
-            "Fork releases".into(),
-            "Finished versions from somebody else’s repository.".into(),
-        ),
-        (
-            Source::ForkBranch,
-            about.branch_words(Source::ForkBranch),
-            "The newest changes from somebody else’s repository.".into(),
-        ),
-        (
-            Source::Folder,
-            "Folder".into(),
-            "Source on this computer. It is compiled here.".into(),
-        ),
-    ];
-    let sources = sources.map(|(one, name, about): (Source, String, String)| {
-        column([
-            radio(radio_of(one), name, source == one),
-            note(about).margins(0.0, 0.0, 0.0, 19.0),
-        ])
-    });
-
-    // All fields keep their places. Those that the choice doesn't need are off.
-    let has_branch = matches!(source, Source::Branch | Source::ForkBranch);
-    let (branches, chosen) = about.branches(source);
-    let branch = match source {
-        Source::ForkBranch => ids::THEIR_BRANCH,
-        _ => ids::BRANCH,
-    };
-    let branch = match has_branch {
-        true => drop_down(branch, Some(chosen), branches),
-        false => drop_down(branch, None, Vec::<String>::new()).disabled(true),
-    };
-    let fields = form([
-        line(
-            "Repository:",
-            text_field(ids::REPOSITORY, dialog.repository.as_str())
-                .name("Repository")
-                .hint("owner/name")
-                .tells_leave()
-                .enabled(source.is_fork())
-                .grow(),
-        ),
-        line("Branch:", branch.name("Branch").grow()),
-        line(
-            "Folder:",
-            row([
-                text_field(ids::FOLDER_PATH, dialog.folder.as_str())
-                    .name("Folder")
-                    .enabled(source == Source::Folder)
-                    .grow(),
-                button(ids::FOLDER_BROWSE, "Browse…").enabled(source == Source::Folder),
-            ])
-            .gap(6.0)
-            .grow(),
-        ),
-    ]);
-
-    let mut remarks = Vec::new();
-    if let Some(remark) = about.remark() {
-        let words = match remark.trouble {
-            true => ui::trouble("origin.status", &remark.text),
-            false => label("origin.status", remark.text).wrapped(),
-        };
-        remarks.push(words.busy(remark.busy));
-    }
-    if source.is_fork() {
-        remarks.push(paragraph(
-            "Only choose somebody you trust. They decide what runs here.",
-        ));
-    }
-    let state = match &dialog.step {
-        OriginStep::Choosing => "Nothing is installed yet.",
-        OriginStep::Waiting => "Looking for the newest one",
-        OriginStep::Working if source == Source::Folder => "Reading it",
-        OriginStep::Working => "Changing your profile",
-        OriginStep::Failed(failure) => {
-            remarks.push(ui::trouble("origin.trouble", &plain(&failure.text)));
-            "Nothing is installed yet."
-        }
-    };
-    let busy = matches!(dialog.step, OriginStep::Waiting | OriginStep::Working);
-    let title = "Where does Doma come from?";
-    doma_toolkit::dialog(
-        "doma",
-        [
-            text(title).margins(0.0, 0.0, 10.0, 0.0),
-            radios("origin.sources", title, sources).gap(6.0),
-            fields.margins(14.0, 0.0, 8.0, 0.0),
-            column(remarks).min_height(32.0),
-        ],
-        [
-            label("origin.state", state).soft().busy(busy).grow(),
-            button(ids::USE_ORIGIN, "Use this source")
-                .enabled(about.can_use_source())
-                .when(!about.is_typing(), View::on_return),
-            button(ids::ORIGIN_CANCEL, "Cancel").on_escape(),
-        ],
-    )
-    .name(title)
 }
 
 // Restore your setup
@@ -423,21 +182,18 @@ pub fn source_view(dialog: &SourceDialog) -> View {
 
 /// The page of a wizard that has only this one: what changes, and the click that does it.
 pub fn use_view(review: &Review, beside: &Beside, cx: &ViewCx) -> View {
-    let lines = lines(&review.opened, review.restores);
+    let lines = lines(&review.opened, true);
     let at = beside.at.get(&review.key).copied();
-    let (title, more) = match (&review.state, review.restores) {
-        (
-            UseState::Done {
-                open_to_strangers: true,
-                ..
-            },
-            true,
-        ) => (
+    let (title, more) = match &review.state {
+        UseState::Done {
+            open_to_strangers: true,
+            ..
+        } => (
             "Your setup is back.",
             "Anybody can read that repository, so nothing gets pushed there. Enter the address of a private one in Control \
              Panel, under Git.",
         ),
-        (UseState::Done { needs_restart, .. }, true) => (
+        UseState::Done { needs_restart, .. } => (
             "Your setup is back.",
             match needs_restart {
                 true => {
@@ -446,39 +202,24 @@ pub fn use_view(review: &Review, beside: &Beside, cx: &ViewCx) -> View {
                 false => "Your recovery key opens passwords and encrypted files.",
             },
         ),
-        (UseState::Done { needs_restart, .. }, false) => (
-            "Doma has changed.",
-            match needs_restart {
-                true => {
-                    "It is one change that you can commit or undo. A part of it starts with the next restart."
-                }
-                false => "It is one change that you can commit or undo.",
-            },
-        ),
-        (_, true) => (
+        _ => (
             "This brings your setup back.",
             "It comes from your repository, and this computer pushes to it from then on.",
-        ),
-        (_, false) => (
-            "This changes the Doma that runs here.",
-            "Your files and settings stay. The version you have now stays in History.",
         ),
     };
     let opened = &review.opened;
     let mut page = Vec::new();
-    if review.restores {
-        let from = plain(&address(&opened.source));
-        let revision = opened.revision.as_deref().map(short_revision);
-        let from = match revision.filter(|revision| !revision.is_empty()) {
-            Some(revision) => format!("From {from}, {}", plain(revision)),
-            None => format!("From {from}"),
-        };
-        page.push(
-            label("use.source", from.as_str())
-                .cut_middle()
-                .tooltip(from),
-        );
-    }
+    let from = plain(&address(&opened.source));
+    let revision = opened.revision.as_deref().map(short_revision);
+    let from = match revision.filter(|revision| !revision.is_empty()) {
+        Some(revision) => format!("From {from}, {}", plain(revision)),
+        None => format!("From {from}"),
+    };
+    page.push(
+        label("use.source", from.as_str())
+            .cut_middle()
+            .tooltip(from),
+    );
     page.push(lines_view(ids::USE_LINES, &lines, at, cx));
     match &review.state {
         UseState::Working(job) => {
@@ -504,23 +245,12 @@ pub fn use_view(review: &Review, beside: &Beside, cx: &ViewCx) -> View {
         ],
         UseState::Working(_) => vec![button(ids::USE_CANCEL, "Close").on_escape()],
         _ => vec![
-            button(
-                ids::USE_NOW,
-                match review.restores {
-                    true => "Restore",
-                    false => "Use this Doma",
-                },
-            )
-            .enabled(review.can_confirm()),
+            button(ids::USE_NOW, "Restore").enabled(review.can_confirm()),
             // The answer that does no harm is the one that `Return` gives.
             button(ids::USE_CANCEL, "Cancel").on_escape().on_return(),
         ],
     };
-    let picture = match review.restores {
-        true => "git",
-        false => "doma",
-    };
-    wizard(banner(picture, title, more), column(page).gap(8.0), last)
+    wizard(banner("git", title, more), column(page).gap(8.0), last)
 }
 
 // What changes

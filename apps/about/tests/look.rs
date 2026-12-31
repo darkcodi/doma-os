@@ -6,16 +6,15 @@ use doma_about::app::{APP, AboutApp, Msg};
 use doma_about::ask::{Ask, Code, Failure, News};
 use doma_about::fake::{Fake, REPOSITORY, StandIn, difference, studio};
 use doma_about::link::Link;
-use doma_about::offers::{Offers, Place, fake as offers};
-use doma_bus::types::{BuildsAt, Opened, Pending, PendingState};
-use doma_profile::{Account, Change, Computers};
+use doma_bus::types::Opened;
+use doma_profile::Account;
 use doma_toolkit::Harness;
 use serde_json::{Value, json};
 
 type App = Harness<AboutApp>;
 
 fn start(fake: Fake, args: &[&str]) -> (App, StandIn) {
-    start_with(fake, offers::StandIn::default(), args)
+    start_at(1.0, fake, args)
 }
 
 /// A made-up one.
@@ -24,22 +23,13 @@ fn laptop() -> doma_hardware::Machine {
     doma_hardware::fake::machine(root.path()).unwrap()
 }
 
-fn start_with(fake: Fake, offers: offers::StandIn, args: &[&str]) -> (App, StandIn) {
-    start_all(1.0, fake, offers, args)
-}
-
 fn start_at(scale: f32, fake: Fake, args: &[&str]) -> (App, StandIn) {
-    start_all(scale, fake, offers::StandIn::default(), args)
-}
-
-fn start_all(scale: f32, fake: Fake, offers: offers::StandIn, args: &[&str]) -> (App, StandIn) {
     let service = StandIn::new(fake);
     let theirs = service.clone();
     let args = args.iter().map(|a| a.to_string()).collect();
     let mut app = Harness::with(APP, scale, Value::Null, args, move |start, cx| {
         let link = Link::to_a_stand_in(theirs.clone(), cx, Msg::Back);
-        let offers = Offers::Fake(offers.clone());
-        AboutApp::with(link, offers, laptop, start, cx)
+        AboutApp::with(link, laptop, start, cx)
     });
     app.wait();
     (app, service)
@@ -67,37 +57,6 @@ fn opened(fake: Fake) -> (App, StandIn) {
     (app, service)
 }
 
-/// What the design shows: a newer release, and a repository with a few branches.
-fn offered() -> offers::StandIn {
-    let time = "2026-12-24T10:00:00+01:00";
-    let builds = |repository: &str, branches: [&str; 3]| BuildsAt {
-        repository: repository.into(),
-        releases: vec![
-            offers::build("1.0.1", "1.0.1", "b", time),
-            offers::build("1.0", "1.0", "a", time),
-        ],
-        branches: branches.map(String::from).into(),
-        commits: Vec::new(),
-    };
-    let place = |repository: &str| Place {
-        repository: repository.into(),
-        branch: String::new(),
-    };
-    let fork = "https://github.com/mira/doma";
-    offers::StandIn::new(offers::Fake {
-        updates: Some(offers::newer()),
-        at: [
-            (place(""), builds("", ["main", "touchpad", "browser"])),
-            (place(fork), builds(fork, ["main", "next", "big-icons"])),
-        ]
-        .into(),
-        ..offers::Fake::default()
-    })
-}
-
-/// The tab with what runs and what is newer.
-const UPDATES: &str = "doma:system/updates";
-
 /// The names of the controls whose IDs begin like this, in their order.
 fn names(app: &App, ids: &[&str]) -> Vec<String> {
     ids.iter().map(|id| app.node(id).name).collect()
@@ -111,7 +70,7 @@ fn system_properties_say_what_this_computer_is() {
         full_name: Some("Ana Moreau".into()),
         picture: None,
     });
-    let (mut app, service) = start_with(fake, offered(), &[]);
+    let (mut app, service) = start(fake, &[]);
     picture(&mut app, "system-general");
     let system = [
         "about.system",
@@ -165,15 +124,7 @@ fn system_properties_say_what_this_computer_is() {
     let asked = [show("devices", &[])];
     assert_eq!(service.with(|f| f.done.clone()), asked);
 
-    click(&mut app, "about.tab.updates");
-    picture(&mut app, "system-updates");
-    let build = names(&app, &["about.build", "about.build-from", "about.newer"]);
-    let expected = [
-        "Official releases",
-        "darkcodi/doma-os",
-        "Doma 1.0.1 is available",
-    ];
-    assert_eq!(build, expected);
+    assert!(!app.has("about.tab.updates"));
     click(&mut app, "about.tab.advanced");
     picture(&mut app, "system-advanced");
     app.press("Escape");
@@ -269,14 +220,31 @@ fn a_profile_without_a_commit_and_one_with_a_very_long_message() {
     assert_eq!(place(&app), place(&plain));
 }
 #[test]
-fn a_newer_doma_is_a_click_away() {
-    let (mut app, _) = start_with(Fake::default(), offered(), &[]);
-    assert!(!app.has("about.update"));
+fn system_properties_leads_to_the_single_update_window() {
+    let (mut app, service) = open(Fake::default());
+    assert!(!app.has("about.tab.updates"));
     click(&mut app, "about.new-version");
-    assert!(app.has("about.update"));
-    // And there is nothing to click if there is none.
-    let (app, _) = open(Fake::default());
-    assert!(!app.has("about.new-version"));
+    assert_eq!(
+        service.with(|f| f.done.clone()),
+        [Ask::Show {
+            app: "updates".into(),
+            what: vec![]
+        }]
+    );
+    assert!(!app.has("about.change-build"));
+}
+
+#[test]
+fn the_old_updates_address_opens_only_doma_update() {
+    let (app, service) = start(Fake::default(), &["doma:system/updates"]);
+    assert_eq!(
+        service.with(|f| f.done.clone()),
+        [Ask::Show {
+            app: "updates".into(),
+            what: vec![]
+        }]
+    );
+    assert!(app.windows().is_empty());
 }
 
 /// A computer that updates Doma has this window open, and an address can name a tab of another version.
@@ -291,169 +259,11 @@ fn what_an_older_doma_left_open_stays_open() {
     let older = json!({"about-closed": false, "address": null, "origin": null, "desktops": []});
     let mut app = Harness::with(APP, 1.0, older, Vec::new(), |start, cx| {
         let link = Link::to_a_stand_in(StandIn::new(Fake::default()), cx, Msg::Back);
-        AboutApp::with(link, Offers::Fake(offered()), laptop, start, cx)
+        AboutApp::with(link, laptop, start, cx)
     });
     app.wait();
     assert_eq!(app.windows()[0].key, "about");
     assert_eq!(app.node("about.version").name, "1.0");
-}
-
-#[test]
-fn a_newer_doma_on_its_way_shows_how_far_it_is_and_a_button_to_stop() {
-    let (mut app, service) = start_with(Fake::default(), offered(), &[UPDATES]);
-    let getting = json!({
-        "id": "update-1", "kind": "update", "state": "running", "text": "Downloading, 52 MB of 130 MB", "percent": 40,
-    });
-    service.tell(News::Job(serde_json::from_value(getting).unwrap()));
-    app.wait();
-    picture(&mut app, "about-getting");
-    assert_eq!(app.node("about.newer").name, "Getting the new version");
-    let text = app.node("about.newer-text").name;
-    assert!(text.starts_with("Downloading, 52 MB of 130 MB."), "{text}");
-    assert!(app.has("about.getting") && !app.has("about.update"));
-    assert!(!app.node("about.stop").disabled);
-}
-
-#[test]
-fn a_doma_without_finished_programs_says_so_before_the_click() {
-    let offers = offered();
-    offers.with(|fake| {
-        let updates = fake.updates.as_mut().unwrap();
-        updates.compiles = true;
-    });
-    let (mut app, _) = start_with(Fake::default(), offers, &[UPDATES]);
-    picture(&mut app, "about-compiles");
-    let title = "Doma 1.0.1 is available, but its finished programs aren’t there yet.";
-    assert_eq!(app.node("about.newer").name, title);
-    let text = app.node("about.newer-text").name;
-    assert!(
-        text.starts_with("Update compiles Doma on this computer"),
-        "{text}"
-    );
-    assert!(!app.node("about.update").disabled);
-}
-
-#[test]
-fn where_doma_comes_from() {
-    let offers = offered();
-    let asked = |offers: &offers::StandIn| {
-        let is_place = |ask: &&offers::Ask| matches!(ask, offers::Ask::At(_));
-        offers.with(|f| f.asked.iter().filter(is_place).count())
-    };
-    let (mut app, service) = start_with(Fake::default(), offers.clone(), &[UPDATES]);
-    click(&mut app, "about.change-build");
-    picture(&mut app, "origin");
-    assert_eq!(app.node("origin.official").checked, Some(true));
-    click(&mut app, "origin.main");
-    picture(&mut app, "origin-main");
-    click(&mut app, "origin.folder");
-    picture(&mut app, "origin-folder");
-    click(&mut app, "origin.fork");
-    click(&mut app, "origin.repo");
-    app.type_text("mira/doma");
-    picture(&mut app, "origin-fork");
-    // Return only says that the address is complete.
-    assert_eq!(asked(&offers), 1, "the official one");
-    app.press("Return");
-    app.wait();
-    assert_eq!(asked(&offers), 2);
-    assert!(app.has("origin.use") && service.with(|f| f.done.is_empty()));
-    click(&mut app, "origin.forkMain");
-    click(&mut app, "origin.their-branch");
-    click(&mut app, "origin.their-branch.1");
-    assert_eq!(app.node("origin.forkMain").name, "Fork, next branch");
-    picture(&mut app, "origin-fork-main");
-    click(&mut app, "origin.use");
-    let set = Change::Set {
-        key: "build".into(),
-        value: "https://github.com/mira/doma#next".into(),
-        computers: Computers::All,
-    };
-    assert_eq!(
-        service.with(|f| f.done.clone()),
-        [Ask::Apply(vec![set]), Ask::Build]
-    );
-    assert!(!app.has("origin.use"));
-}
-
-#[test]
-fn opening_the_menu_of_branches_asks_for_them() {
-    let (mut app, _) = start_with(Fake::default(), offered(), &[UPDATES]);
-    click(&mut app, "about.change-build");
-    click(&mut app, "origin.forkMain");
-    click(&mut app, "origin.repo");
-    app.type_text("mira/nothing");
-    assert!(!app.has("origin.status"));
-    click(&mut app, "origin.their-branch");
-    app.press("Escape");
-    let status = app.node("origin.status").name;
-    assert_eq!(status, "There is no repository.");
-    picture(&mut app, "origin-nothing-there");
-    assert!(!app.node("origin.use").disabled);
-}
-
-#[test]
-fn a_menu_has_the_other_versions() {
-    let (mut app, service) = start_with(Fake::default(), offered(), &[UPDATES]);
-    click(&mut app, "about.versions");
-    let lines: Vec<String> = app.open_menu().into_iter().map(|item| item.text).collect();
-    assert_eq!(
-        lines,
-        ["1.0.1  24 December", "1.0  24 December  (you have it)"]
-    );
-    picture(&mut app, "about-versions");
-    click(&mut app, "about.versions.0");
-    let done = service.with(|f| f.done.clone());
-    assert!(matches!(&done[..], [Ask::Apply(_), Ask::Build]), "{done:?}");
-}
-
-#[test]
-fn a_new_build_waits_for_a_click() {
-    let (mut app, service) = start(Fake::default(), &[UPDATES]);
-    let pending = |state| Pending {
-        difference: difference("build", "Doma from codeberg.org/mira/doma", true),
-        state,
-        snapshot: Some("sha256-77".into()),
-        error: Some(
-            "The build of doma-compositor failed. Its last lines are in Your changes.".into(),
-        ),
-        log: None,
-    };
-    service.with(|f| {
-        f.setup.build = "https://codeberg.org/mira/doma".into();
-        f.status.pending = vec![pending(PendingState::Built)];
-    });
-    service.tell(News::Changed);
-    app.wait();
-    picture(&mut app, "about-next-build");
-    assert!(!app.has("about.needs-restart"));
-    let why = "It needs a restart, because the kernel is new.";
-    service.with(|f| f.status.restart = Some(why.into()));
-    service.tell(News::StatusChanged);
-    app.wait();
-    assert_eq!(app.node("about.needs-restart").name, why);
-    picture(&mut app, "about-needs-restart");
-    click(&mut app, "about.activate");
-    assert_eq!(
-        service.with(|f| f.done.last().cloned()),
-        Some(Ask::Activate("sha256-77".into()))
-    );
-    service.with(|f| f.status.pending = vec![pending(PendingState::NeedsRestart)]);
-    service.tell(News::StatusChanged);
-    let done = json!({"id": "activate-1", "kind": "activate", "state": "done", "text": ""});
-    service.tell(News::Job(serde_json::from_value(done).unwrap()));
-    app.wait();
-    assert_eq!(
-        app.node("about.next-build").name,
-        "codeberg.org/mira/doma starts with the next restart"
-    );
-    assert!(!app.has("about.needs-restart"));
-    picture(&mut app, "about-waits");
-    service.with(|f| f.status.pending = vec![pending(PendingState::Failed)]);
-    service.tell(News::StatusChanged);
-    app.wait();
-    picture(&mut app, "about-build-failed");
-    assert!(!app.has("about.activate"));
 }
 
 #[test]
