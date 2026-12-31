@@ -13,7 +13,9 @@ if (isSecureContext && window.PublicKeyCredential) {
   const real = { get: CredentialsContainer.prototype.get, create: CredentialsContainer.prototype.create };
   const open = new Map(); // What the page waits for, by our own number.
   let waits = null; // The number of the one that waits for the list at a field.
-  let saidNo = false;
+  // How often somebody has used this page, and how often they had when they said no.
+  let [used, saidNo] = [0, -1];
+  for (const kind of ["mousedown", "touchend", "keydown"]) addEventListener(kind, (event) => (used += event.isTrusted), true);
 
   const tell = (message) => browser.runtime.sendMessage(message);
   const text = (bytes) => new Uint8Array(bytes.buffer ?? bytes, bytes.byteOffset ?? 0, bytes.byteLength).toBase64({ alphabet: "base64url", omitPadding: true });
@@ -102,13 +104,14 @@ if (isSecureContext && window.PublicKeyCredential) {
     } catch {}
     const signal = options?.signal;
     const mediation = String(options?.mediation ?? "");
-    const clicked = navigator.userActivation.isActive;
     const isForList = name === "get" && mediation === "conditional";
-    // `silent` is a page that wants an answer without a window.
-    // Somebody can have opened a page behind this one, and come to it later.
-    const isOurs = asked && mediation !== "silent" && isAlone() && (isForList || document.visibilityState === "visible");
     return later(async (done, failed) => {
       if (signal?.aborted) return failed(reason(signal));
+      // Looked at in here, because a page can have a `Promise` of its own that begins later and more than once. A click from before is over then.
+      const clicked = navigator.userActivation.isActive;
+      // `silent` is a page that wants an answer without a window.
+      // Somebody can have opened a page behind this one, and come to it later.
+      const isOurs = asked && mediation !== "silent" && isAlone() && (isForList || document.visibilityState === "visible");
       const passkey = crypto.randomUUID();
       const ends = () => {
         open.delete(passkey);
@@ -119,8 +122,8 @@ if (isSecureContext && window.PublicKeyCredential) {
         real[name].call(own, options).then(done, (why) => failed(signal?.aborted ? reason(signal) : why));
       };
       if (!isOurs) return asBefore();
-      // After a no, a page asks again only if somebody clicks in it. Otherwise it could go on until they give in.
-      if (saidNo && !isForList && !clicked) return failed(problem("NotAllowedError"));
+      // After a no, a page asks again only after the next click in it. Otherwise it could go on until they give in.
+      if (saidNo >= 0 && !isForList && !(clicked && used > saidNo)) return failed(problem("NotAllowedError"));
       const finish = (answer) => {
         ends();
         done(credential(answer));
@@ -147,7 +150,7 @@ if (isSecureContext && window.PublicKeyCredential) {
         return asBefore();
       }
       // A page that wanted one without a word has asked nobody.
-      if (mediation !== "conditional") saidNo = answer.refused === "NotAllowedError";
+      if (mediation !== "conditional") saidNo = answer.refused === "NotAllowedError" ? used : -1;
       ends();
       failed(problem(answer.refused));
     });
