@@ -699,10 +699,10 @@ impl Service {
             tracing::warn!("What only this computer knows is lost: {e}");
             None
         });
-        let here = here.and_then(|text| serde_json::from_slice(&text).ok());
+        let here: Option<Here> = here.and_then(|text| serde_json::from_slice(&text).ok());
         Ok(Open {
             vault,
-            here: here.unwrap_or_else(Here::default),
+            here: here.unwrap_or_default(),
         })
     }
 

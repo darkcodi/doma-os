@@ -315,8 +315,8 @@ fn a_locked_screen_leaves_only_apps_names_and_what_is_allowed() {
         wants: Wants::Print,
     };
     assert_eq!(ask(&service, Role::Program, print), Err(Refusal::Locked));
-    let quiet = computer.guard.asked().into_iter().skip(asked);
-    assert!(quiet.map(|question| question.quiet).all(|quiet| quiet));
+    let mut quiet = computer.guard.asked().into_iter().skip(asked);
+    assert!(quiet.all(|question| question.quiet));
 
     // What was half typed and used is there again.
     assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);

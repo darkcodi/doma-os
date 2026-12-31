@@ -16,6 +16,7 @@ sign_in() {
   rm -f /tmp/session /run/trial/answers
   printf %s "$1" > /run/trial/password
   since=$(date +%s.%N)
+  systemctl reset-failed greetd 2>/dev/null
   systemctl restart greetd
   i=0
   until [ -e /tmp/session ] || [ $i -gt 110 ]; do sleep 0.1; i=$((i + 1)); done
