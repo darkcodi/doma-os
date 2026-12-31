@@ -146,7 +146,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 14. Bad update | Passes | | `vm-bad-update`, `vm-updates` |
 | 15. Back past a kept folder | Passes | | `vm-bad-update` |
 | 16. Power cut | Passes | | `vm-power-cut`, `vm-root-reset` |
-| 17. A display you can't see | In part | A layout that nobody confirmed went back. A layout that leaves no display visible wasn't tried | `vm-replace` |
+| 17. A display you can't see | In part | On a whole system, a layout that nobody confirmed went back. One without any display goes back in a test without a real display | `compositor/tests/trial.rs`, and with a real driver `drm.rs` beside it |
 | 19. Hostile repository | Passes | In the tests of the profile service. Nobody has looked at it on a screen since sharing went | |
 | 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |

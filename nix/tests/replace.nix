@@ -1,4 +1,4 @@
-# Another build of the desktop takes over while apps stay open (`crates/machines/src/tests/replace.rs`).
+# Another build of the desktop takes over while the session is locked (`crates/machines/src/tests/replace.rs`).
 {
   pkgs,
   desktop,
@@ -32,13 +32,10 @@ in
         ./lib
       ];
       doma.package = lib.mkForce one;
-      environment.systemPackages = [
-        pkgs.foot
-        pkgs.wl-clipboard
-      ];
+      environment.systemPackages = [ pkgs.foot ];
       system.switch.enable = true;
       specialisation.next.configuration.doma.package = lib.mkOverride 40 two;
     };
 
-  facts = { inherit one two; };
+  facts.next = "${two}";
 }
