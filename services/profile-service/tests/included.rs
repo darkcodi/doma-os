@@ -4,7 +4,7 @@
 mod common;
 
 use common::{Computer, PROFILE, git, in_time};
-use doma_bus::types::{JobState, Status};
+use doma_bus::types::{Answer, Incoming, Job, JobState, Status};
 use doma_guard::fake::Fake;
 use doma_guard::files::{Elsewhere, Files, Include, Included, Step};
 use doma_profile::{Change, Computers};
@@ -181,6 +181,49 @@ impl Tried {
         fs::write(self.repository("home/note.txt"), "mine").unwrap();
         self.computer.commit_by_hand();
         words
+    }
+
+    /// A repository for this profile, and another computer that pushes to it. Call this before the start.
+    fn has_a_laptop(&self) {
+        let address = self.computer.outside("remote.git").display().to_string();
+        let root = self.computer.outside("");
+        let line = format!("[git]\nprivate = \"file://{address}\"\n\n[files]");
+        let text = self.computer.doma_toml().replace("[files]", &line);
+        self.computer.write(".config/doma/doma.toml", text);
+        self.computer.commit_by_hand();
+        let bare = ["clone", "--quiet", "--bare", "home/.config/doma", &address];
+        git(&root, &bare);
+        git(&root, &["clone", "--quiet", &address, "laptop"]);
+    }
+
+    /// The laptop has another content for `~/.ssh/id`.
+    fn laptop_pushes(&self, content: &str) {
+        let laptop = self.computer.outside("laptop");
+        let key = self.computer.home(".local/state/doma/key");
+        let there = self.computer.outside("there");
+        fs::create_dir_all(there.join(".ssh")).unwrap();
+        fs::write(there.join(".ssh/id"), content).unwrap();
+        let secrets = Secrets::open(&laptop, &key).unwrap();
+        let sealed = secrets.encrypt_file(&there, "~/.ssh/id", &For::All);
+        assert!(sealed.unwrap());
+        git(&laptop, &["add", "--all"]);
+        let message = "A new key\n\nDoma-Computer: laptop";
+        git(&laptop, &["commit", "--quiet", "--message", message]);
+        git(&laptop, &["push", "--quiet"]);
+    }
+
+    /// Any program can have Doma look at the repository.
+    async fn looks(&self) {
+        let mut listener = self.computer.listen().await;
+        let look = in_time(self.computer.proxy().await.look()).await.unwrap();
+        assert_eq!(listener.end_of(&look).await.state, JobState::Done);
+    }
+
+    /// The owner clicks on **Get changes**. Returns the job.
+    async fn gets(&self, answers: &str) -> Job {
+        let mut listener = self.computer.listen().await;
+        let job = self.clicks("GetChanges", &[answers]).await;
+        listener.end_of(&job).await
     }
 }
 
@@ -551,43 +594,18 @@ async fn getting_changes_needs_the_owner_for_a_protected_file() {
     let tried = Tried::new().await;
     tried.has_windows();
     tried.was_included(&["~/.ssh/id"]);
-    let address = tried.computer.outside("remote.git").display().to_string();
-    let root = tried.computer.outside("");
-    let line = format!("[git]\nprivate = \"file://{address}\"\n\n[files]");
-    let text = tried.computer.doma_toml().replace("[files]", &line);
-    tried.computer.write(".config/doma/doma.toml", text);
-    tried.computer.commit_by_hand();
-    git(
-        &root,
-        &["clone", "--quiet", "--bare", "home/.config/doma", &address],
-    );
-    git(&root, &["clone", "--quiet", &address, "laptop"]);
-    let laptop = tried.computer.outside("laptop");
-    let key = tried.computer.home(".local/state/doma/key");
-    let secrets = Secrets::open(&laptop, &key).unwrap();
-    let there = tried.computer.outside("there");
-    fs::create_dir_all(there.join(".ssh")).unwrap();
-    fs::write(there.join(".ssh/id"), "the new key").unwrap();
-    secrets
-        .encrypt_file(&there, "~/.ssh/id", &For::All)
-        .unwrap();
-    git(&laptop, &["add", "--all"]);
-    let message = "A new key\n\nDoma-Computer: laptop";
-    git(&laptop, &["commit", "--quiet", "--message", message]);
-    git(&laptop, &["push", "--quiet"]);
-
+    tried.has_a_laptop();
+    tried.laptop_pushes("the new key");
     let tried = tried.started().await;
+    tried.looks().await;
     let service = tried.computer.proxy().await;
     let mut listener = tried.computer.listen().await;
-    let look = in_time(service.look()).await.unwrap();
-    assert_eq!(listener.end_of(&look).await.state, JobState::Done);
     let job = in_time(service.get_changes("")).await.unwrap();
     let refused = listener.end_of(&job).await;
     assert_eq!(refused.state, JobState::Failed, "{refused:?}");
     // A click on what the owner hasn't seen doesn't count either, also if a program has looked at it.
     in_time(service.incoming()).await.unwrap();
-    let job = tried.clicks("GetChanges", &[""]).await;
-    let refused = listener.end_of(&job).await;
+    let refused = tried.gets("").await;
     assert_eq!(refused.state, JobState::Failed, "{refused:?}");
     assert!(refused.error.unwrap().contains("~/.ssh/id"));
     assert_eq!(tried.computer.read(".ssh/id"), KEY);
@@ -596,11 +614,77 @@ async fn getting_changes_needs_the_owner_for_a_protected_file() {
 
     let shown = tried.clicks("Incoming", &[]).await;
     assert!(shown.contains("~/.ssh/id changed, and it is protected"));
-    let job = tried.clicks("GetChanges", &[""]).await;
-    let done = listener.end_of(&job).await;
+    let done = tried.gets("").await;
     assert_eq!(done.state, JobState::Done, "{done:?}");
     assert_eq!(tried.computer.read(".ssh/id"), "the new key");
     assert_eq!(tried.computer.status().await.uncommitted, []);
+}
+
+/// Between what the window has shown and the click, any program can push something else and have Doma look.
+#[tokio::test]
+async fn a_click_brings_only_what_the_window_has_shown() {
+    let tried = Tried::new().await;
+    tried.has_windows();
+    tried.was_included(&["~/.ssh/id"]);
+    tried.has_a_laptop();
+    tried.laptop_pushes("the new key");
+    let tried = tried.started().await;
+    tried.looks().await;
+    tried.clicks("Incoming", &[]).await;
+    tried.laptop_pushes("a later key");
+    tried.looks().await;
+    let refused = tried.gets("").await;
+    assert_eq!(refused.state, JobState::Failed, "{refused:?}");
+    assert_eq!(tried.computer.read(".ssh/id"), KEY);
+
+    let shown = tried.clicks("Incoming", &[]).await;
+    assert!(shown.contains("~/.ssh/id changed, and it is protected"));
+    let done = tried.gets("").await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(tried.computer.read(".ssh/id"), "a later key");
+}
+
+/// The same if both computers have changed it. Then there is a question, and each answer is about what was shown.
+#[tokio::test]
+async fn an_answer_brings_only_what_the_window_has_shown() {
+    let tried = Tried::new().await;
+    tried.has_windows();
+    tried.was_included(&["~/.ssh/id"]);
+    tried.has_a_laptop();
+    tried.laptop_pushes("the new key");
+    tried.computer.write(".ssh/id", "changed here");
+    let tried = tried.started().await;
+    tried.looks().await;
+    let answers = async |keep: &str| {
+        let shown = tried.clicks("Incoming", &[]).await;
+        let shown: Incoming = serde_json::from_str(&shown).unwrap();
+        let answers = shown.questions.iter().map(|question| Answer {
+            question: question.id.clone(),
+            keep: keep.into(),
+        });
+        let answers: Vec<Answer> = answers.collect();
+        assert_eq!(answers.len(), 1, "{shown:?}");
+        serde_json::to_string(&answers).unwrap()
+    };
+    let before = answers("there").await;
+    tried.laptop_pushes("a later key");
+    tried.looks().await;
+    let refused = tried.gets(&before).await;
+    assert_eq!(refused.state, JobState::Failed, "{refused:?}");
+    assert_eq!(tried.computer.read(".ssh/id"), "changed here");
+
+    let done = tried.gets(&answers("both").await).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(tried.computer.read(".ssh/id"), "changed here");
+    let beside = fs::read_dir(tried.computer.home(".ssh")).unwrap();
+    let beside = beside.filter_map(|one| fs::read_to_string(one.unwrap().path()).ok());
+    assert!(beside.into_iter().any(|text| text == "a later key"));
+
+    tried.laptop_pushes("the last key");
+    tried.looks().await;
+    let done = tried.gets(&answers("there").await).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(tried.computer.read(".ssh/id"), "the last key");
 }
 
 /// **Undo** puts a file back as it was in the last version. Only the owner can want that for a protected one.

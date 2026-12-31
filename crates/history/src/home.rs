@@ -310,6 +310,7 @@ impl HomeFiles<'_> {
             version: version.to_string(),
             encrypted: layers::is_secret(name),
             place,
+            content: entry.id.to_string(),
         };
         Ok(Arriving {
             home: self

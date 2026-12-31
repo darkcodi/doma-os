@@ -15,7 +15,7 @@ use crate::service::{Loaded, Now, Service, Writer};
 use doma_guard::files::{
     Closed, Elsewhere, Files, Include, Included, Place, Rules, State, Step, is_folder,
 };
-use doma_history::{PROTECTED, read_protected};
+use doma_history::{FileChange, PROTECTED, read_protected};
 use doma_profile::{Change, FolderState, Setup, check_folder, file_rule, folder_state};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,8 +30,8 @@ pub struct Known {
     /// What was protected the last time that somebody said it.
     last: Mutex<Option<State>>,
     said: Mutex<Said>,
-    /// Protected files that **Get changes** has shown the owner in a window. Its click is about these.
-    named: Mutex<BTreeSet<String>>,
+    /// Files that **Get changes** has shown the owner in a window, each with [its content](FileChange::content). The click is about these.
+    named: Mutex<BTreeSet<(String, String)>>,
     /// This is the owner's service, and not the command `doma` or a test that works on folders.
     serves: AtomicBool,
 }
@@ -137,12 +137,14 @@ impl Held {
     }
 
     /// The owner sees these files in the window of **Get changes** right now.
-    pub fn were_named(&self, service: &Service, paths: BTreeSet<String>) {
-        *locked(&service.held.named) = paths;
+    pub fn were_named(&self, service: &Service, files: &[FileChange]) {
+        let named = files.iter().map(|file| (&file.path, &file.content));
+        *locked(&service.held.named) = named.map(|(a, b)| (a.clone(), b.clone())).collect();
     }
 
-    pub fn was_named(&self, service: &Service, path: &str) -> bool {
-        locked(&service.held.named).contains(path)
+    /// Whether that was this very content. A program can have another one brought here at any moment.
+    pub fn was_named(&self, service: &Service, file: &FileChange) -> bool {
+        locked(&service.held.named).contains(&(file.path.clone(), file.content.clone()))
     }
 
     /// Tells the guard, and goes by it from now on.

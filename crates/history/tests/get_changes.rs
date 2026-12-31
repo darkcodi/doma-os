@@ -367,6 +367,7 @@ fn files_that_follow_you() {
         version: got.version.clone(),
         encrypted,
         place: Place::Put,
+        content: shared.git(&["rev-parse", &format!("main:{stored}")]),
     };
     assert_eq!(
         got.files,
