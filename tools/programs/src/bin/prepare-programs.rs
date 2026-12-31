@@ -2,7 +2,7 @@
 //! Server's warm cache follows that path, independent of its local output
 //! folder. Write only a candidate, never a source pin or published files.
 use anyhow::{Context, Result, bail, ensure};
-use doma_programs::{Manifest, Pack, pack, verify};
+use doma_programs::{METADATA, Manifest, Pack, pack, verify};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -71,24 +71,9 @@ fn checkpoint(head: &str) -> Result<Vec<(i64, i64, u64)>> {
 fn classify(paths: &str) -> Result<Apps> {
     let mut apps = Apps::new();
     for path in paths.split_terminator('\0') {
-        if matches!(
-            path,
-            "README.md"
-                | "AGENTS.md"
-                | PIN
-                | "nix/released.nix"
-                | "nix/starter/doma.toml"
-                | "nix/starter/setup.json"
-        ) || [
-            "docs/",
-            "design/",
-            "tools/programs/",
-            "apps/calculator/tests/",
-            "apps/mail/tests/",
-            "crates/mail/tests/",
-        ]
-        .iter()
-        .any(|prefix| path.starts_with(prefix))
+        if METADATA
+            .lines()
+            .any(|entry| path == entry || (entry.ends_with('/') && path.starts_with(entry)))
         {
             continue;
         }
@@ -296,6 +281,7 @@ fn main() -> Result<()> {
     );
     let old = if let Some(pin) = before {
         let old = Manifest::read(pin)?;
+        old.check_source(&root, prev)?;
         let names = changed(base, prev)?;
         ensure!(
             old.base == *base
@@ -332,6 +318,7 @@ fn main() -> Result<()> {
         version,
         base,
         base_nar_hash: nar_hash,
+        source: &head,
         bucket,
         base_bin: &base_bin,
         previous: before,

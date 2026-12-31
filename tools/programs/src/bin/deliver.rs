@@ -167,6 +167,44 @@ fn deliver(
     Ok(())
 }
 
+// PREVIOUS is a convenience for the caller. Only the pin in the original
+// source commit determines which files count as retained.
+fn previous_pin(
+    repo: &Path,
+    source: &str,
+    supplied: &str,
+) -> Result<Option<tempfile::NamedTempFile>> {
+    let present = output(Command::new("git").current_dir(repo).args([
+        "ls-tree",
+        source,
+        "--",
+        "nix/archives.json",
+    ]))?;
+    if present.is_empty() {
+        ensure!(
+            supplied == "-",
+            "this source had no previous pin. Use - for PREVIOUS."
+        );
+        return Ok(None);
+    }
+    ensure!(
+        supplied != "-",
+        "this source already had a pin. Supply PREVIOUS."
+    );
+    let bytes = output(Command::new("git").current_dir(repo).args([
+        "cat-file",
+        "blob",
+        &format!("{source}:nix/archives.json"),
+    ]))?;
+    ensure!(
+        fs::read(supplied)? == bytes,
+        "PREVIOUS differs from the pin at {source}"
+    );
+    let previous = tempfile::NamedTempFile::new()?;
+    fs::write(previous.path(), bytes)?;
+    Ok(Some(previous))
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let (mode, previous, out) = match args.as_slice() {
@@ -177,15 +215,30 @@ fn main() -> Result<()> {
             "usage: deliver [--check | --upload] PREVIOUS OUT\nRun from the repository root. Use - for PREVIOUS on the first patch of a base."
         ),
     };
-    let data = output(Command::new("git").args(["cat-file", "blob", "HEAD:nix/archives.json"]))?;
+    let head = String::from_utf8(output(Command::new("git").args(["rev-parse", "HEAD"]))?)?;
+    let head = head.trim();
+    let data = output(Command::new("git").args([
+        "cat-file",
+        "blob",
+        &format!("{head}:nix/archives.json"),
+    ]))?;
     ensure!(
         fs::read("nix/archives.json")? == data,
         "nix/archives.json differs from HEAD"
     );
     let pin = tempfile::NamedTempFile::new()?;
     fs::write(pin.path(), data)?;
-    let previous = (previous != "-").then(|| Path::new(previous));
-    deliver(mode, pin.path(), previous, Path::new(out), &mut output)
+    let manifest = Manifest::read(pin.path())?;
+    let root = Path::new(".");
+    manifest.check_source(root, head)?;
+    let before = previous_pin(root, &manifest.source, previous)?;
+    deliver(
+        mode,
+        pin.path(),
+        before.as_ref().map(|file| file.path()),
+        Path::new(out),
+        &mut output,
+    )
 }
 
 #[cfg(test)]
@@ -216,6 +269,7 @@ mod tests {
                 version: "0.2.7",
                 base: &"a".repeat(40),
                 base_nar_hash: "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                source: &"b".repeat(40),
                 base_bin: &base,
                 binaries: &[binary],
                 bucket,
@@ -236,6 +290,57 @@ mod tests {
 
     fn asset(p: &Program) -> Value {
         json!({"name":p.archive,"state":"uploaded","size":p.file_size,"digest":format!("sha256:{}", p.sha256)})
+    }
+
+    #[test]
+    fn pins_the_previous_manifest_and_refuses_stale_app_sources() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let mut manifest = stage(root)?;
+        let repo = root.join("repo");
+        fs::create_dir_all(repo.join("apps/mail/src"))?;
+        let git = |args: &[&str]| output(Command::new("git").current_dir(&repo).args(args));
+        let commit = || -> Result<String> {
+            git(&["add", "."])?;
+            git(&[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-qm",
+                "Change",
+            ])?;
+            Ok(String::from_utf8(git(&["rev-parse", "HEAD"])?)?
+                .trim()
+                .to_owned())
+        };
+        git(&["init", "-q"])?;
+        fs::write(repo.join("apps/mail/src/main.rs"), "first")?;
+        let first = commit()?;
+        assert!(previous_pin(&repo, &first, "-")?.is_none());
+        fs::create_dir(repo.join("nix"))?;
+        let previous = root.join("first/programs.json");
+        fs::copy(&previous, repo.join("nix/archives.json"))?;
+        manifest.source = commit()?;
+        let provided = previous.to_str().unwrap();
+        assert!(previous_pin(&repo, &manifest.source, provided)?.is_some());
+        assert!(previous_pin(&repo, &manifest.source, "-").is_err());
+        assert!(previous_pin(&repo, &first, provided).is_err());
+        fs::write(&previous, "different")?;
+        assert!(previous_pin(&repo, &manifest.source, provided).is_err());
+        fs::write(
+            repo.join("nix/archives.json"),
+            serde_json::to_vec(&manifest)?,
+        )?;
+        fs::write(repo.join("README.md"), "Release notes")?;
+        let pinned = commit()?;
+        manifest.check_source(&repo, &pinned)?;
+        fs::write(repo.join("apps/mail/src/main.rs"), "second")?;
+        assert!(manifest.check_source(&repo, &commit()?).is_err());
+        manifest.check_source(&repo, &pinned)?;
+        assert!(manifest.check_source(&repo, &first).is_err());
+        Ok(())
     }
 
     struct Fake {
