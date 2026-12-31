@@ -35,4 +35,5 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-changes = { path = "../../apps/changes", features = ["fake"] }
 doma-key-programs = { path = ".", features = ["fake"] }

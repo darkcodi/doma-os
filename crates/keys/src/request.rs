@@ -561,6 +561,12 @@ pub enum Event {
         #[serde(default)]
         id: Option<Id>,
     },
+    /// Somebody wanted to use something while nobody was there: the question closed without an answer, or the screen is locked. A balloon says
+    /// it, in place of the one before. **It offers nothing,** because every program can fake a click there.
+    Unanswered {
+        /// See [`crate::unanswered`].
+        said: String,
+    },
     /// The files of oo7 can leave the home folder: they have been here for 30 days, and the 24 words are typed. These are the checksums of
     /// what may go ([`crate::apps::checksum`]). A file that is another one by now stays, because an older Doma has written it.
     OldMayGo {

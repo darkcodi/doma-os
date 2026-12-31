@@ -1895,7 +1895,7 @@ dependencies = [
 name = "doma-key-import"
 version = "0.2.6"
 dependencies = [
- "aes",
+ "aws-lc-rs",
  "base64 0.23.1",
  "bcrypt-pbkdf",
  "doma-beside",
@@ -1921,6 +1921,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "doma-bus",
+ "doma-changes",
  "doma-key-programs",
  "doma-keys",
  "doma-who",
@@ -1989,8 +1990,10 @@ name = "doma-keys-commands"
 version = "0.2.6"
 dependencies = [
  "doma-key-programs",
+ "doma-who",
  "rustix 1.1.7",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -2680,6 +2683,7 @@ version = "0.2.6"
 dependencies = [
  "doma-ask",
  "doma-guard",
+ "doma-keys",
  "doma-toolkit",
  "jiff",
  "rustix 1.1.7",

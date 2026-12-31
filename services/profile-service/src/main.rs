@@ -51,6 +51,7 @@ fn main() -> ExitCode {
         return doma_downloads::help(arguments);
     }
     let line = Line::parse();
+    leave_doma_keys_alone();
     doma_log::start("info");
     match serve(line) {
         Ok(()) => ExitCode::SUCCESS,
@@ -58,6 +59,16 @@ fn main() -> ExitCode {
             tracing::error!("{failure}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// `ssh` of this program uses the key that stands in a file. Doma Keys would ask the owner, who doesn't have to be there when this looks for
+/// changes. An agent that the owner has started themselves goes on.
+fn leave_doma_keys_alone() {
+    const AGENT: &str = "SSH_AUTH_SOCK";
+    if std::env::var_os(AGENT).is_some_and(|agent| agent == "/run/doma-keys/ssh") {
+        // SAFETY: there is no other thread yet that could read it.
+        unsafe { std::env::remove_var(AGENT) };
     }
 }
 
