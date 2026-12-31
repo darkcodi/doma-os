@@ -113,24 +113,14 @@ Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire give up wh
 
 ### Finished programs
 
-The [finished programs](ARCHITECTURE.md#finished-programs) of a base come from two entries on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.
+**The source commit is the trust decision.** Doma reads the [complete list](ARCHITECTURE.md#finished-programs) from `nix/archives.json` in that commit. A signed-in GitHub account that could replace a download alone could break an update, but could not substitute a different program. Anyone who can change the chosen source can change both the code and its hashes. The list does not prove that a build computer was honest.
 
-- **What this protects from:** somebody who can change the files on the Releases page, but not the source. Another program under the name of a real one is refused before anything of it runs. So is everything else that comes from there and isn't in the file.
-- **What it doesn't protect from:** somebody who can push to the repository. They can change the source and the file together. That leaves a trace in Git, and a swapped file on the Releases page wouldn't.
-- **Not everything is compared.** If you run `nix build` in a terminal, Nix takes what the entries have. The installer doesn't compare either. Neither does a source without the file. Programs that are in the running system already aren't refused any more.
-- **The wrong program doesn't stay.** Doma deletes it, together with what was made with it. Nix doesn't allow that while something installed uses it. Then Doma says so, and refuses it again the next time.
+- **Downloads** come from the repository named in the source. Only known program names and archive locations are accepted. Nix checks each download against its pinned SHA-256. Neither an unsigned package cache nor the separate release attachment supplies the list.
+- **Unpacking** limits the size and memory needed. Each archive must contain one regular file of the expected name. The builder chooses the destination and checks the size and SHA-256 of the extracted bytes before making any changes.
+- **Linux programs** must be x86-64 executables. The builder replaces the build computer's loader and library paths, checks that the selected loader can find the libraries and limits references to the allowed runtime. The **boot menu** must be an x86-64 EFI application. A failed check stops assembly.
+- **Older sources** keep their own rules. With a legacy `nix/programs.json`, the activation helper checks downloads from the old unsigned caches against that source. An old app patch also needs its exact base. The complete format has no dependency on those caches.
 
-About the entries themselves:
-
-- Every computer trusts those of the official repository, or of the fork that its running Doma was made in.
-- Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for one that you only look at.
-- GitHub sees which programs a computer looks for and cache.nixos.org doesn't have.
-
-**An [app archive](ARCHITECTURE.md#app-archives) is checked twice.** The chosen commit pins the size and SHA-256 of both the download and the executable. Only Calculator and Mail are accepted, from the official repository. The Nix builder bounds decompression, requires one regular file with the expected name and reads its bytes into a destination it chooses. It compares the loader, libraries and search paths with the checked program without starting the new one. Changing the release attachment can't change what gets installed.
-
-The activation helper checks the base before assembly. For this kind of update it refuses a missing base or a different local build and leaves the running version in place. The unsigned program caches are left out of the assembly step.
-
-**Security fixes for the libraries in Doma's programs come with a new Doma.** An update of nixpkgs brings the fixes for your apps and the rest of the system. Doma's own programs [keep the libraries they were made with](ARCHITECTURE.md#finished-programs). So a hole in one of those is a reason for a new release.
+**Security fixes for the libraries in Doma's programs come with a new Doma.** Updating the profile's nixpkgs brings fixes for apps and the rest of the system. Doma's own programs [keep the libraries chosen by their source](ARCHITECTURE.md#finished-programs).
 
 ## No passwords after sign-in
 
@@ -256,7 +246,9 @@ Use [remote builds](DEVELOPMENT.md#building-rust-on-another-computer) only betwe
 
 **An update from a folder can install programs that run as root.** Trust the selected build computer accordingly. The paired connection checks the computer's key. This identifies the builder, but a dishonest builder can still return a harmful program. The server receives the program inputs from the frozen source, including uncommitted edits. Keep passwords out of source files. The profile, hardware settings, signing keys and activation stay on the computer being updated.
 
-The installed worker accepts only a list of expected program outputs and supported source files. The client cannot choose a shell command, a Nix expression or a store on the server. The worker uses a private store and a sandbox. The receiving computer checks the request, transfer and program hashes, paths and references against the local plan. The import is limited to that update. Pairing does not add a system-wide trusted cache.
+The installed worker accepts only the expected program names and supported source files. It checks the workspace manifests, toolchain, locks and boot menu inputs before running its fixed Cargo command in a private sandbox. A Folder job cannot grant itself device or network access.
+
+The receiving computer checks that the response belongs to this request. The activation helper independently checks the names, file sizes, hashes and executable headers and refuses an incomplete transfer or extra bytes. It stages regular files in a private folder and takes the boot menu from the installed system when the inputs match. Nix checks the runtime and assembles the system locally. The server cannot send store registrations or choose target paths. Pairing grants no system-wide cache trust.
 
 - Each new pairing needs a one-time code from the PC, even over Tailscale. It expires after ten minutes or one successful pairing. Generating another code invalidates the previous one. The connection is encrypted. Each side remembers the other's key. If you replaced the PC, check the address and add it again.
 - The job includes source files, including uncommitted ones. The launcher skips Git metadata, target folders and files with names such as `.env` or `.ssh`. It can't tell whether an ordinary source file contains a password. Both computers keep command details and logs. A program can print a secret into its output.

@@ -44,6 +44,12 @@ Once a computer has a profile, nothing replaces it as a whole. Enter the address
 
 A profile remembers which build it was made with. If the installer can [read the profile](#getting-everything-back), it can use that build for a restore.
 
+**Moving from an older Doma.** With **Official releases**, Doma Update can go straight from 0.2.6 to a published version with a [complete list of programs](ARCHITECTURE.md#finished-programs). The older updater may show an unknown download size.
+
+**Moving from an older Folder.** Keep your checkout and edits. The older installer and older Folder builds cannot send the programs that the new Folder needs. In **System Properties**, choose **Official releases** or use **Other versions…** to choose a published commit with a complete list. Prepare it and choose **Activate**. Once the new services are running, select a [local or paired Build server](DEVELOPMENT.md#building-rust-on-another-computer) and choose **Folder** again. A paired PC also needs a compatible server. The installed boot menu must match the folder's firmware inputs.
+
+**Developing on main.** On a compatible installation, choose **Folder** and select the local checkout, even if that commit has no published programs yet. Doma builds the frozen source, including tracked edits, and ignores any earlier release list in the checkout. An unpinned commit cannot be used as a published release.
+
 ## Making an image
 
 For an [installer release](DEVELOPMENT.md#release-pages), make the image from the source. It has the full live desktop, the installer, and the finished system with all its packages, drivers and firmware, so it needs no network. A new computer starts with the profile in `nix/starter`, which has Firefox and is for a new account:
@@ -60,7 +66,7 @@ podman cp doma-nix:FOLDER/doma.iso .
 
 Whoever changes `doma.toml` in `nix/starter` also makes its checked form anew: `doma profile show --json --profile nix/starter`, sorted with `jq -S`. If the two don't fit together, no image is made.
 
-Before every release, including a patch, `build` in there gets the number of its tag, and so does `version` in `Cargo.toml`. Doma only offers versions with a higher number than its own, so a wrong one would keep a computer from ever being updated.
+For a new installer (`x.y.0`), set `build` in the starter profile and `version` in `Cargo.toml` to the release number and [prepare the programs](DEVELOPMENT.md#preparing-the-programs) first. A patch takes its number from `nix/archives.json`. Keep the starter profile and workspace version unchanged for a patch and use the previous installer.
 
 Some licenses, such as the one of Linux, ask whoever passes a program on to say where its source is. For an image of a release, that is this repository and the version of nixpkgs in its `flake.lock`: `nix build github:NixOS/nixpkgs/REVISION#bash.src` gets the source of bash.
 

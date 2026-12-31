@@ -234,7 +234,7 @@ fi
 
 With different inputs or no matching copy, set `efi="$work/firmware"` and run `"$tools/prepare-firmware" --build "$efi"` instead. The selected server needs the pinned compiler's `x86_64-unknown-uefi` target and linker. If installed separately, use `"$tools/prepare-firmware" --build "$sysroot" "$linker" "$efi"` with the matching UEFI sysroot and `bin/lld-link` paths in that server's Nix store. All three commands write the checked boot menu and `firmware.json` into a **new** directory. A mismatch stops preparation.
 
-**Prepare and pin the files.** The driver queues Cargo itself and checks its job and outputs. Choose a new `out` directory outside the checkout. The driver creates it. Review the results before committing the list.
+**Prepare and pin the files.** The driver queues Cargo itself and checks its job and outputs. Choose a new `out` directory outside the checkout. The driver creates it. Review the results before committing the list. The first complete pin also removes the old Nix cache list. Earlier tags keep their own copies.
 
 ```sh
 "$tools/prepare-programs" --all "$version" "$bucket" "$efi" "$out"
@@ -243,12 +243,17 @@ doma-build-server history
 jq -e --arg s "$source_sha" --arg v "$version" \
   '.format == 2 and .source == $s and .version == $v' "$out/programs.json"
 cp "$out/programs.json" nix/archives.json
-tests/commit.sh -m "Pin the finished programs for $version" nix/archives.json
+pin_files=(nix/archives.json)
+if [[ -f nix/programs.json ]]; then
+  rm nix/programs.json
+  pin_files+=(nix/programs.json)
+fi
+tests/commit.sh -m "Pin the finished programs for $version" "${pin_files[@]}"
 "$tools/doma-programs" verify nix/archives.json "$previous" "$out"
 candidate=$(git rev-parse HEAD)
 ```
 
-The [offline assembly check](TESTING.md#testing-an-app-archive) needs all referenced files in a separate directory. Keep earlier archives there and keep the upload directory unchanged. Nix verifies the inputs and puts the system together. The old `nix/programs.json` is unnecessary for format 2. **When preparing a release locally, stop before any upload.** Continue with [the release checks](#preparing-a-release-locally).
+Run the [offline assembly check](TESTING.md#testing-an-app-archive) with all referenced files in a separate directory. Keep the upload directory unchanged. Leave the resulting `$work/checked` link in place for subsequent checks and installer assembly. **When preparing a release locally, stop before any upload.** Continue with [the release checks](#preparing-a-release-locally).
 
 ### Uploading the programs
 
@@ -316,7 +321,7 @@ Keep the candidate on this PC until the owner asks for the release. No GitHub dr
 
 1. **For a patch**, set the version in the new list of programs. Leave the Cargo workspace version, lock file, schema and both starter files alone for a version bump. **For an installer release**, update the version in `Cargo.toml` and [`nix/starter/doma.toml`](INSTALLER.md#making-an-image), along with `Cargo.lock`, `crates/profile/tests/data/schema.json` and `nix/starter/setup.json`. Change the release link in the candidate README. Change its installer link and the links in [Installer](INSTALLER.md) only for a new installer.
 2. Take the pictures, write the page and check it. The `release_pages` test in `doma-fakes` covers the pictures, **In short** and the download links. Commit the changes locally. [Prepare the programs](#preparing-the-programs), commit `nix/archives.json` and check the assembled package from the local archives.
-3. Record the version and the exact commit. Only with explicit permission for the full suite and VM testing, run `tests/queue.sh nix run .#check-release` on that clean commit. Otherwise report the release checks as pending. Patches keep **every** check, including `try-doma` with a dummy file, both VM tests and `finished-programs`.
+3. Record the version and the exact commit. Only with explicit permission for the full suite and VM testing, run `tests/queue.sh nix run .#check-release` on that clean commit. Otherwise report the release checks as pending. Patches keep **every** check, including `try-doma` with the previous installer's test fixture and a dummy image, both VM tests and `finished-programs`. Keep the resulting test packages out of the release. When a new installer has been published, update the test copy's URL and SHA-256 in `nix/checks/try-fixture.nix` for subsequent patches.
 4. **Only for `x.y.0`**, run `tests/queue.sh nix build --out-link result-image .#image` and `tests/queue.sh nix build --out-link result-try .#try-doma` on that same commit. Put the ISO and its checksum from `result-image/`, both packages from `result-try/` and `nix/iso/try-doma.sh` together. Run `sha256sum --check doma.iso.sha256` in that folder. Read `image.toml` with `dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`. The two packages share this file. Check the size and SHA-256 of the ISO and its address ending in `releases/download/vVERSION/doma.iso`.
 
 If the version or commit changes, prepare and check the new one. The aim is to publish within five minutes once that exact commit is ready. Never leave out a check to make the time.
