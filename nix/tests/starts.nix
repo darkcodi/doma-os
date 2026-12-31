@@ -5,7 +5,7 @@
   name = "doma-starts";
   test = "starts";
   nodes.machine =
-    { config, ... }:
+    { config, lib, ... }:
     {
       imports = [
         vm
@@ -16,5 +16,7 @@
         user = config.doma.owner;
         command = "${pkgs.coreutils}/bin/sleep infinity";
       };
+      # The look may take 20 seconds. More than a few would prove nothing more about one that hangs.
+      systemd.services.doma-starts-boot.serviceConfig.TimeoutStartSec = lib.mkForce 4;
     };
 }
