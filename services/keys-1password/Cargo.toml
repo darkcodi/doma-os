@@ -20,6 +20,10 @@ name = "doma-keys-fake-op"
 path = "src/bin/doma-keys-fake-op.rs"
 required-features = ["fake"]
 
+[[example]]
+name = "try_op"
+required-features = ["fake"]
+
 [dependencies]
 base64 = "0.22"
 doma-download.workspace = true

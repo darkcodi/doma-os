@@ -254,6 +254,8 @@ fn trouble(code: Option<i32>, why: &str) -> Trouble {
         "deadline exceeded",
         "tls handshake",
         "proxyconnect",
+        // At a sign-in, without a network.
+        "check the address and your network connection",
         "unexpected eof",
     ]);
     match code {
@@ -514,6 +516,11 @@ mod tests {
             (
                 1,
                 "Get \"/api\": dial tcp: lookup my.1password.com: no such host",
+                Trouble::NoNetwork,
+            ),
+            (
+                1,
+                "Couldn't connect to the sign-in address you provided. Check the address and your network connection, then try again.",
                 Trouble::NoNetwork,
             ),
             (

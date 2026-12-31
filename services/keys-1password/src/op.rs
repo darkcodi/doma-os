@@ -72,6 +72,8 @@ struct Waits {
 /// `op` with a session. It lives as long as the connection to the service.
 pub struct Op<'a> {
     program: Program,
+    /// It was checked, and nobody but this program can write there.
+    checked: Option<PathBuf>,
     /// Its home, its settings and its session. In `/run`, and only for this user.
     folder: PathBuf,
     /// The connection to the service. When it ends, whatever runs is killed.
@@ -101,6 +103,7 @@ impl<'a> Op<'a> {
     pub fn new(program: Program, folder: PathBuf, stops: Option<&'a UnixStream>) -> Op<'a> {
         Op {
             program,
+            checked: None,
             folder,
             stops,
             more: Vec::new(),
@@ -121,6 +124,18 @@ impl<'a> Op<'a> {
         op
     }
 
+    /// For the trial with the real `op` at a made-up server, which knows nothing about signing in.
+    #[cfg(feature = "fake")]
+    pub fn with_session(mut self, user: &str, word: Secret) -> Op<'a> {
+        let program = self.program.get(None, &mut |_, _| {});
+        self.checked = program.ok();
+        self.session = Some(Session::Of {
+            user: user.into(),
+            word,
+        });
+        self
+    }
+
     // ---- Starting it ----
 
     fn settings(&self) -> PathBuf {
@@ -139,8 +154,7 @@ impl<'a> Op<'a> {
     }
 
     fn command(&self) -> Result<Hidden, Trouble> {
-        let program = self.program.get(self.stops, &mut |_, _| {})?;
-        let mut op = Hidden::new(program);
+        let mut op = Hidden::new(self.checked.as_ref().ok_or(Trouble::NoProgram)?);
         let command = op.command();
         command.env_clear();
         // Not even the message bus of this user. That is only for the link to the app.
@@ -239,9 +253,10 @@ impl<'a> Op<'a> {
                 .inspect_err(|why| tracing::warn!("Nobody will say when there is a network: {why}"))
                 .ok();
         }
-        self.program.get(self.stops, &mut |done, all| {
-            tell(Said::Fetches { done, all })
-        })?;
+        if self.checked.is_none() {
+            let mut tell = |done, all| tell(Said::Fetches { done, all });
+            self.checked = Some(self.program.get(self.stops, &mut tell)?);
+        }
         let odd = |why: io::Error| {
             tracing::error!("The folder for the program of 1Password can't be made: {why}");
             Trouble::Other("There is no place for the program of 1Password.".into())
