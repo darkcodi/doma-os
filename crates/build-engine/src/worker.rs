@@ -37,12 +37,43 @@ fn record(span: &Span) -> Result<()> {
     Ok(())
 }
 
-fn cacheable(args: &[OsString]) -> bool {
-    matches!(option(args, "--crate-type"), Some("lib" | "rlib"))
-        && option(args, "--emit").is_some_and(|v| v.split(',').any(|name| name == "link"))
-        && !args
-            .iter()
-            .any(|arg| arg.to_string_lossy().contains("incremental="))
+fn cacheable(args: &[OsString], check_rustc: Option<&OsStr>, primary: bool) -> bool {
+    // Clippy passes clippy-driver before rustc for workspace packages.
+    // Leave linting and the requested check itself entirely to Cargo.
+    if let Some(rustc) = check_rustc
+        && (primary || args.first().is_none_or(|compiler| compiler != rustc))
+    {
+        return false;
+    }
+    // Cargo supplies one crate type and one list of outputs. Do not guess
+    // which invocation an extra flag or response file would produce.
+    let mut kinds = 0;
+    let mut outputs = 0;
+    for arg in args.iter().skip(1) {
+        let Some(arg) = arg.to_str() else {
+            return false;
+        };
+        if arg.starts_with('@') || arg.contains("incremental=") {
+            return false;
+        }
+        match arg.split('=').next() {
+            Some("--crate-type") => kinds += 1,
+            Some("--emit") => outputs += 1,
+            Some("--test" | "-o") => return false,
+            _ => {}
+        }
+    }
+    // Checks still link the host libraries used by build scripts.
+    kinds == 1
+        && outputs == 1
+        && matches!(option(args, "--crate-type"), Some("lib" | "rlib"))
+        && option(args, "--emit").is_some_and(|emit| {
+            emit.split(',')
+                .all(|e| matches!(e, "link" | "metadata" | "dep-info"))
+                && emit
+                    .split(',')
+                    .any(|e| e == "link" || (check_rustc.is_some() && e == "metadata"))
+        })
 }
 
 pub(crate) fn run() -> Result<()> {
@@ -124,7 +155,11 @@ pub(crate) fn run() -> Result<()> {
                 permit = Some(compiler_slot()?);
             }
             if let Some(cache) = env::var_os("DOMA_SCCACHE")
-                && cacheable(&args)
+                && cacheable(
+                    &args,
+                    env::var_os("DOMA_CHECK_RUSTC").as_deref(),
+                    env::var_os("CARGO_PRIMARY_PACKAGE").is_some(),
+                )
                 && crate::broker::ready()
             {
                 command = Command::new(cache);
@@ -154,4 +189,54 @@ pub(crate) fn run() -> Result<()> {
     drop(permit);
     let _ = record(&span);
     process::exit(span.status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eligible(command: &str, check: bool, primary: bool) -> bool {
+        let args: Vec<_> = command
+            .split_ascii_whitespace()
+            .map(OsString::from)
+            .collect();
+        cacheable(&args, check.then_some(OsStr::new("/tools/rustc")), primary)
+    }
+
+    #[test]
+    fn dependency_checks_can_reuse_metadata_and_linked_host_libraries() {
+        let metadata = "/tools/rustc --crate-type lib --emit=dep-info,metadata";
+        let linked = "/tools/rustc --crate-type=rlib --emit dep-info,metadata,link";
+        assert!(eligible(metadata, true, false));
+        assert!(eligible(linked, true, false));
+        assert!(!eligible(metadata, false, false));
+        assert!(eligible(linked, false, true));
+        assert!(!eligible(metadata, true, true));
+        assert!(!eligible(linked, true, true));
+        assert!(!eligible(&format!("clippy-driver {metadata}"), true, false));
+        assert!(!eligible(&format!("other {linked}"), true, false));
+    }
+
+    #[test]
+    fn compiler_cache_skips_executables_incremental_and_ambiguous_outputs() {
+        for flags in [
+            "--crate-type bin --emit=metadata",
+            "--crate-type proc-macro --emit=link",
+            "--crate-type lib,cdylib --emit=link",
+            "--crate-type lib --crate-type dylib --emit=link",
+            "--crate-type lib --emit=metadata --emit=link",
+            "--crate-type lib --emit=link,obj",
+            "--crate-type lib --emit=dep-info",
+            "--crate-type lib --emit=metadata=/tmp/output",
+            "--crate-type lib --emit=metadata -o custom",
+            "--crate-type lib --emit=metadata -C incremental=target",
+            "--crate-type lib --emit=link -Cincremental=target",
+            "--crate-type lib --emit=link --test",
+            "--crate-type lib --emit=link @other-flags",
+        ] {
+            let command = format!("/tools/rustc {flags}");
+            assert!(!eligible(&command, true, false), "{flags}");
+            assert!(!eligible(&command, false, false), "{flags}");
+        }
+    }
 }

@@ -64,9 +64,11 @@ Check that both names appear in the results. Filters apply to every selected tes
 
 **Worktrees and agents.** There is no need to commit or push. Each worktree sends its current files, including staged and unstaged edits and new files that Git doesn't ignore. For example, give Codex and Claude separate worktrees. The PC builds [several worktrees at once](ARCHITECTURE.md#rust-builds). For `doma dev check`, the [selected tree](#commit-what-was-tested) still decides which edits count. Keep a working development environment on the laptop for `cargo metadata`, `cargo fmt` and the dependencies that `doma dev` fetches locally. Nix builds of the system stay separate.
 
-**When several worktrees are new.** Start one of the builds you need while the others are still editing. For example, if the team needs the build engine's test programs, run `tests/queue.sh cargo test -p doma-build-engine --lib --no-run` in the first ready worktree. After a successful job the server can share finished libraries with the others. Each worktree still compiles its own changes. Reuse works best with the same compiler, linker, features and flags. Check the compiler cache hits and misses in Build Monitor. A job that only runs `cargo check` or Clippy doesn't fill this cache.
+**When several worktrees are new.** Submit each job as soon as it is ready. The local and remote build servers can [prepare dependencies once](ARCHITECTURE.md#rust-builds) for worktrees of the same project. This works even with different packages or test filters. Each worktree builds its own changes and runs its own tests. Keep the compiler, linker, features and flags alike where the checks allow it. Warm or unrelated jobs can keep going while the first worktree prepares dependencies.
 
-If everyone is ready, submit the jobs. Waiting for the first can delay the last result on a lightly loaded PC. A busy server gives other waiting work a turn when two new worktrees ask for the same build. Free places stay available.
+With Cargo 1.100 or later, ordinary development builds, tests, checks and Clippy can reuse Cargo's finished dependencies. Release builds, custom profiles, explicit targets and custom Cargo configuration keep the usual private build. Cargo reports reused units as fresh and skips the compiler for them.
+
+**Different projects on the same build server** can also reuse the compiler's work on individual libraries. For example, two `cargo check` jobs can share a dependency's metadata even when the projects have different lockfiles. Changing that dependency's version or features can mean another compilation. Clippy can use the same cache for dependencies and still checks your code. The compiler cache counters in Build Monitor count only calls to `sccache`.
 
 **If it doesn't work**
 
