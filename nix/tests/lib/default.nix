@@ -5,6 +5,6 @@
 { inside, ... }:
 {
   environment.systemPackages = [ inside ];
-  # A test can wait for a build for longer than it takes until a session locks. `nobody-there.nix` is about that.
+  # No session locks because nobody touches it.
   environment.sessionVariables.DOMA_AWAY = "never";
 }

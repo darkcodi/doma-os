@@ -1,4 +1,4 @@
-# The battery, the lid and the speed on a whole computer (`crates/machines/src/tests/power.rs`). The battery is one of the
+# The power button, the battery and the lid on a whole computer (`crates/machines/src/tests/power.rs`). The battery is one of the
 # kernel's own for tests, and the lid is a made-up device.
 {
   pkgs,
@@ -36,8 +36,6 @@ in
         "test_power"
         "uinput"
       ];
-      # In place of the minute that people have.
-      environment.sessionVariables.DOMA_LOW_BATTERY_SECONDS = "20";
       systemd.services.lid = {
         wantedBy = [ "multi-user.target" ];
         after = [ "systemd-modules-load.service" ];
