@@ -523,7 +523,10 @@ fn nobody_can_be_called_github_and_no_permission_goes_to_another_key() {
             ("Key for PC", "sign in at a server")
         );
         let server = fact(&question, "Server").unwrap();
-        assert_eq!(server, format!("It says {name}. Nobody has checked that"));
+        assert_eq!(
+            server,
+            format!("It says {name}, but {name} has another key")
+        );
         assert_eq!(question.minutes, 0);
     }
     // One that this computer doesn't know at all.

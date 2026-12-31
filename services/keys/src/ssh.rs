@@ -186,6 +186,7 @@ impl Program<'_> {
         let is_new = self.core.takes(&used_at(user, &server, &row.id)).is_none();
         Server {
             is_proven: name.is_some(),
+            is_another: name.is_none() && hosts::is_built_in(said),
             is_new,
             // A key that somebody else may have put there asks once at each server, also if the owner has typed it.
             is_meant: is_meant && !(is_new && !row.shared.is_empty()),
@@ -459,7 +460,7 @@ pub fn settings(core: Arc<dyn Core>, folder: &Path) {
     }
 }
 
-/// `config` and `signers`. Git can sign with one key, which is the one that was chosen last.
+/// `config` and `signers`. Git can sign with one key. If the box of several is on, it is the one that has changed last.
 fn for_git(rows: &[Row], folder: &Path) -> Option<(String, String)> {
     let mut signing: Vec<&Row> = rows
         .iter()

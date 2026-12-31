@@ -24,6 +24,8 @@ pub struct Server {
     pub name: String,
     /// It has proven that it has this key, and this computer knows it by this name.
     pub is_proven: bool,
+    /// It isn't the one that it says: Doma knows the keys of that one, and this is none of them.
+    pub is_another: bool,
     /// The entry was never used at a server with this key.
     pub is_new: bool,
     /// The command that the owner has typed leads here: `ssh sam@10.0.0.4`, or the address of the project below a `git push`.
@@ -44,6 +46,15 @@ impl Server {
             key: key.into(),
             is_proven: true,
             ..Server::said(name)
+        }
+    }
+
+    /// What there is to say about one that hasn't proven itself.
+    fn doubt(&self) -> String {
+        match name(&self.name).as_str() {
+            "" => "It doesn't say which one".into(),
+            said if self.is_another => format!("It says {said}, but {said} has another key"),
+            said => format!("It says {said}. Nobody has checked that"),
         }
     }
 }
@@ -431,10 +442,9 @@ impl Use {
 
     /// The same for the log, where no other line says which server it was.
     fn noted(&self) -> String {
-        let said = self.at().filter(|(_, server)| !server.is_proven);
-        match said.map(|(_, server)| name(&server.name)) {
-            Some(said) if !said.is_empty() => {
-                format!("{}, and it says that the server is {said}", self.exact())
+        match self.at() {
+            Some((_, server)) if !server.is_proven && !server.name.is_empty() => {
+                format!("{}. {}", self.exact(), server.doubt())
             }
             _ => self.exact(),
         }
@@ -535,13 +545,7 @@ impl Use {
         }
         if let Some(server) = server {
             if !server.is_proven {
-                fact(
-                    "Server",
-                    match name(&server.name).as_str() {
-                        "" => "It doesn't say which one".into(),
-                        said => format!("It says {said}. Nobody has checked that"),
-                    },
-                );
+                fact("Server", server.doubt());
             } else if server.is_new {
                 fact("New", "This key wasn't used there before".into());
             }
@@ -859,7 +863,17 @@ mod tests {
         assert!(sentence.ends_with(" fetched from a server."), "{sentence}");
         assert_eq!(
             what,
-            "What is new in sam/shop, and it says that the server is github.com"
+            "What is new in sam/shop. It says github.com. Nobody has checked that"
+        );
+        let another = Server {
+            is_another: true,
+            ..Server::said("github.com")
+        };
+        let question = fetch(another, "git").question(Some(&row("PC")), "");
+        let mut facts = question.facts.into_iter();
+        assert_eq!(
+            facts.find(|(name, _)| name == "Server").unwrap().1,
+            "It says github.com, but github.com has another key"
         );
         assert_eq!(line("").1, "What is new in sam/shop");
     }
