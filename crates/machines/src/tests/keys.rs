@@ -26,9 +26,10 @@ fn and_it_says(line: &str, what: impl FnOnce()) {
 }
 
 fn signs_out() {
-    amber(
+    in_session(
         "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Leave s sign-out-anyway",
     );
+    machine().wait_until_fails_within("pgrep -u amber -x doma-taskbar", SOON);
     greeter();
 }
 
@@ -110,7 +111,7 @@ pub fn test() {
     subtest("Without the part on the desktop, it still hears that the screen is locked");
     // It starts again by itself, so it may do that only afterwards.
     and_it_says("Locked", || {
-        machine().succeed("for i in 1 2 3; do pkill -KILL -x doma-keys-desk; sleep 0.2; done");
+        machine().succeed("pkill -KILL -x doma-keys-desk");
         press("meta_l-l");
     });
     press("spc");
