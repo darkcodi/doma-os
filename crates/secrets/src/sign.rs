@@ -141,7 +141,7 @@ pub fn names_on(list: &str) -> Vec<String> {
 impl RecoveryKey {
     /// [`Error::WrongRecoveryKey`] if the list belongs to another one.
     pub fn circle(&self, list: &str) -> Result<Circle> {
-        let keys = crate::keys::Keys::parse(list)?;
+        let keys = crate::keys::Keys::parse_from_others(list)?;
         if !keys
             .recovery
             .as_ref()

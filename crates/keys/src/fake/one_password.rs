@@ -56,6 +56,7 @@ const FIRST: Preview = Preview {
     go: 3,
     same: 12,
     different: 4,
+    newer: 0,
     put_away: 0,
     only_here: 0,
 };

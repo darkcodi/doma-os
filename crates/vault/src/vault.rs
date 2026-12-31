@@ -163,6 +163,10 @@ impl Vault {
             seen: serde_json::from_slice(&seen).unwrap_or_default(),
             ..Vault::with(folder, own, computer, current)?
         };
+        if vault.access().is_err() && !vault.seen.keys.is_empty() {
+            // The list of computers is damaged. It opens nothing here, and the one that both sides had last is as good.
+            write(&folder.join(crate::set::KEYS), vault.seen.keys.as_bytes())?;
+        }
         vault.read_entries()?;
         let updated = vault.read_newer()?;
         // Before an earlier key goes. If the disk is full, for example, the next time does the rest. Nobody is locked out by that.

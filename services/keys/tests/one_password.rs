@@ -771,3 +771,32 @@ fn a_look_that_has_begun_too_early_isnt_the_one_that_somebody_waits_for() {
     assert_eq!(password(&service, "New"), "from the phone");
     assert_eq!(password(&service, "Shop"), "two");
 }
+
+/// Somebody changes a password on the phone and signs in here right after it. The last look was a few seconds ago, and it isn't good enough.
+#[test]
+fn a_click_into_a_field_gets_what_has_changed_a_moment_ago() {
+    let pc = Computer::new("pc", app("service-field"));
+    let (service, feed) = pc.starts();
+    let shop = pc
+        .app
+        .world()
+        .login("Shop", "https://shop.example", "sam", "one");
+    turns_on(&service, &feed);
+    looks(&service, &feed);
+    pc.app.world().set(&shop, "password", "two");
+    std::thread::sleep(Duration::from_secs(1));
+    // Nobody shows it here, and nobody has to: the click is what counts.
+    let choice = doma_keys::firefox::Choice::of(doma_keys::firefox::What::Login, "sam");
+    let offer = doma_keys::firefox::Offer::new(
+        doma_keys::firefox::Place::Pointer,
+        0,
+        "shop.example",
+        vec![choice],
+    );
+    let begun = Instant::now();
+    core(&service).offer(offer);
+    while password(&service, "Shop") != "two" {
+        assert!(begun.elapsed() < Duration::from_secs(10), "it never comes");
+        waits_for(&feed, |event| *event == Event::Changed);
+    }
+}

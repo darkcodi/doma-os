@@ -298,31 +298,7 @@ impl Fake {
 
     /// For a virtual screen: it goes by the name of the program. **The real one doesn't believe a name.**
     pub fn serve_by_name(&self, socket: &Path) -> std::io::Result<()> {
-        self.serve_to(socket, |process| {
-            let program = std::fs::read_link(format!("/proc/{process}/exe"));
-            // Some don't let others look into them. The guard can, because it is root.
-            let program = program.or_else(|_| {
-                let name = std::fs::read_to_string(format!("/proc/{process}/comm"))?;
-                std::io::Result::Ok(name.trim().into())
-            });
-            let program = program.unwrap_or_default();
-            let name = program.file_name().unwrap_or_default().to_string_lossy();
-            // The window and the desk let nobody but root look into them. Their short name still says something, which is enough here.
-            let short = std::fs::read_to_string(format!("/proc/{process}/comm"));
-            let name = match name.is_empty() {
-                true => short.unwrap_or_default().trim_end().to_owned(),
-                false => name.into_owned(),
-            };
-            match name.trim_start_matches('.').trim_end_matches("-wrapped") {
-                "doma-keys" => Role::Window,
-                "doma-keys-desk" => Role::Desk,
-                "doma-search" => Role::Search,
-                "doma-loose-keys" => Role::Finder,
-                crate::link::PROGRAM => Role::Link,
-                "doma-profile-service" => Role::Carrier,
-                _ => Role::Program,
-            }
-        })
+        self.serve_to(socket, role_of)
     }
 
     fn serve_to(
@@ -1565,5 +1541,32 @@ impl Core for Fake {
         }
         world.changed();
         Ok(Reply::Done)
+    }
+}
+
+/// Who a process is by the name of its program, where no guard says it.
+pub fn role_of(process: i32) -> Role {
+    let program = std::fs::read_link(format!("/proc/{process}/exe"));
+    // Some don't let others look into them. The guard can, because it is root.
+    let program = program.or_else(|_| {
+        let name = std::fs::read_to_string(format!("/proc/{process}/comm"))?;
+        std::io::Result::Ok(name.trim().into())
+    });
+    let program = program.unwrap_or_default();
+    let name = program.file_name().unwrap_or_default().to_string_lossy();
+    // The window and the desk let nobody but root look into them. Their short name still says something, which is enough here.
+    let short = std::fs::read_to_string(format!("/proc/{process}/comm"));
+    let name = match name.is_empty() {
+        true => short.unwrap_or_default().trim_end().to_owned(),
+        false => name.into_owned(),
+    };
+    match name.trim_start_matches('.').trim_end_matches("-wrapped") {
+        "doma-keys" => Role::Window,
+        "doma-keys-desk" => Role::Desk,
+        "doma-search" => Role::Search,
+        "doma-loose-keys" => Role::Finder,
+        crate::link::PROGRAM => Role::Link,
+        "doma-profile-service" => Role::Carrier,
+        _ => Role::Program,
     }
 }
