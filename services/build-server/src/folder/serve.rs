@@ -166,14 +166,7 @@ impl<W: Read + Write> Connection<'_, W> {
                 stop,
                 &mut |event| self.update(event),
             )?;
-            Ok(Built {
-                reused: work.reused,
-                processors: threads,
-                cpu_ms: work.cpu_ms,
-                peak_kib: work.peak_kib,
-                queued_ms,
-                build_ms: start.elapsed().as_millis() as u64,
-            })
+            Ok(Built::new(work, threads, queued_ms, start))
         })?;
         let report = built.report(&request.plan)?;
         if let Some(job) = &mut self.job {

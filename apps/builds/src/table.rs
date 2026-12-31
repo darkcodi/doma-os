@@ -140,7 +140,7 @@ pub struct Grid {
 impl Grid {
     pub fn from_item(item: &Record, page: Page, before: Option<&Record>, suites: bool) -> Self {
         let mut grid = match (page, item.report.as_ref()) {
-            (Page::Timeline, Some(r)) => timeline(r),
+            (Page::Timeline, Some(r)) => timeline(item, r),
             (Page::Tests, Some(r)) => tests(r, suites),
             (Page::Crates, Some(r)) => {
                 let mut grid = crates(r);
@@ -254,19 +254,39 @@ impl Grid {
     }
 }
 
-fn timeline(r: &Report) -> Grid {
+fn timeline(item: &Record, r: &Report) -> Grid {
     let size = &Look::built_in().size.builds;
+    let folder = doma_build_server::folder::is_task(&item.args);
+    let durations_only = folder && r.spans.is_empty();
+    let (note, foot) = if durations_only {
+        (
+            format!("Step durations · {} total", duration(item.elapsed_ms)),
+            "This report has no start times or individual package times.",
+        )
+    } else if folder {
+        (
+            format!(
+                "Nix commands and package builds over {} on the server",
+                duration(r.elapsed_ms)
+            ),
+            "A package build runs inside a Nix command. A dash means no measurement was recorded.",
+        )
+    } else {
+        (
+            format!(
+                "{} processes over {} on the server",
+                r.spans.len(),
+                duration(r.elapsed_ms)
+            ),
+            "Each bar shows when a process ran. Some overlap. Linking is part of compiling.",
+        )
+    };
     let mut grid = Grid {
-        note: format!(
-            "{} processes over {} on the server",
-            r.spans.len(),
-            duration(r.elapsed_ms)
-        ),
-        foot: "Each bar shows when a process ran. Some overlap. Linking is part of compiling."
-            .into(),
+        note,
+        foot: foot.into(),
         empty: "No process times were recorded.",
         columns: Columns::new([
-            Column::growing("0", "Process", size.project),
+            Column::growing("0", if folder { "Step" } else { "Process" }, size.project),
             Column::new("1", "Started at", size.time).right(),
             Column::new("2", "Time on server", size.graph)
                 .gives(size.machine)
@@ -279,6 +299,22 @@ fn timeline(r: &Report) -> Grid {
         .sorted_by("1"),
         ..Grid::default()
     };
+    if durations_only {
+        // The queue can include waits both before and after sending the source.
+        // Adding these durations would invent start times for older reports.
+        for (step, ms) in report::time_steps(item) {
+            grid.rows.push(vec![
+                Field::text(step),
+                Field::text(MISSING),
+                Field::text(MISSING),
+                Field::time(ms),
+                Field::text(MISSING),
+                Field::text(MISSING),
+                Field::text(MISSING),
+            ]);
+        }
+        return grid;
+    }
     for span in &r.spans {
         let color = if span.status != 0 {
             Paint::No
@@ -290,13 +326,11 @@ fn timeline(r: &Report) -> Grid {
                 _ => Paint::Select,
             }
         };
-        let mut name = report::title(&span.kind).to_string();
-        if !span.name.is_empty() && !span.name.eq_ignore_ascii_case(&span.kind) {
-            name.push_str(" · ");
-            name.push_str(&span.name);
-        }
+        // Nix reports when a package build starts and stops. Resource use
+        // and exit status belong to the enclosing command.
+        let process = !folder || span.kind == "Nix";
         grid.rows.push(vec![
-            Field::text(name),
+            Field::text(report::step_name(&span.kind, &span.name)),
             Field::time(span.start_ms),
             Field {
                 bar: Some(Bar {
@@ -308,9 +342,21 @@ fn timeline(r: &Report) -> Grid {
                 ..Field::text(duration(span.start_ms.saturating_add(span.elapsed_ms)))
             },
             Field::time(span.elapsed_ms),
-            Field::time(span.cpu_ms),
-            Field::number(bytes(span.peak_kib.saturating_mul(1024)), span.peak_kib),
-            Field::number(span.status.to_string(), span.status),
+            if process && (!folder || span.cpu_ms != 0 || span.peak_kib != 0) {
+                Field::time(span.cpu_ms)
+            } else {
+                Field::text(MISSING)
+            },
+            if process && (!folder || span.peak_kib != 0) {
+                Field::number(bytes(span.peak_kib.saturating_mul(1024)), span.peak_kib)
+            } else {
+                Field::text(MISSING)
+            },
+            if process {
+                Field::number(span.status.to_string(), span.status)
+            } else {
+                Field::text(MISSING)
+            },
         ]);
     }
     grid
