@@ -197,7 +197,7 @@ git push
 
 **Release checks remain required on the exact commit to tag.** Run `tests/queue.sh nix run .#check-release` only with explicit permission for the full suite and VM testing. It runs the non-VM checks, then `vm-boot-menu` and `vm-unlock` one at a time, and `finished-programs` last. The broader command `tests/queue.sh nix run .#check` needs permission for the full suite and all its VM tests.
 
-When the owner asks for a release, [upload and check the permanent copies](#publishing-a-release) before tagging it.
+When the owner asks for a release, [check the permanent copies](#publishing-a-release) before tagging it. Upload a full set only for a new base.
 
 **Before every push of main, run `nix/programs.sh --check`.** It downloads no program. It says whether the last commit names its own programs, whether they are on GitHub, and whether they are the same ones. For app archives it also checks the source history and uses `gh` to check the files in each archive entry on GitHub. Git can do that by itself. Turn it on once in your copy of the repository:
 
@@ -218,7 +218,7 @@ git config core.hooksPath tests/hooks
 
 **0.2.7 needs a new base.** It changes services as well as apps. Build and check its own full set of programs by the usual route above. A trial with Calculator over 0.2.6 tests the mechanism only. It can't supply the programs of 0.2.7.
 
-For a later patch, start with a checked base commit that has `nix/programs.json` and no `nix/archives.json`. Keep that base until something outside the supported apps changes. For a new base, leave out the archive list and pack the full source, including all app changes so far.
+For a later patch, start with a checked base commit that has `nix/programs.json` and no `nix/archives.json`. Its programs must already be in `programs-releases`. Keep that base until something outside the supported apps changes. For a new base, leave out the archive list and pack the full source, including all app changes so far.
 
 | Change since the base | What to prepare |
 | --- | --- |
@@ -322,7 +322,7 @@ If the version or commit changes, prepare and check the new one. The aim is to p
 
 **Only when the owner asks**, put the prepared commit on `main`. Check that the version and commit still match. Run `tests/queue.sh nix run .#check-release` on the clean commit to tag only with explicit permission for the full suite and VM testing. If permission is missing, report the checks as pending. Do not publish until all required checks pass.
 
-**For an app archive**, use the recorded commit, tools and files from [Patching an app](#patching-an-app). The first command with `deliver` lists the missing files on GitHub. The next adds only missing files and checks again. The last checks all referenced archives, including earlier ones. Stop if anything is still missing or differs in size or SHA-256. No mode creates a release, replaces a file or uploads the list.
+**For an app-only patch**, reuse the checked base already in `programs-releases`. Never repack it or run either upload mode of `nix/programs.sh` for this patch. Use the recorded commit, tools and files from [Patching an app](#patching-an-app). The first command with `deliver` lists the missing files on GitHub. The next adds only missing files and checks again. The last checks all referenced archives, including earlier ones. Stop if anything is still missing or differs in size or SHA-256. No mode creates a release, replaces a file or uploads the list.
 
 ```sh
 set -euo pipefail
@@ -335,9 +335,9 @@ jq -e --arg v "$version" '.version == $v' nix/archives.json
 
 The archive entries on GitHub must already exist and be published. Start with `programs`. When the next files would exceed 1,000 assets, use `programs-2`, then `programs-3`, and so on. Choose the new entry when preparing the patch and check the resulting commit again. Leave earlier archives where they are.
 
-Follow [Finished programs](#finished-programs) for the usual upload and `nix/programs.sh --check` before pushing `main`. Push the text and pictures before publishing the page, which reads them from `https://raw.githubusercontent.com/darkcodi/doma-os/main/docs/images/releases/…`.
+**For a new base**, follow [Finished programs](#finished-programs) for the usual upload to `programs-main`. Before creating the tag, run `tests/queue.sh nix/programs.sh --upload --release /tmp/programs` to put the new base in `programs-releases`.
 
-**Before creating the tag**, run `tests/queue.sh nix/programs.sh --upload --release /tmp/programs`. For each path in `nix/programs.json`, compare its `narHash` with `NarHash` in the corresponding `.narinfo` in `programs-releases`. Check that the file named by its `URL` is there too. The usual `--check` can also find copies in `programs-main`, which expire. Stop if the permanent copies are missing or the commit needs a change.
+**For both routes**, run `nix/programs.sh --check` before pushing `main`. Verify the permanent copies separately before tagging. For each path in `nix/programs.json`, compare its `narHash` with `NarHash` in the corresponding `.narinfo` in `programs-releases`. Check that the file named by its `URL` is there too. The usual `--check` can also find copies in `programs-main`, which expire. Stop if the permanent copies are missing or the commit needs a change. Push the text and pictures before publishing the page, which reads them from `https://raw.githubusercontent.com/darkcodi/doma-os/main/docs/images/releases/…`.
 
 Tag the checked commit and push that tag. Set `version` to the release number without the `v`. For an installer, set `installer` to the folder prepared above. In Bash, compare the attachment with the tagged file before sending it.
 
