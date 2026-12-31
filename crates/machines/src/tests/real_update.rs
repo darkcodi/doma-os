@@ -346,7 +346,8 @@ pub fn test() {
         "history",
         id("history.version.0").is("name", "Doma, the next version"),
     );
-    click("history", id("history.version.1"));
+    // What Foot and XTerm may do has got commits of its own since then.
+    click("history", named("Before the update"));
     click("history", id("history.go"));
     bring(&["notepad"]);
     machine().send_chars(", tea");
