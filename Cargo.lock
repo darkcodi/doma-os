@@ -1745,7 +1745,9 @@ version = "0.3.0"
 dependencies = [
  "clap",
  "doma-bus",
+ "doma-guard",
  "doma-log",
+ "doma-who",
  "futures-util",
  "jiff",
  "libc",

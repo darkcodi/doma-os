@@ -150,7 +150,7 @@ The same goes for every other place where a typed command needs no question: `sy
 | --- | --- |
 | The helper that switches systems, because whoever chooses the system is root | It obeys only Doma's profile service, a command of Doma that you have typed, and root. Everybody else has to wait for the same window. The profile service [asks you](#no-passwords-after-sign-in) for programs from outside |
 | Starting and stopping services | The profile service alone may ask for it, and nobody but root can stop the guard |
-| The helper for kept folders | Nothing more than before. It only moves folders inside of your home, and [treats each request as hostile](#programs-with-full-rights) |
+| The helper for kept folders | Nothing more than before. It only moves folders inside of your home, and [treats each request as hostile](#programs-with-full-rights). What is [protected](PROTECTED_FILES.md#what-is-protected) comes out of an earlier start only by your click in Explorer |
 | `su`, `sg`, `newgrp` | Root has no password and can't be signed in to. Groups have none either |
 | `passwd`, `mount`, `umount`, `fusermount3` and the two for user namespaces | They get root from their file and do one job. Yours can't mount what `/etc/fstab` doesn't offer |
 | Groups | You are in `wheel` and `networkmanager`, and not in those of disks, containers or virtual machines. **If you add Docker to your profile and yourself to its group,** every program can become root through it |
