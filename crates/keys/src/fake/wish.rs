@@ -20,6 +20,7 @@ pub const WISHES: &str = "\
   list                                   The list at a field of shop.example, at the pointer
   save                                   The balloon after a sign-in at npmjs.com
   passkey WHAT                           The window for a passkey: use, make, has or unlock
+  unanswered                             Claude Code wanted to push, and nobody was there
   1password STATE                        off, fetches, begins, code, password, first, same, looks, asks, no-network, too-many or
                                          changed-more
   add TITLE                              An entry comes from the other computer";
@@ -31,6 +32,12 @@ impl Fake {
         let odd = || format!("The made-up Doma Keys doesn't know \"{words}\". It knows:\n{WISHES}");
         match (what, rest) {
             ("lock", _) => self.lock(),
+            ("unanswered", _) => {
+                let said = "Claude Code in shop wanted to push to github.com.";
+                if !self.has_no_answer(said) {
+                    return Err("The part on the desktop isn't there yet.".into());
+                }
+            }
             ("open", _) => self.set_state(State::Open),
             ("damaged", _) => self.set_state(State::Damaged),
             ("other-password", _) => self.set_state(State::OtherPassword),

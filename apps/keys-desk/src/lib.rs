@@ -167,6 +167,7 @@ impl Desk {
                 self.balloon.take_if(|balloon| balloon.offer == offer);
             }
             Event::Open { id } => self.link.open(id, cx),
+            Event::Unanswered { said } => balloon::unanswered(said, cx),
             Event::Status(status) if !status.is_open() => {
                 // One that leads to unlocking stays.
                 let leads = |shown: &Shown| {

@@ -147,8 +147,21 @@ When a program wants to run something as root, a window asks first. What you typ
 - **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it.
 - **Once** is chosen at the beginning. **Everything it starts, for 15 minutes** is for the program in the bold sentence, and ends early when that program ends.
 - **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
-- **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
+- **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again. If more of them wait, the window says how many.
 - **A key from Doma Keys, a project that starts something and a key in a commit** ask in a window of the same kind.
+
+### A program that wants a key
+
+When a program such as Claude Code wants to use something from [Doma Keys](DOMA_KEYS.md#git-gh-and-ssh), the same kind of window asks.
+
+<img src="images/security-options/key-question.png" width="438" alt="The window Key for GitHub: Claude Code wants to push to GitHub. Below are 3 commits to fix-tray in darkcodi/doma-os, the key PC, which stays here, and what has started it, the choices Once and Everything it starts, for 4 hours, and the buttons Allow and Don't allow">
+
+- **The title and the bold sentence have only what is certain:** who asks, what for, and a server that has proven who it is. If nobody knows the server, the sentence says *a server*, the line **Server** says what the program calls it, and there is only **Once**.
+- **What** is what the program says about it: which branch, how many commits, which command.
+- **New** is there the first time that this key goes to this server.
+- **Key** says which one it is, and whether it stays here or the program gets to see it.
+- **After 100 seconds** it closes, because a server hangs up then. A balloon *Nobody answered* says what was wanted, and stays in the list of missed ones.
+
 ### A passkey
 
 When a website wants a [passkey](DOMA_KEYS.md#passkeys) from Doma Keys, or wants to make one, this window opens in front of Firefox.

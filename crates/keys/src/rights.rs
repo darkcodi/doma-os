@@ -110,25 +110,30 @@ pub struct Free {
     pub once_for: Option<(i32, u64)>,
 }
 
-/// Which process the owner has typed for this, if the programs that use a key are exactly those that belong to it: `ssh`, or `ssh` below
-/// `git`. Every one of them has to be the system's own file, because a name can be anybody's. With anything else in between or in their
-/// place, it isn't typed: a script, an agent, `npm`, a build script.
+/// These start `ssh` for one server, which stands in what somebody has typed, and nothing else.
+const COPY: [&str; 3] = ["scp", "sftp", "rsync"];
+
+/// Which process the owner has typed for this, if the programs that use a key are exactly those that belong to it: `ssh`, also below one of
+/// [`COPY`], or `ssh` below `git`. Every one of them has to be the system's own file, because a name can be anybody's. With anything else in
+/// between or in their place, it isn't typed: a script, an agent, `npm`, a build script.
 fn typed_for(who: &Who, what: &Use) -> Option<(i32, u64)> {
-    let (first, below_git) = match what {
-        Use::SignIn { .. } => ("ssh", false),
-        Use::Push { .. } | Use::Fetch { .. } => ("ssh", true),
-        Use::Sign { .. } => ("ssh-keygen", true),
-        Use::GitHub { .. } => ("gh", false),
-        _ => return None,
-    };
     let at = who.programs.iter().position(|program| program.typed)?;
     let (used, _) = who.programs.split_at(at + 1);
     let (own, above) = used.split_first()?;
-    let fits = own.name == first
-        && above.is_empty() != below_git
-        // `git pull` starts `git fetch`.
-        && above.iter().all(|program| program.name == "git")
-        && used.iter().all(|program| program.of_system);
+    let is_git = |program: &doma_guard::Program| program.name == "git";
+    // `git pull` starts `git fetch`.
+    let is_below_git = !above.is_empty() && above.iter().all(is_git);
+    let (first, is_right) = match what {
+        Use::SignIn { .. } => {
+            let copies = matches!(above, [one] if COPY.contains(&one.name.as_str()));
+            ("ssh", above.is_empty() || copies)
+        }
+        Use::Push { .. } | Use::Fetch { .. } => ("ssh", is_below_git),
+        Use::Sign { .. } => ("ssh-keygen", is_below_git),
+        Use::GitHub { .. } => ("gh", above.is_empty()),
+        _ => return None,
+    };
+    let fits = own.name == first && is_right && used.iter().all(|program| program.of_system);
     let typed = &who.programs[at];
     fits.then_some((typed.pid, typed.start))
 }
@@ -448,6 +453,18 @@ mod tests {
                 .is_free(&sign_in(good.clone()))
                 .is_some()
         );
+        // A file goes to a server. For Git and for the signature of a commit, that is somebody else.
+        let copy = |name: &str| chain(&[("ssh", false, true), (name, true, true)]);
+        for name in COPY {
+            assert!(copy(name).is_free(&sign_in(good.clone())).is_some());
+            assert_eq!(copy(name).is_free(&push(good.clone())), None);
+        }
+        let below = chain(&[
+            ("ssh", false, true),
+            ("scp", false, true),
+            ("git", true, true),
+        ]);
+        assert_eq!(below.is_free(&sign_in(good.clone())), None);
         // A hook that turns into `ssh` and goes somewhere else.
         assert_eq!(chain(&git).is_free(&sign_in(good.clone())), None);
         for bad in [
