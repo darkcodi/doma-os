@@ -11,16 +11,14 @@
 //! | [`Machine`] | Power, commands, keys and pictures of one machine |
 //! | [`boots`] | Starting, kept folders and previous roots, and stopping Doma's helpers halfway |
 //! | [`hands`] | Sitting in front of it: what the desktop shows, the mouse and the keyboard |
-//! | [`film`] | What the display showed, and for how long |
 //! | [`versions`] | Building versions and going from one to another, on a computer from `installed.nix` |
 //! | [`updates`] | Versions that are on the disk already, on the computer in `updates.nix` |
 //! | [`menu`] | Doma's menu with the versions, before the start |
 //! | [`installer`] | Clicks through the installer |
 //!
-//! `use doma_machines::*;` brings everything but the last three and `film`.
+//! `use doma_machines::*;` brings everything but the last three.
 
 pub mod boots;
-pub mod film;
 pub mod hands;
 pub mod installer;
 mod keys;
