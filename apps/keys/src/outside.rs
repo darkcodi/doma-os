@@ -1,0 +1,125 @@
+//! What isn't the service of Doma Keys: the log and **Allowed now**, which the guard keeps, the browser, and other apps.
+
+use crate::app::Own;
+use crate::part::Msg;
+use doma_bus::{SessionProxy, handler};
+use doma_guard::{Entry, Grant, Guard, Kind};
+use doma_toolkit::Cx;
+use futures_util::StreamExt;
+use std::time::Duration;
+use zbus::Connection;
+
+const SOON: Duration = Duration::from_secs(20);
+
+/// What the guard says about keys.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Guarded {
+    /// The newest first.
+    pub log: Vec<Entry>,
+    pub allowed: Vec<Grant>,
+}
+
+pub trait Outside: 'static {
+    /// Says whenever the log or **Allowed now** is different: [`Own::GuardChanged`].
+    fn follow_guard(&mut self, cx: &mut Cx<Msg>);
+    /// Ends in [`Own::Guard`].
+    fn read_guard(&mut self, cx: &mut Cx<Msg>);
+    /// Ends in [`Own::TakenBack`].
+    fn take_back(&mut self, grants: Vec<u64>, cx: &mut Cx<Msg>);
+    /// Shows a page in the browser. Ends in [`Own::Opened`].
+    fn site(&mut self, address: String, cx: &mut Cx<Msg>);
+    /// Starts another app of Doma. Ends in [`Own::Opened`].
+    fn app(&mut self, app: &'static str, cx: &mut Cx<Msg>);
+}
+
+/// This computer.
+pub struct Here;
+
+fn why(error: doma_bus::Error) -> String {
+    let said = error.to_string();
+    tracing::warn!("the guard: {said}");
+    said
+}
+
+async fn soon<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+    match tokio::time::timeout(SOON, work).await {
+        Ok(done) => done,
+        Err(_) => Err("A part of Doma doesn't answer.".into()),
+    }
+}
+
+async fn guarded() -> Result<Guarded, String> {
+    let guard = Guard::system().await.map_err(why)?;
+    let mut allowed = guard.allowed().await.map_err(why)?;
+    allowed.retain(|grant| grant.kind == Kind::Key);
+    Ok(Guarded {
+        log: guard.log(Some(Kind::Key)).await.map_err(why)?,
+        allowed,
+    })
+}
+
+async fn open(app: &str, words: &[&str]) -> Result<(), String> {
+    let failed = |error: zbus::Error| match error {
+        zbus::Error::MethodError(_, Some(why), _) => why,
+        error => {
+            tracing::warn!("{error}");
+            "The part of Doma that starts apps doesn't answer.".into()
+        }
+    };
+    let bus = Connection::session().await.map_err(failed)?;
+    let session = SessionProxy::new(&bus).await.map_err(failed)?;
+    let opened = session.open(app, words, "").await;
+    opened.map(drop).map_err(failed)
+}
+
+impl Outside for Here {
+    fn follow_guard(&mut self, cx: &mut Cx<Msg>) {
+        cx.listen(|sender| async move {
+            let follow = async {
+                let guard = Guard::system().await?;
+                let mut changes = guard.proxy().receive_guard_changed().await?;
+                while changes.next().await.is_some() {
+                    sender.send(Msg::Own(Own::GuardChanged));
+                }
+                Ok::<(), doma_bus::Error>(())
+            };
+            if let Err(error) = follow.await {
+                tracing::warn!("Nothing is heard from the guard: {error}");
+            }
+        });
+    }
+
+    fn read_guard(&mut self, cx: &mut Cx<Msg>) {
+        cx.spawn(async { Msg::Own(Own::Guard(soon(guarded()).await)) });
+    }
+
+    fn take_back(&mut self, grants: Vec<u64>, cx: &mut Cx<Msg>) {
+        let work = async move {
+            let guard = Guard::system().await.map_err(why)?;
+            for grant in grants {
+                guard.take_back(grant).await.map_err(why)?;
+            }
+            Ok(())
+        };
+        cx.spawn(async { Msg::Own(Own::TakenBack(soon(work).await)) });
+    }
+
+    fn site(&mut self, address: String, cx: &mut Cx<Msg>) {
+        let work = async move {
+            let find = tokio::task::spawn_blocking(|| handler::find(handler::WEB));
+            match find.await.ok().flatten() {
+                Some(browser) => open(&browser, &[&address]).await,
+                None => Err(format!(
+                    "No browser is installed here. The page is {address}."
+                )),
+            }
+        };
+        let what = "The website can't be opened.";
+        cx.spawn(async move { Msg::Own(Own::Opened(what, soon(work).await)) });
+    }
+
+    fn app(&mut self, app: &'static str, cx: &mut Cx<Msg>) {
+        let what = "The other window can't be opened.";
+        cx.spawn(async move { Msg::Own(Own::Opened(what, soon(open(app, &[])).await)) });
+    }
+}
