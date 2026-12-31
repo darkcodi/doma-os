@@ -9,8 +9,8 @@ let last = 0;
 let done = -1;
 // Pages that wait for an answer, by the number of their message.
 const waiting = new Map();
-// What somebody has just sent, by the frame that it was in, until it is clear whether the site took it.
-const forms = new Map();
+// How many times it still has to look whether a site took what somebody has just sent.
+let looks = 0;
 
 function messenger() {
   if (port) return port;
@@ -20,7 +20,6 @@ function messenger() {
     port = null;
     for (const answer of waiting.values()) answer({ error: String(gone.error?.message ?? "gone") });
     waiting.clear();
-    forget();
   });
   return port;
 }
@@ -30,8 +29,6 @@ function post(message, page) {
   messenger().postMessage({ ...message, number, version, page, "is-driven": navigator.webdriver === true });
   return number;
 }
-
-const place = (tab, frame) => `${tab} ${frame}`;
 
 browser.runtime.onMessage.addListener((message, sender) => {
   const page = {
@@ -44,43 +41,41 @@ browser.runtime.onMessage.addListener((message, sender) => {
     private: sender.tab.incognito,
   };
   const number = post(message, page);
-  if (message.ask === "sent") {
-    const form = { form: message.form, page };
-    forms.set(place(page.tab, page.frame), form);
-    browser.webNavigation.onCompleted.addListener(navigated);
-    // After that, nobody asks any more.
-    setTimeout(() => {
-      if (forms.get(place(page.tab, page.frame)) === form) forget(page.tab, page.frame);
-    }, 60_000);
-  }
+  if (message.follows) follow({ form: message.form, own: message.own, page });
   return message.answer ? new Promise((answer) => waiting.set(number, answer)) : undefined;
 });
 
-function forget(tab, frame) {
-  if (tab === undefined) forms.clear();
-  else forms.delete(place(tab, frame));
-  if (!forms.size) browser.webNavigation.onCompleted.removeListener(navigated);
-  rest();
-}
-
 // Nothing is open any more, and nothing is on its way: no program runs until somebody signs in again.
 function rest() {
-  if (!port || done !== last || waiting.size || forms.size) return;
+  if (!port || done !== last || waiting.size || looks) return;
   port.disconnect();
   port = null;
 }
 
-// Another page is there after a sign-in. If it asks for a password again, the site didn't take the one before.
-function navigated({ tabId, frameId, documentId }) {
-  for (const { form, page } of [...forms.values()]) {
-    if (page.tab !== tabId || (frameId !== page.frame && frameId !== 0) || documentId === page.document) continue;
-    // Some pages show their fields only after a while.
-    for (const wait of [1000, 4000]) setTimeout(async () => {
-      const again = await browser.tabs.sendMessage(tabId, { do: "look" }, { frameId }).catch(() => null);
-      post({ ask: again?.origin === page.origin && again.password ? "back" : "gone", form }, page);
-    }, wait);
-    forget(page.tab, page.frame);
+// After a sign-in, there may be another page. If that one asks for a password again, the site didn't take the one before. Some pages show their
+// fields only after a while. As long as it is the same page, `page.js` looks itself.
+function follow({ form, own, page }) {
+  let said = null;
+  for (const seconds of [1, 2, 4, 8, 16, 30]) {
+    looks += 1;
+    setTimeout(async () => {
+      const now = await look(page);
+      const ask = now?.origin === page.origin && now.password ? "back" : "gone";
+      // Without an answer, the page is still on its way at first. Later on, it is one that this add-on doesn't see, such as a picture.
+      if ((now ? now.own !== own : seconds >= 4) && ask !== said) {
+        said = ask;
+        post({ ask, form }, page);
+      }
+      looks -= 1;
+      rest();
+    }, seconds * 1000);
   }
+}
+
+// The frame can be gone, and then the page around it says.
+async function look({ tab, frame }) {
+  const ask = (frameId) => browser.tabs.sendMessage(tab, { do: "look" }, { frameId }).catch(() => null);
+  return (await ask(frame)) ?? (frame ? ask(0) : null);
 }
 
 function arrived(message) {

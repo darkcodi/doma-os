@@ -138,11 +138,21 @@ struct Remembers {
     /// Fields in which somebody has pressed Escape.
     left_alone: VecDeque<(Document, String)>,
     /// The name that somebody has typed or filled in last, by the tab and the site, and the login that it belongs to.
-    names: VecDeque<((i32, i64, String), Instant, String, Option<Id>)>,
+    names: VecDeque<Name>,
     /// When what was sent at a site was looked at.
     looked: HashMap<String, VecDeque<Instant>>,
     /// When the password of a login was changed from here.
     changed: HashMap<Id, Instant>,
+}
+
+/// A tab of one Firefox, and the site that is in it.
+type Tab = (i32, i64, String);
+
+struct Name {
+    tab: Tab,
+    since: Instant,
+    name: String,
+    login: Option<Id>,
 }
 
 /// Keeps the newest ones.
@@ -185,18 +195,28 @@ impl Known {
         is_first
     }
 
-    fn name(&self, at: &(i32, i64, String)) -> Option<(String, Option<Id>)> {
+    fn name(&self, tab: &Tab) -> Option<(String, Option<Id>)> {
         let mut known = self.lock();
-        known.names.retain(|(_, time, ..)| time.elapsed() < NAMES);
+        known.names.retain(|one| one.since.elapsed() < NAMES);
         let mut names = known.names.iter().rev();
-        let (.., name, id) = names.find(|(place, ..)| place == at)?;
-        Some((name.clone(), id.clone()))
+        let one = names.find(|one| one.tab == *tab)?;
+        Some((one.name.clone(), one.login.clone()))
     }
 
-    fn has_name(&self, at: (i32, i64, String), name: &str, id: Option<Id>) {
+    fn has_name(&self, tab: Tab, name: &str, login: Option<Id>) {
         let mut known = self.lock();
-        known.names.retain(|(place, ..)| *place != at);
-        push(&mut known.names, (at, Instant::now(), name.into(), id));
+        known.names.retain(|one| one.tab != tab);
+        let since = Instant::now();
+        let name = name.into();
+        push(
+            &mut known.names,
+            Name {
+                tab,
+                since,
+                name,
+                login,
+            },
+        );
     }
 }
 
@@ -249,10 +269,15 @@ fn is_readable(stream: &UnixStream, patience: Option<Duration>) -> io::Result<bo
 
 fn visit_of(stream: UnixStream, core: Arc<dyn Core>, known: Arc<Known>) -> io::Result<()> {
     let peer = Peer::of(&stream)?;
-    let asker = core.who(peer.process());
-    let Some((firefox, by)) = asker.and_then(|by| Some((firefox_of(&by)?, by))) else {
+    let Some(by) = core.who(peer.process()) else {
+        return Ok(());
+    };
+    let Some(firefox) = firefox_of(&by) else {
         // In the log of the computer and not in that of the owner: every program can do this all day.
-        tracing::warn!("Another program than Doma's messenger in Firefox wanted to be heard.");
+        tracing::warn!(
+            "Another program than Doma's messenger in Firefox wanted to be heard: {}",
+            by.who.by.line
+        );
         return Ok(());
     };
     let is_driven = greet(&stream, &peer)?.is_driven;
@@ -410,7 +435,7 @@ impl Visit {
         Some((self.firefox, asked.page.document.clone()?))
     }
 
-    fn tab(&self, asked: &FromPage, site: &Site) -> (i32, i64, String) {
+    fn tab(&self, asked: &FromPage, site: &Site) -> Tab {
         (self.firefox, asked.page.tab, site.short_name())
     }
 

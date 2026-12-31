@@ -6,6 +6,8 @@ const TYPES = ["text", "email", "tel", "password", "url", "number"];
 // The last field that somebody used: `field`, the `fields` around it, and the number of the two.
 let now = null;
 let forms = 0;
+// Tells this page from the next one in the same tab.
+const own = crypto.randomUUID();
 
 const say = (message) => browser.runtime.sendMessage(message).catch(() => {});
 const inner = (element) => element?.openOrClosedShadowRoot;
@@ -121,7 +123,7 @@ browser.runtime.onMessage.addListener((message) => {
   } else if (message.do === "watch" && now?.form === message.form) {
     watch(now.field);
   } else if (message.do === "look") {
-    return Promise.resolve({ origin: location.origin, password: asksForPassword() });
+    return Promise.resolve({ own, origin: location.origin, password: asksForPassword() });
   } else if (message.do === "ask" && isInUse()) {
     const field = innermost(document.activeElement) ?? [...inputs(document)].find((one) => one.type === "password" && seen(one));
     if (!field) return;
@@ -160,8 +162,10 @@ function sent(root) {
   if (!fields.some((one) => one.value)) return;
   signing.at = performance.now();
   const form = ++forms;
-  say({ ask: "sent", form, fields: fields.map(about), values: fields.map((one) => pack(one.value.slice(0, 1000))) });
-  if (!fields.some((one) => one.type === "password" && one.value)) return;
+  // Without a password, it is only the name, and the next page asks for the rest.
+  const follows = fields.some((one) => one.type === "password" && one.value);
+  say({ ask: "sent", form, own, follows, fields: fields.map(about), values: fields.map((one) => pack(one.value.slice(0, 1000))) });
+  if (!follows) return;
   // Whether the site takes it: no field for a password is there any more, and none comes back. Another page is up to `background.js`.
   let taken = false;
   for (const seconds of [1, 2, 4, 8, 16, 30]) setTimeout(() => {

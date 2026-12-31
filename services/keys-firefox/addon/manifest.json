@@ -11,7 +11,7 @@
       "data_collection_permissions": { "required": ["authenticationInfo"] }
     }
   },
-  "permissions": ["nativeMessaging", "webNavigation"],
+  "permissions": ["nativeMessaging"],
   "host_permissions": ["<all_urls>"],
   "background": { "scripts": ["background.js"] },
   "content_scripts": [
