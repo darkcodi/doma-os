@@ -13,6 +13,12 @@ use doma_activation_helper::nix::{Nix, Progress};
 use doma_activation_helper::places::Units;
 use doma_profile::Profile;
 use doma_snapshot::{Computer, Limits, Options, Snapshot, Source, Wanted, resolve_with};
+use rustix::fs::{Mode, OFlags, ResolveFlags, openat2, readlinkat};
+use rustix::io::Errno;
+use std::ffi::OsStr;
+use std::fs::{File, FileType};
+use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -316,8 +322,55 @@ fn local_build(state: &Path) -> Option<String> {
     Some(local.get("build")?.as_str()?.to_owned())
 }
 
+/// Copies one thing in a profile. What was a file or a folder a moment ago can lead elsewhere by now, and this program can open files that are
+/// protected. So the kernel looks at each step of the way, and follows no link.
+fn bring(profile: &File, name: &Path, kind: FileType, to: &Path) -> io::Result<()> {
+    let open = |flags: OFlags| {
+        let name = if name == Path::new("") {
+            Path::new(".")
+        } else {
+            name
+        };
+        let way = ResolveFlags::BENEATH | ResolveFlags::NO_MAGICLINKS | ResolveFlags::NO_SYMLINKS;
+        let mut attempts = 0;
+        loop {
+            match openat2(profile, name, flags | OFlags::CLOEXEC, Mode::empty(), way) {
+                // Something was renamed meanwhile.
+                Err(Errno::AGAIN) if attempts < 100 => attempts += 1,
+                Err(Errno::LOOP | Errno::XDEV) => {
+                    return Err(io::Error::other("it leads out of its folder"));
+                }
+                opened => return opened.map(File::from).map_err(io::Error::from),
+            }
+        }
+    };
+    if kind.is_dir() {
+        open(OFlags::PATH | OFlags::DIRECTORY)?;
+        return std::fs::create_dir_all(to);
+    }
+    if kind.is_symlink() {
+        let link = open(OFlags::PATH | OFlags::NOFOLLOW)?;
+        let target = readlinkat(&link, "", Vec::new())?;
+        return std::os::unix::fs::symlink(OsStr::from_bytes(target.as_bytes()), to);
+    }
+    if !kind.is_file() {
+        // Nothing that a profile can name.
+        return Ok(());
+    }
+    // A pipe without the other end would wait forever.
+    let mut from = open(OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY)?;
+    let about = from.metadata()?;
+    if !about.is_file() {
+        return Err(io::Error::other("it isn't a file"));
+    }
+    let mut copy = File::create_new(to)?;
+    io::copy(&mut from, &mut copy)?;
+    copy.set_permissions(about.permissions())
+}
+
 /// Copies a profile without what no system is made from: Git's own files, and those of the home folder.
 fn lay_out(profile: &Path, to: &Path) -> Result<(), Error> {
+    let root = File::open(profile).map_err(Error::io(profile))?;
     let below = |path: &Path| path.strip_prefix(profile).unwrap_or(path).to_owned();
     let counts = |entry: &walkdir::DirEntry| {
         let path = below(entry.path());
@@ -341,18 +394,13 @@ fn lay_out(profile: &Path, to: &Path) -> Result<(), Error> {
             Error::Io { path, error }
         })?;
         let (from, kind) = (entry.path(), entry.file_type());
-        let to = to.join(below(from));
-        let copied = if kind.is_dir() {
-            std::fs::create_dir_all(&to)
-        } else if kind.is_symlink() {
-            std::fs::read_link(from).and_then(|target| std::os::unix::fs::symlink(target, &to))
-        } else if kind.is_file() {
-            std::fs::copy(from, &to).map(|_| ())
-        } else {
-            // Nothing that a profile can name.
-            Ok(())
+        let name = below(from);
+        // With an empty name, `join` would add a slash.
+        let to = match name.as_os_str().is_empty() {
+            true => to.to_owned(),
+            false => to.join(&name),
         };
-        copied.map_err(Error::io(from))?;
+        bring(&root, &name, kind, &to).map_err(Error::io(from))?;
     }
     Ok(())
 }
@@ -559,6 +607,71 @@ mod tests {
 
     const SAID_BY_SYSTEMD: &str = "Running as unit: run-u7.service; invocation ID: 2f\n\
         Finished with result: core-dump\nMain processes terminated with: code=dumped, status=11/SEGV\n";
+
+    /// A profile with a file, a folder and a link in it.
+    fn a_profile(folder: &Path) -> PathBuf {
+        let profile = folder.join("profile");
+        std::fs::create_dir_all(profile.join("assets")).unwrap();
+        std::fs::create_dir_all(profile.join(".git")).unwrap();
+        for file in ["doma.toml", "assets/a.jpg", ".git/HEAD"] {
+            std::fs::write(profile.join(file), file).unwrap();
+        }
+        std::os::unix::fs::symlink("a.jpg", profile.join("assets/link")).unwrap();
+        profile
+    }
+
+    #[test]
+    fn a_profile_is_copied_with_its_links_and_without_git() {
+        let folder = tempfile::tempdir().unwrap();
+        let profile = a_profile(folder.path());
+        let mode = PermissionsExt::from_mode(0o750);
+        std::fs::set_permissions(profile.join("doma.toml"), mode).unwrap();
+        let copy = folder.path().join("copy");
+        lay_out(&profile, &copy).unwrap();
+        let text = |file: &str| std::fs::read_to_string(copy.join(file)).unwrap();
+        assert_eq!(text("doma.toml"), "doma.toml");
+        assert_eq!(text("assets/link"), "assets/a.jpg");
+        let link = std::fs::read_link(copy.join("assets/link")).unwrap();
+        assert_eq!(link, Path::new("a.jpg"));
+        assert!(!copy.join(".git").exists());
+        let about = std::fs::metadata(copy.join("doma.toml")).unwrap();
+        assert_eq!(about.permissions().mode() & 0o777, 0o750);
+    }
+
+    /// While it is copied, somebody can put a link in the place of a file or of a folder.
+    #[test]
+    fn a_copy_of_a_profile_has_nothing_from_elsewhere() {
+        let folder = tempfile::tempdir().unwrap();
+        let profile = a_profile(folder.path());
+        let elsewhere = folder.path().join("elsewhere");
+        std::fs::create_dir_all(elsewhere.join("inner")).unwrap();
+        for file in ["a.jpg", "key"] {
+            std::fs::write(elsewhere.join(file), "private").unwrap();
+        }
+        std::os::unix::fs::symlink("key", elsewhere.join("link")).unwrap();
+        let kind = |file: &str| profile.join(file).symlink_metadata().unwrap().file_type();
+        let kinds = [kind("doma.toml"), kind("assets"), kind("assets/link")];
+        let [a_file, a_folder, a_link] = kinds;
+        let swap = |name: &str, to: &str| {
+            std::fs::rename(profile.join(name), folder.path().join(name)).unwrap();
+            std::os::unix::fs::symlink(elsewhere.join(to), profile.join(name)).unwrap();
+        };
+        swap("doma.toml", "key");
+        swap("assets", "");
+        let root = File::open(&profile).unwrap();
+        for (name, kind) in [
+            ("doma.toml", a_file),
+            ("assets", a_folder),
+            ("assets/a.jpg", a_file),
+            ("assets/inner", a_folder),
+            ("assets/link", a_link),
+        ] {
+            let to = folder.path().join("copy");
+            let failed = bring(&root, Path::new(name), kind, &to).unwrap_err();
+            assert_eq!(failed.to_string(), "it leads out of its folder", "{name}");
+            assert!(to.symlink_metadata().is_err(), "{name}");
+        }
+    }
 
     #[test]
     fn a_crash_is_no_opinion_about_options() {

@@ -88,21 +88,37 @@ fn public_half(path: &Path) -> PathBuf {
 
 fn key_at(places: &Places, path: &Path) -> Result<GitKey> {
     let there = std::fs::metadata(path).map_err(Failure::io(path))?;
-    let public = match std::fs::read_to_string(public_half(path)) {
-        Ok(text) if !text.trim().is_empty() => text,
+    let public = match beside(&public_half(path)) {
+        Some(public) => public,
         // It can always be worked out again from the private half.
-        _ => public_of(path)?,
+        None => public_of(path)?,
     };
     let time = there
         .modified()
         .ok()
         .and_then(|time| jiff::Timestamp::try_from(time).ok());
     Ok(GitKey {
-        public: public.lines().next().unwrap_or_default().trim().to_owned(),
+        public,
         path: shown(places, path),
         made_by_doma: path == usual_key(places),
         made: time.map(|time| time.round(jiff::Unit::Second).unwrap_or(time).to_string()),
     })
+}
+
+/// The public half that is beside a key. Everybody may see it, so it has to be one, and in this very file: any program can put a link or
+/// something else there.
+fn beside(path: &Path) -> Option<String> {
+    let mut text = String::new();
+    let file = super::place::open(path).ok()?;
+    file.take(64 * 1024).read_to_string(&mut text).ok()?;
+    public_line(&text)
+}
+
+/// The first line, if it is a public key.
+fn public_line(text: &str) -> Option<String> {
+    let line = text.lines().next()?.trim();
+    doma_key_programs::keys::public_of(line)?;
+    Some(line.to_owned())
 }
 
 fn public_of(path: &Path) -> Result<String> {
@@ -110,14 +126,14 @@ fn public_of(path: &Path) -> Result<String> {
     // An empty passphrase, so that it fails for a key that has one instead of asking somebody.
     command.args(["-y", "-P", "", "-f"]).arg(path);
     let done = run(&mut command, LOCAL)?;
-    match done.success && !done.out.trim().is_empty() {
-        true => Ok(done.out),
-        false if done.said.contains("incorrect passphrase") => Err(Failure::refused(format!(
+    match public_line(&done.out).filter(|_| done.success) {
+        Some(public) => Ok(public),
+        None if done.said.contains("incorrect passphrase") => Err(Failure::refused(format!(
             "{} has a passphrase, and Doma has nobody to ask for it when it looks for changes. Choose a key without one. \
              The disk of this computer is encrypted.",
             path.display()
         ))),
-        false => Err(Failure::refused(format!(
+        None => Err(Failure::refused(format!(
             "{} isn't an SSH key: {}",
             path.display(),
             last_line(&done.said)

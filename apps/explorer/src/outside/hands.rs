@@ -314,13 +314,15 @@ impl Hands {
                 archive,
                 into,
                 password,
+                closed,
             } => {
                 let (stop, answers) = hands.begin(work);
                 Box::new(move |tell| {
                     let password = password.as_ref().map(Password::reveal);
                     let from = vec![archive.clone()];
                     hands.make(work, from, stop, answers, tell, &|program, line| {
-                        archive::unpack(&archive, &into, password, program, line)
+                        let may = |real: &Path| closed.may_unpack(&archive, real);
+                        archive::unpack(&archive, &into, password, &may, program, line)
                     });
                 })
             }

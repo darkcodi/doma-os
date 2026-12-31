@@ -4,7 +4,7 @@
 //! asking. Nobody waits for the network but the caller: the repository is free in the meantime.
 
 use crate::cancel::Cancel;
-use crate::error::{Error, Result, at, at_os};
+use crate::error::{Error, Result};
 use crate::git::{Output, without_passwords};
 use crate::repository::{BeforePush, Options, Outgoing, Repository, Turn, refs};
 use crate::step::Step;
@@ -186,16 +186,7 @@ pub(crate) fn explain(
 impl Repository {
     /// Everything on the network goes one after the other, without taking the repository from anybody else.
     pub(crate) fn network(&self) -> Result<File> {
-        let path = self.own.join("network");
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(at(&path))?;
-        rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive)
-            .map_err(at_os(&path))?;
-        Ok(lock)
+        self.own()?.lock("network")
     }
 
     pub(crate) fn on_the_network<'a>(

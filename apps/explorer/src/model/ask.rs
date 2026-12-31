@@ -8,7 +8,7 @@ use crate::disk::read::Entry;
 use crate::disk::transfer::{Answer, Order, Progress, Question, Sum};
 use crate::disk::trash::Trashed;
 use crate::disk::watch::{Changes, Closeness};
-use crate::model::{Answers, Fullness, Openers, Rights};
+use crate::model::{Answers, Closed, Fullness, Openers, Rights};
 use doma_bus::types::{Cleared, FileVersion, Job, Status};
 use doma_guard::files::Seen;
 use doma_profile::{Change, Setup};
@@ -101,6 +101,7 @@ pub enum Ask {
         archive: PathBuf,
         into: PathBuf,
         password: Option<Password>,
+        closed: Box<Closed>,
     },
     /// Makes a ZIP of these.
     Compress {

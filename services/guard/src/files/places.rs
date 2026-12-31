@@ -39,6 +39,8 @@ pub struct Place {
     pub id: FileId,
     pub is_folder: bool,
     pub sockets: bool,
+    /// Nobody but root sees it yet, see [`kept`].
+    pub is_shown: bool,
     /// The folders that it is in, below the owner's home folder or on its drive.
     pub above: Vec<(OwnedFd, FileId)>,
 }
@@ -63,6 +65,8 @@ pub struct Home {
     pub user: u32,
     /// `/run/media`, but for tests.
     pub drives: PathBuf,
+    /// Where the folder helper has the folders that are kept: `/persistent/home/amber`. Only root gets in there.
+    pub kept: PathBuf,
 }
 
 impl Home {
@@ -71,6 +75,7 @@ impl Home {
             path: path.canonicalize().unwrap_or_else(|_| path.into()),
             user,
             drives: "/run/media".into(),
+            kept: Path::new("/persistent/home").join(path.file_name().unwrap_or_default()),
         }
     }
 
@@ -80,6 +85,13 @@ impl Home {
             Some(rest) => self.path.join(rest),
             None => name.into(),
         }
+    }
+
+    /// Where the folder helper has this one, if it or a folder around it is kept.
+    pub fn kept_at(&self, name: &str) -> Option<PathBuf> {
+        let whole = self.whole(name);
+        let rest = whole.strip_prefix(&self.path).ok()?;
+        (!rest.as_os_str().is_empty()).then(|| self.kept.join(rest))
     }
 
     /// The other way round. `None` for a name that nobody can read.
@@ -139,6 +151,21 @@ pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
     }
 }
 
+/// What **Keep after restart** will show in the place of this one, or shows already. **It has to be protected before anybody sees it,**
+/// because every program can ask for that and wait for it.
+pub fn kept(home: &Home, name: &str) -> Found {
+    let Some(place) = home.kept_at(name) else {
+        return Found::Missing;
+    };
+    match single(home, &place, false) {
+        Found::Here(place) => Found::Here(Place {
+            is_shown: false,
+            ..place
+        }),
+        found => found,
+    }
+}
+
 fn is_a_file(held: &OwnedFd) -> bool {
     let about = rustix::fs::fstat(held);
     about.is_ok_and(|about| FileType::from_raw_mode(about.st_mode) == FileType::RegularFile)
@@ -179,6 +206,7 @@ fn place(home: &Home, held: OwnedFd, path: PathBuf) -> Found {
         held,
         path,
         sockets: false,
+        is_shown: true,
         above,
     })
 }
@@ -482,6 +510,7 @@ mod tests {
             path: "/home/sam".into(),
             user: 1000,
             drives: "/run/media".into(),
+            kept: "/persistent/home/sam".into(),
         };
         for (item, is) in [
             ("/home/sam/.local/share/Trash/files/a", true),

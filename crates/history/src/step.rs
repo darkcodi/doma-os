@@ -4,13 +4,12 @@
 //! reads the note and finishes it. Files are complete at every moment, the old or the new one.
 
 use crate::disk::{Disk, Folder, Move};
-use crate::error::{Error, Result, at, at_os};
+use crate::error::{Error, Result, at};
 use crate::git::Git;
 use crate::home::Left;
 use crate::repository::{Turn, refs};
 use crate::tree::{Entry, Id, Name, Store, Tree, differing, index_info};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
 
 /// What is about to happen. A Doma of another version may have to finish it, so it ignores what it doesn't know.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -99,9 +98,8 @@ impl Turn<'_> {
     }
 
     pub(crate) fn run_at(&self, store: &Store, disk: &Disk, step: &Step) -> Result<()> {
+        let mut folder = Folder::open(self.git(), &self.own)?;
         self.write_note(step)?;
-        let root = self.git().checkout();
-        let mut folder = Folder::open(&root.work, &self.repository.own)?;
         let done = folder
             .change(store, disk, &step.files)
             .and_then(|()| folder.sync())
@@ -146,11 +144,8 @@ impl Turn<'_> {
 
     /// Finishes a step that was interrupted by a crash or a power cut.
     pub(crate) fn finish_interrupted(&self) -> Result<()> {
-        let path = self.repository.own.join(NOTE);
-        let note = match std::fs::read(&path) {
-            Ok(note) => note,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(at(&path)(e)),
+        let Some(note) = self.own.read(NOTE)? else {
+            return Ok(());
         };
         // It was us, so locks of git are ours, too.
         self.repository.remove_stale_locks(true);
@@ -199,7 +194,7 @@ impl Turn<'_> {
             .filter(|m| m.from != m.to && disk.tree.get(&m.name) == m.from.as_ref())
             .cloned()
             .collect();
-        let mut folder = Folder::open(&root.work, &self.repository.own)?;
+        let mut folder = Folder::open(self.git(), &self.own)?;
         if folder.change(store, &disk, &left).is_err() {
             folder.put_back()?;
             // One file can't be replaced, for whatever reason. It must not hold up the others for ever.
@@ -222,28 +217,13 @@ impl Turn<'_> {
 
     /// Writes one of Doma's notes, so that there is the old one or the new one at any moment.
     pub(crate) fn write_whole(&self, name: &str, note: &impl Serialize) -> Result<()> {
-        let own = &self.repository.own;
-        let (new, path) = (own.join(format!("{name}.new")), own.join(name));
-        let text = serde_json::to_vec(note).map_err(|e| at(&path)(e.into()))?;
-        let mut file = std::fs::File::create(&new).map_err(at(&new))?;
-        file.write_all(&text).map_err(at(&new))?;
-        file.sync_all().map_err(at(&new))?;
-        std::fs::rename(&new, &path).map_err(at(&path))?;
-        self.sync_own()
+        let text =
+            serde_json::to_vec(note).map_err(|e| at(self.own.path().join(name))(e.into()))?;
+        self.own.replace(name, &text)
     }
 
     fn remove_note(&self) -> Result<()> {
-        let path = self.repository.own.join(NOTE);
-        match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(at(&path)(e)),
-            _ => Ok(()),
-        }
-    }
-
-    fn sync_own(&self) -> Result<()> {
-        let own = &self.repository.own;
-        let folder = std::fs::File::open(own).map_err(at(own))?;
-        rustix::fs::fsync(&folder).map_err(at_os(own))
+        self.own.remove(NOTE).map(|_| ())
     }
 
     /// Moves all these names at once, if they still point where they did.
@@ -410,7 +390,7 @@ mod tests {
                 turn.write_note(&step).unwrap();
                 // What a crash leaves behind: some files are done, and old ones wait to be thrown away.
                 let some = &step.files[..stop.min(step.files.len())];
-                let mut half = Folder::open(&turn.git().work, &repository.own).unwrap();
+                let mut half = Folder::open(turn.git(), &turn.own).unwrap();
                 let half_done = half.change(&store, &disk, some);
                 if half_done.is_err() {
                     // Not in an order that a real run has.
@@ -431,7 +411,7 @@ mod tests {
                 repository.turn().unwrap().head().unwrap().unwrap().as_str(),
                 old
             );
-            assert!(!repository.own.join(NOTE).exists());
+            assert!(!repository.own().unwrap().has(NOTE));
         }
     }
 
@@ -472,7 +452,7 @@ mod tests {
             "{stopped:?}"
         );
         assert_eq!(files(&folder), before, "everything else is back as well");
-        assert!(!repository.own.join(NOTE).exists());
+        assert!(!repository.own().unwrap().has(NOTE));
     }
 
     #[test]

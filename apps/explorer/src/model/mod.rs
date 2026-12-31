@@ -43,7 +43,7 @@ pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
 pub use openers::{AppIcon, OpenWith, Opener, Openers};
 pub use properties::{Earlier, Of, One, Properties, Tab, Tick, Ticks};
-pub use protect::{Pick, Protect, Protects};
+pub use protect::{Closed, Pick, Protect, Protects};
 pub use reach::{Answers, Known, Reach, Reaches, Right, Rights};
 pub use repo::Include;
 pub use saved::{Preferences, Saved, SavedWork};
