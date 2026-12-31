@@ -13,6 +13,8 @@ workspace = true
 [dependencies]
 clap.workspace = true
 doma-bus.workspace = true
+doma-guard.workspace = true
+doma-who.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
 libc.workspace = true
@@ -25,4 +27,5 @@ doma-log.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-guard = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

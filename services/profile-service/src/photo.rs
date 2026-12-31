@@ -4,7 +4,8 @@
 //! it with the owner's rights. `doma-picture-reader` does that once, for the pixels that the sign-in shows.
 
 use crate::error::{Failure, Result};
-use crate::own::read_file;
+use crate::others::place::way;
+use crate::own::Outside;
 use crate::places::Places;
 use crate::upkeep::write_for_all;
 use doma_profile::{
@@ -52,7 +53,7 @@ pub struct Photos(BTreeMap<String, Option<Vec<u8>>>);
 impl Photos {
     /// Notes what a change does to the photos. Returns whether that was all of it: a photo is no setting, and a drawing is
     /// one.
-    pub fn take(&mut self, places: &Places, profile: &Profile, change: &Change) -> Result<bool> {
+    pub fn take(&mut self, outside: &Outside, profile: &Profile, change: &Change) -> Result<bool> {
         let (value, computers) = match change {
             Change::Set {
                 key,
@@ -63,7 +64,7 @@ impl Photos {
             _ => return Ok(false),
         };
         let file = value.and_then(Json::as_str).and_then(|path| match path {
-            _ if path.starts_with("~/") => Some((places.at_home(path), path)),
+            _ if path.starts_with("~/") => Some((outside.places().at_home(path), path)),
             _ if path.starts_with('/') => Some((PathBuf::from(path), path)),
             _ => None,
         });
@@ -74,7 +75,7 @@ impl Photos {
                 if std::fs::metadata(&file).is_ok_and(|about| about.len() > PHOTO_LARGEST as u64) {
                     return Err(Failure::refused("This photo is too large."));
                 }
-                let bytes = read_file(&file, named)?;
+                let bytes = outside.read(&file, named)?;
                 check_photo(&bytes).map_err(Failure::refused)?;
                 Some(bytes)
             }
@@ -113,22 +114,25 @@ impl Photos {
         self.0.keys().cloned().collect()
     }
 
-    pub fn carry_out(self, places: &Places) -> Result<()> {
+    pub fn carry_out(self, outside: &Outside) -> Result<()> {
         for (place, photo) in self.0 {
-            let place = places.active().join(place);
+            let path = Path::new(&place);
+            let above = path.parent().unwrap_or(Path::new(""));
+            let folder = outside.folder(above)?;
+            let place = way(&folder, path.file_name().unwrap_or_default());
             match photo {
                 Some(bytes) => write(&place, &bytes)?,
-                None => std::fs::remove_file(&place).map_err(Failure::io(&place))?,
+                None => std::fs::remove_file(&place).map_err(Failure::io(path))?,
             }
         }
         Ok(())
     }
 }
 
+/// The folder is there, and held open.
 fn write(place: &Path, bytes: &[u8]) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let folder = place.parent().unwrap_or(Path::new("/"));
-    std::fs::create_dir_all(folder).map_err(Failure::io(folder))?;
     let mut file = tempfile::Builder::new()
         .prefix(".doma-")
         .permissions(std::fs::Permissions::from_mode(0o644))
