@@ -961,6 +961,16 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 **File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. **Tools › Options…** has the three switches that the profile has for Doma Keys.
 
+![The window Import with its second page: 7 logins, 1 token and 2 notes come in, each with its name and kind. Below is what is left out: Rental contract, whose attached file isn't taken over](images/keys/import.png)
+
+**File › Import…** is a wizard with three pages: which file, what comes in, and what is left to do. The second one names everything that comes in and everything that doesn't, and never a value. The third one depends on where the file is from. After an export of 1Password, it has the way to [keeping both the same](DOMA_KEYS.md#the-same-as-1password), a box that keeps Doma Keys out of Firefox for now, and a box that deletes the file. That one is only there once the 24 words are typed, and it is ticked if nothing was left out.
+
+**File › Export…** has three ways: an encrypted copy, a table, and SSH keys as files, with a box for each key. It says beside each who could read the file. The question whether everything may go out comes in a window of its own, as for [root](#a-program-that-wants-root).
+
+**Tools › Generator…** shows a new password at once. The slider and both boxes make another one right away. **Use it** puts it into the entry that is open in the editor, or into a new login.
+
+**Tools › Check for leaked passwords…** says first who is asked and what they get to know, and how large the answers are. Nothing goes to the internet before a click on **Check**. Then it lists the passwords that somebody has published, and how often.
+
 ### Build Monitor
 
 The steel hammer in the tray counts running and queued jobs together. Like the bell, it shows the number in red at the lower right, **99+** above 99 and no number when idle. Point at the hammer to see how many jobs are running and how many are waiting.

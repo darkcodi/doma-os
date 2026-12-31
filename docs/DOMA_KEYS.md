@@ -40,7 +40,7 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 - **What you have deleted here stays deleted,** and the last page says how many that are.
 - **Not in a file of 1Password:** passkeys, because 1Password doesn't give them away. Attached files aren't taken over either. The entry then says **File in 1Password** with their name.
 - **The file afterwards:** once the 24 words are typed, the last page offers to delete it, without the Trash, where it would lie around. A `.env` and an SSH key stay where they are used.
-- **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched.
+- **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched, and the last page has the way to [keeping both the same](#the-same-as-1password).
 
 **Export…** saves an encrypted copy, a table for another password manager, or your SSH keys as files. A window of its own asks before everything goes out at once. Only the 24 words open the copy, so it needs them first, and **Import…** brings it back without undoing anything newer. The table has your logins and nothing else, and the window says how many entries have no place in it.
 
@@ -409,7 +409,7 @@ Each computer signs the set that it writes, because the key alone isn't enough: 
 
 **What is the same entry** (`crates/vault/src/import.rs`):
 
-1. The same number from the same program: `1password:<number>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
+1. The same number from the same program: `1password:<vault>/<item>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
 2. The same site, name and password, or the same key, wherever it came from. It then only gets what it didn't have yet.
 3. **Two entries that one program has under two numbers stay two,** also with the same password. Otherwise a table would make one of two items that 1Password still has.
 4. A table has no numbers, so its rows get one from their title, site and name.
@@ -420,7 +420,7 @@ Each computer signs the set that it writes, because the key alone isn't enough: 
 
 **Weak** is worked out without a list of a million passwords: it counts words that can be said aloud, names, years, rows of keys and repetitions for less than letters that a program has drawn (`services/keys/src/checks/weak.rs`). Eight drawn letters and digits are enough, *horsebattery* isn't.
 
-**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about a thousand was meant. What it finds counts for that value only: with another password, the line is gone.
+**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about two thousand was meant. What it finds counts for that value only: with another password, the line is gone.
 
 ## Inside: the same as 1Password
 
@@ -499,4 +499,4 @@ The service takes about 5 MB and never wakes up by itself, unless you have signe
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
 - **`gh`, Cargo and Git** are the real ones in the tests, with a made-up GitHub, a made-up registry and a made-up server. The build server has no `gh`, so that test says what to do.
 
-**Nobody has tried yet:** a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.

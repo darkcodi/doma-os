@@ -716,7 +716,7 @@ mod tests {
         let shown = table(&[shop]);
         let lines: Vec<&str> = shown.lines().collect();
         assert!(lines.iter().all(|line| line.len() < WIDTH), "{shown}");
-        assert!(lines[2].starts_with("        S"), "{shown}");
+        assert!(lines[2].starts_with("        D"), "{shown}");
     }
 
     #[test]
