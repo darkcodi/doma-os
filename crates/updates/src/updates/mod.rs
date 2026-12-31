@@ -759,12 +759,27 @@ fn download_size(
     world: &dyn World,
     watch: &dyn Watch,
 ) -> Option<Download> {
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    let place = place_of(build)?;
+    // Old official tags have no archives. For other sources a missing file still means
+    // a legacy build, but an unanswered request leaves the size unknown.
+    let legacy =
+        place == OFFICIAL_REPOSITORY && build.tag.is_some() && order(&build.to) <= order("0.2.6");
+    let mut archives = 0;
+    if !legacy && let Some(text) = world.file(&place, &build.commit, ARCHIVES, watch).ok()? {
+        let next: Value = serde_json::from_slice(&text).ok()?;
+        archives = archive_bytes(&next, build, &platform, places)?;
+        if next["format"] == 2 {
+            // A complete Cargo list replaces the old cache, even if a copy of its list remains.
+            return Download::of(BTreeMap::new(), archives, all);
+        }
+    }
+
     let text = file_of(build, PROGRAMS, world, watch);
     let text = text
         .inspect_err(|error| tracing::info!(%error, "how large the newer Doma is"))
         .ok()?;
     let listed: Value = serde_json::from_slice(&text).ok()?;
-    let platform = format!("{}-linux", std::env::consts::ARCH);
     let base = listed.get(&platform)?.as_object()?;
     if base.is_empty() {
         return None;
@@ -773,41 +788,50 @@ fn download_size(
     let missing = missing.filter(|(path, _)| !Path::new(path).exists());
     let sizes = missing.map(|(path, program)| Some((path.clone(), program["fileSize"].as_u64()?)));
     let sizes: BTreeMap<String, u64> = sizes.collect::<Option<_>>()?;
-    let archives = archive_bytes(build, &platform, places, world, watch)?;
     Download::of(sizes, archives, all)
 }
 
 /// Only an estimate. The Nix plan from the pinned source checks the complete
 /// manifest and all downloads at install time. Release attachments never tell
 /// this computer what to install.
-fn archive_bytes(
-    build: &Build,
-    platform: &str,
-    places: &Places,
-    world: &dyn World,
-    watch: &dyn Watch,
-) -> Option<u64> {
-    let place = place_of(build)?;
-    if place == OFFICIAL_REPOSITORY && build.tag.is_some() && order(&build.to) <= order("0.2.6") {
-        return Some(0);
-    }
-    // An absent file means a legacy build. A network failure means the size is unknown.
-    let Some(text) = world.file(&place, &build.commit, ARCHIVES, watch).ok()? else {
-        return Some(0);
-    };
-    let next: Value = serde_json::from_slice(&text).ok()?;
-    if next["format"] != 1
-        || next["system"] != platform
-        || !world::is_commit(next["base"].as_str()?)
-        || next["baseNarHash"].as_str()?.strip_prefix("sha256-")?.len() != 44
-        || (build.tag.is_some() && next["version"] != build.to)
-    {
+fn archive_bytes(next: &Value, build: &Build, platform: &str, places: &Places) -> Option<u64> {
+    if next["system"] != platform || (build.tag.is_some() && next["version"] != build.to) {
         return None;
     }
+    let programs = next["programs"].as_object()?;
+    let complete = match next["format"].as_u64()? {
+        1 if world::is_commit(next["base"].as_str()?)
+            && next["baseNarHash"].as_str()?.strip_prefix("sha256-")?.len() == 44 =>
+        {
+            false
+        }
+        2 => {
+            // Only the chosen source knows the full inventory. A future version
+            // can add and retire programs without changing this computer first.
+            let version = next["version"].as_str()?;
+            if next.as_object()?.len() != 5
+                || platform != "x86_64-linux"
+                || !world::is_commit(next["source"].as_str()?)
+                || version.split('.').count() != 3
+                || !version.split('.').all(decimal)
+                || !programs.contains_key("doma")
+                || !programs.contains_key("doma-boot-menu.efi")
+                || programs.contains_key("doma-try") != version.ends_with(".0")
+            {
+                return None;
+            }
+            true
+        }
+        _ => return None,
+    };
     let here = std::fs::read(places.shipped.join("archives.json")).ok();
     let here: Option<Value> = here.and_then(|text| serde_json::from_slice(&text).ok());
-    let here = here
-        .filter(|here| here["base"] == next["base"] && here["baseNarHash"] == next["baseNarHash"]);
+    let here = here.filter(|here| {
+        here["format"] == next["format"]
+            && here["system"] == next["system"]
+            && (complete
+                || (here["base"] == next["base"] && here["baseNarHash"] == next["baseNarHash"]))
+    });
     let hash = |value: &str| {
         value.len() == 64
             && value
@@ -815,11 +839,28 @@ fn archive_bytes(
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     };
     let size = |n: u64| (1..=536_870_912).contains(&n);
-    let mut total = 0;
-    for (name, entry) in next["programs"].as_object()? {
+    let mut total = 0u64;
+    for (name, entry) in programs {
         let compressed = entry["fileSize"].as_u64()?;
         let sha = entry["sha256"].as_str()?;
-        if !matches!(name.as_str(), "doma-calculator" | "doma-mail")
+        let bucket = entry["bucket"].as_str()?;
+        let valid_name = if complete {
+            matches!(name.as_str(), "doma" | "doma-boot-menu.efi")
+                || name.strip_prefix("doma-").is_some_and(|suffix| {
+                    !suffix.is_empty()
+                        && suffix
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                })
+        } else {
+            matches!(name.as_str(), "doma-calculator" | "doma-mail")
+        };
+        if !valid_name
+            || entry.as_object()?.len() != 6
+            || !(bucket == "programs"
+                || bucket
+                    .strip_prefix("programs-")
+                    .is_some_and(|n| decimal(n) && n != "0" && n != "1"))
             || !size(compressed)
             || !size(entry["unpackedSize"].as_u64()?)
             || !hash(sha)
@@ -828,14 +869,22 @@ fn archive_bytes(
         {
             return None;
         }
-        if !here
-            .as_ref()
-            .is_some_and(|here| here["programs"][name] == *entry)
+        // Try Doma is only in the installer, never a download for this system.
+        if name != "doma-try"
+            && !here
+                .as_ref()
+                .is_some_and(|here| here["programs"][name] == *entry)
         {
-            total += compressed;
+            total = total.checked_add(compressed)?;
         }
     }
     Some(total)
+}
+
+fn decimal(text: &str) -> bool {
+    !text.is_empty()
+        && (text == "0" || !text.starts_with('0'))
+        && text.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Downloads a build and takes over the versions that it was made with.

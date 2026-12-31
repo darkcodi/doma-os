@@ -728,6 +728,172 @@ fn an_unreadable_patch_does_not_advertise_the_base_size_as_the_total() {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+#[allow(dead_code)]
+#[path = "../../../services/build-server/src/folder/recipe.rs"]
+mod recipe;
+
+#[cfg(target_arch = "x86_64")]
+mod cargo_downloads {
+    use super::*;
+
+    fn archive(name: &str, number: usize, bytes: u64) -> Value {
+        let sha = format!("{number:064x}");
+        json!({
+            "bucket": "programs-12", "archive": format!("{name}-{sha}.tar.zst"), "sha256": sha,
+            "fileSize": bytes, "binarySha256": "a".repeat(64), "unpackedSize": 82_366_240,
+        })
+    }
+
+    fn manifest() -> Value {
+        let mut pin = json!({
+            "format": 2, "version": "1.0.1", "system": "x86_64-linux", "source": FORK,
+            "programs": {"doma-boot-menu.efi": archive("doma-boot-menu.efi", 0, 250_000)}
+        });
+        for (i, &name) in recipe::PROGRAMS.iter().enumerate() {
+            pin["programs"][name] = archive(name, i + 1, 10_000_000);
+        }
+        pin
+    }
+
+    #[test]
+    fn the_complete_list_at_the_tag_needs_no_base_and_reuses_unchanged_programs() {
+        let owner = Owner::new();
+        let mut world = Recorded::with_release();
+        world.newest = OLD.into();
+        let mut pin = manifest();
+        world.archives = Some(pin.clone());
+        let shown = |world: &Recorded| {
+            owner
+                .look(world)
+                .unwrap()
+                .shown("1.0", owner.lock().as_deref())
+        };
+        assert_eq!(
+            shown(&world).download,
+            Some(recipe::PROGRAMS.len() as u64 * 10_000_000 + 250_000)
+        );
+        assert!(world.asked.lock().unwrap().contains(&format!(
+            "file https://github.com/darkcodi/doma-os {DOMA_1_0_1} nix/archives.json"
+        )));
+        assert_eq!(world.times("pin"), 0);
+
+        // An old list left in the tree contributes nothing. This computer can
+        // skip releases, including one which added and one which retired an app.
+        world.programs = Some(json!({"x86_64-linux": {"/missing": {"fileSize": 100}}}));
+        let shipped = owner.places().shipped.join("archives.json");
+        pin["version"] = json!("0.9.1");
+        pin["programs"]["doma-updates"] = archive("doma-updates", 900, 1);
+        pin["programs"]["doma-retired"] = archive("doma-retired", 901, 2);
+        pin["programs"].as_object_mut().unwrap().remove("doma-mail");
+        fs::write(&shipped, pin.to_string()).unwrap();
+        assert_eq!(shown(&world).download, Some(20_000_000));
+        assert!(
+            !world
+                .asked
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|path| path.ends_with("nix/programs.json"))
+        );
+
+        fs::write(&shipped, manifest().to_string()).unwrap();
+        let none = shown(&world);
+        assert_eq!((none.download, none.at_least), (None, None));
+        let mut found = owner.get(&world).unwrap();
+        found.passed("sha256-1");
+        let update = found.proposal("1.0", owner.lock().as_deref()).unwrap();
+        assert_eq!(
+            Lock::parse(&update.lock)
+                .unwrap()
+                .build()
+                .unwrap()
+                .revision(),
+            Some(DOMA_1_0_1)
+        );
+    }
+
+    #[test]
+    fn try_doma_is_never_installed_as_part_of_a_system_update() {
+        let owner = Owner::new();
+        let mut world = Recorded::with_release();
+        world.newest = OLD.into();
+        world
+            .branches
+            .push(("refs/tags/v1.1.0".into(), FORK.into()));
+        let mut pin = manifest();
+        pin["version"] = json!("1.1.0");
+        pin["programs"]["doma-try"] = archive("doma-try", 100, 1_000_000);
+        world.archives = Some(pin);
+        let shown = owner
+            .look(&world)
+            .unwrap()
+            .shown("1.0", owner.lock().as_deref());
+        assert_eq!(
+            shown.download,
+            Some(recipe::PROGRAMS.len() as u64 * 10_000_000 + 250_000)
+        );
+    }
+
+    #[test]
+    fn an_incomplete_or_mismatched_list_never_claims_a_total() {
+        let owner = Owner::new();
+        let mut world = Recorded::with_release();
+        world.newest = OLD.into();
+        world.programs = Some(json!({"x86_64-linux": {"/missing": {"fileSize": 100}}}));
+        for (field, wrong) in [
+            ("/source", json!("main")),
+            ("/system", json!("aarch64-linux")),
+            ("/version", json!("1.0.0")),
+            ("/programs/doma/bucket", json!("programs-1")),
+            ("/programs/doma/fileSize", json!(u64::MAX)),
+            ("/programs/doma/sha256", json!("abc")),
+            (
+                "/programs",
+                json!({"doma-mail": archive("doma-mail", 9, 20)}),
+            ),
+        ] {
+            let mut pin = manifest();
+            *pin.pointer_mut(field).unwrap() = wrong;
+            world.archives = Some(pin);
+            let shown = owner
+                .look(&world)
+                .unwrap()
+                .shown("1.0", owner.lock().as_deref());
+            assert_eq!(one(&shown.list, "doma").download, None, "{field}");
+        }
+    }
+}
+
+#[test]
+fn the_last_official_cache_release_needs_no_archive_lookup() {
+    let owner = Owner::new();
+    let mut world = Recorded::new();
+    world.newest = OLD.into();
+    world
+        .branches
+        .retain(|(name, _)| !name.starts_with("refs/tags/v"));
+    world
+        .branches
+        .push(("refs/tags/v0.2.6".into(), FORK.into()));
+    world.silent.push("archives");
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    world.programs = Some(json!({platform: {"/missing": {"fileSize": 45}}}));
+    let found = owner.look_as("0.2.5", &world, &Quiet).unwrap();
+    assert_eq!(
+        found.shown("0.2.5", owner.lock().as_deref()).download,
+        Some(45)
+    );
+    assert!(
+        !world
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|path| path.ends_with("nix/archives.json"))
+    );
+}
+
 #[test]
 fn what_is_here_already_is_not_counted_again() {
     let owner = Owner::new();

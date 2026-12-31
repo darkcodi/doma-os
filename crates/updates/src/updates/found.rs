@@ -77,7 +77,7 @@ pub(super) struct Download {
     doma: u64,
     /// Nothing else changes.
     all: bool,
-    /// Which programs those are, by their place in the store. Empty if an earlier Doma has written this.
+    /// Legacy programs by their place in the store. Empty for a complete list of archives.
     programs: BTreeMap<String, u64>,
 }
 
@@ -94,7 +94,9 @@ impl Download {
         let doma = programs
             .values()
             .try_fold(archives, |sum, size| sum.checked_add(*size))?;
-        (doma > 0).then_some(Download {
+        // A release can reuse every program. Zero is known, so don't guess a
+        // download of the package set when it too is unchanged.
+        Some(Download {
             doma,
             all,
             programs,
