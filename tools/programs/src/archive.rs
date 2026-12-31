@@ -1,6 +1,6 @@
 //! The only member is a plain executable. Check the exact header and padding we
 //! wrote, so verification never has to interpret archive paths or links.
-use crate::{Program, manifest::LIMIT};
+use crate::{EFI, Program, manifest::LIMIT};
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -46,6 +46,38 @@ fn elf(input: &mut impl Read) -> Result<[u8; 64]> {
         "expected an x86-64 ELF executable"
     );
     Ok(h)
+}
+
+// The one cross-target executable is PE32+ for x86-64, subsystem EFI
+// application. Bound the DOS stub before using its offset to read the header.
+fn firmware(input: &mut impl Read) -> Result<Vec<u8>> {
+    let mut bytes = vec![0; 64];
+    input.read_exact(&mut bytes)?;
+    let offset = u32::from_le_bytes(bytes[60..64].try_into()?) as usize;
+    ensure!(
+        &bytes[..2] == b"MZ" && (64..=65536).contains(&offset),
+        "bad DOS header"
+    );
+    bytes.resize(offset + 94, 0);
+    input.read_exact(&mut bytes[64..])?;
+    let pe = &bytes[offset..];
+    ensure!(
+        &pe[..6] == b"PE\0\0\x64\x86" && pe[24..26] == [11, 2] && pe[92..94] == [10, 0],
+        "expected an x86-64 EFI application"
+    );
+    Ok(bytes)
+}
+
+pub(crate) fn check_firmware(path: &Path, expected: &str) -> Result<String> {
+    ensure!(
+        path.symlink_metadata()?.is_file(),
+        "expected a firmware file"
+    );
+    size(path, LIMIT)?;
+    firmware(&mut File::open(path)?)?;
+    let hash = digest(File::open(path)?)?;
+    ensure!(hash == expected, "firmware does not match its pin");
+    Ok(hash)
 }
 
 // Inspect the loader, search paths and shared libraries without running any code
@@ -149,6 +181,54 @@ pub(crate) fn prepare(
     if binary_sha256 == base_hash {
         return Ok(None);
     }
+    Ok(Some(compress(
+        name,
+        &binary,
+        unpacked_size,
+        binary_sha256,
+        old,
+        bucket,
+        dir,
+    )?))
+}
+
+/// The server has already stripped these executables. Hash the exact bytes
+/// it returned, and keep the old archive even when the upload bucket changes.
+pub(crate) fn system(
+    name: &str,
+    binary: &Path,
+    expected: Option<&str>,
+    old: Option<&Program>,
+    bucket: &str,
+    dir: &Path,
+) -> Result<Program> {
+    let meta = binary.symlink_metadata()?;
+    ensure!(
+        meta.is_file() && (name == EFI || meta.permissions().mode() & 0o111 != 0),
+        "expected a plain executable file"
+    );
+    let unpacked_size = size(binary, LIMIT)?;
+    let binary_sha256 = if name == EFI {
+        check_firmware(binary, expected.context("missing firmware hash")?)?
+    } else {
+        let hash = digest(File::open(binary)?)?;
+        if old.is_none_or(|p| p.binary_sha256 != hash) {
+            runtime(binary)?;
+        }
+        hash
+    };
+    compress(name, binary, unpacked_size, binary_sha256, old, bucket, dir)
+}
+
+fn compress(
+    name: &str,
+    binary: &Path,
+    unpacked_size: u64,
+    binary_sha256: String,
+    old: Option<&Program>,
+    bucket: &str,
+    dir: &Path,
+) -> Result<Program> {
     if let Some(previous) = old
         && previous.binary_sha256 == binary_sha256
     {
@@ -156,25 +236,26 @@ pub(crate) fn prepare(
             previous.unpacked_size == unpacked_size,
             "inconsistent previous size for {name}"
         );
-        return Ok(Some(previous.clone()));
+        return Ok(previous.clone());
     }
 
+    let scratch = tempfile::tempdir_in(dir)?;
     let packed = scratch.path().join("archive");
     let mut tar = Builder::new(Encoder::new(File::create(&packed)?, 3)?);
-    tar.append(&header(name, unpacked_size)?, File::open(&binary)?)?;
+    tar.append(&header(name, unpacked_size)?, File::open(binary)?)?;
     tar.into_inner()?.finish()?.flush()?;
     let file_size = size(&packed, LIMIT)?;
     let sha256 = digest(File::open(&packed)?)?;
     let archive = format!("{name}-{sha256}.tar.zst");
     fs::rename(packed, dir.join(&archive))?;
-    Ok(Some(Program {
+    Ok(Program {
         bucket: bucket.to_owned(),
         archive,
         sha256,
         file_size,
         binary_sha256,
         unpacked_size,
-    }))
+    })
 }
 
 pub(crate) fn verify(name: &str, program: &Program, dir: &Path) -> Result<()> {
@@ -194,7 +275,11 @@ pub(crate) fn verify(name: &str, program: &Program, dir: &Path) -> Result<()> {
     );
 
     let mut binary = input.by_ref().take(length);
-    let h = elf(&mut binary)?;
+    let h = if name == EFI {
+        firmware(&mut binary)?
+    } else {
+        elf(&mut binary)?.to_vec()
+    };
     ensure!(
         digest(h.as_slice().chain(&mut binary))? == program.binary_sha256 && binary.limit() == 0,
         "binary size or SHA-256 mismatch"

@@ -1,8 +1,12 @@
-//! A patch describes all replacements relative to one checked base. Only the
-//! files that were absent from the previous patch need to be staged for upload.
+//! A full pin names each program by content. Older app-only pins describe
+//! replacements relative to one checked base. Only new bytes are staged.
 mod archive;
 mod manifest;
+#[path = "../../../services/build-server/src/folder/recipe.rs"]
+pub mod recipe;
+mod system;
 pub use manifest::{Manifest, Program};
+pub use system::{EFI, System, linux, pack_system};
 
 // The pre-push hook reads the same list from the commit being pushed.
 pub const METADATA: &str = include_str!("../metadata.txt");
@@ -68,11 +72,16 @@ pub fn pack(args: Pack<'_>) -> Result<Manifest> {
         }
     }
     manifest.validate()?;
-    let mut data = serde_json::to_vec_pretty(&manifest)?;
+    finish(stage, args.out, &manifest)?;
+    Ok(manifest)
+}
+
+fn finish(stage: tempfile::TempDir, out: &Path, manifest: &Manifest) -> Result<()> {
+    let mut data = serde_json::to_vec_pretty(manifest)?;
     data.push(b'\n');
     fs::write(stage.path().join("programs.json"), data)?;
-    fs::rename(stage.path(), args.out)?;
-    Ok(manifest)
+    fs::rename(stage.path(), out)?;
+    Ok(())
 }
 
 /// PINNED is the copy from the candidate commit. PREVIOUS is the last published
