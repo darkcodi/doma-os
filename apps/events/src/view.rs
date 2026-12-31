@@ -116,24 +116,30 @@ pub fn main(app: &Viewer, cx: &ViewCx) -> View {
 
 fn menus(app: &Viewer) -> View {
     let none = !app.has_row();
+    let mut action = vec![
+        MenuItem::new("events.properties", "Properties")
+            .keys("Alt+Return")
+            .disabled(none),
+        MenuItem::new("events.copy", "Copy")
+            .keys("Ctrl+C")
+            .disabled(none),
+    ];
+    if app
+        .root
+        .as_ref()
+        .is_some_and(|root| root.kind == doma_guard::Kind::File)
+    {
+        action.push(allow_item(app));
+    }
+    action.extend([
+        MenuItem::line(),
+        MenuItem::new("events.save", "Save as..."),
+        MenuItem::new("events.help", "Copy for help..."),
+        MenuItem::line(),
+        MenuItem::new("events.quit", "Close").keys("Alt+W"),
+    ]);
     menu_bar([
-        Menu::new(
-            "events.menu.action",
-            "Action",
-            [
-                MenuItem::new("events.properties", "Properties")
-                    .keys("Alt+Return")
-                    .disabled(none),
-                MenuItem::new("events.copy", "Copy")
-                    .keys("Ctrl+C")
-                    .disabled(none),
-                MenuItem::line(),
-                MenuItem::new("events.save", "Save as..."),
-                MenuItem::new("events.help", "Copy for help..."),
-                MenuItem::line(),
-                MenuItem::new("events.quit", "Close").keys("Alt+W"),
-            ],
-        ),
+        Menu::new("events.menu.action", "Action", action),
         Menu::new(
             "events.menu.view",
             "View",
@@ -153,18 +159,25 @@ fn menus(app: &Viewer) -> View {
     ])
 }
 
+/// As in the balloon. It allows nothing yet.
+pub const ALLOW_WORDS: &str = "Allow...";
+
+fn allow_item(app: &Viewer) -> MenuItem {
+    MenuItem::new("events.allow", ALLOW_WORDS).disabled(app.can_allow().is_none())
+}
+
 /// What a right-click on a row offers.
 pub fn row_menu(app: &Viewer) -> Vec<MenuItem> {
     if app.root.is_some() {
+        if !app.has_row() {
+            return Vec::new();
+        }
+        let allow = app.can_allow().map(|_| allow_item(app));
         let items = [
             MenuItem::new("events.properties", "Properties").bold(),
             MenuItem::new("events.copy", "Copy"),
         ];
-        return if app.has_row() {
-            items.into()
-        } else {
-            Vec::new()
-        };
+        return items.into_iter().chain(allow).collect();
     }
     let row = app.row.and_then(|row| Some((row, app.rows.all.get(row)?)));
     let (Some((at, row)), Some(line)) = (row, app.line()) else {
@@ -455,7 +468,7 @@ pub fn properties(app: &Viewer, cx: &ViewCx) -> View {
         known.push(("Written:", &same));
     }
     let ends = (at == 0, at + 1 >= app.rows.all.len());
-    event_sheet(cx, known, "Description:", line.text.as_str(), ends)
+    event_sheet(cx, known, "Description:", line.text.as_str(), ends, None)
 }
 
 /// The sheet with one event, and arrows to those above and below it. `ends`: there is none above, and none below.
@@ -465,6 +478,7 @@ pub fn event_sheet(
     title: &str,
     words: &str,
     ends: (bool, bool),
+    more: Option<View>,
 ) -> View {
     let arrow = |id: &str, icon: &str, tip: &str| icon_button(id, icon, "").compact().tooltip(tip);
     let arrows = column([
@@ -483,12 +497,12 @@ pub fn event_sheet(
         column([text(title).margins(0.0, 0.0, 2.0, 0.0), description]),
     ])
     .gap(9.0);
-    let foot = [
-        button("events.help", "Copy for help..."),
-        button("events.close-dialog", "Close")
-            .on_return()
-            .on_escape(),
-    ];
+    let close = button("events.close-dialog", "Close")
+        .on_return()
+        .on_escape();
+    let foot = more
+        .into_iter()
+        .chain([button("events.help", "Copy for help..."), close]);
     sheet("events.sheet", 0, ["Event"], page, foot)
 }
 

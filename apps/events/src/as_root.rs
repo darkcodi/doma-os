@@ -5,6 +5,7 @@
 use crate::app::{Filter, Viewer};
 use crate::journal::Journal;
 use crate::view::{self, LIST, ROW, events};
+use doma_guard::files::{Files, Refused};
 use doma_guard::{Answer, Entry, Grant, Guard, Kind};
 use doma_toolkit::*;
 use jiff::tz::TimeZone;
@@ -16,6 +17,8 @@ pub struct Said {
     /// The newest first.
     pub entries: Vec<Entry>,
     pub allowed: Vec<Grant>,
+    /// What the guard still knows of the refusals. Only these can be allowed: what is older is only in its log.
+    pub refused: Vec<Refused>,
 }
 
 pub struct AsRoot {
@@ -45,10 +48,28 @@ pub async fn read(journal: Journal, kind: Kind, now: ZonedDateTime) -> Result<Sa
     }
     let said = |error: doma_bus::Error| error.sentence();
     let guard = Guard::system().await.map_err(said)?;
+    let refused = async {
+        match kind {
+            Kind::File => Files::system().await?.refused().await,
+            _ => Ok(Vec::new()),
+        }
+    };
     Ok(Said {
         entries: guard.log(Some(kind)).await.map_err(said)?,
         allowed: guard.allowed().await.map_err(said)?,
+        // Without it, the list is still worth reading.
+        refused: refused.await.unwrap_or_default(),
     })
+}
+
+/// **Allow…**: the guard asks how far that goes, in a window of its own. This waits for the answer.
+pub async fn allow(journal: Journal, id: u64) -> Result<(), String> {
+    if is_made_up(journal, Kind::File) {
+        return Ok(());
+    }
+    let asked = async { Files::system().await?.allow(id).await };
+    let said = |error: doma_bus::Error| error.sentence();
+    asked.await.map(drop).map_err(said)
 }
 
 pub async fn take_back(journal: Journal, kind: Kind, id: u64) -> Result<(), String> {
@@ -145,6 +166,20 @@ impl AsRoot {
 
     pub fn entry(&self) -> Option<&Entry> {
         self.at(self.row?)
+    }
+
+    /// The refusal that the selected line is about, if the owner can still allow it. Many bring no balloon, and there is no other way for them.
+    pub fn can_allow(&self) -> Option<u64> {
+        let entry = self.entry()?;
+        let is_it = |one: &&Refused| {
+            one.can_allow
+                && one.thing == entry.item
+                && one.file == entry.what
+                && one.who == entry.program
+        };
+        let mut refused = self.said.as_ref()?.refused.iter();
+        let known = refused.find(is_it)?;
+        (entry.answer == Answer::NotAllowed).then_some(known.id)
     }
 }
 
@@ -268,7 +303,7 @@ pub fn strips(root: &AsRoot, cx: &ViewCx, strip: impl Fn(Vec<View>) -> View) -> 
             };
             let words = format!(
                 "Until {until}, everything that {} starts may {may}.",
-                grant.by.words()
+                grant.by.in_a_sentence()
             );
             strip(vec![
                 paragraph(words).id("events.allowed").grow(),
@@ -351,6 +386,8 @@ pub fn properties(root: &AsRoot, cx: &ViewCx) -> View {
         what(root.kind).1,
         &command(entry),
         (at == 0, at + 1 >= root.rows.len()),
+        root.can_allow()
+            .map(|_| button("events.allow", view::ALLOW_WORDS)),
     )
 }
 
@@ -444,9 +481,19 @@ pub fn pretended_files(now: &ZonedDateTime) -> Said {
         until: at("17:02"),
         ..Grant::default()
     };
+    // The build script has ended, and nobody knows any more what was before noon.
+    let cat = Refused {
+        id: 2,
+        thing: "github-token".into(),
+        file: "~/.config/gh/hosts.yml".into(),
+        who: "cat".into(),
+        can_allow: true,
+        ..Refused::default()
+    };
     Said {
         entries,
         allowed: vec![allowed],
+        refused: vec![cat],
     }
 }
 
@@ -544,6 +591,6 @@ pub fn pretended(now: &ZonedDateTime) -> Said {
     });
     Said {
         entries: entries.into(),
-        allowed: Vec::new(),
+        ..Said::default()
     }
 }

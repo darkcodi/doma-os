@@ -142,6 +142,8 @@ pub enum Msg {
     Rooted(u64, Result<Said, String>),
     /// Nobody may be root any more because of that permission, or it can't be taken back.
     TakenBack(Result<(), String>),
+    /// The guard has asked about a refusal, or can't.
+    Allowed(Result<(), String>),
     Opened(Option<&'static str>),
 }
 
@@ -454,6 +456,11 @@ impl Viewer {
             Some(root) => root.entry().is_some(),
             None => self.line().is_some(),
         }
+    }
+
+    /// The refusal in the selected row that the guard can still ask about.
+    pub(crate) fn can_allow(&self) -> Option<u64> {
+        self.root.as_ref()?.can_allow()
     }
 
     // --- Copy for help --------------------------------------------------------------------------------------------------
@@ -854,6 +861,12 @@ impl App for Viewer {
                         self.close_dialog();
                     }
                 }
+                "events.allow" => {
+                    if let Some(id) = self.can_allow() {
+                        let journal = self.journal;
+                        cx.spawn(async move { Msg::Allowed(as_root::allow(journal, id).await) });
+                    }
+                }
                 "events.close-dialog" => self.close_dialog(),
                 "events.quit" => cx.quit(),
                 "events.about" => self.open("about", cx),
@@ -898,6 +911,8 @@ impl App for Viewer {
             Msg::TakenBack(Err(why)) => {
                 self.trouble = Some(("The permission can't be taken back", why));
             }
+            Msg::Allowed(Ok(())) => self.read_on(cx),
+            Msg::Allowed(Err(why)) => self.trouble = Some(("It couldn't be allowed", why)),
             Msg::Read(..) | Msg::Helped(..) | Msg::Rooted(..) => {}
             Msg::More => {
                 if !self.reading && self.has_more() {

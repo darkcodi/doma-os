@@ -354,6 +354,14 @@ fn what_was_refused_has_a_list_of_its_own() {
     );
     picture(&mut app, "protected-files-properties");
     app.press("Escape");
+    // Many of these bring no balloon, so they can be allowed from here, as long as the guard knows them.
+    assert!(!app.has("events.allow"));
+    app.double_click("events.line.1");
+    assert!(words(&app.node("events.facts")).contains("cat"));
+    picture(&mut app, "protected-files-allow");
+    app.click("events.allow");
+    app.wait();
+    app.press("Escape");
     app.click("events.log.as-root");
     app.wait();
     assert_eq!(status(&app), "9 events");
