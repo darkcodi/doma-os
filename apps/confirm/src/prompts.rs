@@ -35,14 +35,24 @@ pub struct Shown {
     pub text: String,
     /// What would change, with sensitive settings first.
     pub changes: Vec<Change>,
-    /// Where the program is: `/home/ana/bin/backup-tool`
-    pub program: String,
-    pub process: u32,
+    pub by: By,
     pub more: &'static str,
     /// **Allow** can be clicked.
     pub can_allow: bool,
     /// How many others wait behind this one.
     pub behind: usize,
+}
+
+/// Where the wish comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum By {
+    Program {
+        /// `/home/ana/bin/backup-tool`
+        path: String,
+        process: u32,
+    },
+    /// Files of the profile. Nobody knows who has changed them.
+    Files(Vec<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +63,7 @@ pub struct Change {
 }
 
 impl Prompts {
-    /// Another program asks. `false` if too many wait already, which means no.
+    /// Another program asks. `false` if too many wait already, and then nobody answers.
     #[must_use]
     pub fn ask(&mut self, ticket: Ticket, ask: Ask) -> bool {
         if self.waiting.len() >= MOST {
@@ -124,17 +134,28 @@ impl Prompts {
             .collect();
         // The sort keeps the order of the rest.
         changes.sort_by_key(|change| !change.sensitive);
+        let (who, by, more) = match ask.files.is_empty() {
+            true => (
+                short(name, 60),
+                By::Program {
+                    path,
+                    process: ask.pid,
+                },
+                "This program isn't part of Doma. If you don't know why it asks, don't allow it.",
+            ),
+            false => (
+                "Your profile".into(),
+                By::Files(ask.files.iter().map(|file| plain(file)).collect()),
+                "Every program can write into your profile. If you don't know where this comes from, don't allow it. Doma then takes it out again.",
+            ),
+        };
+        let wants = short(wants.trim_end_matches('.'), LONGEST);
         Some(Shown {
             ticket: question.ticket,
-            text: format!(
-                "{} wants to {}.",
-                short(name, 60),
-                short(wants.trim_end_matches('.'), LONGEST)
-            ),
+            text: format!("{who} wants to {wants}."),
             changes,
-            program: path,
-            process: ask.pid,
-            more: "This program isn't part of Doma. If you don't know why it asks, don't allow it.",
+            by,
+            more,
             can_allow: question.seen,
             behind: self.waiting.len() - 1,
         })
@@ -162,7 +183,22 @@ mod tests {
                 difference("Printing on", false),
                 difference("Network port 22 opened", true),
             ],
+            files: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_file_is_no_program() {
+        let file = "/home/ana/.config/doma/hosts/desktop/firefox.toml";
+        let about = Ask::about_files(vec![file.into()], "change Firefox", Vec::new());
+        // One of an older Doma shows the file in the place of the program.
+        assert_eq!((about.program.as_str(), about.pid), (file, 0));
+        let mut prompts = Prompts::default();
+        assert!(prompts.ask(1, about));
+        let shown = prompts.shown().unwrap();
+        assert_eq!(shown.text, "Your profile wants to change Firefox.");
+        assert_eq!(shown.by, By::Files(vec![file.into()]));
+        assert!(!shown.more.contains("program isn't part"));
     }
 
     #[test]
@@ -171,10 +207,11 @@ mod tests {
         assert!(prompts.ask(1, ask("/home/ana/bin/backup-tool")));
         let shown = prompts.shown().unwrap();
         assert_eq!(shown.text, "backup-tool wants to activate a new version.");
-        assert_eq!(
-            (&*shown.program, shown.process),
-            ("/home/ana/bin/backup-tool", 4711)
-        );
+        let by = By::Program {
+            path: "/home/ana/bin/backup-tool".into(),
+            process: 4711,
+        };
+        assert_eq!(shown.by, by);
         let texts: Vec<&str> = shown
             .changes
             .iter()
@@ -250,6 +287,7 @@ mod tests {
             pid: 1,
             wants: " ".into(),
             differences: Vec::new(),
+            files: Vec::new(),
         };
         assert!(prompts.ask(1, nameless));
         assert_eq!(

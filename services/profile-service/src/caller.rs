@@ -195,6 +195,7 @@ impl Caller {
             pid,
             wants: wants.into(),
             differences,
+            files: Vec::new(),
         };
         let ask = serde_json::to_string(&ask)?;
         let answer = match self.prompt().await {

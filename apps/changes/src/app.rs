@@ -2,7 +2,9 @@
 
 use crate::alert::Choice;
 use crate::author;
-use crate::changes::{Action, Changes, Line, MergeShown, Row, Saved, Shown, Tone, Waiting, Window};
+use crate::changes::{
+    Action, Changes, Coming, Line, MergeShown, Row, Saved, Shown, Tone, Waiting, Window,
+};
 use crate::desk::{self, Msg};
 use crate::link::Link;
 use crate::parts;
@@ -105,6 +107,9 @@ impl YourChanges {
                 parts::notice("changes", text, *again)
             });
         }
+        if !shown.firefox.is_empty() {
+            parts.push(parts::about_firefox("changes", &shown.firefox));
+        }
         if let Some(visit) = &shown.visit {
             parts.push(parts::visit_bar("changes", &visit.title, visit.enabled, cx));
         }
@@ -176,6 +181,7 @@ impl YourChanges {
         boxes as f32 * (sizes.box_above + top + bottom)
             + (lines + there.strips) as f32 * sizes.line
             + there.strips as f32 * 9.0
+            + there.more_sentences as f32 * WORDS
     }
 
     /// How many lines of what isn't active yet fit into a window of this height.
@@ -413,8 +419,9 @@ fn merge_view(merge: &MergeShown, cx: &ViewCx) -> View {
     let look = cx.look();
     let mut words = vec![paragraph(merge.text.as_str()).id("merge.text")];
     if !merge.changes.is_empty() {
-        let item = |text: &String| parts::Item {
-            text: text.clone(),
+        let item = |coming: &Coming| parts::Item {
+            text: coming.text.clone(),
+            always: coming.sensitive,
             ..parts::Item::default()
         };
         let items: Vec<parts::Item> = merge.changes.iter().map(item).collect();

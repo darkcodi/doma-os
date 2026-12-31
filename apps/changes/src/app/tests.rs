@@ -531,11 +531,29 @@ fn long_bad_news_fit_into_a_small_window() {
         world.pending[0].error = Some(text);
         world.pending[0].log = Some("error: builder failed".into());
     };
+    let firefox = |world: &mut World| {
+        let sentences = [
+            "Firefox is open. It takes what has changed in your profile once you close it.",
+            "firefox-settings.\"network.proxy.type\" in firefox.toml doesn't count. It has no such value.",
+            "Your profile has other bookmarks than Firefox. Doma doesn't change them there, because one of them would get lost.",
+            "Something else.",
+            "And more.",
+        ];
+        world.firefox = sentences.map(String::from).to_vec();
+    };
+    show_bad_news("changes-firefox", "changes.firefox", |world| {
+        world.remote.clear();
+        world.firefox = vec![
+            "Firefox is open. It takes what has changed in your profile once you close it.".into(),
+        ];
+    });
+    show_bad_news("changes-firefox-much", "changes.firefox", firefox);
     show_bad_news("changes-unread", "changes.notice", unread);
     show_bad_news("changes-offline", "changes.new.button", offline);
     show_bad_news("changes-long-error", "changes.retry", failed);
     show_bad_news("changes-all-bad", "changes.notice", |world| {
         unread(world);
+        firefox(world);
         offline(world);
         failed(world);
     });

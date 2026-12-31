@@ -1,7 +1,7 @@
 //! `os.doma.Confirm1`: takes questions from the profile service, and gives the owner's answer back.
 
 use crate::prompts::Ticket;
-use doma_bus::types::Ask;
+use doma_bus::types::{Ask, Said};
 use doma_bus::{CONFIRM, Error, PROFILE};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,7 +12,7 @@ use zbus::message::Header;
 /// What the bus has to say to the window.
 #[derive(Debug)]
 pub enum News {
-    /// A question, and where its answer goes. Dropping that means no.
+    /// A question, and where its answer goes. Dropping that means that nobody has answered.
     Asked(Ticket, Ask, oneshot::Sender<bool>),
     /// Whoever asked has gone.
     Gone(Ticket),
@@ -54,7 +54,7 @@ impl Prompt {
         doma_guard::prove(connection, doma_guard::proof::Bus::Session).await;
     }
 
-    /// Shows a question and waits for the click. Closing the window means `no`.
+    /// Shows a question and waits for the click. Closing the window means `nobody`, which is no yes either.
     async fn ask(
         &self,
         #[zbus(connection)] connection: &zbus::Connection,
@@ -90,13 +90,18 @@ impl Prompt {
         let ticket = self.last.fetch_add(1, Ordering::Relaxed) + 1;
         let (answer, answered) = oneshot::channel();
         (self.tell)(News::Asked(ticket, ask, answer));
-        tokio::select! {
-            answer = answered => Ok(if answer == Ok(true) { "yes" } else { "no" }.into()),
+        let said = tokio::select! {
+            answer = answered => match answer {
+                Ok(true) => Said::Yes,
+                Ok(false) => Said::No,
+                Err(_) => Said::Nobody,
+            },
             _ = futures_util::StreamExt::next(&mut gone) => {
                 (self.tell)(News::Gone(ticket));
-                Ok("no".into())
+                Said::Nobody
             }
-        }
+        };
+        Ok(said.name().into())
     }
 }
 
@@ -137,7 +142,7 @@ mod tests {
         let bus = TestBus::start();
         let (_serving, mut news) = prompt(&bus).await;
         let service = caller(&bus, true).await;
-        for (click, said) in [(Some(true), "yes"), (Some(false), "no"), (None, "no")] {
+        for (click, said) in [(Some(true), "yes"), (Some(false), "no"), (None, "nobody")] {
             let proxy = ConfirmProxy::new(&service).await.unwrap();
             let asking = tokio::spawn(async move { proxy.ask(ASK).await });
             let News::Asked(_, ask, answer) = next(&mut news).await else {

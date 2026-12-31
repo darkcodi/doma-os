@@ -87,6 +87,8 @@ pub struct Shown {
     /// Something the owner should know, above everything else, and whether asking again can help.
     pub notice: Option<(String, bool)>,
     pub needs_recovery_key: bool,
+    /// What there is to say about Firefox, one sentence each, and never more than a few.
+    pub firefox: Vec<String>,
     pub new: Line,
     pub waiting: Vec<Waiting>,
     /// How much of the setup is active, in a few words.
@@ -105,12 +107,20 @@ pub struct Shown {
 pub struct MergeShown {
     /// `2 versions from thinkpad would change this on desktop:`
     pub text: String,
-    pub changes: Vec<String>,
+    pub changes: Vec<Coming>,
     pub questions: Vec<Asked>,
     pub note: String,
     pub tone: Tone,
     pub percent: Option<u8>,
     pub can_take: bool,
+}
+
+/// Something that **Get changes** brings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Coming {
+    pub text: String,
+    /// Whoever takes the changes has to have seen this. It comes first.
+    pub sensitive: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -153,6 +163,8 @@ pub struct There {
     pub new: bool,
     /// Strips above everything.
     pub strips: usize,
+    /// More sentences than one in them.
+    pub more_sentences: usize,
     /// More lines than one that the sentences in the strips and bad news can take in a narrow window.
     pub wrapped: usize,
 }
@@ -166,6 +178,7 @@ impl Changes {
             PendingState::Built if status.is_some_and(|status| status.restart.is_some()) => 2,
             _ => 1,
         };
+        let sentences = self.about_firefox().len();
         There {
             waiting: self.pending().iter().map(tall).sum(),
             failed: self
@@ -174,10 +187,14 @@ impl Changes {
                 .any(|pending| pending.state == PendingState::Failed),
             not_pushed: status.is_some_and(|status| !status.unpushed.is_empty()),
             new: self.incoming() > 0 || trouble,
-            strips: usize::from(self.visiting().is_some()) + usize::from(self.notice().is_some()),
+            strips: usize::from(self.visiting().is_some())
+                + usize::from(self.notice().is_some())
+                + usize::from(sentences > 0),
+            more_sentences: sentences.saturating_sub(1),
             // The title of a version is shortened to two lines. Nobody shortens what went wrong, and four are enough for it.
             wrapped: usize::from(self.visiting().is_some())
                 + 3 * usize::from(self.notice().is_some())
+                + 3 * sentences
                 + 3 * usize::from(trouble && self.incoming() == 0),
         }
     }
@@ -196,6 +213,7 @@ impl Changes {
                     .status
                     .as_ref()
                     .is_some_and(|status| status.needs_recovery_key),
+            firefox: self.about_firefox(),
             new: self.new_from(now),
             waiting: self.waiting(),
             active: match self.pending().len() {
@@ -267,6 +285,22 @@ impl Changes {
         }
         let notice = self.status.as_ref()?.notice.clone()?;
         Some((notice, false))
+    }
+
+    /// The first few of all sentences. Somebody can have written a file with hundreds of lines that don't count.
+    fn about_firefox(&self) -> Vec<String> {
+        const MOST: usize = 3;
+        let all = self
+            .status
+            .as_ref()
+            .map_or(&[][..], |status| &status.firefox);
+        let mut shown: Vec<String> = all.iter().take(MOST).cloned().collect();
+        match all.len() - shown.len() {
+            0 => {}
+            1 => shown.push("There is 1 more thing like this.".into()),
+            more => shown.push(format!("There are {more} more things like this.")),
+        }
+        shown
     }
 
     fn new_from(&self, now: &ZonedDateTime) -> Line {
@@ -514,11 +548,13 @@ impl Changes {
                 ([], _) => format!("{versions} {change} only what {here} has changed, too."),
                 _ => format!("{versions} would change this on {here}:"),
             };
-            shown.changes = incoming
-                .differences
-                .iter()
-                .map(|d| d.text.clone())
-                .collect();
+            let coming = incoming.differences.iter().map(|difference| Coming {
+                text: difference.text.clone(),
+                sensitive: difference.sensitive,
+            });
+            shown.changes = coming.collect();
+            // Those of an older Doma can come in another order.
+            shown.changes.sort_by_key(|one| !one.sensitive);
             let questions = incoming.questions.iter().enumerate();
             shown.questions = questions
                 .map(|(at, question)| asked(merge, at, question, &here, several))
@@ -672,6 +708,10 @@ fn asked(merge: &Merge, at: usize, question: &Question, here: &str, several: boo
 
 /// The name of a setting in a sentence: `the time zone`, `night light`, `Super + B`.
 fn named(setting: &str) -> String {
+    // The name of an app stays as it is.
+    if setting.starts_with("Firefox") {
+        return setting.into();
+    }
     const THINGS: &[&str] = &[
         "Account name",
         "Beginning of ",

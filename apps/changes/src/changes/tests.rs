@@ -1,6 +1,7 @@
 use super::*;
 use crate::fake::{Bench, World};
-use doma_bus::types::JobState;
+use doma_bus::types::{JobState, Question};
+use doma_profile::{Activation, Difference};
 
 fn open(world: World) -> (Bench, Changes) {
     let mut bench = Bench::new(world);
@@ -869,8 +870,9 @@ fn getting_changes_asks_and_takes_the_answers() {
         merge.text,
         "2 versions from thinkpad would change this on desktop:"
     );
+    let coming: Vec<&str> = merge.changes.iter().map(|one| one.text.as_str()).collect();
     assert_eq!(
-        merge.changes,
+        coming,
         ["Thunderbird installed", "Super + M opens Thunderbird"]
     );
     assert_eq!(
@@ -916,6 +918,88 @@ fn getting_changes_asks_and_takes_the_answers() {
         3,
         "the owner's own changes are still there"
     );
+}
+
+/// Whoever takes them agrees to all of it.
+#[test]
+fn what_could_do_harm_comes_first_when_changes_arrive() {
+    let one = |text: &str, sensitive| Difference {
+        key: "in-firefox.sites".into(),
+        text: text.into(),
+        activation: Activation::Immediate,
+        sensitive,
+        computers: Vec::new(),
+    };
+    let merge = Merge {
+        incoming: Some(Incoming {
+            versions: Vec::new(),
+            differences: vec![
+                one("Firefox: 3 websites", false),
+                one("Firefox: a@b added", true),
+            ],
+            questions: vec![Question {
+                id: "bar".into(),
+                about: "Firefox: toolbar".into(),
+                here: "The one on this computer".into(),
+                there: "The one from thinkpad".into(),
+                from: "thinkpad".into(),
+            }],
+        }),
+        ..Merge::default()
+    };
+    let changes = Changes {
+        merge: Some(merge),
+        ..Changes::default()
+    };
+    let merge = changes.merge_shown().expect("the changes");
+    let coming: Vec<&str> = merge.changes.iter().map(|one| one.text.as_str()).collect();
+    assert_eq!(coming, ["Firefox: a@b added", "Firefox: 3 websites"]);
+    assert_eq!(
+        merge.questions[0].title,
+        "Changed here and in your repository: Firefox: toolbar"
+    );
+}
+
+/// No version has the file, so there is nothing that Firefox could go back to.
+#[test]
+fn discarding_all_of_firefox_says_what_it_does() {
+    let (bench, mut changes) = open(World::studio());
+    let status = changes.status.as_mut().expect("a status");
+    let first = &mut status.uncommitted[0];
+    first.difference.key = "in-firefox.first-settings".into();
+    let id = first.id.clone();
+    changes.act(Action::Discard(vec![id]), &bench.world.now);
+    let alert = changes.alert().expect("a question");
+    assert!(
+        alert.more.starts_with("Firefox keeps it,"),
+        "{}",
+        alert.more
+    );
+}
+
+#[test]
+fn what_there_is_to_say_about_firefox_stands_beside_everything_else() {
+    let mut world = World::studio();
+    let waits = "Firefox is open. It takes what has changed in your profile once you close it.";
+    world.notice = Some("Something else.".into());
+    world.firefox = vec![waits.into()];
+    let (bench, changes) = open(world);
+    let shown = shown(&bench, &changes);
+    assert_eq!(shown.firefox, [waits]);
+    assert_eq!(shown.notice, Some(("Something else.".into(), false)));
+    assert_eq!(
+        (changes.there().strips, changes.there().more_sentences),
+        (2, 0)
+    );
+
+    let mut world = World::studio();
+    world.firefox = (0..200)
+        .map(|at| format!("Line {at} doesn't count."))
+        .collect();
+    let (bench, changes) = open(world);
+    let said = self::shown(&bench, &changes).firefox;
+    assert_eq!(said.len(), 4);
+    assert_eq!(said[3], "There are 197 more things like this.");
 }
 
 #[test]

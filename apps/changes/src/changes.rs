@@ -16,7 +16,7 @@ use std::time::Duration;
 mod shown;
 
 pub use shown::{
-    Asked, DiffShown, Line, MergeShown, Row, Shown, Side, There, Tone, VisitBar, Waiting,
+    Asked, Coming, DiffShown, Line, MergeShown, Row, Shown, Side, There, Tone, VisitBar, Waiting,
     WaitingButton,
 };
 
@@ -772,6 +772,11 @@ impl Changes {
                 Some(path) => (
                     format!("Discard what you changed in {path}?"),
                     "The file goes back to how it was in your last version.",
+                ),
+                // Nothing in Firefox goes back, because there is no version with anything else in it.
+                None if change.difference.key.starts_with("in-firefox.first-") => (
+                    format!("Discard “{}”?", change.difference.text),
+                    "Firefox keeps it, and Doma no longer takes it into your profile.",
                 ),
                 None => (
                     format!("Discard “{}”?", change.difference.text),

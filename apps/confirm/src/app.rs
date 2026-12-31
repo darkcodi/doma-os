@@ -1,7 +1,7 @@
 //! The prompt: one window for the oldest question, and none while nobody asks.
 
 use crate::bus::{self, News};
-use crate::prompts::{self, Prompts, Shown, Ticket};
+use crate::prompts::{self, By, Prompts, Shown, Ticket};
 use doma_changes::words::breakable;
 use doma_toolkit::*;
 use std::collections::HashMap;
@@ -22,7 +22,7 @@ const STAY: Duration = Duration::from_secs(30);
 /// Rows with changes that show at once. More of them scroll.
 const ROWS: f32 = 8.0;
 
-/// So many changes are listed. Nobody reads more of them, and each one has to be laid out.
+/// So many changes are listed, and all that are sensitive. Nobody reads more of them, and each one has to be laid out.
 const LISTED: usize = 300;
 
 pub enum Msg {
@@ -73,9 +73,10 @@ impl Confirm {
         }
     }
 
-    fn decide(&mut self, ticket: Ticket, yes: bool, cx: &mut Cx<Msg>) {
-        if let Some(ticket) = self.prompts.decide(ticket, yes) {
-            if let Some(answer) = self.answers.remove(&ticket) {
+    /// `None`: the window was closed, and that is no answer.
+    fn decide(&mut self, ticket: Ticket, says: Option<bool>, cx: &mut Cx<Msg>) {
+        if let Some(ticket) = self.prompts.decide(ticket, says == Some(true)) {
+            if let (Some(answer), Some(yes)) = (self.answers.remove(&ticket), says) {
                 // Whoever asked may have gone. Then there is nobody to tell.
                 let _ = answer.send(yes);
             }
@@ -131,16 +132,22 @@ impl Confirm {
 /// Who asks and what would change, in one sunken list. Who asks stays in sight when the changes scroll.
 fn facts(shown: &Shown) -> View {
     let fact = |what: &str, value: View| row([text(what).width(64.0), value.grow()]);
-    let mut rows = vec![
-        fact(
-            "Program:",
-            label("confirm.program", shown.program.as_str()).cut_middle(),
-        ),
-        fact(
-            "Process:",
-            label("confirm.process", shown.process.to_string()),
-        ),
-    ];
+    let mut rows: Vec<View> = match &shown.by {
+        By::Program { path, process } => vec![
+            fact(
+                "Program:",
+                label("confirm.program", path.as_str()).cut_middle(),
+            ),
+            fact("Process:", label("confirm.process", process.to_string())),
+        ],
+        By::Files(files) => {
+            let file = |(at, path): (usize, &String)| {
+                let id = format!("confirm.file.{}", at + 1);
+                fact("File:", label(id, path.as_str()).cut_middle())
+            };
+            files.iter().enumerate().map(file).collect()
+        }
+    };
     if !shown.changes.is_empty() {
         rows.push(text("Changes:"));
     }
@@ -158,12 +165,15 @@ fn changes(changes: &[prompts::Change]) -> View {
             .role(Kit::ListItem)
             .rigid()
     };
-    let shown = changes.iter().take(LISTED).map(|change| {
+    // They come first, and nobody should agree to one that doesn't show.
+    let sensitive = changes.iter().filter(|change| change.sensitive).count();
+    let listed = LISTED.max(sensitive);
+    let shown = changes.iter().take(listed).map(|change| {
         line(paragraph(breakable(&change.text)).when(change.sensitive, View::strong))
             .name(change.text.as_str())
             .profile_key(change.key.as_str())
     });
-    let left_out = changes.len().saturating_sub(LISTED);
+    let left_out = changes.len().saturating_sub(listed);
     let more = (left_out > 0).then(|| line(text(format!("and {left_out} more")).strong()));
     let row = Look::built_in().size.row;
     scroll(
@@ -205,10 +215,9 @@ impl App for Confirm {
             return;
         };
         match (event.id.as_str(), event.what) {
-            ("confirm.allow", What::Activate) => self.decide(ticket, true, cx),
-            ("confirm.deny", What::Activate) | ("", What::Close) | (_, What::Cancel) => {
-                self.decide(ticket, false, cx)
-            }
+            ("confirm.allow", What::Activate) => self.decide(ticket, Some(true), cx),
+            ("confirm.deny", What::Activate) => self.decide(ticket, Some(false), cx),
+            ("", What::Close) | (_, What::Cancel) => self.decide(ticket, None, cx),
             _ => {}
         }
     }
@@ -217,7 +226,7 @@ impl App for Confirm {
         match message {
             Msg::News(News::Asked(ticket, ask, answer)) => {
                 self.asked += 1;
-                // Too many wait already: dropping the answer says no.
+                // Too many wait already: dropping the answer says that nobody has given one.
                 if self.prompts.ask(ticket, ask) {
                     self.answers.insert(ticket, answer);
                     self.show_next(cx);

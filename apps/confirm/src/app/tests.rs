@@ -30,6 +30,7 @@ fn ask(program: &str, differences: usize) -> Ask {
         pid: 4711,
         wants: "activate a new version".into(),
         differences: (0..differences).map(difference).collect(),
+        files: Vec::new(),
     }
 }
 
@@ -118,7 +119,7 @@ fn keys_that_were_meant_for_something_else_say_no_at_worst() {
 }
 
 #[test]
-fn closing_the_window_says_no() {
+fn closing_the_window_is_no_answer() {
     let bus = TestBus::start();
     let mut app = open(&bus);
     let said = service(&bus, vec![ask("tool", 1)]);
@@ -126,7 +127,56 @@ fn closing_the_window_says_no() {
     app.pass(LOOK_FIRST);
     let window = app.active_window().to_owned();
     app.close(&window);
+    assert_eq!(next(&said).1, "nobody");
+}
+
+/// Two hosts, an ID and a site: what nobody can make up shows, however many there are.
+#[test]
+fn whatever_firefox_would_let_in_has_a_line() {
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    let line = |text: String| Difference {
+        key: "in-firefox.site camera https://a.example".into(),
+        text,
+        activation: Activation::Immediate,
+        sensitive: true,
+        computers: Vec::new(),
+    };
+    let mut lines = vec![
+        "Firefox: uBlock Origin added (uBlock0@raymondhill.net)".to_owned(),
+        "Firefox: Homepage: https://start.example/".into(),
+        "Firefox: search engine Docs searches at docs.example".into(),
+        "Bookmark Bank: bonk.example instead of bank.example".into(),
+    ];
+    lines.extend((0..500).map(|at| format!("Firefox: https://a{at}.example: camera allowed")));
+    let folder = "/home/ana/.config/doma/hosts/desktop";
+    let files = ["firefox.toml", "firefox-bookmarks.toml"].map(|name| format!("{folder}/{name}"));
+    let differences: Vec<Difference> = lines.iter().cloned().map(line).collect();
+    let few = Ask::about_files(files.into(), "change Firefox", differences[..5].to_vec());
+    let said = service(&bus, vec![few]);
+    shows(&mut app);
+    assert_eq!(
+        app.node("confirm.text").name,
+        "Your profile wants to change Firefox."
+    );
+    assert!(app.has("confirm.file.2") && !app.has("confirm.program"));
+    app.pass(LOOK_FIRST);
+    picture(&mut app, "confirm-firefox");
+    app.click("confirm.deny");
     assert_eq!(next(&said).1, "no");
+
+    let bus = TestBus::start();
+    let mut app = open(&bus);
+    let all = Ask::about_files(
+        vec![format!("{folder}/firefox.toml")],
+        "change Firefox",
+        differences,
+    );
+    let _said = service(&bus, vec![all]);
+    shows(&mut app);
+    let there = app.node("confirm.changes").children;
+    let there: Vec<&str> = there.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(there, lines);
 }
 
 #[test]

@@ -64,6 +64,7 @@ pub struct World {
     pub looked: Option<String>,
     pub notice: Option<String>,
     pub needs_recovery_key: bool,
+    pub firefox: Vec<String>,
     pub at_risk: Vec<String>,
     pub open_to_strangers: bool,
     /// The next build or download fails like this.
@@ -253,6 +254,7 @@ impl World {
             looked: Some(before(now, 0, "13:45")),
             notice: None,
             needs_recovery_key: false,
+            firefox: Vec::new(),
             at_risk: Vec::new(),
             open_to_strangers: false,
             breaks: None,
@@ -507,6 +509,7 @@ impl World {
             computers: self.work.computers.keys().cloned().collect(),
             notice: self.notice.clone(),
             needs_recovery_key: self.needs_recovery_key,
+            firefox: self.firefox.clone(),
         }
     }
 

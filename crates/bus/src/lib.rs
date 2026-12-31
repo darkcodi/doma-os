@@ -701,7 +701,8 @@ pub trait Starts {
     default_path = "/os/doma/Confirm"
 )]
 pub trait Confirm {
-    /// Takes [`types::Ask`], shows it and waits for the click. Returns `yes` or `no`. Closing the prompt means `no`.
+    /// Takes [`types::Ask`], shows it and waits for the click. Returns the name of a [`types::Said`]: `yes`, `no`, or `nobody` if the prompt was
+    /// closed. One of an older Doma says `no` then.
     fn ask(&self, ask: &str) -> zbus::Result<String>;
     /// Has it prove to the guard that this connection is its own, see `doma_guard::proof`. Any program can take its name.
     fn prove(&self) -> zbus::Result<()>;

@@ -37,6 +37,9 @@ pub struct Status {
     pub notice: Option<String>,
     /// The visible notice is about a file that needs the recovery key before it can be encrypted.
     pub needs_recovery_key: bool,
+    /// What to know about Firefox, one sentence each, the most important first: that something waits until it is closed, or that a line in
+    /// `firefox.toml` doesn't count. They stand beside `notice` and never take its place.
+    pub firefox: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -475,7 +478,7 @@ pub struct Cleared {
     pub until: String,
 }
 
-/// A program from outside Doma wants something.
+/// A program from outside Doma wants something, or somebody has changed a file of the profile.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Ask {
@@ -483,8 +486,54 @@ pub struct Ask {
     pub pid: u32,
     /// Plain words, such as "activate a new version".
     pub wants: String,
+    /// What would change. **What is [sensitive](Difference::sensitive) shows in any case,** however many there are.
     #[serde(default)]
     pub differences: Vec<Difference>,
+    /// No program asks. The changes are in these files, and nobody knows who has written them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+impl Ask {
+    /// About what is in these files. A prompt that doesn't know [`files`](Ask::files) shows the first one as the program.
+    pub fn about_files(files: Vec<String>, wants: &str, differences: Vec<Difference>) -> Ask {
+        Ask {
+            program: files.first().cloned().unwrap_or_default(),
+            pid: 0,
+            wants: wants.into(),
+            differences,
+            files,
+        }
+    }
+}
+
+/// What came of an [`Ask`]. It travels as `yes`, `no` or `nobody`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    Yes,
+    No,
+    /// Nobody has answered: the window was closed, it crashed, or too many questions wait. Whoever only looks for `yes` does the right thing,
+    /// because the owner hasn't agreed to anything.
+    Nobody,
+}
+
+impl Said {
+    pub fn name(self) -> &'static str {
+        match self {
+            Said::Yes => "yes",
+            Said::No => "no",
+            Said::Nobody => "nobody",
+        }
+    }
+
+    /// Whatever a newer prompt may say, it is no answer here.
+    pub fn of(text: &str) -> Said {
+        match text {
+            "yes" => Said::Yes,
+            "no" => Said::No,
+            _ => Said::Nobody,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

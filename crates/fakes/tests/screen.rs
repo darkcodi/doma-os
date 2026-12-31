@@ -121,6 +121,7 @@ fn question() -> String {
         pid: 4711,
         wants: "activate a new version".into(),
         differences: Vec::new(),
+        files: Vec::new(),
     };
     serde_json::to_string(&ask).unwrap()
 }

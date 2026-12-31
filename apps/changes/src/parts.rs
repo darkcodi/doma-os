@@ -41,6 +41,13 @@ pub(crate) fn notice_with(app: &str, text: &str, action: Option<View>) -> View {
     strip([icon("warning", 16.0), words].into_iter().chain(action))
 }
 
+/// What there is to say about Firefox, one sentence below the other.
+pub(crate) fn about_firefox(app: &str, sentences: &[String]) -> View {
+    let words = sentences.iter().map(|text| paragraph(text.as_str()));
+    let words = column(words).id(format!("{app}.firefox")).grow();
+    strip([icon("firefox", 16.0), words])
+}
+
 /// A line below the tools, before the rest of the window.
 fn strip(parts: impl IntoIterator<Item = View>) -> View {
     row(parts)
@@ -66,9 +73,11 @@ pub struct Item {
     pub key: String,
     /// What must not be missed.
     pub strong: bool,
+    /// It shows, however many there are. The others stand behind these.
+    pub always: bool,
 }
 
-/// So many changes are listed. Nobody reads more of them, and each one has to be laid out.
+/// So many changes are listed, and all that show [in any case](Item::always). Nobody reads more of them, and each one has to be laid out.
 const LISTED: usize = 300;
 
 /// What would change, one change after the other. A long one goes on in the next line, because it can be a command, and
@@ -85,14 +94,15 @@ pub fn lines(id: &str, name: &str, items: &[Item], most: usize, cx: &ViewCx) -> 
             .role(Kit::ListItem)
             .rigid()
     };
-    let shown = items.iter().take(LISTED).map(|item| {
+    let listed = LISTED.max(items.iter().filter(|item| item.always).count());
+    let shown = items.iter().take(listed).map(|item| {
         line(paragraph(breakable(&item.text)).when(item.strong, View::strong))
             .name(item.text.as_str())
             .when(!item.key.is_empty(), |view| {
                 view.profile_key(item.key.as_str())
             })
     });
-    let left_out = items.len().saturating_sub(LISTED);
+    let left_out = items.len().saturating_sub(listed);
     let more = (left_out > 0).then(|| line(text(format!("and {left_out} more")).strong()));
     let around = look.size.list.top;
     scroll(
@@ -136,6 +146,8 @@ pub fn change_icon(key: &str) -> &'static str {
         "files" => "text",
         "file" => "toml",
         "secrets" => "key",
+        // The two switches, and what somebody has chosen there.
+        "firefox" | "in-firefox" => "firefox",
         "git" => "git",
         "computer" | "computers" => "computers",
         "account" => "person",
@@ -196,5 +208,9 @@ mod tests {
         ] {
             assert_eq!(app_icon(app), icon, "{app}");
         }
+        for key in ["firefox.settings", "in-firefox.extension a@b.example"] {
+            assert_eq!(change_icon(key), "firefox");
+        }
+        assert!(doma_look::icon_names().any(|icon| icon == "firefox"));
     }
 }
