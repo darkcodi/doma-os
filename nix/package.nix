@@ -265,6 +265,7 @@ let
     );
   # What a crate reads from the folder of another one that it doesn't use.
   readsToo.doma-compositor = ../services/app-proxy/protocol;
+  readsToo.doma-activation-helper = ../services/build-server/src/folder/recipe.rs;
   # The source of these crates, with what they use. Cargo wants to see the whole workspace, so of the other crates there is
   # the manifest, and a program that does nothing. A change to their code changes nothing here, and tests aren't there at
   # all, but for `more`.

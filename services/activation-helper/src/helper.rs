@@ -329,23 +329,27 @@ impl Helper {
         let folder = Arc::new(WorkFolder(folder));
         let work = Share(Some(Arc::clone(&folder)));
         let server = exchange.is_some();
-        let platform = input.machine.hardware.platform.clone();
-        let (flake, programs) = apart(move || take_over(&input, &folder.0, server)).await?;
+        let places = self.places.clone();
+        let (flake, programs, cargo) =
+            apart(move || take_over(&input, &folder.0, server, &places)).await?;
+        if cargo {
+            if server {
+                tell(look("Getting Doma from the build server"));
+            }
+            crate::folder::stage(flake.folder(), exchange).await?;
+        }
         let plan = {
             let _only = self.evaluating.lock().await;
-            if server {
+            if cargo {
                 self.nix.evaluate_with_apps(&flake).await?
             } else {
                 self.nix.evaluate(&flake).await?
             }
         };
         let link = self.places.state.join("prepared").join(id);
-        let system = if let Some(exchange) = exchange {
+        let system = if cargo {
             let cache = flake.folder().with_file_name("programs");
-            tell(look("Getting Doma from the build server"));
-            self.nix
-                .build_folder(&plan, &platform, exchange, &cache, &link, tell)
-                .await?
+            self.nix.build_folder(&plan, &cache, &link, tell).await?
         } else {
             drop(work);
             self.nix
@@ -593,7 +597,12 @@ struct Input {
 /// Copies the snapshot out of the caller's hands and writes the flake for it. Every byte is checked against the ID on
 /// the way, so it doesn't matter what the caller does to the folder meanwhile. Beside the flake is where finished programs
 /// for it may be.
-fn take_over(input: &Input, work: &Path, server: bool) -> Result<(Flake, Option<Programs>)> {
+fn take_over(
+    input: &Input,
+    work: &Path,
+    server: bool,
+    places: &Places,
+) -> Result<(Flake, Option<Programs>, bool)> {
     let claimed = input.claimed.as_str();
     let incoming = work.join("incoming");
     let snapshots = work.join("snapshots");
@@ -623,22 +632,21 @@ fn take_over(input: &Input, work: &Path, server: bool) -> Result<(Flake, Option<
             );
         }
     }
-    let flake = Flake::write_with(
-        &copy.folder,
-        Some(&input.machine),
-        passwords,
-        // Keep the initial app set with this system, as for an installation.
-        // The profile service must never have to run an ordinary build for it.
-        if server { Apps::Inside } else { Apps::Apart },
-        &work.join("flake"),
-    )?;
+    let is_folder = copy
+        .manifest()
+        .map_err(|error| Error::refused(error.to_string()))?
+        .build
+        == doma_snapshot::Build::Folder;
+    let marker = copy
+        .folder
+        .join(doma_snapshot::DOMA_SOURCE)
+        .join("nix/archives/artifacts.nix");
+    let cargo = is_folder
+        && marker
+            .try_exists()
+            .map_err(|error| Error::io(&marker, error))?;
     if server {
-        if copy
-            .manifest()
-            .map_err(|error| Error::refused(error.to_string()))?
-            .build
-            != doma_snapshot::Build::Folder
-            || flake.source().is_none()
+        if !is_folder
             || !copy.setup.build_server.as_ref().is_some_and(|server| {
                 server.enabled && server.mode != doma_profile::BuildMode::Normal
             })
@@ -647,9 +655,31 @@ fn take_over(input: &Input, work: &Path, server: bool) -> Result<(Flake, Option<
                 "This profile hasn't selected a build server for a Doma folder.",
             ));
         }
+        if !cargo {
+            return Err(Error::refused(
+                "This Doma folder doesn't support Cargo updates with Build server.",
+            ));
+        }
+    }
+    let flake = Flake::write_with(
+        &copy.folder,
+        Some(&input.machine),
+        passwords,
+        // Keep the initial app set with this system, as for an installation.
+        // The profile service must never have to run an ordinary build for it.
+        if cargo { Apps::Inside } else { Apps::Apart },
+        &work.join("flake"),
+    )?;
+    if cargo {
+        crate::folder::installed(
+            places,
+            flake.folder(),
+            &input.machine.hardware.platform,
+            server,
+        )?;
         files::write_new(&flake.folder().join(crate::flake::SERVER), b"")?;
     }
-    Ok((flake, Programs::of(&copy.folder)))
+    Ok((flake, Programs::of(&copy.folder), cargo))
 }
 
 /// Does something with files beside everything else, so that no other request waits for the disk.

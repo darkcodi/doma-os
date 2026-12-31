@@ -128,7 +128,7 @@ pub fn settle(folder: &Path) -> Result<()> {
         .map_err(|error| Error::io(folder, error))
 }
 
-fn finish(file: &File, place: &Path) -> Result<()> {
+pub fn finish(file: &File, place: &Path) -> Result<()> {
     rustix::fs::fchmod(file, Mode::from_raw_mode(0o644)).map_err(|e| Error::io(place, e))?;
     rustix::fs::futimens(file, &THEN).map_err(|e| Error::io(place, e))
 }
