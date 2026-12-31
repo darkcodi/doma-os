@@ -59,8 +59,11 @@ in
     OOMScoreAdjust = 500;
   };
 
-  # Everything that is needed to work out the next version without a network.
-  system.extraDependencies = config.doma.sources;
+  # Keep both the sources for offline evaluation and the whole checked base. A replaced
+  # executable loses its link in bin, but the next patch will verify the same base again.
+  system.extraDependencies =
+    config.doma.sources
+    ++ lib.optional (config.doma.package ? archiveBase) config.doma.package.archiveBase;
 
   # Manuals are on the web. The ones of NixOS would even describe files that don't exist here.
   documentation.enable = lib.mkDefault false;

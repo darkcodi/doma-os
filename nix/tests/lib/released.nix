@@ -150,6 +150,7 @@ in
       # The observed desktop wraps the release package. Keep its base for
       # offline evaluation when the test switches back to this version.
       doma.sources = lib.optional patched made.archiveSource;
+      system.extraDependencies = lib.optional patched build.doma.archiveBase;
     }
   ];
 }
