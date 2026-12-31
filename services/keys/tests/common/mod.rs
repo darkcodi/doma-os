@@ -133,6 +133,17 @@ impl Pc {
         }
     }
 
+    /// Lets this go on beside the test.
+    pub fn spawn(&self, what: impl Future<Output = ()> + Send + 'static) {
+        self.asks.0.spawn(what);
+    }
+
+    /// The owner clicks on **Take back** in the window of the guard.
+    pub fn takes_back(&self, id: u64) {
+        let taken = self.asks.1.take_back(id);
+        self.asks.0.block_on(taken).unwrap();
+    }
+
     pub fn path(&self, name: &str) -> PathBuf {
         self.folder.path().join("keys").join(name)
     }
