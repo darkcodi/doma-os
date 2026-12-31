@@ -353,6 +353,22 @@ pub fn sign_in_with(password: &str) {
     wait_for_window("taskbar");
 }
 
+// --- Signing in at a terminal, on a computer with `console.nix`
+
+/// Waits for a question at the terminal, and answers it.
+pub fn answer(question: &str, answer: &str) {
+    machine().wait_until_tty_matches(1, question);
+    machine().send_chars(format!("{answer}\n"));
+}
+
+pub fn sign_in_at_the_terminal(password: &str) {
+    answer("login:", "amber");
+    answer("Password:", password);
+    machine().wait_until_succeeds_within("systemctl is-active user@1000.service", SOON);
+    // The shell has its prompt. What somebody types before that can get lost.
+    machine().wait_until_tty_matches(1, "amber@|bash-");
+}
+
 // --- Before the desktop: the dialog for the passphrase of the disk. It is in the middle, and as large as that of the greeter
 
 const WIDTH: usize = 404;

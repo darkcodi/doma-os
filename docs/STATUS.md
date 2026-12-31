@@ -129,7 +129,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | Test | Result | What was seen, and what wasn't | Repeated by |
 | --- | --- | --- | --- |
 | 1. Two agents, one owner | In part | Two tasks saw only their own screens, and taking over stopped the agent at once. A virtual screen played the owner. Nobody checked the pointer and clipboard of a person at work | |
-| 2. Kept and temporary | Passes | | `vm-kept` |
+| 2. Kept and temporary | Passes | In a longer test, with folders inside of kept ones, a wrong clock and a full disk. The shorter one hasn't run yet | `vm-kept`, and the tests of `doma-folder-helper` |
 | 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story` |
 | 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party` |
 | 5. One profile, two sources | Passes | The tests of `crates/snapshot` | |
@@ -143,7 +143,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 13. Only a color | In part | The color showed after 2.5 seconds, without compiling. For the schema, only the list of tests to run was checked | |
 | 14. Bad update | Passes | | `vm-bad-update`, `vm-updates` |
 | 15. Back past a kept folder | Passes | | `vm-bad-update` |
-| 16. Power cut | Passes | | `vm-power-cut`, `vm-root-reset` |
+| 16. Power cut | Passes | On a whole system at every step, until 31 December 2026. The shorter tests of today cut the power once each, at the worst step, and haven't run yet | `vm-power-cut`, `vm-root-reset`. At every step without a virtual machine: `crash.rs` of `doma-folder-helper` and `root_reset.rs` of `doma-fakes` |
 | 17. A display you can't see | In part | A layout that nobody confirmed went back. A layout that leaves no display visible wasn't tried | `vm-replace` |
 | 19. Hostile repository | Passes | In the tests of the profile service. Nobody has looked at it on a screen since sharing went | |
 | 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
@@ -204,7 +204,7 @@ None of these is dangerous. They come before version 0.3.0:
 - **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
 - **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
-- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-firefox`, `vm-stock`, `vm-from-linux`, `vm-power-cut` and `vm-desktop`. The whole suite runs before version 0.3.0.
+- **These tests of whole systems have never run with the app layer:** `vm-replace`, `vm-firefox`, `vm-from-linux`, `vm-power-cut` and `vm-desktop`. The whole suite runs before version 0.3.0.
 
 ### Found while 0.2.3 was tested
 

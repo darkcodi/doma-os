@@ -68,7 +68,7 @@ It sees what the tests show, with every window at rest and every list at its beg
 
 ```sh
 doma test ./profiles/amber/doma.toml --source . --watch --screen --case explorer
-doma test ./profiles/amber --source . --vm --case reboot
+doma test ./profiles/amber --source . --vm --case kept
 doma test https://example.org/amber/doma.toml --vm --case desktop
 ```
 
@@ -253,7 +253,7 @@ These cover promises that tests 1 to 13 leave unproven.
 
 14. **Bad update.** Activate an update whose desktop doesn't start. After a few attempts the earlier version boots by itself. The profile still holds the newer revision, and Doma shows the two side by side.
 15. **Back past a kept folder.** Keep a folder, then boot the version from before. The folder and its files are still there.
-16. **Power cut.** Cut the power to the test VM at every step of **Keep after restart**. Every file is complete afterwards, in the kept folder or in the previous root.
+16. **Power cut.** Cut the power at every step of **Keep after restart**. Every file is complete afterwards, in the kept folder or in the previous root. `services/folder-helper/tests/crash.rs` does that, and `vm-power-cut` cuts the power of a whole system at the most dangerous step.
 17. **A display you can't see.** Apply a layout that leaves no visible display and touch nothing. The previous layout returns.
 18. This one was about sharing, which Doma no longer has. The number stays free, so that the others keep theirs.
 19. **Hostile repository.** Somebody has changed the repository: the profile adds a package cache, opens a network port and binds a shortcut to a shell command. Look at it from a new computer. Nothing runs. The review lists all three first, and nothing is activated until you choose **Restore**.

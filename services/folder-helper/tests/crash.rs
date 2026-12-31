@@ -3,7 +3,7 @@
 //!
 //! A second process does the work and kills itself at one step after the other. After that, either the computer starts
 //! again, or only the helper does. What this can't show is a disk that hasn't written everything yet. The order of
-//! writing is checked here through the notes, and for real by the test in a virtual machine (`--pause-at`).
+//! writing is checked here through the notes, and for real by `vm-power-cut`, at the most dangerous step (`--pause-at`).
 
 mod common;
 
