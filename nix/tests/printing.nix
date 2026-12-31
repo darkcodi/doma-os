@@ -1,6 +1,7 @@
-# The real CUPS with a virtual printer that needs no driver (`crates/machines/src/tests/printing.rs`). `ippeveprinter` comes with
-# CUPS and answers as a printer with IPP Everywhere does. It is on the same computer and has the same sort of name, as one on USB with
-# `ipp-usb`.
+# The real CUPS with two printers (`crates/machines/src/tests/printing.rs`).
+#
+# One needs no driver: `ippeveprinter` comes with CUPS and answers as a printer with IPP Everywhere does. It is on the same computer and
+# has the same sort of name, as one on USB with `ipp-usb`. The other one is a port that writes down what it gets.
 {
   pkgs,
   desktop,
@@ -18,7 +19,10 @@
         ./lib
       ];
       doma.setup = lib.mkForce (
-        lib.recursiveUpdate (lib.importJSON ../checks/setup.json) { services.printing = true; }
+        lib.recursiveUpdate (lib.importJSON ../checks/setup.json) {
+          services.printing = true;
+          printing.drivers = [ "brlaser" ];
+        }
       );
       doma.package = lib.mkForce (
         import ./lib/seen.nix {
@@ -36,6 +40,13 @@
           StateDirectory = "pages";
           Restart = "on-failure";
           ExecStart = "${lib.getBin pkgs.cups}/bin/ippeveprinter -p 8631 -2 -k -d /var/lib/pages -M Doma -m Virtual -s 10,5 \"Harbor Printer (USB)\"";
+        };
+      };
+      systemd.services.brother = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          StateDirectory = "brother";
+          ExecStart = "${pkgs.socat}/bin/socat -u TCP-LISTEN:9100,fork,reuseaddr OPEN:/var/lib/brother/page,creat,append";
         };
       };
       environment.systemPackages = [ config.services.printing.package ];

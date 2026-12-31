@@ -21,7 +21,6 @@ mod apps;
 mod bad_update;
 mod boot_menu;
 mod commits;
-mod drivers;
 mod events;
 mod first;
 mod from_linux;
@@ -63,7 +62,6 @@ pub const ALL: &[(&str, fn())] = tests! {
     bad_update
     boot_menu
     commits
-    drivers
     events
     first
     from_linux
