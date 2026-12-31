@@ -598,19 +598,20 @@ fn only_parts_and_the_portal_see_the_screen() {
     let (portal, notifications) = (place("bin/doma-portal"), place("bin/doma-notifications"));
     let other = place("other/bin/doma-portal");
     const SYSTEMD: i32 = 1200;
-    let sees = |all: &[(&'static str, &'static str)]| {
+    let sight = |all: &[(&'static str, &'static [&'static str], &'static str)]| {
         let mut programs = vec![Made {
             pid: SYSTEMD,
             file: "/nix/store/s/lib/systemd/systemd",
             unit: "user-1000.slice/user@1000.service/init.scope",
             ..Made::default()
         }];
-        for (at, (file, unit)) in all.iter().enumerate() {
+        for (at, (file, words, unit)) in all.iter().enumerate() {
             let pid = SYSTEMD + 1 + at as i32;
             programs.push(Made {
                 pid,
                 parent: pid - 1,
                 file,
+                words,
                 unit,
                 ..Made::default()
             });
@@ -621,24 +622,46 @@ fn only_parts_and_the_portal_see_the_screen() {
             proc(computer.path(), &programs),
             vec![folder.path().join("bin")],
         );
-        reader.of_pid(last).unwrap().sees_the_screen()
+        reader.of_pid(last).unwrap().sight()
     };
-    let own = "session.slice/doma-portal.service";
-    assert!(sees(&[(portal, own)]));
-    assert!(
-        sees(&[(portal, own), (portal, own)]),
-        "the choice of a window"
+    const SERVICE: &[&str] = &["/nix/store/x/bin/doma-portal"];
+    const DIALOG: &[&str] = &["doma-portal", "dialog"];
+    const CLIPBOARD: &[&str] = &["doma-portal", "clipboard"];
+    let (own, preview) = (
+        "session.slice/doma-portal.service",
+        "session.slice/doma-clipboard.service",
     );
-    assert!(sees(&[(portal, "session.slice/doma-clipboard.service")]));
-    for not in [
-        // `doma-portal picture`, started by anybody.
-        &[(portal, "app.slice/evil.service")][..],
-        &[(other, own)],
-        &[(portal, own), (other, own)],
-        &[("/tmp/evil", own), (portal, own)],
-        &[(portal, own), ("/tmp/evil", own)],
-        &[(notifications, "session.slice/doma-notifications.service")],
+    // Everybody can have systemd start it, so it still has to prove which connection is its own.
+    for portal in [
+        &[(portal, SERVICE, own)][..],
+        // The choice of a window.
+        &[(portal, SERVICE, own), (portal, DIALOG, own)],
+        &[(portal, CLIPBOARD, preview)],
     ] {
-        assert!(!sees(not), "{not:?}");
+        assert_eq!(sight(portal), Sight::Proven, "{portal:?}");
+    }
+    for not in [
+        &[(portal, SERVICE, "app.slice/evil.service")][..],
+        // It takes a picture without a question, and only the session may start it for that.
+        &[(portal, &["doma-portal", "picture"], own)],
+        &[(portal, &["doma-portal", "picture"], preview)],
+        &[(portal, CLIPBOARD, own)],
+        &[(portal, DIALOG, own)],
+        &[(portal, SERVICE, own), (portal, SERVICE, own)],
+        &[
+            (portal, &["doma-portal", "picture"], own),
+            (portal, DIALOG, own),
+        ],
+        &[(other, SERVICE, own)],
+        &[(portal, SERVICE, own), (other, DIALOG, own)],
+        &[("/tmp/evil", SERVICE, own), (portal, DIALOG, own)],
+        &[(portal, SERVICE, own), ("/tmp/evil", DIALOG, own)],
+        &[(
+            notifications,
+            SERVICE,
+            "session.slice/doma-notifications.service",
+        )],
+    ] {
+        assert_eq!(sight(not), Sight::Nothing, "{not:?}");
     }
 }

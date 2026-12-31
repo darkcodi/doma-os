@@ -624,6 +624,11 @@ An interactive screenshot gives the app one picture. The question says so, and a
 
 Each portal session keeps a separate connection to the compositor for its indicators. The compositor checks the socket peer’s running executable against the installed portal. The portal names the selected windows by their IDs and the displays by their output names. This grants no access. The compositor draws the line and the strip only locally, outside the picture given to the portal. Stop ends every stream in that session. Other sessions continue, including one that can see the same window as part of a display.
 
+**Only the real portal sees the screen and what you copy.** systemd starts it, and every program can ask systemd for that. So the compositor looks at the program first and sends it a number then. The portal sends that back together with a new connection, and only this one gets pictures and the clipboard. Whoever has connected and then turned into the portal gets nothing. `doma-portal picture`, which takes a picture without a question, works only if the session has started it. [What stays open](DOMA_KEYS.md#known-gaps) is an attack that gets into the portal itself.
+
+- **A portal from before an update finds nothing to share** and says so in Event Viewer. It ends half a minute after its last question, and the next one works.
+- **A compositor from before an update** knows nothing of a proof, and shows the screen to the portal as it always did.
+
 ## Agents and tests
 
 Each agent task runs in a sandbox together with its test processes. It gets its own home folder, compositor, message bus, clipboard, browser profile and input devices. It can't reach the host's input devices, session sockets or credentials, and Git metadata is managed from outside.

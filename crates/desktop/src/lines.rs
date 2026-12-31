@@ -210,6 +210,11 @@ pub enum ToCompositor {
     GuardClipboard { app: String },
     /// What is in front, and where the pointer is. For a list that has to open there. Answered with [`Front`].
     Front { request: u64 },
+    /// The program is the portal, and wants a connection to the door for the parts that sees every window and what somebody copies. Answered
+    /// with [`Proof`], if it is the real one. It has to say itself which connection is its own, see [`crate::sight`].
+    Look { request: u64 },
+    /// The number of [`Proof`]. One end of a new connection comes with it, in the same message. Answered once that one is let in.
+    Proven { request: u64, number: String },
 
     /// A line from a newer program.
     #[serde(other, skip_serializing)]
@@ -228,6 +233,8 @@ impl ToCompositor {
             | ToCompositor::Token { request, .. }
             | ToCompositor::Lock { request }
             | ToCompositor::Preview { request }
+            | ToCompositor::Look { request }
+            | ToCompositor::Proven { request, .. }
             | ToCompositor::Front { request } => Some(*request),
             ToCompositor::Hello { .. }
             | ToCompositor::Tree { .. }
@@ -894,6 +901,13 @@ pub enum ListKey {
     #[default]
     #[serde(other)]
     Away,
+}
+
+/// The answer to [`ToCompositor::Look`]: a number that only whoever reads this knows.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Proof {
+    pub number: String,
 }
 
 /// The answer to [`ToCompositor::Token`].

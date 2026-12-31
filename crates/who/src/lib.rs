@@ -508,12 +508,25 @@ pub fn is_fellow_service(pid: i32, named: &str) -> bool {
     reader.of_pid(pid).is_some_and(is_it) || own().is_none_or(|own| !own.first().is_real)
 }
 
-/// Whether this process may see everything on the screen and what somebody copies, or nobody can know.
-pub fn sees_the_screen(pid: i32) -> bool {
-    let sees = || Some(Reader::default().of_pid(pid)?.sees_the_screen());
+/// What a program may see of the screen, and of what somebody copies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sight {
+    /// Everything, over each of its connections: a part that the session has started. Also everybody, if this program itself isn't a part of an
+    /// installed system, as on a virtual screen. Then there is nothing to compare with.
+    Everything,
+    /// Everything, but only over a connection that it has proven to be its own, see `doma_desktop::sight`: the portal.
+    Proven,
+    Nothing,
+}
+
+/// What this process may see.
+pub fn sight(pid: i32) -> Sight {
     match fellow(pid, None) {
-        Fellow::Part | Fellow::Unknown => true,
-        Fellow::Service | Fellow::Stranger => sees() == Some(true),
+        Fellow::Part | Fellow::Unknown => Sight::Everything,
+        Fellow::Service | Fellow::Stranger => match Reader::default().of_pid(pid) {
+            Some(chain) => chain.sight(),
+            None => Sight::Nothing,
+        },
     }
 }
 
@@ -791,21 +804,36 @@ impl Chain {
         program.name == "doma-room" && program.is_real && !program.has_other_tools
     }
 
-    /// Whether it may see what every window shows, and what somebody copies: a part that the session has started, or the portal, which asks the owner
-    /// before it shows that to anybody. systemd starts it, also for the clipboard of a preview (`nix/modules/clipboard.nix`), and it starts its own
-    /// dialogs. **For everybody else, a password that somebody copies or looks at would be there for the taking.**
+    /// What it may see of the windows, and of what somebody copies: all of it for a part that the session has started, and for the portal, which
+    /// asks the owner before it shows that to anybody. systemd starts it, also for the clipboard of a preview (`nix/modules/clipboard.nix`), and it
+    /// starts its own dialogs. **For everybody else, a password that somebody copies or looks at would be there for the taking.**
     ///
-    /// It isn't proven that the connection is its own, as with [`Chain::service_of_doma`]. Whoever wants to get around that has to make the portal
-    /// its own first, and can't do it by just connecting.
-    fn sees_the_screen(&self) -> bool {
-        const UNITS: [&str; 2] = ["doma-portal.service", "doma-clipboard.service"];
-        let is_portal = |one: &Program| one.name == "doma-portal" && one.is_real && one.is_at_home;
-        let is_service = |one: &Program| UNITS.contains(&one.unit.as_str());
-        let is_the_portal = self.by_systemd
-            && self.programs.len() <= 2
-            && self.programs.iter().all(is_portal)
-            && self.programs.last().is_some_and(is_service);
-        is_the_portal || self.part_of_doma().is_some()
+    /// Everybody can have systemd start the portal, too. So it has to prove its connection, as with [`Chain::service_of_doma`], and what it was
+    /// started for has to be one of these three. `doma-portal picture` takes a picture without a question, which only the session may want.
+    fn sight(&self) -> Sight {
+        const PORTAL: &str = "doma-portal.service";
+        let is_portal = |one: &Program, words: &[&str]| {
+            let asked = one.words.iter().skip(1).map(String::as_str);
+            one.name == "doma-portal"
+                && one.is_real
+                && one.is_at_home
+                && asked.eq(words.iter().copied())
+        };
+        let is_the_portal = match &self.programs[..] {
+            [one] if one.unit == PORTAL => is_portal(one, &[]),
+            [one] if one.unit == "doma-clipboard.service" => is_portal(one, &["clipboard"]),
+            [dialog, one] if one.unit == PORTAL => {
+                is_portal(dialog, &["dialog"]) && is_portal(one, &[])
+            }
+            _ => false,
+        };
+        if self.part_of_doma().is_some() {
+            Sight::Everything
+        } else if self.by_systemd && is_the_portal {
+            Sight::Proven
+        } else {
+            Sight::Nothing
+        }
     }
 
     /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma`. This is for a

@@ -553,6 +553,11 @@ impl State {
             | ToCompositor::Sharing { .. }
             | ToCompositor::GuardClipboard { .. }
             | ToCompositor::Unknown => {}
+            // Like a compositor from before there was a proof. It has no door for the parts anyway.
+            ToCompositor::Look { request } | ToCompositor::Proven { request, .. } => {
+                let refusal = Refusal::new(code::UNSUPPORTED, "The stand-in shows no screen.");
+                self.server.answer(id, request, Err::<(), _>(refusal));
+            }
         }
     }
 

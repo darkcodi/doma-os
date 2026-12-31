@@ -20,6 +20,7 @@ use smithay::{
 };
 
 use crate::state::State;
+use doma_who::Sight;
 
 /// How `doma-room` calls itself in a security context.
 pub(crate) const ROOM: &str = "os.doma.Room";
@@ -97,7 +98,7 @@ pub fn is_real_part(client: &Client) -> bool {
         .is_some_and(|state| state.kind == Kind::Part && state.is_real)
 }
 
-/// The same for whoever may read what somebody copies, and take pictures of every window. See `doma_who::sees_the_screen`.
+/// The same for whoever may read what somebody copies, and take pictures of every window. See `doma_who::Sight`.
 pub fn may_look(client: &Client) -> bool {
     client
         .get_data::<ClientState>()
@@ -131,7 +132,7 @@ fn stat(pid: i32) -> Option<Vec<String>> {
     Some(rest.split_whitespace().map(str::to_owned).collect())
 }
 
-fn started(pid: i32) -> Option<u64> {
+pub(crate) fn started(pid: i32) -> Option<u64> {
     stat(pid)?.get(19)?.parse().ok()
 }
 
@@ -219,12 +220,33 @@ impl State {
 
     /// Takes in a program that has just connected.
     pub fn add_client(&mut self, stream: UnixStream, kind: Kind) -> Option<Client> {
-        self.add(stream, kind, None)
+        self.add(stream, kind, None, false)
+    }
+
+    /// The same for the portal, which has proven that this connection is its own, see `doma_desktop::sight`.
+    pub(crate) fn add_proven(&mut self, stream: UnixStream) -> Option<Client> {
+        self.add(stream, Kind::Part, None, true)
     }
 
     /// The same for an app that comes through the socket of its sandbox.
     pub(crate) fn add_sandboxed(&mut self, stream: UnixStream, sandbox: SecurityContext) {
-        self.add(stream, Kind::Sandboxed, Some(sandbox));
+        self.add(stream, Kind::Sandboxed, Some(sandbox), false);
+    }
+
+    /// Whether everything is there for this process over any connection.
+    fn may_look(&self, pid: i32) -> bool {
+        match (self.sight)(pid) {
+            Sight::Everything => true,
+            Sight::Proven => {
+                // One from before an update can't, until it starts again. It is gone 30 seconds after its last question.
+                tracing::warn!(
+                    pid,
+                    "The portal hasn't proven that this connection is its own, so it sees no windows and nothing that is copied."
+                );
+                false
+            }
+            Sight::Nothing => false,
+        }
     }
 
     fn add(
@@ -232,6 +254,7 @@ impl State {
         stream: UnixStream,
         kind: Kind,
         sandbox: Option<SecurityContext>,
+        is_proven: bool,
     ) -> Option<Client> {
         let peer = rustix::net::sockopt::socket_peercred(&stream).ok();
         let pid = peer.map(|peer| peer.pid.as_raw_nonzero().get());
@@ -252,7 +275,7 @@ impl State {
             is_of_root,
             is_real: is_of_root
                 || kind == Kind::Part && pid.is_some_and(|pid| doma_who::is_fellow_part(pid, None)),
-            may_look: kind == Kind::Part && pid.is_some_and(self.sees_the_screen),
+            may_look: is_proven || kind == Kind::Part && pid.is_some_and(|pid| self.may_look(pid)),
             sandbox,
             behind: OnceLock::new(),
             start: OnceLock::new(),

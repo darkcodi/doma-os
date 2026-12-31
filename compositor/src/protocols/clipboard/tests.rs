@@ -8,6 +8,9 @@ use common::{
     app::{App, Notes, Seen},
     *,
 };
+use doma_compositor::options::Listen;
+use doma_desktop::sight::SightError;
+use doma_who::Sight;
 use std::{
     fs::File,
     io::Write,
@@ -355,13 +358,35 @@ fn a_stranger_at_the_door_of_the_parts_reads_no_clipboard_and_sees_no_screen() {
         "ext_foreign_toplevel_image_capture_source_manager_v1",
         "ext_image_copy_capture_manager_v1",
     ];
-    let session = Session::with(&["800x600"], |_| {});
-    for sees in [false, true] {
-        session.call(move |state| {
-            state.sees_the_screen = if sees { |_| true } else { |_| false };
-        });
-        let app = App::connect(&session.shell_socket());
+    let session = Session::with(&["800x600"], |options| {
+        let Listen::At(shell) = &options.shell else {
+            panic!("no door for the parts")
+        };
+        options.desktop = Listen::At(shell.with_file_name("desktop.sock"));
+    });
+    let door = session.shell_socket();
+    let sees = |app: &App| {
         assert!(app.has_global("zwlr_layer_shell_v1"));
-        assert_eq!(LOOKS.map(|name| app.has_global(name)), [sees; 5]);
+        LOOKS.map(|name| app.has_global(name))
+    };
+    for (sight, just_connects, proves) in [
+        (Sight::Nothing, false, false),
+        // systemd has started it. Whoever has connected could have been somebody else then.
+        (Sight::Proven, false, true),
+        (Sight::Everything, true, true),
+    ] {
+        session.call(move |state| {
+            state.sight = match sight {
+                Sight::Nothing => |_| Sight::Nothing,
+                Sight::Proven => |_| Sight::Proven,
+                Sight::Everything => |_| Sight::Everything,
+            };
+        });
+        assert_eq!(sees(&App::connect(&door)), [just_connects; 5], "{sight:?}");
+        match doma_desktop::sight::open(&door, "test") {
+            Ok(own) => assert_eq!(sees(&App::on(own)), [proves; 5], "{sight:?}"),
+            Err(SightError::Refused(why)) => assert!(!proves, "{why}"),
+            Err(error) => panic!("{error}"),
+        }
     }
 }

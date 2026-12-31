@@ -52,6 +52,7 @@ use wayland_protocols::{
 };
 
 use crate::dialogs::share::{Kind, Source};
+use doma_desktop::sight::{self, SightError};
 
 /// The compositor answers at once, or something is wrong with it.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -73,6 +74,9 @@ pub enum ScreenError {
     Late,
     #[error("The connection to the desktop broke: {0}")]
     Broken(String),
+    /// What the desktop has said.
+    #[error("{0}")]
+    Refused(String),
 }
 
 /// In which order the four bytes of a pixel are.
@@ -199,6 +203,18 @@ pub(crate) fn socket() -> PathBuf {
     Path::new(&folder).join("doma/wayland-shell")
 }
 
+/// A connection to this socket that sees every window and what somebody copies. This program has to prove that it is its own, see
+/// [`doma_desktop::sight`].
+pub fn door(path: &Path) -> Result<UnixStream, ScreenError> {
+    sight::open(path, env!("CARGO_PKG_VERSION")).map_err(|error| match error {
+        SightError::Refused(why) => ScreenError::Refused(why),
+        SightError::Late | SightError::Broken(_) => ScreenError::NoDesktop {
+            path: path.to_owned(),
+            why: error.to_string(),
+        },
+    })
+}
+
 /// The name of a display in [`Source::id`].
 fn display_id(name: &str) -> String {
     format!("screen-{name}")
@@ -214,7 +230,7 @@ impl Screen {
             path: path.to_owned(),
             why,
         };
-        let stream = UnixStream::connect(path).map_err(|error| nobody(error.to_string()))?;
+        let stream = door(path)?;
         let connection =
             Connection::from_socket(stream).map_err(|error| nobody(error.to_string()))?;
         let (globals, queue) =

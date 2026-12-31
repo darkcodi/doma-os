@@ -203,7 +203,11 @@ pub struct Place {
 
 impl App {
     pub fn connect(path: &Path) -> App {
-        let stream = UnixStream::connect(path).expect("the socket of the compositor");
+        App::on(UnixStream::connect(path).expect("the socket of the compositor"))
+    }
+
+    /// With a connection that is there already.
+    pub fn on(stream: UnixStream) -> App {
         let connection = Connection::from_socket(stream).expect("a connection");
         let (globals, queue) =
             registry_queue_init::<Notes>(&connection).expect("the list of globals");

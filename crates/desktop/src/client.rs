@@ -168,6 +168,19 @@ impl Client {
         self.last
     }
 
+    /// The same with an open file that travels in the same message, see [`crate::sight`].
+    pub(crate) fn ask_with(
+        &mut self,
+        beside: OwnedFd,
+        question: impl FnOnce(u64) -> ToCompositor,
+    ) -> io::Result<u64> {
+        self.last += 1;
+        let gone = || io::Error::from(io::ErrorKind::NotConnected);
+        let link = self.link.as_mut().ok_or_else(gone)?;
+        link.send_with(&question(self.last), beside)?;
+        Ok(self.last)
+    }
+
     /// Answers a question: `Ok(())`, `Ok` with a result such as [`Counts`](crate::Counts), or why not.
     pub fn answer(&mut self, request: u64, answer: Result<impl Serialize, Refusal>) {
         self.send(&ToCompositor::Done(Done::new(request, answer)));
