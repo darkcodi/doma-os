@@ -92,7 +92,7 @@ pub fn test() {
             "rm -f said code; ({FILES} Change s {step} > said 2>&1; echo $? > code) > /dev/null 2>&1 &"
         ));
         answers(key, (key == "ret").then_some("01-question"));
-        machine().wait_until_succeeds_within(&format!("test -s {HOME}/code"), SOON);
+        machine().wait_until_succeeds_within(format!("test -s {HOME}/code"), SOON);
         assert_eq!(works("cat code"), code, "{}", works("cat said"));
         match key {
             "esc" => assert_eq!(works("cat Documents/letter.txt"), "dear"),
@@ -122,7 +122,10 @@ pub fn test() {
     machine().start();
     sign_in();
     let state = asks("State");
-    assert!(state["rules"]["things"]["~/Documents"].is_object(), "{state}");
+    assert!(
+        state["rules"]["things"]["~/Documents"].is_object(),
+        "{state}"
+    );
     // The home folder is empty again. The program on the list makes a key, and another one doesn't get it.
     works("mkdir -m 700 -p .ssh; ssh-keygen -q -t ed25519 -N '' -f .ssh/work");
     refused("cat .ssh/work");
