@@ -1,5 +1,5 @@
 //! `losing.rs`, at random: from a quiet state, some entries change, **each only on one side,** while networks break and the power fails. So it
-//! is known exactly how all three have to look afterwards. 150 stories take 20 seconds, `DOMA_SEEDS=3000` tries more, `DOMA_SEED=7` tells one.
+//! is known exactly how all three have to look afterwards. 150 stories take 20 seconds, `DOMA_SEEDS=3000` tries more, `DOMA_SEED=7,50` tells these.
 
 #[allow(dead_code)]
 mod world;
@@ -120,9 +120,10 @@ impl World {
             .values()
             .filter(|thing| ident(&thing.item) == name)
             .collect();
-        // The last one of a move.
+        // The one in use. If there is none, the last one of a move, or the one that was made anew after another went into the archive.
         let number = |key: &Key| key.item()["item".len()..].parse::<u32>().unwrap();
-        all.sort_by_key(|thing| (!thing.is_deleted, number(&thing.item.key)));
+        let is_in_use = |thing: &world::Thing| !thing.is_deleted && !thing.item.is_archived;
+        all.sort_by_key(|thing| (is_in_use(thing), number(&thing.item.key)));
         all.last().unwrap().item.key.clone()
     }
 
@@ -134,7 +135,13 @@ impl World {
             .filter(|(_, own)| own.entry.get(IDENT) == Some(name))
             .map(|(id, _)| id)
             .collect();
-        all.sort_by_key(|id| pc.entries[*id].entry.deleted().is_none());
+        // With an old backup, one from the archive can stand beside the one in use.
+        all.sort_by_key(|id| {
+            (
+                pc.entries[*id].entry.deleted().is_none(),
+                !pc.is_put_away(id),
+            )
+        });
         all.last().map(|id| (*id).clone())
     }
 
@@ -346,13 +353,20 @@ impl World {
                 {
                     return;
                 }
-                // With a backup, it can be here again already. And who has put it into the archive before it was deleted has it there again.
+                // With a backup, it can be here again already.
                 let pc = &self.pcs[which];
-                if pc.entries[&id].entry.deleted().is_none() || pc.is_put_away(&id) {
+                if pc.entries[&id].entry.deleted().is_none() {
                     return;
                 }
                 // An old backup doesn't know the last one, and 1Password doesn't say what is in Recently Deleted.
-                if pc.text(&id, field::PASSWORD) != one.login.password {
+                let knows = |name, text: &str| pc.text(&id, name) == text;
+                let login = &one.login;
+                if !knows(field::PASSWORD, &login.password)
+                    || !knows(field::TITLE, &login.title)
+                    || !knows(field::USER, &login.user)
+                    || !knows(field::NOTE, &login.note)
+                    || !knows(field::CODE, &login.code)
+                {
                     return;
                 }
                 self.pcs[which].delete(&mut self.phone, &id, false);
@@ -455,12 +469,11 @@ impl World {
     /// Everything about the entries that aren't as they should be.
     fn about(&self, names: &[String]) -> String {
         let mut text = String::new();
-        for thing in self
-            .phone
-            .things
-            .values()
-            .filter(|thing| names.contains(&thing.item.title))
-        {
+        let is_named = |name: &str| names.iter().any(|own| own == name);
+        let phone = self.phone.things.values();
+        let phone = phone.filter(|thing| is_named(ident(&thing.item)));
+        let phone: Vec<&world::Thing> = phone.collect();
+        for thing in &phone {
             let pieces: Vec<String> = thing
                 .item
                 .pieces
@@ -483,10 +496,11 @@ impl World {
             ));
         }
         for pc in &self.pcs {
-            for (id, own) in pc.entries.iter().filter(|(_, own)| {
-                own.entry
-                    .get(field::TITLE)
-                    .is_some_and(|title| names.iter().any(|name| name == title))
+            for (id, own) in pc.entries.iter().filter(|(id, own)| {
+                own.entry.get(IDENT).is_some_and(is_named)
+                    || phone
+                        .iter()
+                        .any(|thing| Some(&thing.item.key) == pc.key(id).as_ref())
             }) {
                 let fields: Vec<String> = own
                     .entry
@@ -502,10 +516,12 @@ impl World {
                     })
                     .collect();
                 text.push_str(&format!(
-                    "\n  {} {} deleted {}: {}",
+                    "\n  {} {} deleted {}, {:?} {:?}: {}",
                     pc.name,
                     id,
                     own.entry.deleted().is_some(),
+                    own.notes.get(doma_one_password::STATE),
+                    own.notes.get(doma_one_password::ITEM),
                     fields.join(", ")
                 ));
             }
@@ -580,7 +596,7 @@ impl World {
             {
                 return Err((
                     format!("a passkey is at {}", ident(&thing.item)),
-                    vec![thing.item.title.clone()],
+                    vec![ident(&thing.item).to_owned()],
                 ));
             }
         }
@@ -717,7 +733,7 @@ fn differs(
         .iter()
         .filter(|(name, _)| own.iter().filter(|(other, _)| other == name).count() > 1);
     let names = names.chain(twice);
-    let names = names.map(|(_, login)| login.title.clone()).collect();
+    let names = names.map(|(name, _)| name.clone()).collect();
     Err((
         format!(
             "{who}: {} and not {}\n  has\n      {}\n  should have\n      {}",
@@ -742,37 +758,42 @@ fn story(seed: u64, without_known: bool) -> Result<(), (String, Vec<String>)> {
 
 #[test]
 fn each_change_on_one_side_gets_everywhere_and_nothing_else_happens() {
-    if let Some(seed) = std::env::var("DOMA_SEED")
-        .ok()
-        .and_then(|seed| seed.parse().ok())
-    {
-        if let Err((why, story)) = story(seed, true) {
-            panic!("seed {seed}\n{}\n{why}", story.join("\n"));
-        }
-        return;
-    }
-    let seeds: u64 = std::env::var("DOMA_SEEDS")
-        .ok()
-        .and_then(|seeds| seeds.parse().ok())
-        .unwrap_or(150);
-    let mut failed: Vec<(u64, String, Vec<String>)> = (0..seeds)
-        .filter_map(|seed| {
-            story(seed, true)
-                .err()
-                .map(|(why, story)| (seed, why, story))
-        })
-        .collect();
+    let wish = |name| std::env::var(name).ok();
+    let some: Option<Vec<u64>> =
+        wish("DOMA_SEED").map(|some| some.split(',').flat_map(str::parse).collect());
+    let shown = if some.is_some() { 30 } else { 4 };
+    let seeds = some.unwrap_or_else(|| {
+        let many = wish("DOMA_SEEDS").and_then(|many| many.parse().ok());
+        (0..many.unwrap_or(150)).collect()
+    });
+    let tells = |seed: &u64| {
+        story(*seed, true)
+            .err()
+            .map(|(why, story)| (*seed, why, story))
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |all| all.get().min(8));
+    let mut failed: Vec<(u64, String, Vec<String>)> = std::thread::scope(|scope| {
+        let some = (0..threads).map(|first| {
+            let seeds = seeds.iter().skip(first).step_by(threads);
+            scope.spawn(move || seeds.filter_map(tells).collect::<Vec<_>>())
+        });
+        let some: Vec<_> = some.collect();
+        some.into_iter()
+            .flat_map(|some| some.join().unwrap())
+            .collect()
+    });
     failed.sort_by_key(|(_, _, story)| story.len());
     for (seed, why, _) in failed.iter().take(30) {
         println!("---- seed {seed}: {why}");
     }
-    for (seed, why, story) in failed.iter().take(4) {
+    for (seed, why, story) in failed.iter().take(shown) {
         println!("==== seed {seed}\n{}\n{why}", story.join("\n"));
     }
     assert!(
         failed.is_empty(),
-        "{} of {seeds}: {:?}",
+        "{} of {}: {:?}",
         failed.len(),
+        seeds.len(),
         failed.iter().map(|(seed, ..)| seed).collect::<Vec<_>>()
     );
 }

@@ -104,7 +104,7 @@ pub enum State {
     /// Somebody has put it into the archive there. The entry stays, and Firefox doesn't offer it.
     Archived,
     /// Doma has put it into the archive, because the entry was deleted here. **Nobody but 1Password's own apps can take it out again,** so who
-    /// brings the entry back here makes a new item.
+    /// brings the entry back here makes a new item. The same if somebody else had put it there before, see [`Common::note_when_back`].
     PutAway,
     /// Deleted for good, or it is in **Recently Deleted**. Somebody who brings the entry back here makes a new item.
     Gone,
@@ -210,6 +210,12 @@ impl Common {
 
     pub fn key(&self) -> Option<&Key> {
         self.item.as_ref().map(|(_, key)| key)
+    }
+
+    /// What has to be noted as somebody brings the entry out of **Deleted**: a name and a text. They want it back everywhere, and an item that
+    /// the phone had put into the archive before would keep it from Firefox and from the phone.
+    pub fn note_when_back(&self) -> Option<(String, String)> {
+        (self.state == State::Archived).then(|| note_of_state(State::PutAway))
     }
 }
 

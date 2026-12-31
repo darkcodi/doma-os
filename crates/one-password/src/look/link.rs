@@ -68,7 +68,7 @@ impl Look<'_> {
 
     /// Those that somebody has written down.
     pub(super) fn links(&self, entries: &[Short], lines: &BTreeMap<Key, Line>) -> Links {
-        let mut of: BTreeMap<Key, (bool, &Id)> = BTreeMap::new();
+        let mut of: BTreeMap<Key, (bool, bool, &Id)> = BTreeMap::new();
         for entry in entries {
             let Some(key) = self.key_of(entry, lines) else {
                 continue;
@@ -77,11 +77,14 @@ impl Look<'_> {
                 continue;
             }
             // Two computers have made one each, and soon they are one. The other rule for that takes the smaller number, too.
-            let new = (entry.is_deleted, &entry.id);
+            // Of two that are deleted, the one that has the item now says what becomes of it. The other one would take it for something that
+            // somebody has brought back.
+            let has_left = entry.is_deleted && entry.item_state != State::There;
+            let new = (entry.is_deleted, has_left, &entry.id);
             let old = of.entry(key.clone()).or_insert(new);
             *old = new.min(*old);
         }
-        let of = of.into_iter().map(|(key, (_, id))| (key, id.clone()));
+        let of = of.into_iter().map(|(key, (.., id))| (key, id.clone()));
         let of: BTreeMap<Key, Id> = of.collect();
         let is_gone = |key: &Key| !lines.contains_key(key) && !self.unread.contains(key.vault());
         let gone = of.iter().filter(|(key, _)| is_gone(key));
@@ -100,6 +103,12 @@ impl Look<'_> {
             all.extend(entry.before.iter());
             if entry.item_state == State::PutAway && self.key_of(entry, lines).is_none() {
                 all.extend(entry.item.as_ref().map(|(_, key)| key));
+            }
+        }
+        // One that came back has its number from before, so an entry can have it in both places. Then what happens to it is news.
+        for entry in entries {
+            if let Some(key) = self.key_of(entry, lines) {
+                all.remove(key);
             }
         }
         let is_archived = |key: &&Key| lines.get(*key).is_some_and(|line| line.is_archived);
@@ -234,16 +243,30 @@ impl Look<'_> {
     /// Doma has made it out of this entry, and nobody has heard that it arrived. Or the other computer has, and the entry is still on its way:
     /// then it gets the same number here.
     fn by_mark(&self, item: &Item, entries: &[Short], links: &mut Links) -> bool {
-        let Some(id) = mark(item) else { return false };
-        let own = entries.iter().find(|entry| entry.id == id);
+        let Some(mut id) = mark(item) else {
+            return false;
+        };
+        let find = |id: &Id| entries.iter().find(|entry| entry.id == *id);
+        let mut own = find(&id);
+        // It has become one with another entry, which has the item now. Otherwise the item would count as deleted here, and go into the archive.
+        let gave_way = own.filter(|own| own.is_deleted);
+        let other = gave_way.and_then(|own| links.of.get(&own.item.as_ref()?.1));
+        if let Some(other) = other.filter(|other| **other != id) {
+            id = other.clone();
+            own = find(&id);
+        }
         let kind = crate::names::kind(&item.category).0;
         // Somebody has made a copy of the item, or has typed a number.
         let is_gone = |key: &Key| links.gone.iter().any(|(gone, _)| gone == key);
-        // It was deleted here, and somebody has brought it back on the other computer, which has made this item for it.
-        let is_put_away = own.is_some_and(|own| own.item_state == State::PutAway);
+        // Its item before is over, and this one was made as somebody has brought the entry back, here or on the other computer. **Unless it is a
+        // copy for another account.** That one has the same number in it, and would bring back what was deleted with a name and a password that
+        // aren't its own.
+        let before = own.filter(|own| own.item_state != State::There);
+        let is_back = before.is_some_and(|own| is_same_account(own, item));
         let mut of = links.of.iter();
-        let is_taken = !is_put_away && of.any(|(key, own)| *own == id && !is_gone(key));
-        if is_taken || own.is_some_and(|own| own.kind != kind) {
+        let is_taken = !is_back && of.any(|(key, own)| *own == id && !is_gone(key));
+        let is_copy = before.is_some() && !is_back;
+        if is_taken || is_copy || own.is_some_and(|own| own.kind != kind) {
             return false;
         }
         // Its item before is gone, and then this one was made.
@@ -356,6 +379,15 @@ fn is_same_login(entry: &Short, item: &Item, theirs: &Theirs) -> bool {
         && !entry.user.is_empty()
         && first_host(&entry.websites) == site
         && entry.user == text_of(theirs, field::USER)
+}
+
+/// Also if the entry is deleted, or if neither has a site.
+fn is_same_account(entry: &Short, item: &Item) -> bool {
+    let theirs = Theirs::of(item, &Default::default());
+    let (site, user) = (first_host(&item.websites), text_of(&theirs, field::USER));
+    let is_bare = site.is_empty() && user.is_empty();
+    (first_host(&entry.websites), entry.user.as_str()) == (site, user)
+        && (!is_bare || entry.title == text_of(&theirs, field::TITLE))
 }
 
 fn is_same_title(entry: &Short, theirs: &Theirs) -> bool {
