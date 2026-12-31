@@ -6,6 +6,8 @@ The names and options of the commands on this page are a [proposal](DECISIONS.md
 
 ## What gets tested
 
+**A full suite or any VM testing requires the owner's explicit permission.** This [rule for every agent](../AGENTS.md#rules-of-the-owner) applies to all examples below, including scripts and automated checks. A request to prepare or publish a release grants neither permission. By default run named non-VM checks and report any pending checks.
+
 Doma OS is tested as one system: its own desktop on its own NixOS base, on virtual screens, in VMs and on the [first computers](DECISIONS.md#the-first-computers). Other desktops and other distributions are never part of a test run.
 
 Third-party apps are tested from the outside. A few popular ones, such as Firefox and Blender, have to start and take input, and to use file dialogs and notifications if they have them. Apps made for one particular desktop aren't on the list. `vm-firefox` also compares the colors and edges of Firefox with Doma's, and names each part that looks like Mozilla's again after an update. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
@@ -207,9 +209,9 @@ For Mail check `doma-mail` and run `mail.start-menu` in the same way. Try a late
 1. The test that failed last time
 2. Tests of everything that uses the changed code
 3. More, if a lock file or a shared contract changed
-4. The full suite, if something changed that isn't on the map
+4. The full suite, if something changed that isn't on the map and the owner explicitly permits the run
 
-The full suite also runs regularly, to find gaps in the map.
+Check what a command can start before running it. If it can select a full suite or VM tests without permission, run the relevant named non-VM checks directly instead.
 
 ## When a test fails
 
