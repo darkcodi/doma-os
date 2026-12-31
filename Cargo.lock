@@ -1735,6 +1735,7 @@ dependencies = [
  "doma-key-finder",
  "doma-permissions",
  "hex",
+ "proptest",
  "serde",
  "serde_json",
  "sha2",
@@ -1753,7 +1754,9 @@ dependencies = [
  "rustix 1.1.7",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+ "zip",
 ]
 
 [[package]]
@@ -1863,6 +1866,7 @@ name = "doma-history"
 version = "0.3.0"
 dependencies = [
  "doma-bus",
+ "doma-firefox",
  "doma-guard",
  "doma-permissions",
  "doma-profile",

@@ -25,6 +25,7 @@ mod key;
 pub mod limits;
 pub mod list;
 pub mod look;
+mod merge;
 mod opens;
 mod value;
 pub mod words;
@@ -36,6 +37,7 @@ pub use bookmarks_file::{
 pub use check::{COLORS, ICONS, Why, address, check, extension_id, is_uuid, no_key, origin};
 pub use file::{Broken, Note, Read, SETTINGS, is_blank, key_of, read, take, write};
 pub use key::{DOMA_KEYS, DOMA_KEYS_BUTTON, Key, NoKey, Part, Permission, Row};
+pub use merge::{merge as merge_bookmarks, with_dates};
 pub use opens::{Opening, many_bookmarks_are_gone, much_is_gone, openings, opens};
 pub use value::{
     Changes, Container, DEFAULT_THEME, Does, Engine, Extension, ExtensionKind, Handler, Known,

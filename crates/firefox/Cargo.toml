@@ -22,4 +22,5 @@ url = "2.5"
 
 [dev-dependencies]
 doma-key-finder = { workspace = true, features = ["fake"] }
+proptest = "1"
 serde_json.workspace = true
