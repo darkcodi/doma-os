@@ -38,11 +38,14 @@ function shows(field) {
   return box.width >= 20 && box.height >= 8 && field.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 }
 
-// Whether somebody can see it, and nothing is over its middle.
+// Whether somebody can see it, and nothing is over its middle. Or it is further up or down on the page, where they get by scrolling.
 function seen(field) {
   if (!shows(field)) return false;
   const box = field.getBoundingClientRect();
-  return field.contains(field.getRootNode().elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const isAside = y < 0 || y >= innerHeight;
+  if (isAside && x >= 0 && x < innerWidth) return y + scrollY >= 0 && y + scrollY < document.scrollingElement?.scrollHeight;
+  return field.contains(field.getRootNode().elementFromPoint(x, y));
 }
 
 const about = (field) => ({

@@ -225,6 +225,25 @@ cargo run -p doma-printing --example models -- $packages > models.tsv && mv mode
 
 HP's package is only needed for one file in it, and no computer with Doma gets it.
 
+## The add-on of Doma Keys
+
+The normal Firefox takes an add-on only if Mozilla has signed it. So a change in `services/keys-firefox/addon` reaches people only after that, and **only the owner can start it,** because it takes an account at Mozilla. A change in Rust needs none of this. The add-on should change once or twice a year.
+
+**Once:**
+
+1. Make an account at [addons.mozilla.org](https://addons.mozilla.org), turn on two-factor authentication, and accept the agreement.
+2. Make an API key there, under **Tools › Manage API Keys**, and put its two values into Doma Keys as a project in the folder of this repository: `WEB_EXT_API_KEY` (the issuer) and `WEB_EXT_API_SECRET`.
+
+**For each version:**
+
+1. Give it a higher `version` in `manifest.json`, and try it with `services/keys-firefox/examples/try.sh`.
+2. `doma keys run -- cargo run -p doma-addon-signing -- sign`. It uploads the add-on, waits, compares what comes back with what it has sent, and puts `keys.xpi` and `signed.json` into `services/keys-firefox/signed`. Mozilla can take a day. Start it again then, and it goes on with the same upload.
+3. Commit both files. Nix compares the checksum. From then on, a policy brings the add-on into Firefox, and Firefox itself doesn't offer to save passwords any more.
+
+It goes into Mozilla's channel for add-ons that a policy installs (`enterprise`). If Mozilla says no to that, `--channel unlisted` takes the other one, for add-ons that aren't listed anywhere. The name of the add-on, `keys@doma.os`, stays forever: Firefox takes one with another name for another add-on. Firefox never goes back to an older one. So a new add-on has to work with older versions of Doma, too: only add fields to its messages.
+
+**Nobody has tried this with the real Mozilla.** The test has a made-up one.
+
 ## Release pages
 
 The page of a release on GitHub is for people who want to see what is new, and not for engineers. Its text is in `docs/releases/v0.2.0.md`, and its pictures are in `docs/images/releases/v0.2.0`. From the top:
