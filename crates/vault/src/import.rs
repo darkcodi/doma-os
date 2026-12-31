@@ -89,7 +89,10 @@ impl Index {
             let from = (entry.kind.clone(), from);
             self.from.entry(from).or_default().push(name.into());
         }
-        if let Some(same) = identity(&entry.kind, |name| entry.get(name)) {
+        // The owner's own key goes away with its file after this, and somebody else can change the one in a shared vault.
+        let is_theirs = entry.kind == Kind::SshKey.as_str() && entry.get(field::SHARED).is_some();
+        let same = identity(&entry.kind, |name| entry.get(name)).filter(|_| !is_theirs);
+        if let Some(same) = same {
             self.same.entry(same).or_default().push(name.into());
         }
     }

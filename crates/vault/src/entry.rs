@@ -302,6 +302,12 @@ impl Entry {
         if item(self).is_some() && item(self) == item(other) {
             return true;
         }
+        // Somebody else can put anything into a vault that the owner shares with them, also something that looks like an entry of the owner. As
+        // one, it would change that.
+        let is_shared = |entry: &Entry| entry.get(field::SHARED).is_some();
+        if is_shared(self) || is_shared(other) {
+            return false;
+        }
         match Kind::parse(&self.kind) {
             // Two files with the same name on two computers are two keys.
             Kind::SshKey if both(field::PUBLIC_KEY) => same(field::PUBLIC_KEY),
@@ -656,6 +662,19 @@ mod tests {
         assert!(!from("1password:1").is_same_as(&from("1password:2")));
         assert!(from("1password:1").is_same_as(&from("1password:1")));
         assert!(from("1password:1").is_same_as(&login("sam", "x")));
+    }
+
+    #[test]
+    fn what_somebody_else_can_change_never_becomes_one_with_what_the_owner_has() {
+        let mut own = Entry::new("ssh-key", at(1, "pc"));
+        own.set("public-key", Some("ssh-ed25519 A"), at(1, "pc"));
+        let mut theirs = own.clone();
+        assert!(own.is_same_as(&theirs));
+        theirs.set(field::SHARED, Some("Team"), at(1, "1password"));
+        assert!(!own.is_same_as(&theirs) && !theirs.is_same_as(&own));
+        // Two computers have both seen this item.
+        theirs.note_elsewhere(ITEM, 1, "account/vault/item");
+        assert!(theirs.is_same_as(&theirs.clone()));
     }
 
     #[test]
