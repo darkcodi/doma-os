@@ -222,6 +222,17 @@ impl Manifest {
             "{} must be an ancestor of {target}. Fetch the full history if this copy is shallow.",
             self.source
         );
+        // A complete pin retires the old cache list. Allow only its removal,
+        // leaving the legacy app-patch rules unchanged.
+        if self.format == 2 {
+            let legacy = git()
+                .args(["ls-tree", target, "--", "nix/programs.json"])
+                .output()?;
+            ensure!(
+                legacy.status.success() && legacy.stdout.is_empty(),
+                "remove nix/programs.json when committing the complete pin"
+            );
+        }
         ensure!(
             git()
                 .args([
@@ -232,6 +243,7 @@ impl Manifest {
                     target,
                     "--"
                 ])
+                .args((self.format == 2).then_some(":(top,exclude,literal)nix/programs.json"))
                 .args(
                     crate::METADATA
                         .lines()

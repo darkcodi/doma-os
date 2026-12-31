@@ -941,24 +941,32 @@ in
     bootMenu.program
   ];
 
-  # The same without the slow optimizations, for tests in a virtual machine while something is being written. One build makes
-  # all of them, because nobody downloads them.
+  # A pinned test exercises exactly the programs to be installed. Only
+  # unpinned development builds need the quick desktop made from this source.
   doma-quick =
-    forTests { extras = true; } [
-      (build {
-        pname = "doma-quick";
-        wanted = programs;
-        deps = devDeps;
-        profile = "dev";
-      })
-    ]
+    (
+      if assembled then
+        doma // { inherit inside page-and-call; }
+      else
+        forTests { extras = true; } [
+          (build {
+            pname = "doma-quick";
+            wanted = programs;
+            deps = devDeps;
+            profile = "dev";
+          })
+        ]
+    )
     // {
-      try = tryWith devDeps "dev";
+      try =
+        if assembled then
+          artifacts.binaries.doma-try or (import ./checks/try-fixture.nix { inherit pkgs; })
+        else
+          tryWith devDeps "dev";
     };
-  # Only what the system itself needs: enough for tests about starting, signing in and kept folders.
-  doma-system = forTests { extras = false; } [
-    (build {
-      pname = "doma-system";
+  # Only what the system itself needs for starting, signing in and kept folders.
+  doma-system =
+    let
       wanted = lib.filter (
         program:
         lib.elem program.package [
@@ -970,10 +978,20 @@ in
           "doma-start-words"
         ]
       ) programs;
-      deps = devDeps;
-      profile = "dev";
-    })
-  ];
+    in
+    forTests { extras = false; } (
+      if assembled then
+        map (program: artifacts.binaries.${program.name}) wanted
+      else
+        [
+          (build {
+            pname = "doma-system";
+            inherit wanted;
+            deps = devDeps;
+            profile = "dev";
+          })
+        ]
+    );
 
   programs = released;
 

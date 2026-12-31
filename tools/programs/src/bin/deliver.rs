@@ -333,6 +333,8 @@ mod tests {
         let first = commit()?;
         assert!(previous_pin(&repo, &first, "-")?.is_none());
         fs::create_dir(repo.join("nix"))?;
+        let legacy = repo.join("nix/programs.json");
+        fs::write(&legacy, "{}")?;
         let previous = root.join("first/programs.json");
         fs::copy(&previous, repo.join("nix/archives.json"))?;
         manifest.source = commit()?;
@@ -349,6 +351,13 @@ mod tests {
         fs::write(repo.join("README.md"), "Release notes")?;
         let pinned = commit()?;
         manifest.check_source(&repo, &pinned)?;
+        fs::remove_file(&legacy)?;
+        let removed = commit()?;
+        assert!(manifest.check_source(&repo, &removed).is_err());
+        let mut complete = manifest.clone();
+        complete.format = 2;
+        assert!(complete.check_source(&repo, &pinned).is_err());
+        complete.check_source(&repo, &removed)?;
         fs::write(repo.join("apps/mail/src/main.rs"), "second")?;
         assert!(manifest.check_source(&repo, &commit()?).is_err());
         manifest.check_source(&repo, &pinned)?;

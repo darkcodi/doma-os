@@ -105,8 +105,21 @@ let
     };
   };
   folderInputs = builtins.attrNames (builtins.getContext folder.doma.buildCommand);
+  # With a pin, tests must use those binaries too. Leaving Crane unavailable
+  # catches a test desktop that accidentally pulls in a new Cargo build.
+  pinned = import ../package.nix {
+    inherit pkgs;
+    crane = throw "Compiling programs for a pinned test";
+    artifacts = folder.artifacts // {
+      manifestFile = builtins.toFile "sample.json" "{}";
+    };
+  };
 in
 assert lib.any (lib.hasSuffix "-doma-folder-base") folderInputs;
+assert pinned.doma-quick.outPath == pinned.doma.outPath;
+assert lib.hasInfix (builtins.unsafeDiscardStringContext pkgs.hello.outPath)
+  pinned.doma-system.buildCommand;
+assert pinned.doma-quick.try.name == "doma-try-test-fixture";
 assert parse manifest == manifest && parse withApp == withApp;
 assert parseAll complete == complete;
 assert lib.all (value: rejects (parseAll value)) [

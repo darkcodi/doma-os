@@ -97,6 +97,13 @@ git merge-base --is-ancestor "$built" "$commit" ||
   fail "$built must be an ancestor of $commit. Fetch the full history if this copy is shallow."
 git cat-file blob "$commit:tools/programs/metadata.txt" > "$work/metadata"
 paths=()
+if [ "$format" = 2 ]; then
+  # Only removal is allowed. The pilot still needs its original cache list.
+  legacy=$(git ls-tree "$commit" -- nix/programs.json)
+  [ -z "$legacy" ] ||
+    fail "remove nix/programs.json when committing the complete pin"
+  paths+=(":(top,exclude,literal)nix/programs.json")
+fi
 while IFS= read -r path; do paths+=(":(top,exclude,literal)$path"); done < "$work/metadata"
 git diff --quiet --no-ext-diff "$built" "$commit" -- "${paths[@]}" ||
   fail "sources changed after packing $pin. Prepare the archives again."
