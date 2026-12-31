@@ -65,7 +65,7 @@ pub struct Place {
 }
 
 fn id_of(about: &Stat) -> FileId {
-    (about.st_dev as u64, about.st_ino as u64)
+    (about.st_dev, about.st_ino)
 }
 
 /// What has this very name, without following it.
@@ -190,7 +190,7 @@ impl Closed {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         // A new name changes this time, so what was found before that says nothing about this file.
-        let changed = (about.st_ctime as i64, about.st_ctime_nsec as i64);
+        let changed = (about.st_ctime, about.st_ctime_nsec as i64);
         if known.as_ref().is_none_or(|(since, _)| changed >= *since) {
             let now = clock_gettime(ClockId::RealtimeCoarse);
             let mut found = HashMap::new();

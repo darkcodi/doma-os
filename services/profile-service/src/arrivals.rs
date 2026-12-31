@@ -145,17 +145,16 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
             ),
         ));
     }
-    if let Some(agreed) = agreed {
-        if coming
+    if let Some(agreed) = agreed
+        && coming
             .differences
             .iter()
             .any(|one| allows_more(one) && !agreed.contains(one))
-        {
-            return Err(Failure::new(
-                "needs-answer",
-                "An app would be allowed more than now. Get the changes in Your changes. Nothing has changed yet.",
-            ));
-        }
+    {
+        return Err(Failure::new(
+            "needs-answer",
+            "An app would be allowed more than now. Get the changes in Your changes. Nothing has changed yet.",
+        ));
     }
     // If this ends halfway, the guard knows already that they may come.
     expect(&writer, &repository, &mut held, &files);
