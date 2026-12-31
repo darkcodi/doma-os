@@ -17,8 +17,9 @@ mod view;
 use crate::part::{self, Msg, Part, Stays};
 use doma_guard::clean;
 use doma_key_import::{Question, Source, Trouble, reader};
+use doma_keys::window::{self, Place};
 use doma_keys::{
-    Bytes, Event as Happened, Kind, NewEntry, Reply, Request, Row, Secret, Status, field,
+    Bytes, Event as Happened, Kind, NewEntry, Reply, Request, Row, Secret, Status, Travel, field,
 };
 use doma_toolkit::{Cx, Event, Value, View, ViewCx, What, WindowSpec};
 use files::{Ask, Chosen, Same};
@@ -338,7 +339,7 @@ impl Import {
         let file = (self.deletes && self.may_delete()).then_some(self.same);
         let file = file.flatten().map(|same| (self.path(), same));
         if file.is_none() && !self.stays_out {
-            return Stays::Closes;
+            return self.close(cx);
         }
         self.busy = "Finishing…";
         let stays_out = self.stays_out;
@@ -352,7 +353,16 @@ impl Import {
         Stays::Open
     }
 
-    fn was_finished(&mut self, finished: after::Finished) -> Stays {
+    /// Until the 24 words are typed, one forgotten password would lose everything that has just come in. So the way leads there.
+    fn close(&self, cx: &mut Cx<Msg>) -> Stays {
+        let is_new = self.done.as_ref().is_some_and(|done| done.new > 0);
+        if is_new && self.status.travel == Travel::NoWords {
+            part::go_to(cx, Place::page(window::Page::Computers));
+        }
+        Stays::Closes
+    }
+
+    fn was_finished(&mut self, finished: after::Finished, cx: &mut Cx<Msg>) -> Stays {
         self.busy = "";
         // What has worked isn't done twice.
         self.deletes &= finished.file.is_err();
@@ -363,7 +373,7 @@ impl Import {
                 self.trouble = why;
                 Stays::Open
             }
-            None => Stays::Closes,
+            None => self.close(cx),
         }
     }
 }
@@ -444,7 +454,7 @@ impl Part for Import {
                 }
                 FINISHED => {
                     if let Ok(finished) = done.downcast::<after::Finished>() {
-                        return self.was_finished(*finished);
+                        return self.was_finished(*finished, cx);
                     }
                 }
                 _ => {}

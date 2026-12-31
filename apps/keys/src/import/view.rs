@@ -35,7 +35,7 @@ pub(super) fn view(import: &Import, cx: &ViewCx) -> View {
         }
         Page::What => {
             let comes = import.comes.as_ref();
-            let count = comes.map(|comes| counted(comes)).unwrap_or_default();
+            let count = comes.map(counted).unwrap_or_default();
             wizard(
                 banner("key", "This comes in", count),
                 comes.map_or_else(View::new, |comes| what(import, comes, cx)),

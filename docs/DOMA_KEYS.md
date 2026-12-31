@@ -316,7 +316,7 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 **Weak** is worked out without a list of a million passwords: it counts words that can be said aloud, names, years, rows of keys and repetitions for less than letters that a program has drawn (`services/keys/src/checks/weak.rs`). Eight drawn letters and digits are enough, *horsebattery* isn't.
 
-**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about a thousand was meant. What it finds counts for that value only: with another password, the line is gone.
+**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about two thousand was meant. What it finds counts for that value only: with another password, the line is gone.
 
 ## What an attacker gets
 
@@ -361,4 +361,4 @@ The service takes about 5 MB and never wakes up by itself. The only timers run a
 - **The sign-in** is tried with the real PAM, greetd and `passwd` in `services/keys/trial/machine.nix`, without root on your computer.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
 
-**Nobody has tried yet:** a real website, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a real website, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
