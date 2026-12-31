@@ -34,6 +34,8 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc", "zero
 # Same version as age.
 chacha20poly1305 = "0.11"
 hex.workspace = true
+# The list of leaked passwords goes by it.
+sha1 = "0.11"
 # Two keys out of one. age has it, too.
 hkdf = "0.13"
 # How apps and the Secret Service agree on a key, and what the service before this one has written.
@@ -42,6 +44,7 @@ zeroize = { version = "1.9", features = ["serde"] }
 
 [dev-dependencies]
 doma-guard = { workspace = true, features = ["fake"] }
+doma-key-import.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }
 doma-secrets.workspace = true
 tempfile.workspace = true

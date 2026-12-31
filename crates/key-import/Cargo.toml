@@ -10,13 +10,21 @@ publish.workspace = true
 [lints]
 workspace = true
 
-# Nothing of the vault and its encryption, so that the window can read a file by itself.
+# Nothing of the vault and its encryption, so that a window can have a file read.
 [dependencies]
+doma-beside.workspace = true
 doma-keys.workspace = true
+doma-limits.workspace = true
+# The version and features of doma-vault's cryptography. For an SSH key with a passphrase, once.
+aes = { version = "0.9", features = ["zeroize"] }
 base64 = "0.23"
+# What OpenSSH makes a passphrase slow with. Nothing else has it.
+bcrypt-pbkdf = { version = "0.11", features = ["zeroize"] }
 ed25519-dalek = { version = "3", features = ["zeroize"] }
 hex.workspace = true
 jiff.workspace = true
+libc.workspace = true
+rustix = { workspace = true, features = ["process", "rand"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
