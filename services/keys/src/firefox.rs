@@ -900,7 +900,12 @@ impl Visit {
         let is_change =
             asks.kinds.contains(&For::Password) && asks.kinds.contains(&For::NewPassword);
         let logins = self.logins(asks.site);
-        let last = self.known.name(&tab).and_then(|(_, id)| id);
+        let last = self.known.name(&tab).and_then(|(name, id)| {
+            let is_theirs =
+                |row: &Row| !name.is_empty() && row.user.trim().eq_ignore_ascii_case(&name);
+            let typed = logins.iter().find(|(_, row)| is_theirs(row));
+            id.or_else(|| typed.map(|(_, row)| row.id.clone()))
+        });
         let login = match (is_change, &logins[..]) {
             (true, [(_, only)]) => Some(only.id.clone()),
             (true, _) => last.filter(|id| logins.iter().any(|(_, row)| row.id == *id)),
@@ -982,7 +987,11 @@ impl Visit {
         let name = value(For::User).map(|name| name.reveal().trim().to_owned());
         let name = match name.filter(|name| !name.is_empty() && name.len() < 200) {
             Some(name) => {
-                let before = self.known.name(&tab).and_then(|(_, id)| id);
+                // Somebody has typed another account than the one that was filled in before.
+                let before = self.known.name(&tab).filter(|(known, _)| {
+                    known.is_empty() || known.trim().eq_ignore_ascii_case(&name)
+                });
+                let before = before.and_then(|(_, id)| id);
                 self.known.has_name(tab, &name, before);
                 name
             }

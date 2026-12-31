@@ -1186,3 +1186,30 @@ fn whoever_clicked_save_hears_if_it_isnt_saved() {
     let everything = format!("{:?}", firefox.keys.said_not_saved());
     assert!(!everything.contains("tell-nobody") && !everything.contains("changed 4"));
 }
+
+/// Somebody has two accounts at a site, and has just changed from one to the other by typing.
+#[test]
+fn a_new_password_goes_to_the_account_that_was_used_last() {
+    let firefox = firefox();
+    firefox.keys.will_click(Some(0));
+    firefox.says(click());
+    for told in ["watch", "fill", "button"] {
+        assert_eq!(firefox.hears()["do"], told);
+    }
+    let known = firefox.keys.rows();
+    let bot = known.iter().find(|row| row.user == "sam-bot").unwrap();
+    let password = firefox.keys.value(&bot.id, field::PASSWORD).unwrap();
+    firefox.signs_in("https://shop.example", 2, "Sam-Bot", password.reveal());
+    firefox.keys.will_click(Some(2));
+    let fields = json!([
+        { "type": "password", "autocomplete": "current-password", "seen": true },
+        { "type": "password", "autocomplete": "new-password", "seen": true },
+    ]);
+    firefox.says(json!({ "ask": "field", "at": 1, "fields": fields }));
+    assert_eq!(whats(&firefox.offers(2)[1])[2], NewPassword);
+    let has = |row: &Row| firefox.keys.value(&row.id, field::NEW_PASSWORD).is_some();
+    firefox.until(|| firefox.keys.rows().iter().any(has));
+    let all = firefox.keys.rows();
+    let new: Vec<&Row> = all.iter().filter(|row| has(row)).collect();
+    assert!(new.len() == 1 && new[0].id == bot.id, "{:?}", new[0].user);
+}
