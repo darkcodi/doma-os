@@ -143,6 +143,8 @@ fn preparing_source_waits_for_activation_and_reopening_joins_it() {
     );
     assert_eq!(source.editor.folder, "/home/ana/doma");
     assert_eq!(source.prepared.as_deref(), Some("prepared"));
+    assert_eq!(source.comparison_target(), "prepared");
+    assert_eq!(checked_folder().comparison_target(), "/home/ana/doma");
     assert_eq!(
         source.presentation().action,
         Some(("updates.source.activate", "Activate"))

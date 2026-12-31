@@ -141,10 +141,15 @@ impl Source {
         }
     }
 
+    // The folder can change between preparation and activation. Show the build that will run.
+    fn comparison_target(&self) -> &str {
+        self.prepared.as_deref().unwrap_or(&self.editor.folder)
+    }
+
     fn compare(&self, cx: &mut AppCx) {
         if self.desktop && self.editor.kind == Kind::Folder {
             let ticket = self.generation;
-            let path = self.editor.folder.clone();
+            let path = self.comparison_target().to_owned();
             send(cx, async move {
                 Msg::Folder(ticket, service::folder(&path).await)
             });
@@ -223,6 +228,9 @@ impl Source {
         self.prepared = prepared.snapshot;
         if let Some(build) = prepared.build {
             self.editor = Editor::of(&build);
+            if matches!(self.editor.kind, Kind::Releases | Kind::ForkReleases) {
+                self.editor.pin = Some(build);
+            }
         }
     }
 
@@ -288,6 +296,9 @@ impl Source {
                 if self.prepared.is_none() {
                     self.error =
                         Some("Doma could not find the prepared version. Check again.".into());
+                } else {
+                    self.generation += 1;
+                    self.compare(cx);
                 }
             }
             JobState::Done => {
