@@ -418,7 +418,7 @@ impl Machine {
                 self.0.name,
                 patience.as_secs()
             );
-            sleep(Duration::from_millis(500));
+            sleep(Duration::from_millis(200));
         }
     }
 

@@ -18,6 +18,7 @@
 //!
 //! `use doma_machines::*;` brings everything but the last three.
 
+pub mod agent;
 pub mod boots;
 pub mod hands;
 pub mod installer;

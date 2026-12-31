@@ -25,6 +25,7 @@ mod boot_menu;
 mod commits;
 mod from_linux;
 mod guard;
+mod guard_attacks;
 mod install;
 mod installer_disks;
 mod kept;
@@ -66,6 +67,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     commits
     from_linux
     guard
+    guard_attacks
     install
     installer_disks
     kept
