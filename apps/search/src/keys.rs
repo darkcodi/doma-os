@@ -22,8 +22,10 @@ fn entry(row: Row) -> Entry {
     let vault = doma_guard::clean(&row.shared, 20);
     let about = match (vault.is_empty(), clean(&row.about)) {
         (true, about) => about,
-        (false, about) if about.is_empty() => format!("From the vault “{vault}”, which you share"),
-        (false, about) => format!("From the vault “{vault}”, which you share, {about}"),
+        (false, about) if about.is_empty() => {
+            format!("In the vault {vault}, which others can change, too")
+        }
+        (false, about) => format!("In the vault {vault}, which others can change, too: {about}"),
     };
     Entry {
         name: clean(&row.title),
@@ -70,7 +72,7 @@ mod tests {
         github.shared = "Family".into();
         assert_eq!(
             entry(github.clone()).about,
-            "From the vault “Family”, which you share, sam"
+            "In the vault Family, which others can change, too: sam"
         );
     }
 }

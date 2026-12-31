@@ -595,7 +595,7 @@ fn an_entry_that_others_can_change_names_their_vault() {
     let row = format!("keys.item.{id}");
     world.choose(&mut app, long);
     app.wait_until("it shows", |app| app.node("keys.title").name == long);
-    assert_eq!(app.node(&row).name, format!("{long} (Family)"));
+    assert_eq!(app.node(&row).name, format!("{long} in Family"));
     let vault = app.node(&format!("keys.vault.{id}")).bounds;
     let list = app.node(&row).bounds;
     let end = vault.x + vault.width - list.x;
@@ -603,11 +603,7 @@ fn an_entry_that_others_can_change_names_their_vault() {
         end <= 160.0,
         "it is in the first column and not over the next one: {end}"
     );
-    let below = app.node("keys.below-title").name;
-    assert!(
-        below.starts_with("From the vault “Family”, which you share. Login, made on"),
-        "{below}"
-    );
+    assert!(all_of(&app, MAIN).contains("In the vault Family, which others can change, too"));
     picture(&mut app, MAIN, "shared");
 }
 

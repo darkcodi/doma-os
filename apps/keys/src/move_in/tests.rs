@@ -16,6 +16,7 @@ impl Outside for Nobody {
     }
     fn take_back(&mut self, _: Vec<u64>, _: &mut Cx<News>) {}
     fn site(&mut self, _: String, _: &mut Cx<News>) {}
+    fn start(&mut self, _: crate::part::OtherApp, _: &mut Cx<Msg>) {}
     fn app(&mut self, _: &'static str, _: &mut Cx<News>) {}
 }
 

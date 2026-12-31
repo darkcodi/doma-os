@@ -80,6 +80,8 @@ pub struct Editor {
     pub replaces: bool,
     /// Secrets that are on their way, whose lines have a new name.
     waits: BTreeSet<u32>,
+    /// What 1Password gets of it, for a login that is new.
+    pub goes_to: Option<String>,
 }
 
 /// What it said to the main window after an event.
@@ -259,6 +261,7 @@ impl Editor {
             saving: false,
             replaces: false,
             waits: BTreeSet::new(),
+            goes_to: None,
         }
     }
 
@@ -1082,12 +1085,25 @@ impl Editor {
                 .on_escape()
                 .disabled(self.saving),
         ];
-        column([
-            form,
-            more,
+        let goes_to = self
+            .goes_to
+            .as_ref()
+            .filter(|_| self.kind == Kind::Login && self.id.is_none());
+        let goes_to = goes_to.map(|words| {
+            row([
+                icon("phone", 16.0),
+                paragraph(words.as_str())
+                    .id(format!("{START}goes-to"))
+                    .grow(),
+            ])
+            .gap(6.0)
+            .align(Align::Center)
+            .margins(8.0, 0.0, 0.0, sizes.label + 8.0)
+        });
+        column([form, more].into_iter().chain(goes_to).chain([
             field_note(format!("{START}problem"), problem),
             buttons(foot).margins(4.0, 0.0, 0.0, 0.0),
-        ])
+        ]))
         .align(Align::Stretch)
         .padding(12.0)
     }

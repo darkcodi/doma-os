@@ -355,6 +355,134 @@ fn whoever_unlocks_doma_keys_for_a_page_goes_on_there() {
     assert_eq!(heard(&hears), None);
 }
 
+/// Nothing fits here yet, and 1Password is being asked.
+fn looks() -> Offer {
+    let choices = vec![Choice::new(Row::Looks), Choice::new(Row::NotNow)];
+    Offer {
+        choices,
+        ..Offer::new(
+            Place::Field([500.0, 300.0, 520.0, 58.0]),
+            FIREFOX,
+            "new.example",
+            Vec::new(),
+        )
+    }
+}
+
+impl Trial {
+    fn brings(&mut self, offer: &Offer, more: Vec<Choice>) {
+        self.keys.add_rows(offer.number, more.clone());
+        self.says(Keys::Rows {
+            offer: offer.number,
+            more,
+        });
+    }
+
+    fn looked(&self) -> String {
+        self.desk.node("keys-desk.looks").name
+    }
+}
+
+#[test]
+fn what_comes_from_the_phone_can_be_chosen_once_somebody_has_seen_it() {
+    let mut trial = trial();
+    let offer = looks();
+    let hears = trial.shows(&offer);
+    assert_eq!(trial.looked(), "Looking in 1Password...");
+    // Nobody can click that line, and no key gets to it.
+    assert!(!trial.desk.has("keys-desk.row.0"));
+    trial.desk.pass(Duration::from_secs(1));
+    trial.desk.click("keys-desk.looks");
+    trial.key(ListKey::Down);
+    assert!(trial.has_list() && hears.try_recv().is_err());
+    let own = Choice::of(Row::Login, "sam-phone");
+    trial.brings(&offer, vec![own]);
+    assert_eq!(trial.looked(), "From 1Password:");
+    let place = trial.desk.node("keys-desk.row.2").bounds;
+    assert!(trial.desk.node("keys-desk.row.2").selected);
+    // It has just come, so Enter could still be for the page.
+    trial.key(ListKey::Enter);
+    assert!(trial.has_list() && hears.try_recv().is_err());
+    let shared = Choice {
+        shared: "Family".into(),
+        ..Choice::of(Row::Login, "everybody at home who watches films")
+    };
+    trial.brings(&offer, vec![shared]);
+    let after = trial.desk.node("keys-desk.row.2").bounds;
+    assert_eq!((after.x, after.y), (place.x, place.y));
+    assert!(after.width > place.width, "the new one needs more room");
+    assert_eq!(
+        trial.desk.node("keys-desk.row.3").name,
+        "everybody at home who watches films, shared in Family"
+    );
+    trial.desk.pass(Duration::from_secs(1));
+    trial.key(ListKey::Enter);
+    assert_eq!(heard(&hears), Some(2));
+}
+
+#[test]
+fn a_list_that_only_looks_lets_enter_go_on() {
+    let mut trial = trial();
+    let hears = trial.shows(&looks());
+    trial.key(ListKey::Enter);
+    assert_eq!(heard(&hears), None);
+    assert!(!trial.has_list());
+}
+
+#[test]
+fn a_list_with_other_rows_says_that_nothing_is_new() {
+    let mut trial = trial();
+    let mut offer = looks();
+    offer.choices.insert(1, Choice::new(Row::Open));
+    let hears = trial.shows(&offer);
+    assert!(trial.desk.node("keys-desk.row.1").selected);
+    trial.brings(&offer, Vec::new());
+    assert_eq!(trial.looked(), "Nothing new in 1Password");
+    trial.desk.pass(Duration::from_secs(1));
+    trial.key(ListKey::Enter);
+    assert_eq!(heard(&hears), Some(1));
+}
+
+#[test]
+fn above_a_field_what_comes_first_stays_the_lowest() {
+    let mut offer = looks();
+    offer
+        .choices
+        .extend(["first", "second"].map(|name| Choice::of(Row::Login, name)));
+    let mut low = front(FIREFOX);
+    low.window.as_mut().unwrap().bounds.y = 740.0;
+    let mut list = List::at(&looks(), &low).unwrap();
+    assert_eq!(list.at, None);
+    assert!(list.marks_first(&offer) && !list.marks_first(&offer));
+    // From top to bottom it is the second one, and then the first.
+    assert_eq!(list.at, Some(3));
+    list.go(&offer, 1);
+    assert_eq!(list.at, Some(2));
+}
+
+#[test]
+fn only_1password_that_waits_for_the_owner_asks_what_is_in_front() {
+    let mut trial = trial();
+    let status = |one_password| {
+        Keys::Status(doma_keys::Status {
+            state: doma_keys::State::Open,
+            one_password,
+            ..doma_keys::Status::default()
+        })
+    };
+    // Whoever has the window open sees it there, and it is said only once.
+    let mut own = front(1);
+    own.window.as_mut().unwrap().app = "keys".into();
+    for standing in [Standing::Same, Standing::WantsYou, Standing::Looks] {
+        trial.says(status(standing));
+    }
+    let done = Done::new(IS_LOOKING, Ok(&own));
+    trial.desk.from_desktop(&ToProgram::Done(done));
+    trial.says(status(Standing::WantsYou));
+    trial.desk.pass(ANSWERS + FIRST);
+    assert!(!trial.has_list());
+}
+
 #[test]
 fn whoever_changes_their_mind_about_unlocking_hears_nothing_later() {
     let mut trial = trial();

@@ -1,6 +1,7 @@
 //! **To look at**: what the service has found, in lines. A lost computer knew hundreds of passwords, so many of one sort are one line. What
 //! each of them means and what to do is here, and nothing else in the window knows the sorts.
 
+use crate::one_password::matters;
 use crate::when;
 use doma_guard::clean;
 use doma_keys::{About, Hint, Id, Kind, Row, Why};
@@ -29,6 +30,8 @@ pub enum Does {
     TookIt,
     DidNot,
     OldPassword,
+    /// The window about 1Password.
+    OnePassword,
     Ignore,
 }
 
@@ -44,11 +47,12 @@ impl Does {
             Does::TookIt => "took-it",
             Does::DidNot => "did-not",
             Does::OldPassword => "old-password",
+            Does::OnePassword => "one-password",
             Does::Ignore => "ignore",
         }
     }
 
-    pub const ALL: [Does; 9] = [
+    pub const ALL: [Does; 10] = [
         Does::ShowEntry,
         Does::Edit,
         Does::EarlierValues,
@@ -57,6 +61,7 @@ impl Does {
         Does::TookIt,
         Does::DidNot,
         Does::OldPassword,
+        Does::OnePassword,
         Does::Ignore,
     ];
 }
@@ -74,11 +79,13 @@ fn place(about: &About) -> Option<(u8, &str)> {
         About::KnownTo(name) => (7, name),
         About::Ends(_) => (8, ""),
         About::SameAs(_) => (9, ""),
+        About::Twice(_) => (9, "twice"),
         About::Weak => (10, ""),
         About::WentBack => (11, ""),
         About::HadAnother => (12, ""),
         About::AnotherKey => (13, ""),
         About::Newer(_) => (14, ""),
+        About::OnePassword(matter) => matters::place(matter)?,
         About::Other => return None,
     })
 }
@@ -99,7 +106,8 @@ pub fn lines(hints: &[Hint]) -> Vec<Line> {
     let sorts = known.chunk_by(|a, b| place(&a.about) == place(&b.about));
     sorts
         .flat_map(|sort| {
-            let together = sort.len() > SINGLE || matches!(sort[0].about, About::KnownTo(_));
+            let together = sort.len() > SINGLE
+                || matches!(sort[0].about, About::KnownTo(_) | About::OnePassword(_));
             let size = if together { sort.len() } else { 1 };
             sort.chunks(size).map(|hints| Line {
                 hints: hints.iter().copied().cloned().collect(),
@@ -128,15 +136,19 @@ impl Line {
     }
 
     pub fn ids(&self) -> BTreeSet<Id> {
-        self.hints
-            .iter()
-            .filter_map(|hint| hint.id.clone())
-            .collect()
+        let own = self.hints.iter().filter_map(|hint| hint.id.clone());
+        let twice = self.hints.iter().flat_map(|hint| match &hint.about {
+            About::Twice(others) => others.clone(),
+            _ => Vec::new(),
+        });
+        own.chain(twice).collect()
     }
 
     /// The entry that it is about, if it is only one.
     pub fn id(&self) -> Option<&Id> {
         match &self.hints[..] {
+            // Nobody can say which of the two it is about.
+            [hint] if matches!(hint.about, About::Twice(_)) => None,
             [hint] => hint.id.as_ref(),
             _ => None,
         }
@@ -149,11 +161,20 @@ impl Line {
 
     /// The column **Entry**: `npm`, or `Library, npm and 10 more`.
     pub fn entries(&self, rows: &[Row]) -> String {
-        let names = self
-            .hints
-            .iter()
-            .filter_map(|hint| title(hint.id.as_ref()?, rows));
+        let names = self.hints.iter().filter_map(|hint| match &hint.id {
+            Some(id) => title(id, rows),
+            None => matters::title(hint),
+        });
         listed(&names.collect::<Vec<_>>())
+    }
+
+    /// In large letters above what it means.
+    pub fn title(&self, rows: &[Row]) -> String {
+        match (self.entries(rows), self.about()) {
+            (names, About::OnePassword(_)) if names.is_empty() => "1Password".into(),
+            (names, _) if names.is_empty() => "Doma Keys".into(),
+            (names, _) => names,
+        }
     }
 
     /// The column **What**.
@@ -212,12 +233,18 @@ impl Line {
             About::Unreadable(files) => format!("{files} entries on this disk can't be read"),
             About::Newer(1) => "One entry is from a newer Doma".into(),
             About::Newer(entries) => format!("{entries} entries are from a newer Doma"),
+            About::Twice(others) if !many => {
+                format!("There are {} logins for the same account", others.len() + 1)
+            }
+            About::Twice(_) => format!("{count} accounts have more than one login"),
+            About::OnePassword(_) => matters::what(&self.hints),
             About::Other => String::new(),
         }
     }
 
     pub fn icon(&self) -> &'static str {
         match self.about() {
+            About::OnePassword(_) => matters::icon(&self.hints),
             About::Unreadable(_) => "error",
             About::WentBack | About::HadAnother | About::AnotherKey | About::Newer(_) => "info",
             _ => "warning",
@@ -225,8 +252,9 @@ impl Line {
     }
 
     /// What it means, and what helps.
-    pub fn advice(&self) -> &'static str {
-        match self.about() {
+    pub fn advice(&self) -> String {
+        let words = match self.about() {
+            About::OnePassword(_) => return matters::advice(&self.hints),
             About::Weak => {
                 "Whoever tries common passwords finds it. Change it at the site, and Firefox offers to save the new one."
             }
@@ -285,14 +313,19 @@ impl Line {
             About::Newer(_) => {
                 "Your other computer has made them, and this Doma can't read them. They stay as they are. Update this computer to see them."
             }
+            About::Twice(_) => {
+                "Each of them has another password. Find out which one the site takes, and delete the other one."
+            }
             About::Other => "",
-        }
+        };
+        words.into()
     }
 
     /// The buttons, the most useful one first.
     pub fn does(&self) -> Vec<Does> {
         let many = self.hints.len() > 1;
         let first = match self.about() {
+            About::OnePassword(_) => return matters::does(&self.hints),
             About::Ends(_) if !many => vec![Does::Edit, Does::ShowEntry],
             About::NotConfirmed if !many => {
                 return vec![Does::TookIt, Does::DidNot, Does::ShowEntry];
@@ -313,7 +346,7 @@ impl Line {
             .id()
             .and_then(|id| rows.iter().find(|row| row.id == *id));
         match does {
-            Does::ShowEntry if self.hints.len() > 1 => "Show them",
+            Does::ShowEntry if self.hints.len() > 1 || self.ids().len() > 1 => "Show them",
             Does::ShowEntry => match row.map(|row| &row.kind) {
                 Some(Kind::Token) => "Show token",
                 Some(Kind::Login) => "Show login",
@@ -326,6 +359,7 @@ impl Line {
             Does::TookIt => "Use it",
             Does::DidNot => "Throw it away",
             Does::OldPassword => "Type it...",
+            Does::OnePassword => "1Password...",
             Does::Ignore => "Ignore",
         }
     }
@@ -412,6 +446,7 @@ mod tests {
             About::OldPasswords,
             About::WentBack,
             About::Unreadable(2),
+            About::Twice(vec![row.clone()]),
         ] {
             for count in [1, 9] {
                 let hint = Hint {
