@@ -1,4 +1,4 @@
-# The window about a passkey, with made-up keys.
+# The window about a passkey, with made-up keys. `services/keys-firefox/examples/try.sh` has the real one, with Firefox and a website.
 schema = 1
 title = "A page gets a passkey only after a click in a window of Doma"
 fixture = "temporary-home"

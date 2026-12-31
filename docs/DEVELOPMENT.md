@@ -313,7 +313,7 @@ The normal Firefox takes an add-on only if Mozilla has signed it. So a change in
 
 **For each version:**
 
-1. Give it a higher `version` in `manifest.json`. `tests/queue.sh cargo run -p doma-addon-signing -- pack /tmp/keys.xpi` makes a file of it. Try that by hand in the Developer Edition of Firefox, which takes an add-on without a signature once `xpinstall.signatures.required` is off in `about:config`. No test does this, because the pages for it would need JavaScript.
+1. Give it a higher `version` in `manifest.json`, and try it with `services/keys-firefox/examples/try.sh`. That is the whole way from a click in a page to Doma Keys and back, on a virtual screen, in the Developer Edition of Firefox, which takes an add-on without a signature. Its head says what to build before. For a look by hand, `tests/queue.sh cargo run -p doma-addon-signing -- pack /tmp/keys.xpi` makes a file for that Firefox, once `xpinstall.signatures.required` is off in `about:config`.
 2. `doma keys run -- cargo run -p doma-addon-signing -- sign`. It uploads the add-on, waits, compares what comes back with what it has sent, and puts `keys.xpi` and `signed.json` into `services/keys-firefox/signed`. Mozilla can take a day. Start it again then, and it goes on with the same upload, also on another computer.
 3. Commit both files. Nix compares the checksum. From then on, a policy brings the add-on into Firefox, and Firefox itself doesn't offer to save passwords any more.
 

@@ -1,0 +1,9 @@
+<!doctype html><title>Sign in without another page, and with a button that shows the password</title><script src="/remote.js"></script>
+<div id="app"><p><input id="user"><p><input id="password" type="password"> <button id="show">Show</button><p><input id="go" type="button" value="Sign in"><p id="said"></div>
+<script>
+  show.onclick = () => password.type = "text";
+  go.onclick = () => setTimeout(() => {
+    if (password.value === "right-horse-2") app.innerHTML = "Welcome";
+    else said.textContent = "Wrong password.";
+  }, 300);
+</script>

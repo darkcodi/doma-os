@@ -1,0 +1,49 @@
+<!doctype html><title>Passkeys</title><script src="/remote.js"></script>
+<body style="font: 16px sans-serif; margin: 60px 110px"><h1>Passkeys</h1>
+<script>
+  // What a page with passkeys does, as `examples/try/passkeys.rs` wants it. `site.rs` checks everything on the other side.
+  const challenge = Uint8Array.from({ length: 32 }, (_, at) => at);
+  const post = async (path, credential) => (await fetch(path, { method: "POST", body: JSON.stringify(credential) })).json();
+  const kinds = { type: "public-key", alg: -7 };
+  const secrets = (made) => {
+    const { prf } = made.getClientExtensionResults();
+    return prf?.results && { are: prf.results.first instanceof ArrayBuffer, first: new Uint8Array(prf.results.first).toHex(), second: prf.results.second?.byteLength };
+  };
+  window.make = async (rp = {}, name = "sam", more = {}) => {
+    const user = { id: Uint8Array.of(1, 2, 3), name, displayName: "Sam" };
+    const made = await navigator.credentials.create({ publicKey: { challenge, rp: { name: "Shop", ...rp }, user, pubKeyCredParams: [kinds], ...more } });
+    const right = made instanceof PublicKeyCredential && made.response instanceof AuthenticatorAttestationResponse && made.rawId instanceof ArrayBuffer;
+    window.id = made.rawId;
+    return { right, kind: made.type, size: made.rawId.byteLength, key: made.response.getPublicKey().byteLength, ways: made.response.getTransports(), secrets: secrets(made), ...(await post("/register", made)) };
+  };
+  // Some sites keep their options in objects of a framework, which nobody can copy whole.
+  window.wraps = (value) => value;
+  window.signIn = async (options = {}, more = {}) => {
+    const got = await navigator.credentials.get(wraps({ ...more, publicKey: wraps({ challenge, userVerification: "preferred", ...options }) }));
+    const right = got instanceof PublicKeyCredential && got.response instanceof AuthenticatorAssertionResponse;
+    return { right, user: [...new Uint8Array(got.response.userHandle)], secrets: secrets(got), ...(await post("/signin", got)) };
+  };
+  // Many sites get their question as JSON.
+  window.signInFromJson = () => signIn(PublicKeyCredential.parseRequestOptionsFromJSON({ challenge: challenge.toBase64({ alphabet: "base64url", omitPadding: true }), rpId: location.hostname }));
+  // The name of the error, and whether it is one of this page.
+  window.fails = (what) => what.then((value) => value, (problem) => [problem.name, problem instanceof DOMException]);
+  // As a site with passkeys in its list does it. `stop` is what it does once somebody clicks another button.
+  window.waits = (more) => {
+    window.got = null;
+    window.stop = new AbortController();
+    fails(signIn({}, { signal: window.stop.signal, ...more })).then((value) => window.got = value);
+  };
+  window.stoppedBefore = () => fails(signIn({}, { signal: AbortSignal.abort() }));
+  // Right after a sign-in with a password, without a word.
+  window.quietly = () => navigator.credentials.create({ mediation: "conditional", publicKey: { challenge, rp: { name: "Shop" }, user: { id: Uint8Array.of(9), name: "sam", displayName: "" }, pubKeyCredParams: [kinds] } });
+  // What the page does, without anybody who waits for it here.
+  window.does = (what) => { window.got = null; fails(what).then((value) => window.got = value); };
+  // As a page inside of another one.
+  if (window !== top) addEventListener("load", async () => {
+    parent.postMessage(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), "*");
+    fails(signIn()).then((value) => parent.postMessage(value, "*"));
+  });
+</script>
+<p><button id="again" onclick="does(signIn())">Sign in with a passkey</button>
+<p><input id="user" autocomplete="username webauthn" placeholder="User name">
+<p><a id="another" href="/passkey">The same page once more</a>
