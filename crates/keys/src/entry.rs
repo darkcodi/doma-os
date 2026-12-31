@@ -473,6 +473,9 @@ pub struct Row {
     /// See [`Row::is_put_away`]. The service knows it from what the entry has in common with its item.
     #[serde(default)]
     pub put_away: bool,
+    /// The vault at 1Password in which the same item is, by its name, which can be from a stranger. Empty if it isn't there, or not any more.
+    #[serde(default)]
+    pub vault: String,
 }
 
 impl Row {
@@ -558,6 +561,7 @@ impl Row {
             signs: *kind == Kind::SshKey && plain(field::SIGNS) == "yes",
             shared: plain(field::SHARED),
             put_away: false,
+            vault: String::new(),
         }
     }
 

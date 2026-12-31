@@ -8,6 +8,7 @@ use crate::output::Said;
 use clap::Subcommand;
 use doma_key_programs::moving::{self, Failed, Places, Plan, Which};
 use doma_key_programs::{cargo, credential, env, prompt, run as command};
+use doma_keys::one_password::Standing;
 use doma_keys::{
     Client, Find, Kind, Name, NewEntry, Refusal, Secret, State, Status, Travel, Values, Wants, Why,
     field, github,
@@ -246,11 +247,27 @@ fn words(status: &Status) -> String {
             Travel::Together { .. } => Some("Your other computers have the same entries.".into()),
             Travel::Other => None,
         });
+        lines.extend(at_1password(status.one_password).map(Into::into));
     }
     if !status.problem.is_empty() {
         lines.push(plain(&status.problem));
     }
     lines.join("\n")
+}
+
+/// Whose account it is, and what is the matter with it, is in the window and nowhere else.
+fn at_1password(standing: Standing) -> Option<&'static str> {
+    match standing {
+        Standing::Off | Standing::Other => None,
+        Standing::Same => Some("It is the same as 1Password."),
+        Standing::Looks => Some("It is looking in 1Password right now."),
+        Standing::Waits => Some(
+            "1Password can't be asked right now, such as without a network or while its app is closed. Doma goes on once it can.",
+        ),
+        Standing::WantsYou => {
+            Some("1Password needs you. Tools › 1Password… in the window says what for.")
+        }
+    }
 }
 
 fn list() -> Result<Said> {
@@ -707,6 +724,26 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn it_says_how_things_are_with_1password_and_not_whose_it_is() {
+        let with = |state, one_password| {
+            words(&Status {
+                state,
+                one_password,
+                ..Status::default()
+            })
+        };
+        let last = |standing| {
+            let said = with(State::Open, standing);
+            said.lines().last().unwrap().to_owned()
+        };
+        assert_eq!(last(Standing::Same), "It is the same as 1Password.");
+        assert!(last(Standing::WantsYou).contains("1Password needs you"));
+        assert!(last(Standing::Waits).ends_with("once it can."));
+        assert!(!with(State::Open, Standing::Off).contains("1Password"));
+        assert!(!with(State::Locked, Standing::Same).contains("1Password"));
     }
 
     #[test]
