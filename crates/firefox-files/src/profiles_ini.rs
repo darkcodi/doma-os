@@ -160,7 +160,7 @@ pub fn chosen(
     })
 }
 
-/// Whether nobody has anything of their own in a Firefox. What can't be read could be anything.
+/// Whether nobody has anything of their own in a Firefox. What can't be read could be anything, and one that was never open hasn't said it yet.
 pub fn is_fresh(known: &Known, bookmarks: Option<&BookmarksNow>) -> bool {
     let has_none = |now: &BookmarksNow| !now.has_mobile && now.tree.without_usual().is_empty();
     known == &Known::default() && bookmarks.is_some_and(has_none)
