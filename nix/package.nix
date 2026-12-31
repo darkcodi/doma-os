@@ -54,6 +54,7 @@ let
     ../nix/modules/root-reset.sh
     ../nix/modules/projects.bash
     ../nix/programs.sh
+    ../nix/side-by-side.sh
     ../tools/programs/metadata.txt
     ../nix/modules/wifi-secret.sh
     ../nix/splash/doma.script

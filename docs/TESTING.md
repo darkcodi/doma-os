@@ -211,7 +211,7 @@ For Mail check `doma-mail` and run `mail.start-menu` in the same way. For a late
 
 They are for what only a whole system that has started can show: the firmware and the menu before the start, the disk before and after a restart, real services and passwords, and one version of Doma that takes over from another. Everything else has a cheaper test above.
 
-**They run only for an `x.y.0` release, [once the owner says to release it](../AGENTS.md#rules-of-the-owner):** all of them, one at a time, on the exact commit. A patch is released without them.
+**They run only for an `x.y.0` release, [once the owner says to release it](../AGENTS.md#rules-of-the-owner):** all of them, three at a time, on the exact commit. A patch is released without them. `check-release` starts the next one as soon as one ends (`nix/side-by-side.sh`). If the owner allows one at another time, it runs alone, because its time only counts then.
 
 **Each of them takes less than a minute on a PC that has nothing else to do.** Only `vm-install` takes longer, because an installer has to work out a system and copy it. The owner [decided that](DECISIONS.md#the-product) on 31 December 2026. So a test:
 

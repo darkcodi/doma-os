@@ -300,7 +300,8 @@ in
 
   # `nix run .#check` in the folder of the source does the same as `nix flake check`. It takes one check
   # after the other, each in a Nix of its own. A single Nix holds on to every system that it has worked out, and all of
-  # them together are more than 16 GB. Options go to `nix build`.
+  # them together are more than 16 GB. `check-release` has the VM tests of an x.y.0 at the end, three at a time
+  # (`side-by-side.sh`). Options go to `nix build`.
   apps = forEach (
     system:
     let
@@ -310,17 +311,13 @@ in
       inherit (buildFor.${system}) artifacts;
       isPatch = !lib.hasSuffix ".0" artifacts.version;
       sorted = lib.partition (lib.hasPrefix "vm-") names;
-      release =
-        if artifacts == null || builtins.pathExists ./programs.json then
-          null
-        else
-          sorted.wrong ++ lib.optionals (!isPatch) sorted.right;
+      release = if artifacts == null || builtins.pathExists ./programs.json then null else sorted.wrong;
       releaseNote =
         if isPatch then
           "Doma ${artifacts.version} is a patch, so no VM test runs."
         else
-          "Doma ${artifacts.version} is an x.y.0, so all ${toString (lib.length sorted.right)} VM tests run at the end, one at a time.";
-      runner = description: note: checks: {
+          "Doma ${artifacts.version} is an x.y.0, so all ${toString (lib.length sorted.right)} VM tests run at the end, three at a time.";
+      runner = description: note: checks: inMachines: {
         type = "app";
         meta = { inherit description; };
         program = lib.getExe (
@@ -334,6 +331,8 @@ in
                 ''
               else
                 lib.optionalString (note != null) "echo ${lib.escapeShellArg note}\n"
+                # Nix hears Ctrl+C itself and ends as after any other mistake. Without this, the next check would begin.
+                + lib.optionalString (inMachines != [ ]) "trap 'exit 130' INT\n"
                 + ''
                   failed=()
                   for name in ${lib.escapeShellArgs (checks ++ [ "finished-programs" ])}; do
@@ -341,6 +340,16 @@ in
                     nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
                       ".#checks.${system}.$name" || failed+=("$name")
                   done
+                ''
+                + lib.optionalString (inMachines != [ ]) ''
+                  DOMA_FAILED=$(mktemp)
+                  export DOMA_FAILED
+                  ${lib.getExe pkgsFor.${system}.bash} ${./side-by-side.sh} 3 ${lib.escapeShellArgs inMachines} -- \
+                    nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
+                    ".#checks.${system}.{}" || mapfile -t -O "''${#failed[@]}" failed < "$DOMA_FAILED"
+                  rm "$DOMA_FAILED"
+                ''
+                + ''
                   if [ "''${failed[*]}" = finished-programs ]; then
                     echo "Every other check passed. This one only has to pass before main is pushed." >&2
                     exit 1
@@ -356,8 +365,10 @@ in
       };
     in
     {
-      check = runner "Runs every check of Doma" null names;
-      check-release = runner "Runs the checks for a release of Doma" releaseNote release;
+      check = runner "Runs every check of Doma" null names [ ];
+      check-release = runner "Runs the checks for a release of Doma" releaseNote release (
+        lib.optionals (release != null && !isPatch) sorted.right
+      );
     }
   );
 
