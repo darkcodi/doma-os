@@ -131,7 +131,7 @@ fn it_says_everything_before_the_click() {
         (3, None, true)
     );
     assert_eq!(window.buttons, [Button::Install]);
-    assert_eq!(window.looked, "Looked today at 14:00");
+    assert_eq!(window.looked, "Checked today at 14:00");
     assert_eq!(window.origin, "Official releases");
     let first = &window.rows[0];
     assert_eq!(
@@ -269,10 +269,10 @@ fn one_click_does_everything() {
         world.says(),
         (
             Phase::Downloading,
-            "Downloading the updates".into(),
+            "Downloading updates".into(),
             said(&[
                 "52 MB of 130 MB",
-                "Go on working, or close this window. Stop is safe at any time."
+                "You can close this window and come back later."
             ])
         )
     );
@@ -717,7 +717,7 @@ fn every_trouble_has_one_sentence_and_one_button() {
     let window = world.window();
     assert_eq!((window.phase, window.sign), (Phase::Offline, Sign::Warning));
     assert_eq!(window.under, ["Connect, then look again."]);
-    assert_eq!(window.looked, "Looked on Monday at 18:20");
+    assert_eq!(window.looked, "Checked on Monday at 18:20");
     assert_eq!(window.buttons, [Button::LookAgain]);
     world.press(Button::LookAgain);
     world.fail("job-2", "failed", "Nix isn't there.");
@@ -801,15 +801,10 @@ fn the_titles_of_commits_say_how_many_more_there_are() {
 fn every_link_leads_somewhere() {
     let mut world = World::new(FakeDoma::new());
     world.app.open_history();
-    world.app.open_origin();
     world.app.open_page();
     world.settle();
     let page = "https://github.com/darkcodi/doma-os/releases/tag/v1.0.1";
-    for ask in [
-        Ask::Open("history".into()),
-        Ask::OpenAt("about".into(), "doma:system/updates".into()),
-        Ask::OpenPage(page.into()),
-    ] {
+    for ask in [Ask::Open("history".into()), Ask::OpenPage(page.into())] {
         assert_eq!(world.times(|asked| *asked == ask), 1, "{ask:?}");
     }
     world.doma.refuse.push_back((
@@ -966,7 +961,7 @@ fn finish_keeps_download_details_after_the_update_job_ends() {
         "Downloading, 52 MB of 130 MB. Downloading doma-explorer",
     );
     let window = world.window();
-    assert_eq!(window.title, "Downloading the updates");
+    assert_eq!(window.title, "Downloading updates");
     assert_eq!(window.progress, Some(Some(40)));
     assert_eq!(
         window.under,
@@ -977,5 +972,5 @@ fn finish_keeps_download_details_after_the_update_job_ends() {
         60,
         "Compiling Doma. 18 of 30 packages built. Building doma-explorer",
     );
-    assert_eq!(world.window().title, "Compiling Doma");
+    assert_eq!(world.window().title, "Building Doma");
 }

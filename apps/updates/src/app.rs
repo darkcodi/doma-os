@@ -1,9 +1,9 @@
 //! Doma Update as an app: carries out what the model wants, and shows what it says.
 
 use crate::model::{Button, Link, Model};
-use crate::view;
+use crate::{source, view};
 use doma_software::service::{Ask, Services, Told};
-use doma_toolkit::{App, AppInfo, Cx, Event, Start, View, ViewCx, What, WindowSpec};
+use doma_toolkit::{App, AppInfo, Columns, Cx, Event, Start, View, ViewCx, What, WindowSpec};
 
 pub const APP: AppInfo = AppInfo {
     id: "updates",
@@ -15,6 +15,7 @@ pub enum Msg {
     /// The services can be asked from now on.
     Connected(Box<Services>),
     Told(Told),
+    Source(Box<source::Msg>),
 }
 
 /// The services, or something that stands in for them.
@@ -58,19 +59,35 @@ impl Outside for Desktop {
 
 pub struct UpdatesApp {
     pub(crate) model: Model,
+    pub(crate) source: source::Source,
+    pub(crate) comparison: Option<usize>,
+    pub(crate) columns: Columns,
     outside: Box<dyn Outside>,
 }
 
 impl UpdatesApp {
     /// The real one: `doma_toolkit::run_once(APP, UpdatesApp::new)`.
     pub fn new(start: Start, cx: &mut Cx<Msg>) -> UpdatesApp {
-        UpdatesApp::with(Desktop::default(), start, cx)
+        UpdatesApp::with_source(Desktop::default(), source::Source::desktop(), start, cx)
     }
 
     /// With other services, for tests.
     pub fn with(outside: impl Outside, start: Start, cx: &mut Cx<Msg>) -> UpdatesApp {
+        Self::with_source(outside, source::Source::default(), start, cx)
+    }
+
+    /// A source and the profile service can both be supplied by the harness.
+    pub fn with_source(
+        outside: impl Outside,
+        source: source::Source,
+        start: Start,
+        cx: &mut Cx<Msg>,
+    ) -> UpdatesApp {
         let mut app = UpdatesApp {
             model: Model::start(start.saved),
+            source,
+            comparison: None,
+            columns: view::columns(),
             outside: Box::new(outside),
         };
         app.set_preferences(cx);
@@ -112,6 +129,10 @@ impl App for UpdatesApp {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        if event.window == view::MAIN && self.source.event(&event, cx) {
+            self.comparison = None;
+            return;
+        }
         let model = &mut self.model;
         let button = |id: &str| {
             const ALL: [Button; 10] = [
@@ -134,6 +155,8 @@ impl App for UpdatesApp {
             ("", What::Close | What::Cancel) if event.window == view::ALERT => model.answer(""),
             (id, What::Activate) if event.window == view::ALERT => model.answer(id),
             ("", What::Close | What::Cancel) => return self.close(cx),
+            (view::COMPARISON, What::Select(selection)) => self.comparison = selection.lead,
+            (view::COMPARISON, What::Columns(columns)) => self.columns = columns.clone(),
             (view::LIST, What::Select(selection)) => {
                 if let Some(row) = selection.lead {
                     model.select(row);
@@ -141,13 +164,13 @@ impl App for UpdatesApp {
             }
             ("updates.details", What::Activate) => {
                 model.fold();
+                self.comparison = None;
                 cx.preferences_changed();
             }
             ("updates.check", What::Activate) => model.look(),
             ("updates.compile", What::Activate) => model.follow(Link::Compile),
             ("updates.storage", What::Activate) => model.follow(Link::Storage),
             ("updates.news", What::Activate) => model.open_page(),
-            ("updates.origin", What::Activate) => model.open_origin(),
             ("updates.history", What::Activate) => model.open_history(),
             ("alert.cancel", What::Activate) => model.dismiss(),
             ("alert.keep-this-version", What::Activate) => model.keep_version(),
@@ -164,9 +187,15 @@ impl App for UpdatesApp {
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
             Msg::Connected(services) => self.outside.connected(*services),
-            Msg::Told(told) => self.model.told(told),
+            Msg::Told(told) => {
+                self.source.told(&told, cx);
+                self.model.told(told);
+            }
+            Msg::Source(msg) => self.source.message(*msg, cx),
         }
-        self.model.look_once(cx.now());
+        if !self.source.editing() {
+            self.model.look_once(cx.now());
+        }
         self.carry_out(cx);
     }
 

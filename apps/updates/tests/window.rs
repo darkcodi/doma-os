@@ -2,11 +2,12 @@
 //!
 //! With `DOMA_PICTURES=/some/folder`, every state is drawn into that folder to look at.
 
-use doma_bus::types::JobState;
+use doma_bus::types::{BuildAt, FolderPreview, JobState};
 use doma_screens::protocol::Node;
 use doma_software::fake::FakeDoma;
 use doma_software::service::{Ask, Kind, Services, Told, Trouble};
 use doma_toolkit::{Cx, Harness, Sender};
+use doma_updates_app::source::Source;
 use doma_updates_app::{APP, Msg, Outside, UpdatesApp};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -60,10 +61,14 @@ struct Window {
 
 impl Window {
     fn open(doma: FakeDoma) -> Window {
+        Self::with_source(doma, Source::default)
+    }
+
+    fn with_source(doma: FakeDoma, source: impl Fn() -> Source + 'static) -> Window {
         let fake = Fake(Arc::new(Mutex::new((doma, None))));
         let outside = fake.clone();
         let mut app = Harness::new(APP, move |start, cx| {
-            UpdatesApp::with(outside.clone(), start, cx)
+            UpdatesApp::with_source(outside.clone(), source(), start, cx)
         });
         app.wait();
         Window { app, fake }
@@ -130,7 +135,7 @@ fn an_update_goes_in_with_one_click() {
     assert_eq!(window.title(), "10 updates are ready");
     window.click("updates.install");
     window.progress("job-1", 40, "Downloading, 52 MB of 130 MB");
-    assert_eq!(window.title(), "Downloading the updates");
+    assert_eq!(window.title(), "Downloading updates");
     assert_eq!(
         window.app.node("updates.progress").value.as_deref(),
         Some("40 %")
@@ -214,7 +219,7 @@ fn profile_preferences_fold_the_details_without_losing_the_selected_update() {
 }
 
 #[test]
-fn the_details_fold_out_and_scroll() {
+fn the_details_scroll_in_the_same_window() {
     let mut doma = FakeDoma::new();
     doma.updates.list[1].title = "Something with a name that is much too long for its line".into();
     doma.updates.list[1].to = "2026.12.24-1-gdeadbeef-unstable".into();
@@ -223,7 +228,7 @@ fn the_details_fold_out_and_scroll() {
     assert!(!window.app.has("updates.item.firefox"));
     let low = window.app.size_of("updates").1;
     window.click("updates.details");
-    assert!(window.app.size_of("updates").1 > low + 100.0);
+    assert_eq!(window.app.size_of("updates").1, low);
     window.picture("details");
     window.click("updates.item.firefox");
     window.app.press("End");
@@ -235,7 +240,7 @@ fn the_details_fold_out_and_scroll() {
     // It is how somebody likes it.
     window.app.restart();
     window.app.wait();
-    assert!(window.app.has("updates.item.firefox"));
+    assert!(window.app.node("updates.item.ffmpeg").selected);
     window.click("updates.details");
     assert_eq!(window.app.size_of("updates").1, low);
 }
@@ -376,7 +381,7 @@ fn compiling_doma_shows_packages_only_while_they_are_being_built() {
         60,
         "Compiling Doma. 18 of 30 packages built. Building doma-explorer and 2 more",
     );
-    assert_eq!(window.title(), "Compiling Doma");
+    assert_eq!(window.title(), "Building Doma");
     assert_eq!(
         window.app.node("updates.progress").value.as_deref(),
         Some("60 %")
@@ -391,7 +396,7 @@ fn compiling_doma_shows_packages_only_while_they_are_being_built() {
     );
     window.picture("compiling");
     window.progress("job-1", 40, "Downloading, 52 MB of 130 MB");
-    assert_eq!(window.title(), "Downloading the updates");
+    assert_eq!(window.title(), "Downloading updates");
     assert_eq!(
         window.app.node("updates.progress").value.as_deref(),
         Some("40 %")
@@ -424,7 +429,7 @@ fn downloads_show_received_bytes_and_packages_with_or_without_a_total() {
         40,
         "Downloading, 52 MB of 130 MB. Downloading doma-explorer and 2 more",
     );
-    assert_eq!(window.title(), "Downloading the updates");
+    assert_eq!(window.title(), "Downloading updates");
     assert_eq!(
         window.app.node("updates.progress").value.as_deref(),
         Some("40 %")
@@ -435,4 +440,125 @@ fn downloads_show_received_bytes_and_packages_with_or_without_a_total() {
         "Downloading doma-explorer and 2 more"
     );
     window.picture("receiving-known");
+}
+
+fn folder_window(preview: FolderPreview) -> Window {
+    let mut doma = FakeDoma::new();
+    doma.setup.build = "/home/mira/Projects/doma-os".into();
+    doma.updates.from_folder = true;
+    doma.updates.list.retain(|item| item.name == "doma");
+    let folder = doma.setup.build.clone();
+    Window::with_source(doma, move || {
+        Source::with_preview(folder.clone(), preview.clone())
+    })
+}
+
+#[test]
+fn the_folder_and_its_changes_stay_visible_during_an_update() {
+    let mut window = folder_window(FolderPreview {
+        current: Some("5ec3c54e1234".into()),
+        latest: Some("1d81dfff4321".into()),
+        behind: Some(3),
+        commits: [
+            (
+                "1d81dfff",
+                "Pin the activation helper with Steam setup support",
+            ),
+            (
+                "dc4227e8",
+                "Allow the pinned Steam layouts and launcher links during Folder assembly",
+            ),
+            ("a541e640", "Pin the checked Folder update fixes for main"),
+        ]
+        .into_iter()
+        .map(|(commit, title)| BuildAt {
+            commit: commit.into(),
+            title: title.into(),
+            ..BuildAt::default()
+        })
+        .collect(),
+        file_count: 2,
+        files: vec!["nix/archives.json".into(), "nix/modules/steam.nix".into()],
+        server: Some("This computer".into()),
+        ..FolderPreview::default()
+    });
+    assert_eq!(window.app.node("updates.current").name, "5ec3c54e");
+    assert_eq!(window.app.node("updates.latest").name, "1d81dfff");
+    assert_eq!(window.app.node("updates.behind").name, "3 commits behind");
+    assert!(window.app.has("updates.commit.2"));
+    assert!(!window.app.has("updates.news"));
+    window.picture("folder");
+    window.click("updates.details");
+    assert!(window.app.has("updates.item.doma"));
+    assert_eq!(window.app.node("updates.file.0").name, "nix/archives.json");
+    window.picture("folder-files");
+    window.click("updates.details");
+    window.click("updates.install");
+    window.progress(
+        "job-1",
+        40,
+        "Downloading, 52 MB of 130 MB. Downloading doma-explorer and 2 more",
+    );
+    assert!(window.app.node("updates.origin").disabled);
+    assert!(window.app.node("updates.check").disabled);
+    assert!(window.app.has("updates.commit.2"));
+    window.picture("folder-download");
+    window.progress(
+        "job-1",
+        60,
+        "Compiling Doma. 18 of 30 packages built. Building doma-explorer and 2 more",
+    );
+    assert_eq!(window.title(), "Building Doma");
+    assert_eq!(
+        window.app.node("updates.under").name,
+        "18 of 30 packages built"
+    );
+    assert!(
+        window
+            .app
+            .node("updates.location")
+            .name
+            .contains("This computer")
+    );
+    window.picture("folder-build");
+    window.app.resize("updates", 510.0, 380.0);
+    window.picture("folder-narrow");
+    window.click("updates.close");
+    assert!(window.app.has_quit());
+    assert_eq!(window.asked(|ask| matches!(ask, Ask::Cancel(_))), 0);
+}
+
+#[test]
+fn missing_history_shows_files_and_never_invents_a_commit_count() {
+    let mut window = folder_window(FolderPreview {
+        latest: Some("1d81dfff".into()),
+        edits: Some(true),
+        files: vec!["apps/updates/src/app.rs".into()],
+        file_count: 1,
+        ..FolderPreview::default()
+    });
+    assert_eq!(window.app.node("updates.current").name, "Unknown");
+    assert_eq!(window.app.node("updates.behind").name, "Count unavailable");
+    assert_eq!(
+        window.app.node("updates.file.0").name,
+        "apps/updates/src/app.rs"
+    );
+    window.picture("folder-without-history");
+}
+
+#[test]
+fn choosing_a_source_and_cancelling_never_opens_system_properties() {
+    let mut window = Window::open(FakeDoma::new());
+    window.click("updates.origin");
+    window.click("updates.origin.folder");
+    assert!(window.app.has("updates.folder"));
+    assert!(!window.app.has("updates.install"));
+    assert_eq!(window.app.active_window(), "updates");
+    window.picture("choose-folder");
+    window.click("updates.source.cancel");
+    assert!(window.app.has("updates.install"));
+    assert_eq!(
+        window.asked(|ask| matches!(ask, Ask::Open(_) | Ask::OpenAt(..) | Ask::Apply(_))),
+        0
+    );
 }

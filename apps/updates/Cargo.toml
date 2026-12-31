@@ -19,6 +19,8 @@ name = "doma-updates"
 path = "src/main.rs"
 
 [dependencies]
+# Source and version choices shared with System Properties.
+doma-about = { path = "../about" }
 doma-bus.workspace = true
 # The questions before a restart.
 doma-changes = { path = "../changes" }
@@ -29,6 +31,8 @@ doma-toolkit.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
 doma-screens = { workspace = true, default-features = false }

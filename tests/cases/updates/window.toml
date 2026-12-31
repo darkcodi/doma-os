@@ -1,7 +1,6 @@
-# docs/DESIGN.md, "Doma Update": the window is there at once, says how things are, and leads to where Doma
-# comes from. It has no network here, so it can only say that it doesn't know what is new.
+# docs/DESIGN.md, "Doma Update": checks with no network and changes the source in the same window.
 schema = 1
-title = "Doma Update opens at once, looks by itself, and leads to where Doma comes from"
+title = "Doma Update can choose and cancel a source without leaving the window"
 fixture = "studio"
 
 [[step]]
@@ -16,9 +15,21 @@ timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "updates.origin" }
+target = { window = "updates", id = "updates.origin" }
+
+[[step]]
+do = "click"
+target = { window = "updates", id = "updates.origin.folder" }
+
+[[step]]
+do = "wait"
+target = { window = "updates", id = "updates.folder" }
+
+[[step]]
+do = "click"
+target = { window = "updates", id = "updates.source.cancel" }
 
 [[expect]]
 do = "wait"
-target = { window = "about", id = "about.build" }
+target = { window = "updates", id = "updates.look-again" }
 timeout-ms = 20000
