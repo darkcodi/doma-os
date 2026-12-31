@@ -238,10 +238,11 @@ impl State {
         match (self.sight)(pid) {
             Sight::Everything => true,
             Sight::Proven => {
-                // One from before an update can't, until it starts again. It is gone 30 seconds after its last question.
-                tracing::warn!(
+                // For its own dialogs, that is enough. One from before an update can't do more until it starts again, and is gone 30 seconds
+                // after its last question.
+                tracing::info!(
                     pid,
-                    "The portal hasn't proven that this connection is its own, so it sees no windows and nothing that is copied."
+                    "The portal has connected without a proof, so this connection sees no windows and nothing that is copied."
                 );
                 false
             }
