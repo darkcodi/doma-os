@@ -12,7 +12,7 @@ use crate::finished::{Archives, Known, Listed, refusal};
 use crate::flake::{self, Flake, SYSTEM};
 use crate::places::{Places, Units};
 use crate::program::{Finished, Job, plain, set_slice};
-use crate::programs::{Programs, RELEASE};
+use crate::programs::{Offer, Programs, RELEASE};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -84,7 +84,7 @@ pub struct SetPlan {
 struct Order<'a> {
     targets: Vec<OsString>,
     options: Vec<OsString>,
-    /// Finished programs of a fork, besides those that this computer always asks for.
+    /// Finished programs of a fork.
     programs: Option<&'a Programs>,
     keep_at: Option<&'a Path>,
     /// Compiles what a cache with finished programs has, if that can't be reached.
@@ -401,15 +401,16 @@ impl Nix {
         keep_at: Option<&Path>,
         progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
-        self.build_with(plan, None, keep_at, progress).await
+        self.build_with(plan, &Offer::Folder, keep_at, progress)
+            .await
     }
 
-    /// The same, and `programs` can bring finished programs that nobody has signed. Only for a system that is going to run
-    /// on this computer, see [`crate::programs`].
+    /// The same, and `offer` can bring finished programs that nobody has signed, or keep Doma from being compiled. Only for a
+    /// system that is going to run on this computer, see [`crate::programs`].
     pub(crate) async fn build_with(
         &self,
         plan: &Plan,
-        programs: Option<&Programs>,
+        offer: &Offer,
         keep_at: Option<&Path>,
         mut progress: impl FnMut(Progress),
     ) -> Result<PathBuf> {
@@ -422,12 +423,19 @@ impl Nix {
         // Before anything is made with them.
         let mut received = 0;
         let mut retried = false;
-        self.get_programs(plan, programs, true, |now| {
-            received = now.downloaded;
-            retried |= now.retried;
-            progress(now);
-        })
-        .await?;
+        let programs = offer.programs();
+        let compile = plan.artifacts.is_some() || offer.may_compile(plan.listed.as_ref());
+        let there = self
+            .get_programs(plan, programs, compile, |now| {
+                received = now.downloaded;
+                retried |= now.retried;
+                progress(now);
+            })
+            .await?;
+        // Some of them only make parts of a system, and those can be here without them.
+        if !compile && !(there && plan.listed.is_some()) && self.would_compile(plan).await? {
+            return Err(Listed::gone());
+        }
         // The patch is part of the chosen source. Only its base needs Doma's unsigned
         // caches. Nothing in them can stand in for local assembly or its tools.
         let assembled =
@@ -648,6 +656,23 @@ impl Nix {
         }
         self.compare(listed, &watch.downloads, None).await?;
         Ok(true)
+    }
+
+    /// Whether Nix has to make one of Doma's programs for this system. If the source names none, anything counts.
+    async fn would_compile(&self, plan: &Plan) -> Result<bool> {
+        let order = Order {
+            targets: vec![out_of(&plan.path)],
+            options: vec!["--dry-run".into()],
+            ..Order::default()
+        };
+        let (finished, watch) = self.make(order, |_| {}).await?;
+        if !finished.success {
+            return Err(couldnt_build(&watch.what_went_wrong(&finished)));
+        }
+        Ok(match &plan.listed {
+            Some(listed) => listed.needs().any(|(plan, _)| watch.builds.contains(plan)),
+            None => watch.would_build,
+        })
     }
 
     async fn signed_caches(&self) -> Result<String> {

@@ -761,12 +761,10 @@ fn download_size(
 ) -> Option<Download> {
     let platform = format!("{}-linux", std::env::consts::ARCH);
     let place = place_of(build)?;
-    // Old official tags have no archives. For other sources a missing file still means
-    // a legacy build, but an unanswered request leaves the size unknown.
-    let legacy =
-        place == OFFICIAL_REPOSITORY && build.tag.is_some() && order(&build.to) <= order("0.2.6");
+    // A missing file means a source from before the archives, and only a fork can still offer one of those. An
+    // unanswered request leaves the size unknown.
     let mut archives = 0;
-    if !legacy && let Some(text) = world.file(&place, &build.commit, ARCHIVES, watch).ok()? {
+    if let Some(text) = world.file(&place, &build.commit, ARCHIVES, watch).ok()? {
         let next: Value = serde_json::from_slice(&text).ok()?;
         archives = archive_bytes(&next, build, &platform, places)?;
         if next["format"] == 2 {

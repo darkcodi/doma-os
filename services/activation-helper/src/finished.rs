@@ -117,6 +117,15 @@ impl Listed {
         Error::build("The finished programs for this update are missing.")
     }
 
+    /// Nobody has them any more. One paragraph, because the windows show no other.
+    pub fn gone() -> Error {
+        Error::build(
+            "The finished programs of this older Doma can't be downloaded any more, and compiling them here would take \
+             hours. The running system is unchanged. Choose a newer version in Doma Update. One that this computer had \
+             before may still be in History.",
+        )
+    }
+
     pub fn different_base() -> Error {
         Error::build("The programs on this computer don't match this update.")
     }
