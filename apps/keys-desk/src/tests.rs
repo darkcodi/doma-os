@@ -198,7 +198,7 @@ fn a_firefox_that_isnt_in_front_shows_nothing() {
     assert_eq!(heard(&hears), None);
     // An older desktop says nothing.
     let hears = trial.offers(&list());
-    trial.desk.pass(Duration::from_secs(2));
+    trial.desk.pass(ANSWERS + FIRST);
     assert_eq!(heard(&hears), None);
     assert!(!trial.has_list());
 }
@@ -226,7 +226,7 @@ fn it_is_at_the_field() {
     let front = front(FIREFOX);
     // 100 + 500 / 2 - 26, and 50 + (300 + 58) / 2 - 23.
     let list = List::at(&offer, &front).unwrap();
-    let place = |list: &List| match list.window(&offer).kind {
+    let place = |list: &List| match list.window().kind {
         doma_toolkit::Kind::Bar(bar) => (bar.sides, bar.margins),
         _ => panic!("no list"),
     };

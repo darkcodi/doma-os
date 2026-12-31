@@ -159,6 +159,19 @@ pub const ITEMS: &[Item] = &[
         ],
     ),
     item(
+        ("loose-keys", "Keys in your files", "key-file"),
+        Opens::App("loose-keys"),
+        "Keys and passwords that every program can read, and the way into Doma Keys.",
+        &[
+            "security",
+            "secrets",
+            "tokens",
+            "passwords",
+            "credentials",
+            ".env",
+        ],
+    ),
+    item(
         ("known-holes", "Known holes", "shield-warning"),
         Opens::App("known-holes"),
         "Packages in your projects that somebody has found a hole in.",
@@ -343,7 +356,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "system",
         ],
     ),
-    ("Security", &["keys", "known-holes"]),
+    ("Security", &["keys", "loose-keys", "known-holes"]),
 ];
 
 static GROUPED: std::sync::LazyLock<Vec<Item>> = std::sync::LazyLock::new(|| {

@@ -14,6 +14,7 @@
 //! ```
 
 pub mod content;
+pub mod one_password;
 mod wish;
 
 use crate::core::{Core, Feed, OldFile, Values};
@@ -37,7 +38,7 @@ use std::time::Duration;
 pub const PASSWORD: &str = "amber";
 
 /// What an encrypted copy of this one is.
-const SEALED_COPY: &[u8] = b"made-up sealed copy";
+const SEALED_COPY: &[u8] = b"DOMA KEYS COPY 1\nmade-up";
 
 /// One value, since when, and from which computer. `None` if the field was taken away.
 type Value = (Timestamp, String, Option<Secret>);
@@ -88,6 +89,10 @@ impl Item {
             values.insert(0, (at, on.into(), value));
             values.truncate(11);
         }
+    }
+
+    pub(crate) fn is_called(&self, title: &str) -> bool {
+        self.plain(field::TITLE) == title
     }
 
     fn names(&self) -> impl Iterator<Item = &String> {
@@ -176,6 +181,7 @@ struct World {
     /// How often somebody has handed one over.
     drafts: usize,
     only_i_read_it: bool,
+    one_password: crate::one_password::OnePassword,
     /// The set of another computer, before this one belongs to it.
     inside: Option<Inside>,
     at_host: AtHost,
@@ -207,7 +213,7 @@ impl Fake {
             apps_open: true,
             computer: "pc".into(),
             travel: Travel::NoWords,
-            problem: String::new(),
+            ..Status::default()
         };
         fake
     }
@@ -271,7 +277,13 @@ impl Fake {
     /// For a virtual screen: it goes by the name of the program. **The real one doesn't believe a name.**
     pub fn serve_by_name(&self, socket: &Path) -> std::io::Result<()> {
         self.serve_to(socket, |process| {
-            let program = std::fs::read_link(format!("/proc/{process}/exe")).unwrap_or_default();
+            let program = std::fs::read_link(format!("/proc/{process}/exe"));
+            // Some don't let others look into them. The guard can, because it is root.
+            let program = program.or_else(|_| {
+                let name = std::fs::read_to_string(format!("/proc/{process}/comm"))?;
+                std::io::Result::Ok(name.trim().into())
+            });
+            let program = program.unwrap_or_default();
             let name = program.file_name().unwrap_or_default().to_string_lossy();
             // The window and the desk let nobody but root look into them. Their short name still says something, which is enough here.
             let short = std::fs::read_to_string(format!("/proc/{process}/comm"));
@@ -348,6 +360,11 @@ impl Fake {
 
     pub fn asked(&self) -> Vec<Question> {
         self.world().asked.clone()
+    }
+
+    /// Whether something on the desktop shows the lists.
+    pub fn has_desk(&self) -> bool {
+        self.world().desk.is_some()
     }
 
     pub fn offered(&self) -> Vec<Offer> {
@@ -446,7 +463,7 @@ impl Fake {
         let mut world = self.world();
         world.status.travel = Travel::Found {
             at: None,
-            by: String::new(),
+            by: inside.by.clone(),
             computers: inside.computers.clone(),
         };
         world.computers.retain(|computer| computer.is_this);
@@ -469,6 +486,12 @@ impl Fake {
             code: code.into(),
         });
         world.changed();
+    }
+
+    /// The desk hears that nobody has answered a question. `false` without one.
+    pub(crate) fn has_no_answer(&self, said: &str) -> bool {
+        let desk = self.world().desk.clone();
+        desk.is_some_and(|desk| desk.send(Event::Unanswered { said: said.into() }))
     }
 
     /// Asks as the guard does, but nobody sees a window.
@@ -516,9 +539,7 @@ impl Fake {
         match self.ask(question, by).answer {
             answer if answer.is_yes() => Ok(()),
             Answer::Nobody => {
-                if let Some(desk) = &self.world().desk {
-                    desk.send(Event::Unanswered { said });
-                }
+                self.has_no_answer(&said);
                 Err(Refusal::Nobody)
             }
             _ => Err(Refusal::No),
@@ -1364,6 +1385,17 @@ impl Core for Fake {
             Request::WasLost { name } => world.knew(&name),
             Request::OwnKey { line } => world.own_key = Some(line),
             Request::OldPassword { .. } => {}
+            Request::OnePassword(wish) => {
+                let now = world.now();
+                let only_looks = wish == crate::one_password::Wish::State;
+                one_password::answer(&mut world.one_password, wish, now)?;
+                world.status.one_password = world.one_password.now.standing();
+                let state = world.one_password.clone();
+                if !only_looks {
+                    world.changed();
+                }
+                return Ok(Reply::OnePassword(Box::new(state)));
+            }
             // Everything else has a method of its own.
             _ => return Err(Refusal::NotForYou),
         }

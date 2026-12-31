@@ -350,7 +350,22 @@ pub struct Order {
     pub recovery_key: Option<Secret>,
     /// Put this installation into the owner's repository.
     pub push: bool,
+    /// The 24 words, if the entries of Doma Keys come along.
+    pub keys: Option<Secret>,
     pub(crate) confirmed: Confirmed,
+}
+
+/// The entries of Doma Keys in the owner's repository, before anything of them is taken.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeysThere {
+    pub entries: usize,
+    /// Who has written them last, and when, in words. Both are empty if nobody knows.
+    pub by: String,
+    pub when: String,
+    pub computers: Vec<String>,
+    /// Otherwise a stranger could have put them there.
+    pub is_vouched: bool,
 }
 
 /// How it ended.
@@ -372,8 +387,16 @@ pub trait Engine: Send + Sync {
     fn read_drive(&self, job: &Job) -> Result<Drive, Trouble>;
     /// The public half of the key for the Git host, made on first use.
     fn git_key(&self, job: &Job) -> Result<String, Trouble>;
-    /// The versions in the owner's repository, the newest first.
-    fn versions(&self, address: &str, job: &Job) -> Result<Vec<Version>, Trouble>;
+    /// The versions in the owner's repository, the newest first. With the 24 words, the Git host may let this computer in before it knows
+    /// its key.
+    fn versions(
+        &self,
+        address: &str,
+        words: Option<&Secret>,
+        job: &Job,
+    ) -> Result<Vec<Version>, Trouble>;
+    /// What these words show of the entries of Doma Keys in that repository. `None` if there are none.
+    fn keys(&self, words: &Secret, job: &Job) -> Result<Option<KeysThere>, Trouble>;
     fn read_version(&self, address: &str, version: &str, job: &Job) -> Result<Offer, Trouble>;
     /// Step 2. Checks everything that is needed, and downloads what is missing to the free space of the drive.
     /// Goes on where it was stopped the last time.

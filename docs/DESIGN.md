@@ -147,8 +147,21 @@ When a program wants to run something as root, a window asks first. What you typ
 - **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it.
 - **Once** is chosen at the beginning. **Everything it starts, for 15 minutes** is for the program in the bold sentence, and ends early when that program ends.
 - **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
-- **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
+- **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again. If more of them wait, the window says how many.
 - **A key from Doma Keys, a project that starts something and a key in a commit** ask in a window of the same kind.
+
+### A program that wants a key
+
+When a program such as Claude Code wants to use something from [Doma Keys](DOMA_KEYS.md#git-gh-and-ssh), the same kind of window asks.
+
+<img src="images/security-options/key-question.png" width="438" alt="The window Key for GitHub: Claude Code wants to push to GitHub. Below are 3 commits to fix-tray in darkcodi/doma-os, the key PC, which stays here, and what has started it, the choices Once and Everything it starts, for 4 hours, and the buttons Allow and Don't allow">
+
+- **The title and the bold sentence have only what is certain:** who asks, what for, and a server that has proven who it is. If nobody knows the server, the sentence says *a server*, the line **Server** says what the program calls it, and there is only **Once**.
+- **What** is what the program says about it: which branch, how many commits, which command.
+- **New** is there the first time that this key goes to this server.
+- **Key** says which one it is, and whether it stays here or the program gets to see it.
+- **After 100 seconds** it closes, because a server hangs up then. A balloon *Nobody answered* says what was wanted, and stays in the list of missed ones.
+
 ### A passkey
 
 When a website wants a [passkey](DOMA_KEYS.md#passkeys) from Doma Keys, or wants to make one, this window opens in front of Firefox.
@@ -405,13 +418,13 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
 - **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
-- **Security** has Doma Keys and Known holes.
+- **Security** has Doma Keys, Keys in your files and Known holes.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. Only the properties of an app have them, as those of a file do. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Doma Keys, Known holes, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
+- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Doma Keys, Keys in your files, Known holes, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 | Page | What you set |
@@ -910,6 +923,21 @@ Once a day, Doma compares the packages in your projects with [the public list of
 
 The look starts ten minutes after you sign in, or at one in the afternoon on a computer that runs for days. Everything else on the computer goes first. On a battery it waits, but no longer than three days.
 
+### Keys in your files
+
+![The window Keys in your files: Doma found 4 keys that every program can read, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close](images/security-options/keys-in-files.png)
+
+Doma [looks for keys](SECURITY.md#keys-that-lie-around) that every program can read. The first look comes two days after the first start or the update, so that it isn't one more thing on the first day. A balloon says how many there are. After that, there is a balloon only for new ones. **Show** opens the window, which is in Control Panel and Search, too. It never opens by itself.
+
+- **One row for each kind of key in a file,** the newest first. An SSH key outside of `~/.ssh` that is older than a year is an *Old SSH key*. The list grows with its rows, up to twelve.
+- **The line below the list** says what a move changes for the selected key, such as *After a move, Cargo asks Doma Keys for it.* If it can't move, the line says why, and **Move into Doma Keys** is grey.
+- **Move into Doma Keys** starts at once and asks nothing. Several rows can move together. The keys of one `.env` always do.
+- **Protect the file…** opens the question of [Protected files](SECURITY_OPTIONS.md#a-protected-files) with the programs that need this file, as far as Doma knows them.
+- **Don't warn again** takes the row out of the list, for good. The same key in another file stays quiet, too, and so does a new key of the same kind in this file. `doma keys lying --all` still shows it.
+- **A right-click** has the same, **Show in Explorer**, **Look again** (`F5`) and **Look once a day**, which turns the daily look off.
+
+The look starts at the same time as that for [known holes](#known-holes), and everything else on the computer goes first. After ten minutes it ends, and the next one goes on from there. Files that haven't changed aren't read again.
+
 ### Doma Keys
 
 ![The window Doma Keys. At the left are all items, logins, SSH keys, tokens, projects and notes with their numbers, and Allowed now, Log, To look at and Deleted. The list shows what each entry is for, when it was used last and by whom. Below it is the login GitHub, with the tabs General, Who may use it, Used and Earlier values: its user name, its hidden password, a one-time code with a small clock, a passkey and the website](images/security-options/doma-keys.png)
@@ -938,7 +966,23 @@ The look starts ten minutes after you sign in, or at one in the afternoon on a c
 
 **Until the 24 words are typed,** a yellow line above the list says that everything is only on this computer, and the first new entry leads to them.
 
+**Tools › Computers…** has a line on top that says where the entries are, such as *Everything is in your repository, where laptop can get it*, or why nothing leaves this computer. Below it are your computers with their last change, and **Remove…**, which asks once. A computer that wants to come in shows its name and 12 digits there, with **Let it in…** and **Turn away**. **If everything is lost** says which paper opens everything, whether that alone can read your repository, and which removed computers the Git host still lets in.
+
+**The 24 words** is a window with one step after the other. Without a paper, Doma makes the words and shows them once, in four columns, and you type them back. With one, you type them. On a new computer, the next step is *Are these all yours?*, with the computers in the set, the number of entries and who has changed them last. A set that none of them has made says so in brown. The last step lets the paper find your repository. For GitHub, Doma can do that itself with the token of `gh`. Otherwise it has the line to copy and a button that opens the right page.
+
+**Tools › Put everything back…** lists what came from files of yours, with a box for each, where it goes, and afterwards what came of it: *Is back*, *Was there already* or *Not back*. [Your changes](#your-changes) shows a question with that button before an activation turns Doma Keys off, and so does [History](#history) before it goes to a version without it.
+
 **File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. **Tools › Options…** has the three switches that the profile has for Doma Keys.
+
+![The window Import with its second page: 7 logins, 1 token and 2 notes come in, each with its name and kind. Below is what is left out: Rental contract, whose attached file isn't taken over](images/keys/import.png)
+
+**File › Import…** is a wizard with three pages: which file, what comes in, and what is left to do. The second one names everything that comes in and everything that doesn't, and never a value. The third one depends on where the file is from. After an export of 1Password, it has the way to [keeping both the same](DOMA_KEYS.md#the-same-as-1password), a box that keeps Doma Keys out of Firefox for now, and a box that deletes the file. That one is only there once the 24 words are typed, and it is ticked if nothing was left out.
+
+**File › Export…** has three ways: an encrypted copy, a table, and SSH keys as files, with a box for each key. It says beside each who could read the file. The question whether everything may go out comes in a window of its own, as for [root](#a-program-that-wants-root).
+
+**Tools › Generator…** shows a new password at once. The slider and both boxes make another one right away. **Use it** puts it into the entry that is open in the editor, or into a new login.
+
+**Tools › Check for leaked passwords…** says first who is asked and what they get to know, and how large the answers are. Nothing goes to the internet before a click on **Check**. Then it lists the passwords that somebody has published, and how often.
 
 ### Build Monitor
 

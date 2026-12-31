@@ -384,6 +384,14 @@ fn at_host(open: &Open) -> AtHost {
     }
 }
 
+/// What the setup of this computer has left for the first sign-in: the owner has typed the 24 words there. `password` is that of the
+/// sign-in. After an error the file stays, and the owner types the words here.
+pub fn arrive(open: &mut Open, file: &[u8], password: &[u8]) -> Result<(), Refusal> {
+    open.vault.unpack(file, password, now()).map_err(refused)?;
+    settle(open);
+    Ok(())
+}
+
 /// How far the entries of this computer have come.
 pub fn status(open: &Open) -> Travel {
     let access = open.vault.access().unwrap_or(Access::NotSetUp);
@@ -394,10 +402,15 @@ pub fn status(open: &Open) -> Travel {
     if let Some(there) = found {
         let list = there.get("secrets/keys.toml");
         let list = list.map(|list| String::from_utf8_lossy(list).into_owned());
+        let computers = doma_vault::names_on(&list.unwrap_or_default());
         return Travel::Found {
+            // Who has written it last, and when, only the words show.
             at: None,
-            by: String::new(),
-            computers: doma_vault::names_on(&list.unwrap_or_default()),
+            by: match &computers[..] {
+                [only] => only.clone(),
+                _ => String::new(),
+            },
+            computers,
         };
     }
     let carried = &open.here.travel;

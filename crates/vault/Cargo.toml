@@ -13,6 +13,8 @@ workspace = true
 [dependencies]
 doma-keys.workspace = true
 doma-secrets.workspace = true
+# Makes a password expensive to guess. The same version as in the service.
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 # The same version as the one of age.
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
 ed25519-dalek = { version = "3", features = ["zeroize"] }

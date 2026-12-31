@@ -6,22 +6,24 @@
 
 use crate::Msg;
 use doma_keys::window::{APP, Place};
-use doma_keys::{Client, Id, Request, door};
+use doma_keys::{Client, Event, Id, Request, door, old};
 use doma_toolkit::{Cx, Sender};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
-use std::fs::{self, File};
+use rustix::io::Errno;
+use std::ffi::{CStr, OsString};
+use std::fs::File;
 use std::io;
 use std::mem::MaybeUninit;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Files that the service takes along with one message, but for the two connections to the bus.
-const FILES: usize = 14;
-/// A service that has just stopped is there again after one of these. In seconds.
-const TRIES: [u64; 5] = [0, 1, 2, 4, 8];
+const SOCKET: &[u8] = b"owner";
+/// Without any news about its socket, a service that has just stopped is there again after one of these. In seconds.
+const TRIES: [u64; 5] = [1, 2, 4, 8, 16];
 
 #[derive(Clone)]
 pub struct Link {
@@ -48,19 +50,23 @@ impl Link {
         let started = std::thread::Builder::new()
             .name("keys".into())
             .spawn(move || {
+                let mut tries = TRIES.iter();
                 loop {
-                    let mut was_there = false;
-                    for seconds in TRIES {
-                        std::thread::sleep(Duration::from_secs(seconds));
-                        was_there = hear(&socket, &to);
-                        if was_there {
-                            break;
-                        }
+                    // Before looking, so that nothing gets lost between the two.
+                    let news = News::of(&socket);
+                    if hear(&socket, &to) {
+                        tries = TRIES.iter();
+                        continue;
                     }
-                    if !was_there && let Err(why) = wait_for(&socket) {
-                        return tracing::warn!(
-                            "Doma Keys isn't there, and nobody says when it comes: {why}"
-                        );
+                    let patience = tries.next().map(|seconds| Duration::from_secs(*seconds));
+                    match news.and_then(|news| news.wait(patience)) {
+                        Ok(true) => tries = TRIES.iter(),
+                        Ok(false) => {}
+                        Err(why) => {
+                            return tracing::warn!(
+                                "Doma Keys isn't there, and nobody says when it comes: {why}"
+                            );
+                        }
                     }
                 }
             });
@@ -113,7 +119,8 @@ fn hear(socket: &Path, to: &Sender<Msg>) -> bool {
     if buses.is_empty() {
         tracing::warn!("There is no session bus, so apps don't get their passwords.");
     }
-    let old = old_files();
+    let folder = old::folder();
+    let old = folder.as_deref().map(old::files).unwrap_or_default();
     let along: Vec<BorrowedFd<'_>> = buses
         .iter()
         .map(AsFd::as_fd)
@@ -128,7 +135,17 @@ fn hear(socket: &Path, to: &Sender<Msg>) -> bool {
     };
     drop((buses, old));
     for event in events {
-        to.send(Msg::Keys(event));
+        match (event, &folder) {
+            // Doma Keys has had them for a month, so nobody can try passwords on a copy any more.
+            (Event::OldMayGo { files }, Some(folder)) => match old::remove(folder, &files) {
+                Ok(gone) => tracing::info!(
+                    "{gone} files of the old keyring are gone from {}.",
+                    folder.display()
+                ),
+                Err(why) => tracing::warn!("The files of the old keyring stay: {why}"),
+            },
+            (event, _) => to.send(Msg::Keys(event)),
+        }
     }
     to.send(Msg::Gone);
     true
@@ -144,58 +161,59 @@ fn bus() -> Option<UnixStream> {
         .ok()
 }
 
-/// `~/.local/share/keyrings/v1`, where oo7 has the passwords of apps.
-fn old_files() -> Vec<File> {
-    let named = |name| std::env::var_os(name).map(PathBuf::from);
-    let data = named("XDG_DATA_HOME").filter(|folder| folder.is_absolute());
-    let data = data.or_else(|| Some(named("HOME")?.join(".local/share")));
-    let Some(data) = data else { return Vec::new() };
-    files_in(&data.join("keyrings/v1"))
+/// Tells when somebody puts a socket there. The kernel says that, and nothing looks for it.
+struct News {
+    from: OwnedFd,
+    /// The folder of the socket. Everything else around it is nobody's business here.
+    folder: OsString,
 }
 
-fn files_in(folder: &Path) -> Vec<File> {
-    let files = fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut files: Vec<PathBuf> = files
-        .filter(|file| file.file_type().is_ok_and(|kind| kind.is_file()))
-        .map(|file| file.path())
-        .filter(|path| path.extension().is_some_and(|kind| kind == "keyring"))
-        .collect();
-    files.sort();
-    let files = files.into_iter().take(FILES);
-    files.filter_map(|path| File::open(path).ok()).collect()
-}
+impl News {
+    fn of(socket: &Path) -> io::Result<News> {
+        let from = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
+        let what =
+            WatchFlags::CREATE | WatchFlags::MOVED_TO | WatchFlags::ATTRIB | WatchFlags::ONLYDIR;
+        let folder = socket.parent().unwrap_or(socket);
+        // The one around it first, because it may come between the two.
+        let around = folder.parent().unwrap_or(folder);
+        let watched =
+            [around, folder].map(|folder| inotify::add_watch(&from, folder, what).is_ok());
+        if !watched.contains(&true) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let folder = folder.file_name().unwrap_or_default().to_owned();
+        Ok(News { from, folder })
+    }
 
-/// Waits until something is new in the folder of the socket, or in the one around it. The kernel says that.
-fn wait_for(socket: &Path) -> io::Result<()> {
-    let news = inotify::init(CreateFlags::CLOEXEC)?;
-    let what = WatchFlags::CREATE | WatchFlags::MOVED_TO | WatchFlags::ATTRIB | WatchFlags::ONLYDIR;
-    let mut watched = 0;
-    for folder in socket.ancestors().skip(1).take(2) {
-        watched += usize::from(inotify::add_watch(&news, folder, what).is_ok());
+    /// `false` if nothing has happened in this time.
+    fn wait(&self, patience: Option<Duration>) -> io::Result<bool> {
+        let end = patience.map(|patience| Instant::now() + patience);
+        loop {
+            let left = end.map(|end| {
+                let left = end.saturating_duration_since(Instant::now());
+                Timespec::try_from(left).unwrap_or_default()
+            });
+            match poll(&mut [PollFd::new(&self.from, PollFlags::IN)], left.as_ref()) {
+                Ok(0) => return Ok(false),
+                Ok(_) => {}
+                Err(Errno::INTR) => continue,
+                Err(why) => return Err(why.into()),
+            }
+            let mut space = [MaybeUninit::uninit(); 4096];
+            let mut events = inotify::Reader::new(&self.from, &mut space);
+            while let Ok(event) = events.next() {
+                let name = event.file_name().map(CStr::to_bytes).unwrap_or_default();
+                if name == self.folder.as_encoded_bytes() || name == SOCKET {
+                    return Ok(true);
+                }
+            }
+        }
     }
-    if watched == 0 {
-        return Err(io::ErrorKind::NotFound.into());
-    }
-    let mut space = [MaybeUninit::uninit(); 4096];
-    inotify::Reader::new(&news, &mut space).next()?;
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_files_of_oo7_go_along() {
-        let folder = tempfile::tempdir().unwrap();
-        for name in ["login.keyring", "default.keyring", "note.txt"] {
-            fs::write(folder.path().join(name), "x").unwrap();
-        }
-        fs::create_dir(folder.path().join("folder.keyring")).unwrap();
-        std::os::unix::fs::symlink("/etc/passwd", folder.path().join("link.keyring")).unwrap();
-        assert_eq!(files_in(folder.path()).len(), 2);
-        assert!(files_in(&folder.path().join("nothing")).is_empty());
-    }
 
     /// Without asking again and again.
     #[test]
@@ -203,14 +221,16 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let place = folder.path().join("doma-keys");
         let socket = place.join("owner");
-        std::thread::scope(|scope| {
-            let waits = scope.spawn(|| wait_for(&socket));
-            while !waits.is_finished() {
-                let _ = fs::create_dir(&place);
-                let _ = fs::remove_dir(&place);
-            }
-            waits.join().unwrap().unwrap();
-        });
-        assert!(wait_for(Path::new("/nowhere/at/all")).is_err());
+        let soon = Some(Duration::from_millis(20));
+        let news = News::of(&socket).unwrap();
+        std::fs::create_dir(folder.path().join("other")).unwrap();
+        assert!(!news.wait(soon).unwrap());
+        std::fs::create_dir(&place).unwrap();
+        assert!(news.wait(None).unwrap());
+        let news = News::of(&socket).unwrap();
+        std::fs::write(&socket, "").unwrap();
+        assert!(news.wait(None).unwrap());
+        assert!(!news.wait(soon).unwrap());
+        assert!(News::of(Path::new("/nowhere/at/all")).is_err());
     }
 }

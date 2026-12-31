@@ -4,6 +4,7 @@
 
 use doma_desktop::Node;
 use doma_keys::fake::Fake;
+use doma_keys::window::{Page, Place};
 use doma_keys::{Role, Secret, Travel};
 use doma_keys_app::import::files::will_choose;
 use doma_keys_app::part::{self, Msg, Part, Stays};
@@ -22,6 +23,7 @@ use std::sync::{Arc, Mutex};
 struct Alone {
     part: Option<Box<dyn Part>>,
     made: Arc<Mutex<Option<Secret>>>,
+    went: Arc<Mutex<Vec<Place>>>,
 }
 
 impl App for Alone {
@@ -48,10 +50,17 @@ impl App for Alone {
     }
 
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
-        if let Msg::Made(new) = message {
-            *self.made.lock().unwrap() = Some(new);
-            return;
-        }
+        let message = match message {
+            Msg::Made(new) => {
+                *self.made.lock().unwrap() = Some(new);
+                return;
+            }
+            Msg::GoTo(place) => {
+                self.went.lock().unwrap().push(place);
+                return;
+            }
+            message => message,
+        };
         let Some(part) = &mut self.part else { return };
         if part.message(message, cx) == Stays::Closes {
             self.part = None;
@@ -67,6 +76,8 @@ struct Stage {
     app: Harness<Alone>,
     /// A new password that the generator has handed over.
     made: Arc<Mutex<Option<Secret>>>,
+    /// Other windows that it has led to.
+    went: Arc<Mutex<Vec<Place>>>,
     sender: Arc<Mutex<Option<Sender<Msg>>>>,
 }
 
@@ -89,7 +100,8 @@ fn stage(keys: Fake, make: Make) -> Stage {
     };
     let made: Arc<Mutex<Option<Secret>>> = Arc::default();
     let sender: Arc<Mutex<Option<Sender<Msg>>>> = Arc::default();
-    let (its_made, its_sender) = (made.clone(), sender.clone());
+    let went: Arc<Mutex<Vec<Place>>> = Arc::default();
+    let (its_made, its_sender, its_went) = (made.clone(), sender.clone(), went.clone());
     let mut app = Harness::new(APP, move |_: Start, cx: &mut Cx<Msg>| {
         *its_sender.lock().unwrap() = Some(cx.sender());
         let mut part = make().unwrap();
@@ -97,6 +109,7 @@ fn stage(keys: Fake, make: Make) -> Stage {
         Alone {
             part: Some(part),
             made: its_made.clone(),
+            went: its_went.clone(),
         }
     });
     app.wait();
@@ -105,6 +118,7 @@ fn stage(keys: Fake, make: Make) -> Stage {
         folder,
         app,
         made,
+        went,
         sender,
     }
 }
@@ -227,6 +241,12 @@ fn an_export_of_1password_comes_in_and_goes_away() {
     let words = stage.all_words("import");
     assert!(words.contains("10 entries came in"), "{words}");
     assert!(words.contains("Passkeys") && words.contains("1 entry has a file in 1Password"));
+    stage.app.click("import.same");
+    stage.app.wait();
+    assert_eq!(
+        stage.went.lock().unwrap().pop(),
+        Some(Place::page(Page::OnePassword))
+    );
     // Something is only in the file, so nobody deletes it without a click.
     assert!(!stage.app.node("import.delete").checked.unwrap_or(true));
     stage.picture("import", "f-9-import-done");
@@ -235,6 +255,7 @@ fn an_export_of_1password_comes_in_and_goes_away() {
     stage.app.wait();
     assert!(!file.exists());
     assert!(!stage.app.has("import.next"), "it has closed");
+    assert!(stage.went.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -253,6 +274,19 @@ fn nothing_goes_away_before_the_words_are_typed() {
             .all_words("import")
             .contains("until you have typed the 24 words")
     );
+    let mut other = self::stage(stage.keys.clone(), import::open);
+    let more = other.file(
+        "more.csv",
+        b"name,url,username,password\ny,https://y.example,sam,pw\n",
+    );
+    other.picks("import.choose", &more);
+    for _ in 0..3 {
+        other.app.click("import.next");
+        other.app.wait();
+    }
+    assert_eq!(*other.went.lock().unwrap(), [Place::page(Page::Computers)]);
+    part::at(&stage.folder.path().join("owner"));
+
     // They are typed in another window meanwhile.
     stage.keys.set_travel(Travel::OnlyHere {
         why: doma_keys::Why::NoRepository,

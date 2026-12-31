@@ -99,6 +99,13 @@ const WORK: [(&str, &[&str]); 9] = [
     ),
 ];
 
+/// Everyday work outside of a repository: `gh event listen`, with which an agent waits for a review. It hears that something has happened, and
+/// reads what it was as always.
+const WORK_ELSEWHERE: [(&str, &[&str]); 2] = [
+    ("POST", &["event-subscriptions"]),
+    ("DELETE", &["event-subscriptions", "*"]),
+];
+
 /// The same in GraphQL, which `gh` uses for most of it.
 const WORK_IN_GRAPHQL: [&str; 44] = [
     "addAssigneesToAssignable",
@@ -169,6 +176,13 @@ pub fn does(method: &str, path: &str, query: Option<&str>) -> Does {
     let is_odd = |part: &&str| part.is_empty() || part.bytes().all(|b| b == b'.');
     if !plain.starts_with('/') || parts.is_empty() || parts.iter().any(is_odd) {
         return Does::Unclear;
+    }
+    let is_known = |(with, form): &(&str, &[&str])| {
+        let fits = |(form, part): (&&str, &&str)| *form == "*" || form == part;
+        *with == method && form.len() == parts.len() && form.iter().zip(&parts).all(fits)
+    };
+    if !plain.contains('%') && WORK_ELSEWHERE.iter().any(is_known) {
+        return Does::Works;
     }
     let [repos, owner, name, inside @ ..] = &parts[..] else {
         return Does::Changes(change(&method, &parts));
@@ -381,6 +395,8 @@ mod tests {
             ("POST", "/repos/sam/shop/releases/7/assets?name=a%20b"),
             ("POST", "/repos/sam/shop/actions/runs/9/rerun"),
             ("DELETE", "/repos/sam/shop/issues/3/labels/bug"),
+            ("POST", "/event-subscriptions"),
+            ("DELETE", "/event-subscriptions/7"),
         ] {
             assert_eq!(does(method, path, None), Does::Works, "{method} {path}");
         }
@@ -419,6 +435,9 @@ mod tests {
             "delete something (repositories/123)"
         );
         assert_eq!(asks("POST", "/user/keys"), "change a key");
+        asks("POST", "/event-subscriptions/7");
+        asks("DELETE", "/event-subscriptions/7%2f..");
+        asks("POST", "/orgs/sam/event-subscriptions");
         // A name that hides the next part.
         asks("DELETE", "/repos/sam/shop/issues/3/labels/x%2f..%2f..");
         asks("PATCH", "/repos/sam/shop/releases/%2e%2e");

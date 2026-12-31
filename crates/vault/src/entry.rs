@@ -84,6 +84,9 @@ pub struct Elsewhere {
 
 /// The name in [`Entry::elsewhere`] for the number of that item. **Two entries with two numbers never become one,** however equal they are.
 pub const ITEM: &str = "item";
+/// How the names of checksums begin that say what a field and that item had in common last. They have the number of this entry in them, so
+/// no other entry can have them, and they go with its content.
+pub const COMMON: &str = "common/";
 
 /// A login, a key, a token, a project or a note.
 ///
@@ -225,7 +228,7 @@ impl Entry {
             values.truncate(1);
         }
         self.forgotten.clear();
-        self.elsewhere.retain(|name, _| name == ITEM);
+        self.elsewhere.retain(|name, _| !name.starts_with(COMMON));
     }
 
     /// Whether its content is gone for good.
@@ -273,6 +276,7 @@ impl Entry {
     pub(crate) fn with_content_of(&self, other: &Entry) -> Entry {
         let mut other = other.clone();
         (other.deleted, other.became) = (None, None);
+        other.elsewhere.retain(|name, _| !name.starts_with(COMMON));
         self.merge(&other)
     }
 
@@ -287,6 +291,11 @@ impl Entry {
         let both = |name: &str| self.get(name).is_some() && other.get(name).is_some();
         if self.kind != other.kind || self.is_another_item(other) {
             return false;
+        }
+        // One computer has seen that item before it got another number there, and the other one after that.
+        let item = |entry: &Entry| entry.elsewhere(ITEM).map(|item| item.text.clone());
+        if item(self).is_some() && item(self) == item(other) {
+            return true;
         }
         match Kind::parse(&self.kind) {
             // Two files with the same name on two computers are two keys.
@@ -527,6 +536,7 @@ mod tests {
         entry.set(field::FROM, Some("1password:1"), at(1, "pc"));
         entry.note_elsewhere(ITEM, 1, "account/vault/item");
         entry.note_elsewhere("common/password", 3, "checksum");
+        entry.note_elsewhere("state", 3, "gone");
         let old = entry.clone();
         entry.erase();
         assert_eq!(entry, old, "only what is deleted");
@@ -536,7 +546,8 @@ mod tests {
             assert_eq!(entry.names().collect::<Vec<_>>(), [field::FROM]);
             assert_eq!(entry.elsewhere(ITEM).unwrap().text, "account/vault/item");
             assert!(entry.elsewhere("common/password").is_none());
-            assert!(!serde_json::to_string(&entry).unwrap().contains("one"));
+            assert_eq!(entry.elsewhere("state").unwrap().text, "gone");
+            assert!(!serde_json::to_string(&entry).unwrap().contains("\"one\""));
         }
         entry.bring_back(at(3, "pc"));
         assert!(entry.deleted().is_none() && !entry.is_erased());
@@ -595,6 +606,16 @@ mod tests {
         assert!(one.is_same_as(&two));
         two.note_elsewhere(ITEM, 1, "2");
         assert!(!one.is_same_as(&two));
+        // It was moved to another vault there, and has another number since then.
+        two.set("password", Some("another"), at(3, "pc"));
+        one.note_elsewhere(ITEM, 2, "2");
+        assert!(one.is_same_as(&two));
+        two.note_elsewhere("common/password", 9, "with the number of the other one");
+        assert!(
+            one.with_content_of(&two)
+                .elsewhere("common/password")
+                .is_none()
+        );
         let from = |from| {
             let mut entry = login("sam", "x");
             entry.set("from", Some(from), at(1, "pc"));

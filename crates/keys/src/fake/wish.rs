@@ -20,6 +20,9 @@ pub const WISHES: &str = "\
   list                                   The list at a field of shop.example, at the pointer
   save                                   The balloon after a sign-in at npmjs.com
   passkey WHAT                           The window for a passkey: use, make, has or unlock
+  unanswered                             Claude Code wanted to push, and nobody was there
+  1password STATE                        off, fetches, begins, code, password, first, same, looks, asks, no-network, too-many or
+                                         changed-more
   add TITLE                              An entry comes from the other computer";
 
 impl Fake {
@@ -29,6 +32,12 @@ impl Fake {
         let odd = || format!("The made-up Doma Keys doesn't know \"{words}\". It knows:\n{WISHES}");
         match (what, rest) {
             ("lock", _) => self.lock(),
+            ("unanswered", _) => {
+                let said = "Claude Code in shop wanted to push to github.com.";
+                if !self.has_no_answer(said) {
+                    return Err("The part on the desktop isn't there yet.".into());
+                }
+            }
             ("open", _) => self.set_state(State::Open),
             ("damaged", _) => self.set_state(State::Damaged),
             ("other-password", _) => self.set_state(State::OtherPassword),
@@ -103,6 +112,7 @@ impl Fake {
                 "sam",
                 vec![Choice::new(What::Save), Choice::new(What::NotForThisSite)],
             ),
+            ("1password", state) => self.one_password_wish(state).ok_or_else(odd)?,
             ("add", title) if !title.is_empty() => {
                 self.add(NewEntry::login(
                     title,
@@ -132,7 +142,7 @@ impl Fake {
         std::thread::spawn(move || {
             // On a virtual screen, the part on the desktop may still be on its way.
             let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
-            while keys.world().desk.is_none() && std::time::Instant::now() < end {
+            while !keys.has_desk() && std::time::Instant::now() < end {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             keys.offer(offer)

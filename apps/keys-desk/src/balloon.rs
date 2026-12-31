@@ -1,4 +1,5 @@
-//! *Save this login?*: the balloon after a sign-in. Doma's notifications show it, as those of every app.
+//! *Save this login?*: the balloon after a sign-in. And *Nobody answered*, after a question of Doma Keys while nobody was there. Doma's
+//! notifications show them, as those of every app.
 //!
 //! **Every program of the owner can fake a click in it,** because it goes over the session bus. So the service only saves with it what was just
 //! typed, see `doma_keys::firefox`.
@@ -8,6 +9,7 @@ use doma_keys::firefox::{Offer, What};
 use doma_toolkit::Cx;
 use futures_util::StreamExt;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use zbus::Variant;
 
 const ICON: &str = "key";
@@ -89,6 +91,34 @@ pub fn show(offer: &Offer, cx: &mut Cx<Msg>) -> Balloon {
     }
 }
 
+/// What somebody wanted while nobody was there. The next one takes its place, or an agent that tries all night would fill the list of missed
+/// ones. It has no button that allows anything.
+pub fn unanswered(said: String, cx: &mut Cx<Msg>) {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    cx.listen(move |_| async move {
+        let show = async {
+            let bus = zbus::Connection::session().await?;
+            let balloons = NotificationsProxy::new(&bus).await?;
+            let (title, text) = about_nobody(&said);
+            let hints = HashMap::from([("desktop-entry", Variant::from("keys"))]);
+            let last = LAST.load(Ordering::Relaxed);
+            let shows = balloons.notify("Doma Keys", last, ICON, title, &text, &[], hints, -1);
+            LAST.store(shows.await?, Ordering::Relaxed);
+            zbus::Result::Ok(())
+        };
+        if let Err(why) = show.await {
+            tracing::warn!("Nobody hears that a question had no answer: {why}");
+        }
+    });
+}
+
+/// The title and the text. The sentence has names of strangers in it.
+fn about_nobody(said: &str) -> (&'static str, String) {
+    let said = plain(&doma_guard::clean(said, 300));
+    let text = format!("{said} Let it try again while you are here.");
+    ("Nobody answered", text)
+}
+
 async fn clicked(
     offer: &Offer,
     closed: tokio::sync::oneshot::Receiver<()>,
@@ -143,6 +173,17 @@ async fn clicked(
 mod tests {
     use super::*;
     use doma_keys::firefox::{Choice, Place};
+
+    #[test]
+    fn it_says_what_nobody_has_allowed() {
+        let (title, text) =
+            about_nobody("Claude Code in <b>shop</b>\nwanted to push to github.com.");
+        assert_eq!(title, "Nobody answered");
+        assert_eq!(
+            text,
+            "Claude Code in &lt;b&gt;shop&lt;/b&gt; wanted to push to github.com. Let it try again while you are here."
+        );
+    }
 
     #[test]
     fn it_says_what_happens() {

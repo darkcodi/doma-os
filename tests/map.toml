@@ -43,6 +43,7 @@ taskbar = [
 minesweeper = ["doma-minesweeper", "doma-taskbar"]
 solitaire = ["doma-solitaire", "doma-taskbar"]
 devices = ["doma-devices", "doma-about", "doma-search", "doma-settings", "doma-taskbar"]
+loose-keys = ["doma-loose-keys-app", "doma-loose-keys", "doma-key-finder"]
 events = ["doma-events", "doma-search", "doma-settings", "doma-taskbar"]
 keys-desk = ["doma-keys-desk", "doma-keys", "doma-notifications", "doma-notepad", "doma-taskbar"]
 known-holes = ["doma-known-holes-app", "doma-known-holes", "doma-lookout", "doma-notifications", "doma-notepad"]
