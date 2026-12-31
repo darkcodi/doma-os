@@ -92,6 +92,8 @@ function arrived(message) {
     waiting.delete(message.number);
     rest();
   } else if (message.do === "button") {
+    // In the colors of what is selected. The usual red would say that something is wrong.
+    browser.action.setBadgeBackgroundColor({ tabId: message.tab, color: "#0a246a" });
     browser.action.setBadgeText({ tabId: message.tab, text: message.text });
   } else {
     // Only to the very document that asked, and not to what has taken its place in the tab.

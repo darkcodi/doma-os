@@ -113,7 +113,7 @@ fn title(id: &Id, rows: &[Row]) -> Option<String> {
     Some(clean(&row.title, 60))
 }
 
-fn listed(names: &[String]) -> String {
+pub fn listed(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
