@@ -92,7 +92,7 @@ impl Secrets {
     /// Another computer has let this one in on this list, and its recovery key vouches for that: the code that both screens have shown if
     /// nobody was in between. Changes nothing and believes nothing yet, see [`Secrets::believe`].
     pub fn let_in_with(&self, list: &str) -> Result<Option<String>> {
-        let keys = Keys::parse(list)?;
+        let keys = Keys::parse_from_others(list)?;
         let computers = circle(&keys)
             .map(|(_, computers)| computers)
             .unwrap_or_default();
@@ -103,7 +103,7 @@ impl Secrets {
     /// Whether this computer is one of those on this list, as far as it believes that.
     pub fn is_in(&self, list: &str) -> Result<bool> {
         let memory = self.private.memory()?.unwrap_or_default();
-        let keys = Keys::parse(list)?;
+        let keys = Keys::parse_from_others(list)?;
         let believes = memory.knows_somebody() || !self.is_pair();
         Ok(believes && trust::judge(&keys, &memory, &self.me.public).allowed)
     }

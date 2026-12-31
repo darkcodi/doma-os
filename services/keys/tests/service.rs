@@ -894,3 +894,21 @@ fn words_that_come_to_a_full_disk_open_it_once_there_is_room() {
     assert_eq!(typed(&service), Ok(Reply::Done));
     assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
 }
+
+/// How far the other computers were, or when something was used last, isn't worth a closed vault. Nobody has typed the 24 words here, so nothing
+/// else would open it.
+#[test]
+fn a_damaged_note_closes_nothing() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    for name in ["seen", "here.sealed", "check"] {
+        for damaged in ["", "half"] {
+            fs::write(computer.path(name), damaged).unwrap();
+            let service = computer.restarts();
+            assert_eq!(sign_in(&service, "amber"), State::Open, "{name}");
+            assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+        }
+    }
+}

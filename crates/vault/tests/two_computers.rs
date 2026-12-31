@@ -1394,6 +1394,65 @@ fn a_stranger_cant_let_a_computer_in() {
     assert_eq!(new.field(&bank, "password").as_deref(), Some("b"));
 }
 
+/// Everybody with the repository can write into the list of computers, and nothing of that counts without a signature. It must not get into our own
+/// list either: that one would grow with each look, until nobody can read it any more, and with it this computer couldn't open its entries.
+#[test]
+fn nobody_with_the_repository_can_fill_the_list_of_computers() {
+    const LIST: &str = "secrets/keys.toml";
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    let good = pc.get(&host);
+    let list = String::from_utf8(good[LIST].clone()).unwrap();
+    let mut asks = Computer::begun("x");
+    let (_, asked) = asks.vault().ask(&good).unwrap();
+    let asked = String::from_utf8(asked[LIST].clone()).unwrap();
+    let own = asked.split("[asking.x]\n").nth(1).unwrap();
+    let valid = list.split("proofs = [\"").nth(1).unwrap();
+    let valid = valid.split('"').next().unwrap().to_uppercase();
+    // Small enough for a list of many computers, and as large as a file can be.
+    for (round, count) in [20, 20, 20, 20, 20, 160, 160, 160].into_iter().enumerate() {
+        let more = |what: &str| -> String {
+            let names = (0..count).map(|at| format!("\n[{what}.n{round}-{at}]\n{own}"));
+            names.collect()
+        };
+        // Signatures that are none, and a good one in other letters.
+        let proofs = (0..count * 5).map(|at| format!("\"{:0128x}\", ", round * 1_000 + at));
+        let odd = proofs.collect::<String>() + &format!("\"{}\", ", valid.to_uppercase());
+        let mut there = good.clone();
+        let filled = list.replace("proofs = [", &format!("proofs = [{odd}"));
+        let filled = filled + &more("computers") + &more("asking");
+        assert!(filled.len() < 1 << 20, "{}", filled.len());
+        there.insert(LIST.into(), filled.into_bytes());
+        pc.vault().take_in(&there, START).unwrap();
+        // The new computer waits for an answer, and hears this.
+        let _ = asks.vault().asked(&there, None);
+        (pc, asks) = (pc.reopened(), asks.reopened());
+    }
+    assert_eq!(pc.vault().computers().unwrap(), ["laptop", "pc"]);
+    assert!(matches!(asks.vault().access(), Ok(Access::Asking { .. })));
+    pc.set(&github, "password", "two", START + 1);
+    pc.exchange(&host, START + 1);
+    assert_eq!(pc.get(&host)[LIST], good[LIST]);
+}
+
+/// The file with the list of computers opens nothing, so without it nobody may lose what is here.
+#[test]
+fn a_damaged_list_of_computers_closes_nothing() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    for junk in [&b"schema = "[..], b"\xff", b"[["] {
+        std::fs::write(pc.folder().join("secrets/keys.toml"), junk).unwrap();
+        pc = pc.reopened();
+        assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+        pc.exchange(&host, START);
+        assert_eq!(pc.vault().computers().unwrap(), ["laptop", "pc"]);
+    }
+}
+
 /// The laptop has a newer Doma and has changed an entry that was changed here, too, and nobody has sent that yet.
 #[test]
 fn a_change_from_here_stays_beside_what_a_newer_doma_has_written() {

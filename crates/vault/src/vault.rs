@@ -150,13 +150,23 @@ impl Vault {
         let keys = keys.ok_or(Error::Damaged)?;
         let keys: OwnKeys = serde_json::from_slice(&keys).map_err(|_| Error::Damaged)?;
         let (current, earlier) = keys.open().ok_or(Error::Damaged)?;
-        let seen = own.read(SEEN).map_err(own_failed)?.unwrap_or_default();
+        // How far the others were isn't worth a closed vault. It is written after each look, so it is what a bad disk damages first. The next set
+        // counts like the first one then.
+        let seen = match own.read(SEEN) {
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => None,
+            seen => seen.map_err(own_failed)?,
+        };
+        let seen = seen.unwrap_or_default();
         let mut vault = Vault {
             earlier,
             removing: keys.removing,
             seen: serde_json::from_slice(&seen).unwrap_or_default(),
             ..Vault::with(folder, own, computer, current)?
         };
+        if vault.access().is_err() && !vault.seen.keys.is_empty() {
+            // The list of computers is damaged. It opens nothing here, and the one that both sides had last is as good.
+            write(&folder.join(crate::set::KEYS), vault.seen.keys.as_bytes())?;
+        }
         vault.read_entries()?;
         let updated = vault.read_newer()?;
         // Before an earlier key goes. If the disk is full, for example, the next time does the rest. Nobody is locked out by that.

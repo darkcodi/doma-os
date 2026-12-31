@@ -42,7 +42,7 @@ pub use circle::{Asked, HostKey, Paper, Removed};
 pub use entry::{COMMON, Elsewhere, Entry, ITEM, Stamp, Value};
 pub use export::table;
 pub use import::Imported;
-pub use seal::{Closed, VaultKey};
+pub use seal::{Closed, VaultKey, is_newer};
 pub use set::{Files, Set, digest_of_all as checksum};
 pub use take_in::Notice;
 pub use vault::Vault;

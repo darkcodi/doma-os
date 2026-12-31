@@ -275,6 +275,43 @@ fn reach(
     }
 }
 
+/// Takes away what `others` have brought and nobody has signed whom this computer trusts. Otherwise everybody with the repository could fill the list
+/// of this computer until nobody can read it any more. What was on `ours` stays.
+pub(crate) fn only_signed(both: &mut Keys, ours: &Keys, belief: &Belief) {
+    let signers = belief.recovery.iter().chain(belief.computers.values());
+    let signers: Vec<&Public> = signers.collect();
+    both.computers.retain(|name, entry| {
+        let own = ours.computers.get(name);
+        let own = own.filter(|own| own.same_key(entry));
+        let Some(public) = entry.public() else {
+            return own.is_some();
+        };
+        if own.is_none() && belief.computers.get(name) != Some(&public) {
+            return false;
+        }
+        let has_signed = |name: &str, proof: &str| {
+            // In capital letters, the same signature would be another one each time.
+            !proof.bytes().any(|letter| letter.is_ascii_uppercase())
+                && signers
+                    .iter()
+                    .any(|signer| signer.vouched(Role::Computer, name, &public, proof))
+        };
+        let mut names = std::mem::take(&mut entry.formerly);
+        names.retain(|name| {
+            let is_signed = || entry.proofs.iter().any(|proof| has_signed(name, proof));
+            own.is_some_and(|own| own.formerly.contains(name))
+                || check_computer(name).is_ok() && is_signed()
+        });
+        entry.proofs.retain(|proof| {
+            own.is_some_and(|own| own.proofs.contains(proof))
+                || has_signed(name, proof)
+                || names.iter().any(|name| has_signed(name, proof))
+        });
+        entry.formerly = names;
+        true
+    });
+}
+
 /// The computers on the list that follow from the recovery key alone.
 pub(crate) fn follow(
     keys: &Keys,

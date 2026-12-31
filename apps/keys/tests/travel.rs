@@ -542,6 +542,62 @@ fn everything_goes_back_to_where_it_was() {
     again.picture("back", "f-7-back-again");
 }
 
+/// Nearly every computer has a key named `id_ed25519`, and one key can have another name on each of them. The public halves have stayed, and
+/// they say what belongs where on this one.
+#[test]
+fn each_computer_gets_its_own_key_back_under_its_own_name() {
+    let home = tempfile::tempdir().unwrap();
+    let ssh = home.path().join(".ssh");
+    std::fs::create_dir(&ssh).unwrap();
+    let keys = Fake::new();
+    let half = |number: &str| {
+        let number = number.repeat(43);
+        format!("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI{number}")
+    };
+    let key = |title: &str, number: &str| {
+        NewEntry::ssh_key(title, Secret::new(format!("private {number}\n")))
+            .with(field::PUBLIC_KEY, &half(number))
+    };
+    // By their titles, the one of the other computer comes first.
+    keys.add(key("a laptop", "1").moved_from("~/.ssh/id_ed25519"));
+    keys.add(key("this computer", "2").moved_from("~/.ssh/id_ed25519"));
+    keys.add(key("shared", "3").moved_from("~/.ssh/name-over-there"));
+    for (name, number) in [("id_ed25519", "2"), ("work", "3")] {
+        let line = format!("{} sam\n", half(number));
+        std::fs::write(ssh.join(format!("{name}.pub")), line).unwrap();
+    }
+    keys.add(NewEntry::ssh_key("New", Secret::new("made here")));
+
+    back::at_home(home.path());
+    let mut stage = stage(keys, None, back::open);
+    let said = stage.all_words("back");
+    let without = "One SSH key was never in a file";
+    assert!(said.contains(without), "{said}");
+    stage.click("back.begin");
+    let said = stage.all_words("back");
+    assert!(said.contains("Everything is back"), "{said}");
+    assert!(said.contains(without), "{said}");
+    let mut found: Vec<(String, String)> = std::fs::read_dir(&ssh)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .filter(|path| path.extension().is_none())
+        .map(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(path).unwrap())
+        })
+        .collect();
+    found.sort();
+    let found: Vec<(&str, &str)> = found.iter().map(|(a, b)| (&**a, &**b)).collect();
+    assert_eq!(
+        found,
+        [
+            ("id_ed25519", "private 2\n"),
+            ("id_ed25519-a-laptop", "private 1\n"),
+            ("work", "private 3\n"),
+        ]
+    );
+}
+
 /// The owner has clicked **Not now** when they typed the words, and has added the line only later.
 #[test]
 fn the_paper_can_get_to_the_repository_later_as_well() {

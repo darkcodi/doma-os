@@ -74,7 +74,7 @@ impl Entry {
         self.key == public.key && self.signer == public.signer
     }
 
-    fn same_key(&self, other: &Entry) -> bool {
+    pub fn same_key(&self, other: &Entry) -> bool {
         self.key == other.key && self.signer == other.signer
     }
 }
@@ -122,6 +122,28 @@ impl Keys {
             return Err(Error::Newer);
         }
         toml::from_str(text).map_err(wrong)
+    }
+
+    /// The same for a list that somebody else may have written, which everybody with the repository can. One for hundreds of computers would only keep
+    /// this one busy: each signature gets compared with each name and each key.
+    pub fn parse_from_others(text: &str) -> Result<Keys> {
+        const LONGEST: usize = 256 << 10;
+        const MOST: usize = 2_000;
+        let too_long = || {
+            Error::Other(format!(
+                "{FILE} in your repository can't be yours. It has far too much in it."
+            ))
+        };
+        if text.len() > LONGEST {
+            return Err(too_long());
+        }
+        let keys = Keys::parse(text)?;
+        let entries = keys.recovery.iter().chain(keys.computers.values());
+        let signatures = entries.map(|entry| entry.proofs.len() * (1 + entry.formerly.len()));
+        match signatures.sum::<usize>() > MOST {
+            true => Err(too_long()),
+            false => Ok(keys),
+        }
     }
 
     pub fn text(&self) -> Result<String> {

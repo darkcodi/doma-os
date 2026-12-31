@@ -30,11 +30,14 @@ zeroize = "1.9"
 
 [dev-dependencies]
 doma-addon-signing = { path = "../../crates/addon-signing" }
-doma-guard.workspace = true
+doma-guard = { workspace = true, features = ["fake"] }
 doma-keys = { workspace = true, features = ["fake"] }
+doma-keys-1password = { path = "../keys-1password", features = ["fake"] }
 doma-keys-service = { path = "../keys" }
 doma-log.workspace = true
+doma-one-password = { workspace = true, features = ["fake"] }
 doma-screens.workspace = true
 doma-who.workspace = true
 rustix.workspace = true
 tempfile.workspace = true
+tokio.workspace = true
