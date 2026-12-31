@@ -264,8 +264,9 @@ impl Vault {
             return Ok(Asked::LetIn);
         }
         let mine = text(&read(&self.folder.join(KEYS))?);
-        // Its question isn't there yet, or it is and somebody has turned it away.
-        let both = doma_secrets::add_keys(&list, &mine)?;
+        // Its question isn't there yet, or it is and somebody has turned it away. Everything else comes from there each time, or this list would
+        // only ever grow.
+        let both = doma_secrets::add_keys(&list, &self.secrets.own_question(&mine)?)?;
         write(&self.folder.join(KEYS), both.as_bytes())?;
         if !matches!(self.access()?, doma_secrets::Access::Asking { .. }) {
             return Ok(Asked::Declined);
@@ -281,6 +282,8 @@ impl Vault {
     /// Asks the owner's other computers to be let in, and says what to send. The [code](Vault::code) is for both screens.
     pub fn ask(&mut self, there: &Files) -> Result<(Asking, Files)> {
         let list = there.get(KEYS).ok_or(Error::NothingThere)?;
+        // Nobody could read one that is far too long.
+        self.secrets.let_in_with(&text(list))?;
         write(&self.folder.join(KEYS), list)?;
         if let Some(key) = there.get(KEY) {
             write(&self.folder.join(KEY), key)?;

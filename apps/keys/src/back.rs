@@ -6,6 +6,7 @@
 
 use crate::part::{self, Msg, Part as Window, Stays};
 use doma_guard::clean;
+use doma_key_programs::keys::public_of;
 use doma_key_programs::moving::{self, Places};
 use doma_keys::{
     Client, Details, Event as Happened, Id, Kind, Reason, Refusal, Reply, Request, Row, Secret,
@@ -13,6 +14,7 @@ use doma_keys::{
 };
 use doma_toolkit::*;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -53,6 +55,8 @@ struct Item {
     title: String,
     /// `~/.ssh/id_ed25519`
     place: String,
+    /// The computer on which it was there.
+    on_computer: String,
     icon: &'static str,
     how: How,
     on: bool,
@@ -112,6 +116,8 @@ pub struct Back {
     home: Option<Home>,
     step: Step,
     items: Vec<Item>,
+    /// So many SSH keys were never in a file.
+    without: usize,
     chosen: Selection,
     trouble: String,
     notes: Vec<String>,
@@ -123,6 +129,7 @@ pub fn open() -> Option<Box<dyn Window>> {
         home: Home::here(),
         step: Step::Looks,
         items: Vec::new(),
+        without: 0,
         chosen: Selection::none(),
         trouble: String::new(),
         notes: Vec::new(),
@@ -130,7 +137,7 @@ pub fn open() -> Option<Box<dyn Window>> {
     }))
 }
 
-struct Found(Result<Vec<Item>, String>);
+struct Found(Result<(Vec<Item>, usize), String>);
 struct One {
     at: usize,
     came: Came,
@@ -140,11 +147,10 @@ struct One {
 /// Where an entry was, if there is a way back for it.
 fn item_of(places: &Places, details: &Details) -> Option<Item> {
     let row = &details.row;
-    let was_in = details
-        .fields
-        .iter()
-        .find(|field| field.name == field::WAS_IN)
-        .and_then(|field| field.value.clone());
+    let mut fields = details.fields.iter();
+    let was_in = fields.find(|field| field.name == field::WAS_IN);
+    let on_computer = was_in.map(|field| field.on.clone()).unwrap_or_default();
+    let was_in = was_in.and_then(|field| field.value.clone());
     let whole = |short: &str| match short.strip_prefix("~/") {
         Some(rest) => places.home.join(rest),
         None => PathBuf::from(short),
@@ -197,6 +203,7 @@ fn item_of(places: &Places, details: &Details) -> Option<Item> {
         id: Some(row.id.clone()),
         title: clean(&row.title, 80),
         place: clean(&place, 120),
+        on_computer,
         icon,
         how,
         on: true,
@@ -204,15 +211,77 @@ fn item_of(places: &Places, details: &Details) -> Option<Item> {
     })
 }
 
-fn look(keys: &mut Client, places: &Places) -> Result<Vec<Item>, Refusal> {
+/// Gives each SSH key the place that it had on **this** computer. An entry only knows where it was on the one where it moved in first, and nearly
+/// every computer has a key named `id_ed25519`. The public halves have stayed, and they say it.
+fn on_this_computer(places: &Places, items: &mut [Item], computer: &str) {
+    let files = std::fs::read_dir(places.home.join(".ssh"));
+    let files = files
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|file| file.path());
+    let halves = files.filter(|path| path.extension().is_some_and(|kind| kind == "pub"));
+    let mut halves: Vec<(PathBuf, Vec<u8>)> = halves
+        .filter_map(|path| {
+            let half = public_of(&std::fs::read_to_string(&path).ok()?)?;
+            Some((path.with_extension(""), half))
+        })
+        .collect();
+    halves.sort();
+    let mut taken: BTreeSet<PathBuf> = halves.iter().map(|(path, _)| path.clone()).collect();
+    let mut others = Vec::new();
+    for (at, item) in items.iter_mut().enumerate() {
+        let How::File { path, public, .. } = &mut item.how else {
+            continue;
+        };
+        let half = public_of(public);
+        let own = halves
+            .iter()
+            .filter(|(_, other)| Some(other) == half.as_ref());
+        let own: Vec<&PathBuf> = own.map(|(path, _)| path).collect();
+        match own.first() {
+            Some(_) if own.contains(&&*path) => {}
+            Some(first) => {
+                path.clone_from(first);
+                item.place = clean(&places.short(path), 120);
+            }
+            None => others.push(at),
+        }
+    }
+    others.sort_by_key(|at| items[*at].on_computer != computer);
+    for at in others {
+        let item = &mut items[at];
+        let How::File { path, .. } = &mut item.how else {
+            continue;
+        };
+        if taken.insert(path.clone()) {
+            continue;
+        }
+        // It belongs to another key here, so this one goes beside it.
+        let letters = item.title.to_lowercase();
+        let words = letters.split(|letter: char| !letter.is_ascii_alphanumeric());
+        let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+        let mut beside = path.as_os_str().to_owned();
+        beside.push(format!("-{}", words.join("-")));
+        *path = beside.into();
+        item.place = clean(&places.short(path), 120);
+    }
+}
+
+/// What can go back, and how many SSH keys were never in a file.
+fn look(keys: &mut Client, places: &Places) -> Result<(Vec<Item>, usize), Refusal> {
     let is_wanted = |row: &Row| row.deleted.is_none() && !matches!(row.kind, Kind::Login);
-    let mut items = Vec::new();
+    let (mut items, mut without) = (Vec::new(), 0);
     for row in keys.rows()?.into_iter().filter(is_wanted) {
         // Another window can have deleted it meanwhile.
         if let Ok(details) = keys.details(&row.id) {
-            items.extend(item_of(places, &details));
+            let item = item_of(places, &details);
+            without += usize::from(item.is_none() && row.kind == Kind::SshKey);
+            items.extend(item);
         }
     }
+    let computer = keys.status()?.computer;
+    on_this_computer(places, &mut items, &computer);
     items.sort_by_key(|item| (item.icon, item.title.to_lowercase()));
     let files = match keys.ask(&Request::OldFiles) {
         Ok(Reply::Files(files)) => files.0.len(),
@@ -223,13 +292,14 @@ fn look(keys: &mut Client, places: &Places) -> Result<Vec<Item>, Refusal> {
             id: None,
             title: "Passwords of apps from before Doma Keys".into(),
             place: "~/.local/share/keyrings".into(),
+            on_computer: String::new(),
             icon: "key",
             how: How::Apps,
             on: true,
             came: Came::NotYet,
         });
     }
-    Ok(items)
+    Ok((items, without))
 }
 
 /// A new file for the owner alone, on the disk before anybody hears of it. `false`: there is one with this name.
@@ -431,13 +501,25 @@ impl Back {
                 paragraph("From then on, every program that you start can read these files.")
                     .soft()
                     .margins(6.0, 0.0, 0.0, 0.0),
-                self.says(),
-            ],
+            ]
+            .into_iter()
+            .chain(self.without())
+            .chain([self.says()]),
             [
                 button("back.begin", "Put back").on_return().enabled(any),
                 button("back.close", "Cancel").on_escape(),
             ],
         )
+    }
+
+    /// Whoever leaves Doma Keys for good would miss these.
+    fn without(&self) -> Option<View> {
+        let said = match self.without {
+            0 => return None,
+            1 => "One SSH key was never in a file of yours, so it stays here. File, Export… saves it as one.".into(),
+            many => format!("{many} SSH keys were never in a file of yours, so they stay here. File, Export… saves them as files."),
+        };
+        Some(paragraph(said).margins(6.0, 0.0, 0.0, 0.0))
     }
 
     fn says(&self) -> View {
@@ -508,6 +590,7 @@ impl Back {
             .into_iter()
             .chain(lines)
             .chain(notes)
+            .chain(self.without())
             .chain([paragraph(next).soft().margins(6.0, 0.0, 0.0, 0.0)]),
             again
                 .into_iter()
@@ -537,7 +620,9 @@ impl Window for Back {
                 "info",
                 [paragraph(
                     "Nothing in Doma Keys came from a file of yours, so nothing has to go back.",
-                )],
+                )]
+                .into_iter()
+                .chain(self.without()),
                 [button("back.close", "Close").on_return().on_escape()],
             ),
             Step::List => self.list(cx),
@@ -603,7 +688,10 @@ impl Window for Back {
                 FOUND => {
                     if let Ok(found) = done.downcast::<Found>() {
                         match found.0 {
-                            Ok(items) => (self.items, self.step) = (items, Step::List),
+                            Ok((items, without)) => {
+                                (self.items, self.without) = (items, without);
+                                self.step = Step::List;
+                            }
                             Err(why) => self.trouble = why,
                         }
                     }
