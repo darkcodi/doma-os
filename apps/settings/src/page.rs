@@ -20,6 +20,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 /// Something that runs beside the window until it is done.
 pub type Work = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -198,6 +199,8 @@ pub enum Wish<M> {
     Report(Fault),
     /// Puts text on the clipboard.
     Copy(String),
+    /// Lends private text to the clipboard, which has it only for as long as the page does.
+    CopyPrivate(Arc<Zeroizing<String>>),
     /// Gives a control the keyboard focus, and brings it into sight.
     Focus { window: String, id: String },
     /// Opens the menu of a control.
@@ -293,6 +296,12 @@ impl<M: Send + 'static> Cx<M> {
         self.wishes.push(Wish::Copy(text.into()));
     }
 
+    /// For a password and the like. The clipboard has it until the page lets go of it, and clipboard managers hear that it
+    /// is a secret.
+    pub fn copy_private(&mut self, text: &Arc<Zeroizing<String>>) {
+        self.wishes.push(Wish::CopyPrivate(text.clone()));
+    }
+
     /// `id` is the whole ID, such as `settings.shortcut.keys`.
     pub fn focus(&mut self, id: impl Into<String>) {
         self.focus_in(WINDOW, id);
@@ -366,6 +375,7 @@ impl<M: Send + 'static> Cx<M> {
                 Wish::Raise(window) => Wish::Raise(window),
                 Wish::Report(fault) => Wish::Report(fault),
                 Wish::Copy(text) => Wish::Copy(text),
+                Wish::CopyPrivate(text) => Wish::CopyPrivate(text),
                 Wish::Focus { window, id } => Wish::Focus { window, id },
                 Wish::Menu { window, id } => Wish::Menu { window, id },
                 Wish::Reveal { window, list, row } => Wish::Reveal { window, list, row },

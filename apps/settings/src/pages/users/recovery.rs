@@ -7,11 +7,13 @@ use crate::service::Fault;
 use doma_bus::types::{Access, Secrets};
 use doma_keys::window::{self, Place};
 use doma_secrets::RecoveryKey;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
 /// The window of the steps.
 pub const RECOVERY: &str = "users.recovery";
+/// So long copied words stay in the clipboard, as those of Doma Keys do.
+const MINUTE: Duration = Duration::from_secs(60);
 
 /// The recovery key, step by step. The words are only ever in memory, and are wiped with it.
 pub enum Step {
@@ -22,7 +24,9 @@ pub enum Step {
     Making,
     /// To write down.
     Words {
-        words: Arc<Zeroizing<String>>,
+        words: Zeroizing<String>,
+        /// The clipboard only borrows it, and has it for as long as it is here.
+        copied: Option<Arc<Zeroizing<String>>>,
     },
     /// Typed back, so that a mistake shows now and not when the key is needed.
     Repeat {
@@ -66,6 +70,8 @@ pub enum Msg {
     /// What was typed is a key, or why not.
     Read(u64, Result<Zeroizing<String>, String>),
     Saved(u64, Result<(), Fault>),
+    /// The minute of a copy is over.
+    Over(u64),
 }
 
 #[derive(Default, Debug, Clone, PartialEq)]
@@ -87,6 +93,7 @@ pub struct Recovery {
     reads: Latest,
     step: Option<Step>,
     steps: Latest,
+    copies: Latest,
     /// The key (or absence of one) that the owner saw when starting.
     expected: Option<Status>,
     saving: bool,
@@ -179,9 +186,9 @@ impl Recovery {
                     super::Msg::Recovery(Msg::Made(number, RecoveryKey::generate().words()))
                 });
             }
-            Some(Step::Words { words }) => {
+            Some(Step::Words { words, .. }) => {
                 self.step = Some(Step::Repeat {
-                    words: Arc::unwrap_or_clone(words),
+                    words,
                     typed: Zeroizing::default(),
                     problem: None,
                     busy: false,
@@ -225,13 +232,24 @@ impl Recovery {
         }
     }
 
+    /// **Copy to clipboard.** They are there for a minute at most, and go with this step before that. A newer copy stays.
+    pub fn copy(&mut self, cx: &mut Cx<super::Msg>) {
+        if let Some(Step::Words { words, copied }) = &mut self.step {
+            let text = copied.insert(Arc::new(words.clone()));
+            cx.copy_private(text);
+            let over = Msg::Over(self.copies.next());
+            cx.after(MINUTE, super::Msg::Recovery(over));
+        }
+    }
+
     /// Back to the words, to look at them once more.
     pub fn back(&mut self) {
         self.step = match self.step.take() {
             Some(Step::Repeat {
                 words, busy: false, ..
             }) => Some(Step::Words {
-                words: Arc::new(words),
+                words,
+                copied: None,
             }),
             other => other,
         };
@@ -323,7 +341,8 @@ impl Recovery {
             Msg::Made(number, words) => {
                 if self.steps.is(number) && matches!(self.step, Some(Step::Making)) {
                     self.step = Some(Step::Words {
-                        words: Arc::new(words),
+                        words,
+                        copied: None,
                     });
                 }
             }
@@ -357,7 +376,12 @@ impl Recovery {
                     }
                 }
             }
-            Msg::Status(..) | Msg::Read(..) => {}
+            Msg::Over(number) if self.copies.is(number) => {
+                if let Some(Step::Words { copied, .. }) = &mut self.step {
+                    *copied = None;
+                }
+            }
+            Msg::Status(..) | Msg::Read(..) | Msg::Over(_) => {}
         }
     }
 }
@@ -412,7 +436,7 @@ mod tests {
 
     fn words(bench: &Bench) -> String {
         match page(bench).step() {
-            Some(Step::Words { words }) => words.to_string(),
+            Some(Step::Words { words, .. }) => words.to_string(),
             other => panic!("no words: {other:?}"),
         }
     }

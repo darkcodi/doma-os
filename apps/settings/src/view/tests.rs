@@ -664,6 +664,50 @@ fn recovery_copy_is_withdrawn_on_lock_and_cancel_but_a_later_copy_stays() {
 }
 
 #[test]
+fn the_copied_recovery_key_leaves_the_clipboard_after_a_minute() {
+    const MINUTE: Duration = Duration::from_secs(60);
+    let mut screen = Screen::at(Fake::new(), "doma:settings/users");
+    screen.click("settings.users.recovery-key");
+    screen.click("settings.recovery.next");
+    let expected = words(&screen.app.tree());
+    screen.click("settings.recovery.copy");
+    screen.app.pass(MINUTE / 2);
+    assert!(screen.app.clipboard() == &expected);
+    // A second click starts the minute again.
+    screen.click("settings.recovery.copy");
+    screen.app.pass(MINUTE * 3 / 4);
+    assert!(screen.app.clipboard() == &expected);
+    screen.app.pass(MINUTE / 4);
+    assert!(screen.app.clipboard().is_empty());
+    // They still show, for whoever writes them down, and can be copied once more.
+    assert!(words(&screen.app.tree()) == expected);
+    screen.click("settings.recovery.copy");
+    assert!(screen.app.clipboard() == &expected);
+    screen.app.others_copy(doma_toolkit::Carried::text("newer"));
+    screen.app.pass(MINUTE);
+    assert_eq!(screen.app.clipboard(), "newer");
+}
+
+#[test]
+fn the_copied_recovery_key_goes_with_its_window() {
+    type Leaves = fn(&mut Screen);
+    let ways: [Leaves; 3] = [
+        |screen| screen.app.close("users.recovery"),
+        |screen| screen.app.close("users"),
+        |screen| screen.click("settings.recovery.next"),
+    ];
+    for leaves in ways {
+        let mut screen = Screen::at(Fake::new(), "doma:settings/users");
+        screen.click("settings.users.recovery-key");
+        screen.click("settings.recovery.next");
+        screen.click("settings.recovery.copy");
+        assert!(!screen.app.clipboard().is_empty());
+        leaves(&mut screen);
+        assert!(screen.app.clipboard().is_empty());
+    }
+}
+
+#[test]
 fn an_address_is_saved_with_return_and_checked() {
     let fake = Fake::new();
     fake.world().repositories.insert(

@@ -469,6 +469,7 @@ pub fn event(page: &mut Users, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
             page.recovery.close()
         }
         ("", What::Close | What::Cancel) if event.window == RECOVERY => page.recovery.close(),
+        (recovery::COPY, What::Activate) => page.recovery.copy(cx),
         ("settings.recovery.back", What::Activate) => page.recovery.back(),
         ("settings.recovery.next", What::Activate) | (recovery::TYPED, What::Submit) => {
             page.recovery.next(cx)
