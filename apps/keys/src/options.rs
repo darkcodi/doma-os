@@ -180,8 +180,10 @@ impl Part for Options {
     fn view(&self, _: &ViewCx) -> View {
         let waits = self.before.is_none() || self.saving;
         let choice = |id: &str, words: &str, more: &str, on: bool| {
+            // The words below it are still for reading.
+            let is_grey = waits || id == "firefox" && self.add_on == AddOn::NotYet;
             column([
-                check_box(format!("options.{id}"), words, on).disabled(waits),
+                check_box(format!("options.{id}"), words, on).disabled(is_grey),
                 paragraph(more).soft().margins(0.0, 0.0, 0.0, 19.0),
             ])
             .gap(1.0)
@@ -214,7 +216,7 @@ impl Part for Options {
                 },
                 firefox,
             )
-            .disabled(!self.now.programs || is_missing),
+            .disabled(!self.now.programs),
         ])
         .gap(10.0)
         .align(Align::Stretch);

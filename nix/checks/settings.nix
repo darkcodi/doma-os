@@ -1157,7 +1157,9 @@ let
           (lib.elem "/var/lib/doma-keys" (kept plain))
           (addOn plain)
           (addOn off)
-          (addOn (configWith { setup.keys.firefox = false; }))
+          (addOn (configWith {
+            setup.keys.firefox = false;
+          }))
         ];
         expected = [
           (

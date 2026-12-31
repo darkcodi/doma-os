@@ -3,6 +3,7 @@
 use super::Fake;
 use crate::entry::NewEntry;
 use crate::firefox::{Choice, Offer, Place, What};
+use crate::one_password::Standing;
 use crate::request::Inside;
 use crate::status::{About, AddOn, Hint, State, Travel, Why};
 use crate::{Core, Secret};
@@ -163,8 +164,11 @@ impl Fake {
 
     /// Nobody waits for the answer.
     fn offers(&self, place: Place, site: &str, user: &str, choices: Vec<Choice>) {
+        let is_new = choices.iter().any(|one| one.what == What::NewPasskey);
+        let has_phone = self.world().status.one_password != Standing::Off;
         self.shows(Offer {
             user: user.into(),
+            isnt_on_phone: is_new && has_phone,
             ..Offer::new(place, 0, site, choices)
         });
     }
