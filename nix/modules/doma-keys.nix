@@ -133,7 +133,8 @@ in
           FileDescriptorStorePreserve = "yes";
 
           # Nothing of it gets onto a disk by itself.
-          LimitCORE = 0;
+          # With 0, systemd would still write the words and the environment of a crash into the journal.
+          LimitCORE = 1;
           MemorySwapMax = 0;
           # An import or the whole set at once needs the most. Argon2 takes 64 MB.
           MemoryMax = "768M";

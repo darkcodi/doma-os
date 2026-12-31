@@ -576,6 +576,13 @@ impl Visit {
 
     /// The logins for this site, the best one first. Then the one that was used last, and then the oldest.
     fn logins(&self, site: &Site) -> Vec<(Fits, Row)> {
+        let mut all = self.all_logins(site);
+        all.retain(|(_, row)| !row.is_put_away());
+        all
+    }
+
+    /// Also those that somebody has put away in 1Password. They aren't offered, but they are no news either.
+    fn all_logins(&self, site: &Site) -> Vec<(Fits, Row)> {
         let rows = self.core.rows().into_iter();
         let rows = rows.filter(|row| row.kind == Kind::Login && row.deleted.is_none());
         let mut found: Vec<(Fits, Row)> = rows
@@ -603,7 +610,11 @@ impl Visit {
         let mut rows: Vec<Line> = Vec::new();
         for (fits, row) in logins
             .iter()
-            .filter(|(_, row)| !is_code || row.has_code)
+            // What only has a passkey has nothing to fill in. Its row comes below, if the page waits for it.
+            .filter(|(_, row)| match is_code {
+                true => row.has_code,
+                false => row.has_password || row.has_code || row.passkeys.is_empty(),
+            })
             .take(ROWS)
         {
             let own = |row: &Row| match row.user.trim() {
@@ -967,7 +978,7 @@ impl Visit {
 
     /// What is new about this. `None` if it is known, or if nobody can say which login it belongs to.
     fn news(&self, site: &Site, user: &str, password: &Secret) -> Option<News> {
-        let logins = self.logins(site);
+        let logins = self.all_logins(site);
         let has = |row: &Row, name: &str| self.core.has(&row.id, name, password);
         let made = logins.iter().find(|(_, row)| has(row, field::NEW_PASSWORD));
         if let Some((_, row)) = made {
