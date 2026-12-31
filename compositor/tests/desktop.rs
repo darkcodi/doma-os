@@ -1153,6 +1153,30 @@ mod keys_list {
         assert_eq!(heard(&mut desk), [ListKey::Enter]);
     }
 
+    /// The window about a passkey is an ordinary one, and Enter in it signs somebody in at a website.
+    #[test]
+    fn a_keyboard_that_a_program_has_made_answers_no_question_about_a_passkey() {
+        let session = start(&["800x600"]);
+        let mut part = App::connect(&session.shell_socket());
+        part.window("keys-desk", (400, 200), WHITE);
+        session.rest();
+        part.take();
+        session.call(|state| state.next_key_is_by_program(true));
+        session.tap(keys::RETURN);
+        assert_eq!(typed(&mut part), [0_u32; 0]);
+        session.call(|state| state.next_key_is_by_program(false));
+        session.tap(keys::RETURN);
+        assert_eq!(typed(&mut part), [keys::RETURN]);
+        // Tools that give keys another meaning go on working everywhere else, also in a program that only calls itself that.
+        let mut other = session.app();
+        other.window("keys-desk", (300, 200), RED);
+        session.rest();
+        other.take();
+        session.call(|state| state.next_key_is_by_program(true));
+        session.tap(keys::RETURN);
+        assert_eq!(typed(&mut other), [keys::RETURN]);
+    }
+
     #[test]
     fn it_can_ask_what_is_in_front() {
         let (session, _app, _part, mut desk) = opened();

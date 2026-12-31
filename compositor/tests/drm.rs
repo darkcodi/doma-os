@@ -530,6 +530,40 @@ fn a_trackpoint_has_its_own_speed_and_a_middle_button_that_scrolls() {
     assert!(quiet, "it still clicks");
 }
 
+/// With `/dev/uinput`, a program could click by itself where a click signs somebody in.
+#[test]
+#[ignore = "takes over the displays"]
+fn a_mouse_that_a_program_has_made_answers_no_question_about_a_passkey() {
+    let Some(session) = session(|_| {}) else {
+        return;
+    };
+    let mut app = session.app();
+    app.window("One", (300, 200), RED);
+    let mut part = app::App::connect(&session.shell_socket());
+    part.window("keys-desk", (300, 200), RED);
+    session.rest();
+    session.put("One", 0, 0);
+    session.put("keys-desk", 400, 0);
+    let mouse = Mouse::plug_in();
+    wait(&session, "the mouse is there", |_| {
+        written(&format!("{} is there", Mouse::NAME)) > 0
+    });
+    let click = |name: &str| {
+        let (x, y, ..) = session.place(name);
+        let middle = (f64::from(x + 100), f64::from(y + 100));
+        session.call(move |state| state.input(motion(middle.0, middle.1)));
+        session.rest();
+        mouse.press(touchpad::LEFT, true);
+        mouse.press(touchpad::LEFT, false);
+    };
+    click("keys-desk");
+    click("One");
+    let pressed = Seen::Button(touchpad::LEFT.into(), true);
+    app.until("it clicks everywhere else", |app| app.saw(&pressed));
+    part.roundtrip();
+    assert!(!part.saw(&pressed), "a program has said yes");
+}
+
 #[test]
 #[ignore = "takes over the displays"]
 fn a_touchpad_rests_beside_a_mouse_and_not_beside_a_trackpoint() {

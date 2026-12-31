@@ -405,13 +405,15 @@ fn what_comes_from_the_phone_can_be_chosen_once_somebody_has_seen_it() {
     assert!(trial.has_list() && hears.try_recv().is_err());
     let shared = Choice {
         shared: "Family".into(),
-        ..Choice::of(Row::Login, "everybody")
+        ..Choice::of(Row::Login, "everybody at home who watches films")
     };
     trial.brings(&offer, vec![shared]);
-    assert_eq!(trial.desk.node("keys-desk.row.2").bounds, place);
+    let after = trial.desk.node("keys-desk.row.2").bounds;
+    assert_eq!((after.x, after.y), (place.x, place.y));
+    assert!(after.width > place.width, "the new one needs more room");
     assert_eq!(
         trial.desk.node("keys-desk.row.3").name,
-        "everybody, shared in Family"
+        "everybody at home who watches films, shared in Family"
     );
     trial.desk.pass(Duration::from_secs(1));
     trial.key(ListKey::Enter);
@@ -479,4 +481,64 @@ fn only_1password_that_waits_for_the_owner_asks_what_is_in_front() {
     trial.says(status(Standing::WantsYou));
     trial.desk.pass(ANSWERS + FIRST);
     assert!(!trial.has_list());
+}
+
+#[test]
+fn whoever_changes_their_mind_about_unlocking_hears_nothing_later() {
+    let mut trial = trial();
+    let hears = trial.shows(&passkey(Row::Unlock, "shop.example"));
+    trial.desk.pass(Duration::from_secs(1));
+    trial.desk.click("passkey.yes");
+    assert_eq!(heard(&hears), Some(0));
+    // They close the window of Doma Keys, and the page has given up long ago. Now they work in another program, and it asks again.
+    trial.desk.pass(Place::Window.patience());
+    let offer = passkey(Row::Passkey, "shop.example");
+    let hears = trial.offers(&offer);
+    trial.is_front(&offer, &front(1));
+    assert_eq!(heard(&hears), None);
+}
+
+#[test]
+fn a_narrow_field_has_a_list_in_which_everything_can_be_read() {
+    let mut trial = trial();
+    // What tells these two apart is at their end.
+    let twins = ["10:05", "11:09"].map(|time| {
+        Choice::of(
+            Row::Passkey,
+            &format!("sam@example.org, from 30 December 2026, {time}"),
+        )
+    });
+    let offer = Offer::new(
+        Place::Field([500.0, 300.0, 300.0, 58.0]),
+        FIREFOX,
+        "shop.example",
+        twins.to_vec(),
+    );
+    trial.shows(&offer);
+    let (width, _) = trial.desk.size_of("keys-list");
+    assert!(width > 330.0, "{width}");
+}
+
+#[test]
+fn the_picture_of_a_marked_passkey_can_be_seen() {
+    let mut trial = trial();
+    let offer = Offer::new(
+        Place::Field([500.0, 300.0, 520.0, 58.0]),
+        FIREFOX,
+        "shop.example",
+        vec![Choice::of(Row::Passkey, "sam")],
+    );
+    trial.shows(&offer);
+    let row = trial.desk.node("keys-desk.row.0").bounds;
+    let picture = trial.desk.picture_of("keys-list");
+    // Its 16 dots are at the start of the row.
+    let mut colors: Vec<[u8; 4]> = Vec::new();
+    for y in row.y as usize + 2..row.y as usize + 16 {
+        for x in row.x as usize + 5..row.x as usize + 19 {
+            colors.push(picture.pixels[y * picture.width as usize + x]);
+        }
+    }
+    colors.sort();
+    colors.dedup();
+    assert!(colors.len() > 1, "only {colors:?}");
 }

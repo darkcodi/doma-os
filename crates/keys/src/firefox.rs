@@ -100,6 +100,9 @@ pub struct FromPage {
     pub mediation: String,
     /// As `PublicKeyCredentialRequestOptionsJSON` or `…CreationOptionsJSON`.
     pub options: Value,
+    /// With [`Ask::GetPasskey`] and [`Ask::CreatePasskey`]: somebody has clicked or typed in the page right before. Without that, a tab opens
+    /// only a few windows in a minute.
+    pub clicked: bool,
 }
 
 /// Firefox says all of this, and no page can.

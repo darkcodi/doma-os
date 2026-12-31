@@ -13,7 +13,8 @@
 //! - It only shows something for the window that somebody works in, if that belongs to the Firefox that asks. There is one exception: whoever has
 //!   unlocked Doma Keys for a page that wants a passkey still sees the window of Doma Keys, and gets the passkeys for that page.
 //! - Nothing counts in the first half second, or somebody who is typing or clicking could hit something that they haven't seen yet.
-//! - The keys come from the compositor and only from a real keyboard (`compositor/src/desktop/list.rs`), and the clicks as in every window.
+//! - The keys of the list come from the compositor. Neither there nor in the window about a passkey does a keyboard or a mouse count that a
+//!   program has made (`compositor/src/desktop/list.rs`).
 
 pub mod balloon;
 pub mod link;
@@ -60,6 +61,8 @@ pub enum Msg {
     Balloon(u64, Option<usize>),
     /// The same for the balloon about 1Password.
     OnePassword(bool),
+    /// The time for unlocking Doma Keys for this one is over.
+    Unlocked(u64),
     /// The window about a passkey has been there for a moment.
     Looked(Wait),
     /// The service knows what was clicked.
@@ -84,8 +87,8 @@ pub struct Desk {
     /// What the next answer of the desktop is about.
     waits: Option<Offer>,
     shown: Option<Shown>,
-    /// Somebody unlocks Doma Keys for a passkey at this site, in this Firefox.
-    unlocks: Option<(i32, String)>,
+    /// Somebody unlocks Doma Keys for a passkey at the site of this offer, in the same Firefox.
+    unlocks: Option<Offer>,
     balloon: Option<balloon::Balloon>,
     needs_you: NeedsYou,
 }
@@ -220,6 +223,7 @@ impl Desk {
                     && let How::List(list) = &mut shown.how
                 {
                     list.is_over |= is_over;
+                    list.widens(&shown.offer);
                     // The first one that somebody could choose. They have to see it before it counts, as a new list.
                     if list.marks_first(&shown.offer) {
                         shown.is_seen = false;
@@ -265,8 +269,7 @@ impl Desk {
         let is_theirs = window.is_some_and(|pid| list::is_below(pid as i32, offer.firefox));
         let unlocked = self.unlocks.take();
         let goes_on = offer.place == Place::Window
-            && unlocked
-                .is_some_and(|(firefox, site)| firefox == offer.firefox && site == offer.site);
+            && unlocked.is_some_and(|one| one.firefox == offer.firefox && one.site == offer.site);
         if !is_theirs && !is_wish && !goes_on {
             tracing::warn!("A Firefox that nobody works in wanted to show a list.");
             return self.says(offer.number, None, cx);
@@ -317,7 +320,12 @@ impl App for Desk {
                     let offer = &shown.offer;
                     let choice = row.and_then(|row| offer.choices.get(row));
                     let unlocks = choice.is_some_and(|choice| choice.what == Row::Unlock);
-                    self.unlocks = unlocks.then(|| (offer.firefox, offer.site.clone()));
+                    self.unlocks = unlocks.then(|| offer.clone());
+                    if unlocks {
+                        // So long, the page waits for it. After that, nobody expects a window in front of what they are doing.
+                        let number = offer.number;
+                        cx.after(Place::Window.patience(), Msg::Unlocked(number));
+                    }
                     self.close(row, cx);
                 }
                 return;
@@ -378,6 +386,9 @@ impl App for Desk {
                 {
                     window.looked(wait, cx, Msg::Looked);
                 }
+            }
+            Msg::Unlocked(number) => {
+                self.unlocks.take_if(|unlocks| unlocks.number == number);
             }
             Msg::Said => {}
         }
