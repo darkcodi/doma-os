@@ -148,6 +148,12 @@ pub fn test() {
     ] {
         instead(command);
         sign_in_with("horse");
+        // The lock screen hands the password over, too, and waits for 3 seconds at most.
+        press("meta_l-l");
+        press("spc");
+        shows("lock", id("lock.password").is("focused", true));
+        machine().send_chars("horse\n");
+        shows("lock", id("lock.password").is("gone", true));
         signs_out();
     }
     machine().succeed("systemctl stop doma-keys-sign-in.socket doma-keys-owner.socket");
