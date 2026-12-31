@@ -117,9 +117,76 @@ pub fn title_of_folder(title: &str) -> String {
     cut(title.trim_start_matches(is_order)).into()
 }
 
+/// Firefox keeps the text behind these as it is, up to the first `#`. The crate `url` takes `/* a comment */` at the front for a path and tidies it
+/// up, and then the program in there is another one.
+const TEXTS: [&str; 3] = ["javascript", "data", "about"];
+
 /// An address as Firefox writes it. `None`: it can't read this one, and an import would lose the bookmark.
 pub fn address_of_mark(url: &str) -> Option<String> {
-    Url::parse(url).ok().map(String::from)
+    let text = url.trim_matches(|c| c <= ' ');
+    let text = text.replace(['\t', '\n', '\r'], "");
+    let (scheme, rest) = text.split_once(':')?;
+    let scheme = scheme.to_ascii_lowercase();
+    if !TEXTS.contains(&scheme.as_str()) {
+        return Url::parse(url).ok().map(String::from);
+    }
+    let mut text = scheme + ":";
+    let mut is_behind_hash = false;
+    for byte in rest.bytes() {
+        is_behind_hash |= byte == b'#';
+        let is_kept = match byte {
+            b' ' | b'"' | b'<' | b'>' | b'`' => !is_behind_hash,
+            _ => matches!(byte, b' '..=b'~'),
+        };
+        match is_kept {
+            true => text.push(byte.into()),
+            false => text += &format!("%{byte:02X}"),
+        }
+    }
+    Some(text)
+}
+
+/// The tags of a bookmark as Firefox reads them from a file: with commas between, and none that is too long.
+pub(crate) fn tags_of_mark<'t>(tags: impl IntoIterator<Item = &'t str>) -> Vec<String> {
+    let tags = tags.into_iter().flat_map(|tag| tag.split(','));
+    let tags = tags.map(|tag| tag.trim_matches(is_blank));
+    tags.filter(|tag| !tag.is_empty() && !is_long_tag(tag))
+        .map(String::from)
+        .collect()
+}
+
+pub(crate) fn is_long_tag(tag: &str) -> bool {
+    tag.trim_matches(is_blank).encode_utf16().count() > limits::TAG
+}
+
+/// Which word belongs to which address and form data. **Firefox keeps a word for one address, and one word for the same address with the same form
+/// data.** The last one counts there, and here too.
+#[derive(Default)]
+struct Words {
+    places: BTreeMap<String, (String, String)>,
+    words: BTreeMap<(String, String), String>,
+}
+
+impl Words {
+    fn put(&mut self, url: &str, keyword: &Keyword) {
+        let place = (url.to_string(), keyword.post.clone());
+        let old = self.places.insert(keyword.word.clone(), place.clone());
+        if let Some(old) = old {
+            self.words.remove(&old);
+        }
+        let old = self.words.insert(place, keyword.word.clone());
+        if let Some(old) = old.filter(|old| *old != keyword.word) {
+            self.places.remove(&old);
+        }
+    }
+
+    fn by_address(self) -> BTreeMap<String, Vec<Keyword>> {
+        let mut all: BTreeMap<String, Vec<Keyword>> = BTreeMap::new();
+        for (word, (url, post)) in self.places {
+            all.entry(url).or_default().push(Keyword { word, post });
+        }
+        all
+    }
 }
 
 impl Item {
@@ -252,10 +319,7 @@ impl Tree {
                         if let Some(url) = address_of_mark(&mark.url) {
                             mark.url = url;
                         }
-                        // Firefox writes them with commas between.
-                        let tags = mark.tags.iter().flat_map(|tag| tag.split(','));
-                        let tags = tags.map(|tag| tag.trim_matches(is_blank).to_string());
-                        mark.tags = tags.filter(|tag| !tag.is_empty()).collect();
+                        mark.tags = tags_of_mark(mark.tags.iter().map(String::as_str));
                         for keyword in &mut mark.keywords {
                             keyword.word = keyword.word.trim_matches(is_blank).to_lowercase();
                             keyword.post = keyword.post.trim_matches(is_blank).into();
@@ -275,7 +339,7 @@ impl Tree {
         }
         // Of two spellings of a tag, Firefox keeps the last one.
         let mut tags: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-        let mut keywords: BTreeMap<String, BTreeSet<Keyword>> = BTreeMap::new();
+        let mut words = Words::default();
         for (_, mark) in self.marks() {
             let own = tags.entry(mark.url.clone()).or_default();
             own.extend(
@@ -283,13 +347,15 @@ impl Tree {
                     .iter()
                     .map(|tag| (tag.to_lowercase(), tag.clone())),
             );
-            let own = keywords.entry(mark.url.clone()).or_default();
-            own.extend(mark.keywords.iter().cloned());
+            for keyword in &mark.keywords {
+                words.put(&mark.url, keyword);
+            }
         }
+        let words = words.by_address();
         for root in Root::ALL {
             each_mark(self.root_mut(root), &mut |mark| {
                 mark.tags = tags[&mark.url].values().cloned().collect();
-                mark.keywords = keywords[&mark.url].iter().cloned().collect();
+                mark.keywords = words.get(&mark.url).cloned().unwrap_or_default();
             });
         }
     }
@@ -364,6 +430,8 @@ pub struct Steps {
     pub folders_removed: usize,
     /// Only the order or a line is another one.
     pub is_only_order: bool,
+    /// There was no bookmark before.
+    pub is_first: bool,
 }
 
 impl Steps {
@@ -409,6 +477,7 @@ pub fn steps(from: &Tree, to: &Tree) -> Steps {
         return Steps::default();
     }
     let (mut old, mut new) = (from.marks(), to.marks());
+    let is_first = old.is_empty();
     pairs(&mut old, &mut new, |path, mark| {
         let (title, url, tags, keywords) = mark.content();
         (path.to_string(), title, url, tags, keywords)
@@ -417,6 +486,18 @@ pub fn steps(from: &Tree, to: &Tree) -> Steps {
     let mut changed = pairs(&mut old, &mut new, |_, mark| mark.url.as_str());
     changed.extend(pairs(&mut old, &mut new, |path, mark| {
         (path.to_string(), mark.title.as_str())
+    }));
+    // In another folder, too. Two without a title have nothing in common.
+    changed.extend(pairs(&mut old, &mut new, |_, mark| {
+        let title = mark.title.as_str();
+        (
+            title,
+            if title.is_empty() {
+                mark.url.as_str()
+            } else {
+                ""
+            },
+        )
     }));
     let of =
         |marks: Vec<(String, &Mark)>| marks.into_iter().map(|(_, mark)| mark.clone()).collect();
@@ -445,6 +526,7 @@ pub fn steps(from: &Tree, to: &Tree) -> Steps {
         }
     }
     steps.is_only_order = steps.is_empty();
+    steps.is_first = is_first;
     steps
 }
 
@@ -510,6 +592,87 @@ pub(crate) mod tests {
         );
         assert_eq!(marks[0].1.url, "https://www.rust-lang.org/");
         assert_eq!(marks[0].1.keywords[0].word, "r");
+        let once = tree.clone();
+        tree.tidy();
+        assert_eq!(tree, once, "it changes for ever");
+    }
+
+    /// Each of these was one bookmark in a real Firefox, and something else after the import.
+    #[test]
+    fn code_in_an_address_stays_as_it_is() {
+        for url in [
+            r#"javascript:/* Stars */(function(){document.title=document.title.replace(/./g,"*")})()"#,
+            r#"javascript:/* Up */location.href=location.href+"/../";void 0"#,
+            r#"javascript:(function(){var a = window.x ? "yes" : "no"; if (a < 3) {}})()"#,
+            "data:/a/../b?x y",
+            "about:/a/./b",
+        ] {
+            assert_eq!(address_of_mark(url).as_deref(), Some(url));
+        }
+        // By hand in the file. Firefox makes the same of it.
+        assert_eq!(
+            address_of_mark(" JavaScript:alert('ä\n\u{1}', 1) \u{2} ").as_deref(),
+            Some("javascript:alert('%C3%A4%01', 1)")
+        );
+        assert_eq!(
+            address_of_mark(r##"javascript:$("#a b").text("<>`")"##).as_deref(),
+            Some(r##"javascript:$("#a%20b%22).text(%22%3C%3E%60%22)"##)
+        );
+        assert_eq!(address_of_mark("javascript"), None);
+        // Everywhere else, that is a path.
+        assert_eq!(
+            address_of_mark("https://example.org/a/../b").as_deref(),
+            Some("https://example.org/b")
+        );
+    }
+
+    fn worded(url: &str, tag: &str, words: &[(&str, &str)]) -> Item {
+        let word = |(word, post): &(&str, &str)| Keyword {
+            word: word.to_string(),
+            post: post.to_string(),
+        };
+        Item::Mark(Mark {
+            url: url.into(),
+            tags: vec![tag.into()],
+            keywords: words.iter().map(word).collect(),
+            ..Mark::default()
+        })
+    }
+
+    /// Otherwise an import would never be there as it was meant.
+    #[test]
+    fn what_firefox_cannot_keep_is_gone_before() {
+        let (a, b) = ("https://a.example/", "https://b.example/");
+        let long = "x".repeat(limits::TAG + 1);
+        let mut tree = Tree {
+            toolbar: vec![
+                worded(a, &long, &[("one", ""), ("form", "q=%s")]),
+                worded(b, &long[1..], &[("two", "")]),
+            ],
+            // The address has another word now, and the word another address.
+            menu: vec![worded(a, "", &[("new", "")])],
+            other: vec![worded("https://c.example/", "", &[("two", "")])],
+        };
+        tree.tidy();
+        let words = |mark: &Mark| -> Vec<String> {
+            let words = mark.keywords.iter();
+            words.map(|one| one.word.clone()).collect()
+        };
+        let has: Vec<Vec<String>> = tree.marks().iter().map(|(_, mark)| words(mark)).collect();
+        assert_eq!(
+            has,
+            [
+                vec!["form", "new"],
+                vec![],
+                vec!["form", "new"],
+                vec!["two"]
+            ]
+        );
+        let tags = tree.marks().iter().map(|(_, mark)| mark.tags.len()).sum();
+        assert_eq!(
+            (tags, &tree.marks()[1].1.tags[0]),
+            (1_usize, &long[1..].to_string())
+        );
         let once = tree.clone();
         tree.tidy();
         assert_eq!(tree, once, "it changes for ever");
@@ -599,6 +762,16 @@ pub(crate) mod tests {
             mark.added = 9;
         }
         assert!(super::steps(&from, &dated).is_empty());
+        // In another folder it is still the same one.
+        let mut elsewhere = from.clone();
+        elsewhere.toolbar.remove(1);
+        elsewhere.menu.push(mark("Bank", "https://bonk.example/"));
+        let steps = super::steps(&from, &elsewhere);
+        assert_eq!(
+            (steps.added.len(), steps.removed.len(), steps.changed.len()),
+            (0, 0, 1)
+        );
+        assert!(!steps.is_first && super::steps(&Tree::default(), &from).is_first);
     }
 
     #[test]

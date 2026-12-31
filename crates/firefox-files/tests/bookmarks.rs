@@ -1,10 +1,11 @@
 //! Bookmarks through the program that reads Firefox's files, with its real limits: it may do no more with an open database than reading some of its
 //! pages, looking when it was written, and waiting for a moment.
 
-use doma_firefox::{Item, Mark, Tree};
-use doma_firefox_files::reader::{Open, bookmarks, testing};
-use doma_firefox_files::sqlite::{self, Cell, Form, Object};
-use doma_firefox_files::{File, Trouble};
+use doma_firefox::look::Plan;
+use doma_firefox::{Folder, Item, Key, Mark, Tree, Value, limits};
+use doma_firefox_files::reader::{Open, bookmarks, prepare, testing};
+use doma_firefox_files::sqlite::{self, Cell, Form, Object, Tables};
+use doma_firefox_files::{File, Place, Trouble, Wish};
 use std::io::Write;
 
 #[test]
@@ -51,8 +52,8 @@ fn file(content: &[u8]) -> std::fs::File {
     file
 }
 
-/// Bookmarks on the toolbar, one behind the other.
-fn database(count: i64) -> Vec<u8> {
+/// With the folders that are always there. The toolbar is the third one.
+fn usual() -> Tables {
     let mut tables = FORM.empty();
     let text = |text: &str| Cell::Text(text.into());
     let number = Cell::Number;
@@ -82,6 +83,14 @@ fn database(count: i64) -> Vec<u8> {
         ];
         tables.add("moz_bookmarks", row).unwrap();
     }
+    tables
+}
+
+/// Bookmarks on the toolbar, one behind the other.
+fn database(count: i64) -> Vec<u8> {
+    let mut tables = usual();
+    let text = |text: &str| Cell::Text(text.into());
+    let number = Cell::Number;
     for at in 0..count {
         let url = text(&format!("https://example.org/{at}"));
         let place = tables.add("moz_places", vec![Cell::Null, url]).unwrap();
@@ -129,6 +138,73 @@ fn a_program_without_any_rights_can_read_them() {
     assert!(now.tree == expected, "{} bookmarks", now.tree.marks().len());
     assert_eq!((now.made, now.mobile_changed), (5, 7));
     assert!(!now.has_mobile && !now.cant_be_carried);
+}
+
+/// Folders in each other, and nothing in the last one.
+fn deep(depth: usize) -> (Vec<u8>, Tree) {
+    let mut tables = usual();
+    let mut above = 3;
+    for _ in 0..depth {
+        let number = Cell::Number;
+        let row = vec![
+            Cell::Null,
+            number(2),
+            Cell::Null,
+            number(above),
+            number(0),
+            Cell::Text("In".into()),
+            number(0),
+            number(0),
+            Cell::Text("y".into()),
+        ];
+        above = tables.add("moz_bookmarks", row).unwrap();
+    }
+    let mut items = Vec::new();
+    for _ in 0..depth {
+        items = vec![Item::Folder(Folder {
+            title: "In".into(),
+            items,
+            added: 0,
+        })];
+    }
+    let tree = Tree {
+        toolbar: items,
+        ..Tree::default()
+    };
+    (sqlite::write(&tables, &FORM).unwrap(), tree)
+}
+
+/// What one of the two programs takes, the other one has to understand.
+#[test]
+fn the_deepest_folders_get_through_in_both_directions() {
+    testing::read_here("itself");
+    let read = |database: &[u8]| {
+        let (database, prefs) = (file(database), file(b""));
+        bookmarks(&Open::from([
+            (File::Bookmarks, &database),
+            (File::Prefs, &prefs),
+        ]))
+    };
+    let (database, tree) = deep(limits::DEPTH);
+    assert_eq!(read(&database).unwrap().tree, tree);
+    let (too_deep, _) = deep(limits::DEPTH + 1);
+    assert_eq!(read(&too_deep), Err(Trouble::TooLarge));
+    let wish = Wish {
+        plan: Plan {
+            changes: [(Key::MenuBar, Some(Value::Flag(false)))].into(),
+            whole: [(Key::MenuBar, Value::Flag(false))].into(),
+            bookmarks: Some(tree),
+            ..Plan::default()
+        },
+        place: Place {
+            home: "/home/t".into(),
+            folder: "/home/t/p".into(),
+        },
+        ..Wish::default()
+    };
+    let new = prepare(&Open::new(), &wish).unwrap();
+    let files: Vec<&File> = new.contents.keys().collect();
+    assert_eq!(files, [&File::Prefs, &File::MenuBar, &File::Import]);
 }
 
 #[test]
