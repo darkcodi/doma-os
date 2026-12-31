@@ -152,6 +152,16 @@ sign_in horse
 is "after a sign-in, too, though one file would take an hour" one "$(as chromium read chromium)"
 is "it has never been ended for that" 0 "$(journalctl -b -u doma-keys -o cat --no-pager | grep -ciE 'oom|dumped')"
 echo "the most memory: $(($(systemctl show -P MemoryPeak doma-keys) >> 20)) MB"
+
+say "it ends again and again"
+for i in $(seq 22); do
+  until systemctl is-active -q doma-keys || systemctl is-failed -q doma-keys; do sleep 0.1; done
+  pid=$(systemctl show -P MainPID doma-keys)
+  systemctl kill -s KILL doma-keys 2>/dev/null
+  while [ "$pid" != 0 ] && [ "$(systemctl show -P MainPID doma-keys)" = "$pid" ]; do sleep 0.1; done
+done
+is "it is there again, and still open" one "$(as chromium read chromium)"
+is "its window finds it, too" "Open apps" "$(as ask status)"
 sign_out
 echo "the end"
 systemctl poweroff
