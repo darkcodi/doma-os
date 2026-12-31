@@ -495,3 +495,48 @@ fn bringing_many_in_at_once() {
         },
     );
 }
+
+/// The PC lets in a laptop that has the name of the one before. That one must not go on reading, whatever happens.
+#[test]
+fn letting_in_the_next_one_with_the_same_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    let new = dir.path().join("new");
+    std::fs::create_dir(&new).unwrap();
+    let new = Computer::new(&new, "laptop");
+    let (asking, files) = new.begin().ask(&there).unwrap();
+    pc.begin().take_in(&files, START + 1).unwrap();
+    cut_everywhere(
+        &pc,
+        |vault| {
+            let asks = vault.asking()?;
+            vault.allow(&asks[0], START + 5)
+        },
+        |computer, is_done| {
+            let mut vault = computer.begin();
+            if !is_done && let Some(ask) = vault.asking().unwrap().first() {
+                // It can be the one before that is still on the list. The owner sees that by its digits.
+                match ask.code == asking.code {
+                    true => vault.allow(ask, START + 6).unwrap(),
+                    false => vault.decline(ask).unwrap(),
+                }
+            }
+            add(&mut vault, "New");
+            let there = vault.to_send(&files, START + 7).unwrap().unwrap();
+            vault.sent(&there).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let mut old = laptop.copy(dir.path()).begin();
+            old.take_in(&there, START + 8).unwrap();
+            assert_eq!(old.entries().count(), 2);
+            let key = &old.current.key;
+            let mut entries = there.iter().filter(|(path, _)| crate::set::is_entry(path));
+            assert!(entries.all(|(path, file)| key.open(path, file).is_err()));
+            let dir = tempfile::tempdir().unwrap();
+            let mut new = new.copy(dir.path()).begin();
+            let came = new.asked(&there, Some(&asking.code)).unwrap();
+            assert_eq!(came, Asked::LetIn);
+            new.enter(None, &there, START + 8).unwrap();
+            comes_together(&mut vault, &mut new, there, &["GitHub", "New", "Router"]);
+        },
+    );
+}

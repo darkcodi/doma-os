@@ -203,16 +203,7 @@ impl Vault {
         }
         notices.extend(self.take(&without, now)?);
         if takes_a_place {
-            // Now, because the key of this one comes into the same entry.
-            let name = self.computer.clone();
-            self.note(COMPUTER, &name, now, |entry, at| {
-                // The second one after a power cut in the middle.
-                let line = entry.get(field::PUBLIC_KEY).or(entry.get(BEFORE));
-                let line = line.unwrap_or_default().to_owned();
-                entry.set(field::TITLE, Some(&name), at.clone());
-                entry.set(field::PUBLIC_KEY, None, at.clone());
-                entry.set(BEFORE, Some(&line), at);
-            })?;
+            self.note_place(&self.computer.clone(), now)?;
         }
         self.seen.there = digest_of_all(there);
         self.remember()?;
@@ -222,6 +213,19 @@ impl Vault {
         }
         self.finish_removing(recovery)?;
         Ok(notices)
+    }
+
+    /// Another computer has this name from now on. What is known of the one before is noted right away, because the key of the new one comes into
+    /// the same entry.
+    fn note_place(&mut self, name: &str, now: u64) -> Result<()> {
+        self.note(COMPUTER, name, now, |entry, at| {
+            // The second one after a power cut in the middle.
+            let line = entry.get(field::PUBLIC_KEY).or(entry.get(BEFORE));
+            let line = line.unwrap_or_default().to_owned();
+            entry.set(field::TITLE, Some(name), at.clone());
+            entry.set(field::PUBLIC_KEY, None, at.clone());
+            entry.set(BEFORE, Some(&line), at);
+        })
     }
 
     /// The set in the repository that this computer doesn't belong to, as it was at the last look.
@@ -297,10 +301,18 @@ impl Vault {
             )));
         }
         let takes_a_place = self.computers()?.contains(&asking.computer);
-        self.secrets.allow(asking)?;
+        if takes_a_place {
+            // First, so that the one before doesn't keep a key that still counts if the power fails.
+            self.begin_removing("", now)?;
+        }
+        if let Err(error) = self.secrets.allow(asking) {
+            self.set_removing(None);
+            self.keep_keys()?;
+            return Err(error.into());
+        }
         self.write_key(None, self.proofs()?)?;
         if takes_a_place {
-            self.begin_removing("", now)?;
+            self.note_place(&asking.computer, now)?;
             self.finish_removing(None)?;
         }
         Ok(())
@@ -412,9 +424,12 @@ impl Vault {
         let mut removed: Vec<Removed> = removed
             .map(|(_, entry)| {
                 let at = entry.made.time;
-                let knew = self.entries().filter(|(_, own)| was_known_at(own, at));
+                let name = entry.get(field::TITLE).unwrap_or_default();
+                let knew = self
+                    .entries()
+                    .filter(|(_, own)| was_known_to(name, own, at));
                 Removed {
-                    name: entry.get(field::TITLE).unwrap_or_default().into(),
+                    name: name.into(),
                     at,
                     line: entry.get(field::PUBLIC_KEY).map(Into::into),
                     is_at_host: entry.get(AT_HOST) != Some("no"),
@@ -515,13 +530,16 @@ fn own_path(kind: &str, key: &str) -> String {
     path_of(&digits[..32])
 }
 
-/// Whether somebody who had everything at this time still knows a secret in this entry.
-fn was_known_at(entry: &Entry, time: u64) -> bool {
+/// Whether a computer that had everything at this time still knows a secret in this entry. What it has written itself, it knows, also if its
+/// clock was ahead.
+fn was_known_to(computer: &str, entry: &Entry, time: u64) -> bool {
+    const DAY: u64 = 24 * 60 * 60 * 1000;
     let kind = doma_keys::Kind::parse(&entry.kind);
     let secret = |name: &&str| doma_keys::is_secret(&kind, name);
     entry.deleted().is_none()
-        && entry
-            .names()
-            .filter(secret)
-            .any(|name| entry.since(name).is_some_and(|at| at.time <= time))
+        && entry.names().filter(secret).any(|name| {
+            entry.since(name).is_some_and(|at| {
+                at.time <= time || at.by == computer && at.time <= time.saturating_add(DAY)
+            })
+        })
 }

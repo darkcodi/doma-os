@@ -223,11 +223,18 @@ impl Computers {
         let is_free = self.busy.is_empty();
         asks.enumerate().map(move |(at, asking)| {
             let name = clean(&asking.name, 40);
+            let mut list = self.list.iter();
+            let takes_a_place = list.any(|computer| computer.name == asking.name);
+            let more = match takes_a_place {
+                true => format!(
+                    "You have a {name} already. This one takes its place, and the one from before gets nothing new. Let it in only if it is \
+                     yours and shows the same number:"
+                ),
+                false => format!("Let it in only if it is yours and {name} shows the same number:"),
+            };
             column([
                 text(format!("{name} wants to have your entries")).strong(),
-                paragraph(format!(
-                    "Let it in only if it is yours and {name} shows the same number:"
-                )),
+                label(format!("computers.asks.{at}"), more).wrapped(),
                 row([
                     label(format!("computers.code.{at}"), clean(&asking.code, 20))
                         .text(Type::Mono)

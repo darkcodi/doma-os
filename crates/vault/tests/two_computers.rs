@@ -1482,3 +1482,48 @@ fn two_computers_that_remove_each_other_arent_lost() {
     assert!(same(&pc, &laptop));
     assert_eq!(pc.vault().computers().unwrap(), ["laptop", "pc"]);
 }
+
+/// The new laptop has the name of the one before, and nobody has the paper at hand.
+#[test]
+fn a_computer_that_takes_a_place_with_a_code_can_say_that_the_other_one_was_lost() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    laptop
+        .vault()
+        .note_own_key("ssh-ed25519 AAAAstolen", START)
+        .unwrap();
+    for _ in 0..2 {
+        pc.exchange(&host, START);
+        laptop.exchange(&host, START);
+    }
+    let mut new = Computer::begun("laptop");
+    let there = new.get(&host);
+    let (asking, files) = new.vault().ask(&there).unwrap();
+    pc.vault().take_in(&files, START).unwrap();
+    let asks = pc.vault().asking().unwrap();
+    assert_eq!(asks[0].code, asking.code);
+    pc.vault().allow(&asks[0], START + DAY).unwrap();
+    let there = pc.vault().to_send(&files, START + DAY).unwrap().unwrap();
+    let came = new.vault().asked(&there, Some(&asking.code)).unwrap();
+    assert_eq!(came, Asked::LetIn);
+    assert_eq!(new.enter(&there, None).unwrap(), []);
+    assert!(new.vault().took_a_place() && !pc.vault().took_a_place());
+    new.vault().was_lost(START + 2 * DAY).unwrap();
+    let removed = new.vault().removed();
+    assert_eq!(removed[0].line.as_deref(), Some("ssh-ed25519 AAAAstolen"));
+    assert_eq!(removed[0].knew, [github.as_str()]);
+}
+
+/// The clock of the laptop was an hour ahead when somebody changed a password there, and right after that it was gone.
+#[test]
+fn a_lost_laptop_knew_what_it_has_written_itself_whatever_its_clock_says() {
+    let (host, mut pc, mut laptop, _) = two();
+    let hour = DAY / 24;
+    let github = laptop.login("GitHub", "one", START + hour);
+    laptop.exchange(&host, START + hour);
+    pc.exchange(&host, START);
+    pc.vault().remove_computer("laptop", None, START).unwrap();
+    assert_eq!(pc.vault().removed()[0].knew, [github.as_str()]);
+    pc.set(&github, "password", "two", START + 1);
+    assert!(pc.vault().removed()[0].knew.is_empty());
+}

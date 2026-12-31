@@ -369,6 +369,7 @@ fn computers_come_and_go() {
             .contains("where laptop can get it")
     );
     assert_eq!(stage.says("computers.code.0"), "4821 0937 5512");
+    assert!(!stage.says("computers.asks.0").contains("already"));
     stage.picture("computers", "f-7-computers");
 
     stage.keys.will_say(Answer::No);
@@ -563,4 +564,14 @@ fn the_paper_can_get_to_the_repository_later_as_well() {
             .says("computers.reads")
             .contains("a new computer can read your repository")
     );
+}
+
+/// Two laptops with the name that both had from the start. Whoever lets in the second one has to know that the first one goes.
+#[test]
+fn a_computer_with_a_name_that_is_taken_says_what_happens_to_the_other_one() {
+    let keys = Fake::with_content();
+    keys.wants_in("laptop", "4821 0937 5512");
+    let stage = stage(keys, None, computers::open);
+    let said = stage.says("computers.asks.0");
+    assert!(said.starts_with("You have a laptop already."), "{said}");
 }
