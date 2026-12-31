@@ -22,7 +22,7 @@ doma-keys.workspace = true
 doma-who.workspace = true
 httparse = "1.10"
 libc.workspace = true
-rustix = { workspace = true, features = ["event", "fs", "net", "termios"] }
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "termios"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-native-certs = "0.8"
 serde.workspace = true
