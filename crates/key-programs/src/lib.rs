@@ -35,9 +35,12 @@ pub mod wire;
 /// For a program that has something secret in its memory for a moment. Every program of the owner could make it crash just then, and systemd would
 /// keep its memory in a file that they all can read. Nobody may look into it either. Another program that it turns into has its own rules.
 pub fn keep_out() {
-    // On a virtual screen, the stand-in for the guard is a program of the owner, and has to see who this is.
-    let is_a_trial = |name| std::env::var_os(name).is_some();
-    if !["DOMA_KEYS", "DOMA_SCREEN"].into_iter().any(is_a_trial) {
+    // On a virtual screen, the stand-in for the guard is a program of the owner, and has to see who this is. Only a build for tests believes the
+    // environment, as in `doma_keys::door`.
+    let is_named = |name| std::env::var_os(name).is_some();
+    let is_a_trial =
+        cfg!(debug_assertions) && ["DOMA_KEYS", "DOMA_SCREEN"].into_iter().any(is_named);
+    if !is_a_trial {
         let hidden = rustix::process::DumpableBehavior::NotDumpable;
         let _ = rustix::process::set_dumpable_behavior(hidden);
     }

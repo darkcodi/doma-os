@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     fs,
     io::Write,
     os::unix::fs::PermissionsExt,
@@ -378,6 +379,98 @@ fn a_file_in_src_bin_has_the_name_of_its_program() {
                     assert_eq!(Some(name), program["name"].as_str(), "{}", file.display());
                     seen += 1;
                 }
+            }
+        }
+    }
+    assert!(seen > 0);
+}
+
+/// Cargo gives each program the features that all packages of the same build want together. So what is only for tests has to stay out of it.
+#[test]
+fn a_finished_program_has_nothing_that_is_only_for_tests() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cargo = |arguments: &[&str]| {
+        let program = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let output = Command::new(program)
+            .args(arguments)
+            .args(["--locked", "--offline"])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let list = cargo(&["metadata", "--no-deps", "--format-version=1"]);
+    let list: Value = serde_json::from_str(&list).unwrap();
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let mut all = BTreeSet::new();
+    let mut with_programs = BTreeSet::new();
+    for package in list["packages"].as_array().unwrap() {
+        let name = text(&package["name"]);
+        for target in package["targets"].as_array().unwrap() {
+            let (own, kinds) = (text(&target["name"]), target["kind"].as_array().unwrap());
+            let is_program =
+                kinds.iter().any(|kind| kind == "bin") && recipe::PROGRAMS.contains(&own.as_str());
+            if is_program || format!("lib{own}.so") == recipe::LIBRARY {
+                with_programs.insert(name.clone());
+            }
+        }
+        all.insert(name);
+    }
+    // The packages of Doma in a build with these arguments, each with its features.
+    let tree = |packages: &[String]| {
+        let edges = ["--edges=normal,build", "--prefix=none", "--format={p}|{f}"];
+        let arguments = ["tree"].into_iter().chain(edges);
+        let packages = packages.iter().map(String::as_str);
+        let lines = cargo(&arguments.chain(packages).collect::<Vec<_>>());
+        let lines = lines.lines().filter_map(|line| {
+            let (package, features) = line.split_once('|')?;
+            let name = package.split(' ').next()?.to_owned();
+            let features = features.split(' ').next()?.to_owned();
+            all.contains(&name).then_some((name, features))
+        });
+        lines.collect::<BTreeSet<_>>()
+    };
+
+    // What one of them needs has to be in the build, and nothing else is.
+    let needed: Vec<_> = with_programs
+        .iter()
+        .map(|name| format!("-p={name}"))
+        .collect();
+    let needed: BTreeSet<_> = tree(&needed).into_iter().map(|(name, _)| name).collect();
+    let left_out: Vec<_> = all.difference(&needed).collect();
+    assert_eq!(left_out, recipe::LEFT_OUT, "LEFT_OUT in the recipe");
+
+    let arguments = recipe::arguments().into_iter();
+    let packages = arguments.filter(|one| {
+        ["--workspace", "--exclude", "--package", "-p"]
+            .iter()
+            .any(|flag| one.starts_with(flag))
+    });
+    let mut wrong = tree(&packages.collect::<Vec<_>>());
+    wrong.retain(|(_, features)| {
+        let mut features = features.split(',').filter(|name| !name.is_empty());
+        features.any(|name| !recipe::FEATURES.contains(&name))
+    });
+    assert!(wrong.is_empty(), "a finished program would have {wrong:?}");
+}
+
+/// A feature can add something for tests. What a program does or believes never depends on one.
+#[test]
+fn no_feature_decides_what_a_program_does() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut seen = 0;
+    for folder in ["apps", "cli", "compositor", "crates", "services"] {
+        for file in walkdir::WalkDir::new(root.join(folder)) {
+            let file = file.unwrap().into_path();
+            let is_code = file.extension().is_some_and(|ending| ending == "rs");
+            if !is_code || !file.iter().any(|part| part == "src") {
+                continue;
+            }
+            for rest in fs::read_to_string(&file).unwrap().split("cfg!(").skip(1) {
+                let asks = rest.split([';', '{']).next().unwrap();
+                assert!(!asks.contains("feature"), "{}: {asks}", file.display());
+                seen += 1;
             }
         }
     }

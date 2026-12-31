@@ -45,11 +45,16 @@ let
   # The tests also compare the code with the documentation and the example profile.
   codeAndTests = files.unions [
     code
+    ../AGENTS.md
+    ../LICENSE
     ../README.md
+    ../design
     ../docs
     ../flake.lock
     ../nix/boot-menu/install.sh
     ../nix/build-tools.sh
+    ../nix/catalog/sources.json
+    ../nix/modules/boot.nix
     ../nix/modules/boot-menu.nix
     ../nix/modules/keep-password.sh
     ../nix/modules/root-reset.sh
@@ -122,7 +127,7 @@ let
     // {
       pname = "doma-release";
       doCheck = false;
-      buildPhaseCargoCommand = "cargoWithProfile build --locked";
+      buildPhaseCargoCommand = "cargoWithProfile build --locked --workspace${leftOut}";
       # Every program starts with a copy. Links to these files are there at once, and unpacking an archive takes seconds.
       installCargoArtifactsMode = "use-symlink";
       dontFixup = true;
@@ -270,6 +275,18 @@ let
   # What a crate reads from the folder of another one that it doesn't use.
   readsToo.doma-compositor = ../services/app-proxy/protocol;
   readsToo.doma-activation-helper = ../services/build-server/src/folder/recipe.rs;
+  # What a finished program is never compiled together with, because Cargo would give it the features that only tests may have. The recipe of
+  # the build server says which ones.
+  leftOut =
+    let
+      recipe = builtins.readFile ../services/build-server/src/folder/recipe.rs;
+      list = lib.elemAt (lib.splitString "pub const LEFT_OUT: &[&str] = &[" recipe) 1;
+      names = lib.filter (name: members ? ${name}) (
+        lib.splitString "\"" (lib.head (lib.splitString "];" list))
+      );
+    in
+    assert names != [ ];
+    lib.concatMapStrings (name: " --exclude ${name}") names;
   # The source of these crates, with what they use. Cargo wants to see the whole workspace, so of the other crates there is
   # the manifest, and a program that does nothing. A change to their code changes nothing here, and tests aren't there at
   # all, but for `more`.
@@ -612,7 +629,7 @@ let
         src = sourceOf names;
         cargoArtifacts = deps;
         env.CARGO_PROFILE = "release";
-        buildPhaseCargoCommand = "cargoWithProfile build --locked --workspace --lib";
+        buildPhaseCargoCommand = "cargoWithProfile build --locked --workspace${leftOut} --lib";
         installCargoArtifactsMode = "use-symlink";
         dontFixup = true;
       }
@@ -680,7 +697,14 @@ let
         # With `--package`, Cargo would leave out what other crates want of the dependencies, and compile many of them again.
         # Stand-ins for tests and tools for developing are in the workspace, too, so the programs have to be named.
         cargoExtraArgs = lib.concatStringsSep " --bin " (
-          [ (if alone then "--locked --package ${pname} --no-default-features" else "--locked --workspace") ]
+          [
+            (
+              if alone then
+                "--locked --package ${pname} --no-default-features"
+              else
+                "--locked --workspace" + lib.optionalString (profile == "release") leftOut
+            )
+          ]
           ++ map (program: program.name) wanted
         );
         # `checks` runs the tests, with everything they need around them.
