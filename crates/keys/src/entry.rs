@@ -33,6 +33,8 @@ pub mod field {
     pub const PUBLIC_KEY: &str = "public-key";
     /// `yes`: Git signs commits with this key.
     pub const SIGNS: &str = "signs";
+    /// The name of a vault at 1Password in which others can write, too. What is in there can be from them.
+    pub const SHARED: &str = "shared";
     /// The folder of a project.
     pub const FOLDER: &str = "folder";
     /// `env/DATABASE_URL`, for a project, and for a token with several parts, such as the one of AWS.
@@ -225,6 +227,7 @@ pub fn is_secret(kind: &Kind, name: &str) -> bool {
                 | field::ENDS
                 | field::PUBLIC_KEY
                 | field::SIGNS
+                | field::SHARED
                 | field::FOLDER
                 | field::TAG
                 | field::WAS
@@ -260,6 +263,7 @@ pub fn label(name: &str) -> &str {
         field::PRIVATE_KEY => "Private key",
         field::PUBLIC_KEY => "Public key",
         field::SIGNS => "Signs commits",
+        field::SHARED => "Shared vault",
         field::FOLDER => "Folder",
         field::NOTE => "Note",
         field::FILE => "File",
@@ -460,6 +464,9 @@ pub struct Row {
     /// Git signs commits with this SSH key, see [`field::SIGNS`].
     #[serde(default)]
     pub signs: bool,
+    /// See [`field::SHARED`]. Text of strangers.
+    #[serde(default)]
+    pub shared: String,
     /// See [`Row::is_put_away`]. The service knows it from what the entry has in common with its item.
     #[serde(default)]
     pub put_away: bool,
@@ -545,6 +552,7 @@ impl Row {
             deleted: None,
             asks_always: plain(field::ASKS) == "always",
             signs: *kind == Kind::SshKey && plain(field::SIGNS) == "yes",
+            shared: plain(field::SHARED),
             put_away: false,
         }
     }

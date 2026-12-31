@@ -379,7 +379,8 @@ fn is_the_system_file(program: &Program, name: &OsStr) -> bool {
 }
 
 /// Whether both are the same file. In front of a program, Nix often puts a small starter, and what runs then is `.gh-wrapped` beside `gh` in the
-/// same package. The name for it comes from the place, and never from the program.
+/// same package. And Git starts itself from another place, such as `git fetch` for `git pull`, where it is a file of its own. The name for it
+/// comes from the place, and never from the program.
 fn is_the_same(running: &Path, place: &Path) -> bool {
     let number = |file: &Path| {
         let file = std::fs::metadata(file).ok()?;
@@ -390,10 +391,12 @@ fn is_the_same(running: &Path, place: &Path) -> bool {
     };
     let inside = || {
         let starter = place.canonicalize().ok()?;
-        let name = format!(".{}-wrapped", place.file_name()?.to_str()?);
-        number(&starter.with_file_name(name))
+        let name = place.file_name()?.to_str()?;
+        let wrapped = starter.with_file_name(format!(".{name}-wrapped"));
+        let helper = starter.parent()?.with_file_name("libexec/git-core");
+        Some([number(&wrapped), number(&helper.join(name))])
     };
-    number(place) == Some(running) || inside() == Some(running)
+    number(place) == Some(running) || inside().is_some_and(|files| files.contains(&Some(running)))
 }
 
 /// Whoever asked has ended, or the program that waits for it. Nobody can end a `sudo` that waits, because it belongs to root, but an
@@ -418,6 +421,31 @@ async fn gone(chain: &Chain, who: OwnedFd) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `git pull` starts it.
+    #[test]
+    fn the_git_that_git_starts_is_the_one_of_the_system() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |file: &str| folder.path().join(file);
+        for package in ["git", "evil"] {
+            for part in ["bin", "libexec/git-core"] {
+                std::fs::create_dir_all(at(package).join(part)).unwrap();
+                std::fs::write(at(package).join(part).join("git"), package).unwrap();
+            }
+        }
+        std::fs::write(at("git/libexec/git-core/git-lfs"), "").unwrap();
+        std::fs::create_dir(at("system")).unwrap();
+        std::os::unix::fs::symlink(at("git/bin/git"), at("system/git")).unwrap();
+        let is = |running: &str| is_the_same(&at(running), &at("system/git"));
+        assert!(is("git/bin/git") && is("git/libexec/git-core/git"));
+        for other in [
+            "evil/bin/git",
+            "evil/libexec/git-core/git",
+            "git/libexec/git-core/git-lfs",
+        ] {
+            assert!(!is(other), "{other}");
+        }
+    }
 
     #[test]
     fn a_program_behind_its_starter_is_the_one_of_the_system() {

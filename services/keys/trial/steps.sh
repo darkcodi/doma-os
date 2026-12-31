@@ -35,6 +35,8 @@ sign_out() {
   systemctl restart greetd
   loginctl terminate-user amber 2>/dev/null
   until ! loginctl list-sessions --no-legend | grep -q ' amber '; do sleep 0.1; done
+  # It waits for 3 seconds, in case the next session is on its way.
+  sleep 4
 }
 state() { as ask status; }
 # The service does something else than it should.
@@ -77,6 +79,12 @@ first() {
   echo "the switch ended with $?"
   is "the switch has replaced it" yes "$([ "$before" != "$(systemctl show -P MainPID doma-keys)" ] && echo yes)"
   is "it is open after a switch" "Open apps" "$(state)"
+  # Somebody signs out and in again within a second, while it is still open.
+  rm -f /run/trial/password
+  loginctl terminate-user amber
+  sign_in amber
+  sleep 8
+  is "the end of the session before closes nothing" "Open apps" "$(state)"
 
   say "logind says that the screen is locked"
   session=$(loginctl list-sessions --no-legend | gawk '$3 == "amber" && $5 != "manager" {print $1; exit}')
@@ -102,7 +110,6 @@ first() {
 
   say "the sign-out"
   sign_out
-  sleep 1
   is "nothing stays open" "Locked no-apps" "$(state)"
   is "nothing is on the shelf" 0 "$(systemctl show -P NFileDescriptorStore doma-keys)"
   systemctl restart doma-keys
@@ -227,7 +234,8 @@ fourth() {
   say "at rest"
   process=$(systemctl show -P MainPID doma-keys)
   switches() { gawk '/ctxt/ {s += $2} END {print s}' /proc/"$process"/task/*/status; }
-  sleep 5
+  # Until the stand-in for the greeter has gone. The end of its session is news from logind.
+  sleep 15
   before=$(switches)
   sleep 20
   is "it doesn't wake up in 20 seconds" 0 $(($(switches) - before))
@@ -237,6 +245,7 @@ fourth() {
 }
 
 fifth() {
+  since5=$(date +%s)
   say "a full disk, with nothing on it yet"
   systemctl stop doma-keys doma-keys-sign-in.socket doma-keys-owner.socket
   mkfs.ext4 -q /dev/vdb
@@ -272,6 +281,8 @@ fifth() {
   is "the new password signs in" yes "$signed"
   sleep 2
   state
+  journalctl -b -u doma-keys -o short-precise --no-pager --since "@$since5"
+  ls -la $keys
 }
 
 [ -e /var/old-hash ] || gawk -F: '$1 == "amber" { print $2 }' /etc/shadow > /var/old-hash

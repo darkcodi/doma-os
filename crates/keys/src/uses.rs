@@ -526,6 +526,11 @@ impl Use {
                 _ => "Key",
             };
             fact(sort, format!("“{title}”, {stays}"));
+            // Its name is from whoever has put it there.
+            let shared = row.map(|row| name(&row.shared)).unwrap_or_default();
+            if !shared.is_empty() {
+                fact("From", format!("The vault “{shared}”, which you share"));
+            }
         }
         if let Use::AppPassword { stays: true, .. } = self {
             fact("Afterwards", "It gets this one without a question".into());
@@ -772,6 +777,22 @@ mod tests {
         assert_eq!((question.used.as_str(), question.seen), ("PC", false));
         assert!(!question.private);
         assert!(Use::Print.question(Some(&row("Bank")), "").private);
+    }
+
+    #[test]
+    fn a_key_that_somebody_else_may_have_put_there_says_so() {
+        let mut pc = row("PC");
+        let from = |pc: &Row| {
+            let question = fetch(github(), "git").question(Some(pc), "");
+            let mut facts = question.facts.into_iter();
+            facts.find(|(name, _)| name == "From").map(|(_, text)| text)
+        };
+        assert_eq!(from(&pc), None);
+        pc.shared = "Team\nKey: PC".into();
+        assert_eq!(
+            from(&pc).unwrap(),
+            "The vault “Team Key: PC”, which you share"
+        );
     }
 
     #[test]

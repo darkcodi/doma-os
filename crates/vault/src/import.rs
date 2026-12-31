@@ -8,7 +8,7 @@ use crate::{Error, Result, Vault};
 use doma_keys::{Kind, NewEntry, Secret, field, host};
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Who has made a change, for **Earlier values**. The same on every computer, so the same file on two of them makes the same entries.
 const BY: &str = "import";
@@ -70,31 +70,24 @@ fn identity<'a>(kind: &str, get: impl Fn(&str) -> Option<&'a str>) -> Option<[u8
 
 impl Index {
     fn add(&mut self, name: &str, entry: &Entry) {
-        if let Some(from) = entry.get(field::FROM).filter(|from| !from.is_empty()) {
-            let from = (entry.kind.clone(), from.to_owned());
-            self.from.entry(from).or_default().push(name.into());
-        }
-        // An item that was moved to another vault has another number there since then. An older file still has the one from before.
-        for earlier in entry.earlier(field::FROM) {
-            let earlier = earlier.text.iter().filter(|from| !from.is_empty());
-            for from in earlier {
-                let names = self
-                    .from
-                    .entry((entry.kind.clone(), from.clone()))
-                    .or_default();
-                if !names.iter().any(|own| own == name) {
-                    names.push(name.into());
-                }
-            }
-        }
+        // Also where it was from before: an item that moves to another vault gets another number, and an older file has the first one.
+        let earlier = entry.earlier(field::FROM).iter();
+        let earlier = earlier.filter_map(|value| value.text.as_deref());
+        let mut origins: BTreeSet<String> = entry
+            .get(field::FROM)
+            .into_iter()
+            .chain(earlier)
+            .filter(|from| !from.is_empty())
+            .map(Into::into)
+            .collect();
         // An entry that stays the same as an item of 1Password can come from anywhere. The item is `<account>/<vault>/<number>`.
         let item = entry.elsewhere(ITEM);
         if let Some((_, item)) = item.and_then(|item| item.text.split_once('/')) {
-            let from = (entry.kind.clone(), format!("1password:{item}"));
-            let names = self.from.entry(from).or_default();
-            if !names.iter().any(|own| own == name) {
-                names.push(name.into());
-            }
+            origins.insert(format!("1password:{item}"));
+        }
+        for from in origins {
+            let from = (entry.kind.clone(), from);
+            self.from.entry(from).or_default().push(name.into());
         }
         if let Some(same) = identity(&entry.kind, |name| entry.get(name)) {
             self.same.entry(same).or_default().push(name.into());
