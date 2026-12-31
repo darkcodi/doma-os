@@ -27,7 +27,7 @@ fn refused(line: &str) {
 
 fn asks(method: &str) -> Value {
     json(text(
-        &json(&in_session(&format!("{FILES} {method}")))["data"][0],
+        &json(&in_session(format!("{FILES} {method}")))["data"][0],
     ))
 }
 
@@ -111,9 +111,9 @@ pub fn test() {
     refused("cat .ssh/work");
 
     subtest("Apps still open");
-    in_session(&format!("{OPEN} terminal 0 ''"));
+    in_session(format!("{OPEN} terminal 0 ''"));
     wait_for_window("terminal");
-    in_session(&format!("{OPEN} explorer 0 ''"));
+    in_session(format!("{OPEN} explorer 0 ''"));
     wait_for_window("explorer");
     photo("02-desktop");
 

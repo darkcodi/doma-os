@@ -195,6 +195,17 @@ fn elsewhere(sign_in: &'static str, connection: &'static [&'static str]) -> Chai
 }
 
 #[test]
+fn a_terminal_that_a_program_has_opened_doesnt_count() {
+    let typed = |limit| {
+        let chain = in_terminal(|all| at(all, 2923).limit = limit);
+        chain.typed()
+    };
+    assert!(typed(819_200), "an earlier session manager lowers nothing");
+    assert!(typed(MARK));
+    assert!(!typed(UNASKED));
+}
+
+#[test]
 fn a_console_and_another_computer_count_too() {
     let console = elsewhere("login", &[]);
     assert_eq!(console.end, End::Console);

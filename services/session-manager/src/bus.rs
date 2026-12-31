@@ -52,6 +52,8 @@ pub struct Caller {
     pub serial: u32,
     /// The answer is a process ID.
     pub wants_pid: bool,
+    /// Another program than one that the owner clicks or types in.
+    pub is_program: bool,
 }
 
 impl Caller {
@@ -63,6 +65,7 @@ impl Caller {
                 .unwrap_or_default(),
             serial: header.primary().serial_num().get(),
             wants_pid: header.member().is_some_and(|member| member == "Open"),
+            is_program: false,
         }
     }
 
@@ -119,11 +122,15 @@ impl Session {
     }
 
     async fn wish(&self, request: Wish, header: &Header<'_>) -> Result<Answer, Error> {
+        self.wish_of(request, Caller::of(header)).await
+    }
+
+    async fn wish_of(&self, request: Wish, caller: Caller) -> Result<Answer, Error> {
         let (tell, answer) = oneshot::channel();
         let gone = || Error::Unavailable("The session has ended.".into());
         let asked = Asked {
             request,
-            caller: Caller::of(header),
+            caller,
             answer: tell,
         };
         self.requests.send(asked).map_err(|_| gone())?;
@@ -189,9 +196,15 @@ impl Session {
         files: Vec<String>,
         token: String,
         #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
     ) -> Result<u32, Error> {
         let request = Request::Open { app, files, token };
-        self.ask(request, &header).await.map(pid)
+        let caller = Caller {
+            is_program: !is_of_the_owner(bus, &header).await,
+            ..Caller::of(&header)
+        };
+        let answer = self.wish_of(Wish::Session(request), caller).await;
+        answer.map(pid)
     }
 
     async fn end(&self, pid: u32, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
@@ -364,6 +377,22 @@ fn load(build: &str, store: Option<&Path>) -> Result<Plan, Error> {
         )));
     }
     Plan::load(&path, Kind::Session).map_err(|e| Error::Refused(format!("{e:#}")))
+}
+
+/// Whether the owner is behind a message: they have clicked in a part of Doma, or typed `doma`. Where this session belongs to no installed
+/// system, that counts for everybody.
+async fn is_of_the_owner(bus: &Connection, header: &Header<'_>) -> bool {
+    if !is_the_real_one() {
+        return true;
+    }
+    let ask = async {
+        let sender = header.sender()?.to_owned();
+        let known = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+        let pid = known.get_connection_unix_process_id(sender.into()).await;
+        doma_who::Reader::default().of_pid(i32::try_from(pid.ok()?).ok()?)
+    };
+    ask.await
+        .is_some_and(|chain| chain.part_of_doma().is_some() || chain.typed_part_of_doma().is_some())
 }
 
 /// Whether this is the session of an installed system, and no virtual screen or test.

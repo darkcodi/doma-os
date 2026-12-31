@@ -1163,7 +1163,7 @@ let
           guard.startLimitIntervalSec
           guard.serviceConfig.RuntimeDirectoryPreserve
           (guard.serviceConfig.FileDescriptorStoreMax >= 2 * 18)
-          (lib.filter (name: store.or null != false) [
+          (lib.filter (name: (store.${name} or null) != false) [
             "PrivateDevices"
             "PrivateNetwork"
             "PrivateTmp"

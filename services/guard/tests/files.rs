@@ -140,6 +140,9 @@ async fn nonsense_ends_nothing() {
         }
     });
     futures_util::future::join_all(many).await;
+    // The bus holds back whoever asks for too much. Somebody else still gets an answer.
+    let other = zbus::connection::Builder::address(computer.address.as_str());
+    let files = Files::on(&other.build().await.unwrap()).await.unwrap();
     let state = files.state().await.unwrap();
     assert!(state.on && state.rules.protects("ssh-keys"));
     assert!(
