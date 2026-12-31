@@ -2,12 +2,14 @@
 //! checks a password and of the service that stores it. What each step leaves behind is in the tests of `change.rs`, and PAM
 //! itself in `tests/real_password.rs`.
 
+mod common;
+
 use doma_lock::change::{Outcome, Programs, Step, change};
 use doma_lock::checker::Program;
 use doma_lock::saved::Saved;
 use doma_lock::secret::Secret;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -23,7 +25,7 @@ impl Computer {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("password").display().to_string();
         let fake = |mode: &str| Program {
-            path: fake(),
+            path: common::example("fake-passwd"),
             arguments: vec![file.clone(), mode.into()],
         };
         let programs = Programs {
@@ -50,13 +52,6 @@ impl Computer {
     fn file(&self, name: &str) -> Option<String> {
         fs::read_to_string(self.folder.path().join(name)).ok()
     }
-}
-
-fn fake() -> PathBuf {
-    let here = std::env::current_exe().unwrap();
-    here.ancestors()
-        .find_map(|folder| Some(folder.join("examples/fake-passwd")).filter(|path| path.exists()))
-        .expect("the example fake-passwd is built")
 }
 
 #[test]
