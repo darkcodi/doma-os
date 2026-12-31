@@ -1195,6 +1195,22 @@ move-in = [212, 96, 150]               # Key, Sort, Where it is
 move-in-list = 148
 move-in-about = 62
 
+[size.keys-parts]           # the smaller windows of Doma Keys
+import = [500, 384]
+name = 180                  # the columns of its list: Name, Kind, For
+kind = 72
+about = 130
+left-out = 58               # how high the list of what is left out is
+export = 430
+indent = 20                 # the words below a choice
+keys = 76                   # how high the list of SSH keys is
+generator = 400
+password = 46               # two lines of a long one
+count = 20                  # the number behind the slider
+leaks = 440
+times = 110                 # how often a password was published
+leaked = 108
+
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer
 makers = 116                # the list of makers for a printer that needs a driver, and how high both lists are
