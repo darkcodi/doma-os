@@ -144,6 +144,14 @@ pub fn sort(fields: &[Field]) -> Vec<For> {
             .iter()
             .for_each(|at| all[*at] = For::NewPassword);
     }
+    // A box for each digit of a code. Hardly anybody says what they are for.
+    let mut at = 0;
+    for part in fields.chunk_by(|one, next| one.most == 1 && next.most == 1) {
+        if (4..=8).contains(&part.len()) {
+            all[at..at + part.len()].fill(For::Code);
+        }
+        at += part.len();
+    }
     if let [first, ..] = passwords[..]
         && !all.contains(&For::User)
         && first > 0
@@ -157,6 +165,21 @@ pub fn sort(fields: &[Field]) -> Vec<For> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Many sites have a box for each digit of a code, and most of them say so nowhere.
+    #[test]
+    fn six_boxes_for_one_letter_each_are_a_code() {
+        let one = |name: &str| Field {
+            most: 1,
+            ..field("tel", name, "")
+        };
+        let mut boxes: Vec<Field> = (1..=6).map(|at| one(&format!("d{at}"))).collect();
+        assert_eq!(sort(&boxes), [For::Code; 6]);
+        boxes.insert(0, field("text", "name", "username"));
+        assert_eq!(sort(&boxes)[..2], [For::User, For::Code]);
+        // The first letters of two names, and a middle one.
+        assert_eq!(sort(&[one("a"), one("b"), one("c")]), [For::Other; 3]);
+    }
 
     fn field(kind: &str, name: &str, autocomplete: &str) -> Field {
         Field {

@@ -661,6 +661,49 @@ fn a_code_goes_into_its_field() {
     assert_eq!(code.reveal().len(), 6);
 }
 
+#[test]
+fn a_code_goes_into_a_box_for_each_digit() {
+    let keys = Fake::with_content();
+    let firefox = start(&keys, in_firefox(), false);
+    keys.will_click(Some(0));
+    let one = json!({ "type": "tel", "most": 1, "seen": true });
+    firefox.says_at(
+        "https://github.com",
+        json!({ "ask": "field", "fields": vec![one; 6] }),
+    );
+    assert_eq!(whats(&firefox.offers(1)[0]), [Code, Open, NotNow]);
+    let filled = firefox.hears();
+    let digits: Vec<(usize, Secret)> = serde_json::from_value(filled["values"].clone()).unwrap();
+    let are_digits = |(at, digit): (usize, &(usize, Secret))| {
+        digit.0 == at && digit.1.reveal().len() == 1 && digit.1.reveal() < ":"
+    };
+    assert!(digits.len() == 6 && digits.iter().enumerate().all(are_digits));
+}
+
+/// A page that cuts it without a word would make an account with a password that nobody has.
+#[test]
+fn a_new_password_fits_into_its_field() {
+    let firefox = firefox();
+    let origin = "https://new.example";
+    let field = |most: i32| json!({ "type": "password", "autocomplete": "new-password", "most": most, "seen": true });
+    for (at, (first, again, length)) in [(-1, -1, 20), (100, -1, 20), (100, 16, 16)]
+        .into_iter()
+        .enumerate()
+    {
+        firefox.keys.will_click(Some(0));
+        let origin = format!("{origin}:{}", 8000 + at);
+        firefox.says_at(
+            &origin,
+            json!({ "ask": "field", "fields": [field(first), field(again)] }),
+        );
+        firefox.hears();
+        let filled = firefox.hears();
+        let new: Secret = serde_json::from_value(filled["values"][0][1].clone()).unwrap();
+        assert_eq!(new.reveal().len(), length);
+        firefox.hears();
+    }
+}
+
 /// The first half says that a messenger can end, the second that a list isn't forgotten meanwhile.
 #[test]
 fn no_secret_is_in_a_log_or_an_error() {

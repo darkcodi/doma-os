@@ -64,6 +64,7 @@ const about = (field) => ({
   name: short(field.name),
   id: short(field.id),
   label: short(field.labels?.[0]?.innerText ?? field.ariaLabel ?? field.placeholder ?? ""),
+  most: field.maxLength,
   filled: field.value !== "",
   seen: seen(field),
 });

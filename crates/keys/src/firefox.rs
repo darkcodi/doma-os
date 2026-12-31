@@ -171,6 +171,8 @@ pub struct Field {
     pub name: String,
     pub id: String,
     pub label: String,
+    /// So many letters fit in there (`maxlength`). Less than 1 is a field that doesn't say.
+    pub most: i32,
     pub filled: bool,
     pub seen: bool,
 }

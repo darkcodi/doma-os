@@ -782,9 +782,19 @@ impl Visit {
     /// Sends the page a value for each of its fields that somebody can see.
     fn fill(&self, asks: &Asks<'_>, value: impl Fn(For) -> Option<Secret>) {
         let fields = asks.kinds.iter().zip(&asks.asked.fields).enumerate();
+        let mut boxes = 0;
         let values = fields
             .filter(|(_, (_, field))| field.seen)
-            .filter_map(|(at, (kind, _))| Some((at, value(*kind)?)))
+            .filter_map(|(at, (kind, field))| {
+                let value = value(*kind)?;
+                // One digit for each, from left to right.
+                if *kind == For::Code && field.most == 1 {
+                    boxes += 1;
+                    let digit = value.reveal().get(boxes - 1..boxes)?;
+                    return Some((at, digit.into()));
+                }
+                Some((at, value))
+            })
             .collect();
         self.send(&ToPage::Fill {
             page: asks.asked.page.clone(),
@@ -839,7 +849,18 @@ impl Visit {
 
     /// **It is on the disk before the page gets it.** Otherwise somebody could have an account with a password that nobody knows.
     fn fills_new(&self, asks: &Asks<'_>) {
-        let password = match generate(&Recipe::default()) {
+        let into = match asks.kinds.contains(&For::NewPassword) {
+            true => For::NewPassword,
+            false => For::Password,
+        };
+        // A page can cut what is longer and say nothing.
+        let fields = asks.kinds.iter().zip(&asks.asked.fields);
+        let new = fields.filter(|(kind, _)| **kind == into);
+        let mut recipe = Recipe::default();
+        for (_, field) in new.filter(|(_, field)| field.most > 0) {
+            recipe.length = recipe.length.min(field.most as usize);
+        }
+        let password = match generate(&recipe) {
             Ok(password) => password,
             Err(why) => return tracing::warn!("There is no new password: {why}"),
         };
@@ -883,10 +904,6 @@ impl Visit {
                 );
             }
         }
-        let into = match asks.kinds.contains(&For::NewPassword) {
-            true => For::NewPassword,
-            false => For::Password,
-        };
         self.fill(asks, |kind| (kind == into).then(|| password.clone()));
     }
 
