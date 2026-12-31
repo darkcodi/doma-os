@@ -125,7 +125,11 @@ in
           StandardOutput = "append:/tmp/shared/said";
           StandardError = "inherit";
         };
-        script = builtins.readFile steps;
+        # Another `steps` in out takes its place, so nothing has to be built again to try something else.
+        script = ''
+          if [ -e /tmp/shared/steps ]; then . /tmp/shared/steps; exit; fi
+          ${builtins.readFile steps}
+        '';
       };
     };
 }).vm
