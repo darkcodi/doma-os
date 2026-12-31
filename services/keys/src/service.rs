@@ -8,7 +8,6 @@ use crate::core::{Here, Open};
 use crate::desk::Desk;
 use crate::disk::{self, Disk};
 use crate::guard::Asks;
-use crate::later::VaultLater;
 use crate::own::{HERE, Own};
 use crate::saved::Saved;
 use crate::shelf::Shelf;
@@ -772,8 +771,8 @@ impl Service {
             if let Some(typed) = inside.typed.clone() {
                 self.keep_new(&mut inside, typed, &people.main);
             }
-            travel::closing(&mut people.open);
             inside.away = Away::of(&people.open, &allowed);
+            inside.away.travel = travel::closing(&mut people.open);
             let halves = Halves::of(&people.main);
             if inside.saved.is_some() {
                 self.shelf.put(APPS, halves.apps.as_slice());
@@ -975,11 +974,15 @@ impl Service {
             return;
         };
         let recovery = match people.open.vault.recovery_id() {
-            Some(recovery) if people.open.here.for_the_words != recovery => recovery,
+            Ok(Some(recovery)) if people.open.here.for_the_words != recovery => recovery,
             _ => return,
         };
         let sealed = people.open.vault.for_recovery(people.main.as_slice());
-        let written = sealed.map_err(from_vault).and_then(|sealed| {
+        // `None` while this computer waits for a yes: these are the words of the others.
+        let Some(sealed) = sealed.map_err(from_vault).transpose() else {
+            return;
+        };
+        let written = sealed.and_then(|sealed| {
             let written = self.disk.write(FOR_THE_WORDS, &sealed);
             written.map_err(|e| disk::why(&e))
         });

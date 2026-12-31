@@ -158,6 +158,7 @@ impl Interface {
             .await
         {
             self.service.automatic.signing_out();
+            self.service.carrier.signing_out();
         }
     }
 

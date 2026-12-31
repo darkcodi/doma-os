@@ -10,6 +10,8 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 const START: &[u8] = b"DOMA KEYS 1\n";
+/// How every sealed file begins, whatever version it has.
+const ANY: &[u8] = b"DOMA KEYS ";
 /// The random number that makes the same content look different each time.
 const NONCE: usize = 24;
 const ID: usize = 8;
@@ -35,6 +37,16 @@ pub enum Closed {
     OtherKey,
     /// It isn't whole, has another name, or nobody with the key has made it.
     Damaged,
+}
+
+/// Whether a newer Doma has sealed this in a way that this one doesn't know.
+pub fn is_newer(file: &[u8]) -> bool {
+    let version = file
+        .strip_prefix(ANY)
+        .and_then(|rest| rest.split(|b| *b == b'\n').next());
+    let version =
+        version.and_then(|version| std::str::from_utf8(version).ok()?.parse::<u32>().ok());
+    version.is_some_and(|version| version > 1)
 }
 
 pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
@@ -153,6 +165,13 @@ mod tests {
             wrong[i] ^= 1;
             assert!(key.open("a", &wrong).is_err(), "changed at {i}");
         }
+    }
+
+    #[test]
+    fn a_newer_file_says_so() {
+        let file = VaultKey::generate().unwrap().seal("a", b"x").unwrap();
+        assert!(!is_newer(&file) && !is_newer(b"") && !is_newer(b"DOMA KEYS x\n"));
+        assert!(is_newer(b"DOMA KEYS 2\nwhatever"));
     }
 
     #[test]

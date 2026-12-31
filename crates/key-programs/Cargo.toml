@@ -36,5 +36,6 @@ zbus.workspace = true
 zeroize = { version = "1.9", features = ["serde"] }
 
 [dev-dependencies]
+doma-changes = { path = "../../apps/changes", features = ["fake"] }
 doma-key-finder = { path = "../key-finder", features = ["fake"] }
 doma-keys = { path = "../keys", features = ["fake"] }
