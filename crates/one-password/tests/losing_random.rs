@@ -323,7 +323,7 @@ impl World {
                     &mut self.phone,
                     &id,
                     field::NOTE,
-                    Some(&text).filter(|_| !clears).map(|x| x.as_str()),
+                    (!clears).then_some(text.as_str()),
                 );
                 new.login.note = if clears { String::new() } else { text };
             }
@@ -346,8 +346,13 @@ impl World {
                 {
                     return;
                 }
-                // With a backup, it can be here again already, and only in the archive there.
-                if self.pcs[which].entries[&id].entry.deleted().is_none() {
+                // With a backup, it can be here again already. And who has put it into the archive before it was deleted has it there again.
+                let pc = &self.pcs[which];
+                if pc.entries[&id].entry.deleted().is_none() || pc.is_put_away(&id) {
+                    return;
+                }
+                // An old backup doesn't know the last one, and 1Password doesn't say what is in Recently Deleted.
+                if pc.text(&id, field::PASSWORD) != one.login.password {
                     return;
                 }
                 self.pcs[which].delete(&mut self.phone, &id, false);
@@ -708,6 +713,10 @@ fn differs(
         .iter()
         .filter(|login| !model.contains(login))
         .chain(model.iter().filter(|login| !own.contains(login)));
+    let twice = own
+        .iter()
+        .filter(|(name, _)| own.iter().filter(|(other, _)| other == name).count() > 1);
+    let names = names.chain(twice);
     let names = names.map(|(_, login)| login.title.clone()).collect();
     Err((
         format!(

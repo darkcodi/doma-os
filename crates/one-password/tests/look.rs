@@ -1104,8 +1104,8 @@ fn whatever_happens_all_three_are_the_same_in_the_end() {
         if world::is_app() { 40 } else { 300 },
     );
     let doubles: Vec<u64> = (0..seeds).filter(|seed| lives(*seed)).collect();
-    // One computer sees an item before it moves, the other one after that, and somebody changes it on both. Then there are two with two
-    // passwords, because both could be the right one. That is as seldom as it sounds.
+    // One computer sees an item before it moves, the other one after that, and somebody changes it on both, or there and on the phone. Then
+    // there are two, because both could be the right one. That is as seldom as it sounds.
     assert!(doubles.len() as u64 * 500 <= seeds, "{doubles:?}");
 }
 
@@ -1222,13 +1222,6 @@ fn lives(seed: u64) -> bool {
         own.sort();
         assert_eq!(own, there, "{}, {}", pc.name, told(&story));
     }
-    let same: BTreeSet<&(String, String)> = there.iter().collect();
-    assert_eq!(
-        same.len(),
-        there.len(),
-        "something is there twice, {}",
-        told(&story)
-    );
     let meanwhile = pcs.iter().flat_map(|pc| &pc.typed);
     typed.extend(meanwhile.map(|password| ("meanwhile".into(), password.clone())));
     for (title, password) in &typed {

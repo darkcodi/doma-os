@@ -59,7 +59,10 @@ Before anything changes on either side, you see the numbers: *296 come from 1Pas
 - **From your phone:** when you click into a field to sign in, the list shows at once what is here. If nothing fits, it says *Looking in 1Password...*, and what is new comes in below that within a few seconds. While you work, Doma also looks every 2 minutes, and right away after you unlock the screen, after sleep, and when the network comes back.
 - **From here:** a new login goes to 1Password after 5 seconds, into your own vault and never into a shared one. **Another password for a login that is there already goes only once you have [tried it](#the-trial-with-a-login-that-nobody-needs).** Until then the window says *You changed it here. Change it in 1Password, too*. SSH keys, tokens, projects and notes that you put in here stay here.
 - **Nothing gets lost.** If you change the same password on both sides, the later one counts, and the other one is the first under **Earlier values**. What you delete there is in **Deleted** here for 30 days. What you delete here goes into the archive there, and never further.
-- **Many at once:** if more than 10 entries were deleted or more than 20 passwords have changed since the last look, those wait until you say that it is right. The rest goes on.
+- **What is only in Doma stays,** also when somebody tidies up on the phone. If the login there is deleted, an entry with a passkey of Doma or with your own SSH key stays here, and says so.
+- **Who brings something back has it everywhere again.** Out of **Deleted** here, it is made anew at 1Password, because only 1Password's own apps take something out of the archive.
+- **Many in one day:** if more than 10 entries were deleted, more than 20 passwords have changed or more than 20 logins would be new there, those wait until you say that it is right. The rest goes on.
+- **A vault that you share,** such as that of your family: a new password for a login in there goes there, for everybody. What only you have put into such an entry, such as a one-time code or a note, stays here, and the window says so. An entry that looks like a login in there always stays an entry of its own, because somebody else can put anything into that vault.
 - **What is in 1Password's archive** stays in the window here, and Firefox doesn't offer it. What was in the archive before the first look doesn't come, because the app lets nobody read that.
 - **Leave a vault out** with a box, such as that of your work.
 - **Turn it off** with **Sign out…**. All entries stay on both sides.
@@ -72,7 +75,11 @@ Before anything changes on either side, you see the numbers: *296 come from 1Pas
 - **A few fields** can only be changed in 1Password: a website, an address, and fields of a kind that its app doesn't show to others.
 - **Earlier passwords and the star of a favorite:** the app says nothing about them.
 
-**Two computers:** it is enough if one of them does this, because the other one gets everything through your repository.
+**Two computers:** it is enough if one of them does this, because the other one gets everything through your repository. If both do, a computer that hasn't heard of the other one for an hour takes only what is new since yesterday, and the rest after that. The other one may have something later that 1Password doesn't know.
+
+**If something can't be read or kept,** the window names it, and Doma tries again: with the next look, after ten minutes, then every hour, and right away when you click into a field. Everything else goes on.
+
+**Forget earlier values** clears them here. 1Password keeps its own history of each item.
 
 **1Password from Flathub can't do it.** 1Password says itself that [this one works with no other app](https://support.1password.com/install-linux/).
 
@@ -325,13 +332,15 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 **A closed vault never says that there is nothing.** An app that hears that makes a new key and writes it over the old one. It waits 20 seconds and then gets the error `IsLocked`. The same goes for a no: the key stays as it is. But Chromium throws away the cookies that it can't read, whatever it hears, so a no to Chromium signs you out of websites.
 
-**Passwords of apps** are an entry each, with the app that has saved it, what the app wants to have back, and the password. The [name of an app](../crates/keys/src/apps.rs) is that of its program or script, and for Electron that of its folder. It is the same after an update, from the Start menu and in a terminal. A tool that hands on what it gets, such as `secret-tool`, counts as the program that has started it. An app that reads its own isn't in the log, because Mail does that every few minutes.
+**Passwords of apps** are an entry each, with the app that has saved it, what the app wants to have back, and the password. The [name of an app](../crates/keys/src/apps.rs) is that of its program or script, and for Electron that of its folder. It is the same after an update, from the Start menu and in a terminal. A tool that hands on what it gets, such as `secret-tool`, counts as the program that has started it. An app that reads or changes its own isn't in the log, because some do that every few minutes, and the log would soon have no room for anything else.
+
+**No app can take the place of the others:** all passwords of apps together may have 32 MB, with their earlier values, because they lie in memory. After that only small ones get in, and what was deleted goes first. A file of oo7 may have 4 MB, eight of them can wait for their password, and what oo7 can't have written stays where it is. Every program can put something there.
 
 **From oo7:** at each sign-in, the desk also hands over oo7's files. The service seals new ones at once and opens them with the password that was just typed. Nobody has written down which app saved those entries. So an app gets without a window what fits its name, such as Chromium what says `chromium`, and from then on the entry is its own. Mail's go only to the real Mail. After 30 days, whatever nobody has fetched is a question for everybody, and a yes makes it that program's own. The window says so. Otherwise a script that runs at night would ask every night.
 
-- **A file that opens with another password** waits, with a line in **To look at**. Until then, an app that finds nothing hears that something is locked.
+- **A file that opens with another password** waits, with a line in **To look at**. Until then, an app that finds nothing hears that something is locked. The same goes for a file that couldn't be saved here, because the disk is full.
 - **oo7's files leave the home folder after 30 days,** and not before the 24 words are typed, because every program could copy them and try passwords elsewhere. The service keeps them, and **Put everything back…** writes them there again before you go to an older Doma. They have what oo7 had, and open with the password that you had then.
-- **oo7 never replaces what is here,** with one exception. If an app has changed in an older Doma exactly what it had there, and nobody has changed it here, the change counts. That is a visit in an older Doma that goes on here, such as a new token of Mail.
+- **oo7 never replaces what is here,** with one exception. If an app has changed in an older Doma exactly what it had there, later than here, and nobody has changed it here, the change counts. That is a visit in an older Doma that goes on here, such as a new token of Mail.
 - **An older Doma without the files makes another key** for Chromium. What was here first still counts then, and the other one is an earlier value with a line in **To look at**. Otherwise Chromium's saved passwords would be gone.
 - **The update must not stop oo7 in the middle of a session.** Its unit and its line for `passwd` stay in the system, however many updates come. Nothing starts it any more. Doma Keys waits for its name on the message bus, and gets it at the next sign-in.
 - **An app that is faster than the desktop** waits, too: `doma-keys-apps` keeps its question on the message bus for up to 30 seconds.
@@ -498,14 +507,20 @@ Both ways do the same (`crates/one-password/src/look.rs`):
 
 It can stop after every step, because of the network, the lock or a power cut. **Nothing has to be remembered for that:** a step makes one entry and one item the same, and what is the same already is left alone.
 
-**What both had last** is a checksum for each field, in the sealed file of the entry. Three values are compared, and no clock is asked who was first: another one there comes here, another one here goes there, and only if both are other ones, their times decide, or 1Password's counts. User name and password always come from the same side. An echo, an answer that got lost, an old backup and the second computer are nothing special then.
+**What both had last** is a checksum for each field, in the sealed file of the entry. Three values are compared, and no clock is asked who was first: another one there comes here, another one here goes there, and only if both are other ones, their times decide, or 1Password's counts. User name and password always come from the same side, unless one side has only filled in a name that was missing. An echo, an answer that got lost, an old backup and the second computer are nothing special then.
 
 - **Two computers make the same entry of the same item,** because the number of the entry follows from that of the item, and a value from there has the same time on both. So they have nothing to send each other.
 - **A new item carries the number of its entry** in a field named `doma`. If nobody hears that it arrived, the next look finds it by that, and doesn't make it twice.
-- **An item that moves to another vault** gets a new number there. The entry stays the same, with its passkeys and permissions, because everything else of it is equal.
-- **The first time only adds and links.** An item belongs to an entry if it has the same number (from an import), the same SSH key, or the same site and user name. Never by the title alone, and two items are never one entry.
-- **Deleted counts only if 1Password says so:** the list came whole, the vault is still there, and there is no such item. An error, an empty list, a vault that isn't shared any more, or another account never deletes anything.
+- **An item that moves to another vault** gets a new number there. The entry stays the same, with its passkeys and permissions, because everything else of it is equal. It remembers its number from before (`before/…`), so the old half of a move that comes back is something else. An item that moves into a vault that the owner has left out isn't deleted here.
+- **The first time only adds and links.** An item belongs to an entry if it has the same number (from an import), the same SSH key, the same site and user name, or exactly the same content. Never by the title alone, and two items are never one entry. A password that somebody has typed here counts if it is later than the item.
+- **Only items in the owner's own vaults find an entry like that** (`List::own`, `look/link.rs`): the built-in one, and those that nobody else can write to. Everything else gets an entry of its own, with the name of the vault in the field `shared`. Otherwise somebody with a shared vault could make a login for `github.com` with the owner's user name, and would get the one-time code, the notes and every later password. A field that is new here never goes into such a vault.
+- **Deleted counts only if 1Password says so:** the vault is still there, and there is no such item. An error, an empty account, a vault that isn't shared any more, or another account never deletes anything. A secret that was never at 1Password keeps its entry here (`State::OnlyHere`).
+- **Doma remembers that it was the one who archived an item** (`State::PutAway`). Who brings that entry back gets a new item, and the one in the archive isn't shown a second time.
+- **Nothing that is deleted gets a new value.** One that is newer than the deletion would bring it back. So an entry that is deleted on its way there only gets notes, and the next look archives its item.
+- **One item never stops the others.** The vault says apart whether this one can't be kept or nothing can (`Applied::Refused`). What this Doma can't read, because a newer one has written it, stays as it is (`Here::locked`).
+- **Another computer may know more** (`Here::is_behind`). An item without an entry gets one with the time of the item, and that would count more than an older change on a computer that this one hasn't heard of. So old items wait for the repository.
 - **An item can only set what is at 1Password, too:** never where an entry was before, whether it asks or signs, or a passkey.
+- **`op` can't say *only if nobody was faster*.** So an item is read again right before a change. If the phone gets in between all the same, the user name and the password still belong together afterwards, and the window says that the history of the item has the rest. The app refuses instead.
 
 **`op` never gets JSON for an item that is there.** It would throw away what isn't in there, such as a passkey, without a word. So a change names only the fields that have changed (`password=…`). Every program of a computer can read such arguments, so `crates/one-password/src/hidden.rs` starts `op` in a way that nobody sees them. The first change of an account is one item, which is read again and compared before the next one follows. If anything else in it is different, nothing is written any more until the owner says so.
 
@@ -515,7 +530,7 @@ It can stop after every step, because of the network, the lock or a power cut. *
 
 | Who | Gets | Doesn't get |
 | --- | --- | --- |
-| **A program that runs as you** | Names of SSH keys, tokens and projects, and what they were used for. Can ask, and gets a pause after three no. Hears on the session bus what apps such as Chromium and `gh` fetch without encryption, and can start Chromium itself. With a false Firefox, up to five guesses an hour for a site whether a login is there | Values, and the list of your logins |
+| **A program that runs as you** | Names of SSH keys, tokens and projects, and what they were used for. For which app and which account a password is saved. Can ask, and gets a pause after three no. Hears on the session bus what apps such as Chromium and `gh` fetch without encryption, and can start Chromium itself. With a false Firefox, up to five guesses an hour for a site whether a login is there | Values, and the list of your logins |
 | **A hook below a `git push` that you typed** | One sign-in at that server, in place of yours | Any other server |
 | **A program that you typed yourself** | It can turn into `gh`, and read or do everyday work at GitHub as if you had typed that. It is in the log | The token, and everything that asks each time |
 | **A program that you allowed to use GitHub once** | What `gh` does every day, for a minute | The token, and everything that asks each time |
@@ -527,7 +542,8 @@ It can stop after every step, because of the network, the lock or a power cut. *
 | **`doma-keys-1password`, or `op`, taken over** | Your account at 1Password: everything in it, also to change it | What isn't at 1Password. A wrong password from there is in the window with the one before it |
 | **A program that listens in place of the app of 1Password** | Nothing. The window names it | Everything |
 | **A program that has got something into the real app,** such as by starting it itself | Your account at 1Password, which it has anyway, and each new login that you make. **It can also give a login another website,** and then that site is offered the password | What isn't at 1Password |
-| **Whoever has your account at 1Password** | The same. Deleting everything there waits here for your click | |
+| **Whoever has your account at 1Password** | The same. Deleting everything there waits here for your click, also if it happens bit by bit | |
+| **Somebody who shares a vault of 1Password with you** | An entry of their own here, with any name and site. A new password that you type for a login in that vault | Everything else: no item of theirs gets an entry of yours, whatever it looks like. An SSH key of theirs is offered last and asks |
 | **Your Git host, or whoever copies the repository** | How many entries there are, when each changes, about how large it is, and the names of your computers. A copy stays forever | Contents. It can't make, change or swap an entry. An older or incomplete set is noticed |
 | **A stolen computer that is off** | Nothing with an encrypted disk. **Without one, a short sign-in password is found within hours or days.** Each try takes 64 MB and nearly half a second here, and about as much at the password file of the system, which would be the easier place | |
 | **A lost computer that you have removed** | What it knew. It can still write old things into the repository until you take its key away at GitHub | Anything new. Your other computers don't believe it |

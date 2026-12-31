@@ -68,9 +68,10 @@ pub fn name(who: &Who) -> String {
     }
 }
 
-/// The name for an app in a room, which gets one key of its own. No program can have a name like that.
+/// The name for an app in a room, which gets one key of its own. No program can have a name like that. `Chat` and `chat` have two rooms, so they
+/// have two keys as well.
 pub fn of_room(app: &str) -> String {
-    format!("room:{}", app.to_lowercase())
+    format!("room:{app}")
 }
 
 fn hands_on(name: &str) -> bool {
@@ -155,11 +156,19 @@ pub fn checksum(file: &[u8]) -> String {
     sum.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The attribute in which an app has said its name.
+/// The attribute in which an app has said its name. With some libraries, that of the library comes first, and nobody wants to read *rust wants
+/// to have the passwords of Python*.
 fn said(attributes: &BTreeMap<String, String>) -> Option<&str> {
-    let names = ["application", "app_id", "service", "xdg:schema"];
-    let said = names.iter().find_map(|name| attributes.get(*name));
-    said.map(String::as_str)
+    const LIBRARIES: [&str; 3] = ["rust-keyring", "Python keyring library", QT];
+    const QT: &str = "org.qt.keychain";
+    let get = |name: &str| attributes.get(name).map(String::as_str);
+    let names = match get("xdg:schema") {
+        // Everywhere else that is a server.
+        Some(QT) => &["server"][..],
+        _ => &["application", "app_id", "service", "xdg:schema"],
+    };
+    let mut said = names.iter().filter_map(|name| get(name));
+    said.find(|said| !LIBRARIES.contains(said))
 }
 
 /// Decides it for one entry of [`crate::Core::apps`]. **What nobody has saved here belongs to nobody,** and a program without a name has
@@ -300,6 +309,7 @@ mod tests {
     #[test]
     fn nobody_but_doma_is_called_like_doma() {
         assert_eq!(name(&part("doma-mail")), "doma-mail");
+        assert_ne!(of_room("Chat"), of_room("chat"));
         for wrong in ["doma-mail", "room:org.signal.signal"] {
             let false_one = name(&who(wrong, "app-doma-mail-7.scope"));
             assert_eq!(false_one, format!("a program named {wrong}"));
@@ -325,7 +335,7 @@ mod tests {
         for (name, label, read) in [
             ("doma-mail", "Mail for sam@example.org", "Mail"),
             ("org.signal.signal", "Signal Safe Storage", "Signal"),
-            ("room:org.signal.signal", "org.signal.Signal", "Signal"),
+            ("room:org.signal.Signal", "org.signal.Signal", "Signal"),
             ("chromium", "Chromium Safe Storage", "Chromium"),
             ("chromium", "The key of Mail", "chromium"),
             ("signal-desktop", "Signal Safe Storage", "signal-desktop"),
@@ -364,6 +374,21 @@ mod tests {
         let other = who("electron", "app-doma-org.signal.Password-9.scope");
         assert!(!fits(&other, &git));
         assert!(!fits(&Who::default(), &git));
+        // Libraries that say their own name.
+        for (library, app, program) in [
+            ("rust-keyring", "Codex Auth", "codex"),
+            ("Python keyring library", "poetry-repository-x", "poetry"),
+        ] {
+            let mut said = said("application", library);
+            said.insert("service".into(), app.into());
+            assert!(fits(&who(program, ""), &said), "{app}");
+            assert!(!fits(&who("rust", ""), &said) && !fits(&who("python", ""), &said));
+        }
+        let mut cloud = said("xdg:schema", "org.qt.keychain");
+        cloud.insert("server".into(), "Nextcloud".into());
+        assert!(fits(&who("nextcloud", ""), &cloud) && !fits(&who("qt", ""), &cloud));
+        let mail = said("server", "imap.example.org");
+        assert!(!fits(&who("imap", ""), &mail), "that isn't an app");
         // A program that only calls itself like that isn't Mail.
         let mail = said("application", "doma-mail");
         assert!(!fits(&who("doma-mail", "app-doma-mail-1.scope"), &mail));

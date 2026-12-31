@@ -22,9 +22,7 @@ pub use many::Much;
 use crate::merge::{
     Around, Entry, Merged, always_stays, is_mixed, merge, merge_answer, only_these,
 };
-use crate::names::{
-    SHARED, State, Theirs, note_of_before, note_of_item, note_of_state, origin_of_key,
-};
+use crate::names::{State, Theirs, note_of_before, note_of_item, note_of_state, origin_of_key};
 use doma_keys::one_password::{
     ARCHIVED, AT_ONCE, BY, Draft, FAVORITE, Fate, Got, Item, Key, Line, List, Many, Piece, Preview,
     Stay, Trouble, Vault, Why, Write,
@@ -512,7 +510,7 @@ impl Look<'_> {
         // Its entry has to say whether others can write there.
         let is_other_vault = |line: &Line| {
             let was = self.known.own.get(line.key.vault());
-            was.is_some_and(|was| *was != self.is_own(&line.key)) && !self.own.is_empty()
+            was != Some(&self.is_own(&line.key)) && !self.own.is_empty()
         };
         let wanted: BTreeSet<Key> = lines
             .values()
@@ -587,7 +585,9 @@ impl Look<'_> {
             let own = short_of(&id);
             let twin = entries.iter().find(|entry| {
                 let mut own_items = links.of.iter().filter(|(_, own)| **own == entry.id);
-                let is_there = own_items.any(|(key, _)| lines.contains_key(key));
+                // One from somebody else would hand on the next password.
+                let is_there =
+                    own_items.any(|(key, _)| lines.contains_key(key) && self.is_own(key));
                 is_there && !entry.is_deleted && own.is_some_and(|own| link::are_twins(own, entry))
             });
             again.extend(self.goes(&id, twin.map(|twin| &twin.id))?);
@@ -754,7 +754,7 @@ impl Look<'_> {
         };
         let open = links.gone.iter().filter(|(_, id)| is_here(id)).cloned();
         // Nobody asks again about those that wait for a click.
-        let (mut gone, open): (Vec<(Key, Id)>, Vec<(Key, Id)>) =
+        let (mut gone, open): (Vec<_>, Vec<_>) =
             open.partition(|(key, _)| self.known.gone.contains(key));
         let mut out_of_sight = Vec::new();
         for some in open.chunks(AT_ONCE) {
@@ -987,10 +987,10 @@ impl Look<'_> {
             || self.known.own.get(item.key.vault()) != Some(&is_own)
             || entry.common.vault != item.vault;
         let name = if is_own { "" } else { item.vault.as_str() };
-        let is_other = !self.own.is_empty() && is_news && entry.text(SHARED) != name;
+        let is_other = !self.own.is_empty() && is_news && entry.text(field::SHARED) != name;
         is_other.then(|| {
             let name = Some(Secret::new(name)).filter(|name| !name.is_empty());
-            (SHARED.into(), name)
+            (field::SHARED.into(), name)
         })
     }
 
@@ -1038,25 +1038,27 @@ impl Look<'_> {
         Ok(None)
     }
 
-    /// The twin gets what somebody has typed into an entry whose item is gone, and the next look sends it. `false` if the twin has something
-    /// else there: then they aren't the same, and both stay.
+    /// The twin gets what somebody has typed into an entry whose item is gone, and the next look sends it. If the twin has something later, it
+    /// is an earlier value there. `false`: they were never the same, and both stay.
     fn hands_on(&mut self, entry: &Entry, twin: &Id) -> Result<bool, Trouble> {
         let Some(twin) = self.here.entry(twin)? else {
             return Ok(false);
         };
-        let mut new = entry.important_changes();
-        new.retain(|(name, text)| twin.text(name) != text.reveal());
-        if twin.is_deleted() || !new.iter().all(|(name, _)| entry.had_the_same(&twin, name)) {
+        if twin.is_deleted() || !entry.was_the_same_as(&twin) {
             return Ok(false);
         }
+        let mut new = entry.important_changes();
+        new.retain(|(name, text)| twin.text(name) != text.reveal());
         let times = new.iter().filter_map(|(name, _)| entry.fields.get(name));
-        let Some(at) = times.map(|field| field.since).max() else {
-            return Ok(true);
-        };
-        let mut step = Step::new(&twin.id, Some(twin.state), at);
-        let new = new.into_iter();
-        step.take = new.map(|(name, text)| (name, Some(text))).collect();
-        Ok(matches!(self.here.apply(step)?, Applied::Yes(_)))
+        let at = times.map(|field| field.since).max();
+        let mut step = Step::new(&twin.id, Some(twin.state), at.unwrap_or(self.now));
+        for (name, text) in new {
+            match entry.counts_in(&twin, &name) {
+                true => step.take.push((name, Some(text))),
+                false => step.before.push((name, text)),
+            }
+        }
+        Ok(step.is_empty() || matches!(self.here.apply(step)?, Applied::Yes(_)))
     }
 
     /// The logins that aren't there yet. SSH keys, tokens, projects and notes only live there if they came from there.
@@ -1076,9 +1078,15 @@ impl Look<'_> {
             }
             // It came with a file, and somebody has deleted the item before anybody has looked. Nobody wants that one back there.
             let from = Key::of_origin(&entry.from).filter(|_| entry.item.is_none());
+            if from
+                .as_ref()
+                .is_some_and(|key| self.unread.contains(key.vault()))
+            {
+                // It is there, or it was deleted. Nobody can say.
+                continue;
+            }
             let was_deleted = from.is_some_and(|key| {
                 vaults.contains(key.vault())
-                    && !self.unread.contains(key.vault())
                     && !lines.contains_key(&key)
                     && !self.away.contains_key(&key)
             });
@@ -1184,7 +1192,7 @@ impl Look<'_> {
             item = self.item(&item.key)?;
         }
         if does == Does::Archives {
-            return self.puts_away(&id, entry, &item, item.version == version);
+            return self.puts_away(&id, entry, &item);
         }
         if item.version != version {
             self.kept.insert(item.key.clone(), item);
@@ -1262,17 +1270,11 @@ impl Look<'_> {
         Ok(())
     }
 
-    /// The entry was deleted here. `is_same`: nothing has happened to the item since somebody has decided that.
-    fn puts_away(
-        &mut self,
-        id: &Id,
-        entry: Entry,
-        item: &Item,
-        is_same: bool,
-    ) -> Result<(), Trouble> {
+    /// The entry was deleted here.
+    fn puts_away(&mut self, id: &Id, entry: Entry, item: &Item) -> Result<(), Trouble> {
         let own = self.here.entry(id)?;
-        if !is_same || !own.is_some_and(|own| own.is_deleted() && own.state == entry.state) {
-            // It is here again, or the phone has changed it. The next look sees both as they are.
+        if !own.is_some_and(|own| own.is_deleted() && own.state == entry.state) {
+            // It is here again. The next look sees both as they are.
             self.known.items.remove(&item.key);
             self.kept.remove(&item.key);
             return Ok(());
@@ -1383,7 +1385,9 @@ impl Look<'_> {
         // Nobody has to know what isn't the same about one that is deleted.
         let is_deleted = |id: &Id| short_of(id).is_some_and(|entry| entry.is_deleted);
         known.stays.retain(|id, _| is_there(id) && !is_deleted(id));
-        for line in lines.values().chain(self.away.values()) {
+        // If nobody could say it this time, all of them are looked at once more as soon as somebody can.
+        known.own.clear();
+        for line in lines.values().filter(|_| !self.own.is_empty()) {
             let is_own = self.own.contains(line.key.vault());
             known.own.insert(line.key.vault().into(), is_own);
         }

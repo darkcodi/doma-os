@@ -598,7 +598,7 @@ async fn an_app_in_a_room_gets_a_key_of_its_own_and_nobody_else_gets_one() {
     assert_eq!(key_for(&desk, &app, "b").await, (0, key), "the same again");
     assert_eq!(key_for(&desk, &app, "c").await, (2, Vec::new()), "no room");
     let entry = &doma_keys.apps().unwrap()[0];
-    assert_eq!(entry.row.about, "room:org.example.room");
+    assert_eq!(entry.row.about, "room:org.example.Room");
 
     // An app that asks this program itself could say that it is another one.
     let (_read, write) = std::io::pipe().unwrap();
