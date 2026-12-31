@@ -6,7 +6,7 @@ The names and options of the commands on this page are a [proposal](DECISIONS.md
 
 ## What gets tested
 
-**A full suite or any VM testing requires the owner's explicit permission.** This [rule for every agent](../AGENTS.md#rules-of-the-owner) applies to all examples below, including scripts and automated checks. A request to prepare or publish a release grants neither permission. By default run named non-VM checks and report any pending checks.
+**A full suite requires the owner's explicit permission, and VM tests run only for an `x.y.0` release.** These [rules for every agent](../AGENTS.md#rules-of-the-owner) apply to all examples below, including scripts and automated checks. By default run named non-VM checks and report any pending checks.
 
 Doma OS is tested as one system: its own desktop on its own NixOS base, on virtual screens, in VMs and on the [first computers](DECISIONS.md#the-first-computers). Other desktops and other distributions are never part of a test run.
 
@@ -208,14 +208,16 @@ For Mail check `doma-mail` and run `mail.start-menu` in the same way. For a late
 
 They are for what only a whole system that has started can show: the firmware and the menu before the start, the disk before and after a restart, real services and passwords, and one version of Doma that takes over from another. Everything else has a cheaper test above.
 
-**Each of them takes less than a minute on a PC that has nothing else to do.** The owner [decided that](DECISIONS.md#the-product) on 31 December 2026. So a test:
+**They run only for an `x.y.0` release, [once the owner says to release it](../AGENTS.md#rules-of-the-owner):** all of them, one at a time, on the exact commit. A patch is released without them.
+
+**Each of them takes less than a minute on a PC that has nothing else to do.** Only `vm-install` takes longer, because an installer has to work out a system and copy it. The owner [decided that](DECISIONS.md#the-product) on 31 December 2026. So a test:
 
 - **Starts each machine at most three times,** counting restarts and power cuts. A start takes about 10 seconds. The program with the tests fails at the fourth.
-- **Builds no system inside of a machine.** The finished version is on its disk already.
+- **Builds no system inside of a machine.** The finished version is on its disk already, and no test has a computer build its own next one.
 - **Goes one way, and tries the one mistake that would hurt most.** It sets a state directly where it can, instead of living through what leads there.
 - **Waits for what happens,** and never for a fixed time.
 
-After five minutes, a test counts as stuck. That leaves room for a busy computer, where a start can take ten times as long. Running one still needs the [owner's permission](#what-gets-tested).
+After five minutes, a test counts as stuck. That leaves room for a busy computer, where a start can take ten times as long.
 
 ## What a check runs
 
@@ -253,7 +255,7 @@ Each test belongs to a [milestone](ROADMAP.md) and stays in the suite once it pa
 5. **One profile, two sources.** Read the same multi-file profile from a folder and from a repository. Apps, shortcuts and wallpaper match, and so does the snapshot ID.
 6. **Someone else's failure.** Send a failing test to a second agent as a bundle, after the original workspace has changed. Include a new file Git doesn't track. The snapshot ID and the failure are the same, and the original Git index is unchanged.
 7. **A branch that moved.** Advance a branch after reviewing it. Activation uses the reviewed snapshot. A missing asset, or an import outside the profile root, stops the import before anything on the host changes.
-8. **Install offline.** Boot the offline image in a clean VM with no network adapter and no shared Nix store. Try Doma and confirm the disk is untouched. Install, eject the image and restart. The pinned app versions, services and wallpaper are right. `nix build .#checks.x86_64-linux.vm-install` does this with a small desktop, an encrypted disk and drives that are only files. It leaves out Try Doma. Its image takes about 5 GB in the Nix store. This is the only test in which Nix works out a system inside of a virtual machine, because that is what an installer does. So it takes minutes, and may run for twenty
+8. **Install offline.** Boot the offline image in a clean VM with no network adapter and no shared Nix store. Try Doma and confirm the disk is untouched. Install, eject the image and restart. The pinned app versions, services and wallpaper are right. `nix build .#checks.x86_64-linux.vm-install` does this with a small desktop, an encrypted disk and drives that are only files. It leaves out Try Doma. Its image takes about 5 GB in the Nix store. It takes minutes, because Nix works out a system in it, and may run for twenty
 9. **Install lightweight.** Repeat with the lightweight image. Interrupt a download and confirm the destination disk is untouched. Resume, install and compare with the offline installation of the same snapshot.
 10. **Late results.** Save two edits quickly and make the older build finish last. Its frame and results never replace the newer ones. Break compilation: the previous frame can't pass.
 11. **Edit after passing.** Edit a selected file after a run has passed. `commit` runs the checks again for the new tree, leaves out an unrelated staged edit and preserves the owner's index.
