@@ -41,6 +41,9 @@ pub struct Thing {
     pub history: Vec<Item>,
 }
 
+/// Something that happens in the middle of something else.
+pub type Then<T> = Box<dyn FnOnce(&mut T) + Send>;
+
 /// Something between a look and the phone, with a number for each request. `tests/app_look.rs` puts the app of 1Password there.
 pub trait Between {
     fn list(&mut self, phone: &mut Phone) -> Result<List, Trouble>;
@@ -77,7 +80,7 @@ pub struct Phone {
     /// These can't be read, once.
     pub hiccups: std::collections::BTreeSet<Key>,
     /// Somebody uses the phone right before the next write.
-    pub before_write: Option<Box<dyn FnOnce(&mut Phone) + Send>>,
+    pub before_write: Option<Then<Phone>>,
 }
 
 pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
@@ -427,7 +430,7 @@ pub struct Pc {
     /// So many steps have changed something.
     pub steps: usize,
     /// Somebody does this right before so many more steps.
-    pub then: Option<(usize, Box<dyn FnOnce(&mut Pc) + Send>)>,
+    pub then: Option<(usize, Then<Pc>)>,
     last: u32,
 }
 

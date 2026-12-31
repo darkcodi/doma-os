@@ -20,6 +20,11 @@ name = "doma-fake-op"
 path = "src/bin/doma-fake-op.rs"
 required-features = ["fake"]
 
+[[bin]]
+name = "doma-fake-1password"
+path = "src/bin/doma-fake-1password.rs"
+required-features = ["fake"]
+
 [dependencies]
 doma-guard = { path = "../guard", default-features = false }
 doma-keys.workspace = true

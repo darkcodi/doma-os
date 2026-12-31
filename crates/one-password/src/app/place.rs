@@ -31,8 +31,18 @@ pub struct Places {
 }
 
 impl Places {
+    /// **On a virtual screen, it never finds the real one,** but only a made-up one that `DOMA_1PASSWORD` names.
     pub fn of_this_computer() -> Places {
         let named = |name| std::env::var_os(name).map(PathBuf::from);
+        if named("DOMA_SCREEN").or(named("DOMA_KEYS")).is_some() {
+            let socket = std::env::var("DOMA_1PASSWORD").ok();
+            return Places {
+                socket: socket.unwrap_or_else(|| "doma-screen-without-1password".into()),
+                programs: Vec::new(),
+                flathub: Vec::new(),
+                proc: "/nowhere".into(),
+            };
+        }
         let user = named("USER").unwrap_or_default();
         let home = named("HOME").unwrap_or_default();
         Places {
