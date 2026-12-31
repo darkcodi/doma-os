@@ -93,7 +93,12 @@ pub fn state(state: &OnePassword) -> (&'static str, String, String) {
         Now::Looks | Now::Fetches { .. } | Now::Begins { .. } => (
             "refresh",
             "Looking in 1Password…".into(),
-            "That takes a few seconds.".into(),
+            match state.last {
+                Some(_) => "That takes a few seconds.".into(),
+                None => {
+                    "The first time takes a little longer. It goes on without this window.".into()
+                }
+            },
         ),
         Now::Asks(many) => (
             "question",
@@ -305,7 +310,7 @@ pub fn stays<'a>(state: &'a OnePassword, id: &'a Id) -> impl Iterator<Item = Str
 
 /// In the editor of a login that is new here. `None` if 1Password doesn't get it.
 pub fn where_new_goes(state: &OnePassword) -> Option<String> {
-    let is_on = state.last.is_some() && !matches!(state.now, Now::Off | Now::Other);
+    let is_on = state.has_begun && !matches!(state.now, Now::Off | Now::Other);
     is_on.then(|| match state.vault_for_new() {
         Some(vault) => format!(
             "1Password gets it, too, in the vault {}.",

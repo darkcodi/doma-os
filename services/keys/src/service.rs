@@ -374,7 +374,9 @@ impl Service {
     }
 
     pub(crate) fn tell_state(&self) {
-        self.tell(&Event::Status(self.status()));
+        let status = self.status();
+        self.desk.hears_of_1password(&status);
+        self.tell(&Event::Status(status));
         self.tell(&Event::Changed);
         self.rings.notify_all();
         self.news.notify_one();

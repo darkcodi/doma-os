@@ -171,6 +171,24 @@ fn a_wrong_password_stays_on_its_page_and_nothing_secret_does() {
 }
 
 #[test]
+fn signing_in_anew_stays_on_its_page_too() {
+    let (_world, mut app) = with("another-account");
+    app.click("one-password.sign-in-again");
+    app.wait();
+    let email = app.node("one-password.email").value;
+    assert_eq!(email.as_deref(), Some("sam@example.org"));
+    types(&mut app, "one-password.secret-key", "A3-MADE-UP");
+    types(&mut app, "one-password.password", "beryl");
+    app.click("one-password.next");
+    app.wait_until("it says what is wrong", |app| {
+        app.has("one-password.email") && says(app).contains("doesn’t know")
+    });
+    app.click("one-password.cancel");
+    app.wait();
+    assert!(app.has("one-password.turn-off"), "it is where it was");
+}
+
+#[test]
 fn a_service_account_needs_only_its_token() {
     let (_world, mut app) = with("off");
     app.click("one-password.by-service-account");
@@ -609,4 +627,28 @@ fn to_look_at_says_what_waits_and_leads_there() {
             .name
             .contains("A change from here waits for that.")
     );
+}
+
+#[test]
+fn after_a_restart_nobody_can_think_that_it_never_began() {
+    use doma_keys::one_password::{AtApp, Trouble};
+    let (world, mut app) = with("off");
+    // The first look since the sign-in isn't over yet.
+    let begun = |now| OnePassword {
+        now,
+        has_begun: true,
+        app: Some(Default::default()),
+        ..OnePassword::default()
+    };
+    world.keys.set_one_password(begun(Now::Looks));
+    has_page(&mut app, "The first time takes a little longer");
+    let not_open = Now::Trouble(Trouble::App(AtApp::NotOpen));
+    world.keys.set_one_password(begun(not_open));
+    has_page(&mut app, "1Password isn’t open");
+    // **Cancel** would forget the sign-in, so there is none.
+    assert!(!app.has("one-password.cancel"));
+    assert_eq!(app.node("one-password.last").name, "Not yet");
+    app.press("Escape");
+    app.wait_until("it has closed", |app| app.windows().len() == 1);
+    assert!(app.has("keys.status.one-password"));
 }

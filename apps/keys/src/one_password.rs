@@ -91,10 +91,10 @@ pub struct SameAs {
     /// The password of 1Password, the code, or the token of a service account. Only one of them is ever asked for.
     typed: Zeroizing<String>,
     keeps: bool,
+    /// The last answer that is on its way is about a sign-in.
+    signs_in: bool,
     /// What it does right now. Empty if it waits for the owner.
     busy: &'static str,
-    /// The window closes as soon as the service has forgotten the sign-in.
-    closes: bool,
     trouble: String,
     tab: usize,
     /// The chosen line of what stays different.
@@ -115,18 +115,13 @@ pub fn open() -> Option<Box<dyn Part>> {
         secret_key: Zeroizing::default(),
         typed: Zeroizing::default(),
         keeps: true,
+        signs_in: false,
         busy: "",
-        closes: false,
         trouble: String::new(),
         tab: 0,
         chosen: 0,
         vault: 0,
     }))
-}
-
-/// Whether both were the same at any time. Before that, the window is a wizard, and afterwards it says how things are.
-fn has_begun(state: &OnePassword) -> bool {
-    state.last.is_some()
 }
 
 impl SameAs {
@@ -141,7 +136,8 @@ impl SameAs {
             Some(Wants::State) => return Page::State,
             None => {}
         }
-        let begun = has_begun(state);
+        // Until then, the window is a wizard, and afterwards it says how things are.
+        let begun = state.has_begun;
         match &state.now {
             Now::Off => Page::SignIn(self.tried),
             Now::WantsCode => Page::Code,
@@ -254,11 +250,12 @@ impl SameAs {
         };
         let keeps = self.keeps && way == Way::Doma;
         self.does(busy, Wish::SignIn { sign_in, keeps }, cx);
+        self.signs_in = true;
     }
 
     /// **Cancel** before it has begun: nothing has changed on either side, and the sign-in is forgotten, too.
     fn cancel(&mut self, cx: &mut Cx<Msg>) -> Stays {
-        let begun = self.state.as_ref().is_some_and(has_begun);
+        let begun = self.state.as_ref().is_some_and(|state| state.has_begun);
         if self.wants.is_some() {
             self.wants = None;
             self.trouble.clear();
@@ -271,9 +268,9 @@ impl SameAs {
         }
         match &self.state {
             Some(state) if state.now != Now::Off && !begun => {
-                self.closes = true;
-                self.does("", Wish::SignOut, cx);
-                Stays::Open
+                // The window doesn't wait: the service may still be in the middle of a sign-in.
+                part::ask(cx, KEY, DID, Request::OnePassword(Wish::SignOut));
+                Stays::Closes
             }
             _ => Stays::Closes,
         }
@@ -329,8 +326,15 @@ impl SameAs {
         }
         let of = |state: &OnePassword| state.now.clone();
         if self.state.as_ref().map(of) != Some(of(&new)) {
-            // What was wrong a moment ago is another thing now.
+            // What was wrong a moment ago is another thing now. And it may need somebody before the answer to the last click is there, such
+            // as for a code.
             self.trouble.clear();
+            if !matches!(
+                new.now,
+                Now::Fetches { .. } | Now::Begins { .. } | Now::Looks
+            ) {
+                self.busy = "";
+            }
         }
         if self.email.is_empty() {
             self.email = new.email.clone();
@@ -340,17 +344,19 @@ impl SameAs {
         self.state = Some(new);
     }
 
-    fn did(&mut self, answer: Result<Reply, Refusal>, cx: &mut Cx<Msg>) -> Stays {
+    fn did(&mut self, answer: Result<Reply, Refusal>, cx: &mut Cx<Msg>) {
         self.busy = "";
-        if std::mem::take(&mut self.closes) {
-            return Stays::Closes;
-        }
+        let signs_in = std::mem::take(&mut self.signs_in);
         match answer {
             Ok(Reply::OnePassword(state)) => self.heard(*state),
             // The owner has just said so, or wasn't there. Everything is as before.
             Err(Refusal::No | Refusal::Nobody) => {}
             Err(why) => {
                 self.trouble = why.to_string();
+                if signs_in {
+                    // Also if it was the same before, with another account.
+                    self.wants = Some(Wants::SignIn(self.tried));
+                }
                 // It may have got further than this answer.
                 self.read(cx);
             }
@@ -359,7 +365,6 @@ impl SameAs {
         if let Some(field) = self.first_field() {
             cx.focus(KEY, field);
         }
-        Stays::Open
     }
 
     /// Where somebody types next.
@@ -559,7 +564,7 @@ impl Part for SameAs {
                     };
                     self.names = rows.into_iter().map(named).collect();
                 }
-                (DID, answer) => return self.did(answer, cx),
+                (DID, answer) => self.did(answer, cx),
                 // It says so itself in a moment, and then this window closes.
                 (_, Err(Refusal::Locked | Refusal::NotThere)) => {}
                 (_, Err(why)) => self.trouble = why.to_string(),
