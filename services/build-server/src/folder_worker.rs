@@ -278,6 +278,10 @@ mod tests {
         assert_eq!(local.tools.project.packages["doma-lock"], Backend::Llvm);
         assert_eq!(local.permissions, Default::default());
         assert_eq!(local.args, recipe::arguments(false));
+        assert_eq!(
+            &local.args[..2],
+            ["--doma-package-backend=doma-archives=llvm", "build"]
+        );
         assert!(local.args.contains(&"--locked".into()));
         assert!(
             !local

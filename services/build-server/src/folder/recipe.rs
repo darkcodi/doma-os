@@ -77,10 +77,25 @@ pub const PROFILE: &[(&str, &str)] = &[
 ];
 
 pub fn arguments(include_try: bool) -> Vec<String> {
-    let mut args = vec!["build".into(), "--locked".into(), "--workspace".into()];
+    // Cranelift currently replaces some AES instructions with traps when
+    // compiling doma-archives. A command override takes precedence over a
+    // saved package choice, and leaves every other compiler choice alone.
+    let mut args = vec![
+        "--doma-package-backend=doma-archives=llvm".into(),
+        "build".into(),
+        "--locked".into(),
+        "--workspace".into(),
+    ];
     args.extend(PROGRAMS.iter().map(|name| format!("--bin={name}")));
     if include_try {
         args.push("--bin=doma-try".into());
     }
     args
 }
+
+// Cargo can finish successfully despite this Cranelift diagnostic.
+pub fn compiler_trap(line: &[u8]) -> bool {
+    String::from_utf8_lossy(line).contains("replacing with trap")
+}
+
+pub const TRAP_ERROR: &str = "The compiler replaced an instruction with a trap. See the build log and use LLVM for the affected package.";

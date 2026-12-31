@@ -105,6 +105,8 @@ Cargo configuration applies to the build, the tests and the documentation tests.
 
 The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for `vello_cpu`, `vello_common` and `curve25519-dalek`. Both Vello crates need LLVM because drawing text can run AVX-512 instructions in `vello_common`. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
 
+The Cargo command for finished programs and **Folder** also selects LLVM for `doma-archives`. Cranelift can replace some AES instructions with traps that stop the program when it tries to use them. Both builds refuse to use the programs if the compiler reports a trap.
+
 ## From a failing case to a commit
 
 Run everything after `start` inside the task shell it opens.

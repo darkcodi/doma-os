@@ -369,6 +369,10 @@ mod tests {
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false")));
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_LTO", "off")));
         let args = recipe::arguments(false);
+        assert_eq!(
+            &args[..2],
+            ["--doma-package-backend=doma-archives=llvm", "build"]
+        );
         assert!(args.iter().any(|s| s == "--locked"));
         assert!(args.iter().any(|s| s == "--bin=doma-compositor"));
         assert!(
