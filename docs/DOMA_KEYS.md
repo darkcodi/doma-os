@@ -42,6 +42,17 @@ The first sign-in makes Doma Keys by itself, without a question. But until you h
 
 If your repository can be read by everybody, nothing leaves the computer. Doma checks that each time before it sends. A server that only speaks SSH can't be asked, so there you tick *Only I can read this repository*.
 
+### Passkeys
+
+A passkey signs you in at a website with a click, and there is no password that somebody could steal. Firefox has none of its own on Linux.
+
+- **When a site wants to make one,** a window asks: *Make a passkey for shop.example?* It goes into your login for that account, or into a new one.
+- **When a site wants one,** the window has your accounts there. Some sites offer it in the list at the field for the user name instead, as *Passkey: sam*.
+- **Use a security key** in that window leads to Firefox's own question, for a key that you plug in. If Doma Keys has nothing for a site, Firefox asks at once, and with Doma Keys turned off as well.
+- **Closing the window is a no,** and the site can't ask again by itself. A click in the page can.
+- **While you have a passkey for an account,** a site that knows it doesn't get a second one. If a site has forgotten to say so, you have two, and the list shows the day of each.
+- **Before the 24 words are typed,** a passkey is only on this computer. So keep the password of such an account, too. Websites hear whether a passkey is on another computer already, because some offer to take the password away then.
+
 ### Git, `gh` and SSH
 
 - **SSH keys** move in with a button in the window. Doma tries the key, then takes the private file away and leaves the `.pub`. Your `~/.ssh/config` works unchanged. Doma's own key for your profile, `~/.ssh/doma_ed25519`, always stays in its file.
@@ -250,14 +261,18 @@ The service asks through [the guard](SECURITY.md#becoming-root), which has a win
 
 ## Firefox
 
-- **A policy installs the add-on** from `/etc/firefox/doma/keys.xpi`. It is about 250 lines, looks at a field only after a real click or Arrow Down, describes it, and fills it in. Rust decides what the field is for and which entries fit.
+- **A policy installs the add-on** from `/etc/firefox/doma/keys.xpi`. It is about 440 lines, a third of them for passkeys. It looks at a field only after a real click or Arrow Down, describes it, and fills it in. Rust decides what the field is for and which entries fit.
 - **Only for this site:** Firefox says the address, and the page can't. An entry fits a host and what is below it, never across names that many share, such as `co.uk`, and only with `https` or on this computer itself, where the port belongs to it. A frame gets what fits the frame.
 - **The list is a window of Doma,** so no page can cover or change it. It opens only if the window with the keyboard belongs to the Firefox that asks. Its first line says for which site it is, and a row whose entry belongs to another host names that. **The click in it is the consent.** While it is open, the compositor gives it the arrows, Enter and Escape from the real keyboard. Nothing that a program sends counts, and nothing in its first half second.
 - **It isn't in the way:** in a field where nothing fits, a click opens nothing. Arrow Down and the key in the toolbar always do. After Escape it stays away until the page is loaded again.
 - **Who the service listens to:** Doma's own messenger below a Firefox that is installed. Any program could put another messenger into Firefox and pass a click on a forum on as one at the bank. Under remote control, Firefox gets nothing. The number at the key is only for the page in front.
 - **A new login** is offered in a balloon once its field has gone from the page, and not if the field comes back. A program could fake that click. So it only saves what was just typed, and **Replace…** opens a list that no program can click. A login changes at most once in 10 minutes. In a private window, nothing is offered. For each site, at most five forms an hour are looked at, because whether a balloon comes says whether a password is right.
 - **A new password that Doma makes** is on the disk before the page gets it. If you miss the balloon, it is in **To look at**, so nobody is locked out by a password that they never saw.
-- **Passkeys** are kept in the login, one field for each. The service makes and signs them (ES256), and a new one is on the disk before the page hears of it. If none fits, Firefox asks for a security key as before. The add-on promises passkeys only while the service answers. Otherwise websites would offer them first where nobody has any.
+- **Passkeys** are kept in the login, one field for each. The service makes and signs them (ES256, the one kind that every site has to take), and a new one is on the disk before the page hears of it. `services/keys-firefox/src/passkeys.rs` has the bytes of the standard, and `services/keys/src/passkeys.rs` who gets what.
+- **A page asks in one of two ways.** Most ask at once, and a small window opens in front of Firefox. It has the site in its first line, takes the keyboard, and hears no click before 0.7 seconds have passed, or longer if somebody was typing. Others wait for the list at a field (`mediation: "conditional"`). The add-on keeps their question and says nothing until somebody clicks that field, so a page that waits for days starts no program.
+- **Whatever isn't for Doma goes on to Firefox,** as if there were no add-on: a site that has no passkey here, the site of somebody else, a frame of another site, a page that wants a key at USB or another kind of key. So a page never hears from Doma why it got nothing. Only after a click it hears that there is one already.
+- **The add-on promises passkeys only while the service answers,** and asks it each time. Otherwise websites would offer them first where nobody has any.
+- **Secrets for a page** (`prf`, for example to encrypt notes): they are worked out from the key of the passkey, so both computers give the same ones. How that is done can never change.
 - **Mozilla has to sign the add-on.** Until that is done, there is no policy, and the window says that the add-on isn't there yet. **Firefox itself goes on offering to save passwords until then,** also with `keys.firefox = false`. Firefox never goes back to an older add-on, so each one has to work with older and newer services.
 
 ## Both computers
@@ -327,4 +342,4 @@ The service takes about 5 MB and never wakes up by itself. The only timers run a
 - **The sign-in** is tried with the real PAM, greetd and `passwd` in `services/keys/trial/machine.nix`, without root on your computer.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
 
-**Nobody has tried yet:** a real website, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.

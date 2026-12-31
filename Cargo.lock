@@ -2018,6 +2018,7 @@ dependencies = [
  "doma-secrets",
  "doma-vault",
  "doma-who",
+ "futures-util",
  "hex",
  "hkdf",
  "jiff",
