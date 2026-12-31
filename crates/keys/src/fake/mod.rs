@@ -277,7 +277,13 @@ impl Fake {
     /// For a virtual screen: it goes by the name of the program. **The real one doesn't believe a name.**
     pub fn serve_by_name(&self, socket: &Path) -> std::io::Result<()> {
         self.serve_to(socket, |process| {
-            let program = std::fs::read_link(format!("/proc/{process}/exe")).unwrap_or_default();
+            let program = std::fs::read_link(format!("/proc/{process}/exe"));
+            // Some don't let others look into them. The guard can, because it is root.
+            let program = program.or_else(|_| {
+                let name = std::fs::read_to_string(format!("/proc/{process}/comm"))?;
+                std::io::Result::Ok(name.trim().into())
+            });
+            let program = program.unwrap_or_default();
             let name = program.file_name().unwrap_or_default().to_string_lossy();
             match name.trim_start_matches('.').trim_end_matches("-wrapped") {
                 "doma-keys" => Role::Window,
@@ -348,6 +354,11 @@ impl Fake {
 
     pub fn asked(&self) -> Vec<Question> {
         self.world().asked.clone()
+    }
+
+    /// Whether something on the desktop shows the lists.
+    pub fn has_desk(&self) -> bool {
+        self.world().desk.is_some()
     }
 
     pub fn offered(&self) -> Vec<Offer> {
@@ -471,6 +482,12 @@ impl Fake {
         world.changed();
     }
 
+    /// The desk hears that nobody has answered a question. `false` without one.
+    pub(crate) fn has_no_answer(&self, said: &str) -> bool {
+        let desk = self.world().desk.clone();
+        desk.is_some_and(|desk| desk.send(Event::Unanswered { said: said.into() }))
+    }
+
     /// Asks as the guard does, but nobody sees a window.
     fn ask(&self, question: Question, by: &Asker) -> Verdict {
         let mut world = self.world();
@@ -516,9 +533,7 @@ impl Fake {
         match self.ask(question, by).answer {
             answer if answer.is_yes() => Ok(()),
             Answer::Nobody => {
-                if let Some(desk) = &self.world().desk {
-                    desk.send(Event::Unanswered { said });
-                }
+                self.has_no_answer(&said);
                 Err(Refusal::Nobody)
             }
             _ => Err(Refusal::No),
