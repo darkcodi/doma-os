@@ -362,6 +362,8 @@ pub trait Profile {
     fn folder_preview(&self, folder: &str) -> zbus::Result<String>;
     /// Saves the reviewed source for the current profile and prepares its system. The job returns the snapshot for `activate`.
     fn prepare_source(&self, snapshot: &str) -> zbus::Result<String>;
+    /// A source switch in progress or ready to activate. Returns [`types::SourcePreparation`].
+    fn source_preparation(&self) -> zbus::Result<String>;
     /// Which Doma build and which version of the profile are running. Returns [`types::Sources`].
     fn sources(&self) -> zbus::Result<String>;
     /// Uses what `open` or `open_on` has read: on a computer without a profile, everything from the owner's repository, and else

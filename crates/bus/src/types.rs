@@ -226,7 +226,7 @@ pub struct Answer {
 pub struct Job {
     pub id: String,
     /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `look-for-updates`, `update`,
-    /// `use`, `build`, `apps`.
+    /// `use`, `prepare-source`, `apps`.
     ///
     /// `apps` gets apps for the set and takes others out of it. Nobody asks for such a job. It begins when the profile names
     /// other apps than there are.
@@ -924,4 +924,13 @@ pub struct FolderPreview {
     pub file_count: u64,
     /// The selected build server, if enabled.
     pub server: Option<String>,
+}
+
+/// What Doma Update needs to rejoin a source switch after its window has closed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct SourcePreparation {
+    pub job: Option<String>,
+    pub snapshot: Option<String>,
+    pub build: Option<String>,
 }
