@@ -201,6 +201,10 @@ pub fn test() {
     assert_eq!(look("/home/amber/Scratch"), None);
     let cleared = look(&format!("{OLD_ROOTS}/{first}/home/amber/Scratch"));
     same(&scratch, cleared.as_ref(), "in the previous root");
+    // Nothing opens by itself after the first time (docs/DESIGN.md).
+    in_session(
+        "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass explorer 1 /home/amber ''",
+    );
     shows("explorer", id("explorer.list"));
     click("explorer", role("folder").name("Sample"));
     shows(
