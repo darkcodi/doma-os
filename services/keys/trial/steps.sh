@@ -238,6 +238,7 @@ fourth() {
 }
 
 fifth() {
+  since5=$(date +%s)
   say "a full disk, with nothing on it yet"
   systemctl stop doma-keys doma-keys-sign-in.socket doma-keys-owner.socket
   mkfs.ext4 -q /dev/vdb
@@ -273,6 +274,8 @@ fifth() {
   is "the new password signs in" yes "$signed"
   sleep 2
   state
+  journalctl -b -u doma-keys -o short-precise --no-pager --since "@$since5"
+  ls -la $keys
 }
 
 [ -e /var/old-hash ] || gawk -F: '$1 == "amber" { print $2 }' /etc/shadow > /var/old-hash

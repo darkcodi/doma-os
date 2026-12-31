@@ -398,8 +398,11 @@ impl Service {
             });
         }
         let state = self.attempt(password, true);
-        if state == State::Open {
-            self.arrives(password);
+        match state {
+            State::Open => self.arrives(password),
+            // The password is right, and the disk is full. The window says so.
+            State::New | State::Locked => self.desk.open_soon(),
+            _ => {}
         }
         drop(trying);
         self.has_tried(state);
@@ -644,6 +647,11 @@ impl Service {
             return inside.rest;
         }
         inside.problem.clear();
+        // Nor may the disk get full after the first of its files.
+        if let Err(e) = self.disk.has_room() {
+            inside.problem = disk::why(&e);
+            return inside.rest;
+        }
         if !self.write_slots(&mut inside, slots) {
             inside.slots = Slots::default();
             return inside.rest;
@@ -689,8 +697,11 @@ impl Service {
             }
             Err(problem) => {
                 tracing::error!("The entries can't be opened: {problem}");
-                inside.rest = State::Damaged;
-                inside.problem = problem;
+                // Nobody has to type 24 words because a disk is full.
+                (inside.rest, inside.problem) = match self.disk.has_room() {
+                    Ok(()) => (State::Damaged, problem),
+                    Err(e) => (State::Locked, disk::why(&e)),
+                };
                 self.shelf.put(APPS, halves.apps.as_slice());
             }
         }
