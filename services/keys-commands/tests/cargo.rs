@@ -218,6 +218,17 @@ fn a_token_goes_only_to_its_own_registry() {
         assert!(ask(&home, odd).starts_with(r#"{"Err":"#), "{odd}");
     }
     assert_eq!(home.keys.asked().len(), 2);
+
+    // A token that has stayed in Cargo's own file works, whether Doma Keys is open or not.
+    home.write(
+        ".cargo/credentials.toml",
+        "[registries.work]\ntoken = \"madeup\"\n",
+    );
+    home.keys.set_state(State::Locked);
+    let work = question("sparse+https://crates.work.example/", "work", read);
+    assert_eq!(ask(&home, &work), NOT_FOUND);
+    let answer = ask(&home, &question(CRATES_IO, "crates-io", read));
+    assert!(answer.contains("Doma Keys is locked."), "{answer}");
 }
 
 #[test]

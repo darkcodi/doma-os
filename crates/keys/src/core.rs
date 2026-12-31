@@ -161,6 +161,11 @@ pub trait Core: Send + Sync {
     /// 10 seconds, everything is locked: nobody would say any more that the screen is.
     fn desk(&self, files: Vec<OwnedFd>) -> Arc<Feed>;
 
+    /// The program that can reach the app of 1Password has come. It takes the place of the one before.
+    fn link(&self, link: crate::link::Link) {
+        drop(link);
+    }
+
     /// For the Secret Service: waits for the next desk, and gives the files that it has brought, the open session bus first. `None` once the
     /// service ends.
     fn next_bus(&self) -> Option<Vec<OwnedFd>>;

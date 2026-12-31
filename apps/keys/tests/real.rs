@@ -71,12 +71,20 @@ fn an_entry_goes_all_the_way_to_the_disk_and_back() {
     write(&mut app, "keys.editor.user", "sam");
     write(&mut app, "keys.editor.password", SECRET);
     app.click("keys.editor.save");
-    // The first one leads to the 24 words.
+    // It leads to the 24 words, because nothing would bring it back without them.
     app.wait_until("it is saved", |app| {
-        is_open(app, "words") && !is_open(app, WINDOW)
+        !is_open(app, WINDOW) && is_open(app, "words")
     });
-    app.close("words");
-    app.activate_window(MAIN);
+    for window in app
+        .windows()
+        .iter()
+        .map(|open| open.key.clone())
+        .collect::<Vec<_>>()
+    {
+        if window != MAIN {
+            app.close(&window);
+        }
+    }
     app.wait_until("it is in the list", |app| app.has("keys.title"));
     assert_eq!(app.node("keys.title").name, "Shop");
     assert!(app.has("keys.no-words"));

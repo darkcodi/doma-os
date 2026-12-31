@@ -34,8 +34,9 @@ impl Drop for Quiet<'_> {
 pub fn hidden(question: &str) -> io::Result<Secret> {
     let terminal = File::options().read(true).write(true).open("/dev/tty")?;
     let mut to = &terminal;
-    to.write_all(question.as_bytes())?;
+    // First, or it shows what somebody types right after the question, and forgets it.
     let quiet = Quiet::on(&terminal)?;
+    to.write_all(question.as_bytes())?;
     let said = typed(&terminal);
     drop(quiet);
     to.write_all(b"\n")?;
