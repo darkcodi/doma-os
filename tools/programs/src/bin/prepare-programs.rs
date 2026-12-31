@@ -125,10 +125,11 @@ fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path, system: bool) ->
                     "unexpected executable reported by Cargo: {name}"
                 );
             }
+            // Dependencies make such libraries, too. Only this one is for the system.
             Some("compiler-artifact")
-                if msg["target"]["kind"]
-                    .as_array()
-                    .is_some_and(|all| all.contains(&"cdylib".into())) =>
+                if msg["target"]["name"]
+                    .as_str()
+                    .is_some_and(|name| format!("lib{name}.so") == recipe::LIBRARY) =>
             {
                 let file = target.join("debug").join(recipe::LIBRARY);
                 let files = msg["filenames"].as_array().into_iter().flatten();
@@ -402,6 +403,14 @@ mod tests {
         };
         assert!(library("/new/debug/libdoma_sudo_gate.so").is_ok());
         assert!(library("/old/debug/libdoma_sudo_gate.so").is_err());
+        // That of a dependency stays where it is.
+        let other = serde_json::json!({
+            "reason": "compiler-artifact", "target": {"kind":["cdylib","rlib"],"name":"sevenz_rust2"},
+            "profile":{"test":false,"debug_assertions":false},"executable":null,
+            "filenames":["/new/debug/build/sevenz-rust2/out/libsevenz_rust2.so"]
+        });
+        artifact["profile"]["debug_assertions"] = false.into();
+        assert!(check(format!("{other}\n{artifact}\n{done}")).is_ok());
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false")));
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_LTO", "off")));
         let args = recipe::arguments(false);
