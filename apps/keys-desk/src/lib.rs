@@ -53,6 +53,8 @@ pub enum Msg {
     Seen(u64),
     /// Somebody has clicked in the balloon, or closed it.
     Balloon(u64, Option<usize>),
+    /// The time for unlocking Doma Keys for this one is over.
+    Unlocked(u64),
     /// The window about a passkey has been there for a moment.
     Looked(Wait),
     /// The service knows what was clicked.
@@ -77,8 +79,8 @@ pub struct Desk {
     /// What the next answer of the desktop is about.
     waits: Option<Offer>,
     shown: Option<Shown>,
-    /// Somebody unlocks Doma Keys for a passkey at this site, in this Firefox.
-    unlocks: Option<(i32, String)>,
+    /// Somebody unlocks Doma Keys for a passkey at the site of this offer, in the same Firefox.
+    unlocks: Option<Offer>,
     balloon: Option<balloon::Balloon>,
 }
 
@@ -196,8 +198,7 @@ impl Desk {
         let is_theirs = window.is_some_and(|pid| list::is_below(pid as i32, offer.firefox));
         let unlocked = self.unlocks.take();
         let goes_on = offer.place == Place::Window
-            && unlocked
-                .is_some_and(|(firefox, site)| firefox == offer.firefox && site == offer.site);
+            && unlocked.is_some_and(|one| one.firefox == offer.firefox && one.site == offer.site);
         if !is_theirs && !is_wish && !goes_on {
             tracing::warn!("A Firefox that nobody works in wanted to show a list.");
             return self.says(offer.number, None, cx);
@@ -248,7 +249,12 @@ impl App for Desk {
                     let offer = &shown.offer;
                     let choice = row.and_then(|row| offer.choices.get(row));
                     let unlocks = choice.is_some_and(|choice| choice.what == Row::Unlock);
-                    self.unlocks = unlocks.then(|| (offer.firefox, offer.site.clone()));
+                    self.unlocks = unlocks.then(|| offer.clone());
+                    if unlocks {
+                        // So long, the page waits for it. After that, nobody expects a window in front of what they are doing.
+                        let number = offer.number;
+                        cx.after(Place::Window.patience(), Msg::Unlocked(number));
+                    }
                     self.close(row, cx);
                 }
                 return;
@@ -308,6 +314,9 @@ impl App for Desk {
                 {
                     window.looked(wait, cx, Msg::Looked);
                 }
+            }
+            Msg::Unlocked(number) => {
+                self.unlocks.take_if(|unlocks| unlocks.number == number);
             }
             Msg::Said => {}
         }
