@@ -390,6 +390,27 @@ fn a_login_that_comes_meanwhile_is_at_the_end_of_the_list() {
     assert!(firefox.keys.value(&id, field::PASSWORD).is_some());
 }
 
+#[test]
+fn what_is_put_away_in_1password_isnt_offered() {
+    let firefox = firefox();
+    let archived = doma_keys::one_password::ARCHIVED;
+    let old = NewEntry::login("old", "https://shop.example", "sam-old", "old-1".into());
+    firefox.keys.add(old.with(field::TAG, archived));
+    firefox.keys.will_click(None);
+    firefox.says(click());
+    let names: Vec<_> = firefox.offers(1)[0]
+        .choices
+        .iter()
+        .map(|one| one.name.clone())
+        .collect();
+    assert!(!names.contains(&"sam-old".to_owned()), "{names:?}");
+    // But it is known.
+    firefox.hears();
+    firefox.signs_in("https://shop.example", 2, "sam-old", "old-1");
+    firefox.hears_nothing();
+    assert_eq!(firefox.keys.offered().len(), 1);
+}
+
 // ---- Saving ----
 
 #[test]
