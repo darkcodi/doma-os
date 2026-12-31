@@ -206,7 +206,10 @@ fn import(open: &mut Open, entries: &[NewEntry], now: Timestamp) -> Result<Reply
 fn export(open: &Open, how: How) -> Result<Reply, Refusal> {
     match how {
         How::Sealed => {
-            let file = open.vault.sealed_copy().map_err(sentence)?;
+            let file = open
+                .vault
+                .sealed_copy(crate::service::now())
+                .map_err(sentence)?;
             Ok(Reply::Exported {
                 file: Exported::Sealed(Bytes(file)),
                 left_out: 0,
@@ -421,7 +424,7 @@ pub(crate) mod tests {
         // Nothing could open it before the words are typed.
         let sealed = Request::Export { how: How::Sealed };
         assert!(more(&mut open, sealed).is_err());
-        open.vault.set_words(&RecoveryKey::generate()).unwrap();
+        open.vault.set_words(&RecoveryKey::generate(), 1).unwrap();
         let reply = more(&mut open, Request::Export { how: How::Sealed }).unwrap();
         let Reply::Exported {
             file: Exported::Sealed(file),

@@ -35,6 +35,12 @@ pub enum SealedSent {
     Done,
     /// Another computer was faster. Get the set again, take it in, and send what comes out of that.
     NeedsTheirs,
+    /// Strangers can read the repository, so nothing has left.
+    NotPrivate,
+    /// Nobody can find out who reads it, because the server only speaks SSH. The owner has to say it.
+    NobodyKnows,
+    /// The server lets this computer read, and not write.
+    MayNotSend,
 }
 
 impl Repository {
@@ -77,23 +83,35 @@ impl Repository {
         })
     }
 
-    /// Puts this set in the place of the one that [`Repository::get_sealed`] got. Refuses if there is another one by
-    /// now, and if strangers can read the repository, or nobody knows whether they can.
+    /// Puts this set in the place of the one that [`Repository::get_sealed`] got. Nothing leaves if there is another one by
+    /// now, and if strangers can read the repository.
+    ///
+    /// `only_the_owner_reads_it`: the owner has said so about a server that can't be asked. A server that says something else counts more.
     pub fn send_sealed(
         &self,
         address: &str,
         there: &Sealed,
         files: &BTreeMap<String, Vec<u8>>,
+        only_the_owner_reads_it: bool,
         cancel: &Cancel,
     ) -> Result<SealedSent> {
         const DOING: &str = "send your keys";
         // Each time, because the owner can open a repository to everybody with one click on a page.
-        match self.strangers_can_read(address, cancel)? {
-            Some(true) => return Err(Error::PushRefused(OPEN.into())),
-            None if web_address(address, &parse(address)?).is_some() => {
-                return Err(Error::PushRefused(UNKNOWN.into()));
+        let web = web_address(address, &parse(address)?);
+        match (self.strangers_can_read(address, cancel)?, web) {
+            (Some(true), _) => return Ok(SealedSent::NotPrivate),
+            // A folder or a drive has no strangers.
+            (Some(false), _) | (None, None) => {}
+            (None, Some(web)) => {
+                // Such a host has web pages. If they say nothing right now, they will later.
+                if ALWAYS_ASKED.iter().any(|host| web.starts_with(host)) {
+                    let host = parse(&web)?.host().to_owned();
+                    return Err(Error::Unreachable { host });
+                }
+                if !only_the_owner_reads_it {
+                    return Ok(SealedSent::NobodyKnows);
+                }
             }
-            _ => {}
         }
         let address = parse(address)?;
         let commit = {
@@ -134,6 +152,12 @@ impl Repository {
         if output.success {
             return Ok(SealedSent::Done);
         }
+        if WRITES_NOTHING
+            .iter()
+            .any(|words| output.said.contains(words))
+        {
+            return Ok(SealedSent::MayNotSend);
+        }
         let answer = output.text();
         match answer.lines().find(|line| line.starts_with('!')) {
             // Without a branch there is nothing to compare with, so Git says it in other words.
@@ -143,14 +167,121 @@ impl Repository {
             Some(line) => Err(Error::PushRefused(
                 line.rsplit('\t').next().unwrap_or(line).into(),
             )),
-            None => Err(explain(self, DOING, &address, &output)),
+            None => match explain(self, DOING, &address, &output) {
+                // It has just let this computer read.
+                Error::NotLetIn { .. } | Error::NoRepository(_) => Ok(SealedSent::MayNotSend),
+                error => Err(error),
+            },
         }
     }
 }
 
-const OPEN: &str = "Anybody can read it. Your keys only go into a private one.";
-const UNKNOWN: &str = "Doma can't find out right now whether strangers can read it.";
+const ALWAYS_ASKED: [&str; 4] = [
+    "https://github.com/",
+    "https://gitlab.com/",
+    "https://codeberg.org/",
+    "https://bitbucket.org/",
+];
+
+/// How GitHub, GitLab, Forgejo and Bitbucket say that a key may only read.
+const WRITES_NOTHING: [&str; 6] = [
+    "marked as read only",
+    ".git denied to",
+    "not allowed to push",
+    "does not have write access",
+    "not authorized to write",
+    "Write access to repository not granted",
+];
 
 fn nothing_there(output: &Output) -> bool {
     output.said.contains("couldn't find remote ref")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Options;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    /// `git` with something else in the place of `ssh`, which speaks for a server that this computer reaches only like that.
+    fn repository(folder: &Path, server: &str) -> Repository {
+        let ssh = folder.join("ssh");
+        std::fs::write(&ssh, server).unwrap();
+        std::fs::set_permissions(&ssh, PermissionsExt::from_mode(0o755)).unwrap();
+        let options = Options {
+            computer: Some("pc".into()),
+            ssh,
+            ..Options::default()
+        };
+        Repository::open(&folder.join("profile"), options).unwrap()
+    }
+
+    fn files(text: &str) -> BTreeMap<String, Vec<u8>> {
+        BTreeMap::from([("mark".into(), text.into())])
+    }
+
+    #[test]
+    fn a_server_that_only_speaks_ssh_gets_nothing_before_the_owner_says_so() {
+        let folder = tempfile::tempdir().unwrap();
+        let host = folder.path().join("host.git");
+        let made = std::process::Command::new("git")
+            .args(["init", "--quiet", "--bare"])
+            .arg(&host)
+            .status();
+        assert!(made.unwrap().success());
+        // The last word is the command for the server.
+        let server = "#!/bin/sh\nfor last; do :; done\nexec sh -c \"$last\"\n";
+        let repository = repository(folder.path(), server);
+        let address = format!("ssh://nas.invalid{}", host.display());
+        let cancel = Cancel::new();
+        let there = repository.get_sealed(&address, &cancel).unwrap();
+        let send = |only_the_owner| {
+            let sent =
+                repository.send_sealed(&address, &there, &files("x"), only_the_owner, &cancel);
+            sent.unwrap()
+        };
+        assert_eq!(send(false), SealedSent::NobodyKnows);
+        assert!(
+            repository
+                .get_sealed(&address, &cancel)
+                .unwrap()
+                .files
+                .is_empty()
+        );
+        assert_eq!(send(true), SealedSent::Done);
+        assert_eq!(
+            repository.get_sealed(&address, &cancel).unwrap().files,
+            files("x")
+        );
+        // Somebody else was faster.
+        assert_eq!(send(true), SealedSent::NeedsTheirs);
+    }
+
+    #[test]
+    fn a_key_that_may_only_read_is_told_apart_from_a_missing_network() {
+        let folder = tempfile::tempdir().unwrap();
+        let says = |words: &str| {
+            let folder = tempfile::tempdir_in(folder.path()).unwrap();
+            let server = format!("#!/bin/sh\necho '{words}' >&2\nexit 1\n");
+            let repository = repository(folder.path(), &server);
+            repository.send_sealed(
+                "ssh://git@nas.invalid/a.git",
+                &Sealed::default(),
+                &files("x"),
+                true,
+                &Cancel::new(),
+            )
+        };
+        for words in [
+            "ERROR: The key you are authenticating with has been marked as read only.",
+            "ERROR: Permission to sam/doma.git denied to deploy key",
+            "remote: This deploy key does not have write access to this project.",
+            "git@nas.invalid: Permission denied (publickey).",
+        ] {
+            assert!(matches!(says(words), Ok(SealedSent::MayNotSend)), "{words}");
+        }
+        let gone = says("ssh: Could not resolve hostname nas.invalid: Name or service not known");
+        assert!(matches!(gone, Err(Error::Unreachable { .. })), "{gone:?}");
+    }
 }

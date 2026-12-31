@@ -131,7 +131,7 @@ impl Computer {
             };
             let sent = self
                 .repository
-                .send_sealed(&host.address(), &there, &files, &cancel);
+                .send_sealed(&host.address(), &there, &files, false, &cancel);
             if sent.unwrap() == SealedSent::Done {
                 self.vault().sent(&files).unwrap();
                 return notices;
@@ -273,7 +273,7 @@ fn the_slower_one_takes_in_the_faster_one() {
     laptop.exchange(&host, START);
     let sent = pc
         .repository
-        .send_sealed(&host.address(), &there, &files, &cancel)
+        .send_sealed(&host.address(), &there, &files, false, &cancel)
         .unwrap();
     assert_eq!(sent, SealedSent::NeedsTheirs);
     pc.exchange(&host, START);
@@ -299,7 +299,7 @@ fn a_code_on_both_screens_lets_a_computer_in() {
     assert_eq!(asking.code, third.vault().code());
     let sent = third
         .repository
-        .send_sealed(&host.address(), &there, &files, &cancel);
+        .send_sealed(&host.address(), &there, &files, false, &cancel);
     assert_eq!(sent.unwrap(), SealedSent::Done);
     assert_eq!(
         third.vault().asked(&there.files).unwrap(),

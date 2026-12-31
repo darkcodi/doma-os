@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let timed = Instant::now();
     let there = repository.get_sealed(&address, &cancel)?;
     let files = pc.to_send(&there.files, 1)?.unwrap_or_default();
-    repository.send_sealed(&address, &there, &files, &cancel)?;
+    repository.send_sealed(&address, &there, &files, false, &cancel)?;
     pc.sent(&files)?;
     let bytes: usize = files.values().map(Vec::len).sum();
     let (kilobytes, files) = (bytes / 1024, files.len());
@@ -79,7 +79,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let there = repository.get_sealed(&address, &cancel)?;
         pc.take_in(&there.files, 1000 + i)?;
         let files = pc.to_send(&there.files, 1000 + i)?.unwrap_or_default();
-        repository.send_sealed(&address, &there, &files, &cancel)?;
+        repository.send_sealed(&address, &there, &files, false, &cancel)?;
         pc.sent(&files)?;
     }
     let each = timed.elapsed() / u32::try_from(changes.max(1))?;
