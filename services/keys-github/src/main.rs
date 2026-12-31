@@ -6,14 +6,13 @@
 //!
 //! systemd starts it with the first `gh`. After ten quiet minutes it ends, and the next `gh` brings it back.
 
-use doma_key_programs::github::{self, Asked, Tokens, Way, command};
-use doma_keys::door::{Peer, folder};
-use doma_keys::{Client, Refusal, Reply, Request, Secret};
+use doma_key_programs::github::{Service, Way, serve};
+use doma_keys::door::folder;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::io;
-use std::os::fd::{AsFd, FromRawFd, OwnedFd};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::net::UnixListener;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -49,7 +48,8 @@ fn main() -> io::Result<()> {
         thread::Builder::new().name("gh".into()).spawn(move || {
             // Beyond the last place, it hangs up at once.
             if place.1 < MOST
-                && let Err(error) = serve(&stream, &way, keys)
+                && let Err(error) =
+                    Service::at(keys, &stream).and_then(|service| serve(&stream, &way, &service))
             {
                 tracing::debug!("a request broke off: {error}");
             }
@@ -70,50 +70,6 @@ impl Place {
 impl Drop for Place {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
-fn serve(stream: &UnixStream, way: &Way, keys: PathBuf) -> io::Result<()> {
-    let peer = Peer::of(stream)?;
-    github::serve(stream, way, &Owner { peer, keys })
-}
-
-/// Asks the owner about one `gh`, through the service.
-struct Owner {
-    peer: Peer,
-    keys: PathBuf,
-}
-
-impl Tokens for Owner {
-    fn token(&self, asked: &Asked) -> Result<Secret, String> {
-        // Only what it says about itself. Who it really is finds out the guard.
-        let words = std::fs::read(format!("/proc/{}/cmdline", self.peer.pid())).unwrap_or_default();
-        let words = String::from_utf8_lossy(&words);
-        let words: Vec<String> = words
-            .split_terminator('\0')
-            .take(200)
-            .map(Into::into)
-            .collect();
-        let request = Request::GitHubToken {
-            command: command(&words),
-            method: asked.method.clone(),
-            path: asked.path.clone(),
-            query: asked.query.clone(),
-        };
-        let said = Client::at(&self.keys)
-            .and_then(|mut keys| keys.ask_with(&request, &[self.peer.process().as_fd()]));
-        match said {
-            Ok(Reply::Secret(token)) => Ok(token),
-            Ok(_) => Err("Doma Keys gave another kind of answer.".into()),
-            Err(Refusal::NoSuchEntry) => Err(
-                "Doma Keys has no token for GitHub. “gh auth login” makes one, and “doma keys move gh” puts it there."
-                    .into(),
-            ),
-            Err(Refusal::Locked) => Err(
-                "Doma Keys is locked. It opens with the screen, or with “doma keys unlock”.".into(),
-            ),
-            Err(why) => Err(why.to_string()),
-        }
     }
 }
 

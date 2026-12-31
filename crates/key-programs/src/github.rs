@@ -8,7 +8,8 @@
 //! nothing that GitHub could take for another method, another server or another text. Whatever is odd is refused.
 
 use crate::proxy::Proxy;
-use doma_keys::Secret;
+use doma_keys::door::Peer;
+use doma_keys::{Client, Refusal, Reply, Request, Secret};
 
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
@@ -18,7 +19,8 @@ use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
 use std::sync::Arc;
 use std::time::Duration;
 use zeroize::Zeroizing;
@@ -85,6 +87,52 @@ pub struct Asked {
 pub trait Tokens {
     /// Waits for the owner if needed. `Err` is a sentence for whoever reads what `gh` prints.
     fn token(&self, asked: &Asked) -> Result<Secret, String>;
+}
+
+/// Asks the service of Doma Keys about the program at the other end of a socket. It hands over its process as an open file, and says nothing
+/// itself about who that is.
+pub struct Service {
+    peer: Peer,
+    socket: PathBuf,
+}
+
+impl Service {
+    /// `socket` is the one where the service answers this user.
+    pub fn at(socket: PathBuf, gh: &UnixStream) -> io::Result<Service> {
+        let peer = Peer::of(gh)?;
+        Ok(Service { peer, socket })
+    }
+}
+
+impl Tokens for Service {
+    fn token(&self, asked: &Asked) -> Result<Secret, String> {
+        // Only what it says about itself, for people. Who it really is finds out the guard.
+        let words = std::fs::read(format!("/proc/{}/cmdline", self.peer.pid())).unwrap_or_default();
+        let words = String::from_utf8_lossy(&words);
+        let words = words.split_terminator('\0').take(200);
+        let words: Vec<String> = words.map(Into::into).collect();
+        let request = Request::GitHubToken {
+            command: command(&words),
+            method: asked.method.clone(),
+            path: asked.path.clone(),
+            query: asked.query.clone(),
+        };
+        let process = self.peer.process();
+        let said = Client::at(&self.socket)
+            .and_then(|mut keys| keys.ask_with(&request, &[process.as_fd()]));
+        match said {
+            Ok(Reply::Secret(token)) => Ok(token),
+            Ok(_) => Err("Doma Keys gave another kind of answer.".into()),
+            Err(Refusal::NoSuchEntry) => Err(
+                "Doma Keys has no token for GitHub. “gh auth login” makes one, and “doma keys move gh” puts it there."
+                    .into(),
+            ),
+            Err(Refusal::Locked) => Err(
+                "Doma Keys is locked. It opens with the screen, or with “doma keys unlock”.".into(),
+            ),
+            Err(why) => Err(why.to_string()),
+        }
+    }
 }
 
 /// `gh pr create -R sam/shop`: the words of a program up to its first option, for the question and the log. What comes after that can be
