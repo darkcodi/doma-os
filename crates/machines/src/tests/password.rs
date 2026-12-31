@@ -50,6 +50,11 @@ pub fn test() {
     sign_in_at_the_terminal("amber");
     // The disk has neither of the two, so they still belong together.
     keys_are_open(1);
+    let said = journal("doma-keys.service");
+    assert!(
+        !said.contains("Doma Keys is new here."),
+        "everything is gone: {said}"
+    );
 
     subtest("The second time, the disk has it, and the new one opens what apps have saved");
     change("amber", NEW);
