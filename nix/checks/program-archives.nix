@@ -92,7 +92,21 @@ let
     manifestFile = builtins.toFile "archives.json" (builtins.toJSON manifest);
     archives = { };
   };
+  # The first Folder build has no previous marker in the store. Its hash
+  # must be a plain input, otherwise the assembly guard rejects the extra job.
+  folder = import ../package.nix {
+    inherit pkgs;
+    crane = null;
+    folder = true;
+    artifacts = {
+      inherit (manifest) version;
+      manifestFile = null;
+      binaries = lib.genAttrs folder.artifactNames (_: pkgs.hello);
+    };
+  };
+  folderInputs = builtins.attrNames (builtins.getContext folder.doma.buildCommand);
 in
+assert lib.any (lib.hasSuffix "-doma-folder-base") folderInputs;
 assert parse manifest == manifest && parse withApp == withApp;
 assert parseAll complete == complete;
 assert lib.all (value: rejects (parseAll value)) [

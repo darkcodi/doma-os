@@ -794,12 +794,13 @@ let
   # A local Folder keeps its compiled libraries alive through this link. On a
   # server the private store keeps those, and the laptop only needs to compare
   # identities when deciding whether to replace the desktop.
-  folderBase = pkgs.writeText "doma-folder-base" (
-    if server || assembled then
-      builtins.hashString "sha256" (builtins.unsafeDiscardStringContext baseInputs)
+  baseHash = builtins.hashString "sha256" (builtins.unsafeDiscardStringContext baseInputs);
+  folderBase =
+    if assembled then
+      # The guarded build needs no separate derivation for this plain hash.
+      builtins.toFile "doma-folder-base" baseHash
     else
-      baseInputs
-  );
+      pkgs.writeText "doma-folder-base" (if server then baseHash else baseInputs);
   baseInputs = lib.concatStringsSep "\n" (
     map toString (
       [
