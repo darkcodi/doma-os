@@ -236,6 +236,24 @@ fn system_properties_leads_to_the_single_update_window() {
 
 #[test]
 fn the_old_updates_address_opens_only_doma_update() {
+    let held = StandIn::new(Fake::default());
+    held.be_silent(true);
+    let waiting = Harness::with(
+        APP,
+        1.0,
+        Value::Null,
+        vec!["doma:system/updates".into()],
+        move |start, cx| {
+            let link = Link::to_a_stand_in(held.clone(), cx, Msg::Back);
+            AboutApp::with(link, laptop, start, cx)
+        },
+    );
+    assert!(waiting.windows().is_empty());
+    assert!(
+        !waiting.has_quit(),
+        "wait for the session to open Doma Update"
+    );
+
     let (app, service) = start(Fake::default(), &["doma:system/updates"]);
     assert_eq!(
         service.with(|f| f.done.clone()),
@@ -245,6 +263,7 @@ fn the_old_updates_address_opens_only_doma_update() {
         }]
     );
     assert!(app.windows().is_empty());
+    assert!(app.has_quit(), "the handoff has finished");
 }
 
 /// A computer that updates Doma has this window open, and an address can name a tab of another version.

@@ -193,6 +193,11 @@ impl AboutApp {
 impl App for AboutApp {
     type Msg = Msg;
 
+    // An old Updates shortcut opens no window here. Wait for the session to accept the handoff.
+    fn stays_without_windows(&self) -> bool {
+        !self.about.is_over()
+    }
+
     fn windows(&self) -> Vec<WindowSpec> {
         view::all_windows(&self.about)
     }
