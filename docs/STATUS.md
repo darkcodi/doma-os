@@ -72,7 +72,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 ## Twelve pieces of security
 
-[All twelve](SECURITY_OPTIONS.md) were built on 30 and 31 December 2026, for version 0.3.0. **No real computer has run any of it yet.** This is what tests, virtual screens and virtual machines have shown. **The VM tests named here passed in a longer form.** [The shorter ones](#acceptance-tests) of today haven't run yet:
+[All twelve](SECURITY_OPTIONS.md) were built on 30 and 31 December 2026, for version 0.3.0. **No real computer has run any of it yet.** This is what tests, virtual screens and virtual machines have shown. **The VM tests named here passed in a longer form.** [The shorter ones](#the-vm-tests-that-have-never-run) of today haven't run yet:
 
 | What was seen | Repeated by |
 | --- | --- |
@@ -167,11 +167,15 @@ All of these work with made-up devices or services.
 | [Passkeys](DOMA_KEYS.md#passkeys) | Any real website |
 | [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |
 
+## The VM tests that have never run
+
+The VM tests were made anew on 31 December 2026, so that each but `vm-install` takes [less than a minute](TESTING.md#tests-in-virtual-machines). **None of them has run in this form,** and their times are estimates. Only `vm-unlock` and `vm-pictures` stayed as they were. The owner wants the refactoring for 0.3.0 first, and then the first run, and whatever fails is fixed then ([decision](DECISIONS.md#the-product)). That first run goes one test at a time, or the times would be wrong. So whoever moves or renames a window, an ID in it, a unit or a file looks for it in `crates/machines` and `nix/tests`, too, because nothing else notices a wrong name there.
+
 ## The checks
 
 `nix run .#check` runs them all: format, clippy, more than 5,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. A complete run takes about an hour and a half on the owner's PC. The 195 cases on virtual screens are extra, with `doma test`.
 
-**Every test in a virtual machine is shorter since 31 December 2026,** so that each but `vm-install` takes [less than a minute](TESTING.md#tests-in-virtual-machines). They run only for an `x.y.0` release. None of the shorter ones has run yet. What is written here as seen was seen in the longer ones.
+**Every test in a virtual machine is shorter since 31 December 2026,** and [none of the shorter ones has run yet](#the-vm-tests-that-have-never-run). What is written here as seen was seen in the longer ones.
 
 Two tests of the compositor fail now and then, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text`.
 

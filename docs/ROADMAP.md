@@ -294,6 +294,10 @@ Proof outside of virtual machines and stand-ins:
 
 **Done when** the [tests in virtual machines](STATUS.md#twelve-pieces-of-security) pass on the finished state, and the owner has worked with it for a day.
 
+### The VM tests before version 0.3.0
+
+They were all shortened on 31 December 2026 and [have never run in that form](STATUS.md#the-vm-tests-that-have-never-run). They run for the first time after the refactoring for 0.3.0, one at a time, so that their times are right. What fails is fixed then.
+
 ### Small fixes in version 0.3.0
 
 The owner added these four on 28 December 2026. The tests of 0.2.3 [found them](STATUS.md#found-while-023-was-tested), and each one is a piece of work of its own.
