@@ -334,3 +334,26 @@ fn a_process_and_everything_that_it_starts() {
         .unwrap();
     assert!(!first.reads(&file));
 }
+
+/// Many programs have ended before anybody looks for them, and then this is all that is known.
+#[test]
+#[ignore = "runs only in doma-small-vm"]
+fn a_note_has_the_file_of_the_program() {
+    let Some(drive) = drives().into_iter().next() else {
+        return;
+    };
+    let home = Home::new(&drive, "note");
+    // A program in a folder of the owner's, as a build script is.
+    let own = home.beside.join("build-script-build");
+    fs::copy(program("opens"), &own).unwrap();
+    fs::set_permissions(&own, Permissions::from_mode(0o755)).unwrap();
+    let mut protection = Protection::start().unwrap();
+    protection.protect(&home.ssh, 1, false).unwrap();
+    let mut refusals = protection.refusals().unwrap();
+    for file in [&program("opens"), &own] {
+        said(command(file.to_str().unwrap(), "plain", &home.ssh.join("id")).uid(AMBER));
+        let note = refusals.read().pop().unwrap();
+        println!("  {:?} {:?}", note.program, note.processes[0].name);
+        assert_eq!(note.program, *file);
+    }
+}

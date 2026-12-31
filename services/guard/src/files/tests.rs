@@ -608,27 +608,40 @@ async fn one_that_has_ended_still_has_its_name() {
         words: &["cargo", "build"],
         ..Made::default()
     };
+    // This one is about to end. The kernel still has its number, and nothing else.
+    let ending = Made {
+        pid: 6001,
+        parent: 5001,
+        name: "build-script-bu",
+        ..Made::default()
+    };
     let mut all = fake::claude(4000);
-    all.push(cargo);
+    all.extend([cargo, ending]);
     let reader = Reader::new(fake::proc(computer.folder.path(), &all), vec![]);
     let tried = Tried::start(computer, reader).await;
     let keys = tried.number(".ssh").unwrap();
-    let mut gone = note(keys, 6000, &tried.home(".ssh/id_ed25519"));
-    gone.processes[0].name = "build-script-bu".into();
-    gone.processes.push(Process {
-        id: 5001,
-        since: 5001,
-        name: "cargo".into(),
-    });
-    gone.program =
-        "/home/amber/shop/target/debug/build/ring-0123456789abcdef/build-script-build".into();
-    tried.files.heard(vec![gone]).await;
-    let refused = tried.files.refused().remove(0);
-    assert_eq!(
-        refused.sentence(),
-        "A build script of the project shop wanted to open ~/.ssh/id_ed25519. Claude Code had started cargo there."
-    );
-    assert!(refused.can_allow, "Claude Code is there");
+    for (pid, project) in [(6000, "shop"), (6001, "site")] {
+        let mut gone = note(keys, pid, &tried.home(".ssh/id_ed25519"));
+        gone.processes[0].name = "build-script-bu".into();
+        gone.processes.push(Process {
+            id: 5001,
+            since: 5001,
+            name: "cargo".into(),
+        });
+        gone.program = format!(
+            "/home/amber/{project}/target/debug/build/ring-0123456789abcdef/build-script-build"
+        )
+        .into();
+        tried.files.heard(vec![gone]).await;
+        let refused = tried.files.refused().remove(0);
+        assert_eq!(
+            refused.sentence(),
+            format!(
+                "A build script of the project {project} wanted to open ~/.ssh/id_ed25519. Claude Code had started cargo there."
+            )
+        );
+        assert!(refused.can_allow, "Claude Code is there");
+    }
 }
 
 #[tokio::test]

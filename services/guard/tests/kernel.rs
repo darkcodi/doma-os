@@ -418,6 +418,9 @@ fn keys_and_a_large_folder_through_crashes() {
     root("systemctl", &["start", SERVICE]);
     refused("cat .ssh/work");
     root("systemctl", &["stop", SERVICE]);
+    until("everything is open again", || {
+        amber("cat .ssh/work").is_ok()
+    });
     the_next_one_finds_everything();
 }
 
@@ -481,7 +484,8 @@ fn the_next_one_finds_everything() {
     std::thread::scope(|scope| {
         scope.spawn(|| {
             while !stop.load(Ordering::Relaxed) {
-                let line = "for i in 100 1 57 100seq 200); do cat second dotfiles/ssh/work 2>/dev/null; done; true";
+                let line =
+                    "for i in $(seq 200); do cat second dotfiles/ssh/work 2>/dev/null; done; true";
                 through.fetch_add(amber(line).unwrap().lines().count(), Ordering::Relaxed);
             }
         });

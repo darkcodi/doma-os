@@ -72,6 +72,8 @@ impl Files {
         }
         // It could end at any moment, so all of `/proc` is read first.
         let chain = self.guard.reader.of(who.0, who.1);
+        // While it ends, its file and its words are gone a moment before its number, and the kernel has written down more than that.
+        let chain = chain.filter(|chain| chain.first().file.is_some());
         let mut case = self.case(&note, who, thing, chain.as_ref());
         case.sort = sort;
         match sort {
