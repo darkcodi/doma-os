@@ -2,14 +2,15 @@
 //! cannot enable a listener, raise a resource limit or grant permissions.
 
 use crate::state::{State, atomic, private, remove};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 pub use doma_build_engine::Permissions;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::process::Command;
+use std::{error, fmt};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuildMode {
@@ -106,6 +107,43 @@ impl Settings {
     }
 }
 
+/// Somebody stopped the server while a change waited for its start, with [`State::cancel_start`] or with systemctl. The
+/// settings are as they were before that change. Find it with `error.is::<StartCancelled>()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartCancelled;
+
+impl fmt::Display for StartCancelled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("The start of Build server was cancelled. Its settings are as before.")
+    }
+}
+
+impl error::Error for StartCancelled {}
+
+/// Without `wait`, only what is wrong with the request itself comes back.
+fn systemctl(action: &str, wait: bool) -> Result<()> {
+    let mut command = Command::new("systemctl");
+    if !wait {
+        command.arg("--no-block");
+    }
+    let out = command
+        .args(["--user", action, "doma-build-server.service"])
+        .output()
+        .context("Cannot reach the service manager")?;
+    let why = String::from_utf8_lossy(&out.stderr);
+    // The exit status is the same as for a failure. These words are never translated.
+    let cancelled = why.contains("doma-build-server.service canceled.");
+    if !out.status.success() && cancelled && action != "stop" {
+        bail!(StartCancelled);
+    }
+    ensure!(
+        out.status.success(),
+        "Could not {action} Build server. {}",
+        why.trim()
+    );
+    Ok(())
+}
+
 impl State {
     pub fn settings_path(&self) -> PathBuf {
         self.root.join("settings.json")
@@ -145,22 +183,41 @@ impl State {
     }
 
     pub(crate) fn apply_runtime(&self, settings: &Settings, startup: bool) -> Result<()> {
-        self.apply(settings, |action| {
-            let mut command = Command::new("systemctl");
-            if startup {
-                command.arg("--no-block");
-            }
-            let out = command
-                .args(["--user", action, "doma-build-server.service"])
-                .output()
-                .context("Cannot reach the service manager")?;
-            ensure!(
-                out.status.success(),
-                "Could not {action} Build server. {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-            Ok(())
-        })
+        self.apply(settings, |action, wait| systemctl(action, wait && !startup))
+    }
+
+    /// Stops the start or restart that a change waits for right now, in this program or in another one. That change then
+    /// ends with [`StartCancelled`]. Without one, nothing happens, so a click that comes too late never stops a server.
+    pub fn cancel_start(&self) -> Result<()> {
+        self.cancel_with(systemctl)
+    }
+
+    fn cancel_with(&self, mut service: impl FnMut(&str, bool) -> Result<()>) -> Result<()> {
+        let lock = match File::options().append(true).open(self.settings_lock()) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            lock => lock?,
+        };
+        // A change holds it until the server has started.
+        match lock.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
+        service("stop", true)?;
+        // If the server was ready a moment before, the change counts and its server has to come back.
+        lock.lock()?;
+        let applied = Self {
+            editor: None,
+            ..self.clone()
+        };
+        if applied.settings()?.serving() {
+            service("start", false)?;
+        }
+        Ok(())
+    }
+
+    fn settings_lock(&self) -> PathBuf {
+        self.root.join("settings.lock")
     }
 
     fn persist(&self, settings: &Settings) -> Result<()> {
@@ -173,10 +230,11 @@ impl State {
         }
     }
 
+    /// `service` gets the action, and whether to wait until it is done.
     fn apply(
         &self,
         settings: &Settings,
-        mut service: impl FnMut(&str) -> Result<()>,
+        mut service: impl FnMut(&str, bool) -> Result<()>,
     ) -> Result<()> {
         settings.validate()?;
         // A restored destination may still need pairing. Without even a saved
@@ -191,17 +249,18 @@ impl State {
         let lock = File::options()
             .append(true)
             .create(true)
-            .open(self.root.join("settings.lock"))?;
+            .open(self.settings_lock())?;
         lock.lock()?;
         let old = self.settings()?;
         let action = old.action(settings);
         if let Err(err) = self.persist(settings).and_then(|()| match action {
-            Some(name) => service(name),
+            Some(name) => service(name, true),
             None => Ok(()),
         }) {
             self.persist(&old)?;
             if old.serving() {
-                let _ = service("start");
+                // The caller hears why at once. Another wait could take as long as the first one.
+                let _ = service("start", false);
             }
             return Err(err);
         }
@@ -255,7 +314,7 @@ mod tests {
         assert!(!settings.incoming);
         settings.enabled = true;
         let mut actions = Vec::new();
-        let mut run = |action: &str| {
+        let mut run = |action: &str, _: bool| {
             actions.push(action.to_owned());
             Ok(())
         };
@@ -284,18 +343,79 @@ mod tests {
             ..Settings::default()
         };
         settings.limits.memory_percent = 0;
-        assert!(state.apply(&settings, |_| panic!()).is_err());
+        assert!(state.apply(&settings, |_, _| panic!()).is_err());
         settings.limits.memory_percent = 65;
         assert!(
             state
-                .apply(&settings, |_| anyhow::bail!("start failed"))
+                .apply(&settings, |_, _| anyhow::bail!("start failed"))
                 .is_err()
         );
         assert!(!state.enabled());
         assert!(!state.root.join("serving").exists());
         settings.mode = BuildMode::Remote;
-        assert!(state.apply(&settings, |_| panic!()).is_err());
+        assert!(state.apply(&settings, |_, _| panic!()).is_err());
         assert_eq!(state.mode()?, BuildMode::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn a_cancel_only_ends_a_start_that_a_change_waits_for() -> Result<()> {
+        use std::{sync::mpsc, thread};
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        // Nothing has ever started, and later, nothing starts right now.
+        state.cancel_with(|_, _| panic!())?;
+        let mut settings = Settings {
+            enabled: true,
+            ..Settings::default()
+        };
+        state.apply(&settings, |_, _| Ok(()))?;
+        state.cancel_with(|_, _| panic!())?;
+
+        // The first restart is cancelled. The second one was done just before the cancel.
+        for (parallel, cancelled) in [(2, true), (3, false)] {
+            let before = state.settings()?;
+            settings.limits.parallel = parallel;
+            let (starts, started) = mpsc::channel();
+            let (stops, stopped) = mpsc::channel();
+            let change = {
+                let (state, settings) = (state.clone(), settings.clone());
+                thread::spawn(move || {
+                    let mut asked = Vec::new();
+                    let result = state.apply(&settings, |action, wait| {
+                        asked.push(format!("{action} {wait}"));
+                        if action == "restart" {
+                            starts.send(())?;
+                            stopped.recv()?;
+                            ensure!(!cancelled, StartCancelled);
+                        }
+                        Ok(())
+                    });
+                    (result, asked)
+                })
+            };
+            started.recv()?;
+            let mut asked = Vec::new();
+            state.cancel_with(|action, wait| {
+                asked.push(format!("{action} {wait}"));
+                if action == "stop" {
+                    stops.send(())?;
+                }
+                Ok(())
+            })?;
+            // Whatever came first, the server runs afterwards, because it ran before.
+            assert_eq!(asked, ["stop true", "start false"]);
+            let (result, asked) = change.join().unwrap();
+            if cancelled {
+                assert!(result.unwrap_err().is::<StartCancelled>());
+                assert_eq!(asked, ["restart true", "start false"]);
+                assert_eq!(state.settings()?, before);
+            } else {
+                result?;
+                assert_eq!(asked, ["restart true"]);
+                assert_eq!(state.settings()?, settings);
+            }
+        }
         Ok(())
     }
 

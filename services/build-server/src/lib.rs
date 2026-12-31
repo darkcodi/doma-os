@@ -33,5 +33,5 @@ pub use cargo::{active, builds_remotely, launch};
 pub use channel::{Destination, TASK_CHANNEL, TaskChannel};
 pub use history::{Record, Transfer};
 pub use server::Service;
-pub use settings::{BuildMode, Limits, Permissions, Settings};
+pub use settings::{BuildMode, Limits, Permissions, Settings, StartCancelled};
 pub use state::{PORT, Server, State};
