@@ -343,6 +343,9 @@ pub fn move_in(
     if !status.is_open() {
         return Err(Refusal::Locked.to_string());
     }
+    if found.needs_passphrase && passphrase.is_none() {
+        return Err("This key has a passphrase. Type it once, and never again after that.".into());
+    }
     let key = read(&found.file, passphrase)?;
     let own = fs::read_to_string(home.join(format!("{OWN}.pub"))).unwrap_or_default();
     if found.file == home.join(OWN) || public_of(&own).as_ref() == Some(&key.public) {
@@ -457,7 +460,9 @@ fn at_server(agent: &Path, name: &str, place: &Resolved, key: &Key) -> Tried {
         return unclear(&error);
     }
     let mut ssh = Command::new("ssh");
-    ssh.args(place.options()).arg("-i").arg(&file);
+    // `-i` leaves out a file that isn't there.
+    ssh.args(place.options()).arg("-o");
+    ssh.arg(format!("IdentityFile=\"{}\"", file.display()));
     ssh.arg("-o")
         .arg(format!("IdentityAgent=\"{}\"", agent.display()));
     for option in [
@@ -566,7 +571,6 @@ fn read(file: &Path, passphrase: Option<Secret>) -> Result<Key, String> {
             "Others on this computer can read this file, and ssh refuses such a key.".into()
         }
         () if passphrase.is_some() => "This isn't the passphrase of this key.".into(),
-        () if said.contains("passphrase") => "This key has a passphrase.".into(),
         () => "Doma Keys can't use this sort of key. It stays in its file.".into(),
     })
 }

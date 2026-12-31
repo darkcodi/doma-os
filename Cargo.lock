@@ -1893,6 +1893,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "doma-bus",
+ "doma-changes",
  "doma-key-programs",
  "doma-keys",
  "doma-who",
@@ -1941,8 +1942,10 @@ name = "doma-keys-commands"
 version = "0.2.6"
 dependencies = [
  "doma-key-programs",
+ "doma-who",
  "rustix 1.1.7",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
