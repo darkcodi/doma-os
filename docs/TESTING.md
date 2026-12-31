@@ -204,6 +204,19 @@ For Mail check `doma-mail` and run `mail.start-menu` in the same way. For a late
 
 `tests/queue.sh nix build --no-link .#checks.x86_64-linux.program-archives` checks incompatible programs, bad sizes and hashes, extra members and links with a small fixture. The virtual screen exercises the assembled app. Neither test replaces the [release checks](DEVELOPMENT.md#preparing-a-release-locally).
 
+## Tests in virtual machines
+
+They are for what only a whole system that has started can show: the firmware and the menu before the start, the disk before and after a restart, real services and passwords, and one version of Doma that takes over from another. Everything else has a cheaper test above.
+
+**Each of them takes less than a minute on a PC that has nothing else to do.** The owner [decided that](DECISIONS.md#the-product) on 31 December 2026. So a test:
+
+- **Starts each machine at most three times,** counting restarts and power cuts. A start takes about 10 seconds. The program with the tests fails at the fourth.
+- **Builds no system inside of a machine.** The finished version is on its disk already.
+- **Goes one way, and tries the one mistake that would hurt most.** It sets a state directly where it can, instead of living through what leads there.
+- **Waits for what happens,** and never for a fixed time.
+
+After five minutes, a test counts as stuck. That leaves room for a busy computer, where a start can take ten times as long. Running one still needs the [owner's permission](#what-gets-tested).
+
 ## What a check runs
 
 [`doma dev check`](DEVELOPMENT.md#from-a-failing-case-to-a-commit) picks tests by what changed, using [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html), [nextest filters](https://nexte.st/docs/filtersets/) and a map for everything Cargo can't see: assets, messages between programs, schemas and Nix modules.
