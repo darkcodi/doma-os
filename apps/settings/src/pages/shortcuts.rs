@@ -849,7 +849,7 @@ mod tests {
         let choices = bench.page::<Shortcuts>().choices(bench.frame.desk());
         let names: Vec<String> = choices.iter().map(Does::name).collect();
         assert_eq!(names[..3], ["Firefox", "Doma Explorer", "Control Panel"]);
-        assert!(names.contains(&"Lock the screen".to_string()));
+        assert!(names.iter().any(|name| name == "Lock the screen"));
         for does in choices {
             assert_eq!(Does::from_id(&does.id()), does);
         }
