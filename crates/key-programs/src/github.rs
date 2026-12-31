@@ -352,9 +352,14 @@ fn exchange(
             return Err(Refused::odd("GitHub has no such method").into());
         }
         let kind = head.one("content-type")?.unwrap_or_default();
-        let is_form = kind.to_ascii_lowercase().contains("form");
-        // GitHub would look for the method and the text in there, too. A file at the other server may be anything.
-        if is_form && host == "api.github.com" {
+        let kind = kind.to_ascii_lowercase();
+        // GitHub would look for the method and the text in there, too. A file at the other server may be anything else, such as a document whose
+        // kind has *form* in its name.
+        let is_form = match host.as_str() {
+            "api.github.com" => kind.contains("form") || kind.contains("multipart"),
+            _ => kind.contains("form-urlencoded") || kind.contains("multipart/"),
+        };
+        if is_form {
             return Err(Refused::odd("a form can say something else than its address").into());
         }
         let mut query = None;
@@ -444,7 +449,10 @@ fn text(body: &[u8]) -> Result<String, Refused> {
         #[serde(default, rename = "operationName")]
         _operation: serde::de::IgnoredAny,
     }
+    // The reader here would also take a list, in the order of these names.
+    let is_object = body.trim_ascii_start().starts_with(b"{");
     match serde_json::from_slice::<Body>(body) {
+        _ if !is_object => Err(Refused::odd("it isn't one question")),
         Ok(body) if body.query.len() <= LONGEST_TEXT => Ok(body.query),
         Ok(_) => Err(Refused::odd("it is too long")),
         Err(_) => Err(Refused::odd(
@@ -874,6 +882,11 @@ mod tests {
                 "POST /repos/a/b/issues",
                 "Content-Type: multipart/form-data; boundary=x\r\n",
             ),
+            head(
+                "POST /repos/a/b/issues",
+                "Content-Type: multipart/mixed; boundary=x\r\n",
+            ),
+            head("POST /repos/a/b/releases/1/assets", form).replace("api.github", "uploads.github"),
             head("TRACE /user", ""),
             head("CONNECT api.github.com:443", ""),
             head("GET https://evil.example/user", ""),
@@ -883,6 +896,7 @@ mod tests {
             query(r#"{"query":"{ a }","doc_id":"1"}"#, ""),
             query(r#"{"query":"{ a }"} {"query":"x"}"#, ""),
             query(r#"{"query":["mutation"]}"#, ""),
+            query(r#"["{ a }", {}, "x"]"#, ""),
             query("nonsense", ""),
             query(r#"{"query":"{ a }&query=mutation"}"#, form),
             head("POST /graphql", ""),
