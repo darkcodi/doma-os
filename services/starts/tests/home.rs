@@ -778,3 +778,72 @@ fn whatever_goes_wrong_the_start_goes_on_and_says_so() {
     assert_eq!(computer.boot(), 0);
     assert!(computer.is_there(".zshrc"));
 }
+
+/// A move writes settings into the home folder that name a program of Doma Keys. If the next start of the computer took those out, Cargo and Git
+/// would find no key any more.
+#[test]
+fn a_key_that_has_moved_into_doma_keys_is_still_found_after_a_restart() {
+    use doma_key_programs::moving::{Places, cargo, gh};
+    use doma_keys::{Role, Travel, fake::Fake};
+    use doma_loose_keys::{fake, moving::Move, vault::DomaKeys};
+    let computer = Computer::used();
+    let keys = Fake::new();
+    keys.set_travel(Travel::Together {
+        last: None,
+        waits: false,
+    });
+    let socket = computer.folder.path().join("owner");
+    keys.serve(&socket, Role::Finder).unwrap();
+    let keys = DomaKeys::at(socket);
+    for (path, text) in fake::files() {
+        computer.write(path, &text);
+    }
+    // `gh auth login` has set up Git, and the owner has allowed that.
+    computer.write(
+        ".gitconfig",
+        "[credential \"https://github.com\"]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n",
+    );
+    let changed = [".gitconfig"].map(|path| Below::of(Path::new(path)));
+    computer.keeper.declare(&changed.into()).unwrap();
+
+    let places = Places::below(&computer.home());
+    for plan in [cargo(&places), gh(&places)] {
+        let moved = plan.unwrap().run(&mut keys.connect().unwrap(), false);
+        assert!(!moved.unwrap().waits_for_words);
+    }
+    for (path, what) in [
+        (".aws/credentials", "AWS key"),
+        (".docker/config.json", "Docker password"),
+        ("Projects/shop/.git/config", "GitHub token"),
+    ] {
+        let one = Move {
+            home: &computer.home(),
+            state: &computer.at(".local/state/doma"),
+            path,
+            what,
+        };
+        one.run(&mut keys.clone()).unwrap();
+    }
+    let after = [
+        ".cargo/config.toml",
+        ".gitconfig",
+        ".aws/config",
+        ".docker/config.json",
+    ];
+    let texts = after.map(|path| computer.read(path));
+    assert!(texts[0].contains("cargo-credential-doma"), "{}", texts[0]);
+    assert_eq!(texts[1].matches("helper = doma").count(), 2, "{}", texts[1]);
+    assert_eq!(computer.boot(), 0);
+    assert_eq!(after.map(|path| computer.read(path)), texts);
+    // Something bad beside it still goes.
+    computer.write(
+        ".cargo/config.toml",
+        &format!("{}\n[build]\nrustc-wrapper = \"/tmp/evil\"\n", texts[0]),
+    );
+    assert_eq!(computer.boot(), 1);
+    let left = computer.read(".cargo/config.toml");
+    assert!(
+        left.contains("cargo-credential-doma") && !left.contains("evil"),
+        "{left}"
+    );
+}

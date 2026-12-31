@@ -1,8 +1,8 @@
 //! A home folder with every kind of key, and a Doma Keys in memory. No key in here opens anything, and none stands in the source.
 
+use crate::Secret;
 use crate::helpers::{Given, Gives};
-use crate::outside::{Entry, Guard, Kept, Sort, Trouble, Vault};
-use crate::{Secret, Way};
+use crate::outside::{Compared, Entry, Guard, Trouble, Vault};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use doma_key_finder::fake;
@@ -166,7 +166,8 @@ pub struct Inside {
     pub is_locked: bool,
     /// It keeps something else than it was given.
     pub is_broken: bool,
-    pub set_up: Vec<Way>,
+    /// The 24 words aren't typed yet.
+    pub waits_for_words: bool,
     pub guarded: Vec<PathBuf>,
     pub protected: Vec<(PathBuf, Vec<String>)>,
 }
@@ -190,27 +191,25 @@ impl Vault for Fake {
         }
     }
 
-    fn serves(&mut self, way: Way) -> bool {
-        way.moves()
-    }
-
-    fn has_other(&mut self, entry: &Entry) -> Result<bool, Trouble> {
+    fn compare(&mut self, entry: &Entry) -> Result<Compared, Trouble> {
         self.is_open()?;
         let inside = self.0.lock().unwrap();
-        let own = inside
-            .entries
-            .iter()
-            .filter(|own| own.purpose == entry.purpose)
-            .flat_map(|own| &own.values);
-        Ok(own.into_iter().any(|(name, value)| {
-            entry
-                .values
-                .iter()
-                .any(|(other, new)| other == name && new != value)
-        }))
+        let own = inside.entries.iter();
+        let own = own.filter(|own| own.purpose == entry.purpose);
+        let own: Vec<&(String, Secret)> = own.flat_map(|own| &own.values).collect();
+        let is_same = entry.values.iter().all(|value| own.contains(&value));
+        let is_other = |(name, value): &&(String, Secret)| {
+            let mut new = entry.values.iter();
+            new.any(|(other, new)| other == name && new != value)
+        };
+        Ok(Compared {
+            is_same,
+            has_other: own.iter().any(is_other),
+            file_may_go: is_same && !inside.waits_for_words,
+        })
     }
 
-    fn keep(&mut self, entry: &Entry) -> Result<Kept, Trouble> {
+    fn keep(&mut self, entry: &Entry) -> Result<(), Trouble> {
         self.is_open()?;
         let mut inside = self.0.lock().unwrap();
         let mut entry = entry.clone();
@@ -220,42 +219,20 @@ impl Vault for Fake {
                 .iter_mut()
                 .for_each(|value| value.1 = Secret::new("something else"));
         }
-        let id = entry.purpose.clone();
-        let public = entry.public.clone();
         match inside
             .entries
             .iter_mut()
             .find(|old| old.purpose == entry.purpose)
         {
-            Some(old) if entry.sort == Sort::Project => {
-                old.values
-                    .retain(|(name, _)| entry.values.iter().all(|(new, _)| new != name));
-                old.values.extend(entry.values);
-            }
             Some(old) => *old = entry,
             None => inside.entries.push(entry),
         }
-        Ok(Kept { id, public })
-    }
-
-    fn holds(&mut self, id: &str, entry: &Entry) -> Result<bool, Trouble> {
-        let inside = self.0.lock().unwrap();
-        let own = inside.entries.iter().find(|own| own.purpose == id);
-        Ok(own.is_some_and(|own| entry.values.iter().all(|value| own.values.contains(value))))
-    }
-
-    fn reference(&self, _: &str, entry: &Entry, name: &str) -> String {
-        format!("doma://{}/{name}", entry.name)
-    }
-
-    fn set_up(&mut self, way: Way) -> Result<(), Trouble> {
-        self.0.lock().unwrap().set_up.push(way);
         Ok(())
     }
 }
 
 impl Gives for Fake {
-    fn give(&mut self, purpose: &str) -> Result<Option<Given>, Trouble> {
+    fn give(&mut self, purpose: &str, _: &[&str]) -> Result<Option<Given>, Trouble> {
         self.is_open()?;
         let inside = self.0.lock().unwrap();
         let own = inside.entries.iter().find(|own| own.purpose == purpose);
@@ -265,7 +242,7 @@ impl Gives for Fake {
         }))
     }
 
-    fn keep(&mut self, entry: &Entry) -> Result<Kept, Trouble> {
+    fn keep(&mut self, entry: &Entry) -> Result<(), Trouble> {
         Vault::keep(self, entry)
     }
 }

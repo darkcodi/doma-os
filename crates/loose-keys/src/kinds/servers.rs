@@ -33,8 +33,8 @@ pub(super) fn docker(at: &At, text: &str) -> Result<Taken, Odd> {
                     purpose: format!("docker:{server}"),
                     user: Some(user),
                     values: vec![("password".into(), secret)],
-                    public: None,
                     note: at.note(),
+                    was_in: at.short(),
                 });
                 ["auth", "username", "password", "identitytoken"]
                     .iter()
@@ -164,8 +164,8 @@ fn for_git(at: &At, address: Address) -> Entry {
         purpose: format!("git:{}", address.server),
         user: Some(address.user),
         values: vec![("password".into(), address.secret)],
-        public: None,
         note: at.note(),
+        was_in: at.short(),
     }
 }
 

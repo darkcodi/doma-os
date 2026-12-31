@@ -2,13 +2,19 @@
 //!
 //! `DOMA_PICTURES=folder cargo test -p doma-loose-keys-app --test window` writes a picture of every state.
 
+use doma_key_programs::keys::Key;
+use doma_key_programs::moving::Places;
+use doma_keys::fake::{Fake as Keys, asker};
+use doma_keys::{Core, NewEntry, Role, State, Travel, field};
 use doma_loose_keys::List;
 use doma_loose_keys::fake::{self, Fake, put};
+use doma_loose_keys::vault::DomaKeys;
 use doma_loose_keys_app::app::{APP, LooseKeys};
 use doma_loose_keys_app::outside::{Daily, Outside};
 use doma_toolkit::{Harness, Mods};
 use jiff::{ToSpan, ZonedDateTime};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -31,9 +37,22 @@ impl Daily for Line {
     }
 }
 
+/// As in [`fake::files`], but with keys that SSH can use, because Doma Keys looks at them.
+fn files() -> Vec<(&'static str, String)> {
+    let real = |file: (&'static str, String)| match file.1.contains("OPENSSH") {
+        true => (
+            file.0,
+            Key::new("sam@pc").unwrap().file().unwrap().to_string(),
+        ),
+        false => file,
+    };
+    fake::files().into_iter().map(real).collect()
+}
+
 struct Home {
     folder: tempfile::TempDir,
-    outside: Fake,
+    guard: Fake,
+    keys: Keys,
     daily: Line,
 }
 
@@ -41,10 +60,22 @@ struct Home {
 fn home() -> Home {
     let home = Home {
         folder: tempfile::tempdir().unwrap(),
-        outside: Fake::default(),
+        guard: Fake::default(),
+        keys: Keys::new(),
         daily: Line(Arc::new(Mutex::new(Ok(true)))),
     };
-    let files = fake::files();
+    // The 24 words are typed, so a key may leave its file.
+    home.keys.set_travel(Travel::Together {
+        last: None,
+        waits: false,
+    });
+    home.keys.everybody_is(asker(Role::Finder));
+    std::fs::create_dir(home.at().join(".local")).unwrap();
+    home.keys
+        .serve(&home.socket("owner"), Role::Finder)
+        .unwrap();
+    std::fs::write(home.socket("gh"), "").unwrap();
+    let files = files();
     let text = |path: &str| files.iter().find(|file| file.0 == path).unwrap().1.clone();
     let now = ZonedDateTime::now();
     for (path, like, when) in [
@@ -88,23 +119,57 @@ impl Home {
         self.folder.path()
     }
 
+    fn socket(&self, name: &str) -> PathBuf {
+        self.at().join(".local").join(name)
+    }
+
     fn state(&self) -> PathBuf {
         self.at().join(".local/state/doma")
     }
 
-    fn open(&self) -> App {
-        self.open_with(Box::new(self.outside.clone()), true)
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.at().join(path)).unwrap_or_else(|_| "nothing".into())
     }
 
-    fn open_with(&self, vault: Box<dyn doma_loose_keys::outside::Vault>, guard: bool) -> App {
+    fn titles(&self) -> Vec<String> {
+        self.keys.rows().into_iter().map(|row| row.title).collect()
+    }
+
+    /// Every file of the owner, by its place.
+    fn files(&self) -> BTreeMap<String, String> {
+        let mut files = BTreeMap::new();
+        let mut folders = vec![self.at().to_owned()];
+        while let Some(folder) = folders.pop() {
+            for path in std::fs::read_dir(folder)
+                .unwrap()
+                .map(|file| file.unwrap().path())
+            {
+                if path.is_dir() && path != self.at().join(".local") {
+                    folders.push(path);
+                } else if path.is_file() {
+                    let name = path.strip_prefix(self.at()).unwrap().display();
+                    files.insert(format!("~/{name}"), std::fs::read_to_string(&path).unwrap());
+                }
+            }
+        }
+        files
+    }
+
+    fn open(&self) -> App {
+        self.open_with(DomaKeys::at(self.socket("owner")), true)
+    }
+
+    fn open_with(&self, keys: DomaKeys, guard: bool) -> App {
         let guard: Box<dyn doma_loose_keys::outside::Guard> = match guard {
-            true => Box::new(self.outside.clone()),
+            true => Box::new(self.guard.clone()),
             false => Box::new(doma_loose_keys::outside::Nobody),
         };
+        let mut places = Places::below(self.at());
+        places.socket = self.socket("gh");
         let outside = Outside::with(
-            self.at().into(),
+            places,
             self.state(),
-            vault,
+            keys,
             guard,
             Box::new(self.daily.clone()),
         );
@@ -189,7 +254,11 @@ fn a_key_moves_and_the_next_one_is_chosen() {
         app.node("keys.sum").name,
         "Doma found 3 keys that every program can read."
     );
-    assert_eq!(home.outside.entries().len(), 1);
+    assert_eq!(home.titles(), ["crates.io"]);
+    assert!(
+        home.read(".cargo/config.toml")
+            .contains("cargo-credential-doma")
+    );
     app.click_with(
         "keys.row.2",
         doma_toolkit::MouseButton::Left,
@@ -217,9 +286,92 @@ fn a_key_moves_and_the_next_one_is_chosen() {
 }
 
 #[test]
+fn every_kind_goes_its_own_way_and_leaves_no_key_behind() {
+    let home = home();
+    for (path, text) in files() {
+        put(home.at(), path, &text).unwrap();
+    }
+    let mut app = home.open();
+    let there = rows(&app).len();
+    app.press("Ctrl+A");
+    app.click("keys.move");
+    let left = [
+        "~/.netrc",
+        "~/.ssh/id_ed25519",
+        "~/Projects/shop/settings.json",
+    ];
+    app.wait_until("only what can't move here is left", |app| {
+        rows(app).len() == left.len()
+    });
+    assert_eq!(app.windows().len(), 1);
+    let mut rows = rows(&app);
+    rows.sort_by_key(|row| row.split(": ").nth(1).map(str::to_owned));
+    assert!(
+        rows.iter().zip(left).all(|(row, left)| row.ends_with(left)),
+        "{rows:?}"
+    );
+    // A key of SSH is tried at its server, in the window of Doma Keys.
+    assert_eq!(home.titles().len(), there - left.len());
+    let files: String = home
+        .files()
+        .into_iter()
+        .filter(|(path, _)| !left.contains(&path.as_str()))
+        .map(|(_, text)| text)
+        .collect();
+    for id in home.keys.rows() {
+        for name in [field::TOKEN, field::FILE, field::PRIVATE_KEY] {
+            let value = home.keys.value(&id.id, name);
+            assert!(
+                value.is_none_or(|value| !files.contains(value.reveal().trim())),
+                "{}",
+                id.title
+            );
+        }
+        // The name of the account stays where it was.
+        for name in id.values.iter().filter(|name| !name.ends_with("USERNAME")) {
+            let value = home
+                .keys
+                .value(&id.id, &format!("{}{name}", field::VALUE))
+                .unwrap();
+            assert!(!files.contains(value.reveal()), "{} {name}", id.title);
+        }
+    }
+    assert!(
+        home.read("Projects/shop/.env")
+            .contains("AWS_ACCESS_KEY_ID=doma://shop/AWS_ACCESS_KEY_ID")
+    );
+    assert!(
+        home.read(".config/gh/hosts.yml")
+            .contains("oauth_token: kept-in-doma-keys")
+    );
+    // Nothing of it starts by itself, so the next start of the computer leaves it alone (`services/starts`).
+    assert!(home.read(".gitconfig").contains("helper = doma"));
+}
+
+#[test]
+fn before_the_24_words_a_key_is_in_both_places() {
+    let home = home();
+    home.keys.set_travel(Travel::NoWords);
+    let before = home.files();
+    let mut app = home.open();
+    app.press("Ctrl+A");
+    app.click("keys.move");
+    app.wait_until("it says so", |app| app.windows().len() == 2);
+    assert_eq!(
+        app.node("alert.question").name,
+        "4 keys are in Doma Keys, and still in their files"
+    );
+    picture(&mut app, "words");
+    app.click("alert.ok");
+    listed(&mut app);
+    assert_eq!((rows(&app).len(), home.titles().len()), (4, 4));
+    assert_eq!(home.files(), before);
+}
+
+#[test]
 fn a_key_that_can_t_move_says_why_and_can_be_protected() {
     let home = home();
-    for (path, text) in fake::files() {
+    for (path, text) in files() {
         put(home.at(), path, &text).unwrap();
     }
     let mut app = home.open();
@@ -239,7 +391,7 @@ fn a_key_that_can_t_move_says_why_and_can_be_protected() {
     );
     app.click("keys.protect");
     app.wait();
-    let asked = home.outside.0.lock().unwrap().protected.clone();
+    let asked = home.guard.0.lock().unwrap().protected.clone();
     assert_eq!(
         asked,
         [(
@@ -276,13 +428,19 @@ fn a_move_that_fails_says_why_and_the_key_stays() {
     let home = home();
     let mut app = home.open();
     app.click("keys.row.1");
-    home.outside.0.lock().unwrap().is_broken = true;
+    let other = NewEntry::token(
+        "crates.io",
+        "cargo:crates-io",
+        "crates.io",
+        "another".into(),
+    );
+    home.keys.add(other);
     app.click("keys.move");
     app.wait_until("the reason is there", |app| app.windows().len() == 2);
     picture(&mut app, "failed");
     assert_eq!(
         app.node("alert.more").name,
-        "Doma Keys has another value than the file. The file stays as it is."
+        "“crates.io” in Doma Keys has another value than the file. One of the two would be lost."
     );
     app.click("alert.ok");
     listed(&mut app);
@@ -292,13 +450,13 @@ fn a_move_that_fails_says_why_and_the_key_stays() {
 #[test]
 fn without_doma_keys_and_protected_files_the_buttons_are_off() {
     let home = home();
-    let app = home.open_with(Box::new(doma_loose_keys::outside::Nobody), false);
+    let app = home.open_with(DomaKeys::at(home.socket("nobody")), false);
     assert_eq!(
         app.node("keys.line").name,
         "Doma Keys isn't there, so no key can move."
     );
     assert_eq!(on(&app), [false, false, true]);
-    home.outside.0.lock().unwrap().is_locked = true;
+    home.keys.set_state(State::Locked);
     let app = home.open();
     assert_eq!(
         app.node("keys.line").name,

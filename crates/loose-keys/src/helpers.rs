@@ -3,7 +3,7 @@
 
 use crate::Secret;
 use crate::kinds;
-use crate::outside::{Entry, Kept, Sort, Trouble};
+use crate::outside::{Entry, Sort, Trouble};
 use std::io::{self, Read, Write};
 use zeroize::Zeroizing;
 
@@ -12,10 +12,10 @@ const MOST: u64 = 64 * 1024;
 
 /// The part of Doma Keys that hands out a key.
 pub trait Gives {
-    /// The entry with this purpose, such as `docker:ghcr.io`, or nothing if there is none. The owner can say no, and that is a
-    /// [`Trouble`].
-    fn give(&mut self, purpose: &str) -> Result<Option<Given>, Trouble>;
-    fn keep(&mut self, entry: &Entry) -> Result<Kept, Trouble>;
+    /// These values of the entry with this purpose, such as `docker:ghcr.io`, or nothing if there is none. The owner can say no, and that
+    /// is a [`Trouble`].
+    fn give(&mut self, purpose: &str, names: &[&str]) -> Result<Option<Given>, Trouble>;
+    fn keep(&mut self, entry: &Entry) -> Result<(), Trouble>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +58,12 @@ pub fn aws(words: &[String], out: &mut dyn Write, vault: &mut dyn Gives) -> Resu
     let [profile] = words else {
         return other("Say which profile: doma-aws-key default");
     };
-    let Some(given) = vault.give(&format!("aws:{profile}"))? else {
+    let names = [
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+    ];
+    let Some(given) = vault.give(&format!("aws:{profile}"), &names)? else {
         return other("Doma Keys has no key for this profile of AWS.");
     };
     let (Some(id), Some(secret)) = (
@@ -85,7 +90,7 @@ pub fn docker(
         ["get"] => {
             let server = listen(input)?;
             let server = server.trim();
-            let given = vault.give(&format!("docker:{server}"))?;
+            let given = vault.give(&format!("docker:{server}"), &["password"])?;
             let given = given.as_ref().and_then(|given| {
                 Some((
                     given.user.as_deref().unwrap_or_default(),
@@ -119,8 +124,8 @@ pub fn docker(
                 purpose: format!("docker:{server}"),
                 user: Some(user.into()),
                 values: vec![("password".into(), Secret::new(secret))],
-                public: None,
                 note: "From docker login.".into(),
+                was_in: String::new(),
             };
             vault.keep(&entry)?;
             Ok(())

@@ -7,9 +7,10 @@
 //! | `config.json` of Docker, `auth.json` of Podman | The names of the servers | `credHelpers` in there starts `docker-credential-doma` |
 //! | `~/.git-credentials`, addresses in `.git/config` | Nothing, or the address without the key | Git's settings start `git-credential-doma` for this server |
 //! | `hosts.yml` of `gh` | A word in place of the token | Doma Keys, between `gh` and GitHub |
-//! | A private SSH key | The public half beside it | The agent of Doma Keys |
+//! | A private key in `~/.ssh` | The public half beside it | The SSH agent of Doma Keys |
+//! | One somewhere else | A note beside it | Nobody needs it there. SSH can use it from Doma Keys |
 //! | `.env` | A reference in place of each key | `doma keys run`, in the environment |
-//! | `.npmrc`, `.pypirc`, Hetzner's `cli.toml` | Everything else | `doma keys run`, in the environment |
+//! | `.npmrc`, `.pypirc`, Hetzner's `cli.toml` | Everything else | `doma keys run --entry`, in the environment |
 //! | The history of a shell, a note | Stars, or a line that says where the key is | Nobody needs it there |
 //! | A service key of Google | The file goes, and a note stays beside it | You take it out when you need it |
 //! | `.netrc`, `~/.kube/config`, `gcloud` and others | All of it | Their programs only read this file. It can be protected |
@@ -47,6 +48,17 @@ pub enum Why {
     Unknown,
 }
 
+/// Who moves a key. Each kind has exactly one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mover {
+    /// [`crate::moving`]
+    Here,
+    /// `doma_key_programs::moving`, which `doma keys move` uses, too, and which knows the way back.
+    Programs,
+    /// **Move in SSH keys…** in the window of Doma Keys. It tries the key at its server, before the file goes.
+    Window,
+}
+
 /// Text that people write and no program reads.
 const NOTES: &[&str] = &["txt", "md", "org", "rst", "adoc"];
 
@@ -63,6 +75,8 @@ pub fn way_of(path: &str, what: &str) -> Way {
     match name {
         "config" if path.ends_with(".git/config") => Way::GitAddress,
         ".npmrc" => Way::Npm,
+        // direnv runs that one as a script, and would take a reference for the value.
+        ".envrc" => Way::Stays(Why::Unknown),
         name if places::is_env(&name.to_ascii_lowercase()) => Way::Env,
         _ if NOTES.contains(&&*end) => Way::Note,
         _ if what == "SSH key" => Way::Ssh,
@@ -87,10 +101,22 @@ impl Way {
         !matches!(self, Way::Stays(_))
     }
 
+    /// Who moves a key out of the file `path`. None if it stays.
+    pub fn mover(self, path: &str) -> Option<Mover> {
+        match self {
+            Way::Stays(_) => None,
+            Way::Cargo | Way::GitHub | Way::Env => Some(Mover::Programs),
+            Way::Ssh if path.starts_with(".ssh/") => Some(Mover::Window),
+            _ => Some(Mover::Here),
+        }
+    }
+
     /// The line below the list: what changes with a move, or why there is none.
     pub fn says(self, path: &str) -> String {
         let asks = |program: &str| format!("After a move, {program} asks Doma Keys for it.");
-        let starts = |line: &str| format!("After a move, start it with “doma keys run -- {line}”.");
+        let starts = |entry: &str, line: &str| {
+            format!("After a move, start it with “doma keys run --entry {entry} -- {line}”.")
+        };
         match self {
             Way::Cargo => asks("Cargo"),
             Way::Aws => asks("the AWS command"),
@@ -98,13 +124,15 @@ impl Way {
             Way::Docker => asks("Docker"),
             Way::Git | Way::GitAddress => asks("Git"),
             Way::GitHub => asks("the GitHub command"),
-            Way::Ssh if path.starts_with(".ssh/") => asks("SSH"),
+            Way::Ssh if path.starts_with(".ssh/") => {
+                "Doma Keys opens, tries the key at its server, and then takes the file away.".into()
+            }
             Way::Ssh => {
                 "After a move, the file is gone and SSH can use the key from Doma Keys.".into()
             }
-            Way::Npm => starts("npm publish"),
-            Way::PyPi => starts("twine upload"),
-            Way::Hetzner => starts("hcloud"),
+            Way::Npm => starts("npm", "npm publish"),
+            Way::PyPi => starts("PyPI", "twine upload"),
+            Way::Hetzner => starts("Hetzner", "hcloud"),
             Way::Env => {
                 "After a move, start your program with “doma keys run --” before its name.".into()
             }
@@ -146,6 +174,7 @@ mod tests {
                 "AWS key",
                 Way::Stays(Why::Unknown),
             ),
+            ("Projects/shop/.envrc", "AWS key", Way::Stays(Why::Unknown)),
             ("Projects/shop/.npmrc", "npm token", Way::Npm),
             ("Projects/shop/.git/config", "GitHub token", Way::GitAddress),
             (
@@ -178,7 +207,7 @@ mod tests {
         );
         assert_eq!(
             Way::Hetzner.says(""),
-            "After a move, start it with “doma keys run -- hcloud”."
+            "After a move, start it with “doma keys run --entry Hetzner -- hcloud”."
         );
         assert_eq!(
             programs(".aws/credentials", "AWS key"),

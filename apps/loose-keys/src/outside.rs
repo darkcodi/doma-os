@@ -3,10 +3,14 @@
 
 use crate::app::Msg;
 use doma_bus::{ProfileProxy, SessionProxy};
+use doma_key_programs::moving::{self, Places, Which};
+use doma_keys::window::{APP as KEYS, Page, Place};
 use doma_loose_keys::look::{Where, check};
 use doma_loose_keys::moving::{Failed, Move};
-use doma_loose_keys::outside::{Guard, Nobody, Trouble, Vault};
-use doma_loose_keys::{Key, Limits, List, Way, look, way};
+use doma_loose_keys::outside::{Guard, Trouble, Vault as _};
+use doma_loose_keys::vault::DomaKeys;
+use doma_loose_keys::way::{self, Mover};
+use doma_loose_keys::{Key, Limits, List, Way, look};
 use doma_profile::{Change, Computers, Setup};
 use doma_protected_windows::Protection as _;
 use doma_toolkit::Cx;
@@ -23,16 +27,28 @@ const SOON: Duration = Duration::from_secs(5);
 pub struct Can {
     /// Doma Keys is there and open, or why not.
     pub vault: Result<(), Trouble>,
-    /// The ways that it can serve.
-    pub ways: Vec<Way>,
+    /// `gh` finds Doma Keys. It doesn't if `security.doma-keys` is off, and then its token stays.
+    pub gh: bool,
     /// Protected files is there.
     pub protect: bool,
 }
 
 impl Can {
     pub fn moves(&self, key: &Key) -> bool {
-        self.vault.is_ok() && self.ways.contains(&way::way_of(&key.path, &key.what))
+        let way = way::way_of(&key.path, &key.what);
+        self.vault.is_ok() && way.moves() && (way != Way::GitHub || self.gh)
     }
+}
+
+/// What came of a key that was to move.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Went {
+    /// The names of its entries in Doma Keys.
+    Moved(Vec<String>),
+    /// It is in Doma Keys and in its file, until the owner has typed the 24 words.
+    WaitsForWords,
+    /// The window of Doma Keys goes on with it.
+    Window,
 }
 
 /// Whether Doma looks once a day. It is a line in the profile.
@@ -126,7 +142,8 @@ pub fn follow(cx: &mut Cx<Msg>) {
 struct Inner {
     home: PathBuf,
     state: PathBuf,
-    vault: Mutex<Box<dyn Vault>>,
+    places: Places,
+    vault: DomaKeys,
     guard: Mutex<Box<dyn Guard>>,
     daily: Mutex<Box<dyn Daily>>,
     stop: AtomicBool,
@@ -148,26 +165,28 @@ impl Outside {
             .or_else(|| Some(get("XDG_STATE_HOME")?.join("doma")))
             .unwrap_or_else(|| home.join(".local/state/doma"));
         let guard = Protected { home: home.clone() };
+        let places = Places::of_the_owner().filter(|places| places.home == home);
         Outside::with(
-            home,
+            places.unwrap_or_else(|| Places::below(&home)),
             state,
-            Box::new(Nobody),
+            DomaKeys::default(),
             Box::new(guard),
             Box::new(Profile),
         )
     }
 
     pub fn with(
-        home: PathBuf,
+        places: Places,
         state: PathBuf,
-        vault: Box<dyn Vault>,
+        vault: DomaKeys,
         guard: Box<dyn Guard>,
         daily: Box<dyn Daily>,
     ) -> Outside {
         Outside(Arc::new(Inner {
-            home,
+            home: places.home.clone(),
+            places,
             state,
-            vault: Mutex::new(vault),
+            vault,
             guard: Mutex::new(guard),
             daily: Mutex::new(daily),
             stop: AtomicBool::new(false),
@@ -193,20 +212,13 @@ impl Outside {
         cx.work_with(move |sender| {
             let mut done = Vec::new();
             for key in keys {
-                let one = Move {
-                    home: &own.home,
-                    state: &own.state,
-                    path: &key.path,
-                    what: &key.what,
-                };
-                let went = one.run(&mut **own.vault.lock().unwrap());
+                let went = own.move_one(&key);
                 if let Err(error) = &went {
                     tracing::warn!("a key can't move: {error}");
                 }
-                let ends = matches!(went, Err(Failed::Vault(_)));
-                done.push(went.map(|done| done.to).map_err(|error| error.to_string()));
+                done.push(went);
                 // Without Doma Keys, all others would fail in the same way.
-                if ends {
+                if own.vault.clone().is_open().is_err() {
                     break;
                 }
             }
@@ -253,23 +265,12 @@ impl Outside {
     /// Shows a file in Explorer.
     pub fn show(&self, path: &str, cx: &mut Cx<Msg>) {
         let address = format!("doma:explorer/show/{}", self.0.home.join(path).display());
-        cx.spawn(async move {
-            let opened = async {
-                let bus = zbus::Connection::session().await?;
-                SessionProxy::new(&bus)
-                    .await?
-                    .open("explorer", &[&address], "")
-                    .await
-            };
-            match tokio::time::timeout(SOON, opened).await {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => tracing::warn!("Explorer can't be opened: {error}"),
-                Err(_) => {
-                    tracing::warn!("Explorer can't be opened, because the session doesn't answer")
-                }
-            }
-            Msg::Nothing
-        });
+        open("explorer", vec![address], cx);
+    }
+
+    /// Opens the window of Doma Keys: at the 24 words, or at the keys of SSH.
+    pub fn keys(&self, page: Page, cx: &mut Cx<Msg>) {
+        open(KEYS, Place::page(page).arguments(), cx);
     }
 
     /// Ends a look that is going on.
@@ -278,7 +279,78 @@ impl Outside {
     }
 }
 
+/// Has the session open an app, which is where the owner sees it.
+fn open(app: &'static str, words: Vec<String>, cx: &mut Cx<Msg>) {
+    cx.spawn(async move {
+        let opened = async {
+            let bus = zbus::Connection::session().await?;
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            SessionProxy::new(&bus).await?.open(app, &words, "").await
+        };
+        match tokio::time::timeout(SOON, opened).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => tracing::warn!("\"{app}\" can't be opened: {error}"),
+            Err(_) => {
+                tracing::warn!("\"{app}\" can't be opened, because the session doesn't answer")
+            }
+        }
+        Msg::Nothing
+    });
+}
+
 impl Inner {
+    fn move_one(&self, key: &Key) -> Result<Went, String> {
+        let way = way::way_of(&key.path, &key.what);
+        let went = |to: Vec<String>, waits_for_words| match waits_for_words {
+            true => Went::WaitsForWords,
+            false => Went::Moved(to),
+        };
+        match way.mover(&key.path) {
+            Some(Mover::Window) => Ok(Went::Window),
+            Some(Mover::Programs) => {
+                let moved = self
+                    .by_the_programs(way, key)
+                    .map_err(|why| why.to_string())?;
+                if !moved.waits_for_words {
+                    let to = moved.entries.join(", ");
+                    let noted = List::change(&self.state, |list| {
+                        list.note_move(&key.path, &key.what, &to)
+                    });
+                    if let Err(error) = noted {
+                        tracing::warn!("the list of keys can't be changed: {error}");
+                    }
+                }
+                Ok(went(moved.entries, moved.waits_for_words))
+            }
+            _ => {
+                let one = Move {
+                    home: &self.home,
+                    state: &self.state,
+                    path: &key.path,
+                    what: &key.what,
+                };
+                let done = one.run(&mut self.vault.clone());
+                let done = done.map_err(|why: Failed| why.to_string())?;
+                Ok(went(done.to, done.waits_for_words))
+            }
+        }
+    }
+
+    /// The tokens of Cargo and `gh`, and a `.env`, in the same way as `doma keys move`.
+    fn by_the_programs(&self, way: Way, key: &Key) -> Result<moving::Moved, moving::Failed> {
+        let plan = match way {
+            Way::Cargo => moving::cargo(&self.places)?,
+            Way::GitHub => moving::gh(&self.places)?,
+            _ => moving::env(&self.places, &self.home.join(&key.path), Which::Keys)?,
+        };
+        if plan.is_empty() {
+            let why = plan.notes().next();
+            let why = why.unwrap_or("There is no key in the file any more.");
+            return Err(moving::Failed::Odd(why.into()));
+        }
+        plan.run(&mut self.vault.connect()?, false)
+    }
+
     fn list(&self, everything: bool) -> Msg {
         let known = self.guard.lock().unwrap().guarded();
         let protect = known.is_some();
@@ -298,18 +370,9 @@ impl Inner {
             List::change(&self.state, |list| list.tell(&keys))?;
             Ok(keys)
         });
-        let mut vault = self.vault.lock().unwrap();
-        let open = vault.is_open();
-        let mut ways: Vec<Way> = Vec::new();
-        for key in list.iter().flatten() {
-            let way = way::way_of(&key.path, &key.what);
-            if open.is_ok() && !ways.contains(&way) && vault.serves(way) {
-                ways.push(way);
-            }
-        }
         let can = Can {
-            vault: open,
-            ways,
+            vault: self.vault.clone().is_open(),
+            gh: self.places.socket.exists(),
             protect,
         };
         Msg::Listed(list.map_err(|error| error.to_string()), can)

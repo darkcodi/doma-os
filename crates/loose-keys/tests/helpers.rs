@@ -1,4 +1,4 @@
-//! What AWS, Docker and Git ask of the helpers, and what they hear.
+//! What AWS and Docker ask of the helpers, and what they hear.
 
 use doma_loose_keys::Secret;
 use doma_loose_keys::fake::Fake;
@@ -21,8 +21,8 @@ fn vault() -> Fake {
                 purpose,
                 user,
                 values,
-                public: None,
                 note: String::new(),
+                was_in: String::new(),
             },
         )
         .unwrap();

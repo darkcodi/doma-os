@@ -17,6 +17,8 @@ fake = ["doma-key-finder/fake"]
 [dependencies]
 base64 = "0.22"
 doma-key-finder.workspace = true
+doma-key-programs.workspace = true
+doma-keys.workspace = true
 doma-packages.workspace = true
 jiff.workspace = true
 libc.workspace = true
@@ -30,6 +32,8 @@ tracing.workspace = true
 zeroize = { version = "1.9", features = ["std"] }
 
 [dev-dependencies]
+doma-guard.workspace = true
+doma-keys = { workspace = true, features = ["fake"] }
 doma-key-finder = { workspace = true, features = ["fake"] }
 doma-loose-keys = { path = ".", features = ["fake"] }
 tempfile.workspace = true

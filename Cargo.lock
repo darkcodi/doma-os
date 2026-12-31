@@ -2339,7 +2339,10 @@ name = "doma-loose-keys"
 version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
+ "doma-guard",
  "doma-key-finder",
+ "doma-key-programs",
+ "doma-keys",
  "doma-loose-keys",
  "doma-packages",
  "jiff",
@@ -2361,6 +2364,8 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
  "doma-limits",
  "doma-loose-keys",
  "doma-profile",
@@ -3295,7 +3300,10 @@ dependencies = [
  "doma-bus",
  "doma-changes",
  "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
  "doma-log",
+ "doma-loose-keys",
  "doma-who",
  "hex",
  "jiff",

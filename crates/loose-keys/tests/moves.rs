@@ -1,10 +1,11 @@
-//! Each kind of key moves into Doma Keys, and the power fails at every step.
+//! Each kind of key that this crate moves itself goes into Doma Keys, and the power fails at every step. The others are in
+//! `crates/key-programs`, and `apps/loose-keys/tests/moves.rs` has all of them together.
 
 use doma_loose_keys::fake::{self, Fake};
 use doma_loose_keys::look::Where;
 use doma_loose_keys::moving::{Failed, Move, Step};
-use doma_loose_keys::outside::Sort;
-use doma_loose_keys::{Limits, List, look, way};
+use doma_loose_keys::way::{self, Mover};
+use doma_loose_keys::{Limits, List, look};
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -92,11 +93,11 @@ fn movable(home: &Home) -> Vec<(String, String)> {
     let list = home.look();
     let keys = list
         .open()
-        .filter(|key| way::way_of(&key.path, &key.what).moves());
+        .filter(|key| way::way_of(&key.path, &key.what).mover(&key.path) == Some(Mover::Here));
     let keys: Vec<_> = keys
         .map(|key| (key.path.clone(), key.what.clone()))
         .collect();
-    assert_eq!(keys.len(), 15);
+    assert_eq!(keys.len(), 11);
     keys
 }
 
@@ -109,7 +110,14 @@ fn every_kind_moves_and_leaves_no_key_behind() {
             .unwrap_or_else(|error| panic!("{path}: {error}"));
         assert!(!done.is_empty());
     }
-    let stays = ["Projects/shop/settings.json", ".netrc"];
+    let stays = [
+        "Projects/shop/settings.json",
+        ".netrc",
+        ".cargo/credentials.toml",
+        ".config/gh/hosts.yml",
+        ".ssh/id_ed25519",
+        "Projects/shop/.env",
+    ];
     let files = home.files();
     for entry in home.vault.entries() {
         assert!(entry.note.starts_with("Was in ~/"), "{}", entry.note);
@@ -127,12 +135,22 @@ fn every_kind_moves_and_leaves_no_key_behind() {
             }
         }
     }
-    // Only what can't move is still found.
+    // Only what can't move here is still found.
     let list = home.look();
     let mut left: Vec<&str> = list.open().map(|key| &*key.path).collect();
     left.sort();
-    assert_eq!(left, [".netrc", "Projects/shop/settings.json"]);
-    assert_eq!(list.moved.len(), 15);
+    assert_eq!(
+        left,
+        [
+            ".cargo/credentials.toml",
+            ".config/gh/hosts.yml",
+            ".netrc",
+            ".ssh/id_ed25519",
+            "Projects/shop/.env",
+            "Projects/shop/settings.json",
+        ]
+    );
+    assert_eq!(list.moved.len(), 11);
     assert!(!files.keys().any(|name| name.ends_with(".doma-new")));
 }
 
@@ -192,37 +210,76 @@ fn nothing_is_taken_out_unless_doma_keys_has_it() {
     let before = home.files();
     home.vault.0.lock().unwrap().is_locked = true;
     assert!(matches!(
-        home.go(".cargo/credentials.toml", "Cargo token", None),
+        home.go(".aws/credentials", "AWS key", None),
         Err(Failed::Vault(_))
     ));
     home.vault.0.lock().unwrap().is_locked = false;
     home.vault.0.lock().unwrap().is_broken = true;
     assert!(matches!(
-        home.go(".cargo/credentials.toml", "Cargo token", None),
+        home.go(".aws/credentials", "AWS key", None),
         Err(Failed::Different)
     ));
     assert!(matches!(
-        home.go(".ssh/id_ed25519", "SSH key", None),
+        home.go("Backup/id_rsa", "SSH key", None),
         Err(Failed::Different)
     ));
-    assert!(matches!(
-        home.go(".netrc", "Password", None),
-        Err(Failed::Vault(_))
-    ));
+    // These have others who move them, or nobody.
+    for (path, what) in [
+        (".netrc", "Password"),
+        (".cargo/credentials.toml", "Cargo token"),
+        (".config/gh/hosts.yml", "GitHub token"),
+        (".ssh/id_ed25519", "SSH key"),
+        ("Projects/shop/.env", "AWS key"),
+    ] {
+        let went = home.go(path, what, None);
+        assert!(matches!(went, Err(Failed::Vault(_))), "{path}");
+    }
     assert_eq!(home.files(), before);
+}
+
+#[test]
+fn no_key_leaves_its_file_before_the_24_words_are_typed() {
+    let home = Home::new();
+    let before = home.files();
+    home.vault.0.lock().unwrap().is_locked = false;
+    home.vault.0.lock().unwrap().waits_for_words = true;
+    let keys = movable(&home);
+    let go = |path: &str, what: &str| {
+        let state = home.state();
+        let one = Move {
+            home: home.at(),
+            state: &state,
+            path,
+            what,
+        };
+        one.run(&mut home.vault.clone()).unwrap()
+    };
+    for (path, what) in &keys {
+        assert!(go(path, what).waits_for_words, "{path}");
+    }
+    assert_eq!(home.files(), before);
+    // They are in Doma Keys already, and the list still has them.
+    assert_eq!(home.look().open().count(), before.len());
+    let there = home.vault.entries().len();
+    home.vault.0.lock().unwrap().waits_for_words = false;
+    for (path, what) in &keys {
+        assert!(!go(path, what).waits_for_words, "{path}");
+    }
+    assert_eq!(home.vault.entries().len(), there);
+    assert_ne!(home.files(), before);
 }
 
 #[test]
 fn a_file_that_changes_meanwhile_stays() {
     let home = Home::new();
-    let file = home.at().join(".env");
-    std::fs::write(&file, home.read("Projects/shop/.env")).unwrap();
+    let file = home.at().join("other.txt");
+    std::fs::write(&file, home.read("Documents/notes.txt")).unwrap();
     let state = home.state();
     let one = Move {
         home: home.at(),
         state: &state,
-        path: ".env",
-        what: "AWS key",
+        path: "other.txt",
+        what: "GitHub token",
     };
     let failed = one.run_until(&mut home.vault.clone(), &mut |step| {
         if step == Step::Beside {
@@ -231,7 +288,7 @@ fn a_file_that_changes_meanwhile_stays() {
         true
     });
     assert!(matches!(failed, Err(Failed::Meanwhile)));
-    assert_eq!(home.read(".env"), "NEW=1\n");
+    assert_eq!(home.read("other.txt"), "NEW=1\n");
 }
 
 /// What stands in each file afterwards. The date is another one every day.
@@ -260,14 +317,6 @@ fn after(path: &str, what: &str) -> (Home, String) {
 
 #[test]
 fn programs_find_what_they_need_afterwards() {
-    let (home, text) = after(".cargo/credentials.toml", "Cargo token");
-    assert_eq!(
-        text,
-        "# The token has been in Doma Keys since TODAY.\n[registry]\n"
-    );
-    assert_eq!(home.vault.0.lock().unwrap().set_up, [way::Way::Cargo]);
-    assert_eq!(home.vault.entries()[0].purpose, "cargo:crates-io");
-
     let (home, text) = after(".aws/credentials", "AWS key");
     assert_eq!(
         text,
@@ -298,11 +347,6 @@ fn programs_find_what_they_need_afterwards() {
     let other = own.replace("github.com", "github.example.org");
     assert_eq!(home.read(".gitconfig"), other);
 
-    let (_, text) = after(".config/gh/hosts.yml", "GitHub token");
-    assert_eq!(
-        text,
-        "github.com:\n    users:\n        sam:\n            oauth_token: kept-in-doma-keys\n    user: sam\n    oauth_token: kept-in-doma-keys\n"
-    );
     let (home, text) = after(".npmrc", "npm token");
     assert_eq!(
         text,
@@ -323,40 +367,12 @@ fn programs_find_what_they_need_afterwards() {
 }
 
 #[test]
-fn ssh_finds_its_key_by_the_public_half() {
-    let (home, text) = after(".ssh/id_ed25519", "SSH key");
-    assert_eq!(text, "nothing");
-    let public = home.read(".ssh/id_ed25519.pub");
-    assert!(
-        public.starts_with("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5") && public.ends_with('\n'),
-        "{public}"
-    );
-    assert_eq!(home.vault.entries()[0].sort, Sort::Ssh);
-    // One that was put away gets a note. Nobody would look for the public half there.
+fn a_key_that_was_put_away_leaves_a_note() {
     let (home, text) = after("Backup/id_rsa", "SSH key");
     assert_eq!(text, "nothing");
     assert!(
         home.read("Backup/id_rsa is in Doma Keys.txt")
             .starts_with("This SSH key has been in Doma Keys since ")
-    );
-}
-
-#[test]
-fn a_project_keeps_references() {
-    let (home, text) = after("Projects/shop/.env", "AWS key");
-    let expected = "# The shop\nPORT=8080\nAWS_ACCESS_KEY_ID=doma://shop/AWS_ACCESS_KEY_ID\n\
-                    export AWS_SECRET_ACCESS_KEY=doma://shop/AWS_SECRET_ACCESS_KEY\nLOG=debug\n";
-    assert_eq!(text, expected);
-    let entry = home.vault.entries().remove(0);
-    assert_eq!((entry.sort, &*entry.name), (Sort::Project, "shop"));
-    let names: Vec<_> = entry
-        .values
-        .iter()
-        .map(|(name, value)| (&**name, value.reveal().len()))
-        .collect();
-    assert_eq!(
-        names,
-        [("AWS_ACCESS_KEY_ID", 20), ("AWS_SECRET_ACCESS_KEY", 40)]
     );
 }
 
@@ -432,20 +448,19 @@ fn odd_files_stay_as_they_are() {
     let home = Home::new();
     let key = fake::ssh(20);
     for (path, what, text) in [
-        (".ssh/two", "SSH key", format!("{key}{}", fake::ssh(21))),
-        (".ssh/config", "SSH key", format!("Host x\n{key}")),
-        ("a/.env", "SSH key", format!("cat <<END\n{key}END\n")),
+        ("Backup/two", "SSH key", format!("{key}{}", fake::ssh(21))),
+        ("Backup/config", "SSH key", format!("Host x\n{key}")),
         (
-            ".cargo/credentials.toml",
-            "Cargo token",
-            "[registry\ntoken = 3".into(),
+            ".config/hcloud/cli.toml",
+            "Hetzner token",
+            "[[contexts]\ntoken = 3".into(),
         ),
         (
             ".docker/config.json",
             "Docker password",
             "{\"auths\": 3".into(),
         ),
-        ("empty/.env", "AWS key", String::new()),
+        ("empty/.npmrc", "npm token", String::new()),
     ] {
         fake::put(home.at(), path, &text).unwrap();
         assert!(
@@ -492,28 +507,6 @@ fn two_keys_for_the_same_thing_never_become_one() {
         Err(Failed::Other(_))
     ));
     assert_eq!(home.read(".git-credentials"), two);
-
-    // The same names with other values are for another start of the program.
-    fake::put(
-        home.at(),
-        "Projects/shop/.env.production",
-        &format!("AWS_ACCESS_KEY_ID={}\n", doma_key_finder::fake::aws_id(32)),
-    )
-    .unwrap();
-    home.go("Projects/shop/.env", "AWS key", None).unwrap();
-    home.go("Projects/shop/.env.production", "AWS key", None)
-        .unwrap();
-    let names: Vec<String> = home
-        .vault
-        .entries()
-        .into_iter()
-        .map(|entry| entry.name)
-        .collect();
-    assert_eq!(names, ["github.com", "shop", "shop.production"]);
-    assert_eq!(
-        home.read("Projects/shop/.env.production"),
-        "AWS_ACCESS_KEY_ID=doma://shop.production/AWS_ACCESS_KEY_ID\n"
-    );
 }
 
 #[test]
@@ -542,29 +535,4 @@ fn a_history_with_odd_bytes_loses_only_the_key() {
     .unwrap();
     home.go(".zsh_history", "GitHub token", None).unwrap();
     assert_eq!(home.vault.entries().len(), 2);
-}
-
-#[test]
-fn a_public_half_of_another_key_doesn_t_count() {
-    let home = Home::new();
-    let key = home.read(".ssh/id_ed25519");
-    fake::put(
-        home.at(),
-        ".ssh/id_ed25519.pub",
-        "ssh-ed25519 AAAAother sam@pc\n",
-    )
-    .unwrap();
-    assert!(matches!(
-        home.go(".ssh/id_ed25519", "SSH key", None),
-        Err(Failed::WithoutPublic)
-    ));
-    assert_eq!(home.read(".ssh/id_ed25519"), key);
-    // An old kind of key doesn't say its public half, and Doma Keys doesn't either here.
-    let old = doma_key_finder::fake::private_key(50);
-    fake::put(home.at(), ".ssh/id_rsa", &old).unwrap();
-    assert!(matches!(
-        home.go(".ssh/id_rsa", "SSH key", None),
-        Err(Failed::WithoutPublic)
-    ));
-    assert_eq!(home.read(".ssh/id_rsa"), old);
 }

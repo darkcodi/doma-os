@@ -1,8 +1,8 @@
 //! Files with a name and a value in each line: those of AWS, npm, PyPI and `gh`.
 
 use super::{At, Left, Needs, Odd, Taken, went};
+use crate::Secret;
 use crate::outside::{Entry, Sort};
-use crate::{Secret, Way};
 
 /// `[section]`.
 fn section(line: &str) -> Option<&str> {
@@ -34,8 +34,8 @@ fn token(at: &At, name: String, purpose: String, values: Vec<(String, Secret)>) 
         purpose,
         user: None,
         values,
-        public: None,
         note: at.note(),
+        was_in: at.short(),
     }
 }
 
@@ -152,7 +152,10 @@ pub(super) fn npm(at: &At, text: &str) -> Result<Taken, Odd> {
         let value = value.trim_matches('"');
         entries.push(token(
             at,
-            format!("npm {server}"),
+            match server {
+                "registry.npmjs.org" => "npm".into(),
+                other => format!("npm {other}"),
+            },
             format!("npm:{server}"),
             vec![(format!("npm_config_{name}"), Secret::new(value))],
         ));
@@ -184,7 +187,10 @@ pub(super) fn pypi(at: &At, text: &str) -> Result<Taken, Odd> {
                 );
                 entries.push(token(
                     at,
-                    format!("PyPI {server}"),
+                    match server.as_str() {
+                        "pypi" => "PyPI".into(),
+                        other => format!("PyPI {other}"),
+                    },
                     format!("pypi:{server}"),
                     values,
                 ));
@@ -216,39 +222,11 @@ const IN_DOMA_KEYS: &str = "kept-in-doma-keys";
 ///             oauth_token: gho_...
 ///     oauth_token: gho_...
 /// ```
-pub(super) fn github(at: &At, text: &str) -> Result<Taken, Odd> {
-    let mut entries: Vec<Entry> = Vec::new();
-    let mut left = String::new();
-    let mut host = String::from("github.com");
-    for line in text.split_inclusive('\n') {
-        let is_head = !line.starts_with([' ', '\t', '#', '\n']);
-        if let Some(name) = line.trim_end().strip_suffix(':').filter(|_| is_head) {
-            host = name.trim_matches('"').into();
-        }
-        let token_of = line
-            .trim()
-            .strip_prefix("oauth_token:")
-            .map(|value| value.trim().trim_matches('"'))
-            .filter(|value| !value.is_empty() && *value != IN_DOMA_KEYS);
-        let Some(value) = token_of else {
-            left += line;
-            continue;
-        };
-        let new = token(
-            at,
-            host.clone(),
-            format!("gh:{host}"),
-            vec![("GH_TOKEN".into(), Secret::new(value))],
-        );
-        left += &line.replace(value, IN_DOMA_KEYS);
-        // The active user's stands there twice.
-        if !entries.iter().any(|entry| entry.values == new.values) {
-            entries.push(new);
-        }
-    }
-    Ok(Taken {
-        entries,
-        left: Left::Text(left),
-        needs: Needs::Vault(Way::GitHub),
-    })
+pub(super) fn github(text: &str) -> Vec<Secret> {
+    let values = text.lines().filter_map(|line| {
+        let value = line.trim().strip_prefix("oauth_token:")?;
+        Some(value.trim().trim_matches('"'))
+    });
+    let values = values.filter(|value| !value.is_empty() && *value != IN_DOMA_KEYS);
+    values.map(Secret::new).collect()
 }

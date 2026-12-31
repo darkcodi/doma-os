@@ -31,5 +31,8 @@ zbus.workspace = true
 [dev-dependencies]
 doma-changes = { path = "../../apps/changes", features = ["fake"] }
 doma-guard = { workspace = true, features = ["fake"] }
+doma-key-programs.workspace = true
+doma-keys = { workspace = true, features = ["fake"] }
+doma-loose-keys = { workspace = true, features = ["fake"] }
 doma-who = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

@@ -7,6 +7,8 @@ use doma_toolkit::*;
 
 pub const MAIN: &str = "main";
 pub const TROUBLE: &str = "trouble";
+pub const WORDS: &str = "words";
+pub const TYPE: &str = "words.type";
 pub const LIST: &str = "keys.list";
 pub const MOVE: &str = "keys.move";
 pub const PROTECT: &str = "keys.protect";
@@ -78,6 +80,32 @@ pub fn main(app: &LooseKeys, cx: &ViewCx) -> View {
     column([above, line, foot])
         .align(Align::Stretch)
         .padding(12.0)
+}
+
+/// Doma Keys has the key, and the file, too. Without the words, one forgotten password would lose what is only in Doma Keys.
+pub fn words_first(keys: usize) -> View {
+    let (what, them) = match keys {
+        1 => (
+            "The key is in Doma Keys, and still in its file".into(),
+            "it",
+        ),
+        keys => (
+            format!("{keys} keys are in Doma Keys, and still in their files"),
+            "them",
+        ),
+    };
+    alert(
+        "alert",
+        "info",
+        what,
+        format!(
+            "They leave once you have typed your 24 words. Until then, one forgotten password would lose {them}. Move {them} again after that."
+        ),
+        [
+            button(TYPE, "Type the 24 words...").on_return(),
+            button("alert.ok", "Later").on_escape(),
+        ],
+    )
 }
 
 /// One key alone is a file, too, such as an SSH key.
@@ -160,7 +188,7 @@ fn line(app: &LooseKeys) -> String {
         (_, Err(Trouble::Locked)) => "Doma Keys is locked. Unlock it to move a key.".into(),
         (_, Err(_)) => "Doma Keys isn't there, so no key can move.".into(),
         ([one], _) if !app.can.moves(one) => {
-            "Doma Keys can't give this key to its program yet, so it can't move.".into()
+            "Doma Keys is turned off for the GitHub command in your profile, so this key can't move.".into()
         }
         ([one], _) if one.tracked => {
             "Git keeps the old key in the history of the project. After a move, make a new one."

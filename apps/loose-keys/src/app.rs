@@ -1,7 +1,8 @@
 //! Which keys there are, and what is chosen.
 
-use crate::outside::{self, Can, Outside};
+use crate::outside::{self, Can, Outside, Went};
 use crate::view;
+use doma_keys::window::Page;
 use doma_loose_keys::Key;
 use doma_loose_keys::outside::Trouble;
 use doma_toolkit::*;
@@ -15,8 +16,8 @@ pub enum Msg {
     /// It goes through all files now.
     Looking,
     Listed(Result<Vec<Key>, String>, Can),
-    /// For each key: the names of its entries in Doma Keys, or why it is still in its file.
-    Moved(Vec<Result<Vec<String>, String>>),
+    /// For each key what came of it, or why it is still in its file.
+    Moved(Vec<Result<Went, String>>),
     Protecting(Result<(), String>),
     /// Something else is protected now.
     Changed,
@@ -39,6 +40,8 @@ pub struct LooseKeys {
     pub(crate) daily: Option<bool>,
     /// What has just happened, below the list until something else is chosen.
     pub(crate) said: Option<String>,
+    /// So many keys are in Doma Keys and stay in their files, too, until the owner has typed the 24 words. A window says it.
+    pub(crate) waits_for_words: usize,
     /// Why something didn't work.
     pub(crate) trouble: Option<(&'static str, String)>,
 }
@@ -59,7 +62,7 @@ impl LooseKeys {
             is_long: false,
             can: Can {
                 vault: Err(Trouble::Missing),
-                ways: Vec::new(),
+                gh: false,
                 protect: false,
             },
             selection: Selection::maybe(None),
@@ -67,6 +70,7 @@ impl LooseKeys {
             moving: false,
             daily: None,
             said: None,
+            waits_for_words: 0,
             trouble: None,
         }
     }
@@ -150,9 +154,13 @@ impl LooseKeys {
         cx.quit();
     }
 
-    fn moved(&mut self, done: Vec<Result<Vec<String>, String>>) {
+    fn moved(&mut self, done: Vec<Result<Went, String>>, cx: &mut Cx<Msg>) {
         self.moving = false;
-        let names: Vec<&String> = done.iter().flatten().flatten().collect();
+        let names = done.iter().flatten().filter_map(|went| match went {
+            Went::Moved(names) => Some(names),
+            _ => None,
+        });
+        let names: Vec<&String> = names.flatten().collect();
         self.said = match names[..] {
             [] => None,
             [one] => Some(format!(
@@ -161,6 +169,11 @@ impl LooseKeys {
             )),
             _ => Some(format!("{} keys are in Doma Keys now.", names.len())),
         };
+        let waiting = done.iter().filter(|went| **went == Ok(Went::WaitsForWords));
+        self.waits_for_words = waiting.count();
+        if done.contains(&Ok(Went::Window)) {
+            self.outside.keys(Page::MoveIn, cx);
+        }
         self.trouble = done
             .into_iter()
             .find_map(Result::err)
@@ -176,11 +189,15 @@ impl App for LooseKeys {
         if self.trouble.is_some() {
             windows.push(WindowSpec::alert(view::TROUBLE, APP.name, view::MAIN));
         }
+        if self.waits_for_words > 0 {
+            windows.push(WindowSpec::alert(view::WORDS, APP.name, view::MAIN));
+        }
         windows
     }
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         match (window, &self.trouble) {
+            (view::WORDS, _) => view::words_first(self.waits_for_words),
             (view::TROUBLE, Some((what, why))) => alert(
                 "alert",
                 "warning",
@@ -204,6 +221,15 @@ impl App for LooseKeys {
         if event.window == view::TROUBLE {
             if matches!(event.what, What::Activate | What::Close | What::Cancel) {
                 self.trouble = None;
+            }
+            return;
+        }
+        if event.window == view::WORDS {
+            if matches!(event.what, What::Activate | What::Close | What::Cancel) {
+                self.waits_for_words = 0;
+                if event.id == view::TYPE {
+                    self.outside.keys(Page::Computers, cx);
+                }
             }
             return;
         }
@@ -234,7 +260,7 @@ impl App for LooseKeys {
                 self.put(Vec::new());
                 self.trouble = Some(("The list of keys can't be saved", why));
             }
-            Msg::Moved(done) => self.moved(done),
+            Msg::Moved(done) => self.moved(done, cx),
             // A look that is going on has asked for that already.
             Msg::Changed if self.keys.is_some() => self.outside.list(false, cx),
             Msg::Protecting(Err(why)) => self.trouble = Some(("The file can't be protected", why)),

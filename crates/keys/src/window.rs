@@ -20,12 +20,14 @@ pub enum Page {
     Import,
     Export,
     Generator,
+    /// **Move in SSH keys…**
+    MoveIn,
     OnePassword,
     /// **Put everything back…**, before Doma Keys is turned off.
     PutBack,
 }
 
-const PAGES: [(&str, Page); 12] = [
+const PAGES: [(&str, Page); 13] = [
     ("items", Page::Items),
     ("unlock", Page::Unlock),
     ("allowed", Page::Allowed),
@@ -36,6 +38,7 @@ const PAGES: [(&str, Page); 12] = [
     ("import", Page::Import),
     ("export", Page::Export),
     ("generator", Page::Generator),
+    ("move-in", Page::MoveIn),
     ("1password", Page::OnePassword),
     ("put-back", Page::PutBack),
 ];
