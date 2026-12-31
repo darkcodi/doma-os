@@ -279,7 +279,7 @@ Isolated apps still share one Linux kernel with everything else, and a mistake i
 - **It doesn't make an app honest.** What you let it read, it can send away if it also has the internet.
 - **A mistake in Linux itself** can open the room. Only the VM helps against that.
 - **Terminal and code editors need nearly everything** to be of any use.
-- **It says nothing about programs without a room.** They run as you and can change the answers themselves.
+- **It says nothing about programs without a room.** They run as you. They can change the answers themselves, and answer a question about an app or about a project that they have started.
 - **An app that fills the screen can draw a picture of a question.** Nothing that you click in there allows anything. If you want to be sure, tap `Super`: with a real question, nothing happens.
 - **A no can get lost on a full disk.** Then Doma asks again.
 - **Some apps look for files by themselves.** A project in Blender or Kdenlive names its pictures and films, and the file dialog knows nothing of them. So there are questions.
@@ -294,7 +294,6 @@ These things don't work for an app in a room. **Allow everything** brings all bu
 - **Moving a file of yours to the trash,** probably. Nobody has tried it with a real app.
 - **Noticing at once that another program has changed a file of yours.** The app sees the change when it opens the file again.
 - **Keys that work everywhere,** such as push-to-talk while another window is in front. Doma has no way for that yet, for any app.
-- **Keep your own programs from answering.** A program that isn't isolated can answer the question what an isolated app may do, and the one about a project or a push that it has started itself.
 
 ## Where apps come from
 
