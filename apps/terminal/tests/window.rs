@@ -87,15 +87,6 @@ fn desk() -> Desk {
     desk
 }
 
-/// What a script writes, and it stays open after that.
-fn showing(text: &str) -> Desk {
-    with(
-        ["sh", "-c", "printf \"$1\"; exec cat", "sh", text]
-            .map(String::from)
-            .to_vec(),
-    )
-}
-
 impl Desk {
     fn text(&self) -> String {
         self.app.node(SCREEN).value.unwrap_or_default()
