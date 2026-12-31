@@ -232,7 +232,11 @@ fn push_checks_each_archive_at_the_pushed_commit_without_nix() {
     assert!(pc.calls().is_empty());
     pc.write(PIN, "uncommitted changes");
     assert!(pre_push(&packed, "main").status.success());
-    for (file, name) in [("retained", "doma"), ("changed", "doma-activation-helper")] {
+    // The first one in each list.
+    for (file, name) in [
+        ("retained", recipe::PROGRAMS[0]),
+        ("changed", "doma-activation-helper"),
+    ] {
         let path = pc.0.path().join(file);
         let original = fs::read_to_string(path).unwrap();
         for (field, bad) in [
