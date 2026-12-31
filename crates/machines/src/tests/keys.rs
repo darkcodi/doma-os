@@ -1,4 +1,6 @@
-//! Doma Keys and the sign-in (docs/DOMA_KEYS.md, "Sign-in, lock, sign-out"), with the real greetd, PAM, `passwd`, lock screen and systemd. It
+    // The journal has no room for what the service says, but an app gets its password only once it is open.
+    sign_in_with("horse");
+    has_saved//! Doma Keys and the sign-in (docs/DOMA_KEYS.md, "Sign-in, lock, sign-out"), with the real greetd, PAM, `passwd`, lock screen and systemd. It
 //! opens and closes with them. **And whatever is wrong with it, nobody is locked out.**
 //!
 //! `services/keys/trial` tries the same in a smaller machine, which is made in a minute.
@@ -58,7 +60,7 @@ fn saved_by_oo7() {
         SOON,
     );
     machine().succeed(as_owner(
-        "printf from-before | timeout 40 secret-tool store --label=Old application secret-tool",
+        "printf from-before | timeout 40 secret-tool store --label=Old application letters",
     ));
     machine().succeed("ls /home/amber/.local/share/keyrings/v1/* && kill $(cat /home/amber/oo7)");
     machine().succeed("rm /home/amber/oo7 /home/amber/secret && loginctl disable-linger amber && loginctl terminate-user amber || true");
@@ -84,7 +86,7 @@ fn answers(key: &str, picture: &str) {
 /// What the Git host on this computer has.
 fn pushed() -> String {
     let there =
-        "runuser -u git -- git -C /srv/git/shop.git log --format=%s main 2>/dev/null || true";
+        "runuser -u git -- git --git-dir=/srv/git/shop.git log --format=%s main 2>/dev/null || true";
     machine().succeed(there).trim().into()
 }
 
@@ -93,7 +95,7 @@ fn a_push_with_and_without_a_question() {
     machine().succeed(as_owner(
         "cd; mkdir -m 700 -p .ssh; ssh-keygen -q -t ed25519 -N '' -C PC -f .ssh/pc; mkdir -p shop; cd shop; git init -q -b main; \
          git config user.name Amber; git config user.email amber@example.org; git remote add origin git@localhost:shop.git; \
-         printf 'Host localhost\n  StrictHostKeyChecking accept-new\n' > ~/.ssh/config; \
+         printf 'Host localhost\n  StrictHostKeyChecking accept-new\n  BatchMode yes\n' > ~/.ssh/config; \
          git commit -q --allow-empty -m One",
     ));
     machine().succeed(
@@ -226,11 +228,13 @@ pub fn test() {
         "sh -c 'printf sesame | secret-tool store --label=Mail account mail'",
     ));
     has_saved("sesame");
-    // The desk has handed over the files of oo7, although nobody else may open them.
+    // The desk has handed over the files of oo7, although nobody else may open them. An app whose name fits gets its password back without a
+    // question. `secret-tool` itself is only a tool of whoever starts it, so this is one with a name of its own.
+    machine().succeed(as_owner("cp $(readlink -f $(command -v secret-tool)) ~/letters"));
     machine().wait_until_succeeds_within(
         format!(
             r#"test "$({})" = from-before"#,
-            as_amber("secret-tool lookup application secret-tool")
+            as_amber("/home/amber/letters lookup application letters")
         ),
         SOON,
     );
