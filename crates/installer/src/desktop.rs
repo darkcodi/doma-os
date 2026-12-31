@@ -8,7 +8,7 @@ use crate::job::Job;
 use crate::places::Places;
 use doma_activation_helper::flake::Machine;
 use doma_history::{Options, Repository};
-use doma_profile::{Change, Computers, Hardware, Profile, app_title, check_computer_name};
+use doma_profile::{Change, Computers, Hardware, Origin, Profile, app_title, check_computer_name};
 use doma_snapshot::{Computer as Whose, Snapshot, Source};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -212,12 +212,59 @@ pub(crate) struct Prepared {
     pub login: String,
 }
 
+/// Another Doma for a setup from the owner's repository.
+pub(crate) struct Newer {
+    /// What the setup names.
+    pub before: String,
+    pub build: String,
+    pub lock: Vec<u8>,
+}
+
+/// The finished programs of the first versions are nowhere any more, and compiling them would take hours. A setup that was made
+/// with one of them gets the Doma of the drive. `None` for any other setup. `drive` is the desktop on the drive.
+pub(crate) fn newer_doma(
+    base: &Path,
+    computer: &str,
+    drive: impl FnOnce() -> Result<PathBuf>,
+) -> Result<Option<Newer>> {
+    let profile = Profile::load(base, None)?;
+    let there = profile.computers();
+    let computer = there.iter().find(|there| *there == computer);
+    let before = profile.setup(computer.map(String::as_str))?.build;
+    if !Origin::of(&before).has_lost_its_programs() {
+        return Ok(None);
+    }
+    let drive = drive()?;
+    let build = Profile::load(&drive, None)?.setup(None)?.build;
+    let origin = Origin::of(&build);
+    if !matches!(origin, Origin::Release(_)) || origin.has_lost_its_programs() {
+        // The owner has chosen the official Doma, and nobody else's.
+        return Err(gone(format!("Doma {before}")));
+    }
+    let lock = drive.join("flake.lock");
+    let lock = std::fs::read(&lock).map_err(at(&lock))?;
+    Ok(Some(Newer {
+        before,
+        build,
+        lock,
+    }))
+}
+
+fn gone(what: String) -> Error {
+    Error::refused(
+        format!(
+            "The finished programs of {what} can't be downloaded any more, and compiling them would take hours."
+        ),
+        "Start from a drive with the newest official Doma, or choose a newer version of your setup.",
+    )
+}
+
 /// Puts the profile together: a copy of `base` with this computer in it. `base` itself stays as it is.
 ///
 /// A different keyboard or time zone counts for this computer alone, unless it is the only one in the profile.
 pub(crate) fn prepare(
     places: &Places,
-    (base, own): (&Path, bool),
+    (base, own, newer): (&Path, bool, Option<&Newer>),
     wanted: &Wanted,
     person: Option<&Person>,
     hardware: &Hardware,
@@ -291,6 +338,20 @@ pub(crate) fn prepare(
     }
     write_hardware(&folder, name, hardware)?;
     let mut profile = Profile::load(&folder, None)?;
+    if let Some(newer) = newer {
+        profile.apply(&Change::Set {
+            key: "build".into(),
+            value: newer.build.as_str().into(),
+            computers: Computers::All,
+        })?;
+        let _ = std::fs::remove_file(folder.join("flake.lock"));
+        Folder::own(&folder)?.file(
+            OsStr::new("flake.lock"),
+            &mut newer.lock.as_slice(),
+            0o644,
+            None,
+        )?;
+    }
     if let Which::New { without, .. } = which {
         for app in without {
             let computers = Computers::Only(vec![name.to_owned()]);
@@ -425,7 +486,15 @@ fn snapshot(places: &Places, folder: &Path, computer: &str) -> Result<Snapshot> 
         .filter(|folder| folder.is_dir());
     let source_folder = source_folder.as_deref().and_then(Path::to_str);
     options.build = source_folder;
-    Ok(doma_snapshot::resolve_with(&source, &store, &options)?)
+    let snapshot = doma_snapshot::resolve_with(&source, &store, &options)?;
+    let source = snapshot.folder.join(doma_snapshot::DOMA_SOURCE).join("nix");
+    if Origin::of(&build).is_official()
+        && source.join("programs.json").exists()
+        && !source.join("archives.json").exists()
+    {
+        return Err(gone("this older Doma".into()));
+    }
+    Ok(snapshot)
 }
 
 /// `hosts/<name>/hardware.toml`, new. The display layout of an old computer stays behind.

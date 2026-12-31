@@ -1,7 +1,7 @@
 //! The seven steps of docs/INSTALLER.md, and what has to be true before each of them.
 
 use crate::danger::{self, Consent};
-use crate::desktop::{self, Offer, Person, Prepared, Which};
+use crate::desktop::{self, Newer, Offer, Person, Prepared, Which};
 use crate::disks::{self, Disk};
 use crate::download;
 use crate::drive;
@@ -403,6 +403,18 @@ impl Installer {
         }
     }
 
+    fn newer_doma(
+        &self,
+        (base, own): (&Path, bool),
+        which: &Which,
+        job: &Job,
+    ) -> Result<Option<Newer>> {
+        match own {
+            true => desktop::newer_doma(base, which.name(), || self.drive_desktop(job)),
+            false => Ok(None),
+        }
+    }
+
     // Step 2
 
     /// Checks everything that is on the drive, and downloads what is missing to its free space. Goes on where it was stopped
@@ -431,7 +443,9 @@ impl Installer {
         hardware.disks = vec![a_disk(places)?];
         let which = &wanted.which;
         let push_to = self.push_to(wanted);
-        let trial = desktop::prepare(places, (&base, own), wanted, None, &hardware, push_to, job)?;
+        let newer = self.newer_doma((&base, own), which, job)?;
+        let base = (&*base, own, newer.as_ref());
+        let trial = desktop::prepare(places, base, wanted, None, &hardware, push_to, job)?;
         let passwords = trial_passwords(places, &trial, which)?;
         let (snapshot, machine) = (&trial.snapshot, &trial.machine);
         let passwords = passwords.as_deref();
@@ -621,9 +635,10 @@ impl Installer {
         hardware.disks = vec![plan.hardware()];
         let push_to = self.push_to(&order.wanted);
         let person = Some(&person);
+        let newer = self.newer_doma((&base, own), &order.wanted.which, job)?;
         let prepared = desktop::prepare(
             places,
-            (&base, own),
+            (&base, own, newer.as_ref()),
             &order.wanted,
             person,
             &hardware,
@@ -631,6 +646,12 @@ impl Installer {
             job,
         )?;
         let mut installed = Installed::default();
+        installed.notes.extend(newer.map(|newer| {
+            format!(
+                "Your setup was made with Doma {}, which can't be downloaded any more. It has Doma {} now.",
+                newer.before, newer.build
+            )
+        }));
         let secrets = self.open_secrets(order, &prepared, own, &mut installed)?;
         let system = system::build(
             places,
