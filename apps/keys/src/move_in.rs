@@ -141,7 +141,10 @@ impl MoveIn {
 
     /// One after the other, because each can ask for something.
     fn next(&mut self, cx: &mut Cx<Msg>) {
-        let next = self.waiting().find(|(_, key)| key.done.is_none());
+        // The chosen one goes first, because a passphrase was typed for that one.
+        let chosen = self.chosen;
+        let next = self.waiting().filter(|(_, key)| key.done.is_none());
+        let next = next.min_by_key(|(at, _)| (Some(*at) != chosen, *at));
         let next = next.map(|(at, key)| (at, key.found.needs_passphrase));
         let Some((at, needs)) = next else {
             self.moving = None;
