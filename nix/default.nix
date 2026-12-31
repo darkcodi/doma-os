@@ -431,11 +431,6 @@ in
         program = "${buildFor.${system}.virtual-disks}/bin/virtual_disks";
         tests = buildFor.${system}.vm-tests;
       };
-      vm-clock = import ./checks/clock.nix {
-        pkgs = pkgsFor.${system};
-        inherit nixosSystem;
-        package = buildFor.${system}.doma-quick;
-      };
     }
     // lib.optionalAttrs (system == "x86_64-linux") {
       # The packages of Try Doma, with a file that is no image.

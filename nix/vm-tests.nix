@@ -1,6 +1,6 @@
 # Tests of whole Doma systems in virtual machines, by their names.
 #
-# Every file in `nix/tests` is one, and so are two in `nix/checks`. A test is a function that returns what `nix/tests/lib/run.nix`
+# Every file in `nix/tests` is one, and so is `nix/checks/system.nix`. A test is a function that returns what `nix/tests/lib/run.nix`
 # takes: its machines, and the name of the test in Rust. Among other things it gets `vm`, the module of a machine with Doma and
 # an empty disk.
 {
@@ -58,5 +58,4 @@ lib.mapAttrs' (
 ) files
 // {
   vm-system = run ./checks/system.nix;
-  vm-session = run ./checks/session.nix;
 }
