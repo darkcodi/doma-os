@@ -7,6 +7,7 @@ use crate::page::Sender;
 use crate::service::{Answer, Fault, FaultKind, News, Service};
 use doma_bus::types::{Access, Applied, Cleared, GitAuthor, GitState, Repository, Secrets, Status};
 use doma_bus::{Error, FoldersProxy, ProfileProxy, SessionProxy};
+use doma_keys::Travel;
 use doma_profile::{Change, Setup};
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
@@ -24,6 +25,8 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 /// How long **Preview** waits for a change that was made just before.
 const SETTLED: Duration = Duration::from_secs(2);
+/// Doma Keys says how it is at once, or the page goes on without it.
+const KEYS_ANSWER: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Default)]
 pub struct Bus(Arc<Inner>);
@@ -319,6 +322,21 @@ impl Service for Bus {
             move |profile| async move { profile.recover(aside(words)?.into()).await },
             Ok,
         )
+    }
+
+    fn keys_have_words(&self) -> Answer<bool> {
+        Box::pin(async {
+            let ask = tokio::task::spawn_blocking(|| {
+                let status = doma_keys::Client::connect().and_then(|mut keys| keys.status());
+                let travel = status.ok().filter(|status| status.is_open());
+                matches!(
+                    travel.map(|status| status.travel),
+                    Some(Travel::OnlyHere { .. } | Travel::Together { .. })
+                )
+            });
+            let answer = tokio::time::timeout(KEYS_ANSWER, ask).await;
+            Ok(answer.is_ok_and(Result::unwrap_or_default))
+        })
     }
 
     fn git_author(&self) -> Answer<GitAuthor> {
