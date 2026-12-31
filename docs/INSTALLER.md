@@ -6,7 +6,7 @@ From 0.2.7 on, only versions ending in `.0` bring a new image. **A USB drive is 
 
 ## Getting everything back
 
-**Check the installer version before erasing a disk.** An installer can refuse a profile saved by a newer Doma, and one new setting is enough for that. So the 0.2.6 installer can refuse a profile from 0.3.0, and the 0.3.0 installer one from a later version. Updating an installed system leaves the installer on the drive unchanged. Keep a separate backup and use an installer that understands your profile.
+**Check the installer version before erasing a disk.** An installer can refuse a profile saved by a newer Doma, and one new setting is enough for that. So the 0.2.5 installer can refuse a profile from 0.3.0, and the 0.3.0 installer one from a later version. Updating an installed system leaves the installer on the drive unchanged. Keep a separate backup and use an installer that understands your profile.
 
 Whatever you committed and pushed is in your [private repository](PROFILES.md): apps, services, shortcuts and settings, the [files you included](PROFILES.md#files-in-your-repository), your [secrets](SECURITY.md#secrets), and the whole history. So a computer that is erased, broken or lost isn't the end of your setup. You need two things for it: a way into your Git host, and your **recovery key**.
 
