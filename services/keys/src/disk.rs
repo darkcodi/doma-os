@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 const ASIDE: &str = "before-";
 /// What a power cut in the middle of [`write`] leaves.
 const LEFT: &str = ".new";
+/// Many times what a new vault takes.
+const ROOM: usize = 256 * 1024;
 /// The setup leaves the key from the 24 words here, for the first sign-in. It is no entry, and a new key opens nothing less because of it.
 pub const ARRIVE: &str = "arrive";
 
@@ -107,6 +109,23 @@ impl Disk {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
             _ => File::open(&self.folder)?.sync_all(),
         }
+    }
+
+    /// Whether something new can be written. It is tried out, because a number of free bytes says little about it.
+    pub fn has_room(&self) -> io::Result<()> {
+        // Random, or a disk that packs its files would find room for it.
+        let bytes: Vec<u8> = (0..ROOM / 1024)
+            .flat_map(|_| crate::slots::random::<1024>())
+            .collect();
+        let path = self.path(&format!("room{LEFT}"));
+        let written = || {
+            let mut file = File::create(&path)?;
+            file.write_all(&bytes)?;
+            file.sync_all()
+        };
+        let done = written();
+        let _ = fs::remove_file(&path);
+        done
     }
 
     /// Everything but what doesn't count: leftovers, empty folders and what was put aside.
