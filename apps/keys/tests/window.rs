@@ -191,10 +191,10 @@ fn a_new_password_stays_on_the_clipboard_without_its_window() {
     app.invoke(MAIN, "keys.generator", "click", None).unwrap();
     app.click("generator.copy");
     let new = app.node("generator.password").name.clone();
-    app.wait_until("it is copied", |app| app.clipboard() == new);
+    app.wait_until("it is copied", |app| *app.clipboard() == new);
     app.click("generator.close");
     assert!(!app.has("generator.copy"));
-    assert_eq!(app.clipboard(), new);
+    assert_eq!(*app.clipboard(), new);
     assert_eq!(
         app.node("keys.status").name,
         "New password is on the clipboard for one minute"

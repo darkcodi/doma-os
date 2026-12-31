@@ -848,6 +848,11 @@ impl Core for Fake {
     fn click(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        match &mut world.gives {
+            Some(0) => return Err(Refusal::TooOften),
+            Some(left) => *left -= 1,
+            None => {}
+        }
         let row = world.item(id)?.row();
         world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         world.values(id, fields, by)
@@ -1117,11 +1122,6 @@ impl Core for Fake {
                 since,
                 why,
             } => {
-                match &mut world.gives {
-                    Some(0) => return Err(Refusal::TooOften),
-                    Some(left) => *left -= 1,
-                    None => {}
-                }
                 let item = world.item(&id)?;
                 let value = item
                     .fields
