@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # try.sh PROGRAMS WORK [SECONDS] [MACHINE]: builds the machine with the programs in the folder PROGRAMS, and starts it with a new disk in WORK. What it says is in
 # WORK/out/said, and `wrong` stands in there for whatever isn't as it should be. PROGRAMS/bin has doma-keys-service, doma-keys-sign-in,
-# doma-guard-service, doma-question and the example `ask` of this crate, as Cargo has compiled them.
+# doma-guard-service and the example `ask` of this crate, as Cargo has compiled them. Nobody asks anything in there.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 programs=$(realpath "$1")

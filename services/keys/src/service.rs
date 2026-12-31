@@ -127,6 +127,8 @@ pub(crate) struct Inside {
     pub(crate) away: Away,
     /// It is being closed, and this is the number of that.
     closing: Option<u64>,
+    /// Somebody has locked the screen while a password was being tried.
+    locks_soon: bool,
     turn: u64,
     /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
     pub(crate) spent: VecDeque<(i32, u64)>,
@@ -272,6 +274,7 @@ impl Service {
                 saved: None,
                 away: Away::default(),
                 closing: None,
+                locks_soon: false,
                 turn: 0,
                 spent: VecDeque::new(),
                 runs: VecDeque::new(),
@@ -450,6 +453,10 @@ impl Service {
 
     fn has_tried(&self, state: State) {
         self.tell_state();
+        if std::mem::take(&mut self.inside().locks_soon) {
+            self.lock();
+            return;
+        }
         match state {
             // The other computers may have done something meanwhile.
             State::Open => {
@@ -506,7 +513,10 @@ impl Service {
             };
         };
         let mut new = slots.clone();
-        if is_earlier {
+        if slots.is_empty() {
+            // The file is gone or broken, and the last good one takes its place.
+            new = last;
+        } else if is_earlier && is_certain {
             new.take_over(&last, at);
             at = 0;
         }
@@ -731,6 +741,8 @@ impl Service {
         let turn = {
             let mut inside = self.inside();
             if inside.people.is_none() || inside.closing.is_some() {
+                // Somebody has just signed in and locks the screen at once. It isn't open yet, and it mustn't stay open afterwards.
+                inside.locks_soon = inside.people.is_none() && inside.opening > 0;
                 return;
             }
             inside.turn += 1;
