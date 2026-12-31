@@ -8,12 +8,12 @@ use doma_keys::one_password::{
 };
 use doma_keys::{Id, Kind, Secret, field};
 use doma_one_password::{
-    Common, Entry, Field, Here, Kept, Known, Outcome, Short, State, Step, There, look,
+    Applied, Common, Entry, Field, Here, Kept, Known, Outcome, Short, State, Step, There, look,
 };
 use doma_vault::Stamp;
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// `app_look.rs` runs the same tests with the app of 1Password between a look and the phone.
 pub fn is_app() -> bool {
@@ -25,6 +25,10 @@ pub fn is_app() -> bool {
 pub const ACCOUNT: &str = "SAM";
 /// The vault for new ones.
 pub const OWN: &str = "personal";
+/// Another one that nobody else can write to.
+pub const SECOND: &str = "second";
+/// Others can write to this one.
+pub const SHARED: &str = "shared";
 
 pub fn time(second: i64) -> Timestamp {
     Timestamp::from_second(1_800_000_000 + second).unwrap()
@@ -57,6 +61,8 @@ pub struct Phone {
     pub between: Option<Box<dyn Between + Send>>,
     pub things: BTreeMap<Key, Thing>,
     pub vaults: Vec<String>,
+    /// Those that nobody else can write to.
+    pub own: Vec<String>,
     pub read_only: Vec<String>,
     pub account: String,
     pub clock: i64,
@@ -97,7 +103,8 @@ impl Phone {
     pub fn new() -> Phone {
         Phone {
             between: is_app().then(through::between),
-            vaults: vec![OWN.into(), "shared".into()],
+            vaults: vec![OWN.into(), SECOND.into(), SHARED.into()],
+            own: vec![OWN.into(), SECOND.into()],
             account: ACCOUNT.into(),
             ..Phone::default()
         }
@@ -245,6 +252,12 @@ impl Phone {
         let there = there.filter(|thing| !thing.is_deleted && self.has_vault(&thing.item.key));
         List {
             account: self.account.clone(),
+            own: self
+                .own
+                .iter()
+                .filter(|own| self.vaults.contains(own))
+                .cloned()
+                .collect(),
             lines: there
                 .map(|thing| Line {
                     key: thing.item.key.clone(),
@@ -431,6 +444,10 @@ pub struct Pc {
     pub steps: usize,
     /// Somebody does this right before so many more steps.
     pub then: Option<(usize, Then<Pc>)>,
+    /// It belongs to other computers and hasn't heard of them, until it [meets](meet) one.
+    pub is_behind: bool,
+    /// It can't read these.
+    pub locked: BTreeSet<Id>,
     last: u32,
 }
 
@@ -450,7 +467,17 @@ impl Pc {
             typed: Vec::new(),
             steps: 0,
             then: None,
+            is_behind: false,
+            locked: BTreeSet::new(),
             last: 0,
+        }
+    }
+
+    /// One that the owner has just set up beside the others.
+    pub fn newcomer(name: &str) -> Pc {
+        Pc {
+            is_behind: true,
+            ..Pc::new(name)
         }
     }
 
@@ -607,6 +634,14 @@ fn clock(at: &Stamp) -> Timestamp {
 }
 
 impl Here for Pc {
+    fn is_behind(&mut self) -> bool {
+        self.is_behind
+    }
+
+    fn locked(&mut self) -> Result<BTreeSet<Id>, Trouble> {
+        Ok(self.locked.clone())
+    }
+
     fn all(&mut self) -> Result<Vec<Short>, Trouble> {
         let short = |(id, own): (&Id, &Own)| {
             let entry = &own.entry;
@@ -617,12 +652,14 @@ impl Here for Pc {
             Short {
                 id: id.clone(),
                 kind: Kind::parse(&entry.kind),
+                title: entry.get(field::TITLE).unwrap_or_default().into(),
                 from: entry.get(field::FROM).unwrap_or_default().into(),
                 user: entry.get(field::USER).unwrap_or_default().into(),
                 websites: websites
                     .filter_map(|name| Some(entry.get(name)?.into()))
                     .collect(),
                 item: common.item,
+                before: common.before,
                 item_state: common.state,
                 state: self.state(id),
                 made: clock(&entry.made),
@@ -644,6 +681,8 @@ impl Here for Pc {
                 text: now.text.as_deref().map(Secret::new),
                 since: clock(&now.at),
                 earlier: earlier.map(Secret::new).collect(),
+                is_typed: ![Step::BY, "import"].contains(&now.at.by.as_str()),
+                has_forgotten: own.entry.has_forgotten(name),
             };
             Some((name.to_owned(), field))
         });
@@ -651,13 +690,13 @@ impl Here for Pc {
             id: id.clone(),
             kind: Kind::parse(&own.entry.kind),
             fields: fields.collect(),
-            is_deleted: own.entry.deleted().is_some(),
+            deleted: own.entry.deleted().map(clock),
             common: self.common(id),
             state: self.state(id),
         }))
     }
 
-    fn apply(&mut self, step: Step) -> Result<Option<u64>, Trouble> {
+    fn apply(&mut self, step: Step) -> Result<Applied, Trouble> {
         match self.then.take() {
             Some((0, then)) => then(self),
             Some((left, then)) => self.then = Some((left - 1, then)),
@@ -671,8 +710,10 @@ impl Here for Pc {
         }
         let is_there = self.entries.contains_key(&step.id);
         if step.was != is_there.then(|| self.state(&step.id)) {
-            return Ok(None);
+            return Ok(Applied::Changed);
         }
+        let is_deleted = is_there && self.entries[&step.id].entry.deleted().is_some();
+        assert!(!is_deleted || step.brings_back || step.take.is_empty() && step.before.is_empty());
         if let Some(left) = &mut self.dies {
             if *left == 0 {
                 self.dies = None;
@@ -745,7 +786,7 @@ impl Here for Pc {
         let is_other = was.is_none_or(|was| was.entry != own.entry || was.notes != own.notes);
         self.steps += usize::from(is_other);
         self.entries.insert(step.id.clone(), own);
-        Ok(Some(self.state(&step.id)))
+        Ok(Applied::Yes(self.state(&step.id)))
     }
 }
 
@@ -814,5 +855,6 @@ pub fn meet(one: &mut Pc, two: &mut Pc) -> bool {
     let is_new = !same(one) || !same(two);
     one.entries.clone_from(&both);
     two.entries = both;
+    (one.is_behind, two.is_behind) = (false, false);
     is_new
 }

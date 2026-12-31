@@ -243,7 +243,7 @@ fn changes_go_there_only_for_a_login_that_nobody_needs() {
 
     // The owner has seen that the passkey still works.
     own.service.changes = Changes::All;
-    own.pc.known.tries_again();
+    own.pc.known.tries_changes();
     own.service.asking.is_wanted();
     let done = own.look().unwrap();
     assert_eq!((done.went, done.stays.len()), (1, 0));

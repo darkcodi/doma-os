@@ -38,7 +38,9 @@ mod names;
 mod when;
 
 pub use line::{Account, Helps, Line, SignedIn, serve};
-pub use look::{Here, Kept, Known, Outcome, Seen, Short, Step, There, id_for, look};
+pub use look::{
+    Again, Applied, Here, Kept, Known, Much, Outcome, Seen, Short, Step, There, id_for, look,
+};
 pub use merge::{Entry, Field};
 pub use names::{Common, ITEM, STATE, State, is_shared, kind};
 pub use when::{Reason, When};

@@ -67,6 +67,8 @@ pub struct Vault {
     pub title: String,
     pub kind: String,
     pub changes: u64,
+    /// Somebody else can write to it, too.
+    pub is_shared: bool,
     /// Nobody may look inside.
     pub is_closed: bool,
     pub is_read_only: bool,
@@ -141,6 +143,7 @@ impl MadeUp {
             title: title.into(),
             kind: kind.into(),
             changes: 1,
+            is_shared: id == SHARED,
             is_closed: false,
             is_read_only: false,
         };
@@ -537,6 +540,21 @@ impl World {
                     })
                 };
                 Ok(self.vaults.iter().map(vault).collect())
+            }
+            "VaultsGet" => {
+                let vault = self.vault(parameters)?;
+                let one = |kind: &str, rights: u32| {
+                    json!({
+                        "vaultUuid": vault.id,
+                        "accessorType": kind,
+                        "accessorUuid": "somebody",
+                        "permissions": rights,
+                    })
+                };
+                // Everybody who can bring an account back is in there, and can do nothing else.
+                let mut access = vec![one("group", 1), one("user", 0x00f0_07f2)];
+                access.extend(vault.is_shared.then(|| one("user", 32 | 64 | 128)));
+                Ok(json!({ "id": vault.id, "title": vault.title, "access": access }))
             }
             "ItemsList" => {
                 let vault = self.vault(parameters)?;

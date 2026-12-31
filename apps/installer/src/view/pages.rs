@@ -156,7 +156,8 @@ fn own_button(model: &Model) -> Option<&'static str> {
     match model.page() {
         Page::Network if model.can_join() => Some(ids::NETWORK_JOIN),
         Page::Repository
-            if model.versions.ready().is_none() && !model.address.trim().is_empty() =>
+            if (model.versions.ready().is_none() || model.has_new_words())
+                && !model.address.trim().is_empty() =>
         {
             Some(ids::REPOSITORY_CONNECT)
         }
@@ -476,14 +477,16 @@ fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
         _ => "Making a key…".into(),
     };
     let waiting = model.versions.is_waiting();
-    let mut parts = vec![
+    // The words have opened the repository, so nobody has to add this key right now.
+    let is_open = model.versions.ready().is_some() && !model.words.is_empty();
+    let own_key = (!is_open).then(|| {
         group(
             "installer.key",
             "Key of this computer",
             [
                 paragraph(
-                    "Your Git host lets this computer in once it knows this key. Add it to your account there. You don't need that now if \
-                     the paper with your 24 words may read the repository.",
+                    "Your Git host lets this computer in once it knows this key. Add it to your account there, or type your 24 words \
+                     if they may read the repository.",
                 ),
                 row([
                     icon("key", 32.0),
@@ -502,7 +505,9 @@ fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
                 ])
                 .gap(10.0),
             ],
-        ),
+        )
+    });
+    let mut parts = vec![
         row([
             text("Address:").rigid(),
             text_field(ids::REPOSITORY_ADDRESS, model.address.as_str())
@@ -527,6 +532,7 @@ fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
         ])
         .gap(10.0),
     ];
+    parts.splice(0..0, own_key);
     parts.extend(keys_there(model));
     if let Some(trouble) = trouble(ids::REPOSITORY_STATE, &model.versions)
         .or_else(|| trouble(ids::REPOSITORY_STATE, model.repository_offer()))

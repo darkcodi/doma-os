@@ -8,26 +8,43 @@
 //! - **Delete something for good,** on either side. Deleted there is in **Deleted** here, and deleted here is in the archive there.
 //! - **Take an error for an answer.** An item counts as gone only if the list came whole, its vault is still there, and 1Password says that
 //!   there is no such item.
-//! - **Change many things without a word.** See [`Many`].
+//! - **Change many things without a word.** See [`Many`] and `look/many.rs`.
 //! - **Write what it hasn't just read,** and more than what was changed here.
+//! - **Give up because of one item.** That one waits, and everything else goes on.
+//! - **Believe somebody who shares a vault.** See `look/link.rs`.
 
-use crate::merge::{Entry, Merged, always_stays, merge, merge_answer, only_these};
-use crate::names::{State, Theirs, mark, note_of_item, note_of_state, origin_of_key};
+mod link;
+mod many;
+
+pub use link::id_for;
+pub use many::Much;
+
+use crate::merge::{
+    Around, Entry, Merged, always_stays, is_mixed, merge, merge_answer, only_these,
+};
+use crate::names::{
+    SHARED, State, Theirs, note_of_before, note_of_item, note_of_state, origin_of_key,
+};
 use doma_keys::one_password::{
     ARCHIVED, AT_ONCE, BY, Draft, FAVORITE, Fate, Got, Item, Key, Line, List, Many, Piece, Preview,
     Stay, Trouble, Vault, Why, Write,
 };
-use doma_keys::{Id, Kind, Secret, field, host};
+use doma_keys::{Id, Kind, Secret, field};
 use jiff::{SignedDuration, Timestamp};
+use link::Links;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// An entry from the other computer goes to 1Password only after so long. That one is about to do it itself.
 const OTHERS_AFTER: SignedDuration = SignedDuration::from_mins(10);
-/// More deletions than this at once wait for a click.
-const DELETIONS: usize = 10;
-const PASSWORDS: usize = 20;
+/// Items that are older than this, or in the archive, wait if the other computers may know more about them. A login that somebody has just made
+/// on the phone never does: another computer has hardly changed it already.
+const OLD: SignedDuration = SignedDuration::from_hours(24);
+/// When something that couldn't be read is tried again: with the next look, then after this time, and then so often.
+const SOON: SignedDuration = SignedDuration::from_mins(10);
+const LATER: SignedDuration = SignedDuration::from_mins(60);
+/// An item is read again before a change if so many requests came after it. Each takes about a second.
+const FRESH: usize = 2;
 /// So many items in a row that can't be written, and it isn't the item.
 const FAILURES: usize = 3;
 /// So often, an answer finds an entry that somebody has just changed.
@@ -37,14 +54,42 @@ const TRIES: usize = 5;
 pub trait Here {
     /// Every entry but the passwords of apps, also those that are deleted, and those whose content is gone after 30 days.
     fn all(&mut self) -> Result<Vec<Short>, Trouble>;
+    /// The numbers of entries that are there, and that this Doma can't read: a newer one has written them, or their file is damaged. **They
+    /// belong into no other list,** and their items are left alone. Otherwise they would be made anew, and what only the newer one knows is gone.
+    fn locked(&mut self) -> Result<BTreeSet<Id>, Trouble> {
+        Ok(BTreeSet::new())
+    }
+    /// There are other computers with the same entries, and this one hasn't heard of them for an hour, or never. They can have the entry of an
+    /// item with something newer in it that 1Password doesn't have, and this computer would make another one with the old value and a new time.
+    fn is_behind(&mut self) -> bool {
+        false
+    }
     /// `None` if there is none with this number.
     fn entry(&mut self, id: &Id) -> Result<Option<Entry>, Trouble>;
-    /// Makes one entry the same as its item. **With one write:** all of it is on the disk afterwards, or nothing. Gives [`Short::state`] as it
-    /// is then.
-    ///
-    /// **`None`, and nothing happens, if the entry isn't the one from [`Step::was`] any more.** Somebody has typed something while 1Password was
+    /// Makes one entry the same as its item. **With one write:** all of it is on the disk afterwards, or nothing. An error is about all of them,
+    /// such as a full disk or a lock, and ends the look.
+    fn apply(&mut self, step: Step) -> Result<Applied, Trouble>;
+}
+
+/// What came of a [`Step`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Applied {
+    /// It is on the disk, and this is [`Short::state`] now.
+    Yes(u64),
+    /// **Nothing has happened, because the entry isn't the one from [`Step::was`] any more.** Somebody has typed something while 1Password was
     /// asked, and the next look sees it.
-    fn apply(&mut self, step: Step) -> Result<Option<u64>, Trouble>;
+    Changed,
+    /// This one can't be kept, such as because it is too large. All others can. A sentence for the window.
+    Refused(String),
+}
+
+impl Applied {
+    fn state(self) -> Option<u64> {
+        match self {
+            Applied::Yes(state) => Some(state),
+            _ => None,
+        }
+    }
 }
 
 /// 1Password, by way of the program with the network. The answers are those of [`doma_keys::one_password::Said`].
@@ -62,12 +107,14 @@ pub trait There {
 pub struct Short {
     pub id: Id,
     pub kind: Kind,
+    pub title: String,
     /// [`field::FROM`]
     pub from: String,
     pub user: String,
     pub websites: Vec<String>,
-    /// From [`crate::Common`].
+    /// From [`crate::Common`], and so are the next two.
     pub item: Option<(String, Key)>,
+    pub before: BTreeSet<Key>,
     pub item_state: State,
     /// Another number as soon as any field has another value, or it is deleted or brought back. Such as a checksum of all their times.
     pub state: u64,
@@ -88,7 +135,8 @@ pub struct Step {
     pub new: Option<(Kind, Timestamp)>,
     /// The time of the item.
     pub at: Timestamp,
-    /// `None` takes a field away.
+    /// `None` takes a field away. **An entry that is deleted gets nothing here without [`Step::brings_back`]:** a value that is newer than the
+    /// deletion would bring it back.
     pub take: Vec<(String, Option<Secret>)>,
     /// These come right behind the value that counts, unless they are there already.
     pub before: Vec<(String, Secret)>,
@@ -164,10 +212,22 @@ pub struct Known {
     pub vaults: BTreeSet<String>,
     /// Which version of an item is here.
     pub items: BTreeMap<Key, u64>,
-    /// These can't be read, in this version.
+    /// These can't be read, in this version, or the vault doesn't take them.
     pub unreadable: BTreeMap<Key, u64>,
+    /// When it tries again with those.
+    pub again: BTreeMap<Key, Again>,
     /// Only for what comes from the app of 1Password, see [`Line::changed`].
     pub seen: BTreeMap<Key, Seen>,
+    /// 1Password has said that these are gone, and that waits for a click.
+    pub gone: BTreeSet<Key>,
+    /// These go into the archive because they were deleted here, and nobody has heard yet that they are there.
+    pub archiving: BTreeSet<Id>,
+    /// User name and password of these count as they are here. The phone has changed one of them in the same second.
+    pub keeps_login: BTreeSet<Id>,
+    /// What has happened in the last 24 hours without a click.
+    pub lately: BTreeMap<Much, Vec<Timestamp>>,
+    /// Whether nobody else can write to a vault, by its number.
+    pub own: BTreeMap<String, bool>,
     /// [`Short::state`] when there was nothing left to do for this entry.
     pub settled: BTreeMap<Id, u64>,
     /// Why something isn't the same.
@@ -193,9 +253,28 @@ pub struct Seen {
     version: u64,
 }
 
+/// See [`Known::again`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Again {
+    pub tries: u32,
+    pub at: Timestamp,
+    /// [`Why::Refused`], or it can't be read.
+    #[serde(default)]
+    pub why: Option<Why>,
+}
+
 impl Known {
+    /// Somebody waits for something new: **Look now**, or a click into a field. So the next look tries everything again that couldn't be read.
+    /// See [`crate::Reason::is_eager`].
+    pub fn try_everything(&mut self) {
+        for again in self.again.values_mut() {
+            again.at = Timestamp::MIN;
+        }
+    }
+
     /// The owner lets Doma change more at 1Password than before. So what had to be changed there by hand is tried once more.
-    pub fn tries_again(&mut self) {
+    pub fn tries_changes(&mut self) {
         let settled = &mut self.settled;
         self.stays.retain(|id, stays| {
             let is_over = stays.contains(&Why::ChangeThere);
@@ -215,14 +294,15 @@ impl Known {
         let seen = self.seen.get(&line.key).filter(|_| !line.is_unsure);
         match seen.filter(|seen| (seen.changed, seen.is_archived) == (changed, line.is_archived)) {
             Some(seen) => line.version = seen.version,
-            None => drop(self.unreadable.remove(&line.key)),
+            None => {
+                self.unreadable.remove(&line.key);
+                self.again.remove(&line.key);
+            }
         }
     }
 
-    fn has_read(&mut self, line: Option<&Line>, version: u64) {
-        if let Some(line) = line
-            && let Some(changed) = line.changed
-        {
+    fn has_read(&mut self, line: &Line, version: u64) {
+        if let Some(changed) = line.changed {
             let seen = Seen {
                 changed,
                 is_archived: line.is_archived,
@@ -230,6 +310,43 @@ impl Known {
             };
             self.seen.insert(line.key.clone(), seen);
         }
+    }
+
+    /// `version` and `is_archived` are those of the item.
+    fn cant_have(
+        &mut self,
+        key: &Key,
+        (version, is_archived): (u64, bool),
+        why: Option<Why>,
+        now: Timestamp,
+    ) {
+        let tries = self.again.get(key).map_or(0, |again| again.tries);
+        // Nobody misses what is in the archive so soon.
+        let wait = match (tries, is_archived) {
+            (_, true) | (2.., _) => LATER,
+            (0, _) => SignedDuration::ZERO,
+            (1, _) => SOON,
+        };
+        let again = Again {
+            tries: tries.saturating_add(1),
+            at: now.saturating_add(wait).unwrap_or(now),
+            why,
+        };
+        self.unreadable.insert(key.clone(), version);
+        self.again.insert(key.clone(), again);
+    }
+
+    /// Another version is always another try.
+    fn is_out_of_reach(&self, line: &Line, now: Timestamp) -> bool {
+        let is_same = self.unreadable.get(&line.key) == Some(&line.version);
+        let waits = |again: &Again| again.at > now && again.at.duration_since(now) <= LATER;
+        is_same && self.again.get(&line.key).is_some_and(waits)
+    }
+
+    fn has(&mut self, item: &Item) {
+        self.items.insert(item.key.clone(), item.version);
+        self.unreadable.remove(&item.key);
+        self.again.remove(&item.key);
     }
 }
 
@@ -247,6 +364,9 @@ pub struct Outcome {
     pub went: usize,
     /// So many are still on their way there.
     pub waits: usize,
+    /// So many items don't come before this computer has heard from the other ones, see [`Here::is_behind`]. The service lets it look for the set
+    /// in the repository then, and looks here again afterwards.
+    pub holds: usize,
     pub vaults: Vec<Vault>,
     pub stays: Vec<Stay>,
     /// Before the owner has said yes.
@@ -255,14 +375,6 @@ pub struct Outcome {
     pub asks: Many,
     /// It has stopped here. What came before that is done.
     pub trouble: Option<Trouble>,
-}
-
-/// The number of the entry for an item. **Two computers that see the same new item make the same entry,** and nobody ever has to find out
-/// that two of them are one. It says nothing to anybody who doesn't know the numbers of the account.
-pub fn id_for(account: &str, key: &Key) -> Id {
-    let text = format!("os.doma keys, entry for an item of 1password, 1\n{account}/{key}");
-    let digits = hex::encode(&Sha256::digest(text)[..16]);
-    Id::parse(&digits).expect("16 bytes are the number of an entry")
 }
 
 /// What there is to do for one entry and its item.
@@ -289,7 +401,7 @@ enum Does {
     Rests,
 }
 
-/// See [above](self). `now` is only for how old an entry of the other computer is.
+/// See [above](self). `now` is only for how old something is, and when something is tried again.
 pub fn look(
     here: &mut dyn Here,
     there: &mut dyn There,
@@ -316,15 +428,19 @@ pub fn look(
         there,
         known,
         kept,
+        own: list.own.into_iter().collect(),
         unread: list.unread.into_iter().collect(),
-        read: BTreeSet::new(),
+        away: BTreeMap::new(),
+        locked: BTreeSet::new(),
+        read: BTreeMap::new(),
+        requests: 0,
         now,
     };
     let lines = list.lines.into_iter();
-    let lines: BTreeMap<Key, Line> = lines
-        .filter(|line| !look.known.left_out.contains(line.key.vault()))
+    let (away, lines) = lines
         .map(|line| (line.key.clone(), line))
-        .collect();
+        .partition(|(key, _)| look.known.left_out.contains(key.vault()));
+    look.away = away;
     look.all(&lines)?;
     Ok(look.outcome)
 }
@@ -336,6 +452,7 @@ fn vaults(list: &List, left_out: &BTreeSet<String>) -> Vec<Vault> {
             id: line.key.vault().into(),
             name: line.vault.clone(),
             items: 0,
+            is_own: list.own.iter().any(|own| own == line.key.vault()),
             is_left_out: left_out.contains(line.key.vault()),
         });
         vault.items += 1;
@@ -349,10 +466,17 @@ struct Look<'a> {
     there: &'a mut dyn There,
     known: &'a mut Known,
     kept: &'a mut Kept,
-    /// Vaults that nobody could list. Nobody knows anything about what is in there.
+    /// See [`List::own`].
+    own: BTreeSet<String>,
+    /// See [`List::unread`].
     unread: BTreeSet<String>,
-    /// Read in this look, and not before.
-    read: BTreeSet<Key>,
+    /// What is in the vaults that the owner has left out.
+    away: BTreeMap<Key, Line>,
+    /// See [`Here::locked`].
+    locked: BTreeSet<Id>,
+    /// Read in this look, and after how many requests.
+    read: BTreeMap<Key, usize>,
+    requests: usize,
     now: Timestamp,
     outcome: Outcome,
 }
@@ -360,23 +484,24 @@ struct Look<'a> {
 impl Look<'_> {
     fn all(&mut self, lines: &BTreeMap<Key, Line>) -> Result<(), Trouble> {
         let entries = self.here.all()?;
-        let mut linked = self.linked(&entries, lines);
-        let is_here = |id: &Id| {
-            entries
-                .iter()
-                .any(|entry| entry.id == *id && !entry.is_deleted)
-        };
-        if lines.is_empty() && linked.values().any(is_here) {
+        self.locked = self.here.locked()?;
+        let is_behind = self.here.is_behind();
+        let mut links = self.links(&entries, lines);
+        let short_of = |id: &Id| entries.iter().find(|entry| entry.id == *id);
+        let is_here = |id: &Id| short_of(id).is_some_and(|entry| !entry.is_deleted);
+        // Not even the built-in vault. If only the items are gone, 1Password is asked about each of them, as always.
+        let is_empty = lines.is_empty() && self.away.is_empty() && self.own.is_empty();
+        if is_empty && links.of.values().any(is_here) {
             return Err(Trouble::Empty);
         }
+        let left_behind = self.left_behind(&entries, lines);
         // An older answer than one from before. Somebody in between has kept it.
         let is_old = |known: &Known, line: &Line| {
             let last = known.items.get(&line.key);
             line.version != 0 && last.is_some_and(|last| *last > line.version)
         };
         let is_unsettled = |known: &Known, line: &Line| {
-            let own = linked.get(&line.key);
-            let own = own.and_then(|id| entries.iter().find(|entry| entry.id == *id));
+            let own = links.of.get(&line.key).and_then(short_of);
             own.is_none_or(|own| known.settled.get(&own.id) != Some(&own.state))
         };
         self.kept.retain(|key, item| {
@@ -384,13 +509,18 @@ impl Look<'_> {
                 .get(key)
                 .is_some_and(|line| line.version == item.version)
         });
+        // Its entry has to say whether others can write there.
+        let is_other_vault = |line: &Line| {
+            let was = self.known.own.get(line.key.vault());
+            was.is_some_and(|was| *was != self.is_own(&line.key)) && !self.own.is_empty()
+        };
         let wanted: BTreeSet<Key> = lines
             .values()
-            .filter(|line| !is_old(self.known, line))
+            .filter(|line| !is_old(self.known, line) && !left_behind.contains(&line.key))
             .filter(|line| {
                 let is_new = self.known.items.get(&line.key) != Some(&line.version);
-                let is_unreadable = self.known.unreadable.get(&line.key) == Some(&line.version);
-                !is_unreadable && (is_new || is_unsettled(self.known, line))
+                let is_wanted = is_new || is_unsettled(self.known, line) || is_other_vault(line);
+                is_wanted && !self.known.is_out_of_reach(line, self.now)
             })
             .map(|line| line.key.clone())
             .collect();
@@ -402,13 +532,17 @@ impl Look<'_> {
             return Err(trouble.clone());
         }
 
-        let gone = linked
-            .iter()
-            .filter(|(key, _)| !lines.contains_key(*key) && !self.unread.contains(key.vault()));
-        let mut gone: Vec<(Key, Id)> = gone.map(|(key, id)| (key.clone(), id.clone())).collect();
-        self.link(&entries, &mut linked, &mut gone)?;
+        self.link(&entries, lines, &mut links)?;
+        if is_behind {
+            let is_old = |item: &Item| item.is_archived || self.now.duration_since(item.made) > OLD;
+            let all = links.of.len();
+            links.of.retain(|key, id| {
+                short_of(id).is_some() || !self.kept.get(key).is_some_and(is_old)
+            });
+            self.outcome.holds = all - links.of.len();
+        }
         let mut work = Vec::new();
-        for (key, id) in &linked {
+        for (key, id) in &links.of {
             if wanted.contains(key)
                 && let Some(item) = self.kept.get(key).cloned()
                 && let Some(one) = self.work(id, item)?
@@ -417,37 +551,46 @@ impl Look<'_> {
             }
         }
         if !self.known.has_begun {
-            self.outcome.first = Some(preview(&work, &self.up(&entries, &linked, lines)));
+            let up = self.up(&entries, &links, lines);
+            let first = preview(&work, &up);
+            // The owner says yes to exactly these.
+            self.known.agreed = work.into_iter().map(|one| one.id).chain(up.go).collect();
+            self.outcome.first = Some(first);
             return Ok(());
         }
 
         // ---- What comes here ----
-        let total = linked.len();
+        let total = links.of.len();
         let mut trouble = trouble;
-        let gone = match trouble.is_none() && !gone.is_empty() {
-            true => self.gone(&gone, total).unwrap_or_else(|why| {
+        let gone = match trouble.is_none() && !links.gone.is_empty() {
+            true => self.gone(&entries, &links, total).unwrap_or_else(|why| {
                 // What is new still comes.
                 trouble = Some(why);
                 Vec::new()
             }),
             false => Vec::new(),
         };
-        self.rests(&entries, &linked, lines)?;
+        self.rests(&entries, &links.of, lines)?;
         self.holds_back(&mut work, total);
         let mut left = Vec::new();
         for one in work {
+            let (id, came) = (one.id.clone(), self.outcome.came);
+            let is_password = one.password() == Some(Much::PasswordsThere);
             left.extend(self.comes(one)?);
+            if is_password && self.outcome.came > came {
+                self.known.did(Much::PasswordsThere, &id, self.now);
+            }
         }
         let mut again = Vec::new();
         for id in gone {
             // Two computers have seen the same item before and after a move, each only once. Another one of the same is still there.
-            let own = entries.iter().find(|entry| entry.id == id);
-            let is_twice = entries.iter().any(|entry| {
-                let mut own_items = linked.iter().filter(|(_, own)| **own == entry.id);
+            let own = short_of(&id);
+            let twin = entries.iter().find(|entry| {
+                let mut own_items = links.of.iter().filter(|(_, own)| **own == entry.id);
                 let is_there = own_items.any(|(key, _)| lines.contains_key(key));
-                is_there && !entry.is_deleted && own.is_some_and(|own| is_same_login(own, entry))
+                is_there && !entry.is_deleted && own.is_some_and(|own| link::are_twins(own, entry))
             });
-            again.extend(self.goes(&id, is_twice)?);
+            again.extend(self.goes(&id, twin.map(|twin| &twin.id))?);
         }
 
         // ---- What goes there ----
@@ -457,42 +600,50 @@ impl Look<'_> {
         } else if self.known.is_stopped {
             self.outcome.trouble = Some(Trouble::ChangedMore);
         } else {
-            let new = self.up(&entries, &linked, lines);
+            let up = self.up(&entries, &links, lines);
+            for (id, why) in up.stays {
+                self.stays(&id, vec![why]);
+            }
+            let mut new = up.go;
+            if self.known.is_much(Much::NewHere, &new, total, self.now) {
+                self.outcome.asks.new_here = std::mem::take(&mut new);
+            }
             self.outcome.waits += new.len() + again.len();
             self.sends(left, again.into_iter().chain(new))?;
         }
         if self.outcome.asks.is_empty() && self.outcome.trouble.is_none() {
             self.known.agreed.clear();
         }
-        self.finish(lines, &linked, &entries);
+        self.finish(lines, &links.of, &entries);
         Ok(())
     }
 
-    /// Which entry belongs to which item, as far as somebody has written it down.
-    fn linked(&self, entries: &[Short], lines: &BTreeMap<Key, Line>) -> BTreeMap<Key, Id> {
-        let mut linked: BTreeMap<Key, (bool, &Id)> = BTreeMap::new();
-        for entry in entries {
-            let Some(key) = self.key_of(entry, lines) else {
-                continue;
-            };
-            if self.known.left_out.contains(key.vault()) {
-                continue;
-            }
-            // Two computers have made one each, and soon they are one. The other rule for that takes the smaller number, too.
-            let new = (entry.is_deleted, &entry.id);
-            let old = linked.entry(key.clone()).or_insert(new);
-            *old = new.min(*old);
-        }
-        let linked = linked.into_iter();
-        linked.map(|(key, (_, id))| (key, id.clone())).collect()
+    /// All questions go through here, so that somebody knows how long ago an item was read.
+    fn ask(&mut self) -> &mut dyn There {
+        self.requests += 1;
+        self.there
     }
 
-    /// The item of an entry. None if it was in another account, or if everybody knows already that it is gone. **One that comes back from
-    /// Recently Deleted has its number from before.**
-    fn key_of<'b>(&self, entry: &'b Short, lines: &BTreeMap<Key, Line>) -> Option<&'b Key> {
-        let (account, key) = entry.item.as_ref()?;
-        let is_there = entry.item_state != State::Gone || lines.contains_key(key);
-        (*account == self.account && is_there).then_some(key)
+    /// In the same order. `None` for one that can't be read.
+    fn get(&mut self, keys: &[Key]) -> Result<Vec<Option<Item>>, Trouble> {
+        let mut all = Vec::new();
+        for some in keys.chunks(AT_ONCE) {
+            let got = self.ask().get(some)?;
+            if got.len() != some.len() {
+                return Err(Trouble::Other("1Password left something out.".into()));
+            }
+            for (key, got) in some.iter().zip(got) {
+                all.push(match got {
+                    // It may have changed since the list. The next look reads it again then, and that is no harm.
+                    Got::Item(item) if item.key == *key => {
+                        self.read.insert(key.clone(), self.requests);
+                        Some(*item)
+                    }
+                    _ => None,
+                });
+            }
+        }
+        Ok(all)
     }
 
     /// Reads these into [`Look::kept`]. Afterwards, everything that came before the trouble is there.
@@ -500,195 +651,29 @@ impl Look<'_> {
         let new = wanted.iter().filter(|key| !self.kept.contains_key(*key));
         let new: Vec<Key> = new.cloned().collect();
         for some in new.chunks(AT_ONCE) {
-            let got = match self.there.get(some) {
-                Ok(got) if got.len() == some.len() => got,
-                Ok(_) => return Some(Trouble::Other("1Password left something out.".into())),
+            let got = match self.get(some) {
+                Ok(got) => got,
                 Err(why) => return Some(why),
             };
             for (key, got) in some.iter().zip(got) {
-                match got {
-                    // It may have changed since the list. The next look reads it again then, and that is no harm.
-                    Got::Item(item) if item.key == *key => {
-                        self.known.has_read(lines.get(key), item.version);
-                        self.read.insert(key.clone());
-                        self.kept.insert(key.clone(), *item);
+                match (got, lines.get(key)) {
+                    (Some(item), line) => {
+                        if let Some(line) = line {
+                            self.known.has_read(line, item.version);
+                        }
+                        self.kept.insert(key.clone(), item);
                     }
-                    _ => {
-                        let version = lines.get(key).map_or(0, |line| line.version);
-                        self.known.has_read(lines.get(key), version);
-                        self.known.unreadable.insert(key.clone(), version);
+                    // That can be over in a moment, and it can be the password that somebody waits for.
+                    (None, Some(line)) => {
+                        let about = (line.version, line.is_archived);
+                        self.known.has_read(line, line.version);
+                        self.known.cant_have(key, about, None, self.now);
                     }
+                    (None, None) => {}
                 }
             }
         }
         None
-    }
-
-    /// Finds the entry of each item that has none yet. **By a title alone, never.** Two items never get the same one, however equal they are.
-    fn link(
-        &mut self,
-        entries: &[Short],
-        linked: &mut BTreeMap<Key, Id>,
-        gone: &mut Vec<(Key, Id)>,
-    ) -> Result<(), Trouble> {
-        let mut new: Vec<Item> = self
-            .kept
-            .values()
-            .filter(|item| !linked.contains_key(&item.key))
-            .cloned()
-            .collect();
-
-        // Doma has made it out of this entry, and nobody has heard that it arrived. Or the other computer has, and the entry is still on
-        // its way: then it gets the same number here.
-        new.retain(|item| {
-            let Some(id) = mark(item) else { return true };
-            let own = entries.iter().find(|entry| entry.id == id);
-            let kind = crate::names::kind(&item.category).0;
-            // Somebody has made a copy of the item, or has typed a number.
-            let is_taken = linked
-                .iter()
-                .any(|(key, own)| *own == id && !gone.iter().any(|(gone, _)| gone == key));
-            if is_taken || own.is_some_and(|own| own.kind != kind) {
-                return true;
-            }
-            // Its item before was deleted, and then this one was made.
-            linked.retain(|_, own| *own != id);
-            gone.retain(|(_, own)| *own != id);
-            linked.insert(item.key.clone(), id);
-            false
-        });
-
-        // It has moved to another vault and has another number there.
-        for is_sure in [true, false] {
-            for at in (0..gone.len()).rev() {
-                let (_, id) = &gone[at];
-                let Some(entry) = self.here.entry(id)? else {
-                    continue;
-                };
-                let mut fits = new
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, item)| entry.has_become(item, is_sure));
-                let first = fits.next().map(|(at, _)| at);
-                // Two that are only alike could each be the one.
-                let is_alone = is_sure || fits.next().is_none();
-                if let Some(at_new) = first.filter(|_| is_alone) {
-                    let item = new.remove(at_new);
-                    linked.insert(item.key.clone(), id.clone());
-                    let (old, _) = gone.remove(at);
-                    linked.remove(&old);
-                }
-            }
-        }
-
-        // From a file, or the same key.
-        let free = entries.iter().filter(|entry| {
-            let is_other = entry
-                .item
-                .as_ref()
-                .is_some_and(|(account, _)| *account == self.account);
-            !is_other && !linked.values().any(|id| *id == entry.id)
-        });
-        let mut free: Vec<&Short> = free.collect();
-        let mut rest = Vec::new();
-        for item in new {
-            let key = item
-                .pieces
-                .iter()
-                .filter(|piece| piece.sort == doma_keys::one_password::Sort::PublicKey);
-            let key = key
-                .filter_map(|piece| origin_of_key(piece.value.as_ref()?.reveal()))
-                .next();
-            let origin = key.unwrap_or_else(|| item.key.origin());
-            let kind = crate::names::kind(&item.category).0;
-            let own = free
-                .iter()
-                .filter(|entry| entry.from == origin && entry.kind == kind);
-            let own = own
-                .min_by_key(|entry| (entry.is_deleted, &entry.id))
-                .copied();
-            match own {
-                Some(own) => {
-                    free.retain(|entry| entry.id != own.id);
-                    linked.insert(item.key.clone(), own.id.clone());
-                }
-                None => rest.push(item),
-            }
-        }
-
-        // The same login. With the same password first, and otherwise only if there is no doubt.
-        let is_same_login = |entry: &Short, item: &Item, theirs: &Theirs| {
-            let text = |name: &str| {
-                let spot = theirs.fields.get(name).and_then(|spot| spot.text.as_ref());
-                spot.map(Secret::reveal).unwrap_or_default()
-            };
-            let site = item
-                .websites
-                .first()
-                .map(|site| host(site))
-                .unwrap_or_default();
-            let own = entry
-                .websites
-                .first()
-                .map(|site| host(site))
-                .unwrap_or_default();
-            entry.kind == Kind::Login
-                && theirs.kind == Kind::Login
-                && !entry.is_deleted
-                && !item.is_archived
-                && !site.is_empty()
-                && !entry.user.is_empty()
-                && own.eq_ignore_ascii_case(site)
-                && entry.user == text(field::USER)
-        };
-        let rest: Vec<(Item, Theirs)> = rest
-            .into_iter()
-            .map(|item| {
-                let theirs = Theirs::of(&item, &Default::default());
-                (item, theirs)
-            })
-            .collect();
-        let mut unsure = Vec::new();
-        for (item, theirs) in &rest {
-            let password = theirs.fields.get(field::PASSWORD);
-            let password = password.and_then(|spot| spot.text.as_ref());
-            let mut own = None;
-            for entry in free
-                .iter()
-                .filter(|entry| is_same_login(entry, item, theirs))
-            {
-                let there = self.here.entry(&entry.id)?;
-                let same = there.is_some_and(|there| {
-                    password
-                        .is_some_and(|password| there.text(field::PASSWORD) == password.reveal())
-                });
-                if same && own.is_none() {
-                    own = Some(entry.id.clone());
-                }
-            }
-            match own {
-                Some(own) => {
-                    free.retain(|entry| entry.id != own);
-                    linked.insert(item.key.clone(), own);
-                }
-                None => unsure.push((item, theirs)),
-            }
-        }
-        for (item, theirs) in &unsure {
-            let fits: Vec<&&Short> = free
-                .iter()
-                .filter(|entry| is_same_login(entry, item, theirs))
-                .collect();
-            let others = unsure.iter().filter(|(other, theirs)| {
-                fits.iter().any(|entry| is_same_login(entry, other, theirs))
-            });
-            let id = match fits[..] {
-                [one] if others.count() == 1 => one.id.clone(),
-                _ => id_for(&self.account, &item.key),
-            };
-            linked.insert(item.key.clone(), id);
-        }
-        Ok(())
     }
 
     /// What there is to do for this one. `None` if its entry has just gone.
@@ -704,14 +689,17 @@ impl Look<'_> {
         }
         let merged = self.merge(&entry, &item);
         let common = &entry.common;
-        let does = match (entry.is_deleted, item.is_archived) {
+        // Somebody has brought it back there, or it has another password there since it was deleted here.
+        let is_back = !matches!(common.state, State::There | State::NoVault);
+        let is_in_use = match entry.deleted {
+            // 30 days later, the checksums are gone with the content. Then any change after the deletion counts.
+            Some(at) if common.fields.is_empty() => item.changed > at,
+            _ => merged.takes_something_important(),
+        };
+        let does = match (entry.is_deleted(), item.is_archived) {
             (false, _) => Does::Merges,
             (true, true) => Does::Rests,
-            // Somebody has brought it back there, or it has another password there since it was deleted here.
-            (true, false) if common.state != State::There => Does::BringsBack,
-            (true, false) if !common.fields.is_empty() && merged.takes_something_important() => {
-                Does::BringsBack
-            }
+            (true, false) if is_back || is_in_use => Does::BringsBack,
             (true, false) => Does::Archives,
         };
         Ok(Some(Work {
@@ -725,8 +713,16 @@ impl Look<'_> {
         }))
     }
 
+    fn around(&self, id: &Id, item: &Item) -> Around<'_> {
+        Around {
+            vaults: &self.known.vaults,
+            is_own: self.is_own(&item.key),
+            keeps_login: self.known.keeps_login.contains(id),
+        }
+    }
+
     fn merge(&self, entry: &Entry, item: &Item) -> Merged {
-        let mut merged = merge(entry, item, &self.known.vaults);
+        let mut merged = merge(entry, item, self.around(&entry.id, item));
         if let Some(not_taken) = self.known.not_taken.get(&entry.id) {
             merged.without_those(not_taken);
         }
@@ -740,7 +736,8 @@ impl Look<'_> {
         after: &Item,
         sent: &[(String, String)],
     ) -> Merged {
-        let (merged, not_taken) = merge_answer(entry, before, after, sent, &self.known.vaults);
+        let around = self.around(&entry.id, after);
+        let (merged, not_taken) = merge_answer(entry, before, after, sent, around);
         if !not_taken.is_empty() {
             let known = self.known.not_taken.entry(entry.id.clone()).or_default();
             known.extend(not_taken);
@@ -748,70 +745,63 @@ impl Look<'_> {
         merged
     }
 
-    /// Whether so many at once need a click. `agreed` has those for which there was one.
-    fn is_many(&self, ids: &[Id], most: usize, total: usize, a_tenth: bool) -> bool {
-        let new = ids
-            .iter()
-            .filter(|id| !self.known.agreed.contains(*id))
-            .count();
-        new > most || a_tenth && new >= 3 && new * 10 > total
-    }
-
-    /// Takes out what waits for the owner. **What is new still comes.**
-    fn holds_back(&mut self, work: &mut Vec<Work>, total: usize) {
-        let of = |what: &dyn Fn(&Work) -> bool| -> Vec<Id> {
-            let some = work.iter().filter(|one| what(one));
-            some.map(|one| one.id.clone()).collect()
-        };
-        let has_had = |one: &Work| one.entry.common.fields.contains_key(field::PASSWORD);
-        let merges = |one: &Work| one.does == Does::Merges && has_had(one);
-        let comes = of(&|one| merges(one) && one.merged.takes(field::PASSWORD));
-        let goes = of(&|one| merges(one) && one.merged.sends(field::PASSWORD));
-        let archives = of(&|one| one.does == Does::Archives);
-        let asks = &mut self.outcome.asks;
-        let mut many = Many {
-            deleted_there: std::mem::take(&mut asks.deleted_there),
-            ..Many::default()
-        };
-        if self.is_many(&comes, PASSWORDS, total, false) {
-            many.passwords_there = comes;
-        }
-        if self.is_many(&goes, PASSWORDS, total, false) {
-            many.passwords_here = goes;
-        }
-        if self.is_many(&archives, DELETIONS, total, true) {
-            many.deleted_here = archives;
-        }
-        work.retain(|one| !many.all().any(|id| *id == one.id));
-        self.outcome.asks = many;
-    }
-
     /// These aren't in the list any more. Which of them are really gone?
-    fn gone(&mut self, missing: &[(Key, Id)], total: usize) -> Result<Vec<Id>, Trouble> {
-        let mut open = Vec::new();
-        for (key, id) in missing {
-            let entry = self.here.entry(id)?;
-            // Deleted on both sides, for good there.
-            if entry.is_some_and(|entry| !entry.is_deleted) {
-                open.push((key.clone(), id.clone()));
-            }
-        }
-        let ids: Vec<Id> = open.iter().map(|(_, id)| id.clone()).collect();
-        if self.is_many(&ids, DELETIONS, total, true) {
-            self.outcome.asks.deleted_there = ids;
-            return Ok(Vec::new());
-        }
-        let mut gone = Vec::new();
+    fn gone(&mut self, entries: &[Short], links: &Links, total: usize) -> Result<Vec<Id>, Trouble> {
+        // The others are deleted on both sides, for good there.
+        let is_here = |id: &Id| {
+            let own = entries.iter().find(|entry| entry.id == *id);
+            own.is_some_and(|own| !own.is_deleted)
+        };
+        let open = links.gone.iter().filter(|(_, id)| is_here(id)).cloned();
+        // Nobody asks again about those that wait for a click.
+        let (mut gone, open): (Vec<(Key, Id)>, Vec<(Key, Id)>) =
+            open.partition(|(key, _)| self.known.gone.contains(key));
+        let mut out_of_sight = Vec::new();
         for some in open.chunks(AT_ONCE) {
             let keys: Vec<Key> = some.iter().map(|(key, _)| key.clone()).collect();
-            let fates = self.there.check(&keys)?;
-            let some = some.iter().zip(fates);
-            gone.extend(
-                some.filter(|(_, fate)| *fate == Fate::Gone)
-                    .map(|((_, id), _)| id.clone()),
-            );
+            let fates = self.ask().check(&keys)?;
+            for (one, fate) in some.iter().zip(fates) {
+                match fate {
+                    Fate::Gone => {
+                        self.known.gone.insert(one.0.clone());
+                        gone.push(one.clone());
+                    }
+                    Fate::NoVault => out_of_sight.push(one.1.clone()),
+                    Fate::There | Fate::Unknown => {}
+                }
+            }
         }
-        Ok(gone)
+        let mut ids = Vec::new();
+        for (_, id) in gone {
+            match self.has_left(&id, entries)? {
+                true => out_of_sight.push(id),
+                false => ids.push(id),
+            }
+        }
+        for id in out_of_sight {
+            self.settles(&id, State::NoVault, Why::NoVault)?;
+        }
+        if self
+            .known
+            .is_much(Much::DeletedThere, &ids, total, self.now)
+        {
+            self.outcome.asks.deleted_there = std::mem::take(&mut ids);
+        }
+        Ok(ids)
+    }
+
+    /// The entry stays as it is, and from now on nothing of it goes there.
+    fn settles(&mut self, id: &Id, state: State, why: Why) -> Result<(), Trouble> {
+        let Some(entry) = self.here.entry(id)? else {
+            return Ok(());
+        };
+        let mut step = Step::new(id, Some(entry.state), self.now);
+        step.notes.push(note_of_state(state));
+        if let Applied::Yes(state) = self.here.apply(step)? {
+            self.stays(id, vec![why]);
+            self.known.settled.insert(id.clone(), state);
+        }
+        Ok(())
     }
 
     /// Makes this side the same. Gives it back if something has to go there.
@@ -825,13 +815,30 @@ impl Look<'_> {
             is_new,
             was_disturbed,
         } = one;
-        let mut step = Step::new(&id, (!is_new).then_some(entry.state), item.changed);
+        // Nothing in the archive is news. With the time at which it was put there, it would bring back what another computer has deleted.
+        let at = match item.is_archived {
+            true => item.made,
+            false => item.changed,
+        };
+        let mut step = Step::new(&id, (!is_new).then_some(entry.state), at);
         let is_other_item = entry.common.key() != Some(&item.key);
         let mut notes = Vec::new();
         if is_other_item {
             notes.push(note_of_item(&self.account, &item.key));
+            let before = entry.common.item.as_ref();
+            notes.extend(before.map(|(account, key)| note_of_before(account, key)));
         }
+        // Only what goes there can be deleted by now, and it stays so. The next look puts the item into the archive.
+        let is_deleted = entry.is_deleted() && does == Does::Merges;
         match does {
+            Does::Merges if is_deleted => {
+                let taken = |note: &str| {
+                    let name = note.strip_prefix(crate::names::COMMON);
+                    name.is_some_and(|name| merged.takes(name))
+                };
+                let of_both = merged.notes.iter().filter(|(note, _)| !taken(note));
+                notes.extend(of_both.cloned());
+            }
             Does::Merges | Does::BringsBack => {
                 if is_new {
                     let was = Theirs::of(&item, &entry.common).was;
@@ -846,6 +853,8 @@ impl Look<'_> {
                         .take
                         .iter()
                         .find(|(name, _)| name == field::PUBLIC_KEY);
+                    // A key from somebody else has the number of its item, or the same key from a file of the owner would become one with it.
+                    let key = key.filter(|_| self.is_own(&item.key));
                     let key = key.and_then(|(_, key)| origin_of_key(key.as_ref()?.reveal()));
                     let origin = key.unwrap_or_else(|| item.key.origin());
                     if from != origin {
@@ -853,9 +862,15 @@ impl Look<'_> {
                             .push((field::FROM.into(), Some(Secret::new(origin))));
                     }
                 }
+                step.take.extend(self.shared(&entry, &item));
                 step.take.extend(merged.take.iter().cloned());
                 step.before.extend(merged.before.iter().cloned());
                 notes.extend(merged.notes.iter().cloned());
+                if item.is_archived && self.known.archiving.contains(&id) {
+                    // Doma was it, for an entry that was deleted, and somebody has brought that back since.
+                    notes.retain(|(name, _)| name != crate::names::STATE);
+                    notes.push(note_of_state(State::PutAway));
+                }
                 step.brings_back = does == Does::BringsBack;
                 // The first time, the owner has seen how many those are.
                 let is_first = entry.common.item.is_none();
@@ -864,8 +879,9 @@ impl Look<'_> {
                     step.older = older(&entry, &item, &merged);
                 }
             }
-            Does::Rests if entry.common.state != State::Archived => {
-                notes.push(note_of_state(State::Archived));
+            // Who brings the entry back here wants it back everywhere, whoever has put the item there.
+            Does::Rests if !matches!(entry.common.state, State::Archived | State::PutAway) => {
+                notes.push(note_of_state(State::PutAway));
             }
             Does::Rests | Does::Archives => {}
         }
@@ -874,13 +890,23 @@ impl Look<'_> {
         let mut entry = entry;
         if !step.is_empty() {
             match self.here.apply(step)? {
-                Some(state) => entry.state = state,
-                None => return Ok(None),
+                Applied::Yes(state) => entry.state = state,
+                Applied::Changed => return Ok(None),
+                Applied::Refused(why) => {
+                    let (about, why) = ((item.version, item.is_archived), Why::Refused(why));
+                    self.kept.remove(&item.key);
+                    self.known.cant_have(&item.key, about, Some(why), self.now);
+                    return Ok(None);
+                }
             }
         }
         self.outcome.came += usize::from(has_come);
-        self.known.items.insert(item.key.clone(), item.version);
-        self.known.unreadable.remove(&item.key);
+        self.known.has(&item);
+        self.known.archiving.remove(&id);
+        if is_deleted {
+            self.kept.remove(&item.key);
+            return Ok(None);
+        }
 
         let mut stays = always_stays(&entry, &item);
         stays.extend(
@@ -920,29 +946,52 @@ impl Look<'_> {
         lines: &BTreeMap<Key, Line>,
     ) -> Result<(), Trouble> {
         for (key, id) in linked {
-            let line = lines.get(key).filter(|line| line.is_archived);
+            // `op` can read them, and if it doesn't right now, the next look does.
+            let is_from_app = |line: &&Line| line.is_archived && line.changed.is_some();
+            let line = lines.get(key).filter(is_from_app);
             let line = line.filter(|_| self.known.unreadable.contains_key(key));
             let entry = entries.iter().find(|entry| entry.id == *id);
             let (Some(line), Some(entry)) = (line, entry) else {
                 continue;
             };
-            if entry.item_state == State::Archived {
+            if matches!(entry.item_state, State::Archived | State::PutAway) {
                 if !entry.is_deleted && self.known.settled.get(id) != Some(&entry.state) {
-                    // Changed or brought back here since.
+                    // Changed here since.
                     self.stays(id, vec![Why::Archived]);
                     self.known.settled.insert(id.clone(), entry.state);
                 }
                 continue;
             }
+            let was_doma = entry.is_deleted || self.known.archiving.contains(id);
+            let state = match was_doma {
+                true => State::PutAway,
+                false => State::Archived,
+            };
             let at = line.changed.unwrap_or(self.now);
             let mut step = Step::new(id, Some(entry.state), at);
-            step.notes.push(note_of_state(State::Archived));
-            if let Some(state) = self.here.apply(step)? {
+            step.notes.push(note_of_state(state));
+            if let Some(state) = self.here.apply(step)?.state() {
+                self.known.archiving.remove(id);
                 self.known.settled.insert(id.clone(), state);
                 self.known.stays.remove(id);
             }
         }
         Ok(())
+    }
+
+    /// The name of its vault if others can write to it, and nothing if they can't. **Only when this computer learns something about that.**
+    /// Otherwise two of them that don't know the same would change it for ever, each because of the other.
+    fn shared(&self, entry: &Entry, item: &Item) -> Option<(String, Option<Secret>)> {
+        let is_own = self.is_own(&item.key);
+        let is_news = !self.known.items.contains_key(&item.key)
+            || self.known.own.get(item.key.vault()) != Some(&is_own)
+            || entry.common.vault != item.vault;
+        let name = if is_own { "" } else { item.vault.as_str() };
+        let is_other = !self.own.is_empty() && is_news && entry.text(SHARED) != name;
+        is_other.then(|| {
+            let name = Some(Secret::new(name)).filter(|name| !name.is_empty());
+            (SHARED.into(), name)
+        })
     }
 
     fn stays(&mut self, id: &Id, stays: Vec<Why>) {
@@ -952,50 +1001,105 @@ impl Look<'_> {
         };
     }
 
-    /// Its item is gone. Gives it back if somebody has changed something here that counts more.
-    fn goes(&mut self, id: &Id, is_twice: bool) -> Result<Option<Id>, Trouble> {
-        let Some(entry) = self.here.entry(id)? else {
+    /// Its item is gone. Gives it back if somebody has changed something here that counts more. `twin` is another entry for the same login.
+    fn goes(&mut self, id: &Id, twin: Option<&Id>) -> Result<Option<Id>, Trouble> {
+        let entry = self.here.entry(id)?;
+        let Some(entry) = entry.filter(|entry| !entry.is_deleted()) else {
             return Ok(None);
         };
         // Only logins can go there again. Everything else is in **Deleted**, with what was changed.
-        if entry.has_changed_something_important() && entry.kind == Kind::Login && !is_twice {
-            return Ok(Some(id.clone()));
+        if !entry.important_changes().is_empty() && entry.kind == Kind::Login {
+            let has_it = match twin {
+                Some(twin) => self.hands_on(&entry, twin)?,
+                None => false,
+            };
+            if !has_it {
+                return Ok(Some(id.clone()));
+            }
+        }
+        if entry.has_something_only_here() {
+            self.settles(id, State::OnlyHere, Why::OnlyHere)?;
+            return Ok(None);
         }
         let mut step = Step::new(id, Some(entry.state), self.now);
         step.deletes = true;
         step.notes.push(note_of_state(State::Gone));
-        let Some(state) = self.here.apply(step)? else {
+        let Applied::Yes(state) = self.here.apply(step)? else {
             return Ok(None);
         };
         self.outcome.came += 1;
+        self.known.did(Much::DeletedThere, id, self.now);
         if let Some(key) = entry.common.key() {
             self.known.items.remove(key);
+            self.known.gone.remove(key);
         }
         self.known.stays.remove(id);
         self.known.settled.insert(id.clone(), state);
         Ok(None)
     }
 
+    /// The twin gets what somebody has typed into an entry whose item is gone, and the next look sends it. `false` if the twin has something
+    /// else there: then they aren't the same, and both stay.
+    fn hands_on(&mut self, entry: &Entry, twin: &Id) -> Result<bool, Trouble> {
+        let Some(twin) = self.here.entry(twin)? else {
+            return Ok(false);
+        };
+        let mut new = entry.important_changes();
+        new.retain(|(name, text)| twin.text(name) != text.reveal());
+        if twin.is_deleted() || !new.iter().all(|(name, _)| entry.had_the_same(&twin, name)) {
+            return Ok(false);
+        }
+        let times = new.iter().filter_map(|(name, _)| entry.fields.get(name));
+        let Some(at) = times.map(|field| field.since).max() else {
+            return Ok(true);
+        };
+        let mut step = Step::new(&twin.id, Some(twin.state), at);
+        let new = new.into_iter();
+        step.take = new.map(|(name, text)| (name, Some(text))).collect();
+        Ok(matches!(self.here.apply(step)?, Applied::Yes(_)))
+    }
+
     /// The logins that aren't there yet. SSH keys, tokens, projects and notes only live there if they came from there.
-    fn up(
-        &self,
-        entries: &[Short],
-        linked: &BTreeMap<Key, Id>,
-        lines: &BTreeMap<Key, Line>,
-    ) -> Vec<Id> {
-        let is_linked = |id: &Id| linked.values().any(|own| own == id);
-        let new = entries.iter().filter(|entry| {
-            // Who has brought back one that was gone didn't leave it to anybody else.
-            let is_back = entry.item_state == State::Gone;
+    fn up(&self, entries: &[Short], links: &Links, lines: &BTreeMap<Key, Line>) -> Up {
+        let mut up = Up::default();
+        let vaults: BTreeSet<&str> = lines
+            .keys()
+            .chain(self.away.keys())
+            .map(Key::vault)
+            .chain(self.own.iter().map(String::as_str))
+            .collect();
+        for entry in entries.iter().filter(|entry| !entry.is_deleted) {
+            let is_linked = links.of.values().any(|own| *own == entry.id);
+            let is_there = is_linked || self.key_of(entry, lines).is_some();
+            if is_there || matches!(entry.item_state, State::OnlyHere | State::NoVault) {
+                continue;
+            }
+            // It came with a file, and somebody has deleted the item before anybody has looked. Nobody wants that one back there.
+            let from = Key::of_origin(&entry.from).filter(|_| entry.item.is_none());
+            let was_deleted = from.is_some_and(|key| {
+                vaults.contains(key.vault())
+                    && !self.unread.contains(key.vault())
+                    && !lines.contains_key(&key)
+                    && !self.away.contains_key(&key)
+            });
+            // Who has brought it back here didn't leave it to anybody else.
+            let is_back = matches!(entry.item_state, State::Gone | State::PutAway);
             let is_ripe =
                 entry.is_own || is_back || self.now.duration_since(entry.made) > OTHERS_AFTER;
-            entry.kind == Kind::Login
-                && !entry.is_deleted
-                && self.key_of(entry, lines).is_none()
-                && !is_linked(&entry.id)
-                && (is_ripe || !self.known.has_begun)
-        });
-        new.map(|entry| entry.id.clone()).collect()
+            match entry.kind {
+                Kind::Login if was_deleted => up.stays.push((entry.id.clone(), Why::NotThere)),
+                Kind::Login if is_ripe || !self.known.has_begun => up.go.push(entry.id.clone()),
+                Kind::Login => {}
+                _ if entry.item_state == State::PutAway => {
+                    up.stays.push((entry.id.clone(), Why::Archived));
+                }
+                _ if entry.item_state == State::Gone || was_deleted => {
+                    up.stays.push((entry.id.clone(), Why::NotThere));
+                }
+                _ => {}
+            }
+        }
+        up
     }
 
     fn sends(&mut self, changed: Vec<Work>, new: impl Iterator<Item = Id>) -> Result<(), Trouble> {
@@ -1042,7 +1146,7 @@ impl Look<'_> {
         Ok(())
     }
 
-    /// If somebody has changed it at the same moment, it begins anew with what is there now. So what they typed comes here first.
+    /// If somebody has changed it since it was read, it begins anew with what is there now. So what they typed comes here first.
     fn sends_it(&mut self, mut work: Work) -> Result<(), Trouble> {
         for _ in 1..TRIES {
             let (id, key) = (work.id.clone(), work.item.key.clone());
@@ -1050,8 +1154,11 @@ impl Look<'_> {
                 Err(Trouble::Faster) => {}
                 done => return done,
             }
-            let item = self.item(&key)?;
-            self.read.insert(key.clone());
+            let read = self.kept.get(&key).filter(|_| self.read.contains_key(&key));
+            let item = match read.cloned() {
+                Some(item) => item,
+                None => self.item(&key)?,
+            };
             self.known.items.remove(&key);
             let next = self.work(&id, item)?;
             let next = next.map(|next| self.comes(next)).transpose()?;
@@ -1071,27 +1178,23 @@ impl Look<'_> {
             does,
             ..
         } = work;
-        if does == Does::Archives {
-            self.there.write(&Write::Archive {
-                key: item.key.clone(),
-            })?;
-            let mut step = Step::new(&id, Some(entry.state), item.changed);
-            step.notes.push(note_of_state(State::Archived));
-            let state = self.here.apply(step)?;
-            self.outcome.went += 1;
-            // Its new version comes with the next list.
-            self.kept.remove(&item.key);
-            self.known.settled.extend(state.map(|state| (id, state)));
-            return Ok(());
-        }
-        if !self.read.contains(&item.key) {
+        let version = item.version;
+        let is_fresh = |read: &usize| self.requests < read + FRESH;
+        if !self.read.get(&item.key).is_some_and(is_fresh) {
             item = self.item(&item.key)?;
+        }
+        if does == Does::Archives {
+            return self.puts_away(&id, entry, &item, item.version == version);
+        }
+        if item.version != version {
+            self.kept.insert(item.key.clone(), item);
+            return Err(Trouble::Faster);
         }
         let Some(entry) = self.here.entry(&id)? else {
             return Ok(());
         };
         let merged = self.merge(&entry, &item);
-        if merged.send.is_empty() || entry.is_deleted {
+        if merged.send.is_empty() || entry.is_deleted() {
             // Somebody else was faster. The next look sees it as it is.
             self.known.items.remove(&item.key);
             self.kept.remove(&item.key);
@@ -1101,9 +1204,15 @@ impl Look<'_> {
             key: item.key.clone(),
             fields: merged.send.clone(),
         };
-        let after = self.there.write(&write)?;
+        let after = self.ask().write(&write).inspect_err(|_| {
+            // What was read before says nothing any more.
+            self.read.remove(&item.key);
+        })?;
         self.outcome.went += 1;
         self.kept.remove(&item.key);
+        if merged.sends(field::PASSWORD) {
+            self.known.did(Much::PasswordsHere, &id, self.now);
+        }
         // One version more is this change. More than that is somebody at the same moment.
         let is_alone = after.version == item.version + 1;
         let after = match self.known.has_written {
@@ -1115,7 +1224,80 @@ impl Look<'_> {
             return Err(Trouble::ChangedMore);
         }
         self.known.has_written = true;
-        self.takes_answer(&id, Some(&item), &after, &merged.sends, !is_alone)
+        if is_alone {
+            self.known.keeps_login.remove(&id);
+            return self.takes_answer(&id, Some(&item), &after, &merged.sends, false);
+        }
+        let is_mixed = is_mixed(&item, &after, &merged.send);
+        if is_mixed {
+            self.known.keeps_login.insert(id.clone());
+        }
+        self.takes_answer(&id, Some(&item), &after, &merged.sends, true)?;
+        if is_mixed {
+            self.mends_login(&id, &after)?;
+        }
+        // `op` writes over what is there, and says nothing about it. Earlier passwords are in the history of the item, and nothing else is.
+        let mut stays = self.known.stays.remove(&id).unwrap_or_default();
+        stays.push(Why::SameMoment);
+        self.stays(&id, stays);
+        Ok(())
+    }
+
+    /// The user name goes there, too. If that doesn't work now, the next look does it, because of [`Known::keeps_login`].
+    fn mends_login(&mut self, id: &Id, item: &Item) -> Result<(), Trouble> {
+        let entry = self.here.entry(id)?;
+        let Some(entry) = entry.filter(|entry| !entry.is_deleted()) else {
+            return Ok(());
+        };
+        let merged = self.merge(&entry, item);
+        if !merged.send.is_empty() {
+            let write = Write::Change {
+                key: item.key.clone(),
+                fields: merged.send.clone(),
+            };
+            let after = self.ask().write(&write)?;
+            self.takes_answer(id, Some(item), &after, &merged.sends, false)?;
+        }
+        self.known.keeps_login.remove(id);
+        Ok(())
+    }
+
+    /// The entry was deleted here. `is_same`: nothing has happened to the item since somebody has decided that.
+    fn puts_away(
+        &mut self,
+        id: &Id,
+        entry: Entry,
+        item: &Item,
+        is_same: bool,
+    ) -> Result<(), Trouble> {
+        let own = self.here.entry(id)?;
+        if !is_same || !own.is_some_and(|own| own.is_deleted() && own.state == entry.state) {
+            // It is here again, or the phone has changed it. The next look sees both as they are.
+            self.known.items.remove(&item.key);
+            self.kept.remove(&item.key);
+            return Ok(());
+        }
+        self.known.archiving.insert(id.clone());
+        self.ask().write(&Write::Archive {
+            key: item.key.clone(),
+        })?;
+        self.outcome.went += 1;
+        self.known.did(Much::DeletedHere, id, self.now);
+        // Its new version comes with the next list.
+        self.kept.remove(&item.key);
+        for _ in 0..TRIES {
+            let Some(own) = self.here.entry(id)? else {
+                break;
+            };
+            let mut step = Step::new(id, Some(own.state), item.changed);
+            step.notes.push(note_of_state(State::PutAway));
+            if let Some(state) = self.here.apply(step)?.state() {
+                self.known.archiving.remove(id);
+                self.known.settled.insert(id.clone(), state);
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// The item as it is after a change of ours. That isn't something that has come. **Only this moment knows what was sent,** so if somebody types
@@ -1135,7 +1317,7 @@ impl Look<'_> {
             };
             if before.is_none() {
                 // It begins anew with this item. What it had in common with one that is gone says nothing.
-                entry.common = Default::default();
+                entry.common.fields.clear();
             }
             let merged = self.merge_answer(&entry, before, after, sent);
             self.comes(Work {
@@ -1147,7 +1329,8 @@ impl Look<'_> {
                 does: Does::Merges,
                 was_disturbed,
             })?;
-            if self.known.items.get(&after.key) == Some(&after.version) {
+            let is_done = self.known.items.get(&after.key) == Some(&after.version);
+            if is_done || self.known.unreadable.contains_key(&after.key) {
                 break;
             }
         }
@@ -1156,24 +1339,25 @@ impl Look<'_> {
     }
 
     fn item(&mut self, key: &Key) -> Result<Item, Trouble> {
-        match self.there.get(std::slice::from_ref(key))?.pop() {
-            Some(Got::Item(item)) if item.key == *key => Ok(*item),
-            _ => Err(Trouble::Other(
-                "An item of 1Password can’t be read any more.".into(),
-            )),
-        }
+        self.get(std::slice::from_ref(key))?
+            .pop()
+            .flatten()
+            .ok_or_else(|| Trouble::Other("An item of 1Password can’t be read any more.".into()))
     }
 
     fn send_new(&mut self, id: &Id) -> Result<(), Trouble> {
-        let Some(entry) = self.here.entry(id)? else {
+        // Somebody can have deleted it while others went there.
+        let entry = self.here.entry(id)?;
+        let Some(entry) = entry.filter(|entry| !entry.is_deleted()) else {
             return Ok(());
         };
         let write = Write::New {
             mark: id.clone(),
             item: draft(&entry, &self.known.vaults),
         };
-        let item = self.there.write(&write)?;
+        let item = self.ask().write(&write)?;
         self.outcome.went += 1;
+        self.known.did(Much::NewHere, id, self.now);
         self.takes_answer(id, None, &item, &entry.sums(), false)
     }
 
@@ -1183,19 +1367,26 @@ impl Look<'_> {
         linked: &BTreeMap<Key, Id>,
         entries: &[Short],
     ) {
-        let is_there = |id: &Id| {
-            entries.iter().any(|entry| entry.id == *id) || linked.values().any(|own| own == id)
-        };
-        let unread = std::mem::take(&mut self.unread);
-        let stays = |key: &Key| lines.contains_key(key) || unread.contains(key.vault());
-        self.known.items.retain(|key, _| stays(key));
-        self.known.seen.retain(|key, _| stays(key));
-        self.known
-            .unreadable
-            .retain(|key, _| lines.contains_key(key));
-        self.known.settled.retain(|id, _| is_there(id));
-        self.known.stays.retain(|id, _| is_there(id));
-        self.known.not_taken.retain(|id, _| is_there(id));
+        let known = &mut *self.known;
+        let short_of = |id: &Id| entries.iter().find(|entry| entry.id == *id);
+        let is_there = |id: &Id| short_of(id).is_some() || linked.values().any(|own| own == id);
+        let stays = |key: &Key| lines.contains_key(key) || self.unread.contains(key.vault());
+        known.items.retain(|key, _| stays(key));
+        known.seen.retain(|key, _| stays(key));
+        known.unreadable.retain(|key, _| lines.contains_key(key));
+        known.again.retain(|key, _| lines.contains_key(key));
+        known.gone.retain(|key| !lines.contains_key(key));
+        known.settled.retain(|id, _| is_there(id));
+        known.not_taken.retain(|id, _| is_there(id));
+        known.archiving.retain(|id| is_there(id));
+        known.keeps_login.retain(|id| is_there(id));
+        // Nobody has to know what isn't the same about one that is deleted.
+        let is_deleted = |id: &Id| short_of(id).is_some_and(|entry| entry.is_deleted);
+        known.stays.retain(|id, _| is_there(id) && !is_deleted(id));
+        for line in lines.values().chain(self.away.values()) {
+            let is_own = self.own.contains(line.key.vault());
+            known.own.insert(line.key.vault().into(), is_own);
+        }
         let same = linked
             .iter()
             .filter(|(key, _)| self.known.items.contains_key(*key));
@@ -1206,7 +1397,10 @@ impl Look<'_> {
                 .find(|(_, own)| *own == id)
                 .map(|(key, _)| key);
             let line = key.and_then(|key| lines.get(key));
-            line.map(|line| line.title.clone()).unwrap_or_default()
+            let own = short_of(id).map(|entry| entry.title.clone());
+            line.map(|line| line.title.clone())
+                .or(own)
+                .unwrap_or_default()
         };
         let own = self.known.stays.iter().flat_map(|(id, stays)| {
             stays.iter().map(|why| Stay {
@@ -1217,35 +1411,29 @@ impl Look<'_> {
         });
         let unreadable = self.known.unreadable.keys().filter_map(|key| {
             let line = lines.get(key)?;
-            // What is there already is in the archive for its entry, too.
-            let is_known = line.is_archived && linked.contains_key(key);
-            (!is_known).then(|| Stay {
-                id: None,
+            let why = self.known.again.get(key).and_then(|it| it.why.clone());
+            let id = linked.get(key).filter(|id| short_of(id).is_some());
+            let is_from_app = line.is_archived && line.changed.is_some();
+            // Its entry says that it is in the archive.
+            (!is_from_app || id.is_none()).then(|| Stay {
+                id: id.cloned(),
                 title: line.title.clone(),
-                why: match line.is_archived {
+                why: why.unwrap_or(match is_from_app {
                     true => Why::OnlyInArchive,
                     false => Why::Unreadable,
-                },
+                }),
             })
         });
-        self.outcome.stays = own.chain(unreadable).collect();
+        self.outcome.stays.extend(own.chain(unreadable));
     }
 }
 
-fn is_same_login(one: &Short, other: &Short) -> bool {
-    let site = |entry: &Short| {
-        let site = entry
-            .websites
-            .first()
-            .map(|site| host(site))
-            .unwrap_or_default();
-        site.to_ascii_lowercase()
-    };
-    one.id != other.id
-        && (&one.kind, &other.kind) == (&Kind::Login, &Kind::Login)
-        && !site(one).is_empty()
-        && site(one) == site(other)
-        && one.user == other.user
+/// What would go there as something new.
+#[derive(Default)]
+struct Up {
+    go: Vec<Id>,
+    /// What isn't there either, and stays here.
+    stays: Vec<(Id, Why)>,
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -1257,6 +1445,9 @@ enum Sends {
 /// Passwords from the history of the item that nobody here knows.
 fn older(entry: &Entry, item: &Item, merged: &Merged) -> Vec<Secret> {
     let own = entry.fields.get(field::PASSWORD);
+    if own.is_some_and(|own| own.has_forgotten) {
+        return Vec::new();
+    }
     let now = own.and_then(|own| own.text.as_ref());
     let is_known = |text: &Secret| {
         let earlier = own.iter().flat_map(|own| &own.earlier);
@@ -1313,9 +1504,10 @@ fn draft(entry: &Entry, vaults: &BTreeSet<String>) -> Draft {
     }
 }
 
-fn preview(work: &[Work], up: &[Id]) -> Preview {
+fn preview(work: &[Work], up: &Up) -> Preview {
     let mut first = Preview {
-        go: up.len(),
+        go: up.go.len(),
+        only_here: up.stays.len(),
         ..Preview::default()
     };
     for one in work {

@@ -204,6 +204,11 @@ impl Model {
         self.known.as_deref().and_then(|name| self.computer(name))
     }
 
+    /// Somebody has typed the 24 words since the last connection.
+    pub fn has_new_words(&self) -> bool {
+        !self.words.is_empty() && matches!(self.keys, Load::Idle)
+    }
+
     /// Whether the entries of Doma Keys come along, if there are some.
     pub fn wants_keys(&self) -> bool {
         !self.without_keys
@@ -373,6 +378,13 @@ impl Model {
             Page::Keyboard => return None,
             Page::Network if self.is_online() => return None,
             Page::Network => "Connect to a network first.".into(),
+            Page::Repository
+                if self.versions.ready().is_some()
+                    && !self.words.is_empty()
+                    && self.keys.ready().is_none() =>
+            {
+                "Connect with your 24 words, or leave them empty.".into()
+            }
             Page::Repository => match (&self.versions, &self.offer) {
                 (Load::Ready(versions), _) if versions.is_empty() => {
                     "This repository has no versions yet.".into()

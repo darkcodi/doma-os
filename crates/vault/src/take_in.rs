@@ -323,7 +323,7 @@ impl Vault {
         let mut pairs = Vec::new();
         for (path, entry) in self
             .entries()
-            .filter(|(_, entry)| entry.deleted().is_none())
+            .filter(|(path, entry)| entry.deleted().is_none() && !self.newer.contains_key(*path))
         {
             let keys = keys_of(entry);
             let twin = keys

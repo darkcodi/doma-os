@@ -11,13 +11,16 @@
 //!
 //! So nobody has to remember what was sent, whether an answer arrived, or that another computer has done the same already. A user name and its
 //! password belong together: if both sides have changed something of the two, both come from the same side.
+//!
+//! **What only this side has never goes into a vault that others can read,** such as a one-time code for the login of the family. Another value
+//! of something that is there already does.
 
 use crate::names::{
-    Common, Had, Spot, State, Theirs, is_important, is_own_tag, is_shared, note_of_field,
-    note_of_state, note_of_vault, place_for, sum, with_own_tags,
+    Common, Had, SHARED, Spot, State, Theirs, is_important, is_own_tag, is_shared, note_of_field,
+    note_of_state, note_of_their_key, note_of_vault, place_for, sum, with_own_tags,
 };
 use doma_keys::one_password::{At, FAVORITE, Item, Put, Sort, Why};
-use doma_keys::{Id, Kind, Secret, field};
+use doma_keys::{Id, Kind, Secret, field, host};
 use jiff::Timestamp;
 use std::collections::{BTreeMap, BTreeSet};
 use zeroize::Zeroizing;
@@ -29,7 +32,8 @@ pub struct Entry {
     pub kind: Kind,
     /// Every field that there is or was.
     pub fields: BTreeMap<String, Field>,
-    pub is_deleted: bool,
+    /// Since when it is deleted.
+    pub deleted: Option<Timestamp>,
     pub common: Common,
     /// See [`crate::Short::state`].
     pub state: u64,
@@ -43,6 +47,10 @@ pub struct Field {
     pub since: Timestamp,
     /// The newest first.
     pub earlier: Vec<Secret>,
+    /// Somebody has typed this value, here or on another computer. It comes neither from a file nor from 1Password.
+    pub is_typed: bool,
+    /// Somebody had Doma forget what was there before.
+    pub has_forgotten: bool,
 }
 
 impl Entry {
@@ -52,10 +60,14 @@ impl Entry {
             id,
             kind,
             fields: BTreeMap::new(),
-            is_deleted: false,
+            deleted: None,
             common: Common::default(),
             state: 0,
         }
+    }
+
+    pub(crate) fn is_deleted(&self) -> bool {
+        self.deleted.is_some()
     }
 
     pub(crate) fn text(&self, name: &str) -> &str {
@@ -74,7 +86,8 @@ impl Entry {
             .filter_map(|(name, field)| Some((number(name)?, field)))
             .collect();
         own.sort_by_key(|(number, _)| *number);
-        let since = own.iter().map(|(_, field)| field.since).max()?;
+        let last = own.iter().max_by_key(|(_, field)| field.since)?.1;
+        let (since, is_typed) = (last.since, last.is_typed);
         let mut text = Zeroizing::new(String::new());
         for line in own.iter().filter_map(|(_, field)| field.text.as_ref()) {
             if !text.is_empty() {
@@ -86,6 +99,8 @@ impl Entry {
             text: Some(Secret::from(text)).filter(|text| !text.is_empty()),
             since,
             earlier: Vec::new(),
+            is_typed,
+            has_forgotten: false,
         })
     }
 
@@ -119,15 +134,70 @@ impl Entry {
         sums.collect()
     }
 
-    /// Whether somebody has changed a password, a code or a note here since both were the same.
-    pub(crate) fn has_changed_something_important(&self) -> bool {
+    /// The passwords, codes and notes that somebody has changed here since both were the same.
+    pub(crate) fn important_changes(&self) -> Vec<(String, Secret)> {
         let shared = self.shared();
-        let mut names = shared.iter().filter(|(name, _)| is_important(name));
-        names.any(|(name, field)| {
+        let names = shared.iter().filter(|(name, _)| is_important(name));
+        let changed = names.filter_map(|(name, field)| {
             let had = self.common.fields.get(name).map(|had| had.sum.as_str());
-            let text = field.text.as_ref().filter(|text| !text.is_empty());
-            text.is_some_and(|text| had.is_none_or(|had| self.sort_of(name, text, had).is_none()))
+            let text = field.text.as_ref().filter(|text| !text.is_empty())?;
+            let is_new = had.is_none_or(|had| self.sort_of(name, text, had).is_none());
+            is_new.then(|| (name.clone(), text.clone()))
+        });
+        changed.collect()
+    }
+
+    /// Whether `other` has what this one had there before somebody has changed it. Both are entries for the same login.
+    pub(crate) fn had_the_same(&self, other: &Entry, name: &str) -> bool {
+        let had = self.common.fields.get(name).map(|had| had.sum.as_str());
+        let theirs = Secret::new(other.text(name));
+        match had.filter(|had| !had.is_empty()) {
+            Some(had) => self.sort_of(name, &theirs, had).is_some(),
+            None => theirs.is_empty(),
+        }
+    }
+
+    /// Whether it has a secret that was never at 1Password, such as a passkey that Doma has made. **Then nothing over there may delete it.**
+    pub(crate) fn has_something_only_here(&self) -> bool {
+        let is_their_key = || {
+            let had = self.common.fields.get(field::PUBLIC_KEY);
+            let own = Secret::new(self.text(field::PUBLIC_KEY));
+            let is_same = |had: &Had| self.sort_of(field::PUBLIC_KEY, &own, &had.sum).is_some();
+            self.common.has_their_key && had.is_some_and(is_same)
+        };
+        let mut own = self.fields.iter().filter(|(name, field)| {
+            let has_text = field.text.as_ref().is_some_and(|text| !text.is_empty());
+            has_text && !is_shared(name) && *name != SHARED
+        });
+        own.any(|(name, _)| match name.as_str() {
+            field::PRIVATE_KEY => !is_their_key(),
+            name => doma_keys::is_secret(&self.kind, name),
         })
+    }
+
+    /// Whether both have exactly the same, and more than a title. Such as after somebody has taken everything along into another account.
+    pub(crate) fn has_the_same_content(&self, item: &Item) -> bool {
+        let is_empty =
+            |text: &Option<Secret>| text.as_ref().is_some_and(|text| text.reveal().is_empty());
+        let mut theirs = Theirs::of(item, &Common::default());
+        theirs
+            .fields
+            .retain(|name, spot| name != field::TAG && !is_empty(&spot.text));
+        let mut own = self.shared();
+        own.retain(|name, own| {
+            name != field::TAG && own.text.as_ref().is_some_and(|text| !text.is_empty())
+        });
+        let is_same = |name: &String, spot: &Spot| {
+            let sum_of = |text: Option<&Secret>| {
+                text.map(|text| sum(&self.id, name, spot.sort, text.reveal()))
+            };
+            let own = own.get(name).and_then(|own| sum_of(own.text.as_ref()));
+            own.is_some() && own == sum_of(spot.text.as_ref())
+        };
+        self.kind == theirs.kind
+            && own.len() > 1
+            && own.len() == theirs.fields.len()
+            && theirs.fields.iter().all(|(name, spot)| is_same(name, spot))
     }
 
     /// Whether this is the value with that checksum. What sort of field it was went with the item.
@@ -258,24 +328,49 @@ impl Pair<'_> {
         })
     }
 
-    /// Both have changed it. Whether ours counts: only if it is later than anything that has happened to the item. The first time, only if
-    /// theirs is one that this entry had before.
+    /// Both have changed it. Whether ours counts: only if it is later than anything that has happened to the item. The first time, somebody has
+    /// to have typed it, because the time of an import says nothing. Or theirs is one that this entry had before.
     fn ours_counts(&self, id: &Id, name: &str, item: &Item) -> bool {
         let Some(own) = self.own else { return false };
+        let is_later = own.since > item.changed;
+        let is_from_before =
+            |text: &Secret| sum(id, name, self.sort, text.reveal()) == self.their_sum;
         match self.had {
-            Some(_) => own.since > item.changed,
-            None => own
-                .earlier
-                .iter()
-                .any(|text| sum(id, name, self.sort, text.reveal()) == self.their_sum),
+            Some(_) => is_later,
+            None => is_later && own.is_typed || own.earlier.iter().any(is_from_before),
         }
+    }
+
+    fn had_nothing(&self) -> bool {
+        self.had.is_none_or(|had| had.sum.is_empty())
+    }
+
+    /// Nothing is there, and nothing was.
+    fn is_new_there(&self) -> bool {
+        self.had_nothing() && self.their_sum.is_empty()
+    }
+
+    /// One of the two has filled in what was missing on both.
+    fn is_filled_in(&self) -> bool {
+        self.had_nothing() && (self.own_sum.is_empty() || self.their_sum.is_empty())
     }
 }
 
 const LOGIN: [&str; 2] = [field::USER, field::PASSWORD];
 
-/// See [above](self). `item` was read a moment ago. `vaults` has the names of all vaults.
-pub(crate) fn merge(entry: &Entry, item: &Item, vaults: &BTreeSet<String>) -> Merged {
+/// What isn't in the item itself.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Around<'a> {
+    /// The names of all vaults.
+    pub vaults: &'a BTreeSet<String>,
+    /// Nobody else can write to its vault.
+    pub is_own: bool,
+    /// The phone was there in the same second, and now the item has its user name and our password. So ours count, both of them.
+    pub keeps_login: bool,
+}
+
+/// See [above](self). `item` was read a moment ago.
+pub(crate) fn merge(entry: &Entry, item: &Item, around: Around) -> Merged {
     let common = &entry.common;
     let theirs = Theirs::of(item, common);
     let mut own = entry.shared();
@@ -283,7 +378,7 @@ pub(crate) fn merge(entry: &Entry, item: &Item, vaults: &BTreeSet<String>) -> Me
     if let Some(tags) = own.get_mut(field::TAG) {
         let real = tags.text.iter().flat_map(|text| text.reveal().lines());
         let real: Vec<&str> = real
-            .filter(|tag| !is_own_tag(tag, item, common, vaults))
+            .filter(|tag| !is_own_tag(tag, item, common, around.vaults))
             .collect();
         tags.text = Some(Secret::new(real.join("\n")));
     }
@@ -325,18 +420,22 @@ pub(crate) fn merge(entry: &Entry, item: &Item, vaults: &BTreeSet<String>) -> Me
         pairs.insert(name.clone(), pair);
     }
 
-    // A user name of one side and a password of the other open nothing.
+    // A user name of one side and a password of the other open nothing. But a name that was missing until now belongs to any password.
+    let user = pairs.get(field::USER);
+    let is_pair = user.is_none_or(|user| !user.is_filled_in());
     let ways: Vec<Way> = LOGIN
         .iter()
         .filter_map(|name| pairs.get(*name)?.way())
         .collect();
     let ours_new = ways.iter().any(|way| *way != Way::Here);
     let theirs_new = ways.iter().any(|way| *way != Way::There);
-    let login_counts = (ours_new && theirs_new).then(|| {
+    let login_counts = (around.keeps_login || is_pair && ours_new && theirs_new).then(|| {
         let mut both = LOGIN
             .iter()
             .filter_map(|name| Some((name, pairs.get(*name)?)));
-        both.any(|(name, pair)| pair.way().is_some() && pair.ours_counts(&entry.id, name, item))
+        around.keeps_login
+            || both
+                .any(|(name, pair)| pair.way().is_some() && pair.ours_counts(&entry.id, name, item))
     });
 
     for (name, pair) in &pairs {
@@ -370,7 +469,11 @@ pub(crate) fn merge(entry: &Entry, item: &Item, vaults: &BTreeSet<String>) -> Me
         }
         if ours_counts {
             keeps_tags |= name == field::TAG;
-            match put(name, pair, &theirs, item) {
+            let can_go = match !around.is_own && pair.is_new_there() {
+                true => Err(Why::Shared(name.clone())),
+                false => put(name, pair, &theirs, item),
+            };
+            match can_go {
                 Ok(put) => {
                     merged.sends.push((name.clone(), pair.own_sum.clone()));
                     merged.send.push(put);
@@ -384,12 +487,16 @@ pub(crate) fn merge(entry: &Entry, item: &Item, vaults: &BTreeSet<String>) -> Me
         match name.as_str() {
             // Below, with those that only an entry has.
             field::TAG => {}
-            field::WEBSITE => merged.take.extend(lines(entry, name, pair.their_text())),
+            field::WEBSITE => {
+                let all = with_own_websites(&entry.id, pair);
+                merged.take.extend(lines(entry, name, all.as_ref()));
+            }
             field::PUBLIC_KEY => {
                 merged.take.push((name.clone(), pair.their_text().cloned()));
                 // One without the other is no key.
                 let private = theirs.private_key.clone();
                 merged.take.push((field::PRIVATE_KEY.into(), private));
+                merged.notes.push(note_of_their_key());
             }
             _ => merged.take.push((name.clone(), pair.their_text().cloned())),
         }
@@ -422,6 +529,28 @@ pub(crate) fn merge(entry: &Entry, item: &Item, vaults: &BTreeSet<String>) -> Me
         merged.notes.push(note_of_state(state));
     }
     merged
+}
+
+/// Their websites, and behind them those that are only here, because `op` can't add a second one.
+fn with_own_websites(id: &Id, pair: &Pair) -> Option<Secret> {
+    let theirs = pair.their_text().map(Secret::reveal).unwrap_or_default();
+    let own = pair.text().map(Secret::reveal).unwrap_or_default();
+    let own: Vec<&str> = own.lines().collect();
+    // What both had stands in front here.
+    let both_had = match pair.had.filter(|had| !had.sum.is_empty()) {
+        Some(had) => {
+            let is_it = |many: &usize| {
+                sum(id, field::WEBSITE, pair.sort, &own[..*many].join("\n")) == had.sum
+            };
+            (1..=own.len()).find(is_it).unwrap_or(own.len())
+        }
+        // Nobody knows. The first one of each side is the same site most of the time, only as another address.
+        None => 1,
+    };
+    let is_there = |site: &str| theirs.lines().any(|there| host(there) == host(site));
+    let only_here = own.iter().skip(both_had).filter(|site| !is_there(site));
+    let all: Vec<&str> = theirs.lines().chain(only_here.copied()).collect();
+    (!all.is_empty()).then(|| Secret::new(all.join("\n")))
 }
 
 /// `website`, `website 2` and so on for these lines. What is there already stays out, and what is too many is taken away.
@@ -511,7 +640,7 @@ pub(crate) fn merge_answer(
     before: Option<&Item>,
     after: &Item,
     sent: &[(String, String)],
-    vaults: &BTreeSet<String>,
+    around: Around,
 ) -> (Merged, BTreeMap<String, String>) {
     let of = |item: &Item| -> BTreeMap<String, Had> {
         let fields = Theirs::of(item, &entry.common).fields.into_iter();
@@ -547,7 +676,7 @@ pub(crate) fn merge_answer(
         notes.push((name, note_of_field(name, &had)));
         known.common.fields.insert(name.clone(), had);
     }
-    let mut merged = merge(&known, after, vaults);
+    let mut merged = merge(&known, after, around);
     merged.without_those(&not_taken);
     // It was already so in `known`, and nobody has written it down yet.
     for (name, note) in notes {
@@ -558,6 +687,16 @@ pub(crate) fn merge_answer(
         }
     }
     (merged, not_taken)
+}
+
+/// Whether the item has our new password now, and a user name that the phone has typed in the same second. The two open nothing.
+pub(crate) fn is_mixed(before: &Item, after: &Item, puts: &[Put]) -> bool {
+    let user = |item: &Item| {
+        let mut pieces = item.pieces.iter().filter(|piece| piece.sort == Sort::User);
+        pieces.find_map(|piece| piece.value.clone())
+    };
+    let sends = |sort: Sort| puts.iter().any(|put| put.sort == sort);
+    sends(Sort::Password) && !sends(Sort::User) && user(before) != user(after)
 }
 
 /// Whether nothing else of the item has changed with this write.

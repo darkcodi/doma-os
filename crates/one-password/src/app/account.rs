@@ -26,8 +26,12 @@ struct Vault {
     id: String,
     name: String,
     changes: Option<u64>,
-    is_own: bool,
+    /// `personal` for the built-in one.
+    kind: String,
 }
+
+/// The rights to make and to change an item, as the library of 1Password names them (`CreateItems`, `UpdateItems`).
+const WRITES: u64 = 128 | 64;
 
 /// It lives as long as Doma Keys is open. What it remembers only saves requests.
 pub struct App<'a> {
@@ -35,6 +39,8 @@ pub struct App<'a> {
     changes: Changes,
     /// The number of the owner's own vault. New ones go there.
     own: Option<String>,
+    /// Whether nobody else can write to a vault. It is asked once for each.
+    alone: BTreeMap<String, bool>,
     vaults: BTreeMap<String, Seen>,
     /// The version in which somebody has read an item last. A change is only written if it is still that one.
     read: BTreeMap<Key, u64>,
@@ -67,6 +73,7 @@ impl<'a> App<'a> {
             client: Client::new(connects, stops, times),
             changes: Changes::default(),
             own: None,
+            alone: BTreeMap::new(),
             vaults: BTreeMap::new(),
             read: BTreeMap::new(),
         }
@@ -86,11 +93,40 @@ impl<'a> App<'a> {
                 id: id.into(),
                 name: text(vault, "title").into(),
                 changes: vault.get("contentVersion").and_then(Value::as_u64),
-                is_own: kind == "personal",
+                kind: kind.into(),
             })
         };
         let all: Option<Vec<Vault>> = vaults.iter().map(vault).collect();
         all.ok_or(at_app(AtApp::NotUnderstood))
+    }
+
+    /// Whether nobody else can write to this vault. **If nobody says so, somebody can.**
+    fn is_alone(&mut self, vault: &Vault) -> Tried<bool> {
+        match vault.kind.as_str() {
+            "personal" => return Ok(true),
+            "userCreated" => {}
+            _ => return Ok(false),
+        }
+        if let Some(known) = self.alone.get(&vault.id) {
+            return Ok(*known);
+        }
+        let parameters = json!({ "vault_id": vault.id, "vault_params": { "accessors": true } });
+        let is_alone = match self.client.invoke("VaultsGet", parameters) {
+            Ok(answer) => {
+                let all = list(&answer, "access").iter();
+                let may_write = |one: &&Value| {
+                    let rights = one.get("permissions").and_then(Value::as_u64);
+                    rights.is_none_or(|rights| rights & WRITES != 0)
+                };
+                let writers: Vec<&Value> = all.filter(may_write).collect();
+                // The owner is the one. A group could have anybody in it.
+                matches!(&writers[..], [one] if text(one, "accessorType") == "user")
+            }
+            Err(Failed::Said(_)) => false,
+            Err(why) => return Err(why),
+        };
+        self.alone.insert(vault.id.clone(), is_alone);
+        Ok(is_alone)
     }
 
     fn lines(&mut self, vault: &Vault) -> Tried<Vec<Line>> {
@@ -132,6 +168,9 @@ impl<'a> App<'a> {
             .retain(|id, _| vaults.iter().any(|vault| vault.id == *id));
         let mut last = None;
         for vault in &vaults {
+            if self.is_alone(vault)? {
+                all.own.push(vault.id.clone());
+            }
             let known = self.vaults.get(&vault.id);
             let is_same = known
                 .is_some_and(|seen| Some(seen.changes) == vault.changes && seen.name == vault.name);
@@ -426,7 +465,7 @@ fn refused(why: Failed) -> Failed {
 }
 
 fn own_vault(vaults: &[Vault]) -> Option<String> {
-    let own = vaults.iter().filter(|vault| vault.is_own);
+    let own = vaults.iter().filter(|vault| vault.kind == "personal");
     own.map(|vault| vault.id.clone()).min()
 }
 
@@ -492,6 +531,7 @@ impl Account for App<'_> {
         }
         if name != self.client.account {
             self.vaults.clear();
+            self.alone.clear();
             self.read.clear();
             self.client.account = name.into();
         }

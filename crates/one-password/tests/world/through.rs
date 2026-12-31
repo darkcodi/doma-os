@@ -124,6 +124,7 @@ impl Through {
                 .iter()
                 .find(|one| one.id == *id)
                 .map_or(1, |one| one.changes),
+            is_shared: !phone.own.contains(id),
             is_closed: false,
             is_read_only: phone.read_only.contains(id),
         };
@@ -209,6 +210,8 @@ impl Between for Through {
             list.lines = lines.collect();
         }
         list.account = phone.account.clone();
+        // The app always knows its own vault, and some tests want nobody to know anything.
+        list.own.retain(|own| phone.own.contains(own));
         Ok(list)
     }
 
