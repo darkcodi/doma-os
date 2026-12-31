@@ -13,20 +13,20 @@ command = ["bash", "-c", "until doma-fake keys-wish save; do :; done"]
 
 [[step]]
 do = "wait"
-target = { name = "Not for this site" }
+target = { window = "notifications", name = "Not for this site" }
 timeout-ms = 20000
 
 [[step]]
 do = "check"
-target = { name = "Save" }
+target = { window = "notifications", name = "Save" }
 until = { disabled = false }
 
 [[step]]
 do = "click"
-target = { name = "Not for this site" }
+target = { window = "notifications", name = "Not for this site" }
 
 [[step]]
 do = "wait"
-target = { name = "Not for this site" }
+target = { window = "notifications", name = "Not for this site" }
 until = { gone = true }
 timeout-ms = 5000

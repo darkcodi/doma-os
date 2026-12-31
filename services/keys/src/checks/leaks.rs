@@ -1,5 +1,5 @@
 //! Whether a password is in the leaks of others: [Have I Been Pwned](https://haveibeenpwned.com/API/v3#SearchingPwnedPasswordsByRange) gives
-//! the rest of every checksum that begins with five letters, about a thousand of them. **Nothing here goes to the internet.** The window
+//! the rest of every checksum that begins with five letters, about two thousand of them. **Nothing here goes to the internet.** The window
 //! does, with the questions, and brings the answers as they are.
 
 use super::{passwords, since};

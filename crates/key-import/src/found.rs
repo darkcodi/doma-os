@@ -6,7 +6,7 @@ use zeroize::Zeroizing;
 
 pub struct Found {
     pub kind: Kind,
-    /// Where it is from, such as `1password:<id>`. Importing the same again changes the entry and makes no second one.
+    /// Where it is from, such as `1password:<vault>/<item>`. Importing the same again changes the entry and makes no second one.
     pub from: String,
     pub fields: Vec<(String, Zeroizing<String>)>,
     /// Earlier values, with the second since 1970 when each of them stopped to count.

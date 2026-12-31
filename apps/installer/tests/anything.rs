@@ -44,6 +44,7 @@ fn anything(dice: &mut Dice, late: bool) -> Act {
             dice.pick(&["", "git@codeberg.org:studio/doma-profile.git"])
                 .into(),
         ),
+        14 if dice.roll(3) == 0 => Act::Words(Secret::new(dice.pick(&["", secret]))),
         14 => Act::Connect,
         15 => Act::PickVersion(dice.pick(&["9f3c1d2", "41b7e90", "nonsense"]).into()),
         16 => Act::PickComputer(dice.pick(&["desktop", "thinkpad", "nobody"]).into()),

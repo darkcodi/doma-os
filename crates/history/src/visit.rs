@@ -293,6 +293,8 @@ impl Repository {
             version: turn.shown(turn.commit_of(&id)?, turn.current()?.as_ref(), local, reach),
             differences,
             older_apps,
+            // It knows nothing of systems.
+            leaves_doma_keys: false,
             restart: None,
         })
     }

@@ -32,6 +32,9 @@ pub const NETWORK_LOOK: &str = "installer.network.look";
 pub const NETWORK_SHOW: &str = "installer.network.show";
 
 pub const REPOSITORY_ADDRESS: &str = "installer.repository.address";
+pub const REPOSITORY_WORDS: &str = "installer.repository.words";
+pub const REPOSITORY_KEYS: &str = "installer.repository.keys";
+pub const REPOSITORY_BRING: &str = "installer.repository.bring-keys";
 pub const REPOSITORY_KEY: &str = "installer.repository.key";
 pub const REPOSITORY_COPY_KEY: &str = "installer.repository.copy-key";
 pub const REPOSITORY_CONNECT: &str = "installer.repository.connect";

@@ -340,6 +340,8 @@ impl Visit {
     }
 
     fn hear(self: Arc<Self>, asked: FromPage) {
+        // Without what is in it.
+        tracing::debug!("Firefox says {:?}, form {}.", asked.ask, asked.form);
         match asked.ask {
             Ask::Field | Ask::Button => self.later(asked, Visit::at_field),
             Ask::Away => self.close_list(&asked),
