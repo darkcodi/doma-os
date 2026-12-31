@@ -195,6 +195,17 @@ fn elsewhere(sign_in: &'static str, connection: &'static [&'static str]) -> Chai
 }
 
 #[test]
+fn a_terminal_that_a_program_has_opened_doesnt_count() {
+    let typed = |limit| {
+        let chain = in_terminal(|all| at(all, 2923).limit = limit);
+        chain.typed()
+    };
+    assert!(typed(819_200), "an earlier session manager lowers nothing");
+    assert!(typed(MARK));
+    assert!(!typed(UNASKED));
+}
+
+#[test]
 fn a_console_and_another_computer_count_too() {
     let console = elsewhere("login", &[]);
     assert_eq!(console.end, End::Console);
@@ -294,14 +305,12 @@ fn a_permission_ends_where_something_is_built_or_installed() {
     // A build script can turn into something else, and then only Cargo is left of it.
     assert!(!covered("/nix/store/r/bin/cargo", &["cargo", "build"]));
     assert!(!covered("/nix/store/m/bin/make", &["make", "install"]));
-    assert!(!covered("/nix/store/b/bin/bun", &["bun", "install"]));
+    const NODE: &str = concat!("/nix/store/n/bin/", "node");
+    const BUN: &str = concat!("/nix/store/b/bin/", "bun");
+    assert!(!covered(BUN, &["", "install"]));
     assert!(!covered(
-        "/nix/store/n/bin/node",
-        &[
-            "node",
-            "/nix/store/n/lib/node_modules/npm/bin/npm-cli.js",
-            "ci"
-        ]
+        NODE,
+        &["", "/nix/store/n/lib/node_modules/npm/bin/npm-cli.js", "ci"]
     ));
 }
 

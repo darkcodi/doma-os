@@ -50,6 +50,8 @@ pub enum Rank {
     Own,
     /// An app that somebody has installed.
     App,
+    /// The same, but another program has opened it, and not the owner.
+    Unasked,
 }
 
 impl Rank {
@@ -69,7 +71,7 @@ impl Rank {
         let (usual, offset) = match self {
             Rank::Compositor | Rank::Part => return None,
             Rank::Own => (200, 1),
-            Rank::App => (300, 2),
+            Rank::App | Rank::Unasked => (300, 2),
         };
         // 1000 is reserved for helpers.
         Some((ours + offset).clamp(usual, 999).to_string())
@@ -112,7 +114,11 @@ pub fn start(program: &Program) -> io::Result<Started> {
     let ours = std::fs::read_to_string("/proc/self/oom_score_adj").unwrap_or_default();
     let mark = program.rank.mark(ours.trim().parse().unwrap_or(0));
     let may_be_on_time = program.rank == Rank::Compositor;
-    let is_doma = program.rank != Rank::App;
+    let limit = match program.rank {
+        Rank::App => Some(doma_who::MARK),
+        Rank::Unasked => Some(doma_who::UNASKED),
+        _ => None,
+    };
     let us = rustix::process::getpid();
     let prepare = move || {
         for &fd in &descriptors {
@@ -129,16 +135,16 @@ pub fn start(program: &Program) -> io::Result<Started> {
             };
             let _ = setrlimit(Resource::Rtprio, none);
         }
-        if !is_doma {
+        if let Some(most) = limit {
             // The guard believes parts of Doma that the owner has clicked. An app could turn into one, after somebody else got its
             // connections. This stays with it (`crates/who`).
-            let mut limit = rustix::process::getrlimit(Resource::Msgqueue);
-            let lower = |most: Option<u64>| {
-                Some(most.map_or(doma_who::MARK, |most| most.min(doma_who::MARK)))
+            let now = rustix::process::getrlimit(Resource::Msgqueue);
+            let lower = |now: Option<u64>| Some(now.map_or(most, |now| now.min(most)));
+            let lower = Rlimit {
+                current: lower(now.current),
+                maximum: lower(now.maximum),
             };
-            limit.current = lower(limit.current);
-            limit.maximum = lower(limit.maximum);
-            setrlimit(Resource::Msgqueue, limit)?;
+            setrlimit(Resource::Msgqueue, lower)?;
         }
         if let Some(mark) = &mark {
             put(c"/proc/self/oom_score_adj", mark.as_bytes());
@@ -339,6 +345,38 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(collect(started.pid), exit, "{script}");
+        }
+    }
+
+    /// The guard tells apps from parts of Doma by it (`crates/who`), also after they have turned into something else.
+    #[tokio::test]
+    async fn an_app_never_gets_rid_of_its_mark() {
+        let folder = tempfile::tempdir().unwrap();
+        let environment = Environment::new();
+        let limit = async |rank: Rank| {
+            let script = r#"ulimit -Hq unlimited 2>/dev/null || true
+exec /bin/sh -c 'while read -r line; do case $line in "Max msgqueue"*) echo "$line" >limit ;; esac; done </proc/self/limits'"#;
+            let started = start(&Program {
+                path: Path::new("/bin/sh"),
+                arguments: &["-c".into(), script.into()],
+                environment: &environment,
+                folder: folder.path(),
+                descriptors: &[],
+                belongs_to_us: false,
+                rank,
+            })
+            .unwrap();
+            end_of(started.end).await;
+            collect(started.pid);
+            let line = std::fs::read_to_string(folder.path().join("limit")).unwrap();
+            line.split_whitespace().nth(4).unwrap().to_owned()
+        };
+        assert_eq!(limit(Rank::App).await, doma_who::MARK.to_string());
+        assert_eq!(limit(Rank::Unasked).await, doma_who::UNASKED.to_string());
+        let own = rustix::process::getrlimit(Resource::Msgqueue).maximum;
+        for ours in [Rank::Own, Rank::Part] {
+            let kept = limit(ours).await;
+            assert_eq!(kept.parse().ok(), own, "{kept}");
         }
     }
 

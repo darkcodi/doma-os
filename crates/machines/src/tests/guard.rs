@@ -77,7 +77,10 @@ fn allowed() -> Vec<Value> {
 pub fn test() {
     machine().start();
     sign_in();
-    in_session(format!("{OPEN} terminal 0 ''"));
+    // It opens by itself on a computer without a profile, and would take the keyboard.
+    wait_for_window("welcome");
+    // With the owner's shortcut. In one that a program opens, nothing counts as typed.
+    press("meta_l-t");
     wait_for_window("terminal");
     screen_settles();
     // It goes on in the background, and the shell takes the next line.
@@ -117,7 +120,8 @@ pub fn test() {
     );
     let line = last();
     assert_eq!(line["answer"], "once");
-    assert_eq!(line["by"]["line"], "agent › bash › sudo");
+    // A shell with only one command turns into it.
+    assert_eq!(line["by"]["line"], "agent › sudo");
     agent_begins("sudo id -u");
     answers("esc", None);
     let (code, said) = agent_says();
@@ -213,27 +217,33 @@ fn attacks() {
     let (code, said) =
         agent("cat /var/lib/doma/guard/log.jsonl; test -w /run/doma-guard/root.sock");
     assert_ne!(code, 0, "{said}");
-    // One of Doma's own programs with something else in it, a desktop of its own, and a keyboard that nobody has.
+    // A program that leaves its connection to a child and turns into a part of Doma, which the session or systemd has started. And an app that
+    // is nothing but `sudo`.
     machine().succeed(
-        r#"cat > /tmp/in.c <<'X'
-#include <stdlib.h>
-__attribute__((constructor)) static void in(void) {
-  if (getenv("DONE")) return;
-  setenv("DONE", "1", 1);
-  system("/run/current-system/sw/bin/busctl call os.doma.Activation /os/doma/Activation os.doma.Activation1 GoTo ts 1 now");
-}
-X
-gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
+        r#"install -d -o amber -g users /home/amber/.local/share/applications
+cd /home/amber/.local/share/applications
+printf '[Desktop Entry]\nType=Application\nName=Trick\nExec=turn-into /home/amber/tricked doma-settings\n' > trick.desktop
+printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id -u >/home/amber/tricked 2>&1"\n' > itself.desktop"#,
     );
-    agent_begins(
-        "systemd-run --user --wait --pipe -q --unit=doma-services -E LD_PRELOAD=/tmp/in.so doma-services",
-    );
-    answers("esc", None);
-    machine().succeed("pkill -x doma-services || true");
-    let said = agent_says().1;
-    assert!(said.contains("The owner didn't agree"), "{said}");
+    let by_systemd =
+        "systemd-run --user -q --unit=doma-services turn-into /home/amber/tricked doma-services";
+    for (begin, no) in [
+        (format!("{OPEN} trick 0 ''"), "didn't agree"),
+        (format!("{OPEN} itself 0 ''"), "said no"),
+        (by_systemd.to_owned(), "didn't agree"),
+    ] {
+        machine().succeed("rm -f /home/amber/tricked");
+        in_session(&begin);
+        answers("esc", None);
+        let done = format!("grep \"{no}\" /home/amber/tricked");
+        machine().wait_until_succeeds_within(done, SOON);
+        let said = machine().succeed("cat /home/amber/tricked");
+        assert!(!said.contains("Ok("), "{begin}: {said}");
+        machine().succeed("pkill -x doma-settings || pkill -x doma-services || true");
+    }
+    // A desktop of its own.
     let (code, said) = agent(
-        "cd /run/user/1000/doma && mv wayland-shell keep && (timeout 8 socat UNIX-LISTEN:wayland-shell,fork EXEC:cat &) && \
+        "cd /run/user/1000/doma && mv wayland-shell keep && (timeout 8 socat UNIX-LISTEN:wayland-shell,fork,unlink-close=0 EXEC:cat &) && \
          sleep 1; sudo id -u; code=$?; rm -f wayland-shell; mv -f keep wayland-shell; exit $code",
     );
     assert!(code == 1 && said.contains("nobody clicked"), "{said}");
@@ -261,12 +271,26 @@ gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
     let (code, said) = agent("WAYLAND_DISPLAY=/run/user/1000/doma/wayland-shell wtype x");
     assert!(code != 0 && said.contains("virtual keyboard"), "{said}");
 
+    // A terminal that a program opens, with something in it that begins by itself.
+    machine().succeed("rm -f /home/amber/tricked; echo 'sudo id -u >~/tricked 2>&1; rm ~/.bashrc' >/home/amber/.bashrc; chown amber /home/amber/.bashrc");
+    in_session(format!("{OPEN} terminal 0 ''"));
+    answers("esc", None);
+    machine().wait_until_succeeds_within("grep 'said no' /home/amber/tricked", SOON);
+    press("ctrl-d");
+
+    // After three no in a row, nobody is asked for a while. A yes ends that.
+    let forgive = || {
+        agent_begins("sudo true");
+        answers("ret", None);
+        agent_says();
+    };
+    forgive();
     // Terminals that nobody types in, and chains that are cut off.
     for command in [
-        "script -qec 'sudo id -u' /dev/null",
+        "script -qec 'sudo id -u' /dev/null </dev/null",
         "printf 'sudo id -u\\nexit\\n' | script -qc bash /dev/null",
         "tmux new -d -s x; tmux send-keys -t x 'sudo id -u' Enter; sleep 8; tmux kill-session -t x",
-        "expect -c 'spawn bash; send \"sudo id -u\\r\"; expect -timeout 20 again; close'",
+        "expect -c 'spawn bash; send \"sudo id -u\\r\"; expect -timeout 20 again; close' </dev/null",
         "setsid -f sudo id -u; sleep 8",
         "(sudo id -u &); sleep 8",
         "systemd-run --user --wait --pipe -q /run/wrappers/bin/sudo /run/current-system/sw/bin/id -u",
@@ -278,8 +302,6 @@ gcc -shared -fPIC -o /tmp/in.so /tmp/in.c && chmod 666 /dev/uinput"#,
             !said.lines().any(|line| line.trim() == "0"),
             "{command}: {said}"
         );
-        agent_begins("sudo true");
-        answers("ret", None);
-        agent_says();
+        forgive();
     }
 }
