@@ -1,0 +1,212 @@
+//! The only member is a plain executable. Check the exact header and padding we
+//! wrote, so verification never has to interpret archive paths or links.
+use crate::{Program, manifest::LIMIT};
+use anyhow::{Context, Result, ensure};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::{Read, Write},
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::Command,
+};
+use tar::{Builder, EntryType, Header};
+use zstd::stream::{Decoder, Encoder};
+
+fn digest(mut input: impl Read) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            return Ok(hex::encode(hash.finalize()));
+        }
+        hash.update(&buffer[..n]);
+    }
+}
+
+fn size(path: &Path, max: u64) -> Result<u64> {
+    let info = fs::metadata(path).with_context(|| format!("cannot read {}", path.display()))?;
+    ensure!(
+        info.is_file() && (1..=max).contains(&info.len()),
+        "invalid file or size for {}",
+        path.display()
+    );
+    Ok(info.len())
+}
+
+fn elf(input: &mut impl Read) -> Result<[u8; 64]> {
+    let mut h = [0; 64];
+    input.read_exact(&mut h)?;
+    ensure!(
+        &h[..7] == b"\x7fELF\x02\x01\x01"
+            && matches!(u16::from_le_bytes([h[16], h[17]]), 2 | 3)
+            && h[18..20] == [62, 0]
+            && h[24..32] != [0; 8],
+        "expected an x86-64 ELF executable"
+    );
+    Ok(h)
+}
+
+// Inspect the loader, search paths and shared libraries without running any code
+// in the candidate. The Nix builder checks this again on the receiving end.
+fn runtime(path: &Path) -> Result<Vec<String>> {
+    elf(&mut File::open(path)?)?;
+    let result = Command::new("readelf")
+        .env("LC_ALL", "C")
+        .args(["-Wld", "--"])
+        .arg(path)
+        .output()
+        .context("could not run readelf")?;
+    ensure!(
+        result.status.success() && result.stderr.is_empty(),
+        "readelf rejected {}",
+        path.display()
+    );
+    let text = String::from_utf8(result.stdout)?;
+    let lines: Vec<_> = text
+        .lines()
+        .filter(|l| {
+            [
+                "Requesting program interpreter",
+                "(NEEDED)",
+                "(RUNPATH)",
+                "(RPATH)",
+            ]
+            .iter()
+            .any(|word| l.contains(word))
+        })
+        .map(str::to_owned)
+        .collect();
+    ensure!(
+        lines
+            .iter()
+            .any(|l| l.contains("Requesting program interpreter"))
+            && lines.iter().any(|l| l.contains("(NEEDED)")),
+        "missing dynamic loader or libraries"
+    );
+    Ok(lines)
+}
+
+fn header(name: &str, len: u64) -> Result<Header> {
+    let mut h = Header::new_ustar();
+    h.set_entry_type(EntryType::Regular);
+    h.set_path(format!("bin/{name}"))?;
+    h.set_size(len);
+    h.set_mode(0o555);
+    h.set_mtime(0);
+    h.set_uid(0);
+    h.set_gid(0);
+    h.set_cksum();
+    Ok(h)
+}
+
+pub(crate) fn prepare(
+    name: &str,
+    input: &Path,
+    base: &Path,
+    old: Option<&Program>,
+    bucket: &str,
+    dir: &Path,
+) -> Result<Option<Program>> {
+    // The checked package uses links. The Build Server must return a real binary.
+    let meta = fs::symlink_metadata(input)?;
+    ensure!(
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0,
+        "expected an executable file"
+    );
+    let original_len = size(input, 2 * 1024 * 1024 * 1024)?;
+    let base_len = size(base, LIMIT)?;
+    let required = runtime(base)?;
+    ensure!(
+        runtime(input)? == required,
+        "different loader or libraries in {name}"
+    );
+    let base_hash = digest(File::open(base)?)?;
+    if original_len == base_len && digest(File::open(input)?)? == base_hash {
+        return Ok(None);
+    }
+
+    let scratch = tempfile::tempdir_in(dir)?;
+    let binary = scratch.path().join(name);
+    ensure!(
+        Command::new("strip")
+            .args(["--strip-all", "-o"])
+            .arg(&binary)
+            .arg("--")
+            .arg(input)
+            .status()
+            .context("could not run strip")?
+            .success(),
+        "strip failed for {name}"
+    );
+    let unpacked_size = size(&binary, LIMIT)?;
+    ensure!(
+        runtime(&binary)? == required,
+        "strip changed the runtime of {name}"
+    );
+    let binary_sha256 = digest(File::open(&binary)?)?;
+    if binary_sha256 == base_hash {
+        return Ok(None);
+    }
+    if let Some(previous) = old
+        && previous.binary_sha256 == binary_sha256
+    {
+        ensure!(
+            previous.unpacked_size == unpacked_size,
+            "inconsistent previous size for {name}"
+        );
+        return Ok(Some(previous.clone()));
+    }
+
+    let packed = scratch.path().join("archive");
+    let mut tar = Builder::new(Encoder::new(File::create(&packed)?, 3)?);
+    tar.append(&header(name, unpacked_size)?, File::open(&binary)?)?;
+    tar.into_inner()?.finish()?.flush()?;
+    let file_size = size(&packed, LIMIT)?;
+    let sha256 = digest(File::open(&packed)?)?;
+    let archive = format!("{name}-{sha256}.tar.zst");
+    fs::rename(packed, dir.join(&archive))?;
+    Ok(Some(Program {
+        bucket: bucket.to_owned(),
+        archive,
+        sha256,
+        file_size,
+        binary_sha256,
+        unpacked_size,
+    }))
+}
+
+pub(crate) fn verify(name: &str, program: &Program, dir: &Path) -> Result<()> {
+    let path = dir.join(&program.archive);
+    ensure!(
+        size(&path, LIMIT)? == program.file_size && digest(File::open(&path)?)? == program.sha256,
+        "archive size or SHA-256 mismatch"
+    );
+    let mut input = Decoder::new(File::open(path)?)?;
+    input.window_log_max(24)?;
+    let length = program.unpacked_size;
+    let mut block = [0; 512];
+    input.read_exact(&mut block)?;
+    ensure!(
+        &block == header(name, length)?.as_bytes(),
+        "wrong archive member or metadata"
+    );
+
+    let mut binary = input.by_ref().take(length);
+    let h = elf(&mut binary)?;
+    ensure!(
+        digest(h.as_slice().chain(&mut binary))? == program.binary_sha256 && binary.limit() == 0,
+        "binary size or SHA-256 mismatch"
+    );
+
+    // Round the member up to a tar block, then allow exactly two end markers.
+    let padding = (length.next_multiple_of(512) - length) as usize + 1024;
+    let mut tail = [0; 1536];
+    input.read_exact(&mut tail[..padding])?;
+    ensure!(
+        tail == [0; 1536] && input.read(&mut block)? == 0,
+        "extra archive contents"
+    );
+    Ok(())
+}

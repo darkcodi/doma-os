@@ -83,7 +83,8 @@ impl App for Window {
 
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         let (sheet, ready) = (self.kind.sheet(), self.guard.is_ready());
-        view::sheet(&sheet, self.chosen, ready, window == BESIDE, cx)
+        let below = self.kind.below();
+        view::sheet(&sheet, &below, self.chosen, ready, window == BESIDE, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
@@ -116,6 +117,14 @@ impl App for Window {
             What::Select(rows) if event.id == view::LIST => {
                 // A click below the last row chooses nothing, and then the last one stays.
                 self.chosen = rows.single().unwrap_or(self.chosen);
+            }
+            What::Change(doma_toolkit::Value::Bool(on))
+                if event.id.starts_with("question.box.") =>
+            {
+                let at = event.id.strip_prefix("question.box.");
+                if let Some(at) = at.and_then(|at| at.parse().ok()) {
+                    self.kind.tick(at, on);
+                }
             }
             What::Change(doma_toolkit::Value::Bool(true)) => {
                 let at = event.id.strip_prefix("question.choice.");

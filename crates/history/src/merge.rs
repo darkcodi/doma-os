@@ -325,10 +325,14 @@ impl Merge<'_> {
                     &conflict.ours.to_string(),
                     &conflict.theirs.to_string(),
                 ]),
-                about: layers::is_answers(name)
-                    .then(|| crate::answers::label(&conflict.key))
-                    .flatten()
-                    .unwrap_or_else(|| label(&address)),
+                about: match () {
+                    () if layers::is_answers(name) => crate::answers::label(&conflict.key),
+                    () if layers::is_protected(name) => {
+                        Some(crate::protected::label(&conflict.key))
+                    }
+                    () => None,
+                }
+                .unwrap_or_else(|| label(&address)),
                 here: words(&address, &conflict.ours),
                 there: words(&address, &conflict.theirs),
                 from: (self.from)(name),

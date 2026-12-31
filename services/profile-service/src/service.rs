@@ -89,6 +89,8 @@ pub struct Service {
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::answers`].
     pub answers: crate::answers::Seen,
+    /// The state of [`crate::protected`].
+    pub protected: crate::protected::Turn,
     /// The state of [`crate::others`].
     pub others: Others,
     /// The state of [`crate::builds`].
@@ -269,6 +271,7 @@ impl Service {
             places,
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),
+            protected: crate::protected::Turn::default(),
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),

@@ -20,6 +20,7 @@ let
     cp -r --no-preserve=ownership ${inputs.self} $out
     chmod -R u+w $out
     rm $out/nix/programs.json
+    rm -f $out/nix/archives.json
     substituteInPlace $out/flake.nix --replace-fail 'outputs = inputs: import ./nix { inherit inputs; };' '
       outputs = inputs:
         let doma = import ./nix { inherit inputs; };

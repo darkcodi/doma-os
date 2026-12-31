@@ -1,0 +1,22 @@
+[package]
+name = "doma-programs"
+description = "Prepare and check the program archives of a Doma patch"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+default-run = "doma-programs"
+
+# Release tooling must not change the dependencies of any program we ship.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tar = { version = "0.4", default-features = false }
+tempfile = "3"
+zstd = { version = "0.13", default-features = false }

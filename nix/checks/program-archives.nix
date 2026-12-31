@@ -1,0 +1,157 @@
+# No network, release build or Rust toolchain. Use a small ELF file that is in the build
+# environment already. Even when malformed, a tar file must never choose a destination.
+{ pkgs }:
+let
+  inherit (pkgs) lib;
+  parse = import ../archives/manifest.nix { inherit lib; };
+  sha256 = lib.concatStrings (lib.replicate 64 "a");
+  entry = name: {
+    inherit sha256;
+    bucket = "programs-2";
+    archive = "${name}-${sha256}.tar.zst";
+    binarySha256 = sha256;
+    fileSize = 123;
+    unpackedSize = 456;
+  };
+  manifest = {
+    format = 1;
+    version = "0.2.8";
+    system = "x86_64-linux";
+    base = lib.substring 0 40 sha256;
+    baseNarHash = lib.fakeHash;
+    programs = { };
+  };
+  withApp = manifest // {
+    programs.doma-calculator = entry "doma-calculator";
+  };
+  changed = fields: manifest // { programs.doma-calculator = entry "doma-calculator" // fields; };
+  rejects = value: !(builtins.tryEval value).success;
+  drv = outPath: { inherit outPath; };
+  base = {
+    programs.doma-calculator = drv "calculator";
+    programs.doma-mail = drv "mail";
+    finished = [
+      (drv "whole")
+      (drv "menu")
+    ];
+  };
+  published = lib.genAttrs [ "calculator" "mail" "whole" "menu" ] (_: {
+    narHash = lib.fakeHash;
+  });
+  current = base // {
+    programs = base.programs // {
+      doma-calculator = drv "changed";
+    };
+    withPrograms =
+      replacements:
+      if replacements == { inherit (base.programs) doma-calculator; } then
+        drv "whole"
+      else
+        drv "different";
+  };
+  checked =
+    changes:
+    import ../archives/compatible.nix (
+      {
+        inherit
+          lib
+          current
+          base
+          published
+          ;
+        inherit (withApp) programs;
+        listed = published;
+      }
+      // changes
+    );
+  original = pkgs.runCommandLocal "archive-base" { } ''
+    mkdir -p "$out"/{bin,share/doma,share/dbus-1/services}
+    ln -s ${pkgs.coreutils}/bin/true "$out/bin/doma-calculator"
+    ln -s ${pkgs.coreutils}/bin/false "$out/bin/doma-explorer"
+    echo "Exec=$out/bin/doma-explorer" > "$out/share/dbus-1/services/example.service"
+  '';
+  unchanged = import ../archives/assemble.nix {
+    inherit pkgs manifest;
+    base = original;
+    manifestFile = builtins.toFile "archives.json" (builtins.toJSON manifest);
+    archives = { };
+  };
+in
+assert parse manifest == manifest && parse withApp == withApp;
+assert (parse (manifest // { programs.doma-mail = entry "doma-mail"; })).programs ? doma-mail;
+assert lib.all (value: rejects (parse value)) [
+  (manifest // { format = 2; })
+  (manifest // { system = "aarch64-linux"; })
+  (manifest // { base = "HEAD"; })
+  (manifest // { baseNarHash = "sha256-bad"; })
+  (manifest // { programs.doma-activation-helper = entry "doma-activation-helper"; })
+  (changed { bucket = "../programs"; })
+  (changed { archive = "doma-mail-${sha256}.tar.zst"; })
+  (changed { fileSize = -1; })
+  (changed { unpackedSize = 536870913; })
+  (changed { binarySha256 = "wrong"; })
+  (changed { url = "file:///tmp"; })
+];
+assert checked { } == base;
+assert rejects (checked {
+  programs = { };
+});
+assert rejects (checked {
+  listed = null;
+});
+assert rejects (checked {
+  listed = removeAttrs published [ "whole" ];
+});
+assert rejects (checked {
+  current = current // {
+    withPrograms = _: drv "changed-service";
+  };
+});
+assert unchanged.archives == [ ] && unchanged.archiveBase == original;
+pkgs.runCommandLocal "doma-program-archives" { base = original; } ''
+  export PATH=${
+    lib.makeBinPath [
+      pkgs.zstd
+      pkgs.binutils-unwrapped
+    ]
+  }:$PATH
+  test "$(readlink ${unchanged}/bin/doma-explorer)" = "$(readlink "$base/bin/doma-explorer")"
+  grep -Fx 'Exec=${unchanged}/bin/doma-explorer' ${unchanged}/share/dbus-1/services/example.service
+  test -s ${unchanged}/share/doma/archives.json
+
+  mkdir bin
+  export program=doma-calculator archive="$PWD/packed.tar.zst"
+  cp -L "$base/bin/$program" bin/
+  hash() { sha256sum "$1" | cut -d' ' -f1; }
+  pack() {
+    tar --format=ustar --zstd -cf "$archive" "$@"
+    export fileSize=$(stat -c %s "$archive") sha256=$(hash "$archive")
+    export unpackedSize=$(stat -c %s "bin/$program") binarySha256=$(hash "bin/$program")
+  }
+  unpack() { out="$PWD/$1" bash ${../archives/unpack.sh}; }
+  refused() {
+    if unpack "$1"; then echo "Accepted $1" >&2; exit 1; fi
+    test ! -x "$1/bin/$program"
+  }
+
+  pack "bin/$program"
+  unpack valid
+  cmp "valid/bin/$program" "$base/bin/$program"
+  test -x "valid/bin/$program"
+  fileSize=1 refused compressed-size
+  sha256=$binarySha256 refused compressed-hash
+  binarySha256=$sha256 refused binary-hash
+  unpackedSize=1 refused binary-size
+  touch extra
+  pack "bin/$program" extra
+  refused additional-member
+  pack extra
+  refused wrong-name
+  cp -f ${pkgs.bash}/bin/bash "bin/$program"
+  pack "bin/$program"
+  refused different-runtime
+  ln -sfn "$base/bin/$program" "bin/$program"
+  pack "bin/$program"
+  refused symlink
+  touch "$out"
+''

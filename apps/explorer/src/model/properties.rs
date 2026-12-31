@@ -90,6 +90,7 @@ pub struct Earlier {
 pub enum Tab {
     General,
     Apps,
+    Protected,
     Earlier,
 }
 
@@ -98,6 +99,7 @@ impl Tab {
         match self {
             Tab::General => "General",
             Tab::Apps => "Apps",
+            Tab::Protected => "Protected",
             Tab::Earlier => "Earlier versions",
         }
     }
@@ -121,6 +123,8 @@ pub struct Properties {
     pub earlier: Option<Earlier>,
     /// Which apps can reach it, as soon as somebody wants to know.
     pub reach: Option<Reach>,
+    /// What was changed about who may open what is in it.
+    pub protect: Option<Protect>,
     wishes: Wishes,
     /// Those that are on their way already.
     sent: Wishes,
@@ -139,6 +143,7 @@ impl Properties {
             space: None,
             earlier: None,
             reach: None,
+            protect: None,
             wishes: Wishes::default(),
             sent: Wishes::default(),
             turn,
@@ -182,7 +187,7 @@ impl Properties {
     /// A folder can be reached by apps, and a single file or folder has earlier versions.
     pub fn tabs(&self) -> &'static [Tab] {
         match self.one() {
-            Some(one) if one.folder => &[Tab::General, Tab::Apps, Tab::Earlier],
+            Some(one) if one.folder => &[Tab::General, Tab::Apps, Tab::Protected, Tab::Earlier],
             Some(_) => &[Tab::General, Tab::Earlier],
             None => &[Tab::General],
         }
@@ -313,7 +318,7 @@ impl Explorer {
             })
     }
 
-    fn sheet(&self, key: &str) -> Option<&Properties> {
+    pub(super) fn sheet(&self, key: &str) -> Option<&Properties> {
         match &self.window(key)?.what {
             Show::Properties(properties) => Some(properties),
             _ => None,
@@ -486,7 +491,10 @@ impl Explorer {
                     || differs(wishes.encrypted, repo == Repo::Encrypted)
             });
         let reach = properties.reach.as_ref().is_some_and(Reach::is_changed);
-        renamed || reach || (*wishes != properties.sent && (rights || ticks))
+        renamed
+            || reach
+            || self.wants_protection(properties)
+            || (*wishes != properties.sent && (rights || ticks))
     }
 
     /// What is wrong with the name in the field. Empty if nothing is.
@@ -525,6 +533,7 @@ impl Explorer {
             return;
         };
         let (change, run) = sheet.rights();
+        let paths: Vec<PathBuf> = sheet.all.iter().map(|one| one.path.clone()).collect();
         let wishes = &mut sheet.wishes;
         match id {
             "properties.change-app" => self.choose_app(key, true),
@@ -542,6 +551,9 @@ impl Explorer {
                 wishes.include = Some(!ticks.include.on);
                 if ticks.include.on {
                     wishes.encrypted = Some(false);
+                } else if paths.iter().any(|path| self.has_protected(path)) {
+                    // Every program could read the copy in the profile.
+                    self.sheet_wants_encryption(key);
                 }
             }
             "properties.encrypt" => {
@@ -555,7 +567,14 @@ impl Explorer {
             "properties.empty" => self.empty_trash(),
             "properties.room" => self.ask(Ask::Settings("storage".into())),
             id if id.starts_with("properties.apps.") => self.click_apps(key, id),
+            id if id.starts_with("properties.protect") => self.click_protect(key, id),
             id => self.click_earlier(key, id),
+        }
+    }
+
+    fn sheet_wants_encryption(&mut self, key: &str) {
+        if let Some(sheet) = self.sheet_mut(key) {
+            sheet.wishes.encrypted = Some(true);
         }
     }
 
@@ -571,6 +590,7 @@ impl Explorer {
             return true;
         }
         self.apply_reach(key);
+        self.apply_protection(key);
         if let (Some(one), Some(facts)) = (sheet.one(), &sheet.facts) {
             let (change, run) = sheet.rights();
             if (change, run) != (facts.change, facts.run) {
@@ -702,6 +722,9 @@ impl Explorer {
         }
         if front == Tab::Apps {
             self.look_who_reaches(key);
+        }
+        if front == Tab::Protected {
+            self.look_who_uses(key);
         }
     }
 

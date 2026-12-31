@@ -1,6 +1,7 @@
 # What this repository offers to Nix. `flake.nix` holds only the inputs.
 {
   inputs,
+  archives ? if builtins.pathExists ./archives.json then ./archives.json else null,
   # The hashes of the finished programs, for each platform that has any (`nix/programs.sh` writes the file). Nothing is made
   # from them: they only say what a download has to be.
   listed ?
@@ -32,10 +33,19 @@ let
   );
   buildFor = forEach (
     system:
-    import ./package.nix {
+    let
       pkgs = pkgsFor.${system};
       inherit (own) crane;
-    }
+      current = import ./package.nix { inherit pkgs crane; };
+    in
+    if archives == null || system != "x86_64-linux" then
+      current
+    else
+      import ./archives {
+        inherit current pkgs crane;
+        listed = listed.${system} or null;
+        manifestFile = archives;
+      }
   );
 
   # Everything that makes a NixOS system a Doma system.
@@ -334,8 +344,13 @@ in
       settings = import ./checks/settings.nix {
         listing =
           listed:
-          ((import ./. { inherit inputs listed; }).lib.fromFolder ./checks/folders/amber)
-          .nixosConfigurations.doma.config;
+          (
+            (import ./. {
+              inherit inputs listed;
+              archives = null;
+            }).lib.fromFolder
+              ./checks/folders/amber
+          ).nixosConfigurations.doma.config;
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
         inherit (buildFor.${system}) finished onDemand;
@@ -383,6 +398,7 @@ in
         inherit (buildFor.${system}) finished;
         listed = listed.${system} or null;
       };
+      program-archives = import ./checks/program-archives.nix { pkgs = pkgsFor.${system}; };
       printer-models = import ./checks/printer-models.nix { pkgs = pkgsFor.${system}; };
       firmware = import ./checks/firmware.nix {
         pkgs = pkgsFor.${system};

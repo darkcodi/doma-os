@@ -48,6 +48,7 @@ pub mod photo;
 pub mod places;
 pub mod preferences;
 pub mod printers;
+pub mod protected;
 pub mod service;
 mod services;
 pub mod sets;

@@ -56,6 +56,7 @@ hosts/thinkpad/
     hardware.toml     disks, displays and drivers
     flake.lock        versions of all inputs, including Doma
     permissions.toml  what each app may do
+    protected-files.toml  which files only some programs may open
     installation      identifies this installation
     assets/           wallpaper, photos and other files the setup needs
     home/             included files
@@ -285,6 +286,30 @@ app.blender.internet = "ask"
 - **You can edit it by hand** while you are signed in, and that counts at once. To take an answer away, take its line out. If you delete the whole file, Doma writes it again.
 - **What Doma can't read gives no app more.** If a line about an app is wrong, only what refuses that app something still counts. If the file isn't TOML, that goes for all of them. Then Doma writes it anew with what counts on this computer. A link in its place, or a file of more than 1 MB, says nothing.
 - **Apps from before isolation aren't in here,** because nobody has answered that. Neither are files that you chose in a dialog.
+
+### Which files are protected
+
+`protected-files.toml`, in the folder of this computer, has what differs from [Doma's own list](PROTECTED_FILES.md#what-is-protected). So most computers don't have it.
+
+```toml
+# Which files only some programs may open. Doma writes this.
+
+[ssh-keys]
+refuse = ["openssh*:bin/ssh-add"]
+
+[telegram]
+open = true
+
+["~/Documents"]
+allow = ["libreoffice:*", "restic:bin/restic"]
+```
+
+- **The names of the usual six** are `ssh-keys`, `github-token`, `firefox`, `1password`, `telegram` and `passwords`. With `open = true`, every program can open one of them. A folder is protected if it has a table.
+- **`allow` and `refuse`** name programs without a version: the package, and then the file in it. A `*` stands for anything within a name, and `libreoffice:*` is all of the package.
+- **`on = false`** in the first line turns all of it off.
+- **Editing it opens nothing.** What is stricter counts at once. For everything that opens something, Doma asks first. After **Don't allow**, the file says again what counts.
+- **Your changes** and History say it in words: *Protected files: protect ~/Documents*. The name that Doma suggests for a version is only *Protected files*.
+- **Going back in History leaves it alone,** as with what each app may do.
 
 ## Folders to keep
 

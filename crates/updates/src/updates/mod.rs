@@ -55,6 +55,7 @@ const FAR: i64 = 14 * 24 * 60 * 60;
 
 /// In the source of a Doma build: what its finished programs are, and how large (`nix/programs.sh`).
 const PROGRAMS: &str = "nix/programs.json";
+const ARCHIVES: &str = "nix/archives.json";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -237,11 +238,9 @@ pub fn look(
             compare::arrange(&mut list);
             known = read;
         }
-        found.download = newer.as_ref().and_then(|build| {
-            let programs = download_size(build, world, watch)?;
-            let all = same_packages;
-            Some(Download::of(programs, all))
-        });
+        found.download = newer
+            .as_ref()
+            .and_then(|build| download_size(build, places, same_packages, world, watch));
         stop(watch)?;
         let doma = newer.as_ref().map(|build| found::Commit {
             original: build.original.clone(),
@@ -755,20 +754,88 @@ fn sketch(build: &Build, world: &dyn World, watch: &dyn Watch) -> Result<Lock, E
 /// `None` if its source doesn't say.
 fn download_size(
     build: &Build,
+    places: &Places,
+    all: bool,
     world: &dyn World,
     watch: &dyn Watch,
-) -> Option<BTreeMap<String, u64>> {
+) -> Option<Download> {
     let text = file_of(build, PROGRAMS, world, watch);
     let text = text
         .inspect_err(|error| tracing::info!(%error, "how large the newer Doma is"))
         .ok()?;
     let listed: Value = serde_json::from_slice(&text).ok()?;
     let platform = format!("{}-linux", std::env::consts::ARCH);
-    let missing = listed.get(platform)?.as_object()?.iter();
+    let base = listed.get(&platform)?.as_object()?;
+    if base.is_empty() {
+        return None;
+    }
+    let missing = base.iter();
     let missing = missing.filter(|(path, _)| !Path::new(path).exists());
     let sizes = missing.map(|(path, program)| Some((path.clone(), program["fileSize"].as_u64()?)));
     let sizes: BTreeMap<String, u64> = sizes.collect::<Option<_>>()?;
-    (!sizes.is_empty()).then_some(sizes)
+    let archives = archive_bytes(build, &platform, places, world, watch)?;
+    Download::of(sizes, archives, all)
+}
+
+/// Only an estimate. The Nix plan from the pinned source checks the complete
+/// manifest and all downloads at install time. Release attachments never tell
+/// this computer what to install.
+fn archive_bytes(
+    build: &Build,
+    platform: &str,
+    places: &Places,
+    world: &dyn World,
+    watch: &dyn Watch,
+) -> Option<u64> {
+    let place = place_of(build)?;
+    if place == OFFICIAL_REPOSITORY && build.tag.is_some() && order(&build.to) <= order("0.2.6") {
+        return Some(0);
+    }
+    // An absent file means a legacy build. A network failure means the size is unknown.
+    let Some(text) = world.file(&place, &build.commit, ARCHIVES, watch).ok()? else {
+        return Some(0);
+    };
+    let next: Value = serde_json::from_slice(&text).ok()?;
+    if next["format"] != 1
+        || next["system"] != platform
+        || !world::is_commit(next["base"].as_str()?)
+        || next["baseNarHash"].as_str()?.strip_prefix("sha256-")?.len() != 44
+        || (build.tag.is_some() && next["version"] != build.to)
+    {
+        return None;
+    }
+    let here = std::fs::read(places.shipped.join("archives.json")).ok();
+    let here: Option<Value> = here.and_then(|text| serde_json::from_slice(&text).ok());
+    let here = here
+        .filter(|here| here["base"] == next["base"] && here["baseNarHash"] == next["baseNarHash"]);
+    let hash = |value: &str| {
+        value.len() == 64
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    let size = |n: u64| (1..=536_870_912).contains(&n);
+    let mut total = 0;
+    for (name, entry) in next["programs"].as_object()? {
+        let compressed = entry["fileSize"].as_u64()?;
+        let sha = entry["sha256"].as_str()?;
+        if !matches!(name.as_str(), "doma-calculator" | "doma-mail")
+            || !size(compressed)
+            || !size(entry["unpackedSize"].as_u64()?)
+            || !hash(sha)
+            || !hash(entry["binarySha256"].as_str()?)
+            || entry["archive"] != format!("{name}-{sha}.tar.zst")
+        {
+            return None;
+        }
+        if !here
+            .as_ref()
+            .is_some_and(|here| here["programs"][name] == *entry)
+        {
+            total += compressed;
+        }
+    }
+    Some(total)
 }
 
 /// Downloads a build and takes over the versions that it was made with.

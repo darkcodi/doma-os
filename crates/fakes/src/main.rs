@@ -7,13 +7,14 @@
 //! | `confirm` | The owner, who answers when a program from outside Doma wants a change |
 //! | `login` | greetd, which needs PAM and a display |
 //! | `nix` | Nix, for the apps that the profile service gets. Every made-up system has it as `sw/bin/nix` |
+//! | `guard` | The guard, which is root and keeps the list of protected files. `guard-wish refuse ssh-keys` lets something be refused |
 //! | `systemd` | The list of services that Services shows |
 //! | `cups` | The print service. `cups-wish` lets something happen in it, such as `empty canon` |
 //! | `app` | A third-party app that is installed in the version that runs |
 //! | `computer` | Nothing. It makes the system and the apps that a screen begins with |
 //! | `home` | Nothing. It fills a home folder for `tests/run-screen.sh`, and does the same as `computer` |
 //!
-//! The bus of a screen starts the first three, through the service files in `data/`. Everything else on a screen is the real
+//! The bus of a screen starts the first three and the guard, through the service files in `data/`. Everything else on a screen is the real
 //! program. It is never part of a package or an image, and refuses to work anywhere but on a virtual screen.
 //!
 //! Every call is written to `fake-calls.jsonl` in Doma's folder for state, and `fake.toml` there says what should go wrong
@@ -25,6 +26,7 @@ mod calls;
 mod confirm;
 mod cups;
 mod folders;
+mod guard;
 mod home;
 mod login;
 mod moves;
@@ -77,6 +79,13 @@ enum Part {
     },
     /// systemd, with services that nobody has
     Systemd,
+    /// The guard. It keeps the list of protected files, and protects nothing
+    Guard,
+    /// Lets the made-up guard refuse something, such as: refuse ssh-keys
+    GuardWish {
+        #[arg(required = true)]
+        words: Vec<String>,
+    },
     /// Lets something happen in the made-up print service, such as: print hp 5 Shot list.pdf
     CupsWish {
         #[arg(required = true)]
@@ -153,6 +162,8 @@ fn run(part: Part) -> Result<ExitCode, String> {
                 serve(doma_bus::CONFIRM, on_session, confirm::Prompt::new(screen)).await?;
             }
             Part::Systemd => systemd::serve().await?,
+            Part::Guard => guard::serve().await?,
+            Part::GuardWish { words } => guard::wish(&words).await?,
             Part::Cups { world } => cups::serve(cups::world(&world)?).await?,
             Part::CupsWish { words } => cups::wish(&words.join(" ")).await?,
             Part::Login { greeter } => return login::run(&screen, &greeter).await,

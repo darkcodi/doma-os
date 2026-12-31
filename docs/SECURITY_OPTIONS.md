@@ -39,15 +39,18 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **12 agent-hours, first night**
 
-<img src="images/security-options/protected-files.png" width="610" alt="The window Protected files: a list with what is protected, where it is, and the only programs that may open it. SSH keys may be opened by ssh, the GitHub token by gh, Firefox by Firefox, 1Password by 1Password, Telegram by Telegram, and the passwords of apps by the app that saved them. A line below says that all other programs are refused and that your projects stay open">
+**Built.** [Protected files](PROTECTED_FILES.md) says what it does and what it doesn't stop, and [Design](DESIGN.md#protected-files) has the windows.
 
-<img src="images/security-options/refused-key.png" width="478" alt="A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow">
+<img src="images/security-options/protected-files.png" width="610" alt="The window Protected files: a list with what is protected, where it is, and the only programs that may open it. SSH keys may be opened by ssh, the GitHub token by gh, Firefox by Firefox, 1Password by 1Password, Telegram by Telegram, and the passwords of apps by the password store. A line below says that all other programs are refused and that your projects stay open">
+
+<img src="images/security-options/refused-key.png" width="490" alt="A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow">
 
 - **What:** Your SSH keys, the GitHub token, Firefox, 1Password, Telegram and the passwords of apps can be opened only by the programs on a short list. Every other program is refused: Claude Code, Codex, `cargo`, scripts, and whatever you install next year. A balloon says what was refused, and you can allow it there. You can protect more folders, such as Documents. It has a window of its own in Control Panel, and each folder has it as a tab in its properties.
 - **You notice:** A balloon when a program is refused.
 - **For:** The strongest piece here. It covers every program on the PC, however it was started, also what you start yourself in an open tab. A bad `build.rs` can't open your keys. Agents and builds work as they do today, because your projects stay open to all.
 - **Against:** An allowed program can be used by others. An agent can't read your SSH key, but it can still run `git push`, and `gh auth token` simply prints the GitHub token. Only [F](#f-doma-keys) closes that. What you haven't protected stays open, such as an old `.env` in a project. [Q](#q-keys-that-lie-around) finds those. A program that is root gets around it, so it needs [B](#b-a-window-for-sudo).
 - **The hours:** A rough guess, because nobody has tried it: a small part of Doma has to run as root and answer the kernel each time somebody opens a protected file. The passwords of apps come over the message bus and need a check of their own.
+- **What turned out differently:** The GitHub token is in `~/.config/gh`, and not in the keyring. The passwords of apps can be opened only by the password store, which gives each of them to every program that asks. So that part is only closed once [Doma Keys](#f-doma-keys) has taken its place. Shells, `git` and the like can only be allowed for 4 hours, because every program can use them. The kernel decides alone, so nothing waits for an answer.
 - **Before:** The first version of A was the other way round, a wall around a few programs that were named. The owner wanted a list of those that are allowed.
 
 ### B. A window for `sudo`

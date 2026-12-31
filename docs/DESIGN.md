@@ -144,7 +144,7 @@ When a program wants to run something as root, a window asks first. What you typ
 
 - **It works as [the question about an app](#a-question-about-an-app):** everything behind it goes dark, nothing covers it, and in the first moment nothing in it can be clicked.
 - **The bold sentence names the program that is behind it,** such as Claude Code, a script or a build script of a project, and not the shell in between. **Started by** has the whole way.
-- **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it.
+- **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it. For `systemctl` and others, **What for** says in words what comes of it.
 - **Once** is chosen at the beginning. **Everything it starts, for 15 minutes** is for the program in the bold sentence, and ends early when that program ends.
 - **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
 - **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
@@ -361,7 +361,7 @@ Archives can come from anybody. So nothing is written outside of the new folder 
 
 Files from your other devices land in Downloads. A balloon says so, and a click on it shows the file. Nothing there is ever replaced: the second `notes.txt` is called `notes 2.txt`. Tailscale doesn't tell which device a file came from, so Doma can't say it either.
 
-**Properties** has all of it on one sheet, with a line below each check box that says what it does. For a folder, the tab **Apps** says [which apps can reach it](APP_ISOLATION.md#the-properties-of-a-folder), and can close it to all of them. The last tab, **Earlier versions**, lists the versions of an included file, each with its date, its computer and the message of its commit. You can look at one, copy it or put it back.
+**Properties** has all of it on one sheet, with a line below each check box that says what it does. For a folder, the tab **Apps** says [which apps can reach it](APP_ISOLATION.md#the-properties-of-a-folder), and can close it to all of them, and the tab **Protected** says [which programs may open what is in it](#protected-files). The last tab, **Earlier versions**, lists the versions of an included file, each with its date, its computer and the message of its commit. You can look at one, copy it or put it back.
 
 ```text
 ┌────────────────────────────────────────────────┐
@@ -392,7 +392,7 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
 - **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
-- **Security** has Known holes.
+- **Security** has Protected files and Known holes.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
@@ -840,6 +840,7 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 | --- | --- |
 | Apps | What your own programs have written, and that one of them has crashed |
 | As root | What has become root, and who allowed it. [Below](#as-root) |
+| Protected files | Which program was refused [what is protected](#protected-files), how often, and what you have allowed. As for root, what is allowed right now stands above the list, with **Take back** |
 | Doma | Doma's desktop, apps and services |
 | Security | Signing in and out, wrong passwords, `sudo`, and what the kernel watches |
 | System | The kernel and all other services |
@@ -880,6 +881,32 @@ Services shows what runs in the background, as in Windows 2000: a list with a pl
 - **The list follows systemd,** which says when something is different. Only the memory has no such signal. It is read when somebody looks at the window, and every four seconds while the window is in front. Files that the kernel keeps only because there is room don't count.
 
 Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
+
+### Protected files
+
+![The window Protected files: a list with SSH keys, the GitHub token, Firefox, 1Password, Telegram and the passwords of apps, where each is, and the only programs that may open it. Below are Add folder, Allow a program, Remove and the box Protect these files, and then the sentence that all other programs are refused](images/security-options/protected-files.png)
+
+[Protected files](PROTECTED_FILES.md) can be opened only by the programs on a short list. The window is in Control Panel, under **Security**, and in Search. Every click counts at once.
+
+- **Add folder…** chooses a folder and shows why one can't be protected. Then the programs have boxes: those that have something open in there right now, and the parts of Doma that open what you pick. **Show hidden folders** is for those of other browsers.
+- **Allow a program…** has a list of the installed apps, and a field for any other, by its name or its path. Below that stands why one can't be on the list, or what you should know before you click on **OK**.
+- **A double-click** shows the programs of one line with a box for each. One of Doma's own list stays there without its tick, so that it can come back.
+- **Remove** is called **Protect** for one of the usual six that every program can open. Those stay in the list.
+- **Protect these files** is the switch for all of it.
+- **What is wrong takes the place of the sentence** at the lower edge, about all of it or about the selected line. **Show what was refused** opens Event Viewer.
+- An address opens it at one line: `doma:settings/protected-files/ssh-keys`, or `doma:settings/protected-files/~/Documents`.
+
+**The properties of a folder in Explorer have the same,** on the tab **Protected**. There it counts with **OK** or **Apply**, like everything else in that window. A folder that belongs to one of the usual six says so and can't be changed there, and one in another protected folder can get a list of its own.
+
+![The tab Protected in the properties of a folder: the box Only these programs may open what is in here has a tick. Below are Notepad, Paint, Picture Viewer, Snipping Tool and Print with a box each, and the buttons Allow a program and All protected files](images/protected-folder.png)
+
+![A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow](images/security-options/refused-key.png)
+
+**The balloon** says who wanted what, and who had started it. **Show** opens the list **Protected files** in Event Viewer. **Allow…** opens one window that asks how far that goes, and it is only there if there is something to allow. No other program can send a balloon with this button.
+
+![A window: restic wants to open your SSH keys. It names the file and what started it, and offers From now on, or Terminal and everything it starts, for 4 hours. A sentence says that restic copies files to anywhere. Two boxes offer the GitHub token and Firefox as well, and the buttons are Allow and Don't allow](images/protected-question.png)
+
+After the update that brings this, one balloon says once what is protected now.
 
 ### Known holes
 
@@ -1220,6 +1247,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
 | App Permissions, may, allow | What an app from outside Doma can reach | Privileges, portals, policy |
+| Protected files, refused | What only some programs may open, and what happened to another one that tried | Access control, denied, blocked |
 | Isolated | An app that has to ask for what is yours | Sandboxed, jailed, confined |
 | Open in Explorer | The folder opens, with this file selected | Open file location, reveal |
 | Program | The file that starts an app | Executable, binary, target |

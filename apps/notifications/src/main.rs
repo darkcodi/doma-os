@@ -3,10 +3,11 @@
 use doma_notifications::app::{APP, Acts, Msg, Notifications};
 use doma_notifications::desk;
 use doma_notifications::model::Saved;
+use doma_notifications::refused::Guard;
 use doma_notifications::service::Apps;
 use doma_taskbar::installed::Places;
 use doma_toolkit::Cx;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -27,6 +28,13 @@ fn use_the_private_socket() {
     }
 }
 
+/// Doma's folder for what a computer remembers.
+fn state() -> PathBuf {
+    let named = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let home = || named("HOME").unwrap_or_default().join(".local/state/doma");
+    named("DOMA_STATE").unwrap_or_else(home)
+}
+
 /// Starts everything outside the windows, beside the interface.
 fn begin(saved: Saved, cx: &mut Cx<Msg>) -> Acts {
     let (send, acts) = mpsc::unbounded_channel();
@@ -34,7 +42,8 @@ fn begin(saved: Saved, cx: &mut Cx<Msg>) -> Acts {
         let places = Places::from_environment(|name| std::env::var_os(name));
         let apps = tokio::task::spawn_blocking(move || Apps::read(places))
             .await
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .with_guard(Guard::new(state()));
         let tell = {
             let sender = sender.clone();
             move |picture| sender.send(Msg::Desk(Box::new(picture)))

@@ -109,6 +109,7 @@ struct Recorded {
     commits: Vec<Entry>,
     /// What the newer Doma says about its finished programs.
     programs: Option<Value>,
+    archives: Option<Value>,
     /// The page of its release.
     page: Option<&'static str>,
     /// These questions get no answer.
@@ -127,10 +128,13 @@ impl Recorded {
                 ("refs/heads/main".into(), DOMA_1_0.into()),
                 ("refs/tags/programs-main".into(), PROGRAMS.into()),
                 ("refs/tags/programs-releases".into(), PROGRAMS.into()),
+                ("refs/tags/programs".into(), PROGRAMS.into()),
+                ("refs/tags/programs-2".into(), PROGRAMS.into()),
                 ("refs/tags/v1.0".into(), DOMA_1_0.into()),
             ],
             commits: Vec::new(),
             programs: None,
+            archives: None,
             page: None,
             silent: Vec::new(),
             asked: Mutex::default(),
@@ -225,7 +229,14 @@ impl World for Recorded {
         Ok(match path {
             "flake.lock" => Some(own_lock(OLD, OLD_TIME)),
             "docs/releases/v1.0.1.md" => self.page.map(|page| page.as_bytes().to_vec()),
-            _ => self.programs.as_ref().map(|it| it.to_string().into_bytes()),
+            "nix/programs.json" => self.programs.as_ref().map(|it| it.to_string().into_bytes()),
+            "nix/archives.json" => {
+                if self.silent.contains(&"archives") {
+                    return Err(Error::Offline("The connection was lost.".into()));
+                }
+                self.archives.as_ref().map(|it| it.to_string().into_bytes())
+            }
+            _ => None,
         })
     }
 
@@ -622,6 +633,98 @@ fn the_size_of_the_download_is_said_before() {
     for unknown in [Some(listed(Value::Null)), Some(json!({})), None] {
         world.programs = unknown;
         assert_eq!(one(&shown(&world).list, "doma").download, None);
+    }
+}
+
+#[test]
+fn a_patch_counts_only_changed_archives_at_the_chosen_commit() {
+    let owner = Owner::new();
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    let base = owner.folder.path().join("base");
+    world.programs = Some(json!({&platform: {base.to_str().unwrap(): {
+        "narHash": HASH, "narSize": 90_000_000, "fileSize": 30_000_000
+    }}}));
+    let entry = |name: &str, hash: &str, size: u64| {
+        json!({
+            "bucket": "programs-2", "archive": format!("{name}-{hash}.tar.zst"), "sha256": hash,
+            "fileSize": size, "binarySha256": "a".repeat(64), "unpackedSize": 82_366_240,
+        })
+    };
+    let mut archives = json!({
+        "format": 1, "version": "1.0.1", "system": platform, "base": DOMA_1_0, "baseNarHash": HASH,
+        "programs": {
+            "doma-calculator": entry("doma-calculator", &"b".repeat(64), 19_889_337),
+            "doma-mail": entry("doma-mail", &"c".repeat(64), 26_000_000),
+        }
+    });
+    world.archives = Some(archives.clone());
+    let shown = |world: &Recorded| {
+        let found = owner.look(world).unwrap();
+        found.shown("1.0", owner.lock().as_deref()).download
+    };
+    assert_eq!(shown(&world), Some(75_889_337));
+    assert!(world.asked.lock().unwrap().contains(&format!(
+        "file https://github.com/darkcodi/doma-os {DOMA_1_0_1} nix/archives.json"
+    )));
+    assert_eq!(world.times("pin"), 0);
+    // A previous patch already supplied Mail. Only Calculator changed.
+    archives["version"] = json!("1.0.0");
+    archives["programs"]["doma-calculator"] = entry("doma-calculator", &"d".repeat(64), 19_000_000);
+    fs::write(
+        owner.places().shipped.join("archives.json"),
+        archives.to_string(),
+    )
+    .unwrap();
+    fs::write(&base, "").unwrap();
+    assert_eq!(shown(&world), Some(19_889_337));
+
+    let mut found = owner.get(&world).unwrap();
+    found.passed("sha256-1");
+    let proposal = found.proposal("1.0", owner.lock().as_deref()).unwrap();
+    proposal.write(&owner.profile(), &[]).unwrap();
+    assert_eq!(
+        Profile::load(&owner.profile(), None)
+            .unwrap()
+            .setup(None)
+            .unwrap()
+            .build,
+        "1.0.1"
+    );
+    assert_eq!(
+        Lock::parse(&owner.lock().unwrap())
+            .unwrap()
+            .build()
+            .unwrap()
+            .revision(),
+        Some(DOMA_1_0_1)
+    );
+}
+
+#[test]
+fn an_unreadable_patch_does_not_advertise_the_base_size_as_the_total() {
+    let owner = Owner::new();
+    let mut world = Recorded::with_release();
+    world.newest = OLD.into();
+    let platform = format!("{}-linux", std::env::consts::ARCH);
+    world.programs = Some(json!({&platform: {"/nix/store/missing": {"fileSize": 20}}}));
+    let size = |world: &Recorded| {
+        let found = owner.look(world).unwrap();
+        found.shown("1.0", owner.lock().as_deref()).download
+    };
+    assert_eq!(size(&world), Some(20), "a source without archives");
+    world.silent.push("archives");
+    assert_eq!(size(&world), None);
+    world.silent.clear();
+    for bad in [
+        Value::Null,
+        json!({}),
+        json!({"format": 1, "system": platform, "version": "1.0.1",
+        "programs": {"doma-calculator": {"fileSize": u64::MAX}}}),
+    ] {
+        world.archives = Some(bad);
+        assert_eq!(size(&world), None);
     }
 }
 
@@ -1200,7 +1303,12 @@ fn finished_programs_are_no_version_although_they_are_newer() {
     assert_eq!(there.releases.len(), 1);
     assert_eq!(there.releases[0].build, "1.0");
     assert_eq!(there.branches, ["main"]);
-    for name in ["programs-main", "programs-releases"] {
+    for name in [
+        "programs-main",
+        "programs-releases",
+        "programs",
+        "programs-2",
+    ] {
         let branch = builds_at("", name, &world, &Quiet);
         assert!(matches!(branch, Err(Error::Missing(_))), "{name}");
         assert!(!is_released(name, &lock(), &world, &Quiet).unwrap());
@@ -1567,6 +1675,41 @@ fn doma_is_never_compiled_only_to_try_it_out() {
     assert!(
         programs.is_some() && asked.contains("--max-jobs 0"),
         "{asked}"
+    );
+}
+
+#[test]
+fn a_patch_with_no_finished_base_cannot_be_proposed_or_compiled() {
+    let workshop = Workshop::with_finished_programs("sha256-right");
+    let at = |name: &str| workshop.owner.folder.path().join(name);
+    let mut listed: Value = serde_json::from_slice(&fs::read(at("listed")).unwrap()).unwrap();
+    listed["archives"] = json!([{
+        "path": at("store").join(format!("{PROGRAM}.tar.zst")),
+        "program": at("store").join(format!("{PROGRAM}-calculator")),
+        "fileSize": 19_889_337,
+    }]);
+    fs::write(at("listed"), listed.to_string()).unwrap();
+    let plan = format!("  /nix/store/{PROGRAM}.drv");
+    let msg = json!({"action":"msg", "level":0, "msg":plan});
+    fs::write(at("missing"), format!("@nix {msg}\n")).unwrap();
+    for compile in [false, true] {
+        let (found, tried) = workshop.try_with(compile, &Quiet);
+        assert!(matches!(tried, Err(Error::Refused(_))), "{tried:?}");
+        assert!(!found.may_compile());
+        assert!(
+            found
+                .proposal("1.0", workshop.owner.lock().as_deref())
+                .is_err()
+        );
+        assert_eq!(workshop.owner.lock().unwrap(), lock());
+    }
+    let calls = workshop.asked();
+    assert!(
+        calls
+            .lines()
+            .filter(|l| l.starts_with("build"))
+            .all(|l| l.contains("--dry-run")),
+        "{calls}"
     );
 }
 

@@ -6,6 +6,7 @@
 
 use crate::model::{Asked, Effect, Urgency};
 use crate::picture;
+use crate::refused::{self, Guard};
 use doma_bus::{Error, NOTIFICATIONS, SessionProxy};
 use doma_taskbar::installed::{AsOf, Places};
 use doma_taskbar::model::apps::{Catalog, Icon};
@@ -60,6 +61,8 @@ pub struct Apps {
     places: Places,
     known: Mutex<(AsOf, Arc<Catalog>)>,
     rooms: Rooms,
+    /// Who knows what was refused.
+    guard: Arc<Guard>,
 }
 
 impl Default for Apps {
@@ -68,6 +71,7 @@ impl Default for Apps {
             places: Places::default(),
             known: Mutex::default(),
             rooms: |pid| doma_bus::scope::room_of(Path::new("/proc"), pid),
+            guard: Arc::default(),
         }
     }
 }
@@ -81,6 +85,13 @@ impl Apps {
         };
         apps.catalog();
         apps
+    }
+
+    pub fn with_guard(self, guard: Guard) -> Apps {
+        Apps {
+            guard: Arc::new(guard),
+            ..self
+        }
     }
 
     /// Another way to find out which app a process belongs to, for tests.
@@ -194,6 +205,24 @@ struct Standard {
     apps: Arc<Apps>,
 }
 
+impl Standard {
+    /// Something was refused. Whoever sent the hint has nothing to say about what the balloon says. No number is for no balloon.
+    async fn refused(&self) -> zbus::fdo::Result<u32> {
+        let balloon = self.apps.guard.balloon().await;
+        match balloon.map_err(|error| zbus::fdo::Error::Failed(error.to_string()))? {
+            Some(asked) => show(&self.calls, asked).await.ok_or_else(gone),
+            None => Ok(0),
+        }
+    }
+}
+
+/// Shows a notification of this program itself, and returns its number.
+async fn show(calls: &Calls, asked: Asked) -> Option<u32> {
+    let (answer, number) = oneshot::channel();
+    calls.send(Call::Notify(Box::new(asked), answer)).ok()?;
+    number.await.ok()
+}
+
 fn gone() -> zbus::fdo::Error {
     zbus::fdo::Error::Failed("Doma's notifications are about to end.".into())
 }
@@ -218,6 +247,9 @@ impl Standard {
         // The owner has let no such app speak for another one, or for Doma. So it neither chooses its name nor leads into Doma's windows.
         let room = self.apps.room(&header, bus).await;
         let is_free = room.is_none();
+        if is_free && hints.yes(refused::HINT) {
+            return self.refused().await;
+        }
         let app_name = room.clone().unwrap_or(app_name);
         let entry = room.or_else(|| hints.text("desktop-entry"));
         let apps = Arc::clone(&self.apps);
@@ -258,6 +290,7 @@ impl Standard {
                 .iter()
                 // The key of a button can be such an address, too.
                 .filter(|pair| is_free || !pair[0].starts_with("doma:"))
+                .filter(|pair| !refused::is_button(&pair[0]))
                 .map(|pair| (pair[0].clone(), pair[1].clone()))
                 .collect(),
             urgency: hints.urgency(),
@@ -368,6 +401,7 @@ impl ForTaskbar {
 /// The connection of the notifications to the bus.
 #[derive(Debug)]
 pub struct Service {
+    guard: Arc<Guard>,
     connection: Connection,
     calls: Calls,
     /// One for each app that may still get an answer.
@@ -398,6 +432,7 @@ impl Service {
         apps: Arc<Apps>,
         calls: Calls,
     ) -> Result<Service, StartError> {
+        let guard = apps.guard.clone();
         let standard = Standard {
             calls: calls.clone(),
             apps,
@@ -411,13 +446,27 @@ impl Service {
         // Before the name, so that nothing shows on a locked screen.
         let lock = follow_lock(&connection, calls.clone()).await;
         let service = Service {
+            guard,
             connection,
             calls,
             watched: HashMap::new(),
             lock,
         };
         service.claim().await?;
+        service.say_what_is_protected();
         Ok(service)
+    }
+
+    /// After the update that brought it, once.
+    fn say_what_is_protected(&self) {
+        let (guard, calls) = (self.guard.clone(), self.calls.clone());
+        tokio::spawn(async move {
+            if let Some(asked) = guard.beginning().await
+                && show(&calls, asked).await.is_some()
+            {
+                guard.knows();
+            }
+        });
     }
 
     /// Takes the name, or takes it back after [`release`](Service::release).
@@ -469,6 +518,15 @@ impl Service {
                     tokio::spawn(async move {
                         if let Err(e) = open(&connection, &app, &files, &token).await {
                             tracing::warn!("{app} can't be opened: {e}");
+                        }
+                    });
+                    Ok(())
+                }
+                Effect::AllowFile(number) => {
+                    let (guard, calls, number) = (self.guard.clone(), self.calls.clone(), *number);
+                    tokio::spawn(async move {
+                        if let Some(asked) = guard.allow(number).await {
+                            show(&calls, asked).await;
                         }
                     });
                     Ok(())

@@ -1597,6 +1597,7 @@ dependencies = [
  "doma-bus",
  "doma-desktop",
  "doma-downloads",
+ "doma-guard",
  "doma-hardware",
  "doma-limits",
  "doma-log",
@@ -1607,6 +1608,7 @@ dependencies = [
  "doma-pictures",
  "doma-platform",
  "doma-profile",
+ "doma-protected-windows",
  "doma-taskbar",
  "doma-toolkit",
  "futures-util",
@@ -1629,6 +1631,7 @@ dependencies = [
  "doma-activation-helper",
  "doma-boot-menu",
  "doma-bus",
+ "doma-guard",
  "doma-look",
  "doma-printing",
  "doma-profile",
@@ -1755,6 +1758,7 @@ name = "doma-history"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-permissions",
  "doma-profile",
  "rustix 1.1.7",
@@ -2107,6 +2111,7 @@ name = "doma-notifications"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-look",
  "doma-taskbar",
  "doma-toolkit",
@@ -2466,6 +2471,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-protected-windows"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-guard",
+ "doma-look",
+ "doma-protected-windows",
+ "doma-taskbar",
+ "doma-toolkit",
+ "futures-util",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-push-check"
 version = "0.2.6"
 dependencies = [
@@ -2688,6 +2710,7 @@ dependencies = [
  "doma-changes",
  "doma-desktop",
  "doma-devices",
+ "doma-guard",
  "doma-hardware",
  "doma-layouts",
  "doma-limits",
@@ -2700,6 +2723,7 @@ dependencies = [
  "doma-platform",
  "doma-pointers",
  "doma-profile",
+ "doma-protected-windows",
  "doma-screens",
  "doma-secrets",
  "doma-taskbar",

@@ -9,8 +9,8 @@ use doma_settings::folders::Folders;
 use doma_settings::gallery;
 use doma_settings::page::AnyPage;
 use doma_settings::pages::{
-    app, devices, display, keyboard, mouse, of_the_profile, permissions, power, sound, tailscale,
-    time, users,
+    app, devices, display, keyboard, mouse, of_the_profile, permissions, power, protected, sound,
+    tailscale, time, users,
 };
 use doma_settings::words::Clock;
 use std::process::ExitCode;
@@ -54,6 +54,11 @@ fn main() -> ExitCode {
         pages.push(Box::new(app::Properties::new(
             answers,
             Faces::from_env(),
+            folders.clone(),
+        )));
+        pages.push(Box::new(protected::ProtectedFiles::new(
+            Arc::new(doma_protected_windows::Guard::default()),
+            protected::apps_here(),
             folders.clone(),
         )));
         pages.extend(of_the_profile(&folders));

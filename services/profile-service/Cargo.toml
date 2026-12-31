@@ -54,6 +54,7 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-guard = { workspace = true, features = ["fake"] }
 doma-key-finder = { workspace = true, features = ["fake"] }
 doma-printing = { workspace = true, features = ["fake"] }
 doma-explorer = { path = "../../apps/explorer" }

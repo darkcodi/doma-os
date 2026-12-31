@@ -19,6 +19,9 @@ pub(crate) struct Listed {
     needs: Vec<Need>,
     /// What can be downloaded, by its path in the store.
     programs: BTreeMap<PathBuf, Program>,
+    /// A patch is assembled locally, after checking the finished programs of its base.
+    /// The previous format has no such field. Even an empty list still needs its base.
+    archives: Option<Vec<Archive>>,
     /// Only present when the helper requested the build server recipe.
     pub server: Option<Server>,
 }
@@ -41,6 +44,15 @@ struct Need {
 #[serde(rename_all = "camelCase")]
 struct Program {
     nar_hash: String,
+}
+
+/// A fixed-output download and the program made from it, both from the evaluated source.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Archive {
+    path: PathBuf,
+    program: PathBuf,
+    file_size: u64,
 }
 
 /// What Nix knows about a path that is in the store.
@@ -66,7 +78,56 @@ impl Listed {
         for path in needs.chain(self.programs.keys()) {
             places.in_store(path)?;
         }
+        if let Some(archives) = &self.archives {
+            if self.needs.is_empty() || !self.names_all() {
+                return Err(Self::missing_base());
+            }
+            for archive in archives {
+                places.in_store(&archive.path)?;
+                places.in_store(&archive.program)?;
+                if !(1..=536_870_912).contains(&archive.file_size) {
+                    return Err(Error::build("The size of a program download is invalid."));
+                }
+            }
+        }
         Ok(())
+    }
+
+    pub fn patched(&self) -> bool {
+        self.archives.is_some()
+    }
+
+    pub fn missing_base() -> Error {
+        Error::build("The finished programs for this update are missing.")
+    }
+
+    /// A patch needs the exact base even when a local build would normally
+    /// count. A different local build isn't a bad download to delete.
+    pub fn check_base(&self, known: &BTreeMap<PathBuf, Option<Known>>) -> Result<()> {
+        if self.patched() {
+            for (_, path) in self.needs() {
+                let info = known
+                    .get(path)
+                    .and_then(Option::as_ref)
+                    .ok_or_else(Self::missing_base)?;
+                if info.ultimate && !self.matches(path, &info.nar_hash) {
+                    return Err(Error::build(
+                        "The programs on this computer don't match this update.",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Nix lists these as builds in a dry run. A previous download or its unpacked program suffices.
+    pub fn archive_bytes(&self) -> u64 {
+        self.archives
+            .iter()
+            .flatten()
+            .filter(|archive| !archive.path.exists() && !archive.program.exists())
+            .map(|archive| archive.file_size)
+            .sum()
     }
 
     /// Whether the source says what each of the programs has to be. If not, it was changed after they were packed.

@@ -659,6 +659,7 @@ pub(crate) fn take_back(
         }
         writer.reload();
         crate::answers::settle_after_a_click(&writer)?;
+        service.protected.after_a_click();
         service.tell(News::Status);
         return Ok(None);
     }
