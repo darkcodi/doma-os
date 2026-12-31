@@ -188,8 +188,8 @@ impl Part {
 
     /// Whether Doma Keys is open now, and then what seals its files. Hangs up at once if it isn't any more.
     pub(crate) fn follows(&self, own: Option<Arc<Own>>) {
-        // Without the thread, this is off.
-        let own = own.filter(|_| self.place().is_some());
+        // `security.doma-keys = false` takes the program away, and then this is off.
+        let own = own.filter(|_| self.place().is_some_and(|place| place.exists()));
         let is_open = own.is_some();
         let mut state = self.state();
         if state.is_open == is_open {
