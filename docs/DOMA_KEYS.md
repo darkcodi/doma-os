@@ -127,9 +127,11 @@ A passkey signs you in at a website with a click, and there is no password that 
 - **While it is locked,** `ssh` still sees your keys, under names such as *PC, in Doma Keys, which is locked*. So an agent doesn't think that its key is wrong and make another one.
 - **`ssh -A`:** requests that come from another computer are always refused, and are in the log.
 - **`gh`** has one token for everything. **Everything it starts, for 4 hours** covers reading, and issues, pull requests, comments, labels, releases and runs. Everything else asks each time and says what it is, such as adding a key, inviting somebody or making a repository public. Doma reads that from the request itself. `cargo publish` asks each time, too.
-- **What `gh` can't do any more:** `gh auth token` prints *kept-in-doma-keys*. A script that needs the token itself takes `doma keys get gh`, which asks. And where `gh` starts Git over https for a private repository, GitHub refuses that word. `gh config set git_protocol ssh --host github.com` has it use your SSH key.
+- **One command of `gh` is one question,** although it asks GitHub several times. The first time, it often only reads. So the window says what the yes is good for, and not what comes first. **Once** counts until this `gh` ends. For any other program that uses its way, and for a `gh` out of `nix develop`, it counts for a minute. The log says once that a command reads and once that it changes something, also for a `gh run watch` of an hour.
+- **What `gh` can't do any more:** `gh auth token` prints *kept-in-doma-keys*. A script that needs the token itself takes `doma keys get gh`, which asks. And where `gh repo clone` starts Git over https for a private repository, GitHub refuses that word. `gh config set git_protocol ssh --host github.com` has it use your SSH key. If `gh auth login` has set up Git for you, the move changes that line in `~/.gitconfig`, so `git pull` and `git push` over https go on.
 - **`gh auth login` and `cargo login`:** the first one puts a new token into a file or the keyring again, `doma keys status` says so, and `doma keys move gh` moves it. The second one puts the new token into Doma Keys, after a question.
-- **Git over https** asks Doma Keys only where a server wants a password. Git gets to see that one, so a window asks, also if you typed the command. For GitHub it is the token of `gh`, unless there is one of its own.
+- **A token of `gh` that ends can't move.** Newer versions of `gh` get one for a few hours and renew it themselves. Only one program on one computer can do that, so Doma Keys, which is on both, needs one that stays. `doma keys move gh` says how you get it: `gh auth refresh --expiring=false --hostname github.com`. Nobody who reads your files finds that one.
+- **Git over https** asks Doma Keys only where a server wants a password. Git gets to see that one, so a window asks, also if you typed the command. For GitHub it is the token of `gh`, unless there is one of its own. While Doma Keys is locked, it can't say which servers it knows. Then Git asks your other helpers, or you.
 - **`cargo publish`** asks once at crates.io. At a registry of your own it asks twice, because Cargo first wants to read there, and Doma can't know whether everybody may.
 
 - **How many windows?** Up to two for each agent every 4 hours: one for pushing, and one for `gh`. They use two different keys, so one yes doesn't cover both. Three agents for a whole day are up to 12.
@@ -150,7 +152,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 
 **What `run` is good for:** no value lies in a file, and none stands in what an agent reads and keeps. If the command crashes, systemd hears nothing of it, because it would write all values into the journal. `ulimit -c unlimited` inside of the command brings that back. Where the output goes into a pipe or a file, each value in it is *<hidden by Doma Keys>*. Values with fewer than 6 letters aren't hidden, and a program that writes one in another way, such as in Base64, shows it. **It doesn't keep values away from the program that it starts,** or from others of yours that look into it.
 
-**A `.env` after a move** has a line such as `DATABASE_URL=doma://shop/DATABASE_URL`. Libraries that read such files leave a value alone that is in the environment already, so `doma keys run` in front of the command is all that changes. Docker Compose with `env_file` reads the line as it is.
+**A `.env` after a move** has a line such as `DATABASE_URL=doma://shop/DATABASE_URL`. Libraries that read such files leave a value alone that is in the environment already, so `doma keys run` in front of the command is all that changes. Docker Compose with `env_file` reads the line as it is. If a name stands twice in the file with two values, nothing moves until you have left one of them.
 
 ### Turning it off
 
@@ -399,7 +401,7 @@ The service asks through [the guard](SECURITY.md#becoming-root), which has a win
 - One server, one length and one token. A second one of each is refused.
 - Only headers that are known. `X-HTTP-Method-Override` isn't, and neither is what comes next year.
 - No forms, because a server also looks for the method in there.
-- The text for GraphQL has each name once, and no name that nobody here knows. What such a text does is worked out by `crates/keys/src/github.rs` in the service. What can't be told is refused without a question.
+- The text for GraphQL has each name once, and no name that nobody here knows. Each part of it begins with a word that is known here, so a change can't hide behind something new. What such a text does is worked out by `crates/keys/src/github.rs` in the service. What can't be told is refused without a question.
 
 The token goes only to `api.github.com` and `uploads.github.com`. A request with a token of somebody else, such as from `GH_TOKEN`, goes through as it is, and downloads from other servers get none. If your profile names a proxy (`network.proxy`), it goes through that.
 
@@ -517,6 +519,7 @@ It can stop after every step, because of the network, the lock or a power cut. *
 | **A program that runs as you** | Names of SSH keys, tokens and projects, and what they were used for. For which app and which account a password is saved. Can ask, and gets a pause after three no. Hears on the session bus what apps such as Chromium and `gh` fetch without encryption, and can start Chromium itself. With a false Firefox, up to five guesses an hour for a site whether a login is there | Values, and the list of your logins |
 | **A hook below a `git push` that you typed** | One sign-in at that server, in place of yours | Any other server |
 | **A program that you typed yourself** | It can turn into `gh`, and read or do everyday work at GitHub as if you had typed that. It is in the log | The token, and everything that asks each time |
+| **A program that you allowed to use GitHub once** | What `gh` does every day, for a minute | The token, and everything that asks each time |
 | **A program that you allowed** | The use of this key at this server until the permission ends. It can push something else than it said | The key itself, and other servers |
 | **A program that got a value** | That value, for good | Anything else |
 | **A website** | What you fill in there. A bad script on the right site reads that, too. A passkey says to it that Doma has checked who you are, though it was only a click | Anything without your click, other sites, passkeys |

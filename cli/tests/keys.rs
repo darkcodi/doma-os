@@ -11,6 +11,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 struct World {
     home: tempfile::TempDir,
@@ -127,6 +128,16 @@ fn it_says_how_it_is_and_what_is_there() {
     assert!(text.contains("doma keys unlock"), "{text}");
     assert!(
         text.contains("“doma keys move gh” moves it here."),
+        "{text}"
+    );
+    // `gh auth login` puts it into the keyring where it finds one, and leaves only the name.
+    world.write(
+        ".config/gh/hosts.yml",
+        "github.com:\n    git_protocol: ssh\n    users:\n        sam:\n    user: sam\n",
+    );
+    let (_, text) = world.said(&["status"]);
+    assert!(
+        text.contains("gh has a token in the keyring") && text.contains("“doma keys move gh”"),
         "{text}"
     );
     let (code, _) = world.said(&["get", "gh"]);
@@ -311,6 +322,30 @@ fn whoever_ends_it_ends_the_command() {
     assert_eq!(doma.wait().unwrap().code(), Some(3));
     output.read_to_string(&mut text).unwrap();
     assert_eq!(text, "ready\nlast words of <hidden by Doma Keys>\n");
+}
+
+/// A server in the background keeps the pipe open. The command itself has ended, and its number can be that of another program by now.
+#[test]
+fn it_can_be_ended_while_something_in_the_background_still_writes() {
+    let world = World::new(Role::Program);
+    world.project("tray", "tray", &[("KEY", "sk_madeup_1")]);
+    let script = "sleep 20 & echo $!";
+    let mut doma = world.doma(&["run", "--entry", "tray", "--", "sh", "-c", script]);
+    let mut doma = doma.stdout(Stdio::piped()).spawn().unwrap();
+    let mut output = BufReader::new(doma.stdout.take().unwrap());
+    let mut text = String::new();
+    output.read_line(&mut text).unwrap();
+    let children = format!("/proc/{0}/task/{0}/children", doma.id());
+    let until = Instant::now() + Duration::from_secs(10);
+    while !std::fs::read_to_string(&children).unwrap().is_empty() {
+        assert!(Instant::now() < until, "the command has ended");
+        std::thread::yield_now();
+    }
+    kill_process(Pid::from_child(&doma), Signal::TERM).unwrap();
+    let code = doma.wait().unwrap().code();
+    let sleep = Pid::from_raw(text.trim().parse().unwrap()).unwrap();
+    let _ = kill_process(sleep, Signal::KILL);
+    assert_eq!(code, Some(128 + 15));
 }
 
 /// Runs it as somebody at a terminal does, and types this once it asks. Gives back everything that the terminal has shown.

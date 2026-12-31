@@ -10,10 +10,9 @@ use crate::{checks, disk, one_password, travel};
 use doma_guard::Answer;
 use doma_key_programs::keys::Key as SshKey;
 use doma_keys::firefox::Offer;
-use doma_keys::github::Does;
 use doma_keys::{
     About, Asker, Code, Compared, Core, Details, Earlier, Event, Feed, Field, Hint, Id, Kept, Kind,
-    NewEntry, OldFile, Refusal, Reply, Request, Role, Row, Secret, Status, Travel, Use, Used,
+    NewEntry, OldFile, Refusal, Reply, Request, Role, Row, Run, Secret, Status, Travel, Use, Used,
     Values, door, field, is_secret,
 };
 use doma_vault::{Entry, Stamp, Vault};
@@ -28,8 +27,8 @@ use std::time::{Duration, Instant};
 const SHOWS: usize = 20;
 /// So many servers, and what else the SSH agent remembers.
 const MOST_TAKES: usize = 2_000;
-/// So many runs of programs are remembered.
-const MOST_RUNS: usize = 256;
+/// So many typed commands are remembered.
+const MOST_SPENT: usize = 256;
 /// For the files of oo7, which can be there before the password is.
 const SIGNS_IN: Duration = Duration::from_secs(20);
 
@@ -230,7 +229,7 @@ fn with_public_half(mut new: NewEntry) -> Result<NewEntry, Refusal> {
 
 fn remember(list: &mut VecDeque<(i32, u64)>, one: (i32, u64)) {
     list.push_back(one);
-    if list.len() > MOST_RUNS {
+    if list.len() > MOST_SPENT {
         list.pop_front();
     }
 }
@@ -322,14 +321,14 @@ impl Inside {
 
 impl Service {
     /// Asks the owner. While it is locked, only a permission that runs counts, because nobody could answer.
-    fn agrees(&self, by: &Asker, question: doma_guard::Question) -> Result<(), Refusal> {
+    fn agrees(&self, by: &Asker, question: doma_guard::Question) -> Result<Answer, Refusal> {
         let is_open = self.inside().people.is_some();
         let question = doma_guard::Question {
             quiet: !is_open,
             ..question
         };
         match self.guard.ask(&question, by.process.as_ref()) {
-            answer if answer.is_yes() => Ok(()),
+            answer if answer.is_yes() => Ok(answer),
             answer => {
                 let why = no(answer, is_open);
                 if let Refusal::Nobody | Refusal::Locked = why {
@@ -556,15 +555,8 @@ impl Core for Service {
 
     fn use_it(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal> {
         // One command of `gh` makes several requests.
-        let is_run = matches!(
-            what,
-            Use::GitHub {
-                does: Does::Reads | Does::Works,
-                ..
-            }
-        );
-        let run = by.run().filter(|_| is_run);
-        let (row, is_free, is_covered) = {
+        let run = Run::of(by, what);
+        let (row, is_free, is_covered, is_told) = {
             let mut inside = self.inside();
             let row = inside.row(id)?;
             let is_open = inside.people.is_some();
@@ -577,26 +569,45 @@ impl Core for Service {
                 }
                 None => true,
             });
-            let is_covered = is_open && run.is_some_and(|run| inside.runs.contains(&run));
-            (row, free, is_covered)
+            let runs = &inside.runs;
+            let is_covered = is_open && run.is_some_and(|run| runs.covers(run, Instant::now()));
+            let is_told = run.is_some_and(|run| runs.is_told(run));
+            (row, free, is_covered, is_told)
         };
-        if let Some(free) = is_free {
-            self.guard
-                .write(&what.line(Some(&row), &by.by, free.answer));
-        } else if !is_covered {
-            self.agrees(by, what.question(Some(&row), &by.program))?;
-        }
+        let without = match is_free {
+            Some(free) => Some(free.answer),
+            None => is_covered.then_some(Answer::Once),
+        };
+        let asked = match without {
+            // What it asks itself, the guard writes down itself.
+            Some(answer) if !is_told => {
+                self.guard.write(&what.line(Some(&row), &by.by, answer));
+                None
+            }
+            Some(_) => None,
+            None => {
+                let question = doma_guard::Question {
+                    again: is_told,
+                    ..what.question(Some(&row), &by.program)
+                };
+                Some(self.agrees(by, question)?)
+            }
+        };
         let values = {
             let mut inside = self.inside();
             // The screen can have been locked while the question was open.
             inside.row(id)?;
-            if let Some(run) = run.filter(|_| is_free.is_none() && !is_covered) {
-                remember(&mut inside.runs, run);
+            if let Some(run) = run {
+                inside.runs.did(run, asked, Instant::now());
             }
-            inside.used(id, by);
+            if !is_told {
+                inside.used(id, by);
+            }
             inside.values(id, fields)
         };
-        self.tell(&Event::Changed);
+        if !is_told {
+            self.tell(&Event::Changed);
+        }
         Ok(values)
     }
 

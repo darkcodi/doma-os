@@ -99,6 +99,20 @@ fn after_a_no_git_asks_nobody_else() {
     assert!(!works && said.contains("Doma Keys is locked."), "{said}");
 }
 
+/// Nobody can say then whether this server is in there. What worked without Doma Keys goes on working.
+#[test]
+fn while_it_is_locked_another_helper_still_gets_its_turn() {
+    let (server, seen) = server();
+    let home = Home::new();
+    home.keys.set_state(State::Locked);
+    let store = server.replace("http://", "http://sam:own_secret@");
+    home.write(".git-credentials", &format!("{store}\n"));
+    let (works, said) = ls_remote(&home, &server);
+    assert!(works, "{said}");
+    let last = seen.lock().unwrap().last().cloned().unwrap();
+    assert!(last.ends_with("[Basic c2FtOm93bl9zZWNyZXQ=]"), "{last}");
+}
+
 /// What Git would say, without Git.
 fn ask(home: &Home, word: &str, said: &str) -> String {
     let mut program = home.command(helper("git-credential-doma"));
@@ -133,12 +147,16 @@ fn github_takes_the_token_of_gh_and_nobody_else_does() {
         ask(&home, "get", &format!("{github}username=sam\n")),
         "username=sam\npassword=gho_madeup\n"
     );
-    assert_eq!(home.keys.asked().len(), 2);
+    // `gh auth setup-git` is for this one, too.
+    let gist = ask(&home, "get", "protocol=https\nhost=gist.github.com\n");
+    assert_eq!(gist, "username=x-access-token\npassword=gho_madeup\n");
+    assert_eq!(home.keys.asked().len(), 3);
     for other in [
         "protocol=http\nhost=github.com\n",
         "protocol=https\nhost=gitlab.com\n",
         "protocol=https\nhost=github.com.evil.example\n",
         "protocol=https\nhost=api.github.com\n",
+        "protocol=http\nhost=gist.github.com\n",
         "host=github.com\n",
         "",
     ] {
@@ -149,7 +167,7 @@ fn github_takes_the_token_of_gh_and_nobody_else_does() {
         let said = format!("{github}username=sam\npassword=x\n");
         assert_eq!(ask(&home, word, &said), "");
     }
-    assert_eq!(home.keys.asked().len(), 2);
+    assert_eq!(home.keys.asked().len(), 3);
     // An entry of its own comes first. Somebody who signs in with another name gets nothing, and Git asks them.
     home.keys
         .add(entry("https://github.com", "sam-bot", Secret::new("own")));
