@@ -139,7 +139,7 @@ pub use compare::{Changed, Merged, Version, What};
 pub use computers::{Access, Asking, Renewed};
 pub use content::{Opened, Replace, Secret};
 pub use disk::is_leftover;
-pub use drawer::{COMPUTER, Drawer, InMemory, TRUSTS};
+pub use drawer::{COMPUTER, Drawer, InMemory, TRUSTS, forget_damaged};
 pub use error::{Error, Result};
 pub use keys::{add_keys, is_usable, merge_keys};
 pub use place::{For, describe, is_secret};

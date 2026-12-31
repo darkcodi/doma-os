@@ -1242,7 +1242,9 @@ fn a_file_that_is_damaged_here_comes_back_from_the_other_computer() {
     let github = pc.login("GitHub", "one", START);
     let bank = pc.login("Bank", "two", START);
     pc.exchange(&host, START);
-    std::fs::write(pc.folder().join(&github), b"half of i").unwrap();
+    for place in [&github, &format!("second/{github}")] {
+        std::fs::write(pc.folder().join(place), b"half of i").unwrap();
+    }
     pc.vault = Some(Vault::open(&pc.folder(), pc.own.clone(), "pc").unwrap());
     assert_eq!(pc.vault().unreadable(), 1);
     assert_eq!(pc.field(&github, "password"), None);
@@ -1435,6 +1437,34 @@ fn nobody_with_the_repository_can_fill_the_list_of_computers() {
     pc.set(&github, "password", "two", START + 1);
     pc.exchange(&host, START + 1);
     assert_eq!(pc.get(&host)[LIST], good[LIST]);
+}
+
+/// The disk has damaged the key that is for all computers. This one has its own copy, and the words have signed the other one.
+#[test]
+fn a_damaged_key_of_the_set_stops_nothing() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    let sets = host.sets();
+    for twice in [false, true] {
+        for junk in [&b""[..], b"age-encryption.org/v1\n", b"\xff"] {
+            std::fs::write(pc.folder().join("secrets/vault.age"), junk).unwrap();
+            if twice {
+                std::fs::write(pc.folder().join("second/secrets/vault.age"), junk).unwrap();
+            } else {
+                pc = pc.reopened();
+            }
+            assert_eq!(pc.exchange(&host, START), []);
+            pc = pc.reopened();
+            assert_eq!(pc.exchange(&host, START), []);
+            assert!(!pc.vault().needs_words().unwrap());
+            assert!(pc.vault().is_together().unwrap());
+        }
+    }
+    assert_eq!(host.sets(), sets);
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
 }
 
 /// The file with the list of computers opens nothing, so without it nobody may lose what is here.

@@ -49,6 +49,11 @@ pub fn is_newer(file: &[u8]) -> bool {
     version.is_some_and(|version| version > 1)
 }
 
+/// Whether a file is from a newer Doma, and not `other` with a damaged first line.
+pub(crate) fn has_newer_start(file: &[u8], other: &[u8]) -> bool {
+    is_newer(file) && file.get(START.len()..) != other.get(START.len()..)
+}
+
 pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
     let mut bytes = Zeroizing::new([0; N]);
     let got = rustix::rand::getrandom(bytes.as_mut_slice(), rustix::rand::GetRandomFlags::empty());

@@ -8,9 +8,12 @@ use crate::disk::{finish, io, json, make_folder, read, write, write_all};
 use crate::entry::{Entry, Stamp};
 use crate::keys::{Current, OwnKeys, Removing, SIGNED_AS, Written};
 use crate::seal::{is_newer, random};
-use crate::set::{ENTRIES, Files, KEY, LARGEST, MOST_FILES, is_entry, opened, sealed};
+use crate::set::{ENTRIES, Files, KEY, KEYS, LARGEST, MOST_FILES, is_entry, opened, sealed, text};
+use crate::twice::{self, Whole};
 use crate::{Error, Result};
-use doma_secrets::{Access, Asking, COMPUTER, Drawer, For, RecoveryKey, Secrets, TRUSTS};
+use doma_secrets::{
+    Access, Asking, COMPUTER, Drawer, For, RecoveryKey, Secrets, TRUSTS, is_usable,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -22,6 +25,8 @@ const OWN_KEYS: &str = "vault-key";
 const SEEN: &str = "seen";
 /// Beside the entries, with the same names below it.
 const NEWER: &str = "newer/";
+/// Those of them that nothing can make again. A [`Drawer`] on a disk keeps them [twice](crate::twice).
+pub const NEEDED: [&str; 3] = [OWN_KEYS, COMPUTER, TRUSTS];
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -143,29 +148,28 @@ impl Vault {
 
     /// The vault as it is on the disk. Finishes what a power cut has interrupted.
     pub fn open(folder: &Path, own: Arc<dyn Drawer>, computer: &str) -> Result<Vault> {
-        // Whatever is wrong with the disk, what is there still opens.
-        let _ = finish(folder, ENTRIES, is_entry);
-        let _ = finish(folder, &format!("{NEWER}{ENTRIES}"), |_| false);
+        finish_here(folder);
         let keys = own.read(OWN_KEYS).map_err(own_failed)?;
         let keys = keys.ok_or(Error::Damaged)?;
         let keys: OwnKeys = serde_json::from_slice(&keys).map_err(|_| Error::Damaged)?;
         let (current, earlier) = keys.open().ok_or(Error::Damaged)?;
         // How far the others were isn't worth a closed vault. It is written after each look, so it is what a bad disk damages first. The next set
         // counts like the first one then.
-        let seen = match own.read(SEEN) {
-            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => None,
-            seen => seen.map_err(own_failed)?,
-        };
-        let seen = seen.unwrap_or_default();
+        let seen = own.read(SEEN).unwrap_or_default().unwrap_or_default();
         let mut vault = Vault {
             earlier,
             removing: keys.removing,
             seen: serde_json::from_slice(&seen).unwrap_or_default(),
             ..Vault::with(folder, own, computer, current)?
         };
-        if vault.access().is_err() && !vault.seen.keys.is_empty() {
-            // The list of computers is damaged. It opens nothing here, and the one that both sides had last is as good.
-            write(&folder.join(crate::set::KEYS), vault.seen.keys.as_bytes())?;
+        if vault.list_from(KEYS).is_none() {
+            // The list of computers is damaged. It opens nothing here, and the one that both sides had last is as good. **An older one would be
+            // worse:** whoever is missing in it would count as taken off. So the second copy is only for a computer that has no repository yet.
+            let last = Some(vault.seen.keys.clone().into_bytes());
+            let last = last.filter(|last| !last.is_empty());
+            if let Some(last) = last.or_else(|| vault.list_from(&twice::second(KEYS))) {
+                write(&folder.join(KEYS), &last)?;
+            }
         }
         vault.read_entries()?;
         let updated = vault.read_newer()?;
@@ -182,13 +186,16 @@ impl Vault {
         Ok(vault)
     }
 
+    /// A list of computers in this file. `None` if there is none, or a damaged one.
+    fn list_from(&self, path: &str) -> Option<Vec<u8>> {
+        let list = read(&self.folder.join(path)).ok()?;
+        (!list.is_empty() && is_usable(&text(&list))).then_some(list)
+    }
+
     /// Goes on with what a power cut or a full disk has interrupted.
     pub(crate) fn go_on(&mut self) -> Result<()> {
         if self.removing.is_some() {
             return self.finish_removing(None);
-        }
-        if self.earlier.is_empty() && self.folder.join(KEY).exists() {
-            return Ok(());
         }
         if self.is_allowed()? {
             self.repair_key()?;
@@ -207,18 +214,11 @@ impl Vault {
         recovery: &RecoveryKey,
         now: u64,
     ) -> Result<Vault> {
-        let _ = finish(folder, ENTRIES, is_entry);
-        let mut files = Files::new();
-        for path in [crate::set::KEYS, KEY] {
-            files.insert(path.into(), read(&folder.join(path))?);
-        }
-        for path in entries_in(folder)? {
-            if let Ok(file) = read(&folder.join(&path)) {
-                files.insert(path, file);
-            }
-        }
+        finish_here(folder);
+        let files = Vault::files_here(folder, recovery)?;
         // Before anything is changed.
         crate::set::Set::open(&files, recovery)?;
+        doma_secrets::forget_damaged(&*own)?;
         // This key opens nothing here, and `come_in` puts the right one in its place. **On the disk it would be a new beginning:** if the power
         // failed now, the next start would open with it, without any entry, and never ask for the words again.
         let mut vault = Vault::with(folder, own, computer, Current::first()?)?;
@@ -253,24 +253,64 @@ impl Vault {
         Ok(())
     }
 
+    /// The set as it is on this disk, for whoever has nothing but the words. Of a file that is damaged, it is the second copy.
+    pub fn files_here(folder: &Path, recovery: &RecoveryKey) -> Result<Files> {
+        let mut files = Files::new();
+        // If neither is whole, the one that is there says why.
+        let mut take = |path: String, whole: Option<Vec<u8>>| {
+            let file = whole.or_else(|| read(&folder.join(&path)).ok());
+            files.extend(file.map(|file| (path, file)));
+        };
+        let whole = |path: &str, opens: &dyn Fn(&[u8]) -> bool| {
+            let whole = twice::look(folder, path, |file| opens(file).then_some(()));
+            whole.ok().flatten().map(|whole| whole.file)
+        };
+        let written = |file: &[u8]| Written::parse(&recovery.open(file).ok()?)?.current();
+        take(KEYS.into(), whole(KEYS, &|list| is_usable(&text(list))));
+        let key = whole(KEY, &|file| written(file).is_some());
+        let current = key.as_deref().and_then(written);
+        take(KEY.into(), key);
+        for path in entries_in(folder)? {
+            let opens = |file: &[u8]| {
+                let current = current.as_ref();
+                current.is_some_and(|current| current.key.open(&path, file).is_ok())
+            };
+            let file = whole(&path, &opens);
+            take(path, file);
+        }
+        Ok(files)
+    }
+
     fn read_entries(&mut self) -> Result<()> {
+        let mut others = Files::new();
         for path in entries_in(&self.folder)? {
-            // One file that is damaged doesn't close the rest.
-            let sealed = read(&self.folder.join(&path)).unwrap_or_default();
             let mut keys = vec![&self.current.key];
             keys.extend(self.earlier.iter().map(|earlier| &earlier.key));
-            match opened(&keys, &path, &sealed) {
-                Ok(entry) => {
-                    self.entries.insert(path, Kept { entry, sealed });
-                }
-                Err(_) if is_newer(&sealed) => {
-                    self.newer.insert(path, sealed);
-                }
-                Err(_) => {
-                    self.unreadable.insert(path);
-                }
+            let open = |sealed: &[u8]| opened(&keys, &path, sealed).ok();
+            // One file that is damaged doesn't close the rest.
+            if let Ok(Some(whole)) = twice::look(&self.folder, &path, open) {
+                let Whole {
+                    content,
+                    file,
+                    other,
+                } = whole;
+                others.extend(other.map(|other| (other, file.clone())));
+                let (entry, sealed) = (content, file);
+                self.entries.insert(path, Kept { entry, sealed });
+                continue;
+            }
+            let sealed = read(&self.folder.join(&path)).unwrap_or_default();
+            if is_newer(&sealed) {
+                self.newer.insert(path, sealed);
+            } else {
+                self.unreadable.insert(path);
             }
         }
+        for damaged in others.keys().filter(|path| is_entry(path)) {
+            tracing::warn!("The disk has damaged {damaged}. Its second copy takes its place.");
+        }
+        // All of them after an update of a Doma that had only one of each. If the disk is full, the next start does it.
+        let _ = write_all(&self.folder, others.iter());
         Ok(())
     }
 
@@ -397,12 +437,31 @@ impl Vault {
         Ok(())
     }
 
-    /// The others get the key that counts here. The power has failed before that.
+    /// The others get the key that counts here. The power has failed before that, or the disk has damaged the file.
     fn repair_key(&self) -> Result<()> {
-        let written = self.written().ok().flatten();
-        match written.and_then(|written| written.current()) {
-            Some(theirs) if theirs.is(&self.current) => Ok(()),
+        let is_current = |file: &[u8]| {
+            let content = self.secrets.decrypt(KEY, file).ok()?;
+            let written = Written::parse(&content)?.current()?;
+            written.is(&self.current).then_some(())
+        };
+        match twice::look(&self.folder, KEY, is_current) {
+            Ok(Some(whole)) => {
+                whole.mend(&self.folder);
+                Ok(())
+            }
             _ => self.write_key(None, BTreeSet::new()),
+        }
+    }
+
+    /// The second copies of the list and the key of the set follow the first ones. `doma-secrets` writes those, and it knows of no others.
+    pub(crate) fn seconds_follow(&self) {
+        if let Some(list) = self.list_from(KEYS)
+            && !twice::are_same(&self.folder, KEYS)
+        {
+            let _ = write(&self.folder.join(twice::second(KEYS)), &list);
+        }
+        if self.is_allowed().unwrap_or_default() {
+            let _ = self.repair_key();
         }
     }
 
@@ -431,15 +490,17 @@ impl Vault {
         for (path, kept) in &mut self.entries {
             kept.sealed = sealed(&self.current.key, path, &kept.entry)?;
         }
-        crate::disk::go_on(&self.folder, is_entry)?;
-        let all = self.entries.iter();
-        write_all(&self.folder, all.map(|(path, kept)| (path, &kept.sealed)))?;
+        crate::disk::go_on(&self.folder, is_here)?;
+        let both = twice::both(self.files());
+        write_all(&self.folder, both.iter().map(|(path, file)| (path, *file)))?;
         // The files that are still in those places need the earlier key.
-        crate::disk::go_on(&self.folder, is_entry)?;
+        crate::disk::go_on(&self.folder, is_here)?;
         if self.newer.is_empty() {
             self.earlier.clear();
         }
-        self.keep_keys()
+        self.keep_keys()?;
+        self.seconds_follow();
+        Ok(())
     }
 
     pub(crate) fn set_removing(&mut self, removing: Option<Removing>) {
@@ -487,7 +548,7 @@ impl Vault {
         entries.map(|(name, kept)| (name.as_str(), &kept.entry))
     }
 
-    pub(crate) fn files(&self) -> impl Iterator<Item = (&String, &Vec<u8>)> {
+    pub(crate) fn files(&self) -> impl Iterator<Item = (&String, &Vec<u8>)> + Clone {
         self.entries.iter().map(|(name, kept)| (name, &kept.sealed))
     }
 
@@ -533,11 +594,14 @@ impl Vault {
     }
 
     pub(crate) fn put_kept(&mut self, new: Vec<(String, Kept)>) -> Result<()> {
-        crate::disk::go_on(&self.folder, is_entry)?;
-        write_all(
-            &self.folder,
-            new.iter().map(|(path, kept)| (path, &kept.sealed)),
-        )?;
+        crate::disk::go_on(&self.folder, is_here)?;
+        match &new[..] {
+            [(path, one)] => self.write_entry(path, &one.sealed)?,
+            _ => {
+                let both = twice::both(new.iter().map(|(path, kept)| (path, &kept.sealed)));
+                write_all(&self.folder, both.iter().map(|(path, file)| (path, *file)))?;
+            }
+        }
         for (path, _) in &new {
             self.unreadable.remove(path);
             self.changed.insert(path.clone());
@@ -605,13 +669,29 @@ impl Vault {
             return Ok(());
         }
         let (name, kept) = self.kept(name, entry)?;
-        crate::disk::go_on(&self.folder, is_entry)?;
-        write(&self.folder.join(&name), &kept.sealed)?;
+        crate::disk::go_on(&self.folder, is_here)?;
+        self.write_entry(&name, &kept.sealed)?;
         self.unreadable.remove(&name);
         self.changed.insert(name.clone());
         self.entries.insert(name, kept);
         Ok(())
     }
+
+    fn write_entry(&self, path: &str, sealed: &[u8]) -> Result<()> {
+        let opens = |file: &[u8]| opened(&[&self.current.key], path, file).is_ok();
+        twice::write(&self.folder, path, sealed, opens).map_err(io(&self.folder.join(path)))
+    }
+}
+
+/// An entry of this disk, or the second copy of one.
+fn is_here(path: &str) -> bool {
+    is_entry(path.strip_prefix(twice::FOLDER).unwrap_or(path))
+}
+
+/// What a power cut has interrupted. Whatever is wrong with the disk, what is there still opens.
+fn finish_here(folder: &Path) {
+    let (second, newer) = (twice::second(ENTRIES), format!("{NEWER}{ENTRIES}"));
+    let _ = finish(folder, &[ENTRIES, &second, &newer], is_here);
 }
 
 /// `entries/0/123…`
@@ -620,9 +700,15 @@ pub(crate) fn path_of(digits: &str) -> String {
     format!("{ENTRIES}{first}/{rest}")
 }
 
-/// The names of all entries in this folder.
-fn entries_in(folder: &Path) -> Result<Vec<String>> {
-    let mut found = Vec::new();
+/// The names of all entries in this folder, also of those that only have their second copy left.
+fn entries_in(folder: &Path) -> Result<BTreeSet<String>> {
+    let mut found = names_in(folder)?;
+    found.extend(names_in(&folder.join(twice::FOLDER))?);
+    Ok(found)
+}
+
+fn names_in(folder: &Path) -> Result<BTreeSet<String>> {
+    let mut found = BTreeSet::new();
     let folders = std::fs::read_dir(folder.join(ENTRIES)).into_iter();
     for inner in folders.flatten().flatten() {
         for file in std::fs::read_dir(inner.path()).map_err(io(&inner.path()))? {

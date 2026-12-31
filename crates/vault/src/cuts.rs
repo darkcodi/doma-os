@@ -2,30 +2,44 @@
 //! disk, and nothing may be lost or closed.
 
 use crate::entry::{Entry, Stamp};
-use crate::{Access, Asked, Drawer, Files, InMemory, RecoveryKey, Vault};
+use crate::{Access, Asked, Drawer, Files, RecoveryKey, Vault, VaultKey, twice};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock};
 use zeroize::Zeroizing;
 
 const START: u64 = 1_800_000_000_000;
 
-/// What only one computer has. It can't write without power either.
-#[derive(Default)]
-struct OwnDisk(InMemory);
+/// What only one computer has, on its disk as the service does it.
+struct OwnDisk {
+    folder: PathBuf,
+    key: VaultKey,
+}
 
-impl Drawer for OwnDisk {
-    fn read(&self, name: &str) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
-        self.0.read(name)
-    }
-
-    fn write(&self, name: &str, content: &[u8]) -> io::Result<()> {
-        doma_secrets::stops::step()?;
-        self.0.write(name, content)
+impl OwnDisk {
+    fn at(folder: PathBuf) -> OwnDisk {
+        let key = VaultKey::from_bytes(Zeroizing::new([7; 32]));
+        OwnDisk { folder, key }
     }
 }
 
-const FILES: [&str; 4] = ["computer", "trusts", "vault-key", "seen"];
+impl Drawer for OwnDisk {
+    fn read(&self, name: &str) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+        let whole = twice::look(&self.folder, name, |file| self.key.open(name, file).ok())?;
+        Ok(whole.map(|whole| {
+            whole.mend(&self.folder);
+            whole.content
+        }))
+    }
+
+    fn write(&self, name: &str, content: &[u8]) -> io::Result<()> {
+        let file = self.key.seal(name, content).unwrap();
+        twice::write(&self.folder, name, &file, |file| {
+            self.key.open(name, file).is_ok()
+        })
+    }
+}
 
 pub(crate) struct Computer {
     folder: PathBuf,
@@ -37,7 +51,7 @@ impl Computer {
     pub(crate) fn new(dir: &Path, name: &'static str) -> Computer {
         let computer = Computer {
             folder: dir.join(name),
-            own: Arc::default(),
+            own: Arc::new(OwnDisk::at(dir.join(format!("only {name}")))),
             name,
         };
         drop(computer.begin());
@@ -50,18 +64,35 @@ impl Computer {
 
     /// The same disk once more.
     fn copy(&self, to: &Path) -> Computer {
-        let own = OwnDisk::default();
-        for name in FILES {
-            if let Some(content) = self.own.read(name).unwrap() {
-                own.write(name, &content).unwrap();
-            }
-        }
+        let own = OwnDisk::at(to.join(format!("only {}", self.name)));
+        copy(&self.own.folder, &own.folder);
         let folder = to.join(self.name);
         copy(&self.folder, &folder);
         Computer {
             folder,
             own: Arc::new(own),
             name: self.name,
+        }
+    }
+
+    /// The disk damages the first copy of everything that is there twice, or the second one.
+    fn is_damaged(&self, first: bool) {
+        let mut folders = vec![self.own.folder.join("second"), self.folder.join("second")];
+        while let Some(folder) = folders.pop() {
+            for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                let path = file.path();
+                let of = path.to_str().unwrap().replacen("/second/", "/", 1);
+                let is_leftover = file.file_name().to_string_lossy().starts_with('.');
+                match path.is_dir() {
+                    true => folders.push(path),
+                    // The list opens nothing. It comes from what both sides had last.
+                    false if is_leftover || of.ends_with("keys.toml") => {}
+                    // Before the first one of all has its place, there is only this one.
+                    false if !Path::new(&of).exists() => {}
+                    false if first => std::fs::write(of, "damaged").unwrap(),
+                    false => std::fs::write(path, "damaged").unwrap(),
+                }
+            }
         }
     }
 }
@@ -115,27 +146,57 @@ fn comes_together(pc: &mut Vault, laptop: &mut Vault, mut there: Files, titles: 
 /// there afterwards.
 fn cut_everywhere(
     start: &Computer,
+    act: impl Fn(&mut Vault) -> crate::Result<()> + Sync,
+    then: impl Fn(&Computer, bool) + Sync,
+) {
+    // Each thread has a power cut of its own.
+    const NEVER: u32 = 150;
+    let end = AtomicU32::new(NEVER);
+    std::thread::scope(|scope| {
+        for first in 0..4 {
+            let (end, act, then) = (&end, &act, &then);
+            scope.spawn(move || {
+                let mut files = first;
+                while files < end.load(Ordering::Relaxed) {
+                    if cut_after(files, start, act, then) {
+                        end.fetch_min(files, Ordering::Relaxed);
+                    }
+                    files += 4;
+                }
+            });
+        }
+    });
+    assert!(end.into_inner() < NEVER, "it never ends");
+}
+
+/// Whether nothing was cut any more.
+fn cut_after(
+    files: u32,
+    start: &Computer,
     act: impl Fn(&mut Vault) -> crate::Result<()>,
     then: impl Fn(&Computer, bool),
-) {
-    for files in 0.. {
-        assert!(files < 60, "it never ends");
-        let dir = tempfile::tempdir().unwrap();
-        let computer = start.copy(dir.path());
-        let mut vault = computer.begin();
-        doma_secrets::stops::after(Some(files));
-        let done = act(&mut vault);
-        doma_secrets::stops::after(None);
-        drop(vault);
-        // It can have worked although the last files weren't in their places: the next start puts them there.
-        let was_cut = doma_secrets::stops::has_failed();
-        then(&computer, done.is_ok());
-        if !was_cut {
-            done.unwrap();
-            assert!(files > 1, "it writes something");
-            return;
-        }
+) -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    let computer = start.copy(dir.path());
+    let mut vault = computer.begin();
+    doma_secrets::stops::after(Some(files));
+    let done = act(&mut vault);
+    doma_secrets::stops::after(None);
+    drop(vault);
+    // It can have worked although the last files weren't in their places: the next start puts them there.
+    let was_cut = doma_secrets::stops::has_failed();
+    // At any moment, one of the two is enough.
+    match files % 3 {
+        1 => computer.is_damaged(true),
+        2 => computer.is_damaged(false),
+        _ => {}
     }
+    then(&computer, done.is_ok());
+    if !was_cut {
+        done.unwrap();
+        assert!(files > 1, "it writes something");
+    }
+    !was_cut
 }
 
 pub(crate) static WORDS: LazyLock<RecoveryKey> = LazyLock::new(RecoveryKey::generate);
@@ -161,7 +222,8 @@ pub(crate) fn two(dir: &Path) -> (Computer, Computer, Files) {
 fn the_first_beginning() {
     for files in 0..9 {
         let dir = tempfile::tempdir().unwrap();
-        let (folder, own) = (dir.path().join("pc"), Arc::new(OwnDisk::default()));
+        let own = Arc::new(OwnDisk::at(dir.path().join("only pc")));
+        let folder = dir.path().join("pc");
         doma_secrets::stops::after(Some(files));
         let begun = Vault::begin(&folder, own.clone(), "pc").and_then(|mut vault| {
             let at = Stamp {
@@ -241,7 +303,7 @@ fn opening_it_again_with_the_words() {
     for files in 0..60 {
         let dir = tempfile::tempdir().unwrap();
         let computer = Computer {
-            own: Arc::default(),
+            own: Arc::new(OwnDisk::at(dir.path().join("nothing left"))),
             ..pc.copy(dir.path())
         };
         let again = || {

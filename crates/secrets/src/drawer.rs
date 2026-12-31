@@ -51,6 +51,31 @@ impl Drawer for InMemory {
     }
 }
 
+/// The owner has typed the 24 words, and what this computer had of its own doesn't open any more. The words let in a new key, and say whom to trust.
+/// **Without them, never do this:** it is the only thing that opens what is here.
+pub fn forget_damaged(drawer: &dyn Drawer) -> Result<()> {
+    let own = |text: Zeroizing<Vec<u8>>| key::first_key(std::str::from_utf8(&text).ok()?);
+    let knows = |text: Zeroizing<Vec<u8>>| Memory::parse(std::str::from_utf8(&text).ok()?, "").ok();
+    // One that isn't there gets made in any case.
+    if drawer
+        .read(TRUSTS)
+        .map_or(true, |text| text.is_some_and(|text| knows(text).is_none()))
+    {
+        let nobody = Memory::default().text()?;
+        let written = drawer.write(TRUSTS, nobody.as_bytes());
+        written.map_err(|error| failed(TRUSTS, error))?;
+    }
+    if drawer
+        .read(COMPUTER)
+        .map_or(true, |text| text.is_some_and(|text| own(text).is_none()))
+    {
+        let new = key::content(&Own::generate());
+        let written = drawer.write(COMPUTER, new.as_bytes());
+        written.map_err(|error| failed(COMPUTER, error))?;
+    }
+    Ok(())
+}
+
 pub(crate) enum Private {
     Files {
         /// The folder with this computer's key.

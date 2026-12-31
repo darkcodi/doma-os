@@ -28,16 +28,31 @@ fn step() -> std::io::Result<()> {
 
 /// Beside its place first, and then there in one step.
 pub fn write(path: &Path, content: &[u8]) -> Result<()> {
-    let beside = beside(path)?;
-    let mut file = std::fs::File::create(&beside).map_err(io(&beside))?;
-    file.write_all(content).map_err(io(&beside))?;
-    file.sync_data().map_err(io(&beside))?;
-    step().map_err(io(path))?;
-    std::fs::rename(&beside, path).map_err(io(path))?;
-    // Only then the new name is on the disk, too. Somebody deletes an old file after this.
+    put(path, content).map_err(io(path))
+}
+
+/// The same, for whoever wants to know what the disk has said.
+pub fn put(path: &Path, content: &[u8]) -> std::io::Result<()> {
     let folder = path.parent().unwrap_or(Path::new("/"));
-    let folder = std::fs::File::open(folder).map_err(io(folder))?;
-    folder.sync_all().map_err(io(path))
+    let new: Vec<&Path> = folder.ancestors().take_while(|one| !one.exists()).collect();
+    std::fs::create_dir_all(folder)?;
+    for above in new.iter().filter_map(|one| one.parent()) {
+        std::fs::File::open(above)?.sync_all()?;
+    }
+    let beside = name_beside(path);
+    let mut file = std::fs::File::create(&beside)?;
+    let written = file
+        .write_all(content)
+        .and_then(|()| file.sync_data())
+        .and_then(|()| step())
+        .and_then(|()| std::fs::rename(&beside, path));
+    if written.is_err() {
+        // With a full disk, half a file would only be in the way of the next one.
+        let _ = std::fs::remove_file(&beside);
+        return written;
+    }
+    // Only then the new name is on the disk, too. Somebody deletes an old file after this.
+    std::fs::File::open(folder)?.sync_all()
 }
 
 /// The same for many files, and **a power cut leaves all of them or none.** The disk is asked once and not for each of them, which takes
@@ -105,8 +120,9 @@ fn sync(folder: &Path) -> Result<()> {
 
 /// What [`write_all`] was putting into its place gets there. **Before anything newer is written:** otherwise the next start would put this over it.
 pub fn go_on(folder: &Path, is_one: impl Fn(&str) -> bool) -> Result<()> {
-    match std::fs::read_to_string(folder.join(ON_THEIR_WAY)) {
+    match std::fs::read(folder.join(ON_THEIR_WAY)) {
         Ok(list) => {
+            let list = String::from_utf8_lossy(&list);
             let waits = |path: &&str| {
                 let beside = beside(&folder.join(path));
                 is_one(path) && beside.is_ok_and(|beside| beside.exists())
@@ -119,10 +135,12 @@ pub fn go_on(folder: &Path, is_one: impl Fn(&str) -> bool) -> Result<()> {
     }
 }
 
-/// After a power cut: the same, and what is only half written goes away. The files are in the folders in `inside`.
-pub fn finish(folder: &Path, inside: &str, is_one: impl Fn(&str) -> bool) -> Result<()> {
+/// After a power cut: the same, and what is only half written goes away. The files are in the folders in each `inside`.
+pub fn finish(folder: &Path, inside: &[&str], is_one: impl Fn(&str) -> bool) -> Result<()> {
     go_on(folder, is_one)?;
-    let folders = std::fs::read_dir(folder.join(inside)).into_iter().flatten();
+    let folders = inside
+        .iter()
+        .flat_map(|inside| std::fs::read_dir(folder.join(inside)).into_iter().flatten());
     let files = folders
         .flatten()
         .flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten());
@@ -140,12 +158,15 @@ pub fn finish(folder: &Path, inside: &str, is_one: impl Fn(&str) -> bool) -> Res
 const NEW: &str = ".new";
 
 fn beside(path: &Path) -> Result<PathBuf> {
-    let folder = path.parent().unwrap_or(Path::new("/"));
-    make_folder(folder)?;
+    make_folder(path.parent().unwrap_or(Path::new("/")))?;
+    Ok(name_beside(path))
+}
+
+fn name_beside(path: &Path) -> PathBuf {
     let mut name = std::ffi::OsString::from(".");
     name.push(path.file_name().unwrap_or_default());
     name.push(NEW);
-    Ok(folder.join(name))
+    path.with_file_name(name)
 }
 
 /// Counts first. A list that grows leaves a copy of what is in it each time, and nobody wipes those.
