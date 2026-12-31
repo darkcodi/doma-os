@@ -12,6 +12,12 @@ let
   # Without a password, such as in the live image, there is nothing that could open it. `pam_exec` would ask for one.
   hasPassword = config.users.users.${owner}.hashedPassword != "";
 
+  # **A right password jumps over everything up to `deny`,** also over Kerberos and whatever else this system lets people sign in with. With a
+  # number that is too small, it would end at `deny`, and nobody could sign in any more.
+  others = config.security.pam.services.login.rules.auth;
+  isBetween = rule: rule.enable && rule.order > others.unix.order && rule.order <= others.deny.order;
+  jump = toString (lib.count isBetween (lib.attrValues others));
+
   # A small program gets the password from PAM and hands it to the service. No code of Doma runs inside of greetd or `passwd`, and nobody asks
   # how it went. If it hangs, it ends after 3 seconds.
   hands = args: {
@@ -182,7 +188,7 @@ in
       # greetd and the text consoles. **Only after the password was right:** `unix` jumps over `deny`, and `deny` ends it at once. So no wrong one
       # gets here, and none is ever used to make a new key.
       security.pam.services.login.rules.auth = {
-        unix.control = lib.mkForce "[success=1 default=ignore]";
+        unix.control = lib.mkForce "[success=${jump} default=ignore]";
         deny.control = lib.mkForce "requisite";
         doma-keys = hands [ ];
         # Nothing before it says yes any more, so this has to.

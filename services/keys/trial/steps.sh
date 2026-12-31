@@ -52,6 +52,12 @@ as_before() {
   systemctl reset-failed doma-keys
   systemctl restart doma-keys-sign-in.socket doma-keys-owner.socket doma-keys
 }
+# What `ssh-add` ends with: 2 without an agent, 1 if that has no key.
+agent() { as SSH_AUTH_SOCK=/run/doma-keys/ssh ssh-add -l > /dev/null 2>&1; echo $?; }
+# switch [NAME]: to another system, or back to the one that has started
+switch() {
+  "/run/booted-system${1:+/specialisation/$1}/bin/switch-to-configuration" test > /run/trial/switch 2>&1 || cat /run/trial/switch
+}
 new_password() { printf '%s\n' "$2" "$2" | passwd amber >/dev/null 2>&1; echo "passwd: $?"; }
 
 first() {
@@ -79,6 +85,12 @@ first() {
   echo "the switch ended with $?"
   is "the switch has replaced it" yes "$([ "$before" != "$(systemctl show -P MainPID doma-keys)" ] && echo yes)"
   is "it is open after a switch" "Open apps" "$(state)"
+  switch off
+  is "turned off, SSH finds no agent" 2 "$(agent)"
+  is "and it stays open" "Open apps" "$(state)"
+  switch
+  is "turned on again, it does, without a key in it" 1 "$(agent)"
+  is "and it stays open" "Open apps" "$(state)"
   # Somebody signs out and in again within a second, while it is still open.
   rm -f /run/trial/password
   loginctl terminate-user amber
@@ -115,6 +127,16 @@ first() {
   is "nothing is on the shelf" 0 "$(systemctl show -P NFileDescriptorStore doma-keys)"
   systemctl restart doma-keys
   is "also not after a restart" "Locked no-apps" "$(state)"
+
+  say "a system with Kerberos"
+  switch kerberos
+  sign_in ember
+  is "a wrong password signs nobody in" no "$signed"
+  is "and Doma Keys never hears of it" "Locked no-apps" "$(state)"
+  sign_in amber
+  is "the right one does" yes "$signed"
+  is "and opens it" "Open apps" "$(as ask wait Open)"
+  sign_out
 }
 
 second() {

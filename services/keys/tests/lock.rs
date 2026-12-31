@@ -215,3 +215,29 @@ fn a_sign_in_without_a_session_doesnt_stay_open() {
         |event| matches!(event, Event::Status(status) if status.state == State::Locked && !status.apps_open),
     );
 }
+
+/// `doma keys unlock` over SSH, while the screen here is locked. It is open as long as that session is there.
+#[test]
+fn what_was_opened_over_ssh_isnt_open_behind_a_locked_screen_afterwards() {
+    let world = World::new(|_| {});
+    let service = world.computer.service();
+    let bus = world.computer.bus();
+    let feed = core(&service).watch();
+    world.begins(1, owner());
+    sign_in(&service, "amber");
+    world.locks(1);
+    let watched = service.clone();
+    world.computer.spawn(async move {
+        let _ = watch_logind(watched, bus).await;
+    });
+    waits_for(&feed, is_state(State::Locked));
+    world.begins(2, owner());
+    assert_eq!(service.unlock(Typer::Terminal, b"amber"), State::Open);
+    // Another one of somebody else ends, and that is nobody's business.
+    world.begins(3, owner() + 1);
+    world.ends(3);
+    assert_eq!(service.status().state, State::Open);
+    world.ends(2);
+    waits_for(&feed, is_state(State::Locked));
+    assert!(service.status().apps_open, "somebody is still signed in");
+}

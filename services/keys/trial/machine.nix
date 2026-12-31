@@ -41,8 +41,15 @@ in
         owner = "amber";
         uid = 1000;
       };
-      # A switch in the middle of a session, to a system whose service is another one.
-      specialisation.newer.configuration.systemd.services.doma-keys.environment.DOMA_NEWER = "1";
+      # A switch in the middle of a session, to a system whose service and guard are other ones.
+      specialisation.newer.configuration.systemd.services = {
+        doma-keys.environment.DOMA_NEWER = "1";
+        doma-guard-service.environment.DOMA_NEWER = "1";
+      };
+      # `security.doma-keys = false`
+      specialisation.off.configuration.doma.keys.enable = lib.mkForce false;
+      # Another way to sign in, whose rules stand between the password and `deny`. Nobody answers there.
+      specialisation.kerberos.configuration.security.krb5.enable = true;
       networking.hostName = "trial";
       system.stateVersion = "26.11";
       virtualisation = {
