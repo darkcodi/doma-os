@@ -18,12 +18,15 @@ if (isSecureContext && window.PublicKeyCredential) {
   const tell = (message) => browser.runtime.sendMessage(message);
   const text = (bytes) => new Uint8Array(bytes.buffer ?? bytes, bytes.byteOffset ?? 0, bytes.byteLength).toBase64({ alphabet: "base64url", omitPadding: true });
   const bytes = (text) => Uint8Array.fromBase64(text, { alphabet: "base64url" }).buffer;
-  // Everything of a question, with the bytes as text, as `parseCreationOptionsFromJSON` reads it.
-  const plain = (value) => {
+  // Everything of a question, with the bytes as text, as `parseCreationOptionsFromJSON` reads it. Read piece by piece, because a site can have
+  // put it into objects of its own that nobody can copy whole. Half a letter at the end of a name is one that no other program could read.
+  const plain = (value, deep = 0) => {
+    if (typeof value === "string") return value.toWellFormed();
+    if (typeof value === "function" || deep > 20) return undefined;
     if (value === null || typeof value !== "object") return value;
-    if (ArrayBuffer.isView(value) || Object.prototype.toString.call(value) === "[object ArrayBuffer]") return text(value);
-    if (Array.isArray(value)) return value.map(plain);
-    return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, plain(one)]));
+    if (ArrayBuffer.isView(value) || Object.prototype.toString.call(value) === "[object ArrayBuffer]") return text(cloneInto(value, globalThis));
+    if (Array.isArray(value)) return Array.from(value, (one) => plain(one, deep + 1));
+    return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, plain(one, deep + 1)]));
   };
 
   // Answers with a promise of the page's own kind.
@@ -93,13 +96,17 @@ if (isSecureContext && window.PublicKeyCredential) {
     // A copy of our own. What the page has could change while somebody thinks.
     let asked = null;
     try {
-      asked = options?.publicKey ? plain(cloneInto(options.publicKey, globalThis)) : null;
+      const all = JSON.stringify(plain(XPCNativeWrapper.unwrap(options).publicKey));
+      // One that is too long would end the messenger, and with it the questions of all other pages.
+      if (all.length < 300_000) asked = JSON.parse(all);
     } catch {}
     const signal = options?.signal;
     const mediation = String(options?.mediation ?? "");
+    const clicked = navigator.userActivation.isActive;
     const isForList = name === "get" && mediation === "conditional";
     // `silent` is a page that wants an answer without a window.
-    const isOurs = asked && mediation !== "silent" && isAlone() && document.visibilityState === "visible";
+    // Somebody can have opened a page behind this one, and come to it later.
+    const isOurs = asked && mediation !== "silent" && isAlone() && (isForList || document.visibilityState === "visible");
     return later(async (done, failed) => {
       if (signal?.aborted) return failed(reason(signal));
       const passkey = crypto.randomUUID();
@@ -113,7 +120,7 @@ if (isSecureContext && window.PublicKeyCredential) {
       };
       if (!isOurs) return asBefore();
       // After a no, a page asks again only if somebody clicks in it. Otherwise it could go on until they give in.
-      if (saidNo && !isForList && !navigator.userActivation.isActive) return failed(problem("NotAllowedError"));
+      if (saidNo && !isForList && !clicked) return failed(problem("NotAllowedError"));
       const finish = (answer) => {
         ends();
         done(credential(answer));
@@ -130,7 +137,7 @@ if (isSecureContext && window.PublicKeyCredential) {
         if (isForList) {
           waits = passkey;
           if (await isThere()) return;
-        } else answer = await tell({ ask: `${name}-passkey`, answer: true, passkey, mediation, options: asked });
+        } else answer = await tell({ ask: `${name}-passkey`, answer: true, passkey, mediation, clicked, options: asked });
         if (!open.has(passkey)) return;
         if (answer?.credential) return finish(answer.credential);
       } catch {}
@@ -139,7 +146,8 @@ if (isSecureContext && window.PublicKeyCredential) {
         await isBack();
         return asBefore();
       }
-      saidNo = answer.refused === "NotAllowedError";
+      // A page that wanted one without a word has asked nobody.
+      if (mediation !== "conditional") saidNo = answer.refused === "NotAllowedError";
       ends();
       failed(problem(answer.refused));
     });
@@ -164,7 +172,7 @@ if (isSecureContext && window.PublicKeyCredential) {
   const says = (name, yes) => {
     if (!kind[name]) return;
     const answer = () => later(async (done) => {
-      const [there, firefox] = await Promise.all([isThere(), kind[name]()]);
+      const [there, firefox] = await Promise.all([isAlone() && isThere(), kind[name]()]);
       done(cloneInto(there ? yes(firefox) : firefox, page));
     });
     exportFunction(answer, page.PublicKeyCredential, { defineAs: name });
