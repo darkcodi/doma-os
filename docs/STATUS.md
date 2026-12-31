@@ -80,6 +80,8 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | `vm-starts`, passes |
 | Going to a project from an archive asks before its hook starts with Claude Code. In the same Terminal, a push with a key in it asks and stops, and a paste from the internet asks in a tab that is root. All three have the settings of the real modules | By hand, on a virtual screen, with a made-up root and a folder in place of GitHub. The case `terminal.questions` has the two about Git |
 | Something that was put away, a known hole, a refused build script and keys in files speak in the same minute. One balloon follows the other, and each button does its work | The case `notifications.security` |
+| The first day with Doma Keys: the words of a paper, a token of Cargo, a key of AWS and a `.env` move in, no copy is left, a program gets a value after a click, and the lock closes it. The service, the guard and the windows are the real ones | The case `keys.first-day`. Moving an SSH key in at a real `sshd`, and a push with it: by hand |
+| Logins, codes, passkeys and saving in the real Firefox Developer Edition, in 41 steps, with made-up entries. A day with 400 entries of 1Password and the real service, where only 1Password is made up | By hand, `services/keys-firefox/examples/try.sh` |
 | A password in `~/.netrc` is protected from the window **Keys in your files**, and stays so after an editor has written the file anew. The kernel's part is made up there | The case `loose-keys.protect` |
 | `cargo update` with the real crates.io takes no version from this week, and one exception lets in one version | By hand. `services/build-server/tests/young.rs` has a made-up crates.io |
 | With the real list, a copy of Doma's own `Cargo.lock` has two known holes in `zbus` 6.8.0 | By hand |
@@ -148,6 +150,11 @@ All of these work with made-up devices or services.
 | [`gh`, Cargo and Git over https with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A real token at the real GitHub, `gh auth login` in a real browser, `cargo publish` at crates.io, and a proxy of a company. `gh`, Cargo and Git themselves are the real ones in the tests |
 | [SSH and Git with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A push to GitHub with your own key, your keys moving out of `~/.ssh`, signed commits on GitHub, and how often the window comes on a day with several agents |
 | [Logins in Firefox](DOMA_KEYS.md#firefox) | The add-on in your own Firefox, once Mozilla has signed it. Real websites: whether the list opens at their fields and fills them in, and whether the balloon comes after a sign-in, and not after a wrong password |
+| [Doma Keys at the sign-in](DOMA_KEYS.md#sign-in-lock-sign-out) | A real laptop: the time that the sign-in takes, sleep with the lid closed, two accounts, and the update of a computer with passwords from years. Whether Chromium, Signal and Mail find theirs again |
+| [The same as 1Password](DOMA_KEYS.md#the-same-as-1password) | A real account, and the real app: whether it takes the connection, what it asks, how long a look takes, and whether a passkey survives a new password |
+| [Doma Keys on two computers](DOMA_KEYS.md#the-24-words) | Two real ones with the real GitHub, a new computer from the real image with the 24 words, and a lost one |
+| [Passkeys](DOMA_KEYS.md#passkeys) | Any real website |
+| [Keys that lie around](SECURITY.md#keys-that-lie-around) | A real home folder, and AWS, Docker, Podman, npm and `twine` with a key that has moved |
 | [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |
 
 ## The checks

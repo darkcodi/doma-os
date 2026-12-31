@@ -50,6 +50,7 @@ The numbers refer to the [acceptance tests](TESTING.md#acceptance-tests).
 | Strangers can read your private repository | Doma checks before the first manual push and warns you. An automatic push waits if Doma cannot verify that the repository is private. Secrets in it are encrypted | 30 |
 | You or an agent push a commit with a key in it, and strangers read it | [Doma looks at every push](#keys-in-a-push) and asks first. `git push --no-verify` goes around it | |
 | A program that you have started reads your SSH keys, your cookies or the passwords of your apps | [Only the programs on a short list](#protected-files) can open those. The kernel refuses all others | |
+| A program uses your key for GitHub, or reads a token, without you | [Doma Keys](#doma-keys) has them, and a window asks. `ssh`, Git and `gh` work without ever seeing one | |
 | A key lies in a plain file, where every program can read it | [A daily look](#keys-that-lie-around) finds it. You can then move or protect it | |
 | A program that you have started becomes root without your knowledge | [A window](#becoming-root) shows the command and asks. What you type yourself needs no answer | |
 | A project from the internet starts something as soon as you go there, or start a tool in it | [Doma shows it first](#projects-of-somebody-else) and holds it until you answer, as far as it can | |
@@ -285,6 +286,28 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 - **Only store secrets you can change.** Whoever copies an encrypted file today can keep it and try again in the future.
 - **An encrypted file isn't signed.** Someone who can write to your repository can replace one without knowing the old value. The diff therefore names every secret that changed.
 
+## Doma Keys
+
+[Doma Keys](DOMA_KEYS.md) keeps logins, passkeys, SSH keys, tokens, the values of projects and the passwords of apps. What it is for, and what every window means, is on its own page. This is what it holds against:
+
+| Who | What stops them |
+| --- | --- |
+| A bad `build.rs`, an npm package or a confused agent | Nothing of it lies in your home folder. Every use needs a click of yours, for exactly this server or this command. `git push`, `ssh`, signing and `gh` never see the key. A log says who used what |
+| A program that pretends to be the window, Firefox or the lock screen | The [guard](#becoming-root) looks at the running file and at who has started it. Each message has to come from the process that was looked at |
+| A website | The list opens after a click of yours in a field, only with logins for this very address. Nothing is filled in by itself, and a frame of another site gets nothing |
+| Whoever can read or write your repository | Every entry is encrypted, and only a computer that you have let in can sign one. They can hold an update back and see how many entries there are and how large |
+| Whoever steals the computer | The disk is encrypted, and so is the vault, with your password. A guess costs about half a second and 64 MB |
+| Somebody at your unlocked desktop | Nothing. They can click **Show**, as you can |
+
+**What it doesn't stop:**
+
+- **What a program does with a value that you gave it.** `cargo publish` and `doma keys run` hand the value over. Then it is in the environment or in a pipe, and your other programs can read those.
+- **A yes for 4 hours.** Everything that this program starts is covered until then. **Allowed now** takes it back.
+- **Root.** It can open everything, so [the window before that](#becoming-root) matters most.
+- **A lost paper.** Whoever has the 24 words and your repository has everything.
+
+**If it is broken, nobody is locked out.** The sign-in waits for it no longer than 3 seconds, and goes on without it. Tests have shown that, and [no real computer yet](STATUS.md#twelve-pieces-of-security).
+
 ## Protected files
 
 Every program of yours could read your SSH keys. Now the kernel lets only a few programs open them, and the same goes for the token of `gh`, the profiles of Firefox, 1Password, Telegram, the passwords of your apps and the folders that you add. [Protected files](PROTECTED_FILES.md) says what that means for you and how it works.
@@ -321,17 +344,20 @@ Many programs keep their keys in plain files, and every program you start can re
 
 **It keeps no key.** The list in `~/.local/state/doma/loose-keys` has the place, the kind, the date and a short checksum with salt. The program that looks gives up the internet before it opens the first file, and so does the window. It reads files of strangers, so it follows no link, starts no program and waits for nothing. It asks Git nothing either: the settings of a project could have Git run something.
 
-**A move loses no key.** Doma Keys has the key and says that it is the same, before anything goes out of the file. After a power cut in the middle, it is in one of the two, or in both, and you can move it again. Doma makes no copy of the file, because the key would be in it.
+**A move loses no key.** Doma Keys has the key and says that it is the same, before anything goes out of the file. After a power cut in the middle, it is in one of the two, or in both, and you can move it again. Doma makes no copy of the file, because the key would be in it. **Until your [24 words](DOMA_KEYS.md#the-24-words) are typed, no key leaves its file,** because one forgotten password would lose it. If Doma Keys has another key for the same thing, nothing moves.
 
 | Kind | What stays in the file | How its program gets the key |
 | --- | --- | --- |
 | Cargo, AWS, Docker, Podman, Git, `gh` | Everything else | It asks Doma Keys |
-| An SSH key | The public half beside it | From the agent of Doma Keys |
+| An SSH key in `~/.ssh` | The public half beside it | From the agent of Doma Keys. Its window moves it, because it tries the key at your server first |
+| An SSH key somewhere else | A note beside it | Nobody looks for it there. SSH can use it from Doma Keys |
 | `.env` | A reference in place of each key | You start the program with `doma keys run` |
-| `.npmrc`, `.pypirc`, Hetzner | Everything else | The same |
+| `.npmrc`, `.pypirc`, Hetzner | Everything else | You start it with `doma keys run --entry npm`, `PyPI` or `Hetzner` |
 | The history of a shell, a note | Stars, or where the key is now | Nobody needs it there |
 | A service key of Google | A note beside it. The file goes | You take it out when you need it |
 | `.netrc`, `~/.kube/config`, `gcloud`, Claude Code, Codex and others | All of it | It can't move, because the program only reads this file. Protect it |
+
+**The settings that a move writes stay.** [What starts by itself](#nothing-starts-by-itself) is put away after a restart, and these lines name a program for Cargo and Git. Doma knows its own two there.
 
 **What it can't do:**
 
@@ -471,11 +497,11 @@ Then it says what the package could read and which keys to replace. `--all` list
 
 **A build behind the wall of the build server saw only the project.** If the program was started afterwards, that saw your home folder as every other program does, and Doma says so.
 
-**Which keys to replace** comes from the places where programs usually keep them, such as `~/.config/gh/hosts.yml`. Doma only looks whether such a file is there. Keys that the build used are in the log of the guard, and are named, too. A key that was [protected](#protected-files) all of that time isn't one to replace, unless you had allowed more programs to open it meanwhile. Doma doesn't know whether you went to an older version in between, where it was open.
+**Which keys to replace** comes from the places where programs usually keep them, such as `~/.config/gh/hosts.yml`. Doma only looks whether such a file is there. Keys that the build used are in the log of the guard. **One that it has seen is named. One that only worked from inside of [Doma Keys](#doma-keys) isn't one to replace,** and Doma says so. A key that has moved there since then counts as long as it was in its file. A key that was [protected](#protected-files) all of that time isn't one to replace, unless you had allowed more programs to open it meanwhile. Doma doesn't know whether you went to an older version in between, where it was open.
 
 **A no is only as good as the traces.** Doma says where it looked and what it can't know: projects that you have deleted, caches that were emptied, containers and other computers. Cargo itself throws away what it hasn't used for three months. Many finished programs don't say what is in them, such as those from Flathub or a download. If a place couldn't be read, the answer isn't no, but **Not found, but Doma couldn't look everywhere.**
 
-The command only reads, sends nobody the names of your projects, and never opens a file with a key. It stays offline, except for an ID that the list on this computer doesn't have yet. Then it gets the whole list anew, as the daily look does. It runs `git` in your projects with settings of its own, so a hostile project can't start a program that way.
+The command only reads, sends nobody the names of your projects, and opens a file for keys only to see whether there is still one in it. It stays offline, except for an ID that the list on this computer doesn't have yet. Then it gets the whole list anew, as the daily look does. It runs `git` in your projects with settings of its own, so a hostile project can't start a program that way.
 
 ## Files and texts from other people
 
