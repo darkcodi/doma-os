@@ -282,7 +282,7 @@ impl Line {
                 "That computer can still read and change your repository. Take its SSH key away in the settings of your account there, and then choose Ignore."
             }
             About::TookAPlace(_) => {
-                "This computer took its place, and it gets nothing new. If it was lost or stolen, say so, and Doma names the passwords to change. If it is this computer, installed again, choose Ignore."
+                "This computer took its place, and the one from before gets nothing new. If it was lost or stolen, say so, and Doma names the passwords to change. If it is this computer, installed again, choose Ignore."
             }
             About::NoWords => {
                 "If this computer is lost, or its password forgotten, they are gone. Type the 24 words of your recovery key once, and they bring everything back."
