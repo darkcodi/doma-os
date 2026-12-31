@@ -14,6 +14,7 @@ fn main() -> Result<()> {
             version,
             base,
             base_nar_hash,
+            source,
             bucket,
             base_bin,
             prev,
@@ -24,6 +25,7 @@ fn main() -> Result<()> {
                 version,
                 base,
                 base_nar_hash,
+                source,
                 bucket,
                 base_bin: Path::new(base_bin),
                 previous: previous(prev),
@@ -35,7 +37,7 @@ fn main() -> Result<()> {
             verify(Path::new(pinned), previous(prev), Path::new(out))?;
         }
         _ => bail!(
-            "usage: doma-programs pack VERSION BASE_SHA BASE_NAR_HASH BUCKET BASE_BIN PREVIOUS OUT [BINARY ...]\n       doma-programs verify PINNED PREVIOUS OUT\nUse - for PREVIOUS on the first patch of a base."
+            "usage: doma-programs pack VERSION BASE_SHA BASE_NAR_HASH SOURCE_SHA BUCKET BASE_BIN PREVIOUS OUT [BINARY ...]\n       doma-programs verify PINNED PREVIOUS OUT\nUse - for PREVIOUS on the first patch of a base."
         ),
     }
     Ok(())
