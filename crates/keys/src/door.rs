@@ -46,7 +46,8 @@ use zeroize::Zeroizing;
 
 /// Only a build for tests believes the environment. Every program of the owner can write `export DOMA_KEYS=…` into `~/.profile`, and then
 /// the real window would hand the password of the sign-in to a false service.
-const IS_A_TRIAL: bool = cfg!(any(test, feature = "fake", debug_assertions));
+/// **No feature decides this:** Cargo gives a program the features that any other package of the same build wants.
+const IS_A_TRIAL: bool = cfg!(any(test, debug_assertions));
 
 /// Where the sockets are. On a virtual screen, it is a folder of that screen, and `DOMA_KEYS` can name another one for a test. `None` for a
 /// finished build that somebody has started like that: it finds no Doma Keys then, and never the owner's real one.

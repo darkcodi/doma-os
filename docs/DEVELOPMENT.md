@@ -226,7 +226,7 @@ nix/build-tools.sh --check
 
 Use the same [Build server](#building-rust-on-another-computer) and the same clean, persistent Git checkout for `main`, system releases and app patches. Commit the source first. Leave the previous `nix/archives.json` in place and keep the full Git history. Avoid editing the checkout while a job waits or runs.
 
-The server runs one locked Cargo build of the Linux programs, including helpers and generators. The development profile keeps the LLVM and Cranelift choices for each package, the selected linker (including mold) and optimized dependencies. The build disables LTO and debug assertions and strips symbols on the server. Keep the checkout, its `target/fast` directory and the server's Cargo cache warm. The aim is five minutes with warm dependencies. The first build, changes to shared code and uploads can take longer.
+The server runs one locked Cargo build of the Linux programs, including helpers and generators. The development profile keeps the LLVM and Cranelift choices for each package, the selected linker (including mold) and optimized dependencies. The build disables LTO and debug assertions and strips symbols on the server. It leaves out the packages that only tests need, because Cargo gives each program the features that all packages of a build want together. They are in `LEFT_OUT` in the [recipe](../services/build-server/src/folder/recipe.rs), and `a_finished_program_has_nothing_that_is_only_for_tests` says when one is missing there. Keep the checkout, its `target/fast` directory and the server's Cargo cache warm. The aim is five minutes with warm dependencies. The first build, changes to shared code and uploads can take longer.
 
 ### Patching an app
 

@@ -238,7 +238,7 @@ fn a_folder_is_added_with_who_uses_it() {
     screen.click("settings.chooser.choose");
     assert_eq!(screen.app.active_window(), "protected-files.add");
     assert_eq!(screen.name(&format!("{WHO}.0")), "LibreOffice");
-    screen.click(&format!("{WHO}.2"));
+    screen.click(&format!("{WHO}.3"));
     screen.pictures("protected-files-add");
     // One more, which gets its line before the folder is on the list.
     screen.click("settings.protected-files.allow");
@@ -249,7 +249,7 @@ fn a_folder_is_added_with_who_uses_it() {
     assert!(screen.protected.files.steps().is_empty());
     screen.click("settings.protected-files.ok");
     let programs = screen.programs_of("~/Documents");
-    assert_eq!(programs.len(), 6, "{programs:?}");
+    assert_eq!(programs.len(), 7, "{programs:?}");
     assert!(programs.contains(&"restic:bin/restic".to_owned()));
     assert!(!programs.contains(&"doma-paint:bin/doma-paint".to_owned()));
     assert!(screen.app.node(&format!("{LIST}.6")).selected);

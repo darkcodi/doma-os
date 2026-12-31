@@ -6,7 +6,7 @@
 //! The windows themselves are in the apps.
 
 mod draft;
-#[cfg(feature = "fake")]
+#[cfg(any(feature = "fake", debug_assertions))]
 pub mod fake;
 pub mod rules;
 pub mod service;
