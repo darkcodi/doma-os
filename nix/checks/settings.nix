@@ -2301,6 +2301,9 @@ let
         [
           "Cargo.lock"
           "apps"
+          # What the boot menu is, from the finished programs (`nix/archives/artifacts.nix`).
+          "boot-inputs"
+          "boot-menu.efi"
           "cargo/bin/cargo"
           "flake.lock"
           "hardware.json"
