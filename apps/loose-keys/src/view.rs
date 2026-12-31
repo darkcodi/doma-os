@@ -84,23 +84,21 @@ pub fn main(app: &LooseKeys, cx: &ViewCx) -> View {
 
 /// Doma Keys has the key, and the file, too. Without the words, one forgotten password would lose what is only in Doma Keys.
 pub fn words_first(keys: usize) -> View {
-    let (what, them) = match keys {
+    let (what, more) = match keys {
         1 => (
             "The key is in Doma Keys, and still in its file".into(),
-            "it",
+            "It leaves the file once you have typed your 24 words and moved it again. Until then, one forgotten password would lose it.",
         ),
         keys => (
             format!("{keys} keys are in Doma Keys, and still in their files"),
-            "them",
+            "They leave their files once you have typed your 24 words and moved them again. Until then, one forgotten password would lose them.",
         ),
     };
     alert(
         "alert",
         "info",
         what,
-        format!(
-            "They leave once you have typed your 24 words. Until then, one forgotten password would lose {them}. Move {them} again after that."
-        ),
+        more,
         [
             button(TYPE, "Type the 24 words...").on_return(),
             button("alert.ok", "Later").on_escape(),
