@@ -101,23 +101,8 @@ impl Listed {
         Error::build("The finished programs for this update are missing.")
     }
 
-    /// A patch needs the exact base even when a local build would normally
-    /// count. A different local build isn't a bad download to delete.
-    pub fn check_base(&self, known: &BTreeMap<PathBuf, Option<Known>>) -> Result<()> {
-        if self.patched() {
-            for (_, path) in self.needs() {
-                let info = known
-                    .get(path)
-                    .and_then(Option::as_ref)
-                    .ok_or_else(Self::missing_base)?;
-                if info.ultimate && !self.matches(path, &info.nar_hash) {
-                    return Err(Error::build(
-                        "The programs on this computer don't match this update.",
-                    ));
-                }
-            }
-        }
-        Ok(())
+    pub fn different_base() -> Error {
+        Error::build("The programs on this computer don't match this update.")
     }
 
     /// Nix lists these as builds in a dry run. A previous download or its unpacked program suffices.
@@ -158,18 +143,32 @@ impl Listed {
             .is_none_or(|program| program.nar_hash == nar_hash)
     }
 
-    /// The paths that were downloaded and aren't what the source says. A program that was built here can differ from the
-    /// packed one, because not every program is the same each time it is made.
-    pub fn wrong<'a>(&self, known: &'a BTreeMap<PathBuf, Option<Known>>) -> Vec<&'a Path> {
-        let is_wrong = |path: &Path, known: &Known| {
-            let named = self.programs.get(path);
-            !known.ultimate && named.is_none_or(|named| named.nar_hash != known.nar_hash)
-        };
-        known
-            .iter()
-            .filter(|(path, known)| known.as_ref().is_some_and(|known| is_wrong(path, known)))
-            .map(|(path, _)| path.as_path())
-            .collect()
+    /// Bad downloads to refuse and remove. A patch needs the exact base, even
+    /// for locally built programs behind its links. Never delete a local build.
+    pub fn wrong<'a>(&self, known: &'a BTreeMap<PathBuf, Option<Known>>) -> Result<Vec<&'a Path>> {
+        if self.patched()
+            && self
+                .needs()
+                .any(|(_, path)| !matches!(known.get(path), Some(Some(_))))
+        {
+            return Err(Self::missing_base());
+        }
+        let mut wrong = Vec::new();
+        for (path, info) in known {
+            let Some(info) = info else { continue };
+            if info.ultimate {
+                if self.patched() && !self.matches(path, &info.nar_hash) {
+                    return Err(Self::different_base());
+                }
+            } else if self
+                .programs
+                .get(path)
+                .is_none_or(|named| named.nar_hash != info.nar_hash)
+            {
+                wrong.push(path.as_path());
+            }
+        }
+        Ok(wrong)
     }
 }
 
@@ -215,6 +214,7 @@ mod tests {
         let known = format!(r#"{{"{path}": {known}}}"#);
         listed(DOMA)
             .wrong(&serde_json::from_str(&known).unwrap())
+            .unwrap()
             .len()
     }
 
