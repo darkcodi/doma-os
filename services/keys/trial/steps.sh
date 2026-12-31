@@ -1,10 +1,13 @@
 # What the owner of the trial machine does, one start after the other. What comes out is in /tmp/shared/said.
 set +e
-start=$(cat /var/start 2>/dev/null || echo 1)
+# A file `start` in out begins with another one.
+start=$(cat /var/start 2>/dev/null || cat /tmp/shared/start 2>/dev/null || echo 1)
 echo $((start + 1)) > /var/start
 mkdir -p /run/trial
 chmod 777 /run/trial
 keys=/var/lib/doma-keys
+# The password of the account.
+now=$(cat /var/now 2>/dev/null || echo amber)
 
 say() { printf '\n== start %s: %s\n' "$start" "$*"; }
 # is WHAT EXPECTED GOT
@@ -178,6 +181,7 @@ third() {
   sign_in donkey
   is "it signs in" yes "$signed"
   sign_out
+  echo donkey > /var/now
 }
 
 # breaks HOW, on both files if there is a second word
@@ -193,10 +197,13 @@ broken() {
 }
 
 fourth() {
+  sign_in $now
+  is "it opens" "Open apps" "$(as ask wait Open)"
+  sign_out
   for how in deleted empty cut; do
     say "slots.json is $how"
     broken $how
-    sign_in donkey
+    sign_in $now
     is "it signs in" yes "$signed"
     is "and opens, with the one from the last sign-in" "Open apps" "$(as ask wait Open)"
     is "the file is whole again" yes "$(grep -q '"salt"' $keys/slots.json && echo yes)"
@@ -206,7 +213,7 @@ fourth() {
   say "both are gone"
   broken deleted slots.last.json
   sums=$(cd $keys && find . -type f -exec sha256sum {} + | sort)
-  sign_in donkey
+  sign_in $now
   is "it signs in" yes "$signed"
   sleep 2
   is "and says that nobody can open it" "Damaged no-apps" "$(state)"
@@ -214,7 +221,7 @@ fourth() {
   sign_out
   install -o doma-keys -g doma-keys -m 600 /run/trial/slots.json $keys/slots.json
   systemctl restart doma-keys
-  sign_in donkey
+  sign_in $now
   is "with the file it opens again" "Open apps" "$(as ask wait Open)"
 
   say "at rest"
@@ -242,21 +249,21 @@ fifth() {
   runuser -u doma-keys -- mkdir $keys/before-1
   runuser -u doma-keys -- dd if=/dev/zero of=$keys/before-1/full bs=4k 2>/dev/null
   as_before
-  sign_in donkey
+  sign_in $now
   is "it signs in" yes "$signed"
   sleep 2
   is "and nothing is open that a restart would lose" "New no-apps (The disk is full, so nothing new can be saved.)" "$(state)"
   sign_out
   rm $keys/before-1/full
-  sign_in donkey
+  sign_in $now
   is "with room, it is made" "Open apps" "$(as ask wait Open)"
   sign_out
   say "a full disk, with everything on it"
   runuser -u doma-keys -- dd if=/dev/zero of=$keys/before-1/full bs=4k 2>/dev/null
-  sign_in donkey
+  sign_in $now
   is "it signs in" yes "$signed"
   as ask wait Open | grep -q '^Open apps' && echo "right: and it opens" || echo "wrong: it is $(state)"
-  printf 'donkey\nzebra\nzebra\n' | as /run/wrappers/bin/passwd 2>&1 | tail -1
+  printf '%s\nzebra\nzebra\n' $now | as /run/wrappers/bin/passwd 2>&1 | tail -1
   sleep 2
   state
   rm $keys/before-1/full
