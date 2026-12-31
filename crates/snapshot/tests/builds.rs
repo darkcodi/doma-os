@@ -535,3 +535,62 @@ fn everybody_keeps_their_own_files() {
     assert_eq!(contents(&second), film("my cut"));
     assert_eq!(contents(&opened), film("their film"));
 }
+
+#[test]
+fn folder_history_compares_frozen_files_without_running_git_filters() {
+    let place = Place::new();
+    let profile = place.profile("amber");
+    let source = doma(&place, "doma");
+    let make = || {
+        with_build(&place, &profile, source.to_str().unwrap(), &[])
+            .manifest()
+            .unwrap()
+    };
+    let running = make().folder_revision.unwrap();
+    assert_eq!(running.commit, git(&source, &["rev-parse", "HEAD"]));
+    assert_eq!(running.edits, Some(false));
+    place.write("doma/src/main.rs", "fn changed() {}");
+    let first = commit(&source, "First change");
+    std::fs::remove_file(source.join("check.sh")).unwrap();
+    let latest = commit(&source, "Second change");
+    let next = make().folder_revision.unwrap();
+    assert_eq!(next.commit, latest);
+    assert_eq!(next.edits, Some(false));
+    let frozen = with_build(&place, &profile, source.to_str().unwrap(), &[]);
+    assert_eq!(
+        doma_snapshot::folder_changes_from(&source, &running.commit, &frozen).unwrap(),
+        ["check.sh", "src/main.rs"]
+    );
+    let history = doma_snapshot::folder_history(&source, &running.commit, &latest).unwrap();
+    assert_eq!(history.behind, 2);
+    assert_eq!(
+        history.commits,
+        [
+            (latest.clone(), "Second change".into()),
+            (first.clone(), "First change".into())
+        ]
+    );
+    assert!(doma_snapshot::folder_history(&source, &latest, &first).is_none());
+    assert!(doma_snapshot::folder_history(&source, &"f".repeat(40), &latest).is_none());
+    assert!(doma_snapshot::folder_history(&source, "--all", &latest).is_none());
+    git(&source, &["checkout", "-q", &running.commit]);
+    place.write("doma/src/main.rs", "fn fork() {}");
+    let fork = commit(&source, "Another line");
+    assert!(doma_snapshot::folder_history(&source, &latest, &fork).is_none());
+
+    git(
+        &source,
+        &["config", "filter.other.clean", "touch executed; cat"],
+    );
+    place.write("doma/.gitattributes", "*.rs filter=other\n");
+    place.write("doma/src/main.rs", "fn local() {}");
+    let changed = make().folder_revision.unwrap();
+    assert_eq!(changed.edits, Some(true));
+    assert_eq!(
+        doma_snapshot::folder_history(&source, &fork, &changed.commit)
+            .unwrap()
+            .behind,
+        0
+    );
+    assert!(!source.join("executed").exists());
+}

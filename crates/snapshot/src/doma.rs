@@ -411,8 +411,12 @@ impl DomaSource {
                 build, root, files, ..
             } => {
                 let source = Root::open(&root).map_err(Error::io(&root))?;
+                let before = (build == Build::Folder).then(|| crate::folder::head(&root));
                 for path in &files {
                     freeze_file(&source, &root, path, freezer)?;
+                }
+                if let Some(before) = before {
+                    freezer.record_folder(&root, before);
                 }
                 Ok(build)
             }
