@@ -18,11 +18,11 @@ use doma_guard::{Entry, Grant, clean};
 use doma_keys::window::{Page, Place};
 use doma_keys::{
     Details, Digits, Event as News, Hint, Id, Kind, Reason, Refusal, Reply, Request, Row, Secret,
-    State, Status, Travel, field, is_secret, label,
+    State, Status, Travel, Used, field, is_secret, label,
 };
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 pub const APP: AppInfo = AppInfo {
@@ -194,6 +194,7 @@ pub struct Keys {
 
     pub(crate) rows: Vec<Row>,
     apps: Vec<Row>,
+    before: rows::Before,
     pub(crate) guarded: Option<Guarded>,
     /// Those that still count.
     pub(crate) allowed: Vec<Grant>,
@@ -315,6 +316,7 @@ impl Keys {
             has_looked: false,
             rows: Vec::new(),
             apps: Vec::new(),
+            before: rows::Before::new(),
             guarded: None,
             allowed: Vec::new(),
             is_reading_guard: false,
@@ -608,6 +610,7 @@ impl Keys {
                     hints,
                     details,
                 } = *read;
+                self.remember_places(rows.iter().chain(&apps));
                 (self.rows, self.apps) = (rows, apps);
                 self.look_lines = look_at::lines(&hints);
                 if let Some(details) = details.filter(|new| Some(&new.row.id) == self.lead.as_ref())
@@ -722,6 +725,7 @@ impl Keys {
             rows.clear();
         }
         self.look_lines.clear();
+        self.before.clear();
         self.has_read = false;
         self.guarded = None;
         self.allowed.clear();
@@ -792,6 +796,23 @@ impl Keys {
         if self.place != place {
             self.place = place;
             self.marked.clear();
+            self.before.clear();
+        }
+    }
+
+    /// What was used in this window keeps its place in the list, until somebody goes elsewhere or sorts anew. See [`rows::arranged`].
+    fn remember_places<'a>(&mut self, new: impl Iterator<Item = &'a Row>) {
+        let old = self.rows.iter().chain(&self.apps);
+        let old: HashMap<&Id, &Option<Used>> = old.map(|row| (&row.id, &row.used)).collect();
+        for row in new {
+            let is_mine = row.used.as_ref().is_some_and(|used| used.by == "You");
+            if let Some(used) = old.get(&row.id)
+                && is_mine
+                && **used != row.used
+                && !self.before.contains_key(&row.id)
+            {
+                self.before.insert(row.id.clone(), (*used).clone());
+            }
         }
     }
 
@@ -847,7 +868,7 @@ impl Keys {
             let is_meant = only.as_ref().is_none_or(|(_, ids)| ids.contains(&row.id));
             place.has(row) && is_meant && rows::fits(row, find)
         };
-        self.list = rows::arranged(self.source(), fits, columns);
+        self.list = rows::arranged(self.source(), &self.before, fits, columns);
         let at_of = |id: &Id| {
             let mut list = self.list.iter();
             list.position(|at| self.source()[*at].id == *id)
@@ -1418,7 +1439,10 @@ impl Keys {
             }
             (view::ITEMS, What::Columns(columns)) => match self.place {
                 Where::Deleted => self.columns.deleted = columns,
-                _ => self.columns.items = columns,
+                _ => {
+                    self.columns.items = columns;
+                    self.before.clear();
+                }
             },
             (view::ITEMS, What::Typed(typed)) => {
                 let name = |at: usize| self.row_at(at).map_or("", |row| row.title.as_str());

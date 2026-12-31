@@ -106,6 +106,16 @@ fn it_is_the_picture_of_the_log() {
     ] {
         assert!(all.contains(words), "{words}");
     }
+    // The next days are below headings of their own.
+    app.resize(MAIN, 752.0, 498.0);
+    picture(&mut app, MAIN, "log-with-days");
+    assert!(all_of(&app, MAIN).contains("\nYesterday\n"));
+    app.click("keys.log.10");
+    assert_eq!(
+        app.node("keys.below-title").name,
+        "Yesterday 11:31, allowed until 15:31"
+    );
+    app.click("keys.log.0");
     app.click("keys.log.entry");
     app.wait_until("it goes to the key", |app| {
         app.node("keys.title").name == "PC"
@@ -549,6 +559,31 @@ fn each_kind_has_its_fields() {
     app.wait_until("it shows", |app| {
         value(app, "keys.field.env/STRIPE_KEY") == "made-up shop STRIPE_KEY"
     });
+}
+
+#[test]
+fn a_copy_leaves_the_entry_where_it_is() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    let place = |app: &Harness<Keys>, title: &str| {
+        let all = all_of(app, MAIN);
+        let titles = all
+            .lines()
+            .filter(|line| ["npm", "Server", "GitHub"].contains(line));
+        titles.take(3).position(|line| line == title)
+    };
+    world.choose(&mut app, "GitHub");
+    assert_eq!(place(&app, "GitHub"), Some(2));
+    app.click("keys.copy.password");
+    app.wait_until("it is copied", |app| app.clipboard() == PASSWORD);
+    app.wait();
+    // The column says it, and the row is still below the pointer.
+    assert!(all_of(&app, MAIN).contains("Today 14:05"));
+    assert_eq!(place(&app, "GitHub"), Some(2));
+    app.click("keys.place.login");
+    app.click("keys.place.all");
+    app.wait();
+    assert_eq!(place(&app, "GitHub"), Some(0));
 }
 
 #[test]
