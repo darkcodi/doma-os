@@ -29,7 +29,7 @@ calculator = ["doma-calculator", "doma-taskbar"]
 notepad = ["doma-notepad", "doma-taskbar", "doma-portal"]
 paint = ["doma-paint", "doma-portal", "doma-notifications"]
 viewer = ["doma-viewer", "doma-explorer", "doma-picture-reader"]
-terminal = ["doma-terminal", "doma-taskbar", "doma-session-manager"]
+terminal = ["doma-terminal", "doma-taskbar", "doma-session-manager", "doma-question", "doma-project", "doma-push-check"]
 confirm = ["doma-confirm"]
 taskbar = [
   "doma-taskbar",
@@ -55,7 +55,13 @@ greeter = ["doma-greeter"]
 history = ["doma-history-app"]
 installer = ["doma-installer-app"]
 lock = ["doma-explorer", "doma-lock"]
-notifications = ["doma-taskbar", "doma-notifications", "doma-starts"]
+notifications = [
+    "doma-taskbar",
+    "doma-notifications",
+    "doma-starts",
+    "doma-lookout",
+    "doma-loose-keys-app",
+]
 portal = ["doma-explorer", "doma-portal"]
 search = ["doma-explorer", "doma-search", "doma-settings", "doma-software", "doma-taskbar"]
 settings = ["doma-taskbar", "doma-settings", "doma-lock", "doma-notifications", "doma-changes", "doma-explorer"]
