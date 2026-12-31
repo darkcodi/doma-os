@@ -503,7 +503,7 @@ fn an_allowed_project_gets_everything_back() {
             "from/.cargo/config.toml",
             "[build]\nrustc-wrapper = \"tools/w.sh\"\n",
         ),
-        ("from/.opencode/plugins/a.js", "// a"),
+        ("from/.opencode/plugins/a.js", "a"),
         (
             "from/shared/tasks.json",
             r#"{"tasks": [{"command": "x", "runOptions": {"runOn": "folderOpen"}}]}"#,

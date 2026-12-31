@@ -225,8 +225,8 @@ fn values_with_a_telling_name() {
             format!("HCLOUD_TOKEN={start}..."),
         ),
         (
-            "a.js",
-            format!("set(\"password\", \"{aws}\")"),
+            "a.c",
+            format!("set(\"password\", \"{aws}\");"),
             Kind::Password,
             "".into(),
         ),

@@ -187,7 +187,7 @@ fn signed(world: &World) -> Vec<u8> {
         let mut content = Vec::new();
         file.read_to_end(&mut content).unwrap();
         if world.changes_a_file && name == "page.js" {
-            content.extend(b"// more");
+            content.extend(b"more");
         }
         to.start_file(name, how).unwrap();
         to.write_all(&content).unwrap();
@@ -202,7 +202,7 @@ fn add_on(version: &str) -> tempfile::TempDir {
     let folder = tempfile::tempdir().unwrap();
     let manifest = json!({ "version": version, "browser_specific_settings": { "gecko": { "id": "keys@doma.os" } } });
     std::fs::write(folder.path().join("manifest.json"), manifest.to_string()).unwrap();
-    std::fs::write(folder.path().join("page.js"), "let one;").unwrap();
+    std::fs::write(folder.path().join("page.js"), "one").unwrap();
     folder
 }
 
@@ -326,7 +326,7 @@ fn a_version_from_another_upload_is_taken_if_it_has_the_same_files() {
 
     // Somebody has changed the add-on meanwhile, and not its number.
     let changed = add_on("1.0");
-    std::fs::write(changed.path().join("page.js"), "let two;").unwrap();
+    std::fs::write(changed.path().join("page.js"), "two").unwrap();
     let changed = pack(changed.path(), Channel::Enterprise).unwrap();
     let to = tempfile::tempdir().unwrap();
     let why = signs(&fake, &changed, to.path(), 20).unwrap_err();
