@@ -59,6 +59,36 @@ impl Settings {
         self.enabled && (self.mode == BuildMode::Local || self.incoming)
     }
 
+    /// Where Cargo runs. A saved choice counts only while Build server is on.
+    pub fn mode_in_use(&self) -> BuildMode {
+        if self.enabled {
+            self.mode
+        } else {
+            BuildMode::Normal
+        }
+    }
+
+    /// Whether other computers can build here.
+    pub fn shared(&self) -> bool {
+        self.enabled && self.incoming
+    }
+
+    /// On without a server for anybody is the same as off.
+    pub fn in_use(&self) -> bool {
+        self.mode_in_use() != BuildMode::Normal || self.shared()
+    }
+
+    /// With a remote server that was just added. What was saved about other computers while everything was off must not
+    /// start the server here.
+    pub(crate) fn connected(self) -> Self {
+        Self {
+            enabled: true,
+            mode: BuildMode::Remote,
+            incoming: self.shared(),
+            ..self
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.limits.parallel <= 1024,
@@ -274,12 +304,7 @@ impl State {
     }
 
     pub(crate) fn mode(&self) -> Result<BuildMode> {
-        let settings = self.settings()?;
-        Ok(if settings.enabled {
-            settings.mode
-        } else {
-            BuildMode::Normal
-        })
+        Ok(self.settings()?.mode_in_use())
     }
 
     pub(crate) fn selected_remote(&self) -> Result<Option<crate::Server>> {
@@ -332,6 +357,29 @@ mod tests {
         assert_eq!(actions, ["start", "restart", "stop"]);
         assert!(state.settings()?.incoming);
         Ok(())
+    }
+
+    #[test]
+    fn adding_a_remote_server_never_starts_the_local_one() {
+        let off = Settings {
+            incoming: true,
+            ..Settings::default()
+        };
+        for before in [Settings::default(), off.clone()] {
+            let after = before.clone().connected();
+            assert_eq!(after.mode_in_use(), BuildMode::Remote);
+            assert_eq!(before.action(&after), None);
+            assert!(!after.serving());
+        }
+        // One that already works for other computers goes on.
+        let on = Settings {
+            enabled: true,
+            mode: BuildMode::Normal,
+            ..off
+        };
+        let after = on.clone().connected();
+        assert!(after.shared());
+        assert_eq!(on.action(&after), None);
     }
 
     #[test]
