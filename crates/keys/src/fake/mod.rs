@@ -20,7 +20,6 @@ mod wish;
 use crate::core::{Core, Feed, OldFile, Values};
 use crate::entry::{Details, Earlier, Field, NewEntry, Row, Used, field, is_secret};
 use crate::firefox::Offer;
-use crate::github::Does;
 use crate::request::*;
 use crate::status::*;
 use crate::{Asker, Code, Id, Kind, Role, Secret, Use, door};
@@ -164,18 +163,21 @@ struct World {
     feeds: Vec<Arc<Feed>>,
     desk: Option<Arc<Feed>>,
     buses: VecDeque<Vec<OwnedFd>>,
+    /// The way to the app of 1Password, if somebody has brought it.
+    link: Option<crate::link::Link>,
     /// Files of oo7, and whether one of them is still closed.
     old: Vec<OldFile>,
     old_waits: bool,
+    disk_is_full: bool,
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
     seen: Option<String>,
     /// For a test with real processes.
     finds: Option<Arc<Finds>>,
     looks: Option<Arc<Looks>>,
-    /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
+    /// What somebody has typed is worth one sign-in.
     spent: BTreeSet<(i32, u64)>,
-    runs: BTreeSet<(i32, u64)>,
+    runs: crate::Runs,
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
     /// How often somebody has handed one over.
@@ -269,6 +271,16 @@ impl Fake {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Which program of the owner has brought the way to the app of 1Password. Nobody asks it for anything here.
+    pub fn has_link(&self) -> bool {
+        self.world().link.is_some()
+    }
+
+    /// Hangs up, as a service that is replaced.
+    pub fn drops_link(&self) {
+        self.world().link = None;
+    }
+
     /// Answers on this socket until the program ends, and takes everybody there for this role.
     pub fn serve(&self, socket: &Path, role: Role) -> std::io::Result<()> {
         self.serve_to(socket, move |_| role)
@@ -296,6 +308,7 @@ impl Fake {
                 "doma-keys-desk" => Role::Desk,
                 "doma-search" => Role::Search,
                 "doma-loose-keys" => Role::Finder,
+                crate::link::PROGRAM => Role::Link,
                 "doma-profile-service" => Role::Carrier,
                 _ => Role::Program,
             }
@@ -442,6 +455,11 @@ impl Fake {
         world.changed();
     }
 
+    /// Apps can still read, and nothing that they save is kept.
+    pub fn has_a_full_disk(&self, is_full: bool) {
+        self.world().disk_is_full = is_full;
+    }
+
     pub fn set_travel(&self, travel: Travel) {
         let mut world = self.world();
         world.status.travel = travel;
@@ -534,10 +552,10 @@ impl Fake {
         }
     }
 
-    fn agrees(&self, question: Question, by: &Asker) -> Result<(), Refusal> {
+    fn agrees(&self, question: Question, by: &Asker) -> Result<Answer, Refusal> {
         let said = crate::unanswered(&question, &by.by);
         match self.ask(question, by).answer {
-            answer if answer.is_yes() => Ok(()),
+            answer if answer.is_yes() => Ok(answer),
             Answer::Nobody => {
                 self.has_no_answer(&said);
                 Err(Refusal::Nobody)
@@ -576,6 +594,7 @@ pub fn asker(role: Role) -> Asker {
         Role::Desk => ("doma-keys-desk", ""),
         Role::Search => ("doma-search", ""),
         Role::Finder => ("doma-loose-keys", ""),
+        Role::Link => (crate::link::PROGRAM, ""),
         Role::Typed => ("", "doma"),
         Role::Carrier | Role::Portal | Role::Lock | Role::GitHub | Role::Program => ("", ""),
     };
@@ -651,6 +670,15 @@ impl World {
         match self.item(id)?.kind {
             Kind::App if self.status.apps_open => Ok(()),
             _ => self.open(),
+        }
+    }
+
+    fn has_room(&self) -> Result<(), Refusal> {
+        match self.disk_is_full {
+            true => Err(Refusal::Other(
+                "The disk is full, so nothing new can be saved.".into(),
+            )),
+            false => Ok(()),
         }
     }
 
@@ -794,18 +822,12 @@ impl Core for Fake {
             free.filter(|free| free.once_for.is_none_or(|typed| world.spent.insert(typed)))
         };
         // One command of `gh` makes several requests.
-        let is_run = matches!(
-            what,
-            Use::GitHub {
-                does: Does::Reads | Does::Works,
-                ..
-            }
-        );
-        let run = by.run().filter(|_| is_run);
+        let run = crate::Run::of(by, what);
+        let now = std::time::Instant::now();
         let is_covered = {
             let world = self.world();
             let allowed = (by.by.line.clone(), question.item.clone());
-            let runs = run.is_some_and(|run| world.runs.contains(&run));
+            let runs = run.is_some_and(|run| world.runs.covers(run, now));
             if world.open().is_err() && !(question.minutes > 0 && world.allowed.contains(&allowed))
             {
                 return Err(Refusal::Locked);
@@ -817,8 +839,10 @@ impl Core for Fake {
                 .log
                 .push(what.line(Some(&row), &by.by, free.answer));
         } else if !is_covered {
-            self.agrees(question, by)?;
-            self.world().runs.extend(run);
+            let answer = self.agrees(question, by)?;
+            if let Some(run) = run {
+                self.world().runs.did(run, Some(answer), now);
+            }
         }
         self.world().values(id, fields, by)
     }
@@ -855,6 +879,7 @@ impl Core for Fake {
     fn give_to_app(&self, id: &Id, app: &str) -> Result<(), Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        world.has_room()?;
         let app = Some(Secret::new(app));
         let item = world.item_mut(id)?;
         item.set(field::APP, app, Timestamp::now(), "pc");
@@ -870,7 +895,7 @@ impl Core for Fake {
     }
 
     fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal> {
-        self.agrees(what.question(None, ""), by)
+        self.agrees(what.question(None, ""), by).map(drop)
     }
 
     fn keep(
@@ -889,6 +914,7 @@ impl Core for Fake {
             self.agrees(what.question(asks, ""), by)?;
         }
         let mut world = self.world();
+        world.has_room()?;
         let compared = world.compare(&entry);
         if !compared.other.is_empty() && !replaces {
             return Err(Refusal::OtherValue(compared.other));
@@ -911,7 +937,7 @@ impl Core for Fake {
         let item = world.item(&id)?;
         let public = Some(item.plain(field::PUBLIC_KEY)).filter(|key| !key.is_empty());
         let row = item.row();
-        if asks.is_none() {
+        if asks.is_none() && !by.role.is_own_app(&row) {
             world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         }
         Ok(Kept {
@@ -934,6 +960,7 @@ impl Core for Fake {
     ) -> Result<(), Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        world.has_room()?;
         let now = world.now();
         let item = world.item_mut(id)?;
         for (name, value) in fields {
@@ -946,7 +973,9 @@ impl Core for Fake {
                 .allowed
                 .retain(|(_, item)| !item.starts_with(id.as_str()));
         }
-        world.log.push(what.line(Some(&row), &by.by, Answer::Click));
+        if !by.role.is_own_app(&row) {
+            world.log.push(what.line(Some(&row), &by.by, Answer::Click));
+        }
         world.is_different();
         Ok(())
     }
@@ -961,9 +990,10 @@ impl Core for Fake {
             let item = world.item_mut(id)?;
             item.deleted = Some(now);
             let row = item.row();
-            world
-                .log
-                .push(Use::Delete.line(Some(&row), &by.by, Answer::Click));
+            if !by.role.is_own_app(&row) {
+                let line = Use::Delete.line(Some(&row), &by.by, Answer::Click);
+                world.log.push(line);
+            }
         }
         world.is_different();
         Ok(())
@@ -1050,6 +1080,10 @@ impl Core for Fake {
 
     fn old_waits(&self) -> bool {
         self.world().old_waits
+    }
+
+    fn link(&self, link: crate::link::Link) {
+        self.world().link = Some(link);
     }
 
     fn desk(&self, files: Vec<OwnedFd>) -> Arc<Feed> {

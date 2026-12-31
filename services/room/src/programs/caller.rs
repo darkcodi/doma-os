@@ -6,6 +6,7 @@
 
 use super::listener::Held;
 use rustix::fs::{CWD, Mode, OFlags, ResolveFlags};
+use rustix::io::Errno;
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -14,6 +15,8 @@ use std::os::unix::fs::{FileExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 const PAGE: u64 = 4096;
+/// So often it looks for a program once more.
+const AGAIN: usize = 200;
 /// A command is for reading, so the rest of a long one is left out.
 const MOST_ARGUMENTS: usize = 64;
 const LONGEST_ARGUMENT: usize = 1024;
@@ -101,13 +104,22 @@ impl Target {
             )?,
             Target::Path(path) => {
                 let root = root(pid)?;
-                rustix::fs::openat2(
-                    &root,
-                    path.as_path(),
-                    OFlags::PATH | OFlags::CLOEXEC,
-                    Mode::empty(),
-                    ResolveFlags::IN_ROOT,
-                )?
+                let mut again = 0;
+                loop {
+                    let found = rustix::fs::openat2(
+                        &root,
+                        path.as_path(),
+                        OFlags::PATH | OFlags::CLOEXEC,
+                        Mode::empty(),
+                        ResolveFlags::IN_ROOT,
+                    );
+                    match found {
+                        // On the way was a `..`, and somewhere on this computer something was moved or mounted meanwhile. The kernel can't
+                        // tell then whether it led out of the room. While a lot is built, that happens now and then.
+                        Err(Errno::AGAIN) if again < AGAIN => again += 1,
+                        found => break found?,
+                    }
+                }
             }
         };
         let place = format!("/proc/self/fd/{}", file.as_raw_fd());

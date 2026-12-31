@@ -294,6 +294,10 @@ fn tokens(text: &str) -> Option<Vec<Token<'_>>> {
             rest = &rest[first.len_utf8()..];
         } else if first == '#' {
             rest = rest.find(['\n', '\r']).map_or("", |end| &rest[end..]);
+            // For some readers the remark goes on here.
+            if rest.starts_with('\r') && !rest.starts_with("\r\n") {
+                return None;
+            }
         } else if let Some(block) = rest.strip_prefix("\"\"\"") {
             let mut inside = block;
             loop {
@@ -346,17 +350,20 @@ fn changes(query: &str) -> Option<Vec<String>> {
     let (mut depth, mut round) = (0_i32, 0_i32);
     let mut is_change = false;
     for (at, token) in tokens.iter().enumerate() {
+        // Here one part of the text begins. With another word than these, nobody knows what the part is, also if it is one that GitHub will only
+        // know next year.
+        if depth == 0 && round == 0 && (at == 0 || tokens[at - 1] == Sign('}')) {
+            is_change = match token {
+                Name("mutation") => true,
+                Name("query" | "fragment") | Sign('{') => false,
+                _ => return None,
+            };
+        }
         match token {
             Sign('{') if round == 0 => depth += 1,
             Sign('}') if round == 0 => depth -= 1,
             Sign('(' | '[') => round += 1,
             Sign(')' | ']') => round -= 1,
-            Name(name) if depth == 0 && round == 0 => match *name {
-                "mutation" if at == 0 || tokens[at - 1] == Sign('}') => is_change = true,
-                "query" | "fragment" if at == 0 || tokens[at - 1] == Sign('}') => is_change = false,
-                "subscription" if at == 0 || tokens[at - 1] == Sign('}') => return None,
-                _ => {}
-            },
             Name(name) if depth == 1 && round == 0 && is_change => {
                 let is_alias = tokens.get(at + 1) == Some(&Sign(':'));
                 let is_directive = tokens[at - 1] == Sign('@');
@@ -494,6 +501,12 @@ mod tests {
             "mutation {}",
             "",
             "}{",
+            // The standard of September 2025 lets a text stand in front, which describes what comes.
+            "\"Reads\" mutation { deleteRepository(input: {}) { x } }",
+            "\"\"\"Reads\"\"\" mutation { deleteRepository(input: {}) { x } }",
+            "query A { a } x mutation { deleteRepository(input: {}) { x } }",
+            // For some readers a remark goes on behind this sign, and then the change is what is left.
+            "mutation { createIssue # \r } query A { a #\n deleteRepository(input: {}) { x } }",
         ] {
             assert_eq!(does(unclear), Does::Unclear, "{unclear}");
         }

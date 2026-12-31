@@ -1,11 +1,12 @@
-//! Everybody around Doma Keys in the machine of `trial/try-apps.sh`, in one program that does what its name says:
+//! Everybody around Doma Keys in the machine of `trial/apps.nix`, in one program that does what its name says:
 //!
 //! - `doma-session-manager` starts the desk, and whatever `/run/trial/open` asks for, as the real one does for its own parts.
 //! - `doma-keys-desk` hands over the session bus and the files of oo7, and takes them away after 30 days.
 //! - Under every other name it is an app that saves and reads passwords: `chromium save cookies KEY`, `chromium read cookies`,
-//!   `stranger read cookies`. It says what it got, or why it got nothing.
+//!   `stranger read cookies`. It says what it got, or why it got nothing. `stranger nonsense` sends something that nobody could have sealed.
 
 use doma_keys::{Client, Event, old};
+use std::collections::HashMap;
 use std::error::Error;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -14,6 +15,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
+use zbus::wire::{OwnedObjectPath, OwnedVariant, Variant};
 
 fn main() -> ExitCode {
     let own = std::env::current_exe().unwrap_or_default();
@@ -112,7 +114,25 @@ fn app(name: &str, words: &[String]) -> Result<String, Box<dyn Error>> {
                 let secret = item.secret().await?;
                 Ok(String::from_utf8_lossy(secret.as_bytes()).into_owned())
             }
-            _ => Err("save WHAT VALUE, or read WHAT".into()),
+            ["nonsense"] => nonsense().await,
+            _ => Err("save WHAT VALUE, read WHAT, or nonsense".into()),
         }
     })
+}
+
+async fn nonsense() -> Result<String, Box<dyn Error>> {
+    const PLACE: &str = "/org/freedesktop/secrets";
+    let bus = zbus::Connection::session().await?;
+    let to = Some("org.freedesktop.secrets");
+    let of = Some("org.freedesktop.Secret.Service");
+    let number = Variant::from(vec![7_u8; 128]);
+    let begins = ("dh-ietf1024-sha256-aes128-cbc-pkcs7", number);
+    let begun = bus.call_method(to, PLACE, of, "OpenSession", &begins);
+    let (_, session): (OwnedVariant, OwnedObjectPath) = begun.await?.body().deserialize()?;
+    let secret = (session, vec![7_u8; 3], vec![7_u8; 16], "text/plain");
+    let of = Some("org.freedesktop.Secret.Collection");
+    let place = format!("{PLACE}/collection/login");
+    let body = (HashMap::<&str, Variant<'_>>::new(), secret, true);
+    bus.call_method(to, place, of, "CreateItem", &body).await?;
+    Ok("saved".into())
 }

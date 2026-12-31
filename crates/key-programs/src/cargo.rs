@@ -4,9 +4,10 @@
 //! Cargo itself sends the token to the registry, so it has to see it. It asks for one only after it has built the package, so the package's
 //! own build script comes too early for it.
 
-use crate::prompt;
+use crate::{moving, prompt};
 use doma_keys::{Client, Find, NewEntry, Refusal, Secret, Wants, field};
 use serde::Deserialize;
+use serde_json::json;
 use std::io::{self, BufRead, Read, Write};
 use zeroize::Zeroizing;
 
@@ -55,11 +56,10 @@ struct Registry {
 pub fn server(index: &str) -> &str {
     let index = index.strip_prefix("registry+").unwrap_or(index);
     let index = index.strip_prefix("sparse+").unwrap_or(index);
-    let plain = index.trim_end_matches(['/']).trim_end_matches(".git");
-    match plain {
-        "https://index.crates.io" | "https://github.com/rust-lang/crates.io-index" => {
-            CRATES_IO_SERVER
-        }
+    match index.trim_end_matches('/') {
+        "https://index.crates.io"
+        | "https://github.com/rust-lang/crates.io-index"
+        | "https://github.com/rust-lang/crates.io-index.git" => CRATES_IO_SERVER,
         _ => doma_keys::host(index),
     }
 }
@@ -74,6 +74,8 @@ enum No {
     /// Cargo looks somewhere else then, such as in its own file.
     NotHere,
     NotPossible,
+    /// Doma Keys is locked, so nobody can say whether it has one.
+    Locked,
     Because(String),
 }
 
@@ -82,6 +84,7 @@ impl From<Refusal> for No {
         match why {
             // A Doma without Doma Keys, or another one than when the token moved in.
             Refusal::NotThere | Refusal::NoSuchEntry => No::NotHere,
+            Refusal::Locked => No::Locked,
             Refusal::OtherServer => No::Because(
                 "The entry in Doma Keys for this registry belongs to another server.".into(),
             ),
@@ -108,15 +111,15 @@ pub fn answer(
                 "Doma Keys doesn't understand this version of Cargo.".into(),
             )),
         };
+        let other = |message: &str| json!({ "kind": "other", "message": message, "caused-by": [] });
         let answer = done.unwrap_or_else(|why| {
             let error = match why {
-                No::NotHere => serde_json::json!({ "kind": "not-found" }),
-                No::NotPossible => serde_json::json!({ "kind": "operation-not-supported" }),
-                No::Because(message) => {
-                    serde_json::json!({ "kind": "other", "message": message, "caused-by": [] })
-                }
+                No::NotHere => json!({ "kind": "not-found" }),
+                No::NotPossible => json!({ "kind": "operation-not-supported" }),
+                No::Because(message) => other(&message),
+                No::Locked => other(&Refusal::Locked.to_string()),
             };
-            Zeroizing::new(serde_json::json!({ "Err": error }).to_string())
+            Zeroizing::new(json!({ "Err": error }).to_string())
         });
         to.write_all(answer.as_bytes())?;
         to.write_all(b"\n")?;
@@ -134,7 +137,12 @@ impl Question {
         let name = self.registry.name.as_deref().ok_or(No::NotHere)?;
         match self.kind.as_str() {
             "get" => {
-                let (token, again) = self.token(name, &mut connect()?)?;
+                let token = self.token(name, &mut connect()?);
+                let (token, again) = token.map_err(|why| match why {
+                    // It has stayed there when the others moved, and works without Doma Keys.
+                    No::Locked if moving::cargo_has_a_token(name) => No::NotHere,
+                    why => why,
+                })?;
                 let token = Zeroizing::new(
                     serde_json::to_string(token.reveal())
                         .map_err(|_| No::Because("The token isn't one.".into()))?,
@@ -273,6 +281,7 @@ mod tests {
                 "https://github.com/rust-lang/crates.io-index2",
                 "github.com",
             ),
+            ("sparse+https://index.crates.io.git/", "index.crates.io.git"),
         ] {
             assert_eq!(server(index), of, "{index}");
         }

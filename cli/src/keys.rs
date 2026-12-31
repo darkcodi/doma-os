@@ -180,11 +180,15 @@ fn status() -> Result<Said> {
                 moving::Uses::DomaKeys if name == "gh" && is_off => "is-turned-off",
                 moving::Uses::DomaKeys => "asks-doma-keys",
                 moving::Uses::AFile(_) => "has-a-token-in-a-file",
+                moving::Uses::TheKeyring => "has-a-token-in-the-keyring",
             }
             .into();
             text += &match uses {
                 moving::Uses::AFile(file) => format!(
                     "\n{program} has a token in {file}, where every program can read it. “doma keys move {name}” moves it here."
+                ),
+                moving::Uses::TheKeyring => format!(
+                    "\n{program} has a token in the keyring, and sees it. “doma keys move {name}” moves it here."
                 ),
                 _ if name == "gh" && is_off => {
                     "\ngh asks Doma Keys for its token, and that is turned off in your profile. “doma keys move gh --back” puts the token back."
@@ -545,6 +549,7 @@ fn shift(args: &Move) -> Result<Said> {
         "moved": moved.entries,
         "changes": if moved.waits_for_words { Vec::new() } else { changes.clone() },
         "waits-for-words": moved.waits_for_words,
+        "stays-in-the-keyring": moved.stays_in_the_keyring,
     });
     let mut said = match &names[..] {
         [] => Said::new(&json, "It is in Doma Keys already."),
@@ -560,6 +565,9 @@ fn shift(args: &Move) -> Result<Said> {
         return Ok(said);
     }
     changes.iter().for_each(|change| said.add(change));
+    if moved.stays_in_the_keyring {
+        said.add("A copy of the token is still in the keyring, because gh couldn't take it out.");
+    }
     plan.notes().for_each(|note| said.add(note));
     Ok(said)
 }

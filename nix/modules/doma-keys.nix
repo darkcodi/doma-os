@@ -113,8 +113,9 @@ in
         // lib.optionalAttrs (!cfg.closesWithScreen) { DOMA_KEYS_STAY_OPEN = "1"; };
         # Its key waits on the shelf of systemd meanwhile, so an update in the middle of a session asks for nothing.
         stopIfChanged = false;
-        startLimitIntervalSec = 60;
-        startLimitBurst = 20;
+        # **It never gives up starting again.** Otherwise a program that has found a way to end it takes all keys away until the next start of the
+        # computer. It waits a little longer each time, and never as long as an app that asks for its password.
+        startLimitIntervalSec = 0;
         serviceConfig = {
           Type = "notify";
           NotifyAccess = "main";
@@ -122,6 +123,8 @@ in
           User = "doma-keys";
           Restart = "on-failure";
           RestartSec = "200ms";
+          RestartSteps = 5;
+          RestartMaxDelaySec = "5s";
           StateDirectory = "doma-keys";
           StateDirectoryMode = "0700";
           # What Git has to know about the keys that sign. Everybody may read that.
