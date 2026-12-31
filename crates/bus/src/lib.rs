@@ -38,6 +38,18 @@ pub enum Error {
     Failed(String),
 }
 
+impl Error {
+    /// The sentence for the owner, without the name that the error has on the bus.
+    pub fn sentence(&self) -> String {
+        match self {
+            Error::Bus(error) => error.to_string(),
+            own => zbus::DBusError::description(own)
+                .unwrap_or_default()
+                .to_owned(),
+        }
+    }
+}
+
 /// The profile service, on the session bus. The only code that writes a profile.
 pub const PROFILE: Name = Name {
     bus: "os.doma.Profile",

@@ -60,7 +60,7 @@ pub fn in_words(error: Error) -> String {
             tracing::warn!("The guard: {error}");
             GONE.into()
         }
-        error => error.to_string(),
+        error => error.sentence(),
     }
 }
 

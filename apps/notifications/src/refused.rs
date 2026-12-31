@@ -161,7 +161,7 @@ fn asked(one: &Refused) -> Asked {
 fn failure(error: &Error) -> Asked {
     let text = match error {
         Error::Bus(_) => "The part of Doma that looks after this doesn't answer.".into(),
-        error => error.to_string(),
+        error => error.sentence(),
     };
     Asked {
         title: "It couldn't be allowed".into(),
