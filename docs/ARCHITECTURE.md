@@ -374,16 +374,26 @@ Two programs can't read the profile directly. The greeter runs before anyone has
 
 Compiling Doma takes a laptop a long time. A repository can therefore offer its programs ready-made, as files on its Releases page. `nix/programs.sh` [packs and uploads them](DEVELOPMENT.md#finished-programs).
 
-- **They are in two entries.** `programs-releases` has those of the releases, and they stay for good. `programs-main` has those of the main branch, and old ones are deleted after 60 days. Neither entry is a version of Doma, and Doma never offers one as such.
+- **Two entries hold the Nix packages.** `programs-releases` has those of the releases, and they stay for good. `programs-main` has those of the main branch, and old ones are deleted after 60 days. Neither entry is a version of Doma, and Doma never offers one as such.
 - **Nix asks cache.nixos.org first,** then both entries.
-- **The source says what they have to be.** `nix/programs.json` has the hash of each program. After a download and before anything of it runs, Doma compares it with the file in the source that you chose. It refuses another program and deletes it, see [Security](SECURITY.md#finished-programs). Programs that were compiled on your computer aren't compared, because not every program is the same each time.
+- **The source says what they have to be.** `nix/programs.json` has the hash of each program. After a download and before anything of it runs, Doma compares it with the file in the source that you chose. It refuses another program and deletes it, see [Security](SECURITY.md#finished-programs). A local build can differ. For an ordinary update it counts anyway, but a patch requires the checked base.
 - **It says how large they are.** `nix/programs.json` also has the size of each download. So a check knows how much a newer Doma is before anything of it is downloaded.
-- **Doma Update never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, the update stops there, and Doma Update and System Properties say so. Another click compiles Doma, and the windows say that first.
+- **Doma Update never compiles Doma by itself.** If the file doesn't name the programs of a newer version, or if neither entry has them, the update stops there, and Doma Update and System Properties say so. For an ordinary build another click compiles Doma, and the windows say that first. An app archive needs its exact base.
 - **A source without the file** works as before: what nobody has is compiled, and nothing is compared. That is so for versions before 26 December 2026, and for a fork that deletes the file. The source in a [folder](INSTALLER.md#where-doma-comes-from) is compiled without a question.
 - **Each program is one download.** It is built from its own source and that of the crates it uses. So a change in Explorer compiles Explorer, and a computer downloads only that. A change in the toolkit reaches every program with a window.
 - **They fit every profile.** An update of nixpkgs changes your apps and the system. Doma's programs keep the libraries they were made with, which are those in the `flake.lock` of Doma's source. So nothing has to be packed again, and [fixes for those libraries](SECURITY.md#finished-programs) come with a new Doma. The price is space on the disk: up to about 900 MB, once an update has changed every library.
 - **A fork's programs are only used for a system you chose to run,** see [Security](SECURITY.md#finished-programs).
 - **If GitHub can't be reached,** a system that you chose is built without it after a while. A look for updates ends, and the next one tries again.
+
+### App archives
+
+An official patch for x86-64 can [replace Calculator or Mail](DEVELOPMENT.md#patching-an-app). The source still has the full list in `nix/programs.json`. Even a computer installed from 0.2.6 can ask for those programs and check them. The Nix code of the chosen version then puts the patch together on that computer. Folder builds continue to use the edited source.
+
+The extra file `nix/archives.json` names the base commit, the hash of its source tree, the commit used to build the apps, the Doma version and **all** replacements since that base. For example, after a Calculator patch and then a Mail patch, the second list names both. A computer can skip the first patch. A computer that already has that Calculator can reuse it. When a change is undone the entry disappears and the original program is used again.
+
+Nix compares the list of finished programs with the base's list. It also works out what the current source would build with the old programs in the replaced positions. The remaining programs, data, boot menu and other finished outputs must still match. The patch gets its own folder with links to the right programs, its own service files and a copy of the list in `share/doma/archives.json`. The system keeps the base and its source in the store for later updates. Earlier versions keep their own links.
+
+The files in `programs`, `programs-2` and later entries on GitHub [stay put](SECURITY.md#finished-programs). An archive such as `doma-calculator-<sha256>.tar.zst` holds only `bin/doma-calculator`. Its entry gives the location and the size and SHA-256 of both archive and executable. The release attachment `programs.json` is a copy of `nix/archives.json`. Doma reads the copy in the chosen commit.
 
 ### What a check for updates asks
 
@@ -397,7 +407,7 @@ You may be on the internet through your phone, so a check only asks. Everything 
 | Both, and nixpkgs by 6 days | 400 KB | about 90 MB, and the same |
 
 - **A folder on this computer** takes the place of the Doma repository. The profile service compares the files under `doma-source/` in a fresh snapshot with those recorded in the running system. In a Git repository this includes edits and deletions of tracked files. A local change comes first, even offline. **Install** freezes the source as it is at the click. It checks that the folder choice and the profile still match the offer, skips the build if the edits were undone, and activates only that frozen snapshot. The profile and its lock file stay as they are. When the source matches, a check follows the package set in the profile’s lock file as usual.
-- **Doma:** the commits of its branches and tags, the titles of the newest commits, and two small files of the newest one: `flake.lock` and `nix/programs.json`. For a release, a third one has its page, and the lines [In short](DEVELOPMENT.md#in-short) in it say what is new. Whoever wrote them could be a stranger, so Doma cuts them to a size, takes out what can't be seen, and only links to the repository that the profile names.
+- **Doma** asks for the commits of its branches and tags, the titles of the newest commits, `flake.lock`, `nix/programs.json` and, where supported, `nix/archives.json`. It adds the sizes of changed archives to the missing programs of the base. The estimate can be unknown if the list can't be read. On the release page the lines [In short](DEVELOPMENT.md#in-short) say what is new. Whoever wrote them could be a stranger, so Doma cuts them to a size, takes out what can't be seen, and only links to the repository that the profile names.
 - **nixpkgs:** which commit is the newest in the channel, and what people wrote about the changes since yours. nixpkgs describes each of them in one line, such as `curl: 8.17.0 -> 8.18.0`, and says there which security holes it closes. Git can send these messages without any files, about 50 KB for a day. The next check asks only for the ones after that. If more than 14 days lie in between, a check reads none of them.
 - **After the click** come the sources (7 MB for Doma, 55 MB for nixpkgs), the list of everything in the new nixpkgs (11 MB), and then whatever your system needs of it. Nix knows how much that is before it begins.
 
@@ -577,7 +587,7 @@ If the new versions come from a computer that [has taken the place](PROFILES.md#
 
 ## Replacing the desktop in place
 
-**When Doma comes from a local folder, an edit to an ordinary app can leave the desktop running.** The approved snapshot still goes through the Nix sandbox and the activation helper, so History can put the previous version back. A Folder build leaves out ThinLTO and keeps compiled libraries in the Nix store. Cargo can then reuse the same toolkit across programs and the same dependencies across edits. Releases keep ThinLTO.
+**When Doma comes from a local folder, an edit to an ordinary app can leave the desktop running.** The approved snapshot still goes through the Nix sandbox and the activation helper, so History can put the previous version back. A Folder build leaves out ThinLTO and keeps compiled libraries in the Nix store. Cargo can then reuse the same toolkit across programs and the same dependencies across edits. The checked base of a release keeps ThinLTO. [App archives](#app-archives) use the development build.
 
 The programs listed in `ordinaryApps` in `nix/package.nix` can change on their own. Each Folder build has a link to the same store file as long as their dependencies, the other programs and the data beside them stay the same. When the links match, the session manager keeps open windows and starts the new program the next time the app opens. It restarts the profile service so that it checks callers against the new build. Explorer also draws the desktop and owns all its folder windows in that one process. Its dependencies are cached too, but it follows the usual handover below.
 

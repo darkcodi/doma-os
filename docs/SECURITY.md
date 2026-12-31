@@ -113,7 +113,7 @@ Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire give up wh
 
 ### Finished programs
 
-Doma's programs come from [two entries](ARCHITECTURE.md#finished-programs) on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.
+The [finished programs](ARCHITECTURE.md#finished-programs) of a base come from two entries on the Releases page of the repository that the source comes from. They aren't signed. Instead, `nix/programs.json` in the source has the hash of each, and the source is chosen by its commit.
 
 - **What this protects from:** somebody who can change the files on the Releases page, but not the source. Another program under the name of a real one is refused before anything of it runs. So is everything else that comes from there and isn't in the file.
 - **What it doesn't protect from:** somebody who can push to the repository. They can change the source and the file together. That leaves a trace in Git, and a swapped file on the Releases page wouldn't.
@@ -125,6 +125,10 @@ About the entries themselves:
 - Every computer trusts those of the official repository, or of the fork that its running Doma was made in.
 - Those of another repository are used for one build only: the system you chose to run, and only if the review and `flake.lock` name that repository. Never for one that you only look at.
 - GitHub sees which programs a computer looks for and cache.nixos.org doesn't have.
+
+**An [app archive](ARCHITECTURE.md#app-archives) is checked twice.** The chosen commit pins the size and SHA-256 of both the download and the executable. Only Calculator and Mail are accepted, from the official repository. The Nix builder bounds decompression, requires one regular file with the expected name and reads its bytes into a destination it chooses. It compares the loader, libraries and search paths with the checked program without starting the new one. Changing the release attachment can't change what gets installed.
+
+The activation helper checks the base before assembly. For this kind of update it refuses a missing base or a different local build and leaves the running version in place. The unsigned program caches are left out of the assembly step.
 
 **Security fixes for the libraries in Doma's programs come with a new Doma.** An update of nixpkgs brings the fixes for your apps and the rest of the system. Doma's own programs [keep the libraries they were made with](ARCHITECTURE.md#finished-programs). So a hole in one of those is a reason for a new release.
 
