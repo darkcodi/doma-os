@@ -19,6 +19,10 @@ const WITH_JAVASCRIPT: [&str; 2] = [
     "services/keys-firefox/examples/",
 ];
 
+/// The third one, since 31 December 2026: the file with which Firefox loads that add-on at each start. **Only this one,** and no other in its
+/// folder.
+const LOADER: &str = "services/keys-firefox/loader/loader.js";
+
 /// These examples.
 const HERE: &str = "crates/fakes/tests/only_rust.rs";
 
@@ -81,7 +85,8 @@ fn problems<'a>(name: &'a str, text: &'a str) -> impl Iterator<Item = (usize, &'
     let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
     let may = WITH_JAVASCRIPT
         .iter()
-        .any(|folder| name.starts_with(folder));
+        .any(|folder| name.starts_with(folder))
+        || name == LOADER;
     let is_another = ENDINGS.contains(&ending) && !(may && ending == "js");
     let whole = is_another.then_some((1, "another language"));
     let mut rules = usize::from(name == POLKIT);
@@ -199,6 +204,15 @@ fn it_is_found_wherever_it_hides() {
         ("nix/a.nix", "polkit.addRule(function(action, subject) {"),
     ] {
         assert_eq!(found(name, text), 1, "{name}: {text}");
+    }
+    assert_eq!(found(LOADER, "let a = 1"), 0);
+    for other in [
+        "services/keys-firefox/loader/other.js",
+        "services/keys-firefox/loader/more/loader.js",
+        "services/keys-firefox/loader/loader.js.js",
+        "services/keys-firefox/loader.js",
+    ] {
+        assert_eq!(found(other, "let a = 1"), 1, "{other}");
     }
     // The add-on and its pages, and nothing beside them.
     for folder in WITH_JAVASCRIPT {

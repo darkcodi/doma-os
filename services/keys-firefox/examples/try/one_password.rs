@@ -199,6 +199,7 @@ impl Computer {
             folder: folder.into(),
             closes_with_screen: true,
             add_on: doma_keys::AddOn::There,
+            add_on_mark: String::new(),
             times: Times {
                 others: Duration::from_millis(300),
                 ..Times::default()

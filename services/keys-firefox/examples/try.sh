@@ -5,8 +5,9 @@
 #   STAGE    a build of Doma, as tests/stage.sh makes it
 #   OUT      a folder for pictures and the log
 #
-# It takes the Developer Edition from nixpkgs, because the normal Firefox only takes an add-on that Mozilla has signed. With DRIVEN=1, a program
-# controls that Firefox, and it gets nothing. With WITHOUT=1, there is no Doma Keys either. ONLY=passkeys leaves out the rest.
+# It takes the normal Firefox of nixpkgs, which gets the add-on as in Doma, without a signature of Mozilla (`nix/modules/firefox.nix`). With
+# DRIVEN=1, a program controls that Firefox, and it gets nothing. With WITHOUT=1, there is no Doma Keys either. ONLY=passkeys leaves out the rest.
+# ONLY=starts ends Firefox and starts it again, also with a loader that is broken on purpose, see starts.rs.
 # ONLY=app and ONLY=op are a day with 1Password on the phone, see one_password.rs.
 # SCREEN=1280x800*1.5 is another display.
 # With SHOP=1, the site is https://shop.example instead of one without encryption on this computer.
@@ -21,7 +22,9 @@ if [ "${1:-}" = --inside ]; then
   mkdir -p "$own" "$HOME/.mozilla/native-messaging-hosts" "$out"
   ln -s /etc/firefox/doma/keys.json "$HOME/.mozilla/native-messaging-hosts/os.doma.keys.json"
   [ -z "${SHOP:-}" ] || export SHOP="$files/bin/stunnel $files/shop.both"
-  bwrap --dev-bind / / --tmpfs /etc/firefox --ro-bind "$files/etc" /etc/firefox \
+  # Of its own, because `starts.rs` changes it.
+  cp -r "$files/etc" "$own/etc"
+  bwrap --dev-bind / / --tmpfs /etc/firefox --ro-bind "$own/etc" /etc/firefox \
     "$files/bin/try" inside "$firefox" "$own/control" ${DRIVEN:+driven} &
   code=0
   timeout 1200 "$files/bin/try" check "$own/control" "$out" || code=$?
@@ -37,8 +40,10 @@ trap 'rm -rf "$files"' EXIT
 mkdir -p "$files/bin" "$files/etc/policies" "$files/etc/doma"
 cp "$target/debug/doma-keys-firefox" "$target/debug/examples/try" "$files/bin/"
 export HERE=$here MESSENGER=$files/bin/doma-keys-firefox
-firefox=$(nix build --no-link --print-out-paths --inputs-from "$source" nixpkgs#firefox-devedition)/bin/firefox-devedition
-"$files/bin/try" pack "$here/addon" "$files/etc/doma/keys.xpi"
+firefox=$(nix build --no-link --print-out-paths --inputs-from "$source" nixpkgs#firefox)/bin/firefox
+cp -r "$here/addon" "$files/etc/doma/addon-1"
+ln -s addon-1 "$files/etc/doma/addon"
+cp "$here/loader/loader.js" "$files/etc/mozilla.cfg"
 cat >"$files/etc/doma/keys.json" <<END
 {"name": "os.doma.keys", "description": "Doma Keys", "path": "$MESSENGER", "type": "stdio", "allowed_extensions": ["keys@doma.os"]}
 END
@@ -47,11 +52,11 @@ own=/etc/firefox/policies/policies.json
 [ -f "$own" ] || { own=$files/none.json; echo '{"policies": {}}' >"$own"; }
 [ ! -d /etc/firefox/doma ] || cp -rLn --no-preserve=mode /etc/firefox/doma/. "$files/etc/doma/"
 cat >"$files/more.json" <<END
-{"policies": {"DisableTelemetry": true, "OfferToSaveLoginsDefault": false, "DontCheckDefaultBrowser": true, "SkipTermsOfUse": true,
+{"policies": {"DisableTelemetry": true, "DontCheckDefaultBrowser": true, "SkipTermsOfUse": true,
   "UserMessaging": {"SkipOnboarding": true},
-  "ExtensionSettings": {"keys@doma.os": {"installation_mode": "normal_installed", "install_url": "file:///etc/firefox/doma/keys.xpi", "private_browsing": true, "default_area": "navbar"}},
-  "Certificates": {"Install": ["/etc/firefox/doma/shop.pem"]},
-  "Preferences": {"xpinstall.signatures.required": {"Value": false, "Status": "default", "Type": "boolean"}}}}
+  "Extensions": {"Locked": ["keys@doma.os"]},
+  "ExtensionSettings": {"keys@doma.os": {"private_browsing": true, "default_area": "navbar"}},
+  "Certificates": {"Install": ["/etc/firefox/doma/shop.pem"]}}}
 END
 jq -s '.[0] * .[1]' "$own" "$files/more.json" >"$files/etc/policies/policies.json"
 if [ -n "${SHOP:-}" ]; then

@@ -160,6 +160,8 @@ pub trait Core: Send + Sync {
     fn open_to_unlock(&self);
     /// The add-on has started Doma's messenger, so it is in Firefox, wherever it came from.
     fn has_add_on(&self);
+    /// And it came with the start of Firefox, so it does that next time, too. A service that doesn't keep that hears nothing of it.
+    fn add_on_begins(&self) {}
 
     /// *Not for this site*, in the balloon after a sign-in.
     fn never_saves(&self, site: &str) -> bool;

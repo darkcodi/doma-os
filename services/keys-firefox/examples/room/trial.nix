@@ -22,7 +22,7 @@ in
     export HERE=$out/here PATH=${pkgs.coreutils}/bin
     mkdir -p \$HOME/.config/trial
     { ls -a \$XDG_RUNTIME_DIR /run /run/doma-keys /run/doma-keys/firefox
-      $out/bin/try inside ${pkgs.firefox-devedition}/bin/firefox-devedition \$HOME/.config/trial/control; } >\$HOME/.config/trial/log 2>&1
+      $out/bin/try inside ${pkgs.firefox}/bin/firefox \$HOME/.config/trial/control; } >\$HOME/.config/trial/log 2>&1
     EOF
     chmod +x $out/bin/trial
     cp -r ${bin "here"} $out/here

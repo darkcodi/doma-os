@@ -180,17 +180,15 @@ impl Part for Options {
     fn view(&self, _: &ViewCx) -> View {
         let waits = self.before.is_none() || self.saving;
         let choice = |id: &str, words: &str, more: &str, on: bool| {
-            // The words below it are still for reading.
-            let is_grey = waits || id == "firefox" && self.add_on == AddOn::NotYet;
             column([
-                check_box(format!("options.{id}"), words, on).disabled(is_grey),
+                check_box(format!("options.{id}"), words, on).disabled(waits),
                 paragraph(more).soft().margins(0.0, 0.0, 0.0, 19.0),
             ])
             .gap(1.0)
             .align(Align::Stretch)
         };
         let firefox = self.now.programs && self.now.firefox;
-        // Nothing would come of it, and Firefox goes on saving passwords by itself.
+        // Firefox goes on saving passwords by itself until then.
         let is_missing = self.add_on == AddOn::NotYet;
         let choices = column([
             choice(
@@ -210,7 +208,7 @@ impl Part for Options {
                 "Fill in sign-ins in Firefox",
                 match is_missing {
                     true => {
-                        "Doma Keys isn't in Firefox yet. Mozilla has to sign its add-on first, and an update of Doma brings it then."
+                        "Doma Keys isn't in Firefox yet. It comes when Firefox starts the next time."
                     }
                     false => "Without this, Firefox saves passwords by itself again.",
                 },
@@ -429,11 +427,11 @@ mod tests {
     }
 
     #[test]
-    fn a_box_that_changes_nothing_yet_is_grey_and_says_why() {
+    fn the_box_for_firefox_says_what_is_missing() {
         for add_on in [AddOn::NotYet, AddOn::There, AddOn::Off] {
             let (_folder, mut app) = open_with(&Arc::default(), add_on);
             let is_missing = add_on == AddOn::NotYet;
-            assert_eq!(app.node("options.firefox").disabled, is_missing);
+            assert!(!app.node("options.firefox").disabled);
             let said = serde_json::to_string(&app.tree_of(KEY)).unwrap();
             assert_eq!(said.contains("isn't in Firefox yet"), is_missing);
             picture(&mut app, &format!("options-{add_on:?}"));

@@ -1,0 +1,7 @@
+<!doctype html><title>Early</title><script src="/remote.js"></script><script>
+  // What a page hears that asks before it is there, and after how long. Only Doma Keys says yes on a computer without a fingerprint reader.
+  const began = performance.now();
+  window.early = PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then((yes) => ({ yes, after: Math.round(performance.now() - began) }));
+</script>
+<body style="font: 16px sans-serif; margin: 60px 110px"><h1>Early</h1>
+<form action="/done"><p><input id="user" name="login" placeholder="User name"> <input id="password" name="pw" type="password" placeholder="Password"> <button id="go">Sign in</button></form>

@@ -355,7 +355,7 @@ fn while_it_is_locked_the_list_leads_to_the_window() {
     assert_eq!(open, Some(there));
 }
 
-/// Whoever has it in a Firefox that takes more than what Mozilla has signed hears nothing about a missing one.
+/// Nobody hears about a missing one any more once it has said something.
 #[test]
 fn an_add_on_that_speaks_is_there() {
     let keys = keys();

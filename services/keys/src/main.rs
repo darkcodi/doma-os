@@ -44,6 +44,9 @@ fn setup() -> Result<Setup, Box<dyn Error>> {
     let owner_id = user(&owner).ok_or_else(|| format!("There is no account \"{owner}\"."))?;
     let name = std::fs::read_to_string("/proc/sys/kernel/hostname")?;
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    // `nix/modules/firefox.nix` knows it.
+    let add_on = variable("DOMA_KEYS_ADD_ON").unwrap_or_default();
+    let mark = add_on.strip_prefix("loads ").unwrap_or_default();
     Ok(Setup {
         owner,
         owner_id,
@@ -51,13 +54,13 @@ fn setup() -> Result<Setup, Box<dyn Error>> {
         boot: boot.trim().into(),
         folder: variable("STATE_DIRECTORY")?.into(),
         closes_with_screen: variable("DOMA_KEYS_STAY_OPEN").is_err(),
-        // `nix/modules/firefox.nix` knows it.
-        add_on: match variable("DOMA_KEYS_ADD_ON").as_deref() {
-            Ok("there") => AddOn::There,
-            Ok("not-yet") => AddOn::NotYet,
-            Ok("off") => AddOn::Off,
+        add_on: match &*add_on {
+            "there" => AddOn::There,
+            "off" => AddOn::Off,
+            _ if !mark.is_empty() => AddOn::NotYet,
             _ => AddOn::Unknown,
         },
+        add_on_mark: mark.into(),
         times: Times::default(),
     })
 }

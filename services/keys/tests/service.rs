@@ -916,3 +916,45 @@ fn a_damaged_note_closes_nothing() {
         }
     }
 }
+
+/// Nobody may turn off another password manager in Firefox because of an add-on that a new Firefox doesn't load any more.
+#[test]
+fn the_add_on_is_there_only_after_this_firefox_has_started_with_it() {
+    let mut computer = Pc::new();
+    computer.add_on = AddOn::NotYet;
+    computer.add_on_mark = "162.0.2 abc";
+    let service = computer.service();
+    let begins = |service| {
+        core(service).has_add_on();
+        core(service).add_on_begins();
+    };
+    // Before the first sign-in, nothing may lie there that looks like entries.
+    begins(&service);
+    assert!(fs::read_dir(computer.path("")).unwrap().next().is_none());
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    let service = computer.restarts();
+    sign_in(&service, "amber");
+    put_in(&service, login(SECRET));
+    let asks = |service| match ask(service, Role::Window, Request::ToLookAt) {
+        Ok(Reply::Hints(hints)) => hints.iter().any(|hint| hint.about == About::NoAddOn),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(service.status().add_on, AddOn::NotYet);
+    assert!(asks(&service));
+    begins(&service);
+    assert_eq!(service.status().add_on, AddOn::There);
+    assert!(!asks(&service));
+
+    // The next day, before Firefox has started.
+    let service = computer.restarts();
+    assert_eq!(service.status().add_on, AddOn::There);
+
+    computer.add_on_mark = "163.0 abc";
+    let service = computer.restarts();
+    assert_eq!(service.status().add_on, AddOn::NotYet);
+    // The Firefox from before the update still runs, and says nothing about the new one.
+    core(&service).has_add_on();
+    assert_eq!(service.status().add_on, AddOn::There);
+    let service = computer.restarts();
+    assert_eq!(service.status().add_on, AddOn::NotYet);
+}

@@ -1137,7 +1137,9 @@ let
         };
         stays = configWith { setup.keys.close-with-screen = false; };
         # What the window says about Firefox.
-        addOn = config: config.systemd.services.doma-keys.environment.DOMA_KEYS_ADD_ON;
+        addOn =
+          config:
+          lib.head (lib.splitString " " config.systemd.services.doma-keys.environment.DOMA_KEYS_ADD_ON);
         kept =
           config:
           map (
@@ -1173,7 +1175,7 @@ let
           false
           true
           true
-          (if builtins.pathExists ../../services/keys-firefox/signed/keys.xpi then "there" else "not-yet")
+          (if builtins.pathExists ../../services/keys-firefox/signed/keys.xpi then "there" else "loads")
           "off"
           "off"
         ];
@@ -1908,19 +1910,22 @@ let
               offers = policies.OfferToSaveLoginsDefault or true;
               has-messenger = etc ? "firefox/doma/keys.json";
               has-file = etc ? "firefox/doma/keys.xpi";
+              # Firefox starts it by itself, without a signature.
+              loads = etc ? "firefox/mozilla.cfg" && etc ? "firefox/doma/addon";
+              locked = policies.Extensions.Locked or [ ];
               links = lib.hasInfix "--keys /etc/firefox/doma/keys.json" config'.systemd.user.services.doma-firefox-look.serviceConfig.ExecStart;
             };
         in
         {
           signed = of { more = signed; };
-          # Firefox would refuse it, and only its log would say so.
+          # Firefox would refuse to install it, and only its log would say so. The offer goes only once it is there.
           unsigned = of { more.doma.keys.addOn = null; };
           without-firefox = of {
             more = signed;
             setup.keys.firefox = false;
           };
           without-keys = of {
-            more = signed;
+            more.doma.keys.addOn = null;
             setup.security.doma-keys = false;
           };
           messenger =
@@ -1935,6 +1940,10 @@ let
               manifest.allowed_extensions
               (lib.hasSuffix "/bin/doma-keys-firefox" manifest.path)
             ];
+          # The file that Firefox runs names the folder that is there.
+          loader = lib.hasInfix "\"/etc/firefox/doma/addon\"" (
+            builtins.readFile ../../services/keys-firefox/loader/loader.js
+          );
         };
       expected =
         let
@@ -1943,6 +1952,8 @@ let
             offers = true;
             has-messenger = false;
             has-file = false;
+            loads = false;
+            locked = [ ];
             links = false;
           };
         in
@@ -1957,13 +1968,21 @@ let
             offers = false;
             has-messenger = true;
             has-file = true;
+            loads = false;
+            locked = [ ];
             links = true;
           };
           unsigned = {
-            add-on = null;
+            add-on."keys@doma.os" = {
+              installation_mode = "allowed";
+              private_browsing = true;
+              default_area = "navbar";
+            };
             offers = true;
             has-messenger = true;
             has-file = false;
+            loads = true;
+            locked = [ "keys@doma.os" ];
             links = true;
           };
           without-firefox = off;
@@ -1973,6 +1992,7 @@ let
             [ "keys@doma.os" ]
             true
           ];
+          loader = true;
         };
     };
     # With NixOS's own module for it, what the owner says there goes first.
@@ -1980,12 +2000,15 @@ let
       expr =
         let
           own = configWith {
+            more.doma.keys.addOn = null;
+            more.environment.etc."firefox/mozilla.cfg".text = "// Own";
             more.programs.firefox = {
               enable = true;
               preferences."browser.uidensity" = 0;
               policies = {
                 DisplayMenuBar = "never";
                 Homepage.StartPage = "none";
+                Extensions.Locked = [ "own@example.org" ];
                 Preferences."ui.scrollArrowStyle".Value = 1;
               };
             };
@@ -2000,6 +2023,8 @@ let
             "browser.tabs.inTitlebar"
           ];
           is-from-nixos = own.environment.etc."firefox/policies/policies.json".text == null;
+          locked = lib.naturalSort policies.Extensions.Locked;
+          loader = own.environment.etc."firefox/mozilla.cfg".text;
         };
       expected = {
         DisableAppUpdate = true;
@@ -2011,6 +2036,11 @@ let
           0
         ];
         is-from-nixos = true;
+        locked = [
+          "keys@doma.os"
+          "own@example.org"
+        ];
+        loader = "// Own";
       };
     };
 
@@ -2301,6 +2331,9 @@ let
         [
           "Cargo.lock"
           "apps"
+          # What the boot menu is, from the finished programs (`nix/archives/artifacts.nix`).
+          "boot-inputs"
+          "boot-menu.efi"
           "cargo/bin/cargo"
           "flake.lock"
           "hardware.json"

@@ -667,7 +667,7 @@ fn general(same: &SameAs, state: &OnePassword, cx: &ViewCx) -> View {
             "In Firefox, both would now offer your passwords. So turn off the add-on of 1Password there, or keep Doma Keys out under Tools, Options.",
         ),
         AddOn::NotYet => Some(
-            "Keep the add-on of 1Password in Firefox. Doma Keys isn’t there yet, because Mozilla has to sign its add-on first.",
+            "Keep the add-on of 1Password in Firefox. Doma Keys isn’t there yet. It comes when Firefox starts the next time.",
         ),
         AddOn::Off | AddOn::Unknown => None,
     });

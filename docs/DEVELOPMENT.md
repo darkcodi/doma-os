@@ -304,7 +304,21 @@ HP's package is only needed for one file in it, and no computer with Doma gets i
 
 ## The add-on of Doma Keys
 
-The normal Firefox takes an add-on only if Mozilla has signed it. So a change in `services/keys-firefox/addon` reaches people only after that, and **only the owner can start it,** because it takes an account at Mozilla. A change in Rust needs none of this. The add-on should change once or twice a year.
+Firefox loads `services/keys-firefox/addon` at each start, [without a signature](DOMA_KEYS.md#without-a-signature). So a change in it is in Firefox after an update of Doma and the next start of Firefox.
+
+**After a change of the add-on or of the loader, and whenever `flake.lock` brings a new Firefox,** try it on a virtual screen. The head of the script says what to build before. No check does this by itself.
+
+```sh
+services/keys-firefox/examples/try.sh TARGET STAGE              # The whole way from a click in a page to Doma Keys and back
+ONLY=starts services/keys-firefox/examples/try.sh TARGET STAGE  # Restarts, a crash, a newer add-on, a broken loader
+services/keys-firefox/examples/room/room.sh TARGET STAGE         # The first one in a room
+```
+
+If a new Firefox doesn't load it any more, the journal has a line with *Doma Keys isn't in this Firefox* and the reason. Repair `services/keys-firefox/loader/loader.js`. Until then, Firefox saves passwords itself.
+
+### With a signature of Mozilla
+
+Nobody needs this today, and the owner doesn't want to give the add-on away. It would be of use if Firefox didn't let Doma load an add-on any more, or for a Firefox that isn't from nixpkgs. **Only the owner can start it,** because it takes an account at Mozilla.
 
 **Once:**
 
@@ -313,9 +327,9 @@ The normal Firefox takes an add-on only if Mozilla has signed it. So a change in
 
 **For each version:**
 
-1. Give it a higher `version` in `manifest.json`, and try it with `services/keys-firefox/examples/try.sh`. That is the whole way from a click in a page to Doma Keys and back, on a virtual screen, in the Developer Edition of Firefox, which takes an add-on without a signature. Its head says what to build before. For a look by hand, `tests/queue.sh cargo run -p doma-addon-signing -- pack /tmp/keys.xpi` makes a file for that Firefox, once `xpinstall.signatures.required` is off in `about:config`.
+1. Give it a higher `version` in `manifest.json`, and try it as above.
 2. `doma keys run -- cargo run -p doma-addon-signing -- sign`. It uploads the add-on, waits, compares what comes back with what it has sent, and puts `keys.xpi` and `signed.json` into `services/keys-firefox/signed`. Mozilla can take a day. Start it again then, and it goes on with the same upload, also on another computer.
-3. Commit both files. Nix compares the checksum. From then on, a policy brings the add-on into Firefox, and Firefox itself doesn't offer to save passwords any more.
+3. Commit both files. Nix compares the checksum. From then on, a policy installs that file, and Firefox no longer loads the folder.
 
 It goes into Mozilla's channel for add-ons that a policy installs (`enterprise`). If Mozilla says no to that, `--channel unlisted` takes the other one, for add-ons that aren't listed anywhere. The name of the add-on, `keys@doma.os`, stays forever: Firefox takes one with another name for another add-on. Firefox never goes back to an older one. So a new add-on has to work with older versions of Doma, too: only add fields to its messages.
 

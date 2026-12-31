@@ -29,7 +29,6 @@ sha2.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
-doma-addon-signing = { path = "../../crates/addon-signing" }
 doma-guard = { workspace = true, features = ["fake"] }
 doma-keys = { workspace = true, features = ["fake"] }
 doma-keys-1password = { path = "../keys-1password", features = ["fake"] }
@@ -41,3 +40,4 @@ doma-who.workspace = true
 rustix.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+zip = { version = "9.10", default-features = false }
