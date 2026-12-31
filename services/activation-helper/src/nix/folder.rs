@@ -61,6 +61,33 @@ fn assembly(drv: &Path) -> Result<bool> {
             | "doma-sounds"
             | "doma-dress"
             | "doma-splash"
+            // Switching from release archives to local programs changes the
+            // paths of the fonts, pointer theme and boot artwork throughout
+            // the system, even when their bytes are identical.
+            | "X11-fonts"
+            | "fc-00-nixos-cache.conf"
+            | "fc-cache"
+            | "font-dirs"
+            | "fontconfig-conf"
+            | "fontconfig-etc"
+            | "fonts.conf"
+            | "plymouth-initrd-plugins"
+            | "plymouth-initrd-themes"
+            | "plymouth-themes"
+            | "vm-fonts.conf"
+            | "vm-inside"
+            | "doma-vm-guest"
+            // With newer packages, extract the signed kernel, copy its
+            // modules and regenerate the scripts that refer to these tools.
+            // The EFI compiler derivation has a version and stays blocked.
+            | "vm-kernel"
+            | "vm-modules"
+            | "doma-boot-menu"
+            | "doma-greeter-ready"
+            | "doma-on-time.conf"
+            | "doma-radio-rules"
+            | "doma-root-reset"
+            | "doma-whole-store"
             | "doma-catalog.bin"
             | "doma-app-pictures"
             | "boot.json"
@@ -276,6 +303,51 @@ impl Nix {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_folder_can_refresh_theme_users_but_not_build_their_tools() {
+        let allowed = |name: &str| {
+            let drv = format!("/nix/store/{:032}-{name}.drv", 1);
+            assembly(Path::new(&drv)).unwrap()
+        };
+        for name in [
+            "X11-fonts",
+            "fc-00-nixos-cache.conf",
+            "fc-cache",
+            "font-dirs",
+            "fontconfig-conf",
+            "fontconfig-etc",
+            "fonts.conf",
+            "plymouth-initrd-plugins",
+            "plymouth-initrd-themes",
+            "plymouth-themes",
+            "vm-fonts.conf",
+            "vm-inside",
+            "doma-vm-guest",
+            "vm-kernel",
+            "vm-modules",
+            "doma-boot-menu",
+            "doma-greeter-ready",
+            "doma-on-time.conf",
+            "doma-radio-rules",
+            "doma-root-reset",
+            "doma-whole-store",
+        ] {
+            assert!(allowed(name), "{name}");
+        }
+        for name in [
+            "fontconfig",
+            "fc-cache-2",
+            "plymouth",
+            "vm-builder",
+            "doma-vm",
+            "doma-boot-menu-0.2.6",
+            "linux",
+            "kmod",
+        ] {
+            assert!(!allowed(name), "{name}");
+        }
+    }
 
     #[test]
     fn only_installed_cargo_recipe_names_can_be_assembled() {
