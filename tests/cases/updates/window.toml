@@ -24,6 +24,7 @@ target = { window = "updates", id = "updates.origin.folder" }
 [[step]]
 do = "wait"
 target = { window = "updates", id = "updates.folder" }
+timeout-ms = 20000
 
 [[step]]
 do = "click"
