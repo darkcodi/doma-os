@@ -210,7 +210,7 @@ impl Import {
         Secret::from(std::mem::take(&mut self.typed))
     }
 
-    fn was_read(&mut self, read: Read) {
+    fn was_read(&mut self, read: Read, cx: &mut Cx<Msg>) {
         self.busy = "";
         match read.0 {
             Ok((Content::Copy(copy), same)) => {
@@ -243,6 +243,9 @@ impl Import {
             }
             Err(Trouble::Locked) => self.needs = Needs::Passphrase,
             Err(why) => self.trouble = why.to_string(),
+        }
+        if self.needs != Needs::Nothing {
+            cx.focus(KEY, "import.secret");
         }
     }
 
@@ -436,7 +439,7 @@ impl Part for Import {
                 },
                 READ => {
                     if let Ok(read) = done.downcast::<Read>() {
-                        self.was_read(*read);
+                        self.was_read(*read, cx);
                     }
                 }
                 FINISHED => {

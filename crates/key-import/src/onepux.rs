@@ -11,6 +11,7 @@ use doma_keys::{Kind, field};
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 use zeroize::Zeroizing;
 
@@ -143,6 +144,7 @@ pub fn onepux(file: impl Read + Seek) -> Result<Import, String> {
         source: Source::OnePassword,
         ..Import::default()
     };
+    let mut known = BTreeSet::new();
     for vault in export
         .accounts
         .into_iter()
@@ -157,7 +159,7 @@ pub fn onepux(file: impl Read + Seek) -> Result<Import, String> {
             let title = item.pointer("/overview/title").and_then(Value::as_str);
             let title = short(title.unwrap_or("An entry"));
             match serde_json::from_value::<Item>(item) {
-                Ok(item) => read(&item, &place, &title, &mut import),
+                Ok(item) => read(&item, &place, &title, &mut known, &mut import),
                 Err(_) => import.left_out.push(format!("{title} can't be read.")),
             }
         }
@@ -205,14 +207,20 @@ struct Place<'a> {
     number: &'a str,
 }
 
-fn read(item: &Item, place: &Place, shown: &str, import: &mut Import) {
+fn read(
+    item: &Item,
+    place: &Place,
+    shown: &str,
+    known: &mut BTreeSet<String>,
+    import: &mut Import,
+) {
     let (kind, was) = kind(&item.category_uuid);
     let is_token = kind == Kind::Token;
-    // The number of an item counts only in its vault.
-    let from = match place.number {
-        "" => format!("1password:{}", item.uuid),
-        vault => format!("1password:{vault}/{}", item.uuid),
-    };
+    // 1Password promises that a number is there once in a vault, and says nothing about two of them.
+    let mut from = format!("1password:{}", item.uuid);
+    if !known.insert(from.clone()) {
+        from = format!("1password:{}/{}", place.number, item.uuid);
+    }
     let mut found = Found::new(kind, from);
     (found.made, found.changed) = (item.created_at, item.updated_at);
     let (details, overview) = (&item.details, &item.overview);
@@ -232,9 +240,9 @@ fn read(item: &Item, place: &Place, shown: &str, import: &mut Import) {
     let more = overview.urls.iter().flatten().flatten();
     let mut sites: Vec<&str> = overview.url.as_deref().into_iter().collect();
     sites.extend(more.filter_map(|url| url.url.as_deref()));
-    let mut known = std::collections::BTreeSet::new();
+    let mut own = BTreeSet::new();
     for site in sites {
-        if known.insert(site) {
+        if own.insert(site) {
             found.add(field::WEBSITE, site);
         }
     }
@@ -753,10 +761,7 @@ mod tests {
                 .contains("OPENSSH PRIVATE KEY")
         );
         assert!(get("PC", "from").unwrap().starts_with("ssh:SHA256:"));
-        assert_eq!(
-            get("Me", "from").as_deref(),
-            Some("1password:rr3lr6c2opoggvrete23q72ahi/uuid-004-Me")
-        );
+        assert_eq!(get("Me", "from").as_deref(), Some("1password:uuid-004-Me"));
         assert_eq!(
             import.left_out,
             [
@@ -765,6 +770,18 @@ mod tests {
                 "Broken can't be read.",
             ]
         );
+    }
+
+    #[test]
+    fn the_same_number_twice_is_still_two_entries() {
+        let twice = [
+            item("001", "One", json!({"password": "a"})),
+            item("001", "One", json!({"password": "b"})),
+        ];
+        let import = onepux(packed(&twice)).unwrap();
+        let from = |at: usize| import.entries[at].plain(super::field::FROM).to_owned();
+        assert_eq!(from(0), "1password:uuid-001-One");
+        assert_eq!(from(1), "1password:rr3lr6c2opoggvrete23q72ahi/uuid-001-One");
     }
 
     #[test]
