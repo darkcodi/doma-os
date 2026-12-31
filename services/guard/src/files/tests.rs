@@ -100,7 +100,10 @@ impl Tried {
                 shells: None,
             })),
             owner: "sam".into(),
-            home: Home::new(&root.join("sam"), rustix::process::getuid().as_raw()),
+            home: Home {
+                kept: root.join("persistent/sam"),
+                ..Home::new(&root.join("sam"), rustix::process::getuid().as_raw())
+            },
             store: computer.store(),
             kept: root.join("files.json"),
             running: root.join("run.json"),
@@ -119,6 +122,16 @@ impl Tried {
     async fn again(self) -> Tried {
         let Tried { computer, .. } = self;
         Tried::start(computer, Reader::default()).await
+    }
+
+    /// Waits for the look after the start, and for its search for second names.
+    async fn rests(&self) {
+        // It hasn't begun before somebody else gets a turn.
+        tokio::task::yield_now().await;
+        until("nobody looks any more", || {
+            self.files.turn.try_lock().is_ok() && locked(&self.files.side).searching == 0
+        })
+        .await;
     }
 
     fn home(&self, name: &str) -> PathBuf {
