@@ -5,6 +5,7 @@ use crate::content::{Copy, copy};
 use crate::disk::{Found, Over};
 use crate::key::{Own, Public, Role};
 use crate::keys::{Entry, Keys, check_computer};
+use crate::pair::MOST_QUESTIONS;
 use crate::place::Place;
 use crate::trust::{self, Belief, Doubt, Memory};
 use crate::{Error, Reason, RecoveryKey, Result, Secrets};
@@ -94,7 +95,13 @@ impl Secrets {
         let me = &self.me.public;
         let belief = match self.private.memory()? {
             None if keys.computers.values().any(|entry| entry.is(me)) => trust::forgotten(&keys),
-            memory => trust::judge(&keys, &memory.unwrap_or_default(), me),
+            memory => {
+                let memory = memory.unwrap_or_default();
+                match self.is_pair() && !memory.knows_somebody() {
+                    true => Secrets::nobody(&keys, &memory),
+                    false => trust::judge(&keys, &memory, me),
+                }
+            }
         };
         // For a computer that isn't one of the readers, the list says nothing about whom to trust.
         if belief.allowed {
@@ -163,7 +170,7 @@ impl Secrets {
         Ok(match book.keys.asking.iter().find(|(_, e)| e.is(me)) {
             Some((name, _)) => Access::Asking {
                 computer: name.clone(),
-                code: self.code().to_owned(),
+                code: self.code_of(&book.keys, name, me),
             },
             None => Access::NotAsked,
         })
@@ -293,7 +300,7 @@ impl Secrets {
         keys.save(&self.root)?;
         Ok(Asking {
             computer: computer.to_owned(),
-            code: self.code().to_owned(),
+            code: self.code_of(&keys, computer, me),
             public_key: me.key.clone(),
             signer: me.signer.clone(),
             reason: Reason::New,
@@ -329,9 +336,10 @@ impl Secrets {
             .belief
             .doubts
             .iter()
+            .take(MOST_QUESTIONS)
             .map(|doubt| Asking {
                 computer: doubt.computer.clone(),
-                code: doubt.public.code(),
+                code: self.code_of(&book.keys, &doubt.computer, &doubt.public),
                 public_key: doubt.public.key.clone(),
                 signer: doubt.public.signer.clone(),
                 reason: doubt.reason,
@@ -340,7 +348,7 @@ impl Secrets {
     }
 
     /// The request the owner has looked at, if it is still the same.
-    fn find<'a>(&self, belief: &'a Belief, asking: &Asking) -> Result<&'a Doubt> {
+    fn find<'a>(&self, keys: &Keys, belief: &'a Belief, asking: &Asking) -> Result<&'a Doubt> {
         belief
             .doubts
             .iter()
@@ -348,7 +356,7 @@ impl Secrets {
                 doubt.computer == asking.computer
                     && doubt.public.key == asking.public_key
                     && doubt.public.signer == asking.signer
-                    && doubt.public.code() == asking.code
+                    && self.code_of(keys, &doubt.computer, &doubt.public) == asking.code
             })
             .ok_or_else(|| {
                 if belief.doubts.iter().any(|d| d.computer == asking.computer) {
@@ -371,7 +379,7 @@ impl Secrets {
             mut keys,
             mut belief,
         } = self.allowed("your secrets")?;
-        let public = self.find(&belief, asking)?.public.clone();
+        let public = self.find(&keys, &belief, asking)?.public.clone();
         let name = asking.computer.as_str();
         if self.name(&belief).as_deref() == Some(name) {
             return Err(Error::Other(format!(
@@ -408,7 +416,7 @@ impl Secrets {
             mut keys,
             mut belief,
         } = self.allowed("your secrets")?;
-        let doubt = self.find(&belief, asking)?.clone();
+        let doubt = self.find(&keys, &belief, asking)?.clone();
         keys.asking.retain(|_, entry| !entry.is(&doubt.public));
         keys.computers.retain(|_, entry| !entry.is(&doubt.public));
         // Somebody may have put this entry in the place of a good one. Put that back.

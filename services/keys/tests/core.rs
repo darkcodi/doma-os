@@ -474,3 +474,27 @@ fn the_sockets_answer_the_right_ones() {
     assert_eq!(password.unwrap_err(), Refusal::NotForYou);
     computer.never_shows("amber");
 }
+
+/// Whoever shares a vault with the owner can change and delete what is in it. The owner's own file may never go because of that.
+#[test]
+fn what_is_in_a_shared_vault_is_never_the_owners_own_key() {
+    let (_computer, service) = signed_in();
+    let words = Secret::from(doma_vault::RecoveryKey::generate().words());
+    let typed = ask(&service, Role::Window, Request::Words { words });
+    assert_eq!(typed, Ok(Reply::Done));
+    let new = || token("ghcr.io", "docker:ghcr.io", "one");
+    let compare = || {
+        let entry = new();
+        match ask(&service, Role::Finder, Request::Compare { entry }) {
+            Ok(Reply::Compared(compared)) => compared,
+            other => panic!("{other:?}"),
+        }
+    };
+    let theirs = put_in(&service, new().with(field::SHARED, "Family"));
+    let compared = compare();
+    assert!(compared.id.is_none() && !compared.is_same && !compared.file_may_go);
+    let own = put_in(&service, new());
+    assert_ne!(own, theirs);
+    let compared = compare();
+    assert!(compared.id == Some(own) && compared.file_may_go);
+}

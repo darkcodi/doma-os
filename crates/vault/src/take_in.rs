@@ -122,7 +122,6 @@ impl Vault {
             if self.file_of(path) == Some(file) || self.newer.get(path) == Some(file) {
                 continue;
             }
-            // Also in the place of an entry that this computer has. The other one has put that into it.
             if is_entry(path) && is_newer(file) {
                 newer.insert(path.clone(), file.clone());
                 continue;
@@ -161,7 +160,10 @@ impl Vault {
             new.push((path.clone(), kept));
         }
         self.put_kept(new)?;
-        self.put_newer(newer)?;
+        // Those that this computer can't read go on to the others as they are.
+        for (path, file) in newer {
+            self.put_newer(path, file)?;
+        }
         for (path, target, content) in into {
             self.put_into(&path, &target, &content, now)?;
         }
@@ -294,15 +296,6 @@ impl Vault {
             self.seal_all()?;
         }
         Ok(Some(theirs))
-    }
-
-    /// Files that this computer can't read go on to the others as they are.
-    fn put_newer(&mut self, newer: Files) -> Result<()> {
-        for (path, file) in newer {
-            write(&self.folder.join(&path), &file)?;
-            self.newer.insert(path, file);
-        }
-        Ok(())
     }
 
     // ---- The same thing twice ----
@@ -489,12 +482,18 @@ impl Vault {
         }
     }
 
-    /// Everybody has taken this set over by now. Only call it once the repository has said so.
+    /// Everybody has taken this set over by now. Only call it once the repository has said so. **One that this computer hasn't made, or not
+    /// just now, says nothing.** With an old one, it wouldn't notice any more that the repository goes back.
     pub fn sent(&mut self, files: &Files) -> Result<()> {
         if self.standing != Standing::In {
             return Ok(());
         }
         let mark = self.mark_of(files, None).ok_or(Error::NothingThere)?;
+        let is_own =
+            matches!(self.access()?, Access::Allowed { computer } if computer == mark.at.by);
+        if !is_own || mark.counter <= self.seen.counter {
+            return Ok(());
+        }
         self.seen.counter = mark.counter;
         self.seen.generation = self.current.generation;
         self.seen.keys = text(files.get(KEYS).ok_or(Error::NothingThere)?);

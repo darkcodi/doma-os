@@ -90,6 +90,7 @@
 //!
 //! - **A computer that has just been let in** knows nothing but the list. It trusts whoever signed its entry, so somebody
 //!   who controls the repository at that moment can pretend to be your other computer. The recovery key rules that out.
+//!   Doma Keys does, too: there both sides show a code for both, see `pair.rs`.
 //!   Either way, it can't know about a removal that somebody has erased from the list. The computers that were there
 //!   before do.
 //! - **Removing a computer doesn't take back what it has read.** Change those passwords.
@@ -126,6 +127,7 @@ mod drawer;
 mod error;
 mod key;
 mod keys;
+mod pair;
 mod place;
 mod recovery;
 mod sign;
@@ -162,6 +164,7 @@ pub struct Secrets {
     me: Own,
     /// Its code, once somebody has asked for it.
     my_code: OnceLock<String>,
+    codes: pair::Codes,
 }
 
 impl std::fmt::Debug for Secrets {
@@ -205,6 +208,7 @@ impl Secrets {
             },
             me,
             my_code: OnceLock::new(),
+            codes: pair::Codes::default(),
         })
     }
 
@@ -217,6 +221,7 @@ impl Secrets {
             private,
             me,
             my_code: OnceLock::new(),
+            codes: pair::Codes::default(),
         })
     }
 }

@@ -815,6 +815,16 @@ fn the_words_are_typed_once_for_everything() {
     assert!(bench.model.wants_keys());
     bench.act(Act::Keys(false));
     assert!(!bench.model.wants_keys());
+    // Somebody with the repository has made this one.
+    let of_a_stranger = Answer::Keys(Ok(Some(KeysThere {
+        is_vouched: false,
+        ..fake::keys()
+    })));
+    bench.act(Act::Words(words.clone())).act(Act::Connect);
+    bench.say(Answer::Versions(Ok(fake::versions())));
+    let ticket = bench.ticket(|ask| matches!(ask, Ask::Keys { .. })).unwrap();
+    bench.hear(News::Answer(ticket, Box::new(of_a_stranger)));
+    assert!(!bench.model.wants_keys());
     bench.act(Act::Keys(true)).settle();
 
     // Nobody has to type them again for the secrets.

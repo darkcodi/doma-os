@@ -369,6 +369,7 @@ fn computers_come_and_go() {
             .contains("where laptop can get it")
     );
     assert_eq!(stage.says("computers.code.0"), "4821 0937 5512");
+    assert!(!stage.says("computers.asks.0").contains("already"));
     stage.picture("computers", "f-7-computers");
 
     stage.keys.will_say(Answer::No);
@@ -412,11 +413,18 @@ fn a_new_computer_can_ask_instead_of_typing() {
     stage.click("computers.ask");
     assert_eq!(stage.says("computers.own-code"), "4821 0937 5512");
     stage.picture("computers", "f-7-computers-code");
-    // The owner has clicked over there.
+    // The owner has to say on both that the number is the same.
+    stage.click("computers.same");
+    assert!(
+        stage
+            .says("computers.says")
+            .contains("click Let it in on the other computer first")
+    );
     stage.keys.wish("together").unwrap();
     stage.hears();
     assert!(!stage.app.has("computers.own-code"));
     assert!(stage.app.has("computers.list"));
+    assert_eq!(stage.says("computers.says"), "");
 
     // The words open in the place of this window, and it comes back afterwards.
     stage.click("computers.words");
@@ -532,4 +540,38 @@ fn everything_goes_back_to_where_it_was() {
     let said = again.all_words("back");
     assert_eq!(said.matches("Already there").count(), 3, "{said}");
     again.picture("back", "f-7-back-again");
+}
+
+/// The owner has clicked **Not now** when they typed the words, and has added the line only later.
+#[test]
+fn the_paper_can_get_to_the_repository_later_as_well() {
+    let mut stage = stage(no_words(), Some("7C429B16D830"), words::open);
+    stage.types(&content::words());
+    stage.click("words.not-now");
+    let mut stage = self::stage(stage.keys.clone(), Some("7C429B16D830"), computers::open);
+    assert!(
+        stage
+            .says("computers.reads")
+            .contains("can’t read your repository")
+    );
+    stage.click("computers.paper-reads");
+    assert_eq!(stage.says("words.address"), "git@github.com:sam/doma.git");
+    stage.click("words.added");
+    // Back to the computers, where it says so.
+    assert!(!stage.app.has("words.close"));
+    assert!(
+        stage
+            .says("computers.reads")
+            .contains("a new computer can read your repository")
+    );
+}
+
+/// Two laptops with the name that both had from the start. Whoever lets in the second one has to know that the first one goes.
+#[test]
+fn a_computer_with_a_name_that_is_taken_says_what_happens_to_the_other_one() {
+    let keys = Fake::with_content();
+    keys.wants_in("laptop", "4821 0937 5512");
+    let stage = stage(keys, None, computers::open);
+    let said = stage.says("computers.asks.0");
+    assert!(said.starts_with("You have a laptop already."), "{said}");
 }

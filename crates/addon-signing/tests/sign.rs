@@ -18,6 +18,9 @@ struct World {
     /// What was asked, in order: `POST upload/`.
     asked: Vec<String>,
     uploaded: Vec<u8>,
+    uploads: usize,
+    /// Which upload the version was made of, and its file.
+    made_of: (usize, Vec<u8>),
     is_known: bool,
     /// How often it says that it isn't done with an upload.
     waits: usize,
@@ -30,6 +33,13 @@ struct World {
     /// The computer goes off right after the version is made.
     makes_a_version_and_hangs_up: bool,
     has_version: bool,
+}
+
+impl World {
+    fn makes_version(&mut self) {
+        self.has_version = true;
+        self.made_of = (self.uploads, self.uploaded.clone());
+    }
 }
 
 struct Fake {
@@ -110,11 +120,12 @@ fn serve(stream: TcpStream, own: &str, world: &Mutex<World>) {
                 .unwrap();
             assert!(String::from_utf8_lossy(&body[..start]).contains("\r\n\r\nenterprise\r\n"));
             world.uploaded = body[start..end].to_vec();
+            world.uploads += 1;
             json(201, json!({ "uuid": "u-1", "processed": false }))
         }
         ("GET", "upload/u-1/") if waits => json(200, json!({ "processed": false })),
         ("GET", "upload/u-1/") => {
-            let submitted = world.has_version;
+            let submitted = world.has_version && world.made_of.0 == world.uploads;
             let valid = !world.finds_mistakes;
             let validation = json!({ "messages": [{ "message": "This is wrong." }] });
             json(
@@ -128,7 +139,7 @@ fn serve(stream: TcpStream, own: &str, world: &Mutex<World>) {
             json(409, json!({ "version": ["Version 1.0 already exists."] }))
         }
         ("POST", "addon/keys@doma.os/versions/") => {
-            world.has_version = true;
+            world.makes_version();
             if world.makes_a_version_and_hangs_up {
                 return;
             }
@@ -137,6 +148,7 @@ fn serve(stream: TcpStream, own: &str, world: &Mutex<World>) {
         ("GET", "addon/keys@doma.os/versions/v1.0/") if world.has_version => json(200, version),
         ("POST", "addon/") => {
             world.is_known = true;
+            world.makes_version();
             json(201, json!({ "id": 1, "version": version }))
         }
         ("GET", "addon/keys@doma.os/versions/5/") if world.signs_later => json(200, version),
@@ -164,7 +176,7 @@ fn serve(stream: TcpStream, own: &str, world: &Mutex<World>) {
 
 /// What Mozilla makes of the upload.
 fn signed(world: &World) -> Vec<u8> {
-    let mut from = zip::ZipArchive::new(Cursor::new(&world.uploaded)).unwrap();
+    let mut from = zip::ZipArchive::new(Cursor::new(&world.made_of.1)).unwrap();
     let mut to = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let how = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
@@ -298,6 +310,30 @@ fn it_goes_on_after_every_step() {
     assert!(to.path().join("keys.xpi").exists() && !to.path().join("upload.json").exists());
 }
 
+/// `upload.json` is in no commit, so the laptop doesn't know what the PC has begun. A power cut can take it, too.
+#[test]
+fn a_version_from_another_upload_is_taken_if_it_has_the_same_files() {
+    let fake = mozilla(World {
+        is_known: true,
+        signs_later: true,
+        ..World::default()
+    });
+    let (pc, laptop) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    signs(&fake, &packed("1.0"), pc.path(), 0).unwrap_err();
+    fake.world.lock().unwrap().signs_later = false;
+    signs(&fake, &packed("1.0"), laptop.path(), 20).unwrap();
+    assert!(laptop.path().join("keys.xpi").exists());
+
+    // Somebody has changed the add-on meanwhile, and not its number.
+    let changed = add_on("1.0");
+    std::fs::write(changed.path().join("page.js"), "let two;").unwrap();
+    let changed = pack(changed.path(), Channel::Enterprise).unwrap();
+    let to = tempfile::tempdir().unwrap();
+    let why = signs(&fake, &changed, to.path(), 20).unwrap_err();
+    assert!(why.contains("higher version"), "{why}");
+    assert!(!to.path().join("keys.xpi").exists());
+}
+
 #[test]
 fn nothing_else_than_what_was_sent_is_kept() {
     for (world, says) in [
@@ -313,7 +349,7 @@ fn nothing_else_than_what_was_sent_is_kept() {
                 changes_a_file: true,
                 ..World::default()
             },
-            "has changed page.js",
+            "another page.js",
         ),
         (
             World {

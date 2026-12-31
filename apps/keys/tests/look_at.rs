@@ -150,3 +150,20 @@ fn nothing_to_look_at_is_said() {
     app.wait_until("they are there", |app| !number(app).is_empty());
     app.wait();
 }
+
+/// Somebody has set up a new computer, and the setup has no place for this question.
+#[test]
+fn a_computer_that_took_a_place_asks_about_the_one_before() {
+    let world = World::of_the_pictures();
+    world.keys.wish("hint took-a-place").unwrap();
+    let mut app = open(&world);
+    assert_eq!(
+        app.node("keys.below-title").name,
+        "Your computers had another pc before"
+    );
+    picture(&mut app, MAIN, "f-7-took-a-place");
+    app.click("keys.look.was-lost");
+    app.wait_until("it says what that one knew", |app| {
+        app.node("keys.below-title").name.starts_with("pc knew")
+    });
+}

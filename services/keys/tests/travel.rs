@@ -284,8 +284,20 @@ fn a_code_on_both_screens_lets_a_computer_in() {
     assert_eq!(computers(&service).0, ["pc"]);
     done(&service, let_in(&code));
     carry(&service, &mut there);
+    // Whoever has the repository could have answered, so nothing comes in before the owner says here that the number is the same.
+    carry(&laptop, &mut there);
+    assert!(titles(&laptop).is_empty());
+    assert_eq!(computers(&laptop).1[0].code, code);
+    let same = |code: &str| Request::SameCode { code: code.into() };
+    let wrong = window(&laptop, same("0000 0000 0000"));
+    assert!(matches!(wrong, Err(Refusal::Other(_))), "{wrong:?}");
+    done(&laptop, same(&code));
     carry(&laptop, &mut there);
     assert_eq!(titles(&laptop), ["Shop"]);
+    assert!(matches!(
+        window(&laptop, same(&code)),
+        Err(Refusal::Other(_))
+    ));
     assert!(laptop.status().files_may_go());
     carry(&service, &mut there);
     assert_eq!(
@@ -392,7 +404,14 @@ fn a_new_laptop_takes_the_place_of_the_stolen_one() {
     let (_pc, service, mut there) = first();
     let (_stolen, stolen) = second();
     exchange(&stolen, &there.files);
+    let own_key = |service: &Service, line: &str| {
+        let line = line.into();
+        ask(service, Role::Carrier, Request::OwnKey { line })
+    };
+    // Nobody knows whose it would be yet, so the carrier has to say it again.
+    assert!(own_key(&stolen, "ssh-ed25519 AAAAstolen").is_err());
     done(&stolen, Request::Words { words: words() });
+    own_key(&stolen, "ssh-ed25519 AAAAstolen").unwrap();
     carry(&stolen, &mut there);
     carry(&service, &mut there);
 
@@ -403,11 +422,23 @@ fn a_new_laptop_takes_the_place_of_the_stolen_one() {
         panic!("there is a set");
     };
     assert!(inside.takes_a_place);
+    let took_a_place = About::TookAPlace("laptop".into());
+    assert!(!hints(&new).contains(&took_a_place));
     done(&new, Request::Words { words: words() });
+    // The carrier is faster than the owner.
+    own_key(&new, "ssh-ed25519 AAAAnew").unwrap();
+    assert!(hints(&new).contains(&took_a_place));
     let lost = |name: &str| Request::WasLost { name: name.into() };
     assert_eq!(window(&new, lost("pc")), Err(Refusal::NoSuchEntry));
     done(&new, lost("laptop"));
     assert!(hints(&new).contains(&About::KnownTo("laptop".into())));
+    assert!(!hints(&new).contains(&took_a_place));
+    assert_eq!(window(&new, lost("laptop")), Err(Refusal::NoSuchEntry));
+    let Ok(Reply::AtHost(host)) = window(&new, Request::AtHost) else {
+        panic!("there is something at the host");
+    };
+    let line = host.removed[0].line.as_deref();
+    assert_eq!(line, Some("ssh-ed25519 AAAAstolen"), "and not its own");
     put_in(&new, note("New", "x"));
     carry(&new, &mut there);
     carry(&service, &mut there);
@@ -492,6 +523,7 @@ fn only_the_carrier_carries_and_only_the_window_decides() {
                 words: words.clone(),
             },
             Request::NewWords { words },
+            Request::SameCode { code: "x".into() },
             Request::WasLost { name: "pc".into() },
             Request::AtHost,
             Request::IsAtHost {
