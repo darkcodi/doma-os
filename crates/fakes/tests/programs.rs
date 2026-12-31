@@ -194,6 +194,22 @@ fn retired_commands_and_missing_pins_never_start_a_build() {
 }
 
 #[test]
+fn the_first_complete_pin_must_remove_the_legacy_list() {
+    let pc = Computer::new();
+    pc.write("nix/programs.json", "{}");
+    pc.prepare("1.2.3");
+    pc.check("", false);
+    assert!(pc.calls().is_empty());
+    pc.git("rm -q nix/programs.json");
+    pc.commit();
+    pc.check("", true);
+    pc.write("nix/programs.json", "other");
+    pc.commit();
+    pc.check("", false);
+    assert!(pc.calls().is_empty());
+}
+
+#[test]
 fn push_checks_each_archive_at_the_pushed_commit_without_nix() {
     let pc = Computer::new();
     let pin = pc.prepare("1.2.3");
