@@ -263,7 +263,8 @@ fn openssh(bytes: &[u8], text: &str, passphrase: Option<&Secret>) -> Result<SshK
         false => {
             let from = text.find("-----BEGIN ").unwrap_or(0);
             const END: &str = "-----END OPENSSH PRIVATE KEY-----";
-            let to = text.find(END).ok_or(bad)? + END.len();
+            // Behind the beginning: a part of another key can stand in front.
+            let to = from + text[from..].find(END).ok_or(bad)? + END.len();
             let mut file = Zeroizing::new(String::with_capacity(to - from + 1));
             file.push_str(&text[from..to]);
             file.push('\n');
@@ -596,6 +597,9 @@ pub(crate) mod tests {
         for end in 0..text.len() {
             assert!(ssh_key(&text[..end], None).is_err() || end >= text.len() - 1);
         }
+        // The end of another one in front of it.
+        let after = format!("AAAA\n-----END OPENSSH PRIVATE KEY-----\n{text}");
+        assert_eq!(ssh_key(&after, None).unwrap().file, whole.file);
         let (_, body) = parts(text).unwrap();
         let body: String = body.split_whitespace().collect();
         let bytes = BASE64_STANDARD.decode(body).unwrap();
