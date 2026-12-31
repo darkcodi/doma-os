@@ -149,21 +149,34 @@ fn deliver(
         }
     }
     verify(pinned, previous, dir)?;
-    for p in pending {
-        run(Command::new("gh").current_dir(dir).args([
-            "release",
-            "upload",
-            "--repo",
-            &format!("github.com/{REPO}"),
-            &p.bucket,
-            &p.archive,
-        ]))?;
-    }
+    upload(dir, pending, run)?;
     missing(&manifest, None, run)?;
     println!(
         "Checked all archives for {} after upload.",
         manifest.version
     );
+    Ok(())
+}
+
+// Give gh all the missing assets of each bucket in one invocation. A retry
+// consults the inventory again, including uploads completed before a failure.
+fn upload(dir: &Path, pending: Vec<&Program>, run: &mut Run<'_>) -> Result<()> {
+    let mut buckets = BTreeMap::<_, Vec<_>>::new();
+    for p in pending {
+        buckets.entry(&p.bucket).or_default().push(&p.archive);
+    }
+    for (bucket, files) in buckets {
+        run(Command::new("gh")
+            .current_dir(dir)
+            .args([
+                "release",
+                "upload",
+                "--repo",
+                &format!("github.com/{REPO}"),
+                bucket,
+            ])
+            .args(files))?;
+    }
     Ok(())
 }
 
@@ -415,6 +428,43 @@ mod tests {
                 },
             )
         }
+    }
+
+    #[test]
+    fn groups_only_missing_system_files_by_permanent_bucket() -> Result<()> {
+        let file = |name: &str, bucket: &str| Program {
+            archive: format!("{name}-{}.tar.zst", "a".repeat(64)),
+            bucket: bucket.into(),
+            sha256: "a".repeat(64),
+            file_size: 1,
+            binary_sha256: "b".repeat(64),
+            unpacked_size: 2,
+        };
+        let desktop = file("doma-compositor", "programs-2");
+        let helper = file("doma-activation-helper", "programs-2");
+        let generator = file("doma-splash", "programs");
+        let mut calls = vec![];
+        upload(
+            Path::new("/verified"),
+            vec![&desktop, &generator, &helper],
+            &mut |cmd| {
+                assert_eq!(cmd.get_current_dir(), Some(Path::new("/verified")));
+                calls.push(
+                    cmd.get_args()
+                        .map(|a| a.to_str().unwrap().to_owned())
+                        .collect::<Vec<_>>(),
+                );
+                Ok(Vec::new())
+            },
+        )?;
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0][4..], ["programs", &generator.archive]);
+        assert_eq!(
+            calls[1][4..],
+            ["programs-2", &desktop.archive, &helper.archive]
+        );
+        assert!(calls.iter().flatten().all(|arg| arg != "--clobber"));
+        Ok(())
     }
 
     #[test]
