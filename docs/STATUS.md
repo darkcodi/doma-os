@@ -141,8 +141,8 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 11. Edit after passing | Passes | | |
 | 12. Fine alone, broken together | Passes | | |
 | 13. Only a color | In part | The color showed after 2.5 seconds, without compiling. For the schema, only the list of tests to run was checked | |
-| 14. Bad update | Passes | | `vm-bad-update`, `vm-updates` |
-| 15. Back past a kept folder | Passes | | `vm-bad-update` |
+| 14. Bad update | Passes | In a longer test, through all three attempts. The shorter one begins with the last attempt, and hasn't run yet | `vm-bad-update`. When a version gives way and when it stays: `boot_failed.rs` of `doma-fakes`. What the profile holds then: `arrive.rs` of `doma-profile-service` |
+| 15. Back past a kept folder | Passes | In a longer test. The shorter one hasn't run yet | `vm-bad-update` |
 | 16. Power cut | Passes | | `vm-power-cut`, `vm-root-reset` |
 | 17. A display you can't see | In part | A layout that nobody confirmed went back. A layout that leaves no display visible wasn't tried | `vm-replace` |
 | 19. Hostile repository | Passes | In the tests of the profile service. Nobody has looked at it on a screen since sharing went | |
@@ -229,7 +229,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
 7. Test 1: work on the desktop while two agents run.
 8. Push to your own Git host, and install a computer from it.
-9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble (`vm-boot-menu`). Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu. Then commit an app and a wallpaper as two versions and choose the first one: after signing in, it is there with its own wallpaper, and **Return** leads back.
+9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble. That test took 13 minutes, and the ones of today haven't run yet: `vm-boot-menu`, `vm-boot-fallback` and `vm-boot-hang`. Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu. Then commit an app and a wallpaper as two versions and choose the first one: after signing in, it is there with its own wallpaper, and **Return** leads back.
 10. Install a large app, such as Blender, and take the time until it opens. Then install Steam, which needs a build.
 
 ## What the owner has to decide

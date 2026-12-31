@@ -150,7 +150,7 @@ pub fn console_of(machine: &Machine) -> Vec<String> {
 pub fn run(tests: &[(&str, fn())]) -> ExitCode {
     let words: Vec<String> = env::args().skip(1).collect();
     let [name, plan, pictures] = &words[..] else {
-        eprintln!("Nix runs these tests, as in `nix build .#checks.x86_64-linux.vm-retry`:");
+        eprintln!("Nix runs these tests, as in `nix build .#checks.x86_64-linux.vm-unlock`:");
         for (name, _) in tests {
             eprintln!("  {name}");
         }
