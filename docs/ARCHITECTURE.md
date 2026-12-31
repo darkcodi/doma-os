@@ -289,7 +289,7 @@ With printing off, there is none of this in the system (`nix/modules/printing.ni
 
 **Install from a folder** needs a selected local or paired server for a new build. The profile service freezes the source when you click **Install**. The activation helper asks for the Linux programs and generators in its installed recipe. The server checks the request and the workspace against its own copy. It accepts changes to program source, including tracked edits, while the dependency locks, manifests, toolchain and boot menu inputs must match.
 
-The server keeps a private Cargo worktree and target folder for each client. It asks for missing files, applies the frozen snapshot and runs the same locked build as for [finished programs](#finished-programs), without Try Doma. A Folder has its own cache so another Cargo job cannot replace its outputs. [Build Monitor](DESIGN.md#build-monitor) shows the queue, Cargo progress, resource use and transfers. The local route writes one report. A paired build leaves a report on each computer.
+The server keeps a private Cargo worktree and target folder for each client. It asks for missing files, applies the frozen snapshot and runs the same locked build as for [finished programs](#finished-programs). A Folder has its own cache so another Cargo job cannot replace its outputs. [Build Monitor](DESIGN.md#build-monitor) shows the queue, Cargo progress, resource use and transfers. The local route writes one report. A paired build leaves a report on each computer.
 
 The activation helper checks the returned programs on this computer, adds the installed boot menu when its inputs match, then asks Nix to assemble the system. A changed source waits if Build server is off, set to normal, unavailable or incompatible. An unchanged source can reuse the installed Folder programs for a settings change. A version still on disk can be activated again through History. [Upgrading an older Folder](INSTALLER.md#where-doma-comes-from) takes a published version first.
 
@@ -381,9 +381,9 @@ Two programs can't read the profile directly. The greeter runs before anyone has
 
 **One Cargo build supplies a whole version.** The [selected Build server](#rust-builds) uses a persistent checkout and the locked workspace for main, releases and patches. It keeps optimized dependencies, the compiler chosen for each package and the chosen linker. LLVM and Cranelift can work on different packages in the same build. LTO is off. The server can reuse unchanged work on the next edit.
 
-The [release tools](DEVELOPMENT.md#finished-programs) check the Linux executables, including privileged helpers and the programs that draw pictures and write data. The firmware needs a separate target. A checked boot menu can be reused while its inputs match. Only installer versions include Try Doma.
+The [release tools](DEVELOPMENT.md#finished-programs) check the Linux executables, including privileged helpers and the programs that draw pictures and write data. The firmware needs a separate target. A checked boot menu can be reused while its inputs match.
 
-**The source names every input.** A complete list in `nix/archives.json` (format 2) gives the version, x86-64 Linux platform, source commit and exact programs. It has no base version to install first. The release attachment `programs.json` is a byte-for-byte copy. Doma uses the list in the chosen commit.
+**The source names every input.** A complete list in `nix/archives.json` (format 2) gives the version, x86-64 Linux platform, source commit and exact programs. It has no base version to install first. Doma uses the list in the chosen commit, and no release has a copy of it.
 
 ### App archives
 
@@ -393,7 +393,17 @@ Each archive in `programs`, `programs-2` and later entries on GitHub contains on
 
 Doma's programs use the libraries pinned by the Doma source's own `flake.lock`. Updating the profile's nixpkgs can change apps and system packages independently. [Fixes for the programs' libraries](SECURITY.md#finished-programs) come with a new Doma.
 
-**Older sources still work.** Version 0.2.6 and other releases with a Nix package list use `nix/programs.json` and the existing Nix package caches. The first archive format used that checked base with replacements for Calculator and Mail. A complete list replaces both arrangements. An older updater sees no legacy list to fetch and lets the chosen version assemble its own checked programs. Its estimate can be unknown.
+#### Older sources
+
+**The finished programs of every version before 0.3.0 are gone.** They were in two package caches on GitHub, `programs-releases` and `programs-main`, and the source named them in `nix/programs.json`. Both go once 0.3.0 is out, so that only `programs` is left. Doma 0.3.0 asks neither.
+
+- **A version that this computer had before** is still in [History](DESIGN.md#history), with its programs. Going there downloads nothing of Doma.
+- **Any other older version is refused,** in Doma Update and wherever else a system is made. Compiling it would take hours. The activation helper first has Nix say what it would do, and stops if Doma would have to be compiled. A commit of the official repository from before the first complete list is the same.
+- **Whoever chooses a folder** with such a source still has it compiled.
+- **A setup in your repository that names an older release** comes back with the Doma of the installer, which says so at the end. After **Restore…** in **Getting started**, Doma Update offers the newest version. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+- **A fork** can still have two caches of its own for such a source. They are asked only while its system is built.
+
+**A computer with 0.2.x updates and gets apps as before.** Its Nix warns that the two addresses are no package caches, and goes on without them. An update needs nothing from there: the older updater sees no legacy list to fetch and lets the chosen version assemble its own checked programs. Its estimate can be unknown. Only one small program can be missing, which draws the name of the computer, because nothing keeps it on the disk. The next change of a system setting on 0.2.x compiles it then, and up to 0.2.3 the next new app does. That took one minute on a fast PC, with 380 MB of tools to download. It was tried on 31 December 2026 with the real Nix and the real programs of 0.2.6, and not on a real computer.
 
 ### What a check for updates asks
 
@@ -407,7 +417,7 @@ You may be on the internet through your phone, so a check only asks. Everything 
 | Both, and nixpkgs by 6 days | 400 KB | about 90 MB, and the same |
 
 - **A folder on this computer** takes the place of the Doma repository. The profile service compares the files under `doma-source/` in a fresh snapshot with those recorded in the running system. In a Git repository this includes edits and deletions of tracked files. A local change comes first, even offline. **Install** freezes the source as it is at the click. It checks that the folder choice and the profile still match the offer, skips the build if the edits were undone, and activates only that frozen snapshot. The profile and its lock file stay as they are. When the source matches, a check follows the package set in the profile’s lock file as usual.
-- **Doma** asks for the commits of its branches and tags, the titles of the newest commits, `flake.lock` and the list of finished programs. For a complete list it adds the sizes of changed archives, leaving out Try Doma. Older sources use the missing packages of their base and any changed app archives. The estimate can be unknown if the list can't be read. On the release page the lines [In short](DEVELOPMENT.md#in-short) say what is new. Whoever wrote them could be a stranger, so Doma cuts them to a size, takes out what can't be seen, and only links to the repository that the profile names.
+- **Doma** asks for the commits of its branches and tags, the titles of the newest commits, `flake.lock` and the list of finished programs. For a complete list it adds the sizes of changed archives. The estimate can be unknown if the list can't be read. On the release page the lines [In short](DEVELOPMENT.md#in-short) say what is new. Whoever wrote them could be a stranger, so Doma cuts them to a size, takes out what can't be seen, and only links to the repository that the profile names.
 - **nixpkgs:** which commit is the newest in the channel, and what people wrote about the changes since yours. nixpkgs describes each of them in one line, such as `curl: 8.17.0 -> 8.18.0`, and says there which security holes it closes. Git can send these messages without any files, about 50 KB for a day. The next check asks only for the ones after that. If more than 14 days lie in between, a check reads none of them.
 - **After the click** come the sources (7 MB for Doma, 55 MB for nixpkgs), the list of everything in the new nixpkgs (11 MB), and then whatever your system needs of it. Nix knows how much that is before it begins.
 
@@ -748,7 +758,7 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 The three kinds of code stay in separate crates: profile logic, apps, and adapters to the system. Rules such as folder inheritance can then be tested without a compositor or a running service. ([Proposed](DECISIONS.md#filled-in-by-these-docs) layout)
 
 ```text
-apps/           one crate each, from Explorer to Try Doma
+apps/           one crate each, from Explorer to Minesweeper
 cli/            the doma command
 compositor/     windows, input, displays, and the nested and headless modes
 crates/         libraries, such as profile, toolkit and platform

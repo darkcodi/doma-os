@@ -351,6 +351,9 @@ const PARTS: f32 = 64.0;
 /// for letters to stand where they belong.
 const FREE_FROM: f32 = 1.5;
 
+/// Letters that aren't fitted may be so much wider than a whole number of pixels without needing another one.
+const LAST_BIT: f32 = 0.01;
+
 /// A font that comes with Doma isn't there.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("The font \"{0}\" is missing. It comes with Doma, in the folder fonts beside look.toml.")]
@@ -517,8 +520,14 @@ impl TextEngine {
         let style = spec.styled(look);
         let snap = scale < FREE_FROM || self.pixel_family(&style, look, scale).is_some();
         let done = |mut layout: parley::Layout<Ink>, cut: bool| {
-            // Fitted letters add up to whole pixels but for tiny errors, which are no reason for another line.
-            let more = if snap { 0.2 } else { 0.0 };
+            // Fitted letters add up to whole pixels but for tiny errors, which are no reason for another line. Neither is what
+            // the width of the others leaves out below. In the middle or at the right, more room would also move them.
+            let is_from_left = spec.align == TextAlign::Start && !layout.is_rtl();
+            let more = match snap {
+                true => 0.2,
+                false if is_from_left => LAST_BIT,
+                false => 0.0,
+            };
             let room = spec.width.map(|width| width as f32 + more);
             if !one_line && spec.align != TextAlign::Start {
                 let align = match spec.align {
@@ -533,7 +542,7 @@ impl TextEngine {
             let width = if snap {
                 layout.width().round()
             } else {
-                (layout.width() - 0.01).ceil()
+                (layout.width() - LAST_BIT).ceil()
             };
             // Lines in the middle or at the right stand in all of the room, as soon as there are several.
             let room = spec

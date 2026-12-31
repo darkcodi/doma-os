@@ -235,7 +235,7 @@ Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So 
 
 **An app can't answer for Doma.** Whatever it brings for a name that belongs to Doma on the message bus of your session, such as the prompt or notifications, is left out of the set.
 
-**Apps from nixpkgs only come from package caches that sign what they have.** The entries with [Doma's finished programs](#finished-programs) don't, and there is no list of hashes for apps. So Nix doesn't ask them when it gets apps.
+**Apps from nixpkgs only come from package caches that sign what they have.** A fork can have some for [Doma's finished programs](#finished-programs) that nobody signs, and there is no list of hashes for apps. So Nix doesn't ask those when it gets apps.
 
 **[Flathub](APP_ISOLATION.md#from-flathub) signs what it has, too,** and Doma checks that with the key in its own source (`crates/updates/data/flathub.gpg`). The signature says that a file is from Flathub, and not that the app is harmless.
 
@@ -759,10 +759,10 @@ Text in the journal comes from any program. Event Viewer takes characters out th
 
 **The source commit is the trust decision.** Doma reads the [complete list](ARCHITECTURE.md#finished-programs) from `nix/archives.json` in that commit. A signed-in GitHub account that could replace a download alone could break an update, but could not substitute a different program. Anyone who can change the chosen source can change both the code and its hashes. The list does not prove that a build computer was honest.
 
-- **Downloads** come from the repository named in the source. Only known program names and archive locations are accepted. Nix checks each download against its pinned SHA-256. Neither an unsigned package cache nor the separate release attachment supplies the list.
+- **Downloads** come from the repository named in the source. Only known program names and archive locations are accepted. Nix checks each download against its pinned SHA-256. An unsigned package cache never supplies the list.
 - **Unpacking** limits the size and memory needed. Each archive must contain one regular file of the expected name. The builder chooses the destination and checks the size and SHA-256 of the extracted bytes before making any changes.
 - **Linux programs** must be x86-64 executables. One of them is a library, which `sudo` [loads into itself](#becoming-root). A program can't take its place. The builder replaces the build computer's loader and library paths, checks that the selected loader can find the libraries and limits references to the allowed runtime. The **boot menu** must be an x86-64 EFI application. A failed check stops assembly.
-- **Older sources** keep their own rules. With a legacy `nix/programs.json`, the activation helper checks downloads from the old unsigned caches against that source. An old app patch also needs its exact base. The complete format has no dependency on those caches.
+- **Older sources** had their programs in two package caches that nobody signed. Doma asks neither any more, and [refuses such a version](ARCHITECTURE.md#older-sources) unless its programs are on this computer. For a fork that still has such caches, the activation helper compares what comes from there with the `nix/programs.json` of its source.
 
 **Security fixes for the libraries in Doma's programs come with a new Doma.** Updating the profile's nixpkgs brings fixes for apps and the rest of the system. Doma's own programs [keep the libraries chosen by their source](ARCHITECTURE.md#finished-programs).
 

@@ -186,7 +186,7 @@ cmp nix/archives.json "$build/share/doma/archives.json"
 
 The check requires the committed list, verifies every archive and seeds the same store paths that a download would use. It exercises the desktop selected by a profile, the generators, firmware and individual programs. Keep `$work/checked` in place so garbage collection cannot remove those inputs during later checks. A different commit needs a fresh check. Stop if the assembly plan wants to compile a Doma program.
 
-**Before publication**, the [authorized release checks](DEVELOPMENT.md#preparing-a-release-locally) use those same store paths. The test desktops use the pinned executables. Test drivers, the deliberately breakable boot menu, compiler checks and workspace tests keep their own builds. The `try-doma` check always uses a dummy image. On patches it takes the executable and libraries from the previous installer's checksum-pinned package, only when requested. On installer versions it exercises the new executable. Never upload the test packages.
+**Before publication**, the [authorized release checks](DEVELOPMENT.md#preparing-a-release-locally) use those same store paths. The test desktops use the pinned executables. Test drivers, the deliberately breakable boot menu, compiler checks and workspace tests keep their own builds.
 
 **Try the assembled Calculator.** The executable hash in the list covers the bytes before Nix sets the Linux loader and library paths. Check that the desktop links to the checked result. Run the actual Start menu, arithmetic and clipboard case on a [virtual screen](#virtual-screens). It also checks that Calculator comes to rest. Use a short, private runtime path and working Bubblewrap.
 

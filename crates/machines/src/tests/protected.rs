@@ -84,7 +84,7 @@ fn balloon_with(sentence: &str) -> String {
 }
 
 pub fn test() {
-    machine().start();
+    machine().start_and_let_it_restart();
     machine().wait_for_unit("multi-user.target");
     machine().wait_for_unit("doma-guard-service.service");
     is_there_before_the_restart();

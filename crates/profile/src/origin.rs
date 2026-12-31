@@ -86,6 +86,17 @@ impl Origin {
         }
     }
 
+    /// Whether this is an official release from before 0.3.0. Nobody has their finished programs any more
+    /// (docs/ARCHITECTURE.md, "Finished programs").
+    pub fn has_lost_its_programs(&self) -> bool {
+        let Origin::Release(version) = self else {
+            return false;
+        };
+        let number = |part: &str| part.parse::<u32>().unwrap_or(0);
+        let mut parts = version.split(['.', '-']).map(number);
+        (parts.next(), parts.next()) < (Some(0), Some(3))
+    }
+
     /// The owner and the name of the repository, if it is on GitHub.
     pub fn on_github(&self) -> Option<(&str, &str)> {
         match self {
@@ -208,6 +219,21 @@ mod tests {
             "https://evil.example/https://github.com/darkcodi/doma-os",
         ] {
             assert!(!Origin::of(build).is_official(), "{build}");
+        }
+    }
+
+    #[test]
+    fn only_official_releases_before_0_3_0_have_lost_their_programs() {
+        for (build, lost) in [
+            ("0.1.0", true),
+            ("0.2.6", true),
+            ("0.3.0-rc1", false),
+            ("0.3.0", false),
+            ("0.10.0", false),
+            ("1.0", false),
+            ("https://github.com/mira/doma#v0.2.6", false),
+        ] {
+            assert_eq!(Origin::of(build).has_lost_its_programs(), lost, "{build}");
         }
     }
 

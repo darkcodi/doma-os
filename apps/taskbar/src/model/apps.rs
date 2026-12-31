@@ -81,7 +81,7 @@ const GAMES: [&str; 2] = ["minesweeper", "solitaire"];
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Catalog {
     installed: Vec<App>,
-    /// Doma runs from a drive or from memory, and can be installed from there.
+    /// Doma runs from a drive, and can be installed from there.
     on_a_drive: bool,
     /// Those whose program isn't where their entry says, by ID.
     without_program: BTreeSet<String>,

@@ -32,32 +32,19 @@ case "$*" in
 esac
 "#;
 
-const NIX: &str = r#"#!/usr/bin/env bash
-set -eu
-echo "nix $*" >> "$HERE/calls"
-[[ "$*" = "eval --raw --option allow-import-from-derivation false "*".finished.text" ]]
-cat "$HERE/needs"
-"#;
-
-const CURL: &str = r#"#!/usr/bin/env bash
-set -eu
-echo "curl $*" >> "$HERE/calls"
-for word; do [ "${before:-}" != --output ] || to=$word; before=$word; done
-case "$before" in
-  https://github.com/darkcodi/doma-os/releases/download/programs-releases/*.narinfo)
-    cat "$HERE/info" > "$to" ;;
-  https://github.com/darkcodi/doma-os/releases/download/programs-releases/*.nar.zst)
-    [[ "$*" = *"--head"* ]] && [ -e "$HERE/program" ] ;;
-  *) exit 9 ;;
-esac
-"#;
+/// Nothing else may be asked.
+const NOTHING: &str = "#!/usr/bin/env bash\necho \"$0\" >> \"$HERE/calls\"\nexit 9\n";
 
 struct Computer(TempDir);
 
 impl Computer {
     fn new() -> Self {
         let pc = Self(TempDir::new().unwrap());
-        for (name, text) in [("bin/gh", GH), ("bin/curl", CURL), ("tests/nix.sh", NIX)] {
+        for (name, text) in [
+            ("bin/gh", GH),
+            ("bin/curl", NOTHING),
+            ("tests/nix.sh", NOTHING),
+        ] {
             pc.write(name, text);
             fs::set_permissions(pc.0.path().join(name), fs::Permissions::from_mode(0o755)).unwrap();
         }
@@ -143,8 +130,7 @@ impl Computer {
         let names = recipe::PROGRAMS
             .iter()
             .copied()
-            .chain(["doma-boot-menu.efi"])
-            .chain(version.ends_with(".0").then_some("doma-try"));
+            .chain(["doma-boot-menu.efi"]);
         for (index, name) in names.enumerate() {
             let sha = format!("{index:064x}");
             let archive = format!("{name}-{sha}.tar.zst");
@@ -261,52 +247,43 @@ fn push_checks_each_archive_at_the_pushed_commit_without_nix() {
 }
 
 #[test]
-fn an_installer_pin_requires_try_and_a_patch_excludes_it() {
+fn a_pin_has_exactly_the_programs_of_the_system() {
     let pc = Computer::new();
     let pin = pc.prepare("1.3.0");
     pc.check("", true);
-    for field in ["doma-try", "doma-boot-menu.efi", "doma-activation-helper"] {
-        let mut missing = pin.clone();
-        missing["programs"].as_object_mut().unwrap().remove(field);
-        pc.write(PIN, &missing.to_string());
+    let refused = |pin: &Value| {
+        pc.write(PIN, &pin.to_string());
         pc.commit();
         pc.check("", false);
         assert!(pc.calls().is_empty());
+    };
+    for field in ["doma-boot-menu.efi", "doma-activation-helper"] {
+        let mut missing = pin.clone();
+        missing["programs"].as_object_mut().unwrap().remove(field);
+        refused(&missing);
     }
-    let mut patch = pin;
-    patch["version"] = json!("1.3.1");
-    pc.write(PIN, &patch.to_string());
-    pc.commit();
-    pc.check("", false);
-    assert!(pc.calls().is_empty());
+    let mut more = pin;
+    let mut program = more["programs"]["doma-mail"].clone();
+    let archive = program["archive"].as_str().unwrap();
+    program["archive"] = json!(archive.replace("doma-mail", "doma-try"));
+    more["programs"]["doma-try"] = program;
+    refused(&more);
 }
 
 #[test]
-fn only_an_explicit_legacy_tag_checks_the_permanent_nix_cache() {
+fn a_release_is_checked_by_its_tag_and_one_from_before_the_lists_is_refused() {
     let pc = Computer::new();
-    let system = format!("{}-linux", std::env::consts::ARCH);
-    let path = format!("/nix/store/{}-doma", "c".repeat(32));
-    let list = json!({system: {&path: {"narHash": "sha256:good"}}});
-    pc.write("nix/programs.json", &list.to_string());
-    pc.write("needs", &path);
-    pc.write(
-        "info",
-        &format!("NarHash: sha256:good\nURL: {}.nar.zst\n", "a".repeat(64)),
-    );
-    pc.write("program", "");
-    let rev = pc.commit();
-    pc.git("tag v0.1.0");
-    pc.check(&format!("--commit {rev}"), false);
+    pc.write("nix/programs.json", "{}");
+    pc.commit();
+    pc.git("tag v0.2.6");
+    pc.check("--commit v0.2.6", false);
+    pc.git("rm -q nix/programs.json");
+    pc.prepare("0.3.0");
+    pc.git("tag v0.3.0");
+    pc.git("tag v0.3.1");
+    pc.check("--commit v0.3.1", false);
     assert!(pc.calls().is_empty());
-    pc.check("--commit v0.1.0", true);
-    fs::remove_file(pc.0.path().join("program")).unwrap();
-    pc.check("--commit v0.1.0", false);
-    pc.write("program", "");
-    pc.write(
-        "info",
-        &format!("NarHash: sha256:bad\nURL: {}.nar.zst\n", "a".repeat(64)),
-    );
-    pc.check("--commit v0.1.0", false);
+    pc.check("--commit v0.3.0", true);
 }
 
 /// `nix/package.nix` makes a program of each file in `src/bin`, named as the file, and of what is on the list in `Cargo.toml`. Cargo goes by that

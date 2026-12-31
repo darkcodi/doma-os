@@ -1,15 +1,16 @@
-//! Finished programs of a fork, so that nobody has to compile them on a laptop.
+//! Finished programs of a source from before Doma 0.3.0, and what happens if nobody has them any more.
 //!
-//! A repository with Doma can have two entries on its Releases page whose files are a package cache for Nix: one for its
-//! releases and one for its main branch (`nix/programs.sh`). A running system asks those of its own repository about
-//! everything (`nix/modules/nix.nix`). Those of another repository are asked during a single build: that of the system
-//! that the owner has chosen to run.
+//! Such a repository can have two entries on its Releases page whose files are a package cache for Nix: one for its releases
+//! and one for its main branch. They are asked during a single build: that of the system that the owner has chosen to run.
+//! The official repository has none any more, and a newer source has a list of archives instead (docs/ARCHITECTURE.md,
+//! "Finished programs").
 //!
 //! Nothing in such a cache is signed. Nix takes its word that a program is what its name says, and keeps it for everything
 //! else on the computer. For the system that will run here, that gives nothing away: whoever controls the repository also
 //! wrote the source of this system. For a preview it would, so only [`crate::helper`] can ask for it. If the source says
 //! what its programs have to be, [`crate::finished`] compares them.
 
+use crate::finished::Listed;
 use doma_profile::Origin;
 use doma_snapshot::{Build, Manifest};
 use serde_json::Value;
@@ -20,6 +21,56 @@ pub(crate) const RELEASE: &str = "/releases/download/programs-";
 /// What comes after it.
 const ENTRIES: [&str; 2] = ["releases", "main"];
 
+/// What the owner's choice says about the programs of a source without a complete list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Offer {
+    /// Whoever chooses a folder wants it compiled.
+    Folder,
+    /// The official repository. `lost`: a release whose programs nobody has any more, whatever its source says.
+    Official { lost: bool },
+    /// Another repository, and its caches if it can have some.
+    Fork(Option<Programs>),
+}
+
+impl Offer {
+    /// `snapshot` is the folder of one that was checked.
+    pub fn of(snapshot: &Path) -> Offer {
+        let manifest = std::fs::read(snapshot.join("snapshot.json")).ok();
+        let manifest = manifest.and_then(|text| serde_json::from_slice::<Manifest>(&text).ok());
+        let Some(manifest) = manifest else {
+            return Offer::Fork(None);
+        };
+        let reviewed = match manifest.build {
+            Build::Release { version } => Origin::Release(version),
+            Build::Repository { url, .. } => Origin::of(&url),
+            Build::Folder => return Offer::Folder,
+        };
+        match reviewed.is_official() {
+            true => Offer::Official {
+                lost: reviewed.has_lost_its_programs(),
+            },
+            false => Offer::Fork(Programs::of(&reviewed, snapshot)),
+        }
+    }
+
+    pub fn programs(&self) -> Option<&Programs> {
+        match self {
+            Offer::Fork(programs) => programs.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Whether Doma may be compiled for this system. That takes hours, so a source that names finished programs isn't
+    /// compiled because they are gone. A fork that offers none never said so.
+    pub fn may_compile(&self, listed: Option<&Listed>) -> bool {
+        match self {
+            Offer::Folder => true,
+            Offer::Official { lost } => !lost && listed.is_none(),
+            Offer::Fork(_) => !listed.is_some_and(Listed::names_all),
+        }
+    }
+}
+
 /// The finished programs of one repository on GitHub.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Programs {
@@ -28,22 +79,14 @@ pub(crate) struct Programs {
 }
 
 impl Programs {
-    /// Those of the repository that a snapshot takes its Doma build from. `snapshot` is the folder of one that was
-    /// checked.
+    /// Those of the repository that the owner has read in the review.
     ///
     /// The lock file that Nix gets can't say it, because the source of a fork comes from the snapshot. That of the
-    /// profile can, and it only counts if it names the repository that the owner has read in the review.
-    pub fn of(snapshot: &Path) -> Option<Programs> {
-        let read = |name: &str| std::fs::read(snapshot.join(name)).ok();
-        let manifest: Manifest = serde_json::from_slice(&read("snapshot.json")?).ok()?;
-        let reviewed = match manifest.build {
-            Build::Release { version } => Origin::Release(version),
-            Build::Repository { url, .. } => Origin::of(&url),
-            Build::Folder => return None,
-        };
+    /// profile can, and it only counts if it names the same one.
+    fn of(reviewed: &Origin, snapshot: &Path) -> Option<Programs> {
         let (owner, name) = reviewed.on_github()?;
-
-        let lock: Value = serde_json::from_slice(&read("flake.lock")?).ok()?;
+        let lock = std::fs::read(snapshot.join("flake.lock")).ok()?;
+        let lock: Value = serde_json::from_slice(&lock).ok()?;
         let build = &lock["nodes"][lock["root"].as_str()?]["inputs"]["doma"];
         let locked = &lock["nodes"][build.as_str()?]["locked"];
         // With a `host`, it is on a GitHub of somebody's own.
@@ -71,8 +114,9 @@ impl Programs {
         })
     }
 
-    /// As an option of Nix that is a list. Each is written exactly as in `nix/modules/nix.nix`, so that Nix asks nobody
-    /// twice. The reasons are there as well.
+    /// As an option of Nix that is a list. Each is written exactly as in the settings of these versions, so that Nix asks
+    /// nobody twice. The priority makes them the last place to look, after cache.nixos.org with its 40. So they can't bring
+    /// another program under the name of one that it has.
     pub fn addresses(&self) -> String {
         let Programs { owner, name } = self;
         ENTRIES
@@ -88,7 +132,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn of(build: Value, locked: Value) -> Option<String> {
+    fn offer(build: Value, locked: Value) -> Offer {
         let folder = tempfile::tempdir().unwrap();
         let manifest = json!({
             "id": "x", "format": 1, "schema": 1, "entry": "doma.toml", "build": build, "files": {},
@@ -106,7 +150,11 @@ mod tests {
         for (name, content) in [("snapshot.json", manifest), ("flake.lock", lock)] {
             std::fs::write(folder.path().join(name), content.to_string()).unwrap();
         }
-        Programs::of(folder.path()).map(|programs| programs.addresses())
+        Offer::of(folder.path())
+    }
+
+    fn of(build: Value, locked: Value) -> Option<String> {
+        offer(build, locked).programs().map(Programs::addresses)
     }
 
     fn repository(url: &str) -> Value {
@@ -118,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_and_a_release_have_programs() {
+    fn only_a_fork_can_have_a_cache_of_its_own() {
         let mira = "https://github.com/mira/doma/releases/download/programs-releases?trusted=1&priority=50 \
                     https://github.com/mira/doma/releases/download/programs-main?trusted=1&priority=50";
         for url in [
@@ -130,17 +178,39 @@ mod tests {
                 Some(mira)
             );
         }
-        assert_eq!(
-            of(
-                json!({"from": "release", "version": "1.0"}),
-                github("darkcodi", "doma-os")
-            )
-            .as_deref(),
-            Some(
-                "https://github.com/darkcodi/doma-os/releases/download/programs-releases?trusted=1&priority=50 \
-                 https://github.com/darkcodi/doma-os/releases/download/programs-main?trusted=1&priority=50"
-            )
-        );
+        // Nix would ask for what isn't there, and find a stranger's programs if somebody else had the name one day.
+        for official in [
+            json!({"from": "release", "version": "0.2.6"}),
+            repository("https://github.com/Darkcodi/doma-os"),
+        ] {
+            assert_eq!(of(official, github("darkcodi", "doma-os")), None);
+        }
+    }
+
+    #[test]
+    fn an_older_source_is_only_compiled_where_nobody_promised_programs() {
+        let listed = |programs: Value| -> Listed {
+            let needs = json!([{"plan": "/nix/store/x.drv", "path": "/nix/store/x"}]);
+            serde_json::from_value(json!({"needs": needs, "programs": programs})).unwrap()
+        };
+        let named = listed(json!({"/nix/store/x": {"narHash": "sha256-x"}}));
+        let changed = listed(json!({}));
+        let release = |version: &str| json!({"from": "release", "version": version});
+        let official = "https://github.com/darkcodi/doma-os";
+        for (build, lists) in [
+            (json!({"from": "folder"}), [true, true, true]),
+            (
+                repository("https://github.com/mira/doma"),
+                [false, true, true],
+            ),
+            (repository(official), [false, false, true]),
+            // The first one has no list at all.
+            (release("0.1.0"), [false, false, false]),
+        ] {
+            let offer = offer(build.clone(), json!(null));
+            let may = [Some(&named), Some(&changed), None].map(|list| offer.may_compile(list));
+            assert_eq!(may, lists, "{build}");
+        }
     }
 
     #[test]

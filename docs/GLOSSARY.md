@@ -160,7 +160,7 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Tray.** The right end of the taskbar, with small signs and the time.
 
-**Try Doma.** The app that starts Doma out of another Linux. It isn't in Doma itself. Its program is `doma-try`.
+**Try Doma.** The first choice when the USB drive starts: a [desktop to try](INSTALLER.md#starting-from-the-drive), which leaves the disks of the computer alone.
 
 **Usual Linux.** The libraries that [apps from files](APP_ISOLATION.md#from-a-file) expect around them, as Ubuntu or Fedora have them.
 

@@ -23,7 +23,6 @@ mod boot_fallback;
 mod boot_hang;
 mod boot_menu;
 mod commits;
-mod from_linux;
 mod guard;
 mod guard_attacks;
 mod install;
@@ -66,7 +65,6 @@ pub const ALL: &[(&str, fn())] = tests! {
     boot_hang
     boot_menu
     commits
-    from_linux
     guard
     guard_attacks
     install

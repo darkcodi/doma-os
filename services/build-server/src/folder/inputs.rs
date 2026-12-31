@@ -111,8 +111,9 @@ pub(crate) fn snapshot(source: &Path) -> Result<Manifest> {
 fn the_folder_recipe_can_see_each_program_input_in_this_checkout() -> Result<()> {
     // nix/package.nix removes the top-level tests, benches and examples of
     // each member, but also installs the schema from the profile tests. No
-    // program is made with a trial or with the add-on for Firefox, which Nix
-    // takes from the source.
+    // program is made with a trial or with the add-on for Firefox and what
+    // brings it. Nix takes those from the snapshot, which has every file.
+    const ADD_ON: [&str; 3] = ["addon", "loader", "signed"];
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for top in ROOTS {
         for file in WalkDir::new(root.join(top))
@@ -132,9 +133,12 @@ fn the_folder_recipe_can_see_each_program_input_in_this_checkout() -> Result<()>
             if path.iter().nth(member).is_some_and(|name| {
                 matches!(
                     name.to_str(),
-                    Some("tests" | "examples" | "benches" | "trial" | "addon")
+                    Some("tests" | "examples" | "benches" | "trial")
                 )
             }) && path != Path::new("crates/profile/tests/data/schema.json")
+                || path
+                    .strip_prefix("services/keys-firefox")
+                    .is_ok_and(|rest| ADD_ON.iter().any(|folder| rest.starts_with(folder)))
             {
                 continue;
             }

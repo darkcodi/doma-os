@@ -13,7 +13,7 @@ use crate::names::Offers;
 use crate::nix::{Nix, Progress};
 use crate::places::Places;
 use crate::program::Job;
-use crate::programs::Programs;
+use crate::programs::Offer;
 use crate::{files, generations, machine};
 use doma_bus::types;
 use futures_util::StreamExt;
@@ -352,7 +352,7 @@ impl Helper {
         let work = Share(Some(Arc::clone(&folder)));
         let server = exchange.is_some();
         let places = self.places.clone();
-        let (flake, programs, cargo) =
+        let (flake, offer, cargo) =
             apart(move || take_over(&input, &folder.0, server, &places)).await?;
         if cargo {
             if server {
@@ -375,7 +375,7 @@ impl Helper {
         } else {
             drop(work);
             self.nix
-                .build_with(&plan, programs.as_ref(), Some(&link), tell)
+                .build_with(&plan, &offer, Some(&link), tell)
                 .await?
         };
 
@@ -619,14 +619,14 @@ struct Input {
 }
 
 /// Copies the snapshot out of the caller's hands and writes the flake for it. Every byte is checked against the ID on
-/// the way, so it doesn't matter what the caller does to the folder meanwhile. Beside the flake is where finished programs
-/// for it may be.
+/// the way, so it doesn't matter what the caller does to the folder meanwhile. Beside the flake is what is known about its
+/// finished programs.
 fn take_over(
     input: &Input,
     work: &Path,
     server: bool,
     places: &Places,
-) -> Result<(Flake, Option<Programs>, bool)> {
+) -> Result<(Flake, Offer, bool)> {
     let claimed = input.claimed.as_str();
     let incoming = work.join("incoming");
     let snapshots = work.join("snapshots");
@@ -703,7 +703,7 @@ fn take_over(
         )?;
         files::write_new(&flake.folder().join(crate::flake::SERVER), b"")?;
     }
-    Ok((flake, Programs::of(&copy.folder), cargo))
+    Ok((flake, Offer::of(&copy.folder), cargo))
 }
 
 /// Does something with files beside everything else, so that no other request waits for the disk.

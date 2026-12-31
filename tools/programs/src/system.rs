@@ -1,5 +1,4 @@
-//! A complete system pin. The installer launcher belongs only to releases
-//! that actually ship an installer. The boot menu targets firmware separately.
+//! A complete system pin. The boot menu targets firmware separately.
 use crate::{Manifest, archive, finish, manifest, recipe};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -10,12 +9,8 @@ use std::{
 
 pub const EFI: &str = "doma-boot-menu.efi";
 
-pub fn linux(version: &str) -> BTreeSet<&'static str> {
-    let mut names: BTreeSet<_> = recipe::PROGRAMS.iter().copied().collect();
-    if version.ends_with(".0") {
-        names.insert("doma-try");
-    }
-    names
+pub fn linux() -> BTreeSet<&'static str> {
+    recipe::PROGRAMS.iter().copied().collect()
 }
 
 #[derive(Deserialize)]
@@ -90,7 +85,7 @@ pub fn pack_system(args: &System<'_>) -> Result<Manifest> {
     ensure!(!args.out.try_exists()?, "output already exists");
     let stage = tempfile::tempdir_in(args.out.parent().context("missing output parent")?)?;
     let firmware_hash = args.firmware_hash()?;
-    for name in [EFI].into_iter().chain(linux(args.version)) {
+    for name in [EFI].into_iter().chain(linux()) {
         let old = before.get(name);
         let record = if name == EFI && args.firmware.is_none() {
             old.context("missing firmware in previous list")?.clone()

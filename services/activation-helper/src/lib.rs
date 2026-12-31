@@ -36,3 +36,6 @@ pub mod places;
 mod program;
 mod programs;
 pub mod services;
+
+/// Whether the list of finished programs can have this name.
+pub use folder::is_name;

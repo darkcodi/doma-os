@@ -51,8 +51,7 @@ else
   current
   // {
     inherit doma;
-    # Still what legacy clients fetch and verify before building a system, and what
-    # nix/programs.sh checks and keeps in the permanent cache.
+    # What an older helper fetches and verifies before building a system.
     inherit (checked) finished;
     programs = checked.programs // doma.replacements;
     archiveSource = source;

@@ -159,7 +159,7 @@ fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path, system: bool) ->
 
 fn arguments(apps: &Apps, system: bool) -> Vec<String> {
     let mut args = if system {
-        recipe::arguments(apps.contains("doma-try"))
+        recipe::arguments()
     } else {
         let mut args = recipe::build_arguments();
         for &name in apps {
@@ -225,7 +225,7 @@ fn main() -> Result<()> {
             out: &stage,
         };
         request.preflight()?;
-        build(&head, &linux(version), &target, true)?;
+        build(&head, &linux(), &target, true)?;
         let manifest = pack_system(&request)?;
         verify(&stage.join("programs.json"), before, &stage)?;
         ensure!(
@@ -413,16 +413,13 @@ mod tests {
         assert!(check(format!("{other}\n{artifact}\n{done}")).is_ok());
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false")));
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_LTO", "off")));
-        let args = recipe::arguments(false);
+        let args = recipe::arguments();
         assert!(args.iter().any(|s| s == "--locked"));
         assert!(args.iter().any(|s| s == "--bin=doma-compositor"));
         assert!(args.iter().any(|s| s == "--bin=docker-credential-doma"));
         assert!(args.iter().any(|s| s == "--lib"));
         assert!(!args.iter().any(|s| s.contains(".so")));
-        assert!(
-            args.iter()
-                .all(|s| !matches!(s.as_str(), "--bin=doma-try" | "--release"))
-        );
+        assert!(args.iter().all(|s| s != "--release"));
     }
 
     #[test]
