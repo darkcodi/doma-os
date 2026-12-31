@@ -44,6 +44,9 @@ const TYPED: &str = "typed";
 
 const NEWER: &str = "A newer Doma has changed what opens Doma Keys, and this one can't read that.";
 
+const NO_GUARD: &str =
+    "The part of Doma that asks you isn't there, so nobody gets anything from Doma Keys.";
+
 /// How it was set up.
 #[derive(Debug, Clone)]
 pub struct Setup {
@@ -358,15 +361,18 @@ impl Service {
     }
 
     pub(crate) fn tell_state(&self) {
-        let status = self.inside().status(&self.setup.computer);
-        self.tell(&Event::Status(status));
+        self.tell(&Event::Status(self.status()));
         self.tell(&Event::Changed);
         self.rings.notify_all();
         self.news.notify_one();
     }
 
     pub fn status(&self) -> Status {
-        self.inside().status(&self.setup.computer)
+        let mut status = self.inside().status(&self.setup.computer);
+        if status.problem.is_empty() && self.guard.is_away() {
+            status.problem = NO_GUARD.into();
+        }
+        status
     }
 
     // ---- Opening ----
@@ -426,6 +432,21 @@ impl Service {
         drop(trying);
         self.has_tried(state);
         state
+    }
+
+    /// The same for the lock screen, and it goes on in another thread. Whoever wants an entry waits from now on.
+    pub fn screen_is_unlocked(&self, password: Secret) {
+        let trying = self.begins();
+        let service = self.me();
+        std::thread::spawn(move || {
+            let begun = Instant::now();
+            let state = service.unlock(Typer::Screen, password.reveal().as_bytes());
+            drop(trying);
+            tracing::info!(
+                "The screen is unlocked: {state:?}, after {} ms",
+                begun.elapsed().as_millis()
+            );
+        });
     }
 
     fn has_tried(&self, state: State) {

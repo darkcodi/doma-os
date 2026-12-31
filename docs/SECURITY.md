@@ -79,6 +79,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
 - Letting programs become root [without a question](#becoming-root)
+- Turning off [Doma Keys](DOMA_KEYS.md), or leaving it open while the screen is locked
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 - No longer asking before a [push with a key in it](#keys-in-a-push)

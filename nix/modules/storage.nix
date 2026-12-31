@@ -133,6 +133,15 @@ in
             mode = "0700";
           }
         ]
+        # Everything secret. Without this line, it would be gone after a restart.
+        ++ [
+          {
+            directory = "/var/lib/doma-keys";
+            user = "doma-keys";
+            group = "doma-keys";
+            mode = "0700";
+          }
+        ]
         ++ lib.optional config.hardware.bluetooth.enable {
           directory = "/var/lib/bluetooth";
           mode = "0700";
