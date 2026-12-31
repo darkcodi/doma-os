@@ -172,7 +172,6 @@ pub fn test() {
     works("cp $(readlink -f $(command -v ssh-keygen)) keygen");
     refused("./keygen -y -f .ssh/work");
     refused("unshare -Ur ssh-keygen -y -f .ssh/work");
-    refused("mv .ssh other");
     // The token of gh.
     works(
         "mkdir -p .config/gh; echo x | gh auth login --with-token || true; gh config set prompt disabled",
@@ -181,6 +180,7 @@ pub fn test() {
         "cd {HOME}/.config/gh && printf 'github.com:\\n    oauth_token: gho_madeup\\n    user: sam\\n' > hosts.yml && chown amber hosts.yml"
     ));
     refused("cat .config/gh/hosts.yml");
+    refused("mv .config/gh other");
     assert_eq!(works("gh auth token"), "gho_madeup");
 
     subtest("A folder is protected in its properties, and Explorer goes on in there");
