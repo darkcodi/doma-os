@@ -85,8 +85,8 @@ pub struct Program {
     /// Its environment names the desktop, the bus and the folder that every program of its user has. Whoever asks systemd to start a
     /// program can name others, with a desktop behind them that clicks by itself.
     is_at_home: bool,
-    /// The session manager has started it as something else than a part of Doma, see [`MARK`].
-    is_marked: bool,
+    /// Its limit, by which the session manager marks what it starts, see [`MARK`]. 0 if nobody knows. Only for parts of Doma and terminals.
+    mark: u64,
     /// It has a user namespace of its own, as a sandbox does. In there, a program can be root for itself, and change even the file that
     /// the kernel names for it.
     is_elsewhere: bool,
@@ -139,6 +139,9 @@ const UNMARKED: u64 = 819_200;
 /// program turns into another one with `exec`. So one that has opened a connection, left it to somebody else and turned into
 /// `doma-settings` can still be told from the real one. No program misses that last byte.
 pub const MARK: u64 = UNMARKED - 1;
+
+/// The same for an app that another program has opened. A terminal like that runs what stands in `~/.bashrc`, and nobody has typed that.
+pub const UNASKED: u64 = MARK - 1;
 
 pub struct Reader {
     proc: PathBuf,
@@ -253,13 +256,18 @@ impl Reader {
             unit: String::new(),
             is_real: false,
             is_at_home: false,
-            is_marked: true,
+            mark: 0,
             // Nobody may know that about a program of somebody else, but root.
             is_elsewhere: fs::read_link(folder.join("ns/user"))
                 .is_ok_and(|other| self.here.as_ref().is_some_and(|here| *here != other)),
         };
         let program = if program.name == "doma" || program.name.starts_with("doma-") {
             self.look_closer(program, &folder)
+        } else if program.kind == Kind::Terminal {
+            Program {
+                mark: self.mark(&folder),
+                ..program
+            }
         } else {
             program
         };
@@ -276,7 +284,7 @@ impl Reader {
         Program {
             unit: self.unit(program.pid),
             is_at_home,
-            is_marked: self.is_marked(folder),
+            mark: self.mark(folder),
             is_real: !is_changed
                 && !program.is_elsewhere
                 && self.is_own(&program.name, &folder.join("exe")),
@@ -341,15 +349,18 @@ impl Reader {
         Some(chain)
     }
 
-    /// Whether the session manager has given it a lower limit, which goes on to everything that it starts or turns into.
-    fn is_marked(&self, folder: &Path) -> bool {
+    /// What the session manager has lowered. It goes on to everything that this program starts or turns into.
+    fn mark(&self, folder: &Path) -> u64 {
         let limits = fs::read_to_string(folder.join("limits")).unwrap_or_default();
         let line = limits
             .lines()
             .find_map(|line| line.strip_prefix("Max msgqueue size"));
         // The second number is the one that nobody can raise again.
         let most = line.and_then(|line| line.split_whitespace().nth(1));
-        most.is_none_or(|most| most != "unlimited" && most.parse().unwrap_or(0) < UNMARKED)
+        match most {
+            Some("unlimited") => u64::MAX,
+            most => most.and_then(|most| most.parse().ok()).unwrap_or(0),
+        }
     }
 
     /// The kernel lets nobody into this group who has been started outside of the owner's services. A program that calls itself systemd, and
@@ -593,6 +604,8 @@ impl Chain {
                 matches!(rest, [terminal, manager]
                     if terminal.kind == Kind::Terminal
                         && is_in_the_store(terminal)
+                        // The owner has opened it.
+                        && terminal.mark >= MARK
                         && is_in_the_store(manager)
                         && manager.name == "doma-session-manager")
             }
@@ -677,7 +690,7 @@ impl Chain {
     pub fn part_of_doma_at(&self, at: usize) -> Option<&str> {
         let program = self.programs.get(at)?;
         let is_real = |program: &Program| {
-            program.is_real && !program.is_marked && !does_what_others_say(&program.name)
+            program.is_real && program.mark >= UNMARKED && !does_what_others_say(&program.name)
         };
         let is_started = match &self.programs[at + 1..] {
             // It opens apps for everybody, and what stands behind shortcuts. So what it has started isn't what it wants itself.
