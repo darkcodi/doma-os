@@ -727,7 +727,12 @@ impl Core for Service {
     }
 
     fn refuse(&self, by: &Asker, id: &Id, what: &Use) {
-        let row = self.inside().row(id).ok();
+        let row = {
+            let inside = self.inside();
+            // While it is locked, only the names of the SSH keys are there.
+            let row = inside.row(id).ok();
+            row.or_else(|| inside.away.name(id).cloned())
+        };
         self.guard
             .write(&what.line(row.as_ref(), &by.by, Answer::NotAllowed));
     }

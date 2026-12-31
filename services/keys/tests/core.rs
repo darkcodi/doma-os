@@ -109,6 +109,15 @@ fn an_ssh_key_is_known_by_itself_and_never_leaves() {
     let told = waits_for(&desk, |event| matches!(event, Event::Unanswered { .. }));
     let said = "Claude Code in shop wanted to sign a commit.".to_owned();
     assert_eq!(told, Event::Unanswered { said });
+    // The log knows its name also now.
+    let forwarded = Use::Forwarded {
+        server: String::new(),
+        user: String::new(),
+        from: "10.0.0.4".into(),
+    };
+    core(&service).refuse(&who(Role::Program), &kept.id, &forwarded);
+    let line = computer.guard.logged().pop().unwrap();
+    assert_eq!((line.used.as_str(), line.private), ("PC", false));
 }
 
 /// The token of `gh` isn't even found then, and the owner still hears of it.
