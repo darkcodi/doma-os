@@ -6,9 +6,10 @@
 
 use doma_keys::door;
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The owner's answer is a part of it.
@@ -117,22 +118,29 @@ struct Answer {
     body: Value,
 }
 
-fn socket() -> Option<PathBuf> {
-    door::folder().map(|folder| folder.join("gh"))
+thread_local! {
+    static AT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
-/// Whether Doma can do it by itself. The token has to be in Doma Keys, too.
-pub fn is_reachable() -> bool {
-    socket().is_some_and(|socket| socket.exists())
+/// From now on, this thread finds GitHub at this socket. For tests.
+pub fn at(socket: &Path) {
+    AT.set(Some(socket.into()));
 }
 
-fn ask(method: &str, path: &str, body: Option<&Value>) -> Result<Answer, String> {
+/// The way to GitHub, if Doma can do it by itself. The token has to be in Doma Keys, too.
+pub fn way() -> Option<PathBuf> {
+    let socket = AT
+        .with_borrow(Clone::clone)
+        .or_else(|| door::folder().map(|folder| folder.join("gh")));
+    socket.filter(|socket| socket.exists())
+}
+
+fn ask(way: &Path, method: &str, path: &str, body: Option<&Value>) -> Result<Answer, String> {
     let gone = |error: std::io::Error| {
         tracing::warn!("the way to GitHub: {error}");
         "GitHub can't be reached.".to_owned()
     };
-    let socket = socket().ok_or("GitHub can't be reached.")?;
-    let mut stream = UnixStream::connect(socket).map_err(gone)?;
+    let mut stream = UnixStream::connect(way).map_err(gone)?;
     stream.set_read_timeout(Some(PATIENCE)).map_err(gone)?;
     let body = body.map(Value::to_string).unwrap_or_default();
     let request = format!(
@@ -196,10 +204,15 @@ fn refused(answer: &Answer) -> String {
 }
 
 /// Lets the words read this repository, and nothing else.
-pub fn add(owner: &str, name: &str, line: &str) -> Result<(), String> {
+pub fn add(way: &Path, owner: &str, name: &str, line: &str) -> Result<(), String> {
     let key =
         json!({ "title": "Doma: the paper with the 24 words", "key": line, "read_only": true });
-    let answer = ask("POST", &format!("/repos/{owner}/{name}/keys"), Some(&key))?;
+    let answer = ask(
+        way,
+        "POST",
+        &format!("/repos/{owner}/{name}/keys"),
+        Some(&key),
+    )?;
     let is_there = answer.status == 422 && answer.body.to_string().contains("already in use");
     match answer.status {
         200..=299 => Ok(()),
@@ -209,7 +222,7 @@ pub fn add(owner: &str, name: &str, line: &str) -> Result<(), String> {
 }
 
 /// Takes the key of a computer away, from the account and from this repository. `false` if GitHub doesn't know it.
-pub fn take_away(owner: &str, name: &str, line: &str) -> Result<bool, String> {
+pub fn take_away(way: &Path, owner: &str, name: &str, line: &str) -> Result<bool, String> {
     let mut found = false;
     let places = [
         "/user/keys".to_owned(),
@@ -217,7 +230,7 @@ pub fn take_away(owner: &str, name: &str, line: &str) -> Result<bool, String> {
     ];
     let mut trouble = None;
     for place in places {
-        let keys = ask("GET", &format!("{place}?per_page=100"), None)?;
+        let keys = ask(way, "GET", &format!("{place}?per_page=100"), None)?;
         if keys.status != 200 {
             trouble.get_or_insert(refused(&keys));
             continue;
@@ -226,7 +239,7 @@ pub fn take_away(owner: &str, name: &str, line: &str) -> Result<bool, String> {
         for key in known {
             let is_it = blob(key["key"].as_str().unwrap_or_default()) == blob(line);
             if let Some(id) = key["id"].as_u64().filter(|_| is_it) {
-                let gone = ask("DELETE", &format!("{place}/{id}"), None)?;
+                let gone = ask(way, "DELETE", &format!("{place}/{id}"), None)?;
                 if !(200..=299).contains(&gone.status) {
                     return Err(refused(&gone));
                 }
@@ -243,6 +256,9 @@ pub fn take_away(owner: &str, name: &str, line: &str) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::net::UnixListener;
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn an_address_leads_to_the_right_pages() {
@@ -280,6 +296,81 @@ mod tests {
             assert_eq!(host.name(), name, "{odd}");
             assert_eq!(host.page_for_all(), None, "{odd}");
         }
+    }
+
+    /// Doma's way to a made-up GitHub, with these keys of the account. Says what it was asked.
+    fn github(folder: &Path, keys: Value, answers: &'static str) -> Arc<Mutex<Vec<String>>> {
+        let listener = UnixListener::bind(folder.join("gh")).unwrap();
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let its = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = BufReader::new(stream.unwrap());
+                let mut head = Vec::new();
+                loop {
+                    let mut line = String::new();
+                    stream.read_line(&mut line).unwrap();
+                    match line.trim() {
+                        "" => break,
+                        line => head.push(line.to_owned()),
+                    }
+                }
+                let size = head
+                    .iter()
+                    .find_map(|line| line.strip_prefix("Content-Length: "));
+                let mut body = vec![0; size.unwrap().parse().unwrap()];
+                stream.read_exact(&mut body).unwrap();
+                let body = String::from_utf8(body).unwrap();
+                let first = head[0].trim_end_matches(" HTTP/1.1").to_owned();
+                its.lock()
+                    .unwrap()
+                    .push(format!("{first} {body}").trim().to_owned());
+                let (status, answer) = match () {
+                    () if first.starts_with("GET /user") => ("200 OK", keys.to_string()),
+                    () if first.starts_with("GET") => ("200 OK", "[]".into()),
+                    () if first.starts_with("DELETE") => ("204 No Content", String::new()),
+                    () => (
+                        answers,
+                        String::from("{\"message\": \"key is already in use\"}"),
+                    ),
+                };
+                write!(stream.get_mut(), "HTTP/1.1 {status}\r\n\r\n{answer}").unwrap();
+            }
+        });
+        seen
+    }
+
+    #[test]
+    fn a_key_comes_and_goes_at_github() {
+        let folder = tempfile::tempdir().unwrap();
+        let keys = json!([
+            { "id": 7, "key": "ssh-ed25519 AAAApc" },
+            { "id": 9, "key": "ssh-ed25519 AAAAlaptop" },
+        ]);
+        let seen = github(folder.path(), keys, "422 Unprocessable Entity");
+        let way = folder.path().join("gh");
+        // It is there already, and that is as good.
+        add(&way, "sam", "doma", "ssh-ed25519 AAAApaper doma-recovery").unwrap();
+        let asked = seen.lock().unwrap().pop().unwrap();
+        assert!(asked.starts_with("POST /repos/sam/doma/keys {"), "{asked}");
+        assert!(asked.contains("\"read_only\":true"), "{asked}");
+
+        let gone = take_away(&way, "sam", "doma", "ssh-ed25519 AAAAlaptop doma@laptop");
+        assert_eq!(gone, Ok(true));
+        let asked = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!(asked[1], "DELETE /user/keys/9");
+        assert_eq!(asked.len(), 3, "{asked:?}");
+        let unknown = take_away(&way, "sam", "doma", "ssh-ed25519 AAAAother");
+        assert_eq!(unknown, Ok(false));
+        assert!(add(&folder.path().join("nobody"), "sam", "doma", "x y").is_err());
+    }
+
+    #[test]
+    fn a_token_that_may_not_do_that_leads_to_the_page() {
+        let folder = tempfile::tempdir().unwrap();
+        github(folder.path(), json!([]), "403 Forbidden");
+        let why = add(&folder.path().join("gh"), "sam", "doma", "ssh-ed25519 AAAA");
+        assert!(why.unwrap_err().contains("may not do that"));
     }
 
     #[test]

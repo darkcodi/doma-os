@@ -579,6 +579,7 @@ impl World {
                     version: self.shown(made),
                     differences,
                     older_apps: there.software.apps.iter().filter(stays).cloned().collect(),
+                    leaves_doma_keys: !there.security.doma_keys,
                     restart: (made.system != self.running())
                         .then(|| "It needs a restart, because the kernel is different.".into()),
                 })))
