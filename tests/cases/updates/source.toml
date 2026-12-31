@@ -1,0 +1,130 @@
+# Doma Update can stop at Ready to activate. This tiny Folder uses the virtual screen's
+# activation helper and has no program archives to download or build.
+schema = 1
+title = "Check a folder, prepare it once and activate that same version after reopening Doma Update"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+mkdir -p ~/src/doma
+echo '{ outputs = _: { }; }' > ~/src/doma/flake.nix
+echo '{"nodes":{"root":{}},"root":"root","version":7}' > ~/src/doma/flake.lock
+''']
+
+[[step]]
+do = "run"
+command = ["updates"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "updates", id = "updates.origin" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "updates", id = "updates.origin" }
+
+[[step]]
+do = "click"
+target = { window = "updates", id = "updates.origin.folder" }
+
+[[step]]
+do = "type"
+target = { window = "updates", id = "updates.folder" }
+text = "~/src/doma"
+
+[[step]]
+do = "click"
+target = { window = "updates", id = "updates.check" }
+
+[[step]]
+do = "wait"
+target = { window = "updates", id = "updates.source.use" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "profile"
+changed = []
+
+[[step]]
+do = "click"
+target = { window = "updates", id = "updates.source.use" }
+
+[[step]]
+do = "wait"
+target = { window = "updates", id = "updates.source.activate" }
+until = { disabled = false }
+timeout-ms = 60000
+
+[[step]]
+do = "click"
+target = { window = "updates", id = "updates.close" }
+
+[[step]]
+do = "wait"
+target = { window = "updates", id = "updates.title" }
+until = { gone = true }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["updates"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "updates", id = "updates.source.activate" }
+until = { disabled = false }
+timeout-ms = 20000
+
+# Neither closing nor opening the window can switch the running version.
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+jq -s '[.[] | select(.call == "Switch")] | length' ~/.local/state/doma/fake-calls.jsonl > ~/switches
+''']
+
+[[step]]
+do = "file"
+path = "~/switches"
+text = "0\n"
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "updates", id = "updates.source.activate" }
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/fake-calls.jsonl"
+contains = '"call":"Switch"'
+timeout-ms = 60000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+jq -s '[.[] | select(.call == "Prepare") | .answer.id] as $built |
+       [.[] | select(.call == "Switch" and .error == null) | .arguments[0]] as $used |
+       ($built | length) == 1 and $used == $built' ~/.local/state/doma/fake-calls.jsonl > ~/activated
+''']
+
+[[expect]]
+do = "file"
+path = "~/activated"
+text = "true\n"
+timeout-ms = 10000
+
+[[expect]]
+do = "wait"
+target = { window = "updates", id = "updates.folder" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/.local/state/doma/local.toml"
+contains = "/src/doma"
