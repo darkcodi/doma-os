@@ -40,7 +40,7 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 - **What you have deleted here stays deleted,** and the last page says how many that are.
 - **Not in a file of 1Password:** passkeys, because 1Password doesn't give them away. Attached files aren't taken over either. The entry then says **File in 1Password** with their name.
 - **The file afterwards:** once the 24 words are typed, the last page offers to delete it, without the Trash, where it would lie around. A `.env` and an SSH key stay where they are used.
-- **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched.
+- **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched, and the last page has the way to [keeping both the same](#the-same-as-1password).
 
 **Export…** saves an encrypted copy, a table for another password manager, or your SSH keys as files. A window of its own asks before everything goes out at once. Only the 24 words open the copy, so it needs them first, and **Import…** brings it back without undoing anything newer. The table has your logins and nothing else, and the window says how many entries have no place in it.
 
@@ -405,7 +405,7 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 **What is the same entry** (`crates/vault/src/import.rs`):
 
-1. The same number from the same program: `1password:<number>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
+1. The same number from the same program: `1password:<vault>/<item>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
 2. The same site, name and password, or the same key, wherever it came from. It then only gets what it didn't have yet.
 3. **Two entries that one program has under two numbers stay two,** also with the same password. Otherwise a table would make one of two items that 1Password still has.
 4. A table has no numbers, so its rows get one from their title, site and name.

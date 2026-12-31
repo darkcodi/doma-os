@@ -241,6 +241,12 @@ fn an_export_of_1password_comes_in_and_goes_away() {
     let words = stage.all_words("import");
     assert!(words.contains("10 entries came in"), "{words}");
     assert!(words.contains("Passkeys") && words.contains("1 entry has a file in 1Password"));
+    stage.app.click("import.same");
+    stage.app.wait();
+    assert_eq!(
+        stage.went.lock().unwrap().pop(),
+        Some(Place::page(Page::OnePassword))
+    );
     // Something is only in the file, so nobody deletes it without a click.
     assert!(!stage.app.node("import.delete").checked.unwrap_or(true));
     stage.picture("import", "f-9-import-done");

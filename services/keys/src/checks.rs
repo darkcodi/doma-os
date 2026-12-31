@@ -407,7 +407,7 @@ pub(crate) mod tests {
         bring(
             &mut open,
             vec![
-                login("npm", "sam", "made-up"),
+                login("a-title-that-nobody-has", "sam", "made-up password"),
                 NewEntry::note("n", Secret::new("x")),
             ],
         );
@@ -419,7 +419,7 @@ pub(crate) mod tests {
         else {
             panic!("{reply:?}")
         };
-        assert!(table.reveal().contains("\"sam\",\"made-up\""));
+        assert!(table.reveal().contains("\"sam\",\"made-up password\""));
         assert_eq!(left_out, 1);
         // Nothing could open it before the words are typed.
         let sealed = Request::Export { how: How::Sealed };
@@ -438,6 +438,6 @@ pub(crate) mod tests {
                 .windows(text.len())
                 .any(|part| part == text.as_bytes())
         };
-        assert!(!file.0.is_empty() && !has("made-up") && !has("npm"));
+        assert!(!file.0.is_empty() && !has("made-up password") && !has("a-title-that-nobody-has"));
     }
 }

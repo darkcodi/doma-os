@@ -415,6 +415,10 @@ impl Part for Import {
                 self.comes = None;
                 self.page = Page::Which;
             }
+            // This window stays, because its file is still there.
+            ("import.same", What::Activate) if is_free => {
+                part::go_to(cx, Place::page(window::Page::OnePassword));
+            }
             ("import.delete", What::Change(Value::Bool(on))) => self.deletes = on,
             ("import.stay-out", What::Change(Value::Bool(on))) => self.stays_out = on,
             _ => {}
