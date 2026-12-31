@@ -58,8 +58,11 @@ struct Deleted {
     is: bool,
     /// A computer has let go of the content, because the 30 days are over or the owner said so. Then all of them do. Otherwise two
     /// computers that count another day would send each other the content and the empty entry for ever.
-    #[serde(default, skip_serializing_if = "is_false")]
-    for_good: bool,
+    ///
+    /// It is the time of the newest value that it had. **If somebody has changed something after that, nobody has let go of it:** a laptop that
+    /// was off for months can have a password that no other computer has ever seen. The entry then stays in **Deleted** for 30 more days.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    let_go: Option<Stamp>,
 }
 
 /// Both were the same thing. This one is deleted, and the other one has everything of it.
@@ -68,10 +71,6 @@ struct Became {
     /// The same time as in [`Deleted`]. If somebody deletes it again later, that is something else.
     at: Stamp,
     name: String,
-}
-
-fn is_false(yes: &bool) -> bool {
-    !yes
 }
 
 /// What an entry has in common with an item that lives somewhere else, such as in 1Password. No secret for whoever has the vault.
@@ -137,6 +136,10 @@ impl Entry {
         }
     }
 
+    fn newest_value(&self) -> Option<&Stamp> {
+        self.fields.values().flatten().map(|value| &value.at).max()
+    }
+
     fn newest(&self) -> Option<&Stamp> {
         let values = self.fields.values().flatten().map(|value| &value.at);
         values
@@ -198,7 +201,7 @@ impl Entry {
         self.deleted = Some(Deleted {
             at,
             is: true,
-            for_good: false,
+            let_go: None,
         });
     }
 
@@ -206,7 +209,7 @@ impl Entry {
         self.deleted = Some(Deleted {
             at,
             is: false,
-            for_good: false,
+            let_go: None,
         });
     }
 
@@ -214,10 +217,11 @@ impl Entry {
     /// would bring it back. Where it came from stays, too, or the next import would. A change that somebody has made after deleting it
     /// brings it back all the same.
     pub fn erase(&mut self) {
+        let newest = self.newest_value().unwrap_or(&self.made).clone();
         if self.deleted().is_some()
             && let Some(deleted) = &mut self.deleted
         {
-            deleted.for_good = true;
+            deleted.let_go = Some(newest);
             self.empty();
         }
     }
@@ -233,11 +237,12 @@ impl Entry {
 
     /// Whether its content is gone for good.
     pub fn is_erased(&self) -> bool {
+        let let_go = self
+            .deleted
+            .as_ref()
+            .and_then(|deleted| deleted.let_go.as_ref());
         self.deleted().is_some()
-            && self
-                .deleted
-                .as_ref()
-                .is_some_and(|deleted| deleted.for_good)
+            && let_go.is_some_and(|let_go| self.newest_value().is_none_or(|at| at <= let_go))
     }
 
     pub fn elsewhere(&self, name: &str) -> Option<&Elsewhere> {
@@ -556,6 +561,28 @@ mod tests {
         }
         entry.bring_back(at(3, "pc"));
         assert!(entry.deleted().is_none() && !entry.is_erased());
+    }
+
+    /// The laptop was off when the PC has deleted something and let go of it. It has a password that was never anywhere else.
+    #[test]
+    fn what_nobody_else_has_seen_isnt_gone_with_the_rest() {
+        let (mut pc, mut laptop) = (login(), login());
+        laptop.set("password", Some("only here"), at(5, "laptop"));
+        pc.delete(at(10, "pc"));
+        pc.erase();
+        assert!(pc.is_erased());
+        for mut both in [pc.merge(&laptop), laptop.merge(&pc)] {
+            assert!(both.deleted().is_some() && !both.is_erased());
+            assert_eq!(both.get("password"), Some("only here"));
+            assert_eq!(both.get("title"), Some("GitHub"));
+            // Another 30 days later, it is gone everywhere.
+            both.tidy(20, 21 + KEPT_DELETED);
+            assert!(both.is_erased());
+            assert!(laptop.merge(&both).is_erased());
+            assert_eq!(laptop.merge(&both), both.merge(&laptop));
+        }
+        // What it had seen itself goes at once.
+        assert!(pc.merge(&login()).is_erased());
     }
 
     #[test]
