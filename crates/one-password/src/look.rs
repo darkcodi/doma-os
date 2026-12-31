@@ -1385,6 +1385,8 @@ impl Look<'_> {
         // Nobody has to know what isn't the same about one that is deleted.
         let is_deleted = |id: &Id| short_of(id).is_some_and(|entry| entry.is_deleted);
         known.stays.retain(|id, _| is_there(id) && !is_deleted(id));
+        // If nobody could say it this time, all of them are looked at once more as soon as somebody can.
+        known.own.clear();
         for line in lines.values().filter(|_| !self.own.is_empty()) {
             let is_own = self.own.contains(line.key.vault());
             known.own.insert(line.key.vault().into(), is_own);
