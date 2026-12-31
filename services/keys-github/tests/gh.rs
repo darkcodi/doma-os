@@ -564,7 +564,7 @@ fn a_token_that_ends_is_changed_for_one_that_stays() {
 #[test]
 #[ignore = "only below another test"]
 fn one_that_ends_and_one_that_stays() {
-    let Some(places) = Places::of_the_owner() else {
+    let Some(places) = made_up_places() else {
         return;
     };
     let why = plan(&places).err().unwrap().to_string();
@@ -576,6 +576,19 @@ fn one_that_ends_and_one_that_stays() {
     let moved = plan(&places).unwrap();
     let moved = moved.run(&mut Client::connect().unwrap(), false).unwrap();
     assert!(!moved.stays_in_the_keyring);
+}
+
+/// Names the home folder that belongs to the test around it.
+const MADE_UP_HOME: &str = "DOMA_MADE_UP_HOME";
+
+/// **Never those of whoever runs the tests.** With `--include-ignored`, these parts start by themselves too, and would sign somebody in or out.
+fn made_up_places() -> Option<Places> {
+    let home = std::env::var_os(MADE_UP_HOME)?;
+    let places = Places::of_the_owner()?;
+    let is_inside = [&places.home, &places.config, &places.gh, &places.cargo]
+        .into_iter()
+        .all(|path| path.starts_with(&home));
+    is_inside.then_some(places)
 }
 
 /// Signs in with these words of `gh`, and then runs this test, with a keyring around both.
@@ -608,6 +621,8 @@ fn with_a_keyring(world: &World, sign_in: &str, test: &str) {
         .env("PATH", format!("{folder}:{path}"))
         .env("DOMA_KEYS", world.folder())
         .env("BROWSER", "true")
+        .env(MADE_UP_HOME, home)
+        .env_remove("CARGO_HOME")
         .env("XDG_RUNTIME_DIR", home.join("run"));
     let output = bus.output().unwrap();
     let (works, text) = said(&output, &["in the keyring"]);
@@ -618,7 +633,7 @@ fn with_a_keyring(world: &World, sign_in: &str, test: &str) {
 #[test]
 #[ignore = "only below another test"]
 fn in_the_keyring() {
-    let Some(places) = Places::of_the_owner() else {
+    let Some(places) = made_up_places() else {
         return;
     };
     let hosts = || fs::read_to_string(places.gh.join("hosts.yml")).unwrap();
