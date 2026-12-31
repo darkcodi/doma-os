@@ -123,7 +123,7 @@ pub fn address_of_mark(url: &str) -> Option<String> {
 }
 
 impl Item {
-    fn is_like(&self, other: &Item) -> bool {
+    pub(crate) fn is_like(&self, other: &Item) -> bool {
         match (self, other) {
             (Item::Line, Item::Line) => true,
             (Item::Mark(one), Item::Mark(other)) => one.is_like(other),

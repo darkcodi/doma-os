@@ -1,17 +1,22 @@
-//! What Doma remembers about Firefox, what one look at it gets, and what it decides. Only types: the rules work on them without a file and
-//! without a clock, and `services/profile-service/src/firefox` does what they decide.
+//! What Doma remembers about Firefox, what one look at it gets, and what it decides: the rules, without a file and without a clock.
+//! `services/profile-service/src/firefox` does what they decide.
 //!
 //! ```text
 //! the service                                                      the rules
 //! ───────────                                                      ─────────
-//! reads the memory, both files and Firefox  ── Memory, Sight ───▶  compare
+//! reads the memory, both files and Firefox  ── Memory, Sight ───▶  look
 //! 1. saves Decision::first                  ◀─ Decision ─────────  change nothing themselves
 //! 2. writes both files of the profile
 //! 3. saves Decision::then
-//! 4. asks, if there is a Question           ── Question, Answer ▶  decide once more
-//! 5. writes the Plan into Firefox, once it is closed
-//! 6. reads again, and says what is there    ── Plan, Sight ─────▶  and once more
+//! 4. asks, if there is a Question           ── Question, Answer ▶  answered, once more from 1
+//! 5. writes the Plan into Firefox, once it is closed:
+//!    makes all new files beside the old ones
+//!    saves what the step is about           ── Plan, ready ─────▶  begin
+//!    puts them in their place
+//!    reads again, and saves                 ── FirefoxNow ──────▶  written
 //! ```
+//!
+//! After a crash in the middle of 5, [`resume`] says how the step ends. Before that, a look doesn't compare this Firefox.
 //!
 //! The four sets are called the same everywhere:
 //!
@@ -22,9 +27,13 @@
 //! | `C` | what Firefox had at the last look | [`Seen::settings`], [`Seen::bookmarks`] |
 //! | `F` | what Firefox has now | [`FirefoxNow`] |
 
+mod import;
+
+pub use import::{Progress, last_piece, progress};
+
 use crate::bookmarks::Tree;
 use crate::key::Key;
-use crate::value::{Changes, Known, Settings};
+use crate::value::{Changes, Extension, Known, Settings, Unknown, Value};
 use crate::words::Sentence;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -112,14 +121,25 @@ impl Default for Switches {
     }
 }
 
+/// Neither, one, or both of the two files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Which {
+    pub settings: bool,
+    pub bookmarks: bool,
+}
+
+/// What the owner has said no to, or hasn't answered.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Refused {
     /// [`Sight::sign_in`] at that time.
     pub sign_in: String,
+    /// The wishes and not the text, or one more space would be asked about again.
     pub settings: Changes,
-    /// [Checksum](checksum) of the bookmark file.
-    pub bookmarks: Option<String>,
+    pub bookmarks: Option<Tree>,
+    /// The switches that somebody wanted to turn on.
+    pub turns_on: Which,
 }
 
 /// Which folder below `firefox/` it is.
@@ -138,22 +158,25 @@ pub struct Chosen {
 pub struct Seen {
     /// `C`. `None`: nobody has looked at it yet, or nobody knows any more. Then the next look is a first contact.
     pub settings: Option<Settings>,
+    /// What couldn't be read at any look so far, or has begun anew: there is no `C` for it. Its first contact is still to come.
+    pub unseen: Unknown,
     /// `C` for bookmarks, [as the profile has them](Tree::for_profile).
     pub bookmarks: Option<Tree>,
     /// When its bookmark database was made. If it is another one, Firefox has restored a backup, and there is no `C` for bookmarks.
     pub bookmarks_made: i64,
     /// `browser.migration.version`, the last number of a container, and so on.
     pub facts: Facts,
-    /// Written, and Firefox wasn't started since. If one of these is absent after the next start, this Firefox doesn't take it.
-    pub unstarted: BTreeSet<Key>,
-    /// Wishes that this Firefox doesn't take. Written again only if it is another wish.
-    pub not_here: Settings,
-    /// Wishes that didn't work, with [the start](FirefoxNow::start) after which they were tried last. They are tried again after another one.
-    pub failed: BTreeMap<Key, Option<u64>>,
+    /// Written after [this start](FirefoxNow::start), and Firefox hasn't saved it since. If one of these is absent then, this Firefox doesn't take
+    /// it.
+    pub unstarted: BTreeMap<Key, Option<u64>>,
+    /// What `A` says and this Firefox doesn't take. Written again only if it is another wish.
+    pub not_here: Changes,
+    /// Wishes that didn't work. They are tried again after another start.
+    pub failed: BTreeMap<Key, Failed>,
     /// Extensions that are turned off because the profile doesn't have them any more. As long as one is off, it is no change.
     pub parked: BTreeSet<String>,
-    /// Extensions that Doma has put there and that Firefox hasn't taken in yet.
-    pub arriving: BTreeSet<String>,
+    /// Extensions that Doma has put there and that Firefox hasn't taken in yet, with what was written about them.
+    pub arriving: BTreeMap<String, Extension>,
     /// Containers that Firefox has and the profile hasn't, by the number in this Firefox. Doma removes none.
     pub own_containers: BTreeSet<u32>,
     /// From the number of a container in the profile to its number here, where they differ.
@@ -176,11 +199,22 @@ pub struct Stamp {
     pub inode: u64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Failed {
+    /// `None`: this key has to go.
+    pub wish: Option<Value>,
+    /// [The start](FirefoxNow::start) after which it was tried last.
+    pub start: Option<u64>,
+}
+
 /// Written down before the first file is touched.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Step {
     pub plan: Plan,
+    /// [The last start](FirefoxNow::start) before it. After another one, nothing that is ready fits any more.
+    pub start: Option<u64>,
     /// Files that are ready beside the old ones: the name of the file, and the [`checksum`] of what is ready. `prefs.js` is renamed
     /// first, so if that one is in its place, the step has to be finished, and if not, it can be taken back.
     pub ready: BTreeMap<String, String>,
@@ -196,6 +230,8 @@ pub struct Import {
     pub before: Option<i64>,
     /// How often it was written. Up to [`ROUNDS`].
     pub rounds: u32,
+    /// All of it has arrived, and only the lines in `prefs.js` still have to go.
+    pub is_whole: bool,
 }
 
 /// A visit to an earlier version. During it, nothing is written into the profile.
@@ -263,6 +299,9 @@ pub enum FileNow<T> {
         checksum: String,
         /// Some version has this file already. Until then, nothing in it commits itself.
         is_in_a_version: bool,
+        /// Each line in it counts. Otherwise a newer Doma could find a wish in there that nobody has agreed to, so the text is never
+        /// [learned](Memory::learn).
+        is_whole: bool,
     },
 }
 
@@ -303,10 +342,11 @@ pub struct BookmarksNow {
     pub exports: bool,
 }
 
-/// What comes of a look. The service does it from the top to the bottom, and each step is on the disk before the next.
+/// What comes of a look. The service does it from the top to the bottom, and each step is on the disk before the next. If a file can't be written,
+/// it stops there, and the next look finds the same again.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Decision {
-    /// With the new `A`, and with the old `C`. If the computer stops now, the next look finds the same click again.
+    /// With the new `A`, and with the old `C` for each click. If the computer stops now, the next look finds the same click again.
     pub first: Memory,
     /// For `firefox.toml`.
     pub settings: Changes,
@@ -314,8 +354,11 @@ pub struct Decision {
     pub bookmarks: Option<Tree>,
     /// The change in the file commits itself, as a click in a window of Doma does. Not if much is gone at once, and not before the file is in a
     /// version.
-    pub commits_itself: bool,
-    /// With the new `C`.
+    pub commits_itself: Which,
+    /// Everything in the new text counts, so it needs no question later. The service [learns it](Decision::wrote_settings) before it writes the
+    /// file. Not while something in it waits for an answer.
+    pub is_agreed: Which,
+    /// With the new `C`. The files of Firefox that were read have to be on the disk before.
     pub then: Memory,
     pub question: Option<Question>,
     /// What waits for Firefox to close, or can go there now.
@@ -324,21 +367,18 @@ pub struct Decision {
     pub says: Vec<Sentence>,
 }
 
-/// One question about everything that opens something. Its lines come from [`openings`](crate::openings) and
-/// [`bookmark_questions`](crate::words::bookmark_questions), once the names of the extensions are there.
+/// One question about everything that opens something.
 ///
 /// - **Yes** agrees to exactly this, for each key that the file still says the same about.
 /// - **No** takes only these keys back, in the text as it is by then.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Question {
-    /// From `A` to `W`, only what waits for the answer.
+    /// From `A` to `W`, only what waits for the answer. Also what opens nothing by itself but goes with something that does.
     pub settings: Changes,
     /// `W` for bookmarks.
     pub bookmarks: Option<Tree>,
-    /// Of `firefox.toml`. If the file is still this text after a yes, it needs no question any more.
-    pub settings_checksum: Option<String>,
-    /// Of `firefox-bookmarks.toml`, for the same, and for [`Refused::bookmarks`] after a no.
-    pub bookmarks_checksum: Option<String>,
+    /// A switch in `doma.toml` that is on now and was off. It puts private things into an open file, so nothing happens before a yes.
+    pub turns_on: Which,
     /// Those whose names the service has to get from addons.mozilla.org before anybody is asked, by their IDs.
     pub extensions: BTreeSet<String>,
 }
@@ -356,7 +396,8 @@ pub enum Answer {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Plan {
-    /// Only these. The numbers of containers are those of this Firefox.
+    /// Only these. The numbers of containers are those of this Firefox. `None` for an extension that isn't in [`Plan::park`]: it hasn't arrived
+    /// yet and isn't wanted any more, so its entry goes, and its file with it.
     pub changes: Changes,
     /// What this Firefox has to have afterwards, for what depends on something else, such as the parts of tracking protection.
     pub whole: Settings,
@@ -366,11 +407,18 @@ pub struct Plan {
     pub get: BTreeSet<String>,
     /// The whole tree for an import, with what the profile leaves out.
     pub bookmarks: Option<Tree>,
+    /// An import that was prepared isn't wanted any more, or it is done. Its lines in `prefs.js` go, or the next start erases everything once more.
+    pub ends_import: bool,
+    /// Numbers of containers that are given out with this step, for [`Seen::numbers`].
+    pub numbers: BTreeMap<u32, u32>,
 }
 
 impl Plan {
     pub fn is_empty(&self) -> bool {
-        self.changes.is_empty() && self.park.is_empty() && self.bookmarks.is_none()
+        self.changes.is_empty()
+            && self.park.is_empty()
+            && self.bookmarks.is_none()
+            && !self.ends_import
     }
 }
 
@@ -404,7 +452,10 @@ mod tests {
         };
         let seen = Seen {
             settings: Some(Settings::from([zoom.clone()])),
-            failed: BTreeMap::from([(Key::Theme, None)]),
+            failed: BTreeMap::from([(Key::Theme, Failed::default())]),
+            unstarted: BTreeMap::from([(Key::Zoom, Some(3))]),
+            not_here: Changes::from([(Key::MenuBar, None)]),
+            arriving: BTreeMap::from([("a@b".into(), Extension::default())]),
             numbers: BTreeMap::from([(6, 7)]),
             step: Some(Step {
                 plan: Plan {

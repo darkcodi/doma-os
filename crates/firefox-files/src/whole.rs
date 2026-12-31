@@ -269,6 +269,12 @@ fn write(contents: &Contents, wish: &Wish) -> Result<Prepared, Trouble> {
             ..Written::default()
         };
         take(&mut new, &[], Ok(written));
+    } else if plan.ends_import {
+        take(
+            &mut new,
+            &[],
+            Ok(only(bookmarks_html::lines(&wish.place, false))),
+        );
     }
     if !more.is_empty() {
         let written = prefs::write(of(File::Prefs), &more)?;
