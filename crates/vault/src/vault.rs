@@ -480,7 +480,7 @@ impl Vault {
     }
 
     /// What this Doma can't read, it can't change either without losing something.
-    fn can_change(&self, name: &str) -> Result<()> {
+    pub fn can_change(&self, name: &str) -> Result<()> {
         if self.newer.contains_key(name) {
             return Err(Error::Other(
                 "A newer Doma has changed this entry on another computer. Update this one first."

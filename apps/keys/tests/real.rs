@@ -301,7 +301,11 @@ fn the_words_of_one_window_open_everything_in_the_other() {
     app.close("computers");
     app.activate_window(MAIN);
     app.wait();
-    assert!(all_of(&app, MAIN).contains("shop.example"), "{}", all_of(&app, MAIN));
+    assert!(
+        all_of(&app, MAIN).contains("shop.example"),
+        "{}",
+        all_of(&app, MAIN)
+    );
     carries(&other, &mut there);
     assert!(is_there(Core::status(&*other).travel));
     for computer in [&pc, &laptop] {
