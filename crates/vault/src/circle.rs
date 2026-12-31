@@ -348,16 +348,22 @@ impl Vault {
 
     /// Writes down that there has to be another key, so that a power cut doesn't end it in the middle. With an empty name, nobody goes.
     fn begin_removing(&mut self, computer: &str, now: u64) -> Result<()> {
+        let before = self.removing().cloned();
         self.set_removing(Some(Removing {
             computer: computer.into(),
             at: now,
             has_new_key: false,
         }));
-        self.keep_keys()
+        let kept = self.keep_keys();
+        if kept.is_err() {
+            // Somebody hears that it hasn't worked, and then it doesn't happen later either.
+            self.set_removing(before);
+        }
+        kept
     }
 
     pub(crate) fn finish_removing(&mut self, recovery: Option<&RecoveryKey>) -> Result<()> {
-        let Some(mut removing) = self.removing().cloned() else {
+        let Some(removing) = self.removing().cloned() else {
             return Ok(());
         };
         if !self.is_allowed()? {
@@ -368,9 +374,16 @@ impl Vault {
         // The list is behind what this computer believes if the power has failed in between.
         self.secrets.refresh()?;
         if !removing.has_new_key {
-            removing.has_new_key = true;
-            self.set_removing(Some(removing.clone()));
-            self.take_key(self.current.next()?)?;
+            let new = self.current.next()?;
+            self.set_removing(Some(Removing {
+                has_new_key: true,
+                ..removing.clone()
+            }));
+            if let Err(error) = self.take_key(new) {
+                // Otherwise the computer that goes would keep a key that counts.
+                self.set_removing(Some(removing));
+                return Err(error);
+            }
         }
         let name = &removing.computer;
         if !name.is_empty() {
