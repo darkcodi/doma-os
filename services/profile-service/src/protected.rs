@@ -11,9 +11,7 @@ use crate::answers::{place_of, text, write};
 use crate::automatic::{self, Window};
 use crate::error::{Failure, Result};
 use crate::service::{News, Now, Service};
-use doma_guard::files::{Files, InProfile, Rules, Settled};
-use doma_guard::proof::Bus;
-use doma_guard::prove;
+use doma_guard::files::{Files, InProfile, Rules};
 use doma_history::{PROTECTED, PROTECTED_KEY, read_protected, write_protected};
 use futures_util::StreamExt;
 use std::path::PathBuf;
@@ -97,12 +95,6 @@ fn bring(service: &Arc<Service>, before: &Copy, rules: &Rules) -> Result<Option<
     }))
 }
 
-/// Asks as the profile service, which the guard can only tell from others with a proof. One that has started again has forgotten the last one.
-async fn say(files: &Files, profile: &InProfile) -> Result<Settled> {
-    prove(files.proxy().inner().connection(), Bus::System).await;
-    Ok(files.settle(profile).await?)
-}
-
 /// Makes both say the same. `last` is the file as this service has left it: whoever has changed it since has done that while the service ran.
 async fn settle(service: &Arc<Service>, files: &Files, last: &mut Option<Copy>) -> Result<()> {
     let clicked = service.protected.clicked.swap(false, Ordering::Relaxed);
@@ -115,14 +107,12 @@ async fn settle(service: &Arc<Service>, files: &Files, last: &mut Option<Copy>) 
         false => read_protected(&now.text),
     };
     let was_seen = before.is_some_and(|before| before.path == now.path && before != now);
-    let settled = say(
-        files,
-        &InProfile {
+    let settled = files
+        .settle(&InProfile {
             rules: said.clone(),
             was_seen,
-        },
-    )
-    .await?;
+        })
+        .await?;
     if settled.waits {
         *last = Some(now);
         return Ok(());
@@ -140,7 +130,7 @@ async fn settle(service: &Arc<Service>, files: &Files, last: &mut Option<Copy>) 
     // Now the guard knows that the profile has it, and doesn't take the same for a wish later.
     let rules = Some(settled.rules);
     let was_seen = false;
-    say(files, &InProfile { rules, was_seen }).await?;
+    files.settle(&InProfile { rules, was_seen }).await?;
     *last = Some(brought);
     Ok(())
 }
@@ -167,12 +157,11 @@ pub async fn follow(service: Arc<Service>) {
     let mut last = None;
     let mut is_new = true;
     loop {
-        if std::mem::take(&mut is_new) {
-            prove(bus, Bus::System).await;
-            if let Err(error) = files.here().await {
-                // Without a guard, nothing is different: the kernel knows what it was told.
-                tracing::info!("The guard doesn't know the profile service: {error}");
-            }
+        if std::mem::take(&mut is_new)
+            && let Err(error) = files.here().await
+        {
+            // Without a guard, nothing is different: the kernel knows what it was told.
+            tracing::info!("The guard doesn't know the profile service: {error}");
         }
         if let Err(failure) = settle(&service, &files, &mut last).await {
             tracing::info!("Which files are protected isn't in the profile yet: {failure}");

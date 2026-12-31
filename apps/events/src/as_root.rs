@@ -233,9 +233,10 @@ fn facts(entry: &Entry, zone: &TimeZone) -> Vec<(&'static str, String)> {
         ("Started by:", entry.by.words()),
         ("In detail:", entry.by.line.clone()),
         ("Answer:", answer(entry, zone).1),
-        ("Why:", entry.why.clone()),
     ];
     if entry.kind == Kind::File {
+        // Why it was refused although it is on the list.
+        facts.push(("Why:", entry.used.clone()));
         facts.insert(2, ("Program:", entry.program.clone()));
     }
     facts.retain(|(_, value)| !value.is_empty());
@@ -407,7 +408,7 @@ pub fn pretended_files(now: &ZonedDateTime) -> Said {
             )
         },
         Entry {
-            why: "It is on the list, but runs with code from ~/miniconda3/lib.".into(),
+            used: "It is on the list, but runs with code from ~/miniconda3/lib.".into(),
             ..line(
                 "11:41",
                 "ssh",
