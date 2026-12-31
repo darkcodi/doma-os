@@ -104,10 +104,23 @@ fn picture(entry: &Entry) -> &'static str {
     }
 }
 
+/// What stands in the place of the log and of **Allowed now** as long as nobody has read them. **Never that there is nothing:** the guard may
+/// only be late, or gone.
+fn not_read<'a>(app: &'a Keys, what: &'a str) -> Option<(&'a str, &'a str)> {
+    match (&app.guarded, &app.guard_problem) {
+        (Some(_), _) => None,
+        (None, None) => Some(("Reading...", "")),
+        (None, Some(why)) => Some((what, why)),
+    }
+}
+
+const NO_LOG: &str = "Doma can't read the log";
+const NOT_KNOWN: &str = "Doma can't say what is allowed";
+
 /// `214 uses, 3 not allowed`
 pub fn status(app: &Keys) -> String {
     let Some(guarded) = &app.guarded else {
-        return "Reading...".into();
+        return not_read(app, NO_LOG).unwrap_or_default().0.into();
     };
     if app.is_finding() {
         return format!("{} of {} uses", app.log_rows.len(), guarded.log.len());
@@ -127,8 +140,8 @@ pub fn status(app: &Keys) -> String {
 pub fn list(app: &Keys, cx: &ViewCx) -> View {
     let lines = app.log();
     if app.log_rows.is_empty() {
-        let (what, more) = match (&app.guarded, app.is_finding()) {
-            (None, _) => ("Reading...", ""),
+        let (what, more) = match (not_read(app, NO_LOG), app.is_finding()) {
+            (Some(why), _) => why,
             (_, true) => ("Nothing fits", ""),
             _ => (
                 "Nothing yet",
@@ -244,6 +257,10 @@ pub fn details(app: &Keys, cx: &ViewCx) -> View {
 
 /// `2 programs allowed`, in the status bar.
 pub fn allowed_words(app: &Keys) -> String {
+    if let Some((_, why)) = not_read(app, NOT_KNOWN) {
+        // The list says why.
+        return if why.is_empty() { "" } else { "Not known" }.into();
+    }
     let mut programs: Vec<_> = app
         .allowed
         .iter()
@@ -261,7 +278,10 @@ pub fn allowed_words(app: &Keys) -> String {
 fn entry_name(grant: &Grant, rows: &[Row]) -> String {
     match (row_of(&grant.item, rows), grant.item.strip_prefix("app:")) {
         (Some(row), _) => doma_guard::clean(&row.title, 60),
-        (None, Some(app)) => format!("Passwords of {app}"),
+        (None, Some(app)) => {
+            let app = doma_keys::apps::people(app, app);
+            format!("Passwords of {}", doma_guard::clean(&app, 60))
+        }
         (None, None) => String::new(),
     }
 }
@@ -269,10 +289,8 @@ fn entry_name(grant: &Grant, rows: &[Row]) -> String {
 pub fn allowed_list(app: &Keys, cx: &ViewCx) -> View {
     if app.allowed.is_empty() {
         let more = "If you choose “Everything it starts, for 4 hours” in a question, it is here until it ends.";
-        let what = match &app.guarded {
-            None => "Reading...",
-            Some(_) => "No program is allowed anything right now",
-        };
+        let (what, more) =
+            not_read(app, NOT_KNOWN).unwrap_or(("No program is allowed anything right now", more));
         return empty("keys.empty", what, more).surface(Part::Sunk);
     }
     let columns = app.columns.allowed.fit(cx, ALLOWED);
@@ -327,6 +345,9 @@ pub fn allowed_details(app: &Keys, cx: &ViewCx) -> View {
 
 /// Those for one entry, below **Who may use it**.
 pub fn grants_for(app: &Keys, row: &Row, cx: &ViewCx) -> View {
+    if let Some((what, _)) = not_read(app, NOT_KNOWN) {
+        return text(what).soft();
+    }
     let own = app
         .allowed
         .iter()
@@ -359,14 +380,8 @@ pub fn grants_for(app: &Keys, row: &Row, cx: &ViewCx) -> View {
 pub fn used(app: &Keys, row: &Row, cx: &ViewCx) -> View {
     let own: Vec<usize> = lines_about(app, row);
     if own.is_empty() {
-        let more = match &app.guarded {
-            None => "",
-            Some(_) => "The log goes back half a year, and each computer has its own.",
-        };
-        let what = match &app.guarded {
-            None => "Reading...",
-            Some(_) => "Nothing has used it yet",
-        };
+        let more = "The log goes back half a year, and each computer has its own.";
+        let (what, more) = not_read(app, NO_LOG).unwrap_or(("Nothing has used it yet", more));
         return empty("keys.used.empty", what, more).surface(Part::Sunk);
     }
     let [time, program, what, _, answer_] = cx.look().size.keys.log;

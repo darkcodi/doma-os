@@ -68,3 +68,22 @@ fn the_names_of_values_are_those_that_programs_take() {
         assert!(!is_a_name(odd), "{odd}");
     }
 }
+
+/// The screen locked before the value had come, so nobody knows it, and it can't go along to the new name.
+#[test]
+fn a_draft_with_a_value_that_never_came_keeps_its_name() {
+    let rows = doma_keys::fake::content::rows(&doma_keys::fake::content::now());
+    let mut editor = draft();
+    editor.id = Some(rows[0].id.clone());
+    let line = editor.lines.iter_mut().find(|line| line.label == "PORT");
+    let line = line.unwrap();
+    (line.was, line.now) = (Some("env/PORT".into()), None);
+    line.label = "HARBOUR".into();
+    editor.lines[0].now = Some(Secret::new("Shop"));
+    let there = Editor::from_draft(&editor.draft().unwrap(), &rows).unwrap();
+    let changes = there.changes();
+    assert!(
+        changes.iter().all(|(name, _)| !name.starts_with("env/")),
+        "{changes:?}"
+    );
+}

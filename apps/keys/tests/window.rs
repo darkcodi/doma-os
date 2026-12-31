@@ -5,9 +5,9 @@ mod common;
 use common::{World, all_of, picture};
 use doma_desktop::{LockState, ToProgram};
 use doma_guard::Answer;
-use doma_keys::fake::Fake;
 use doma_keys::{About, Hint, Kind, NewEntry, Role, Secret, State, field};
 use doma_keys_app::app::Keys;
+use doma_keys_app::editor::WINDOW;
 use doma_keys_app::view::{MAIN, SURE, TROUBLE};
 use doma_toolkit::*;
 use serde_json::Value as Json;
@@ -844,7 +844,7 @@ fn at_rest_nothing_wakes_it_up() {
 }
 
 #[test]
-fn a_full_disk_is_said_and_nothing_is_lost() {
+fn an_entry_that_has_gone_meanwhile_is_said() {
     let world = World::of_the_pictures();
     let mut app = world.open();
     let gone = world.row("GitHub");
@@ -859,7 +859,6 @@ fn a_full_disk_is_said_and_nothing_is_lost() {
     });
     picture(&mut app, TROUBLE, "trouble");
     app.click("keys.trouble.ok");
-    let _ = Fake::new();
 }
 
 /// Every program of the owner can ask the desktop for the titles of all windows, and read what this one saves.
@@ -920,4 +919,44 @@ fn without_a_guard_it_says_why_nobody_can_open_it() {
         app.node("keys.problem").name,
         "Doma's guard isn't running, so nobody can tell who asks."
     );
+}
+
+/// A site can lose the one that was just made. Then the dead one would be in the list for ever.
+#[test]
+fn a_passkey_that_is_dead_can_go() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "GitHub");
+    app.click("keys.edit");
+    app.activate_window(WINDOW);
+    let words = |app: &Harness<Keys>| app.node("keys.editor.passkey.0.words").name;
+    assert_eq!(words(&app), "For github.com, from 12 November");
+    app.click("keys.editor.passkey.0");
+    assert_eq!(
+        words(&app),
+        "Goes with Save. Then you can't sign in at github.com with it."
+    );
+    picture(&mut app, WINDOW, "editor-passkey-goes");
+    app.click("keys.editor.passkey.0");
+    // Nothing is different any more, so nobody is asked.
+    app.press("Escape");
+    assert_eq!(app.windows().len(), 1);
+    app.click("keys.edit");
+    app.activate_window(WINDOW);
+    app.click("keys.editor.passkey.0");
+    app.click("keys.editor.save");
+    app.wait_until("it is saved", |app| app.windows().len() == 1);
+    app.wait();
+    let id = world.id("GitHub");
+    assert_eq!(world.keys.value(&id, "passkey/bWFkZS11cA"), None);
+    // It can come back, and nobody can look at the key in it.
+    app.click("keys.tabs.3");
+    app.wait();
+    assert_eq!(app.node("keys.earlier.0").name, "Passkey until 30 December");
+    assert!(app.node("keys.earlier.show").disabled);
+    assert!(app.node("keys.earlier.copy").disabled);
+    app.click("keys.earlier.use");
+    app.wait_until("it is back", |_| {
+        world.keys.value(&id, "passkey/bWFkZS11cA").is_some()
+    });
 }

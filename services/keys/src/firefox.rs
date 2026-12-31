@@ -681,6 +681,9 @@ impl Visit {
         found.sort_by(|(fits, one), (others, other)| {
             let used = |row: &Row| row.used.as_ref().map(|used| used.at);
             let order = fits.cmp(others).then(used(other).cmp(&used(one)));
+            // Nobody else gets in front of the owner by making a login for the same site.
+            let shared = |row: &Row| !row.shared.is_empty();
+            let order = order.then(shared(one).cmp(&shared(other)));
             order.then(one.made.cmp(&other.made))
         });
         found

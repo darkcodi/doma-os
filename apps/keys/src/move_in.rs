@@ -7,7 +7,6 @@ use crate::part::{self, Msg, Part, Stays};
 use crate::view::MAIN;
 use doma_guard::clean;
 use doma_key_programs::move_in;
-use doma_keys::window::{Page, Place};
 use doma_keys::{Client, Secret};
 use doma_toolkit::Part as Ground;
 use doma_toolkit::*;
@@ -141,7 +140,10 @@ impl MoveIn {
 
     /// One after the other, because each can ask for something.
     fn next(&mut self, cx: &mut Cx<Msg>) {
-        let next = self.waiting().find(|(_, key)| key.done.is_none());
+        // The chosen one goes first, because a passphrase was typed for that one.
+        let chosen = self.chosen;
+        let next = self.waiting().filter(|(_, key)| key.done.is_none());
+        let next = next.min_by_key(|(at, _)| (Some(*at) != chosen, *at));
         let next = next.map(|(at, key)| (at, key.found.needs_passphrase));
         let Some((at, needs)) = next else {
             self.moving = None;
@@ -356,7 +358,7 @@ impl Part for MoveIn {
                 self.next(cx);
             }
             ("move-in.words", What::Activate) => {
-                part::go_to(cx, Place::page(Page::Computers));
+                part::words(cx);
                 return Stays::Closes;
             }
             (id, What::Change(Value::Bool(on))) => {

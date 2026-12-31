@@ -42,6 +42,15 @@ fn title(app: &Harness<Keys>) -> String {
         .into()
 }
 
+fn state(world: &World) -> OnePassword {
+    let state = doma_keys::Request::OnePassword(doma_keys::one_password::Wish::State);
+    let by = doma_keys::fake::asker(doma_keys::Role::Window);
+    match doma_keys::door::answer(&world.keys, &by, state) {
+        Ok(doma_keys::Reply::OnePassword(state)) => *state,
+        other => panic!("{other:?}"),
+    }
+}
+
 fn says(app: &Harness<Keys>) -> String {
     app.node("one-password.says").name
 }
@@ -188,6 +197,18 @@ fn signing_in_anew_stays_on_its_page_too() {
     assert!(app.has("one-password.turn-off"), "it is where it was");
 }
 
+/// Somebody has another one from now on. Everything has other numbers there, so the page from before the first time comes again.
+#[test]
+fn another_account_can_take_the_place_of_the_one_from_before() {
+    let (_world, mut app) = with("another-account");
+    assert!(app.has("one-password.sign-in-again"));
+    picture(&mut app, WINDOW, "f-10-another-account");
+    app.click("one-password.go-on");
+    has_page(&mut app, "This happens when you click Start");
+    app.click("one-password.next");
+    has_page(&mut app, "Both are the same");
+}
+
 #[test]
 fn a_service_account_needs_only_its_token() {
     let (_world, mut app) = with("off");
@@ -226,8 +247,16 @@ fn a_wrong_code_stays_on_its_page() {
 
 #[test]
 fn a_password_that_isnt_kept_is_asked_for_again() {
-    let (_world, mut app) = with("password");
+    let (world, mut app) = with("password");
     picture(&mut app, WINDOW, "f-10-password");
+    // How things are stays to be seen, whatever happens meanwhile.
+    app.click("one-password.settings");
+    app.wait();
+    world.keys.tell(doma_keys::Event::Changed);
+    app.wait();
+    has_page(&mut app, "1Password wants your password");
+    app.click("one-password.questions");
+    app.wait();
     app.type_text("beryl");
     app.press("Return");
     app.wait_until("it says what is wrong", |app| {
@@ -254,13 +283,10 @@ fn while_it_reads_the_window_shows_how_far_it_is() {
     // Nothing has changed yet, so the sign-in goes with it.
     app.click("one-password.cancel");
     app.wait_until("it has closed", |app| app.windows().len() == 1);
-    let state = doma_keys::Request::OnePassword(doma_keys::one_password::Wish::State);
-    let by = doma_keys::fake::asker(doma_keys::Role::Window);
-    let Ok(doma_keys::Reply::OnePassword(state)) = doma_keys::door::answer(&world.keys, &by, state)
-    else {
-        panic!("no state");
-    };
-    assert_eq!(*state, OnePassword::default());
+    // The window doesn't wait for that, so this has to.
+    app.wait_until("the sign-in is gone", |_| {
+        state(&world) == OnePassword::default()
+    });
 }
 
 #[test]
@@ -614,6 +640,7 @@ fn to_look_at_says_what_waits_and_leads_there() {
     app.click(&format!("keys.look-at.{}", at.unwrap()));
     app.wait();
     app.click("keys.look.ignore");
+    app.click("keys.sure.yes");
     app.wait_until("it is gone", |app| count(app) == (before - 1).to_string());
     // Without a network, only what waits is worth a line.
     world.keys.wish("1password no-network").unwrap();

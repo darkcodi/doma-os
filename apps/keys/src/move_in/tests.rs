@@ -144,4 +144,60 @@ fn before_the_words_the_file_stays_and_the_button_leads_to_them() {
     app.wait_until("it is in", |app| app.has("move-in.words"));
     picture(&mut app, "move-in-waits");
     assert!(app.node("move-in.about").name.contains("24 words"));
+    app.click("move-in.words");
+    app.wait_until("they are asked for", |app| app.active_window() == "words");
+}
+
+/// Two keys with a passphrase each, and somebody types the one of the second.
+struct TwoClosed;
+
+impl Mover for TwoClosed {
+    fn found(&self) -> Vec<Found> {
+        let key = |name: &str| Found {
+            file: format!("~/.ssh/{name}"),
+            name: name.into(),
+            needs_passphrase: true,
+            ..Found::default()
+        };
+        vec![key("amber"), key("ember")]
+    }
+
+    fn move_in(&self, _: &mut Client, at: usize, text: Option<Secret>) -> Result<Moved, String> {
+        let is_it = text.is_some_and(|text| text.reveal() == ["amber", "ember"][at]);
+        match is_it {
+            true => Ok(Moved {
+                file_is_gone: true,
+                waits_for_words: false,
+                said: String::new(),
+            }),
+            false => Err("This isn't the passphrase of the key.".into()),
+        }
+    }
+}
+
+#[test]
+fn a_passphrase_is_for_the_key_that_it_was_typed_for() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = Fake::with_content();
+    keys.serve(&folder.path().join("owner"), Role::Window)
+        .unwrap();
+    part::at(&folder.path().join("owner"));
+    let mut app = Harness::new(APP, |start, cx| {
+        let mut app = Keys::with(Nobody, start, cx);
+        app.has_part(with(Arc::new(TwoClosed)), cx);
+        app
+    });
+    app.wait_until("they are found", |app| {
+        app.activate_window(KEY);
+        app.has("move-in.key.1")
+    });
+    let state = |app: &Harness<Keys>, at: usize| app.node(&format!("move-in.key.{at}")).value;
+    for (at, text) in [(1, "ember"), (0, "amber")] {
+        app.click(&format!("move-in.key.{at}"));
+        app.click("move-in.passphrase");
+        app.type_text(text);
+        app.press("Return");
+        app.wait();
+        assert_eq!(state(&app, at).as_deref(), Some("It is in Doma Keys"));
+    }
 }

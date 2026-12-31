@@ -27,6 +27,8 @@ pub enum Msg {
     },
     /// See [`go_to`].
     GoTo(Place),
+    /// See [`words`].
+    Words,
     /// See [`hand_over`].
     Made(Secret),
     /// See [`copy`].
@@ -133,6 +135,11 @@ pub fn ask(cx: &mut Cx<Msg>, to: &'static str, what: u32, request: Request) {
 /// Shows this place in the main window, or opens the part that belongs to it.
 pub fn go_to(cx: &mut Cx<Msg>, place: Place) {
     cx.sender().send(Msg::GoTo(place));
+}
+
+/// Opens the window for the 24 words, for a part that has put something in and closes now.
+pub fn words(cx: &mut Cx<Msg>) {
+    cx.sender().send(Msg::Words);
 }
 
 /// Opens a page in the browser. If that doesn't work, the main window says why.

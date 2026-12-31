@@ -534,12 +534,16 @@ fn a_login_whose_passkey_is_only_on_the_phone_says_so() {
 #[test]
 fn what_somebody_else_can_change_names_its_vault() {
     let firefox = firefox();
+    // Older than the owner's own, and behind it all the same.
     let shared = NewEntry::login("Films", "https://films.example", "everybody", "x".into());
     firefox.keys.add(shared.with(field::SHARED, "Family"));
+    let own = NewEntry::login("Films", "https://films.example", "sam", "y".into());
+    firefox.keys.add(own);
     firefox.keys.will_click(None);
     firefox.says_at("https://films.example", click());
-    let words = firefox.offers(1)[0].choices[0].words().unwrap();
-    assert_eq!(words, "everybody, shared in Family");
+    let offer = &firefox.offers(1)[0];
+    let words: Vec<_> = offer.choices.iter().filter_map(Choice::words).collect();
+    assert_eq!(words[..2], ["sam", "everybody, shared in Family"]);
 }
 
 #[test]

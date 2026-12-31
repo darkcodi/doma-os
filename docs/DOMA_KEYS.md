@@ -49,15 +49,17 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 ### The same as 1Password
 
-**Tools › 1Password…** keeps Doma Keys and 1Password the same, in both directions. It is off until you turn it on there. **Nobody has seen this with a real account yet.**
+**Tools › 1Password…** keeps Doma Keys and 1Password the same, in both directions. It is off until you turn it on there. As long as Doma Keys is empty, its window has a button for that, too. **Nobody has seen this with a real account yet.**
 
 **It goes through the app of 1Password on this computer,** so Doma keeps no password of it and downloads nothing. You need 1Password from Software, open and signed in. In its settings, under **Developer**, turn on **Integrate with 1Password SDKs**. In Doma you type the name of your account as it stands in 1Password at the top left. Then 1Password asks whether *Doma Keys* may look, and you say yes as you unlock it. It names the program `doma-keys-link`.
 
-**1Password asks once each time that you unlock the screen.** While you are there, Doma looks every 2 minutes, and that keeps the yes alive. If 1Password locks in between, one quiet line says so, with a button. Doma asks again when you come back or click, and never twice for the same thing. A no lasts until your next click.
+**1Password asks once each time that you unlock the screen.** While you are there, Doma looks every 2 minutes, and that keeps the yes alive. If 1Password locks in between, the status bar and the window say so, with a button. Doma asks again when you come back or click, and never twice for the same thing. A no lasts until your next click.
 
-Before anything changes on either side, you see the numbers: *296 come from 1Password, 3 go there, 12 are the same, 4 have another password here*. **Start** begins, and one window asks before your logins leave for the first time.
+Before anything changes on either side, you see the numbers: *296 come from 1Password, 3 logins go to 1Password, 12 are the same on both sides already, 4 get what 1Password has*. The boxes below say which vaults take part. **Start** begins, and one window asks before your logins leave for the first time. **Cancel** forgets the sign-in, and nothing has happened.
 
-- **From your phone:** when you click into a field to sign in, the list shows at once what is here. If nothing fits, it says *Looking in 1Password...*, and what is new comes in below that within a few seconds. While you work, Doma also looks every 2 minutes, and right away after you unlock the screen, after sleep, and when the network comes back.
+**Afterwards, the status bar says how it is:** *Same as 1Password, 14:05*, or *3 changes wait for the network*. A click there opens the window. A small phone in the list marks each entry that 1Password has, too. If only you can say how it goes on, one balloon says *1Password needs you*, and **To look at** says what for.
+
+- **From your phone:** when you click into a field to sign in, the list shows at once what is here. If nothing fits, a small list says *Looking in 1Password...*, and what is new comes in below that within a few seconds. If there is nothing, the list goes away again. While you work, Doma also looks every 2 minutes, and right away after you unlock the screen, after sleep, and when the network comes back.
 - **From here:** a new login goes to 1Password after 5 seconds, into your own vault and never into a shared one. **Another password for a login that is there already goes only once you have [tried it](#the-trial-with-a-login-that-nobody-needs).** Until then the window says *You changed it here. Change it in 1Password, too*. SSH keys, tokens, projects and notes that you put in here stay here.
 - **Nothing gets lost.** If you change the same password on both sides, the later one counts, and the other one is the first under **Earlier values**. What you delete there is in **Deleted** here for 30 days. What you delete here goes into the archive there, and never further.
 - **What is only in Doma stays,** also when somebody tidies up on the phone. If the login there is deleted, an entry with a passkey of Doma or with your own SSH key stays here, and says so.
@@ -66,9 +68,9 @@ Before anything changes on either side, you see the numbers: *296 come from 1Pas
 - **A vault that you share,** such as that of your family: a new password for a login in there goes there, for everybody. What only you have put into such an entry, such as a one-time code or a note, stays here, and the window says so. An entry that looks like a login in there always stays an entry of its own, because somebody else can put anything into that vault.
 - **What is in 1Password's archive** stays in the window here, and Firefox doesn't offer it. What was in the archive before the first look doesn't come, because the app lets nobody read that.
 - **Leave a vault out** with a box, such as that of your work.
-- **Turn it off** with **Sign out…**. All entries stay on both sides.
+- **Turn it off** with **Turn off…**, on the first page of the window. All entries stay on both sides, and Doma forgets the sign-in.
 
-**What can't come or go.** The window names each such entry:
+**What can't come or go.** The page **Differences** names each such entry and says why, and so does the entry itself. In **To look at** they are three lines at most, and **Ignore** takes them away:
 
 - **Passkeys.** 1Password doesn't even say that there is one. So for a login without a password, the list in Firefox says *no password, maybe a passkey on your phone*.
 - **Attached files** stay at 1Password.
@@ -120,6 +122,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 - **When a site wants one,** the window has your accounts there. Some sites offer it in the list at the field for the user name instead, as *Passkey: sam*.
 - **Use a security key** in that window leads to Firefox's own question, for a key that you plug in. If Doma Keys has nothing for a site, Firefox asks at once, and with Doma Keys turned off as well.
 - **Closing the window is a no,** and the site can't ask again by itself. A click in the page can. A page that loads itself again and again gets three windows in a minute, and then none.
+- **If a site has lost a passkey,** because its server failed or you closed the page too early, it still shows up there. **Edit…** in the window of Doma Keys has **Remove** beside it. It stays under **Earlier values**.
 - **While you have a passkey for an account,** a site that knows it doesn't get a second one. If a site has forgotten to say so, you have two, and the list shows the day of each, or the time if both are from one day.
 - **Before the 24 words are typed,** a passkey is only on this computer. So keep the password of such an account, too. Websites hear whether a passkey is on another computer already, because some offer to take the password away then. A new one never is.
 - **In the archive of 1Password,** a login keeps its passkey, but the list has it only if the site asks for that very one.
@@ -435,7 +438,8 @@ The token goes only to `api.github.com` and `uploads.github.com`. A request with
 - **Only for this site:** Firefox says the address, and the page can't. An entry fits a host and what is below it, never across names that many share, such as `co.uk`, and only with `https` or on this computer itself, where the port belongs to it. A frame gets what fits the frame.
 - **The list is a window of Doma,** so no page can cover or change it. It opens only if the window with the keyboard belongs to the Firefox that asks. Its first line says for which site it is, and a row whose entry belongs to another host names that. **The click in it is the consent.** While it is open, the compositor gives it the arrows, Enter and Escape from the real keyboard. Nothing that a program sends counts, and no choice in its first half second. Whoever types on, clicks beside it, scrolls or goes to another window closes it, and Firefox has all keys again.
 - **What comes later is at the end of the list,** such as a login that was made on the phone a moment ago. No other row moves.
-- **It isn't in the way:** in a field where nothing fits, a click opens nothing. Arrow Down always does in a field to sign in with, and the key in the toolbar on every page of the site, also without a field. A click in that list then opens the entry in the window. After Escape it stays away from this field until the page is loaded again.
+- **While 1Password is being asked,** a click in a field for a name or password opens a list also where nothing fits. It has only that line, which nobody can click. The first login that comes counts after half a second, as in a new list. After 8 seconds, or once 1Password has nothing new, the list goes.
+- **It isn't in the way:** in every other field where nothing fits, a click opens nothing. Arrow Down always does in a field to sign in with, and the key in the toolbar on every page of the site, also without a field. A click in that list then opens the entry in the window. After Escape it stays away from this field until the page is loaded again.
 - **Who the service listens to:** Doma's own messenger below a Firefox that is installed. Any program could put another messenger into Firefox and pass a click on a forum on as one at the bank. Under remote control, Firefox gets nothing. **The number at the key comes after a click in the list,** and not before. Otherwise a false Firefox could go through many sites and read where you have logins.
 - **A new login** is offered in a balloon once its field has gone from the page, and not if the field comes back. A program could fake that click. So it only saves what was just typed, and **Replace…** opens a list that no program can click. A login changes at most once in 10 minutes. Whoever mistypes a password and sends it again is asked only about the last one. If it can't be saved, such as on a full disk, a balloon says so. In a private window, nothing is offered. For each site, at most five forms an hour are looked at, because whether a balloon comes says whether a password is right.
 - **Not for this site** can be taken back: the key in the toolbar and Arrow Down then have the row *Offer to save here again*. A program could have clicked it in the balloon.

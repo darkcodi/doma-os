@@ -220,6 +220,13 @@ fn strips(app: &Keys) -> Vec<View> {
         }
         _ => {}
     }
+    // What shows is from before, and maybe not true any more.
+    if let (Some(_), Some(why)) = (&app.guarded, &app.guard_problem)
+        && matches!(app.place, Where::Log | Where::Allowed)
+    {
+        let words = format!("This list may be old. {}", clean(why, 200));
+        strips.push(strip("keys.old", words, link("keys.refresh", "Try again")));
+    }
     if let Some((words, _)) = &app.only {
         strips.push(strip(
             "keys.only",
@@ -241,11 +248,11 @@ fn closed(app: &Keys) -> View {
         Some(id) => Some(button(id, "Try again").on_return().first_focus()),
         None => None,
     };
-    let problem = app
-        .status
-        .as_ref()
-        .map(|status| clean(&status.problem, 300));
+    let problem = app.status.as_ref().map(|status| &status.problem);
     let problem = problem.filter(|problem| !problem.is_empty());
+    let problem = problem
+        .or(app.unread.as_ref())
+        .map(|problem| clean(problem, 300));
     let words = column([
         text(what).text(Type::Title).id("keys.closed"),
         paragraph(more)
@@ -573,6 +580,10 @@ fn places(app: &Keys, cx: &ViewCx) -> View {
 // --- The list -----------------------------------------------------------------------------------------------------------------
 
 fn nothing_here(app: &Keys) -> View {
+    // What another password manager has are logins, so the ways in are there and where everything is.
+    let has_ways = matches!(app.place, Where::All | Where::Kind(Kind::Login))
+        && !app.is_finding()
+        && app.only.is_none();
     let (what, more) = match (&app.place, app.is_finding()) {
         (_, true) => (
             "Nothing fits",
@@ -582,7 +593,12 @@ fn nothing_here(app: &Keys) -> View {
             "Nothing is deleted",
             "What you delete stays here for 30 days.",
         ),
+        (Where::Apps, _) if app.apps_closed => (
+            "They are still closed",
+            "They open a moment after you sign in.",
+        ),
         (Where::Apps, _) => ("No app has saved a password", ""),
+        _ if app.only.is_some() => ("None of them is here any more", ""),
         (Where::Kind(Kind::SshKey), _) => (
             "No SSH key yet",
             "File, Move in SSH keys takes over those that you have. Programs then use them without seeing them.",
@@ -591,17 +607,15 @@ fn nothing_here(app: &Keys) -> View {
             "No project yet",
             "The values of a .env are safe here, and doma keys run starts a program with them.",
         ),
-        _ => (
+        _ if has_ways => (
             "Nothing in here yet",
             "New makes an entry. What another password manager has comes in here:",
         ),
+        _ => ("Nothing in here yet", "New makes an entry."),
     };
-    let is_first = app.rows.is_empty() && !app.is_finding();
-    let is_first = is_first && matches!(app.place, Where::All | Where::Kind(Kind::Login));
-    if !is_first {
+    if !has_ways {
         return empty("keys.empty", what, more).surface(Part::Sunk);
     }
-    // The first time, the two ways in are right here.
     let ways = row([
         button("keys.one-password", "Always the same as 1Password..."),
         button("keys.import", "Import a file..."),
@@ -702,9 +716,10 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
 
 fn look_at(app: &Keys, cx: &ViewCx) -> View {
     if app.look_rows.is_empty() {
-        let (what, more) = match app.is_finding() {
-            true => ("Nothing fits", ""),
-            false => (
+        let (what, more) = match (&app.look_problem, app.is_finding()) {
+            (Some(why), _) => ("Doma can't say what there is to look at", why.as_str()),
+            (_, true) => ("Nothing fits", ""),
+            _ => (
                 "Everything is fine",
                 "Weak passwords, those that you use twice and tokens that end soon are here. Tools can also check for leaked ones.",
             ),

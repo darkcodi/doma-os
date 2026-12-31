@@ -153,6 +153,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Usual Linux.** The libraries that [apps from files](APP_ISOLATION.md#from-a-file) expect around them, as Ubuntu or Fedora have them.
 
+**Vault.** A part of an account at 1Password, such as *Personal*. One that others can change, too, is a [shared one](DOMA_KEYS.md#the-same-as-1password), and Doma names it wherever something from it could be mistaken for yours. What Doma Keys has itself is never called so on screen.
+
 **VM.** On screen, the small virtual machine that a downloaded app can be [opened in](APP_ISOLATION.md#in-a-vm). Its program is `doma-vm`.
 
 **Virtual screen.** A complete Doma session without a monitor, for tests and agents.

@@ -1,4 +1,4 @@
-//! **1Password…**: signs in once, shows what will happen before anything does, and afterwards how things are. Package 10.
+//! **1Password…**: signs in once, shows what will happen before anything does, and afterwards how things are.
 //!
 //! One window with a page for each [`Now`]: the app of 1Password and the two other ways, the second factor, the numbers of the first time with
 //! **Start**, how things are, and the question about many at once. **All of it comes from the service** (`Request::OnePassword`), and this
@@ -80,6 +80,8 @@ struct Named {
 
 pub struct SameAs {
     state: Option<OnePassword>,
+    /// The last thing that it was, and not only on its way to.
+    rested: Option<Now>,
     names: BTreeMap<Id, Named>,
     wants: Option<Wants>,
     /// The way that somebody has tried, for a page that says what was wrong.
@@ -104,27 +106,32 @@ pub struct SameAs {
 }
 
 pub fn open() -> Option<Box<dyn Part>> {
-    Some(Box::new(SameAs {
-        state: None,
-        names: BTreeMap::new(),
-        wants: None,
-        tried: Way::App,
-        account: String::new(),
-        address: "my.1password.com".into(),
-        email: String::new(),
-        secret_key: Zeroizing::default(),
-        typed: Zeroizing::default(),
-        keeps: true,
-        signs_in: false,
-        busy: "",
-        trouble: String::new(),
-        tab: 0,
-        chosen: 0,
-        vault: 0,
-    }))
+    Some(Box::new(SameAs::new()))
 }
 
 impl SameAs {
+    fn new() -> SameAs {
+        SameAs {
+            state: None,
+            rested: None,
+            names: BTreeMap::new(),
+            wants: None,
+            tried: Way::App,
+            account: String::new(),
+            address: "my.1password.com".into(),
+            email: String::new(),
+            secret_key: Zeroizing::default(),
+            typed: Zeroizing::default(),
+            keeps: true,
+            signs_in: false,
+            busy: "",
+            trouble: String::new(),
+            tab: 0,
+            chosen: 0,
+            vault: 0,
+        }
+    }
+
     fn page(&self) -> Page<'_> {
         let Some(state) = &self.state else {
             return Page::Reads;
@@ -319,22 +326,22 @@ impl SameAs {
     }
 
     fn heard(&mut self, new: OnePassword) {
-        let is_asking = |state: &OnePassword| matches!(state.now, Now::Asks(_));
         // Somebody has said yes, so there is nothing to look at any more.
-        if self.wants == Some(Wants::State) && !is_asking(&new) {
+        let waits = matches!(new.now, Now::Asks(_) | Now::WantsPassword);
+        if self.wants == Some(Wants::State) && !waits {
             self.wants = None;
         }
-        let of = |state: &OnePassword| state.now.clone();
-        if self.state.as_ref().map(of) != Some(of(&new)) {
+        // A wrong password goes there and back again: the page has to say then what was wrong, although it is where it was before.
+        let is_on_its_way = matches!(
+            new.now,
+            Now::Fetches { .. } | Now::Begins { .. } | Now::Looks
+        );
+        if !is_on_its_way && self.rested.as_ref() != Some(&new.now) {
             // What was wrong a moment ago is another thing now. And it may need somebody before the answer to the last click is there, such
             // as for a code.
             self.trouble.clear();
-            if !matches!(
-                new.now,
-                Now::Fetches { .. } | Now::Begins { .. } | Now::Looks
-            ) {
-                self.busy = "";
-            }
+            self.busy = "";
+            self.rested = Some(new.now.clone());
         }
         if self.email.is_empty() {
             self.email = new.email.clone();
@@ -585,4 +592,35 @@ impl Part for SameAs {
 /// Where the last page of an import and the empty window of Doma Keys lead.
 pub fn place() -> Place {
     Place::page(Window::OnePassword)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The service tries a password before it says no, so the page goes away for a moment.
+    #[test]
+    fn what_was_wrong_stays_until_it_is_another_thing() {
+        let off = OnePassword::default;
+        let begins = || OnePassword {
+            now: Now::Begins { done: 0, all: 0 },
+            ..off()
+        };
+        let mut same = SameAs::new();
+        same.heard(off());
+        same.tried = Way::Doma;
+        same.heard(begins());
+        same.trouble = Trouble::WrongSignIn.to_string();
+        // One of them was asked before the answer and comes behind it.
+        same.heard(begins());
+        same.heard(off());
+        assert_eq!(same.page(), Page::SignIn(Way::Doma));
+        assert_eq!(same.says(), Some(Trouble::WrongSignIn.to_string()));
+        same.heard(begins());
+        same.heard(OnePassword {
+            now: Now::WantsCode,
+            ..off()
+        });
+        assert_eq!(same.says(), None);
+    }
 }

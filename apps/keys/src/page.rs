@@ -279,6 +279,7 @@ fn line(app: &Keys, details: &Details, field: &Field, cx: &ViewCx) -> Option<[Vi
         // These have a place of their own, or are for programs.
         field::TITLE
         | field::FROM
+        | field::SHARED
         | field::ASKS
         | field::APP
         | field::ATTRIBUTES
@@ -640,9 +641,13 @@ fn earlier(app: &Keys, details: &Details, cx: &ViewCx) -> View {
         .bar_when_needed()
         .surface(Part::Sunk);
     let is_shown = app.values.shown(&old[at].which).is_some();
+    // As on the first page: nobody looks at a private key, and a passkey is good for nothing as a text.
+    let name = &old[at].which.field;
+    let is_passkey = name.starts_with(field::PASSKEY);
+    let is_key = is_passkey || name == field::PRIVATE_KEY;
     let foot = [
-        button("keys.earlier.show", if is_shown { "Hide" } else { "Show" }),
-        button("keys.earlier.copy", "Copy"),
+        button("keys.earlier.show", if is_shown { "Hide" } else { "Show" }).disabled(is_key),
+        button("keys.earlier.copy", "Copy").disabled(is_passkey),
         button("keys.earlier.use", "Use it again").disabled(details.row.deleted.is_some()),
         spacer(),
         button("keys.earlier.forget", "Forget them all..."),

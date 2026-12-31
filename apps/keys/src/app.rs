@@ -51,8 +51,10 @@ pub fn pieces(count: usize, one: &str) -> String {
 /// Everything that the list and the lower half show.
 pub struct Read {
     rows: Vec<Row>,
-    apps: Vec<Row>,
-    hints: Vec<Hint>,
+    /// `None` if nobody wants to see them, or while they are closed.
+    apps: Option<Vec<Row>>,
+    /// The entries are there also without them.
+    hints: Result<Vec<Hint>, Refusal>,
     details: Option<Details>,
     /// As it was before this, if 1Password has nothing to do with it.
     one_password: OnePassword,
@@ -62,6 +64,10 @@ pub struct Read {
 pub enum Own {
     /// Nobody answers at the socket.
     Gone,
+    /// Somebody answers again, and nobody has heard what happened in between.
+    Back,
+    /// The service has forgotten what was half typed.
+    Quit,
     /// The number is that of the opening it was asked in.
     Read(u64, Result<Box<Read>, Refusal>),
     Details(Id, Result<Box<Details>, Refusal>),
@@ -97,7 +103,11 @@ pub enum Own {
         value: Result<Secret, Refusal>,
     },
     Saved(Result<Option<(Id, bool)>, Refusal>),
+    /// A new SSH key is there, and what belongs to it isn't.
+    HalfMade(Id, Refusal),
     KeepDraft(u64),
+    /// Whether what is half typed is sealed now.
+    KeptDraft(Result<(), Refusal>),
     Draft(Result<Secret, Refusal>),
 }
 
@@ -128,6 +138,8 @@ pub enum Sure {
     },
     /// Another entry has the same origin.
     Replace(String),
+    /// Many lines of **To look at**, and how they are called there.
+    Ignore(Vec<Hint>, String),
 }
 
 impl Sure {
@@ -153,6 +165,11 @@ impl Sure {
                 format!("Replace what is there for “{title}”?"),
                 "Doma Keys has an entry for the same program already, with another value. That one stays under Earlier values.".into(),
                 "Replace",
+            ),
+            Sure::Ignore(_, what) => (
+                "Ignore all of this?".into(),
+                format!("{what}. The line goes, and nobody can bring it back."),
+                "Ignore",
             ),
         }
     }
@@ -189,6 +206,10 @@ pub struct Keys {
     /// Nobody answers.
     is_gone: bool,
     is_late: bool,
+    /// The screen is locked. Doma Keys itself can stay open then, and still nothing shows.
+    is_covered: bool,
+    /// Why nothing can be read, although it is open.
+    pub(crate) unread: Option<String>,
     /// The service doesn't take this for the window of Doma Keys.
     refused: Option<Refusal>,
     is_following: bool,
@@ -201,8 +222,11 @@ pub struct Keys {
 
     pub(crate) rows: Vec<Row>,
     apps: Vec<Row>,
+    pub(crate) apps_closed: bool,
     before: rows::Before,
     pub(crate) guarded: Option<Guarded>,
+    /// Why the log and **Allowed now** can't be read. What was read before that is old.
+    pub(crate) guard_problem: Option<String>,
     /// Those that still count.
     pub(crate) allowed: Vec<Grant>,
     is_reading_guard: bool,
@@ -239,6 +263,8 @@ pub struct Keys {
     log_chosen: Option<Entry>,
     grant_chosen: Option<u64>,
     pub(crate) look_lines: Vec<Line>,
+    /// Why nobody can say what there is to look at.
+    pub(crate) look_problem: Option<String>,
     pub(crate) look_rows: Vec<usize>,
     pub(crate) look_at: Option<usize>,
     look_chosen: Option<Line>,
@@ -261,6 +287,8 @@ pub struct Keys {
     asked: Option<Id>,
     /// What was half typed before it was locked.
     draft: Option<Secret>,
+    /// It was saved while Doma Keys was locked, so what the service has kept of it is old.
+    draft_is_old: bool,
     /// When the next permission ends, and that somebody looks then.
     ends: Option<jiff::Timestamp>,
 }
@@ -272,13 +300,17 @@ fn follow(cx: &mut Cx<Msg>) {
     const QUICK: u32 = 6;
     let (sender, socket) = (cx.sender(), part::socket());
     let follow = move || {
-        let mut quick = 0;
+        let (mut quick, mut is_back) = (0, false);
         while quick < QUICK {
             let began = std::time::Instant::now();
             let events = part::connect(socket.clone()).and_then(doma_keys::Client::watch);
             for event in events.into_iter().flatten() {
                 sender.send(Msg::Happened(event));
+                if std::mem::take(&mut is_back) {
+                    sender.send(Msg::Own(Own::Back));
+                }
             }
+            is_back = true;
             quick = if began.elapsed() > 10 * SECOND {
                 0
             } else {
@@ -315,6 +347,8 @@ impl Keys {
             one_password: OnePassword::default(),
             is_gone: false,
             is_late: false,
+            is_covered: false,
+            unread: None,
             refused: None,
             is_following: true,
             opening: 0,
@@ -324,8 +358,10 @@ impl Keys {
             has_looked: false,
             rows: Vec::new(),
             apps: Vec::new(),
+            apps_closed: false,
             before: rows::Before::new(),
             guarded: None,
+            guard_problem: None,
             allowed: Vec::new(),
             is_reading_guard: false,
             reads_guard_again: false,
@@ -360,6 +396,7 @@ impl Keys {
             log_chosen: None,
             grant_chosen: None,
             look_lines: Vec::new(),
+            look_problem: None,
             look_rows: Vec::new(),
             look_at: None,
             look_chosen: None,
@@ -375,6 +412,7 @@ impl Keys {
             quits: false,
             asked: None,
             draft: None,
+            draft_is_old: false,
             ends: None,
         };
         // The screen can be locked while Doma Keys stays open, if the owner wants that. What was copied goes in any case.
@@ -396,7 +434,20 @@ impl Keys {
         self.refused.is_none() && self.status.as_ref().is_some_and(Status::is_open)
     }
 
+    /// Whether something secret may show or be copied. An answer can come after the screen was locked.
+    fn may_show(&self) -> bool {
+        self.is_open() && !self.is_covered
+    }
+
     pub(crate) fn why_closed(&self) -> Option<Closed> {
+        if self.is_open() && self.unread.is_some() {
+            return Some((
+                "warning",
+                "Your entries can't be read",
+                "They are still there. If this stays, close this window and open it again.",
+                Some("keys.refresh"),
+            ));
+        }
         let has_problem = |status: &Status| !status.problem.is_empty();
         if self.refused.is_some() && self.status.as_ref().is_some_and(has_problem) {
             return Some((
@@ -526,6 +577,10 @@ impl Keys {
     }
 
     pub(crate) fn status_words(&self) -> String {
+        // Nobody knows how many there are.
+        if !self.has_read || self.place == Where::Allowed && self.guarded.is_none() {
+            return String::new();
+        }
         match self.place {
             Where::Log => log::status(self),
             Where::Allowed => pieces(self.allowed.len(), "permission"),
@@ -589,8 +644,12 @@ impl Keys {
             let read = part::with_client(socket, |keys| {
                 let mut read = Box::new(Read {
                     rows: keys.rows()?,
-                    apps: Vec::new(),
-                    hints: keys.hints()?,
+                    apps: None,
+                    hints: match keys.hints() {
+                        // The rest isn't there either.
+                        Err(why @ (Refusal::Locked | Refusal::NotThere)) => return Err(why),
+                        hints => hints,
+                    },
                     details: None,
                     one_password: OnePassword::default(),
                 });
@@ -600,7 +659,7 @@ impl Keys {
                 }
                 // They stay closed for a moment longer after a sign-in, and the rest shows meanwhile.
                 if apps && let Ok(Reply::Rows(rows)) = keys.ask(&Request::Rows { apps: true }) {
-                    read.apps = rows;
+                    read.apps = Some(rows);
                 }
                 // It may have gone meanwhile, and then it isn't in the list either.
                 read.details = id.and_then(|id| keys.details(&id).ok());
@@ -626,9 +685,15 @@ impl Keys {
                     one_password,
                 } = *read;
                 self.one_password = one_password;
+                self.unread = None;
+                self.apps_closed = self.shows_apps && apps.is_none();
+                let apps = apps.unwrap_or_default();
                 self.remember_places(rows.iter().chain(&apps));
                 (self.rows, self.apps) = (rows, apps);
-                self.look_lines = look_at::lines(&hints);
+                (self.look_lines, self.look_problem) = match hints {
+                    Ok(hints) => (look_at::lines(&hints), None),
+                    Err(why) => (Vec::new(), Some(why.to_string())),
+                };
                 if let Some(details) = details.filter(|new| Some(&new.row.id) == self.lead.as_ref())
                 {
                     self.take_details(details);
@@ -641,7 +706,8 @@ impl Keys {
             Err(Refusal::NotForYou) => self.refused = Some(Refusal::NotForYou),
             // Its state says so in a moment.
             Err(Refusal::Locked | Refusal::NotThere) => {}
-            Err(why) => self.say("Your entries can't be read.", &why),
+            Err(why) if self.has_read => self.say("Your entries can't be read.", &why),
+            Err(why) => self.unread = Some(why.to_string()),
         }
         if std::mem::take(&mut self.reads_again) {
             self.read(cx);
@@ -730,13 +796,17 @@ impl Keys {
                 self.opening += 1;
                 self.read(cx);
                 self.read_guard(cx);
-                own(cx, Request::Draft, |answer| {
-                    Own::Draft(match answer {
-                        Ok(Reply::Secret(draft)) => Ok(draft),
-                        Ok(_) => Err(Refusal::NotKnown),
-                        Err(why) => Err(why),
-                    })
-                });
+                match (std::mem::take(&mut self.draft_is_old), self.quits) {
+                    (true, true) => self.quit_without_draft(cx),
+                    (true, false) => self.drop_draft(cx),
+                    _ => own(cx, Request::Draft, |answer| {
+                        Own::Draft(match answer {
+                            Ok(Reply::Secret(draft)) => Ok(draft),
+                            Ok(_) => Err(Refusal::NotKnown),
+                            Err(why) => Err(why),
+                        })
+                    }),
+                }
                 if !self.has_looked {
                     self.has_looked = true;
                     own(cx, Request::Look, |_| Own::Did("", Ok(())));
@@ -760,6 +830,7 @@ impl Keys {
             rows.clear();
         }
         self.look_lines.clear();
+        (self.look_problem, self.unread, self.guard_problem) = (None, None, None);
         self.before.clear();
         self.one_password = OnePassword::default();
         self.has_read = false;
@@ -769,6 +840,9 @@ impl Keys {
         (self.log_chosen, self.look_chosen, self.only) = (None, None, None);
         // The service has it by now, see [`News::Closing`].
         self.editor = None;
+        self.draft = None;
+        // The address of a website can be in there.
+        self.trouble = None;
         self.find.clear();
         self.sure = None;
         self.parts.retain_mut(|part| part.locked() == Stays::Open);
@@ -778,7 +852,7 @@ impl Keys {
     fn keep_draft(&mut self, cx: &mut Cx<Msg>) {
         let draft = self.editor.as_ref().and_then(Editor::draft);
         own(cx, Request::KeepDraft { draft }, |answer| {
-            Own::Did("", expect_none(answer))
+            Own::KeptDraft(expect_none(answer))
         });
     }
 
@@ -787,6 +861,20 @@ impl Keys {
         self.editor = None;
         self.typed += 1;
         self.keep_draft(cx);
+    }
+
+    /// Ends once the service has forgotten it. Otherwise what somebody threw away would lie there, and come back the next time.
+    fn quit_without_draft(&mut self, cx: &mut Cx<Msg>) {
+        self.editor = None;
+        self.typed += 1;
+        own(cx, Request::KeepDraft { draft: None }, |_| Own::Quit);
+        cx.after(PATIENCE, Msg::Own(Own::Quit));
+    }
+
+    /// Something in the editor is different, so it has to be kept.
+    fn has_typed(&mut self, cx: &mut Cx<Msg>) {
+        self.typed += 1;
+        cx.after(PAUSE, Msg::Own(Own::KeepDraft(self.typed)));
     }
 
     // --- Where the window is --------------------------------------------------------------------------------------------------
@@ -1045,7 +1133,7 @@ impl Keys {
     /// The entry whose one-time code somebody sees right now.
     fn code_wanted(&self) -> Option<&Row> {
         let row = &self.details.as_ref()?.row;
-        let is_seen = self.is_open()
+        let is_seen = self.may_show()
             && self.is_shown
             && self.place.has_entries()
             && self.tab == page::GENERAL
@@ -1191,12 +1279,15 @@ impl Keys {
                 Reply::Kept(kept) => Ok(Some((kept.id, kept.is_new))),
                 _ => Err(Refusal::NotKnown),
             };
-            Msg::Own(Own::Saved(part::with_client(socket, |keys| match save {
+            // The key is made, and what belongs to it comes in a second step.
+            let mut half = None;
+            let saved = part::with_client(socket, |keys| match save {
                 Save::Nothing => Ok(None),
                 Save::New(entry, replaces) => kept(keys.ask(&Request::Keep { entry, replaces })?),
                 Save::Make(title, fields) => {
                     let made = kept(keys.ask(&Request::MakeSshKey { title })?)?;
                     if let Some((id, _)) = made.clone().filter(|_| !fields.is_empty()) {
+                        half = Some(id.clone());
                         keys.ask(&Request::Change { id, fields })?;
                     }
                     Ok(made)
@@ -1208,24 +1299,36 @@ impl Keys {
                     })?;
                     Ok(Some((id, false)))
                 }
-            })))
+            });
+            Msg::Own(match (saved, half) {
+                (Err(why), Some(id)) => Own::HalfMade(id, why),
+                (saved, _) => Own::Saved(saved),
+            })
         });
     }
 
     fn saved(&mut self, saved: Result<Option<(Id, bool)>, Refusal>, cx: &mut Cx<Msg>) {
+        let was_new = self.editor.as_ref().is_some_and(|it| it.id().is_none());
         match saved {
+            // Its draft was sealed a moment before the lock, and nobody can take it out now. It would come back, and be saved twice.
+            Ok(_) if !self.is_open() => self.draft_is_old = true,
             Ok(saved) => {
-                self.drop_draft(cx);
                 if self.quits {
-                    return cx.quit();
+                    return self.quit_without_draft(cx);
                 }
+                self.drop_draft(cx);
                 if let Some((id, is_new)) = saved {
-                    self.wants = Some(id);
-                    // It isn't in the list yet, and may not fit what is typed under **Find**.
-                    if is_new {
+                    // It isn't in the list yet, and may not fit what is typed under **Find**. A new one can also have joined another one
+                    // from the same place.
+                    if was_new {
                         self.turn_to(Where::All);
+                    }
+                    let mut there = self.rows.iter().filter(|row| row.deleted.is_none());
+                    // From the second one on, the yellow line says it.
+                    if is_new && there.all(|row| row.id == id) {
                         self.lead_to_the_words(cx);
                     }
+                    self.wants = Some(id);
                 }
             }
             Err(Refusal::OtherValue(_)) => {
@@ -1274,7 +1377,8 @@ impl Keys {
                     quits: true,
                 });
             }
-            _ => cx.quit(),
+            Some(_) => self.quit_without_draft(cx),
+            None => cx.quit(),
         }
     }
 
@@ -1323,10 +1427,7 @@ impl Keys {
                 self.quits = quits && yes;
                 match (yes, quits) {
                     (true, _) => self.save(cx),
-                    (false, true) => {
-                        self.drop_draft(cx);
-                        cx.quit();
-                    }
+                    (false, true) => self.quit_without_draft(cx),
                     (false, false) => self.drop_draft(cx),
                 }
             }
@@ -1336,8 +1437,13 @@ impl Keys {
                 }
                 self.save(cx);
             }
+            Some(Sure::Ignore(hints, _)) if yes => self.ignore(hints, cx),
             _ => self.quits = false,
         }
+    }
+
+    fn ignore(&mut self, hints: Vec<Hint>, cx: &mut Cx<Msg>) {
+        self.act("This is still there.", Request::Ignore { hints }, cx);
     }
 
     fn look(&mut self, does: Does, cx: &mut Cx<Msg>) {
@@ -1399,10 +1505,12 @@ impl Keys {
                     self.act("Nothing has changed.", Request::WasLost { name }, cx);
                 }
             }
-            (Does::Ignore, _) => {
-                let hints = line.hints;
-                self.act("This is still there.", Request::Ignore { hints }, cx);
+            // It can be hundreds of passwords that somebody wants to change.
+            (Does::Ignore, _) if line.hints.len() > 1 => {
+                let what = line.what(&self.rows, cx.now());
+                self.sure = Some(Sure::Ignore(line.hints, what));
             }
+            (Does::Ignore, _) => self.ignore(line.hints, cx),
             _ => {}
         }
     }
@@ -1739,6 +1847,11 @@ impl Keys {
                 self.close_up();
                 self.status = None;
             }
+            Own::Back => {
+                self.code_problem = None;
+                self.read(cx);
+            }
+            Own::Quit => cx.quit(),
             Own::Read(opening, read) => self.has_come(opening, read, cx),
             Own::Details(id, details) => match details {
                 Ok(details) if self.is_open() && self.lead.as_ref() == Some(&id) => {
@@ -1771,7 +1884,7 @@ impl Keys {
                 value,
             } => match value {
                 // It was locked meanwhile.
-                Ok(_) if !self.is_open() => {}
+                Ok(_) if !self.may_show() => {}
                 Ok(value) if why == Reason::Copy => {
                     self.copy_secret(what, value, cx);
                 }
@@ -1782,7 +1895,8 @@ impl Keys {
                 Err(why) => self.say("This value can't be shown.", &why),
             },
             Own::Digits { id, copied, digits } => match digits {
-                Ok(_) if !self.is_open() => {}
+                // The next one is asked for once somebody can see it.
+                Ok(_) if !self.may_show() => self.code_problem = None,
                 Ok(digits) if copied => {
                     let title = self.rows.iter().find(|row| row.id == id);
                     let title = title.map(|row| clean(&row.title, 60)).unwrap_or_default();
@@ -1820,6 +1934,7 @@ impl Keys {
             Own::Guard(guarded) => {
                 match guarded {
                     Ok(guarded) if self.is_open() => {
+                        self.guard_problem = None;
                         self.guarded = Some(guarded);
                         self.end_permissions(cx);
                     }
@@ -1827,7 +1942,7 @@ impl Keys {
                     // The entries are more important, and they are there.
                     Err(why) => {
                         tracing::warn!("The log can't be read: {why}");
-                        self.guarded.get_or_insert_default();
+                        self.guard_problem = self.is_open().then_some(why);
                     }
                 }
                 // An agent that works makes many lines. They come once a second at most.
@@ -1858,12 +1973,26 @@ impl Keys {
             Own::Editor { id, number, value } => {
                 if let Some(editor) = self.editor.as_mut().filter(|_| self.status.is_some()) {
                     editor.came(&id, number, value);
+                    if self.is_covered {
+                        editor.hide();
+                    }
                 }
             }
             Own::Saved(saved) => self.saved(saved, cx),
+            Own::HalfMade(id, why) => {
+                self.quits = false;
+                if let Some(editor) = &mut self.editor {
+                    editor.is_made(id, &why);
+                }
+            }
             Own::KeepDraft(typed) => {
                 if typed == self.typed && self.editor.is_some() {
                     self.keep_draft(cx);
+                }
+            }
+            Own::KeptDraft(kept) => {
+                if let Some(editor) = &mut self.editor {
+                    editor.is_kept(kept);
                 }
             }
             Own::Draft(draft) => {
@@ -2018,10 +2147,7 @@ impl App for Keys {
                 } else if let Some(editor) = &mut self.editor {
                     match editor.event(event, cx) {
                         Wish::Nothing => {}
-                        Wish::Changed => {
-                            self.typed += 1;
-                            cx.after(PAUSE, Msg::Own(Own::KeepDraft(self.typed)));
-                        }
+                        Wish::Changed => self.has_typed(cx),
                         Wish::Cancel => self.cancel_editor(cx),
                         Wish::Generator => self.open_part(part::open(Page::Generator), cx),
                     }
@@ -2055,19 +2181,24 @@ impl App for Keys {
             }
 
             Msg::GoTo(place) => self.go(place, cx),
+            Msg::Words if self.is_open() => self.open_part(crate::words::open(), cx),
+            Msg::Words => {}
+            // It was locked meanwhile.
+            Msg::Made(_) if !self.may_show() => {}
             Msg::Made(password) => {
-                let is_taken = self
-                    .editor
-                    .as_mut()
-                    .is_some_and(|editor| editor.made(password.clone()));
-                if !is_taken && self.is_open() && self.editor.is_none() {
-                    let mut editor = Editor::new(Kind::Login);
-                    editor.made(password);
-                    self.editor = Some(editor);
+                let editor = self.editor.get_or_insert_with(|| Editor::new(Kind::Login));
+                if editor.made(password.clone()) {
+                    self.has_typed(cx);
+                    cx.raise(editor::WINDOW);
+                } else {
+                    self.copy_secret("New password".into(), password, cx);
+                    self.trouble = Some(Trouble {
+                        what: "What you are changing has no field for a password.".into(),
+                        why: "The new one is on the clipboard for a minute. Paste it where you want it.".into(),
+                    });
                 }
-                cx.raise(editor::WINDOW);
             }
-            Msg::Copied { what, secret } if self.is_open() => self.copy_secret(what, secret, cx),
+            Msg::Copied { what, secret } if self.may_show() => self.copy_secret(what, secret, cx),
             // It was locked meanwhile.
             Msg::Copied { .. } => {}
             Msg::Site(address) => {
@@ -2081,14 +2212,20 @@ impl App for Keys {
         self.settle(cx);
     }
 
-    fn desktop(&mut self, line: &ToProgram, _: &mut Cx<Msg>) {
+    fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
+        let ToProgram::Lock { state } = line else {
+            return;
+        };
         // Also behind the picture that comes when nobody is there.
-        if let ToProgram::Lock { state } = line
-            && *state != LockState::Open
-        {
+        self.is_covered = *state != LockState::Open;
+        if self.is_covered {
             self.values.forget();
+            if let Some(editor) = &mut self.editor {
+                editor.hide();
+            }
             self.parts.retain_mut(|part| part.locked() == Stays::Open);
         }
+        self.settle(cx);
     }
 
     fn called(&mut self, words: Vec<String>, cx: &mut Cx<Msg>) {
