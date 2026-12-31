@@ -810,7 +810,8 @@ let
     };
 
   # Doma as it is installed.
-  doma = whole { extras = true; } (lib.attrValues released);
+  withPrograms = replacements: whole { extras = true; } (lib.attrValues (released // replacements));
+  doma = withPrograms { };
 
   # What shows while the computer starts.
   splash = pkgs.callPackage ./splash { draw = drawing "doma-splash"; };
@@ -832,6 +833,7 @@ in
     devDeps
     testTools
     doma
+    withPrograms
     bootMenu
     splash
     dress

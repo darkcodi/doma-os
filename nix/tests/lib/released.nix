@@ -7,6 +7,8 @@
 {
   # The flake of the release.
   release,
+  manifestFile ?
+    if builtins.pathExists "${release}/nix/archives.json" then "${release}/nix/archives.json" else null,
 }:
 let
   system = "x86_64-linux";
@@ -14,7 +16,7 @@ let
   pkgs = release.inputs.nixpkgs.legacyPackages.${system};
   crane = release.inputs.crane.outPath;
 
-  inherit ((lib.importTOML "${release}/Cargo.toml").workspace.package) version;
+  cargoVersion = (lib.importTOML "${release}/Cargo.toml").workspace.package.version;
   listed = (lib.importJSON "${release}/nix/programs.json").${system};
   from = "https://github.com/${import "${release}/nix/repository.nix"}/releases/download/programs-releases";
 
@@ -85,26 +87,49 @@ let
         done
       '';
 
-  whole = "doma-${version}";
+  # Published store names still have the Cargo version of the checked base.
+  whole = "doma-${cargoVersion}";
   isWhole = path: _: nameOf path == whole;
+  wholePath = lib.head (lib.attrNames (lib.filterAttrs isWhole listed));
   # By their paths in the release. Only the folder with all of them names others.
   parts = lib.mapAttrs (path: _: move path { }) (
     lib.filterAttrs (path: known: !isWhole path known) listed
   );
   moved = lib.mapAttrs' (path: part: lib.nameValuePair (nameOf path) part) parts // {
-    ${whole} = move (lib.head (lib.attrNames (lib.filterAttrs isWhole listed))) parts;
+    ${whole} = move wholePath parts;
   };
 
   # What the release would compile, for everything around it.
-  made = import "${release}/nix/package.nix" { inherit pkgs crane; };
+  current = import "${release}/nix/package.nix" { inherit pkgs crane; };
+  patched = manifestFile != null;
+  made =
+    if patched then
+      import "${release}/nix/archives" {
+        inherit
+          current
+          pkgs
+          crane
+          listed
+          manifestFile
+          ;
+      }
+    else
+      current;
   build = made // {
-    doma = moved.${whole};
+    # Use the very same archives and runtime checks as the installed release.
+    # Only the paths of its downloaded base have changed.
+    doma =
+      if patched then
+        assert builtins.unsafeDiscardStringContext made.doma.archiveBase.outPath == wholePath;
+        made.doma.override { base = moved.${whole}; }
+      else
+        moved.${whole};
     dress = moved.doma-dress;
-    splash = made.splash.override { draw = moved."doma-splash-${version}"; } // {
+    splash = made.splash.override { draw = moved."doma-splash-${cargoVersion}"; } // {
       theme = moved.doma-splash;
     };
     bootMenu = made.bootMenu // {
-      program = moved."doma-boot-menu-${version}";
+      program = moved."doma-boot-menu-${cargoVersion}";
     };
   };
   # The hands of the test aren't a part of Doma, so they come from this source.
@@ -114,11 +139,17 @@ let
   };
 in
 {
-  inherit version doma;
+  inherit doma;
+  version = if patched then build.doma.version else cargoVersion;
 
   # For a computer in a test, like `in-a-test.nix`.
   modules = [
     (import "${release}/nix/tests/lib/in-a-test.nix" { desktop = doma; })
-    { doma.build = lib.mkForce build; }
+    {
+      doma.build = lib.mkForce build;
+      # The observed desktop wraps the release package. Keep its base for
+      # offline evaluation when the test switches back to this version.
+      doma.sources = lib.optional patched made.archiveSource;
+    }
   ];
 }

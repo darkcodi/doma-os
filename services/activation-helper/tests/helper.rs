@@ -648,6 +648,113 @@ fn doma(computer: &Computer, listed: &str, store: &str) -> String {
 
 const NAMED: &str = r#""DOMA":{"narHash":"sha256-right","narSize":1}"#;
 
+/// The same base as before, with one archive installed by the system derivation.
+fn patch(computer: &Computer) -> serde_json::Value {
+    let path = doma(computer, NAMED, r#"{"narHash":"sha256-right"}"#);
+    let mut listed: serde_json::Value = serde_json::from_str(&computer.read("listed")).unwrap();
+    listed["archives"] = serde_json::json!([{
+        "path": format!("{path}.tar.zst"),
+        "program": format!("{path}-calculator"),
+        "fileSize": 19_889_337,
+    }]);
+    computer.write("listed", &listed.to_string());
+    listed
+}
+
+#[tokio::test]
+async fn a_trial_adds_compressed_bytes_that_nix_lists_as_builds_only_once() {
+    let computer = Computer::new().await;
+    let listed = patch(&computer);
+    let nix = Nix::new(Places {
+        nix: computer.path("bin"),
+        store: computer.path("store"),
+        units: Units::None,
+        ..Places::default()
+    });
+    let flake = Flake::write(
+        &computer.snapshot().folder,
+        Some(&machine()),
+        Apps::Apart,
+        &computer.path("flake"),
+    )
+    .unwrap();
+    let plan = nix.evaluate_with_apps(&flake).await.unwrap();
+    computer.write(
+        "app-plan",
+        r#"@nix {"action":"result","fields":[101,1258000],"id":2,"type":106}"#,
+    );
+    assert_eq!(nix.download_size(&plan).await, Some(1_258_000 + 19_889_337));
+    for field in ["path", "program"] {
+        let present = listed["archives"][0][field].as_str().unwrap();
+        fs::write(present, "").unwrap();
+        assert_eq!(nix.download_size(&plan).await, Some(1_258_000));
+        fs::remove_file(present).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_patch_needs_a_checked_base_and_never_falls_back_to_compiling() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let listed = patch(&computer);
+    for (field, invalid) in [
+        ("needs", serde_json::json!([])),
+        ("programs", serde_json::json!({})),
+        (
+            "archives",
+            serde_json::json!([{"path": "/etc/passwd", "program": "/bin/sh", "fileSize": 1}]),
+        ),
+    ] {
+        let mut bad = listed.clone();
+        bad[field] = invalid;
+        computer.write("listed", &bad.to_string());
+        computer.prepare(&snapshot).await.unwrap_err();
+    }
+    assert!(computer.read("builds").is_empty());
+    computer.write("listed", &listed.to_string());
+    computer.write("known", "{}");
+    computer.prepare(&snapshot).await.unwrap_err();
+    let base = listed["needs"][0]["path"].as_str().unwrap();
+    let local = serde_json::json!({base: {"narHash": "sha256-other", "ultimate": true}});
+    computer.write("known", &local.to_string());
+    computer.prepare(&snapshot).await.unwrap_err();
+    assert!(!computer.path("deleted").exists());
+    assert!(!computer.read("builds").contains("nixos-system"));
+
+    patch(&computer);
+    computer.write("github-is-down", "");
+    computer.prepare(&snapshot).await.unwrap_err();
+    let builds = computer.read("builds");
+    assert!(builds.contains("--max-jobs 0"), "{builds}");
+    assert!(!builds.contains("--fallback"), "{builds}");
+    let system = builds.lines().last().unwrap();
+    assert!(system.contains("nixos-system") && system.contains("https://cache.nixos.org/"));
+    assert!(!system.contains("programs-") && !system.contains("--extra-substituters"));
+    assert_eq!(computer.running(), "first");
+    assert_eq!(computer.starts_with(), "first");
+}
+
+#[tokio::test]
+async fn going_back_restores_the_program_before_the_patch_without_downloading_it() {
+    let computer = Computer::started().await;
+    patch(&computer);
+    computer.write("run/current-system/bin/doma-calculator", "original");
+    computer.write("next/bin/doma-calculator", "patched");
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    let proxy = computer.proxy().await;
+    proxy.switch(&prepared.id, "now").await.unwrap();
+    let builds = computer.read("builds");
+    let calculator = || computer.read("run/current-system/bin/doma-calculator");
+    assert_eq!(calculator(), "patched");
+    computer.write("github-is-down", "");
+    proxy.go_to(2, "now").await.unwrap();
+    assert_eq!(calculator(), "original");
+    assert_eq!(computer.starts_with(), "first");
+    proxy.go_to(3, "now").await.unwrap();
+    assert_eq!(calculator(), "patched");
+    assert_eq!(computer.read("builds"), builds);
+}
+
 #[tokio::test]
 async fn a_swapped_program_is_refused_before_anything_is_made_with_it() {
     let computer = Computer::started().await;
