@@ -9,7 +9,7 @@ use crate::error::{Failure, Result};
 use crate::held::{self, Held};
 use crate::others::place::{Content, Home, Placed, copy, open, open_in, same_bytes, way};
 use crate::others::{Here, secrets};
-use crate::places::{Places, boot, write_whole};
+use crate::places::{Places, boot};
 use crate::service::{Loaded, News, Now, Service, Writer};
 use doma_guard::files::{Closed, Include};
 use doma_history::FileChange;
@@ -183,12 +183,12 @@ impl Seen {
     }
 
     pub fn read(places: &Places) -> Seen {
-        let text = std::fs::read(Seen::path(places)).unwrap_or_default();
+        let text = places.read_own(&Seen::path(places)).unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
     pub fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&Seen::path(places), &serde_json::to_vec(self)?)
+        places.write_own(&Seen::path(places), &serde_json::to_vec(self)?)
     }
 
     /// This file is in the home folder now.

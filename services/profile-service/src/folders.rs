@@ -4,7 +4,7 @@
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::own::{Agreed, change};
-use crate::places::{boot, write_whole};
+use crate::places::boot;
 use crate::service::{Now, Service};
 use doma_bus::FoldersProxy;
 use doma_bus::types::{Folder, JobState, KeepProgress, KeepStep};
@@ -37,7 +37,10 @@ fn notes_path(service: &Service) -> PathBuf {
 }
 
 fn notes(service: &Service) -> Notes {
-    let text = std::fs::read(notes_path(service)).unwrap_or_default();
+    let text = service
+        .places
+        .read_own(&notes_path(service))
+        .unwrap_or_default();
     let mut notes: Notes = serde_json::from_slice(&text).unwrap_or_default();
     let now = boot();
     if notes.boot != now {
@@ -57,7 +60,9 @@ fn remember(service: &Service, how: impl FnOnce(&mut Notes)) -> Result<()> {
     if after == before {
         return Ok(());
     }
-    write_whole(&notes_path(service), &serde_json::to_vec(&after)?)
+    service
+        .places
+        .write_own(&notes_path(service), &serde_json::to_vec(&after)?)
 }
 
 /// What Explorer shows about a folder or file.

@@ -698,7 +698,7 @@ const LOCAL: &str = "A folder on this computer";
 
 /// A Doma build in a folder on this computer, which no profile can name.
 pub fn local_build(places: &crate::places::Places) -> Option<String> {
-    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    let text = places.local_text();
     let local: toml::Table = toml::from_str(&text).ok()?;
     Some(local.get("build")?.as_str()?.to_owned())
 }

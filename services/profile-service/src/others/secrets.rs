@@ -5,7 +5,7 @@ use super::Here;
 use super::place::{Content, Home, Placed};
 use crate::held::{self, Held};
 use crate::included::{LeftOut, Seen, Stamp, name_of_place};
-use crate::places::{Places, write_whole};
+use crate::places::Places;
 use crate::{Failure, Result};
 use doma_bus::types;
 use doma_history::{KeyHolder, NoKey, Side};
@@ -106,13 +106,13 @@ pub fn state(here: Here) -> Result<types::Secrets> {
 }
 
 fn exposed(places: &Places) -> Vec<types::Exposed> {
-    let text = std::fs::read(places.exposed()).unwrap_or_default();
+    let text = places.read_own(&places.exposed()).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
 fn write_exposed(places: &Places, exposed: &[types::Exposed]) -> Result<()> {
     let text = serde_json::to_vec(exposed).map_err(|e| Failure::new("failed", e.to_string()))?;
-    write_whole(&places.exposed(), &text)
+    places.write_own(&places.exposed(), &text)
 }
 
 /// Remembers what a removed computer could read. The owner may find out only later that it was stolen.

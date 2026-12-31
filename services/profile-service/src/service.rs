@@ -218,7 +218,7 @@ pub fn this_computer(places: &Places) -> String {
     struct Local {
         computer: String,
     }
-    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    let text = places.local_text();
     if let Ok(local) = toml::from_str::<Local>(&text) {
         return local.computer;
     }

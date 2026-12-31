@@ -754,6 +754,29 @@ async fn a_protected_folder_is_no_doma_build() {
     }
 }
 
+/// What only this computer knows about itself is in `local.toml`, and every program can write there.
+#[tokio::test]
+async fn a_link_in_place_of_local_toml_brings_nothing_out() {
+    let tried = Tried::new().await.has_begun();
+    let secret = format!("[registry]\ntoken = \"{KEY}\"\n");
+    tried.computer.write(".ssh/tokens.toml", &secret);
+    let tried = tried.started().await;
+    let state = tried.computer.home(".local/state/doma");
+    let local = state.join("local.toml");
+    let before = tried.computer.home("before.toml");
+    fs::rename(&local, &before).unwrap();
+    symlink(tried.computer.home(".ssh/tokens.toml"), &local).unwrap();
+    let service = tried.computer.proxy().await;
+    assert!(in_time(service.choose_git_key("")).await.is_err());
+    assert!(!any_file(&state, KEY));
+    assert_eq!(tried.computer.read(".ssh/tokens.toml"), secret);
+
+    // Whoever writes it by hand is as welcome as before.
+    fs::rename(&before, &local).unwrap();
+    in_time(service.choose_git_key("")).await.unwrap();
+    assert!(fs::read_to_string(&local).unwrap().contains("desktop"));
+}
+
 /// On a new computer, something is in the way at the first try. The owner has agreed to the file by bringing the repository here, and that holds
 /// until it has arrived.
 #[tokio::test]

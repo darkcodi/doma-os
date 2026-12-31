@@ -11,7 +11,7 @@ use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::others::{self, secrets};
 use crate::own::running_hardware;
-use crate::places::{Places, boot, git_key, write_whole};
+use crate::places::{Places, boot, git_key};
 use crate::service::{Loaded, News, Now, Service, this_computer};
 use crate::sets::{self, Set};
 use doma_activation_helper::flake::{Machine, Passwords};
@@ -228,7 +228,7 @@ fn systems_path(places: &Places) -> PathBuf {
 }
 
 pub fn systems(places: &Places) -> Systems {
-    let text = std::fs::read(systems_path(places)).unwrap_or_default();
+    let text = places.read_own(&systems_path(places)).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
@@ -244,7 +244,7 @@ fn remember(places: &Places, how: impl FnOnce(&mut Systems)) -> Result<()> {
         };
         systems.remove(&oldest);
     }
-    write_whole(&systems_path(places), &serde_json::to_vec(&systems)?)
+    places.write_own(&systems_path(places), &serde_json::to_vec(&systems)?)
 }
 
 // What is wanted, and what is running.
@@ -549,7 +549,7 @@ impl Running {
         if let Some(running) = Running::recorded(places) {
             return Ok(running);
         }
-        if let Ok(text) = std::fs::read(Running::path(places))
+        if let Ok(text) = places.read_own(&Running::path(places))
             && let Ok(running) = serde_json::from_slice(&text)
         {
             return Ok(running);
@@ -597,7 +597,7 @@ impl Running {
     }
 
     pub fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&Running::path(places), &serde_json::to_vec(self)?)
+        places.write_own(&Running::path(places), &serde_json::to_vec(self)?)
     }
 }
 

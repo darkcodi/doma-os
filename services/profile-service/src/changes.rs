@@ -377,12 +377,14 @@ struct Looks {
 
 impl Looks {
     fn read(places: &Places) -> Looks {
-        let text = std::fs::read(places.state.join("looks.json")).unwrap_or_default();
+        let text = places
+            .read_own(&places.state.join("looks.json"))
+            .unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
     fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&places.state.join("looks.json"), &serde_json::to_vec(self)?)
+        places.write_own(&places.state.join("looks.json"), &serde_json::to_vec(self)?)
     }
 }
 

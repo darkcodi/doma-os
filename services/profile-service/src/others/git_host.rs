@@ -1,7 +1,7 @@
 //! The Git host: the SSH key that opens it, and what can be seen there.
 
 use super::Here;
-use crate::places::{Places, git_key, set_local, write_whole};
+use crate::places::{Places, git_key, set_local};
 use crate::{Failure, Result};
 use doma_bus::types::{GitKey, GitState, Pushed, Repository};
 use doma_history::Cancel;
@@ -28,14 +28,16 @@ struct Notes {
 }
 
 fn notes(places: &Places) -> Notes {
-    let text = std::fs::read(places.state.join("git.json")).unwrap_or_default();
+    let text = places
+        .read_own(&places.state.join("git.json"))
+        .unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
 fn note(places: &Places, change: impl FnOnce(&mut Notes)) -> Result<()> {
     let mut notes = notes(places);
     change(&mut notes);
-    write_whole(&places.state.join("git.json"), &serde_json::to_vec(&notes)?)
+    places.write_own(&places.state.join("git.json"), &serde_json::to_vec(&notes)?)
 }
 
 /// Remembers a push to the private repository. `message` is that of the newest version in it.
