@@ -14,7 +14,7 @@ Install an app, arrange your displays or choose which folders survive a restart.
 
 [Version 0.3.0](https://github.com/darkcodi/doma-os/releases/tag/v0.3.0) is the latest release. If you already have Doma, open **Doma Update**.
 
-[Try or install Doma 0.3.0](https://github.com/darkcodi/doma-os/releases/tag/v0.3.0#try-it). After a fresh installation, sign in and use **Doma Update** for later releases. The installer may [refuse a profile from a newer version](docs/INSTALLER.md#getting-everything-back).
+[Try or install Doma 0.3.0](https://github.com/darkcodi/doma-os/releases/tag/v0.3.0#download). After a fresh installation, sign in and use **Doma Update** for later releases. The installer may [refuse a profile from a newer version](docs/INSTALLER.md#getting-everything-back).
 
 *Doma OS is being built. It runs in virtual machines, and one laptop uses it so far. [Status](docs/STATUS.md) says what works today, and [the design](design/README.md) shows more pictures.*
 
@@ -44,7 +44,6 @@ Doma commits your choices automatically and pushes them to your private reposito
 - **Bad update?** Pick an earlier version in **History** and your desktop changes while you watch. If the update won't start at all, boot the last version that worked.
 - **A clean start at every boot.** Right-click a folder and choose **Keep after restart**. Doma clears away the rest.
 - **No network?** The image has the full system, to try or install it without a connection.
-- **Try it from the Linux you have.** [Try Doma](docs/INSTALLER.md#try-doma-the-app) is an app that starts Doma from memory, without a USB drive. A restart brings your old system back.
 - **Your secrets stay yours.** Keys and passwords can be in your repository, encrypted. Your recovery key opens them, and the Git host can't read them.
 - **Made as one piece.** The desktop, its core apps and the system underneath are built for each other, so there is nothing to assemble.
 - **Fast and quiet.** When nothing changes, Doma does nothing: no polling, no wasted frames, next to no CPU.

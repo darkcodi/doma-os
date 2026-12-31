@@ -2,7 +2,7 @@
 
 What works in version 0.3.0, on 31 December 2026, what doesn't, and what only the owner can try. This page says only what somebody has seen running.
 
-**One real computer runs Doma: the owner's ThinkPad.** Everything else was seen in virtual machines and on virtual screens. Doma was installed on the ThinkPad on 26 December, out of another Linux and without a USB drive. There, the screen is bright enough, the keys for the volume and the brightness work, closing the lid puts it to sleep, opening it leads to the lock screen, and Wi-Fi works before and after.
+**One real computer runs Doma: the owner's ThinkPad.** Everything else was seen in virtual machines and on virtual screens. Doma was installed on the ThinkPad on 26 December, in a way that [is gone now](DECISIONS.md#computers-and-installation) and not from a USB drive. There, the screen is bright enough, the keys for the volume and the brightness work, closing the lid puts it to sleep, opening it leads to the lock screen, and Wi-Fi works before and after.
 
 ## Apps without a build
 
@@ -141,7 +141,6 @@ All of these work with made-up devices or services.
 | [A new project](DESIGN.md#a-new-project) | Real hostile projects, and a day of work with it: how often the window comes, and whether it ever asks about a project of yours. Claude Code, npm, pnpm, Codex, opencode, mise and the rest were tried with made-up projects, Cursor and VS Code not at all. Also a sign-in with the variables for npm, and zsh and fish |
 | [A photo of your own](DESIGN.md#users-and-passwords) | A photo from a phone, and the sign-in of a real computer with it |
 | [A new password](DESIGN.md#users-and-passwords) | Changing it on a real computer. The real `passwd` and PAM did it in a small virtual machine |
-| [Try Doma](DESIGN.md#try-doma) | Everything on a real Ubuntu, Fedora or Arch: opening the `.deb` or the AppImage by a double-click, the window of pkexec for the password, signing out of GNOME and KDE, a download of 1.9 GB from GitHub, and what somebody sees until Doma starts. The wizard was used in GNOME 51 without a display. The switch itself is the one of the script, which has worked |
 | [The lid, the battery and the power mode](PROFILES.md#power) | An empty battery, stopping to charge at 80%, sleeping with a closed lid after its other display went, and how much *Power saver* saves |
 | [Stay awake](DESIGN.md#stay-awake) | A talk with it, and **Even with the lid closed**: whether logind leaves the lid alone meanwhile, and whether the computer goes to sleep in the bag when the time is over |
 | [When nobody is there](PROFILES.md#when-nobody-is-there) | How the pictures look on a real panel, how long the panel takes to come back, whether a monitor on a cable stays quiet, and sleep on battery. A real Firefox, VLC or mpv that keeps the computer awake. If the session manager itself hangs, a locked session stays covered, and only another console helps |
@@ -230,7 +229,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | M6: Sharing | Built, and taken out again on 28 December 2026 |
 | M7: Real hardware | One laptop uses Doma. Docks, Bluetooth and the battery are open, and so is the PC |
 | M8: New laptop, same desktop | Works in a VM. Tests 20 and 28 are open in part |
-| M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch worked with a script. `vm-from-linux` does it with the app and a small image, and hasn't run in this form yet. Nobody has started Doma with the app on a real computer, and the demo isn't started |
+| M9: One click to Doma | The first release is out. The way from another Linux is gone, after the app for it had failed on several PCs. Nobody has started Doma from a real USB drive, and the demo isn't started |
 | M10: Loose ends | Begun. The hours of the night light are in Control Panel, and what happens when nobody is there works on virtual screens |
 | M11: Apps without a build | Out since version 0.2.4, and [tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |
@@ -264,7 +263,7 @@ None of these is dangerous. They are still open in version 0.3.0:
 - **An old set of apps stays on the disk too long.** At its end, an older `vm-apps` took the apps out that nobody needed any more, and one set was still there after two minutes. It costs only space, and nothing looks at it any more.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
 - **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
-- **These tests of whole systems have never run with the app layer:** `vm-replace`, `vm-from-linux` and `vm-power-cut`. All VM tests run before version 0.3.0, once the owner says to release it.
+- **These tests of whole systems have never run with the app layer:** `vm-replace` and `vm-power-cut`. All VM tests run before version 0.3.0, once the owner says to release it.
 
 ### Found while 0.2.3 was tested
 

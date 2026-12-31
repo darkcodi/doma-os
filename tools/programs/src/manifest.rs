@@ -132,7 +132,7 @@ impl Manifest {
     pub(crate) fn validate(&self) -> Result<()> {
         self.check_records()?;
         if self.format == 2 {
-            let mut expected = crate::linux(&self.version);
+            let mut expected = crate::linux();
             expected.insert(crate::EFI);
             ensure!(
                 expected
@@ -176,19 +176,7 @@ impl Manifest {
             if self.format == 1 {
                 check_name(name)?;
             } else {
-                ensure!(
-                    // Docker, Git and `sudo` choose how some of them begin.
-                    name == crate::EFI
-                        || name == crate::recipe::LIBRARY
-                        || name.split('-').any(|part| part == "doma")
-                            && name.split('-').all(|part| {
-                                !part.is_empty()
-                                    && part
-                                        .bytes()
-                                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-                            }),
-                    "invalid program name"
-                );
+                ensure!(crate::recipe::is_name(name), "invalid program name");
             }
             check_bucket(&p.bucket)?;
             ensure!(

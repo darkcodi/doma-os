@@ -30,9 +30,9 @@ pub fn agent_begins(command: &str) {
     machine().succeed(format!("echo {} > /home/amber/agent-in", quote(command)));
 }
 
-/// How it ended, and what it has printed.
+/// How it ended, and what it has printed. The file is there a moment before the code is in it, so an empty one says nothing yet.
 pub fn agent_says() -> (i32, String) {
-    let code = machine().wait_until_succeeds_within("cat /home/amber/agent-code", PATIENCE);
+    let code = machine().wait_until_succeeds_within("grep . /home/amber/agent-code", PATIENCE);
     let said = machine().succeed("cat /home/amber/agent-out");
     (code.trim().parse().expect("a code"), said)
 }

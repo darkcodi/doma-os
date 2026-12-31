@@ -334,14 +334,10 @@ let
       inherit package;
       inherit (bin) name;
     }) (lib.filter (bin: isWritten bin && !isForTests bin) bins);
-  # greetd does the job of the login service, and Try Doma is for other systems (nix/try).
-  programs = lib.filter (
-    program:
-    !lib.elem program.name [
-      "doma-login-service"
-      "doma-try"
-    ]
-  ) (lib.concatMap programsOf crates);
+  # greetd does the job of the login service.
+  programs = lib.filter (program: program.name != "doma-login-service") (
+    lib.concatMap programsOf crates
+  );
   # Bus names that a program answers to. The session's own bus starts these programs when somebody asks for them:
   # through systemd in a session, and directly on a virtual screen.
   onDemand = {
@@ -845,20 +841,6 @@ let
         }
       );
 
-  # What `nix/try` packs for other Linux systems.
-  tryWith =
-    deps: profile:
-    build {
-      pname = "doma-try";
-      wanted = [
-        {
-          package = "doma-try";
-          name = "doma-try";
-        }
-      ];
-      inherit deps profile;
-    };
-
   # Doma as it is installed.
   withPrograms = replacements: whole { extras = true; } (lib.attrValues (released // replacements));
   doma = withPrograms { };
@@ -905,12 +887,6 @@ in
       "libdoma_sudo_gate.so"
     ]
   );
-
-  try =
-    if assembled then
-      artifacts.binaries.doma-try or (throw "This Doma patch has no new Try Doma installer.")
-    else
-      tryWith releaseToolkit "release";
 
   forFolder =
     heic:
@@ -979,26 +955,17 @@ in
   # A pinned test exercises exactly the programs to be installed. Only
   # unpinned development builds need the quick desktop made from this source.
   doma-quick =
-    (
-      if assembled then
-        doma // { inherit inside page-and-call; }
-      else
-        forTests { extras = true; } [
-          (build {
-            pname = "doma-quick";
-            wanted = programs;
-            deps = devDeps;
-            profile = "dev";
-          })
-        ]
-    )
-    // {
-      try =
-        if assembled then
-          artifacts.binaries.doma-try or (import ./checks/try-fixture.nix { inherit pkgs; })
-        else
-          tryWith devDeps "dev";
-    };
+    if assembled then
+      doma // { inherit inside page-and-call; }
+    else
+      forTests { extras = true; } [
+        (build {
+          pname = "doma-quick";
+          wanted = programs;
+          deps = devDeps;
+          profile = "dev";
+        })
+      ];
   # Only what the system itself needs for starting, signing in and kept folders.
   doma-system =
     let

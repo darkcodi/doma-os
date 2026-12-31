@@ -28,7 +28,6 @@ pub(crate) enum Wanted {
     CopyPrivate(crate::app::PrivateText),
     OfferMarked(String),
     Ring(String),
-    MoveWindow(String),
     Sound(&'static str),
     PasteFiles {
         window: String,
@@ -188,7 +187,6 @@ impl<A: App> Runner<A> {
                 Wish::CopyPrivate(text) => Wanted::CopyPrivate(text),
                 Wish::OfferMarked(text) => Wanted::OfferMarked(text),
                 Wish::Ring(window) => Wanted::Ring(window),
-                Wish::MoveWindow(window) => Wanted::MoveWindow(window),
                 Wish::Sound(event) => Wanted::Sound(event),
                 Wish::PasteFiles { window } => Wanted::PasteFiles { window },
                 Wish::Paste { window, id } => Wanted::Paste { window, id },

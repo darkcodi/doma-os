@@ -182,7 +182,7 @@ fn complete_system_reuses_every_unchanged_archive_and_pins_firmware() -> Result<
     let dir = root.path();
     let bin = dir.join("bin");
     fs::create_dir(&bin)?;
-    for name in linux("1.0.0") {
+    for name in linux() {
         fs::copy(dir.join(CALC), bin.join(name))?;
     }
     // A real library, which every test has loaded.
@@ -227,7 +227,6 @@ fn complete_system_reuses_every_unchanged_archive_and_pins_firmware() -> Result<
     assert!(pack_system(&full).is_err());
     fs::write(bin.join(recipe::LIBRARY), &library)?;
     let pin = pack_system(&full)?;
-    assert!(pin.programs.contains_key("doma-try"));
     let first_pin = first.join("programs.json");
     verify(&first_pin, None, &first)?;
     assert!(serde_json::to_value(&pin)?.get("base").is_none());
@@ -252,7 +251,6 @@ fn complete_system_reuses_every_unchanged_archive_and_pins_firmware() -> Result<
         pin.programs["doma-activation-helper"]
     );
     assert_eq!(changed.programs[EFI], pin.programs[EFI]);
-    assert!(!changed.programs.contains_key("doma-try"));
     let next_pin = next.join("programs.json");
     verify(&next_pin, Some(&first_pin), &next)?;
     let mut damaged = changed.clone();

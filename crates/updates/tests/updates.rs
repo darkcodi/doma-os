@@ -814,28 +814,6 @@ mod cargo_downloads {
     }
 
     #[test]
-    fn try_doma_is_never_installed_as_part_of_a_system_update() {
-        let owner = Owner::new();
-        let mut world = Recorded::with_release();
-        world.newest = OLD.into();
-        world
-            .branches
-            .push(("refs/tags/v1.1.0".into(), FORK.into()));
-        let mut pin = manifest();
-        pin["version"] = json!("1.1.0");
-        pin["programs"]["doma-try"] = archive("doma-try", 100, 1_000_000);
-        world.archives = Some(pin);
-        let shown = owner
-            .look(&world)
-            .unwrap()
-            .shown("1.0", owner.lock().as_deref());
-        assert_eq!(
-            shown.download,
-            Some(recipe::PROGRAMS.len() as u64 * 10_000_000 + 250_000)
-        );
-    }
-
-    #[test]
     fn an_incomplete_or_mismatched_list_never_claims_a_total() {
         let owner = Owner::new();
         let mut world = Recorded::with_release();
@@ -861,6 +839,35 @@ mod cargo_downloads {
                 .unwrap()
                 .shown("1.0", owner.lock().as_deref());
             assert_eq!(one(&shown.list, "doma").download, None, "{field}");
+        }
+        // A newer version can have more programs, whatever they are called. But each of them is a file beside the others.
+        let mut size = |name: &str| {
+            let mut pin = manifest();
+            pin["programs"][name] = archive(name, 1000, 7);
+            world.archives = Some(pin);
+            let found = owner.look(&world).unwrap();
+            found.shown("1.0", owner.lock().as_deref()).download
+        };
+        let all = recipe::PROGRAMS.len() as u64 * 10_000_000 + 250_000;
+        for name in ["doma-next", "npm-credential-doma", "libdoma_next.so"] {
+            assert_eq!(size(name), Some(all + 7), "{name}");
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            ".doma",
+            "-doma",
+            "../doma",
+            "doma/next",
+            "/doma",
+            "doma next",
+            "doma\n",
+            "doma\0",
+            "Doma",
+            "d\u{f6}ma",
+        ] {
+            assert_eq!(size(name), None, "{name:?}");
         }
     }
 }
