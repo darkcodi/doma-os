@@ -373,6 +373,7 @@ fn what_has_become_root_has_a_list_of_its_own() {
     assert_eq!(first.name, "systemctl restart tailscaled");
     assert_eq!(first.value.as_deref(), Some("Allowed once"));
     assert!(words(&first).contains("Claude Code in doma-os"));
+    assert!(words(&first).contains("14:02"), "today needs no day");
     let typed = app.node("events.line.3");
     assert!(words(&typed).contains("You") && typed.value.as_deref() == Some("Typed"));
     picture(&mut app, "as-root");

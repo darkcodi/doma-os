@@ -35,10 +35,10 @@
           done
         '')
         pkgs.expect
-        pkgs.gcc
         pkgs.socat
         pkgs.tmux
         pkgs.util-linux
+        pkgs.wtype
       ];
       # Something that nobody misses when it restarts.
       systemd.services.sample = {

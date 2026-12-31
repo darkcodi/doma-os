@@ -537,6 +537,10 @@ impl Service {
                 .map_err(zbus::Error::from)?
                 .iter()
                 .any(is_it);
+        if there && name.bus == doma_bus::ACTIVATION.bus {
+            // It obeys only this service, and has to know which connection that is.
+            doma_guard::prove(bus, doma_guard::proof::Bus::System).await;
+        }
         Ok(there.then(|| bus.clone()))
     }
 }

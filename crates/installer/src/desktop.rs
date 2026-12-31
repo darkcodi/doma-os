@@ -480,6 +480,8 @@ pub(crate) fn options(places: &Places, computer: Option<&str>, author: &str) -> 
         known_hosts: Some(places.work.join(KNOWN_HOSTS)),
         git: program("git"),
         ssh: program("ssh"),
+        // Nothing is pushed from here.
+        before_push: None,
     }
 }
 

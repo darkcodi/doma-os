@@ -39,7 +39,7 @@ use smithay::{
     },
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
     output::Output,
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::{
         compositor::{SurfaceAttributes, with_states},
@@ -322,6 +322,13 @@ impl State {
         let is_question = |item: &Item| matches!(item, Item::Layer { layer, .. } if is_ask(layer));
         let (mut items, overlay): (Vec<Item>, Vec<Item>) =
             overlay.into_iter().partition(is_question);
+        // Only the guard's own window may be on top. Another one could say something else there, while `Return` goes to the one below.
+        items.sort_by_key(|item| {
+            let client = item
+                .root()
+                .and_then(|(surface, _)| Resource::client(&surface));
+            !client.is_some_and(|client| crate::clients::is_of_root(&client))
+        });
         if let Some(icon) = &self.dragged
             && icon.surface.alive()
         {

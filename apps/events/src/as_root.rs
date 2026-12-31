@@ -30,9 +30,8 @@ pub struct AsRoot {
 }
 
 /// Asks the guard. A virtual screen shows made-up entries, as it does with the journal.
-pub async fn read(journal: Journal, kind: Kind) -> Result<Said, String> {
+pub async fn read(journal: Journal, kind: Kind, now: ZonedDateTime) -> Result<Said, String> {
     if let Journal::Pretended = journal {
-        let now = ZonedDateTime::now();
         return Ok(match kind {
             Kind::File => pretended_files(&now),
             _ => pretended(&now),

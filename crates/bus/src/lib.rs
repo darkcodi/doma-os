@@ -576,6 +576,8 @@ pub trait Guard {
     fn write(&self, entry: &str) -> zbus::Result<()>;
     /// Returns `Who`: which program this process is, and who has started it. For the same ones.
     fn who(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// Whether a service of Doma has proven that this connection is its own: `Connection` of `doma_guard::proof` as JSON.
+    fn proven(&self, connection: &str) -> zbus::Result<bool>;
     /// What this program of the owner is about to do, as JSON of `doma-key-look`, which this starts as the owner. For the same ones. Nobody
     /// may take it for proof, because the owner's programs say it.
     fn look(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
@@ -634,6 +636,8 @@ pub trait GuardFiles {
 pub trait Confirm {
     /// Takes [`types::Ask`], shows it and waits for the click. Returns `yes` or `no`. Closing the prompt means `no`.
     fn ask(&self, ask: &str) -> zbus::Result<String>;
+    /// Has it prove to the guard that this connection is its own, see `doma_guard::proof`. Any program can take its name.
+    fn prove(&self) -> zbus::Result<()>;
 }
 
 /// Notification Center in the taskbar.

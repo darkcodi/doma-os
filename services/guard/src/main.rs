@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 use doma_bus::GUARD;
 use doma_guard_service::guard::{PATIENCE, Setup};
 use doma_guard_service::window::{Desktop, Window};
-use doma_guard_service::{Guard, bus, door, people, polkit, visit};
+use doma_guard_service::{Guard, bus, door, people, polkit, proof, visit};
 use doma_who::Reader;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -25,6 +25,9 @@ struct Line {
     /// The socket for hooks that run as root
     #[arg(long, default_value = doma_guard::root::SOCKET)]
     socket: PathBuf,
+    /// The socket where services of Doma prove which connections are their own
+    #[arg(long, default_value = doma_guard::proof::SOCKET)]
+    proofs: PathBuf,
     /// The bus to serve, if it isn't the system bus
     #[arg(long)]
     bus: Option<String>,
@@ -137,6 +140,10 @@ async fn serve(line: Line) -> Result<(), String> {
     let listener = door::open(&line.socket)
         .map_err(|error| format!("{} can't be opened: {error}", line.socket.display()))?;
     let door = tokio::spawn(door::serve(listener, guard.clone(), askers.clone()));
+    let place = &line.proofs;
+    let listener = proof::open(place)
+        .map_err(|error| format!("{} can't be opened: {error}", place.display()))?;
+    tokio::spawn(proof::serve(listener, guard.clone()));
     let odd = |error: zbus::Error| format!("The system bus can't be used: {error}");
     let builder = match &line.bus {
         Some(address) => zbus::connection::Builder::address(address.as_str()),

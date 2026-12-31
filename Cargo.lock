@@ -1429,6 +1429,7 @@ dependencies = [
  "doma-screens",
  "doma-session-manager",
  "doma-toolkit",
+ "doma-who",
  "drm-ffi",
  "image",
  "libc",
@@ -1460,6 +1461,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-changes",
+ "doma-guard",
  "doma-profile",
  "doma-toolkit",
  "futures-util",
@@ -1714,6 +1716,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tracing",
  "zbus",
 ]
 
