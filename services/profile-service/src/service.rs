@@ -356,22 +356,8 @@ impl Service {
     /// Waits for its turn to change something. Only for threads that may wait, as in [`Service::apart`].
     pub fn write(&self) -> Result<Writer<'_>> {
         let turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let folder = self.places.profile.join(".git");
-        let lock = match folder.is_dir() {
-            true => {
-                let path = folder.join("doma.lock");
-                let lock = File::options()
-                    .create(true)
-                    .truncate(false)
-                    .write(true)
-                    .open(&path);
-                let lock = lock.map_err(Failure::io(&path))?;
-                rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive)
-                    .map_err(Failure::os(&path))?;
-                Some(lock)
-            }
-            false => None,
-        };
+        let folder = doma_history::git_folder(&self.places.profile)?;
+        let lock = folder.map(|folder| folder.lock("doma.lock")).transpose()?;
         let writer = Writer {
             service: self,
             _turn: turn,

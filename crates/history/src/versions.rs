@@ -1,6 +1,6 @@
 //! The timeline: every commit is a version, with its message, its computer and what it changed.
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, at, at_os};
 use crate::repository::{Repository, Turn, refs};
 use crate::setups::{Loaded, Seen};
 use crate::step::Step;
@@ -8,6 +8,8 @@ use crate::tree::{Entry, Id, Name, Store, Tree};
 use crate::visit::travels;
 use doma_bus::types::{GitAuthor, Reach, Version};
 use doma_profile::{Activation, Difference, Setup, differences};
+use rustix::fs::RenameFlags;
+use std::io::ErrorKind::{AlreadyExists, NotFound};
 use std::sync::Arc;
 
 /// Says which computer made a version. The last line of its message.
@@ -563,40 +565,34 @@ impl Repository {
 
     /// Git edits a private copy while its usual config lock is held. Both fields change together.
     pub fn set_author(&self, author: &GitAuthor) -> Result<()> {
-        use crate::error::at;
-        use std::fs;
-        use std::os::unix::fs::OpenOptionsExt;
+        const LOCK: &str = "config.lock";
         if let Some(why) = author.problem() {
             return Err(Error::InvalidAuthor(why));
         }
         let turn = self.turn()?;
         let git = turn.git();
-        let config = git.dir.join("config");
-        let lock = git.dir.join("config.lock");
-        let acquire = || -> Result<fs::File> {
+        let gits = git.folder()?;
+        let acquire = || -> Result<std::fs::File> {
             // Git also takes a lock while it edits our copy. A power cut can leave either one.
-            if git.dir.join("config.lock.lock").exists() {
+            if gits.has("config.lock.lock") {
                 return Err(Error::Busy(git.work.clone()));
             }
-            fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&lock)
-                .map_err(|error| {
-                    if error.kind() == std::io::ErrorKind::AlreadyExists {
-                        Error::Busy(git.work.clone())
-                    } else {
-                        at(&lock)(error)
-                    }
-                })
+            gits.create(LOCK, 0o600).map_err(|error| match error {
+                Error::Io { error, .. } if error.kind() == AlreadyExists => {
+                    Error::Busy(git.work.clone())
+                }
+                error => error,
+            })
         };
         let mut out = match acquire() {
             Err(Error::Busy(_)) if self.remove_stale_locks(false) => acquire()?,
             result => result?,
         };
+        let lock = gits.path().join(LOCK);
         let write = || -> Result<()> {
-            let mut original = fs::File::open(&config).map_err(at(&config))?;
+            let config = gits.path().join("config");
+            let there = gits.read_file("config")?;
+            let mut original = there.ok_or_else(|| at(&config)(NotFound.into()))?;
             std::io::copy(&mut original, &mut out).map_err(at(&lock))?;
             drop(out);
             for (key, value) in [("user.name", &author.name), ("user.email", &author.email)] {
@@ -606,11 +602,12 @@ impl Repository {
                     .args(["--replace-all", key, value.trim()])
                     .run()?;
             }
-            fs::rename(&lock, &config).map_err(at(&config))
+            gits.rename(LOCK, &gits, "config", RenameFlags::empty())
+                .map_err(at_os(&config))
         };
         let result = write();
         if result.is_err() {
-            let _ = fs::remove_file(&lock);
+            let _ = gits.remove(LOCK);
         }
         result
     }

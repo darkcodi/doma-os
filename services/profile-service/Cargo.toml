@@ -26,6 +26,7 @@ doma-build-server = { path = "../build-server" }
 doma-downloads.workspace = true
 doma-guard.workspace = true
 doma-history.workspace = true
+doma-key-programs.workspace = true
 doma-keys.workspace = true
 doma-permissions.workspace = true
 doma-pictures.workspace = true
