@@ -73,12 +73,13 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 ### The 24 words
 
-The first sign-in makes Doma Keys by itself, without a question. But until you have typed the 24 words, your entries are only on this computer, and one forgotten password would lose them. So the first key, import or login that you put in leads to the words. **Until they are typed, no file goes:** an SSH key that moves in also stays in its old file, and the window says so. **Tools › Computers…** takes the words of the paper that you have from your [recovery key](SECURITY.md#secrets), so there is one paper for everything.
+The first sign-in makes Doma Keys by itself, without a question. But until you have typed the 24 words, your entries are only on this computer, and one forgotten password would lose them. So the first key, import or login that you put in leads to the words. **Until they are typed, no file goes:** an SSH key that moves in also stays in its old file, and the window says so. **Tools › Computers…** takes the words of the paper that you have from your [recovery key](SECURITY.md#secrets), and makes new ones if you have none. **There is one paper for everything:** whichever words you type here also become the recovery key of your profile. Earlier versions in your repository still need the paper from before, and the window says so. A paper has a mark such as *7C42 9B16 D830*, so you can tell two of them apart.
 
 - **A second computer** needs the words, or a yes on the first one, where both show the same 12 digits.
-- **A lost computer:** **Remove** makes a new key. The lost one can read nothing that comes after that. **To look at** first asks you to take its SSH key away at GitHub, and then lists the passwords to change, the important ones first. It can't make the lost computer forget what it has. If its disk is encrypted and it was off, nobody can read them, and one click says so for all.
-- **A new computer** shows whose entries it has found, when they were written, and which computers are in there: *Are these all yours?*
-- **Both are lost:** a new computer needs the words and the address of your repository. For that, the setup offers a button that lets the words read the repository at GitHub. **Whoever finds the paper with the address on it has everything.** You can leave the address out and remember it.
+- **A lost computer:** **Remove** makes a new key. The lost one can read nothing that comes after that. **To look at** first asks you to take its SSH key away at GitHub, which Doma can do itself if the token of `gh` is in Doma Keys, and then lists the passwords to change, the important ones first. It can't make the lost computer forget what it has. If its disk is encrypted and it was off, nobody can read them, and one click says so for all.
+- **A new computer** shows whose entries it has found, when they were written, and which computers are in there: *Are these all yours?* If it has the name of a computer in there, it takes the place of that one, and a box says that the other one was lost or stolen.
+- **Both are lost:** a new computer needs the words and the address of your repository. After you have typed the words for the first time, **Let the paper find your repository** lets them read it at GitHub. The [setup](INSTALLER.md) has a field for them right below the address: they open the repository, the passwords of your profile and Doma Keys, all with one typing. **Whoever finds the paper with the address on it has everything.** You can leave the address out and remember it.
+- **The paper is lost, or somebody has seen it:** **Make new words…** in the same window. The old words then open nothing that comes afterwards.
 
 If your repository can be read by everybody, nothing leaves the computer. Doma checks that each time before it sends. A server that only speaks SSH can't be asked, so there you tick *Only I can read this repository*.
 
@@ -95,11 +96,13 @@ A passkey signs you in at a website with a click, and there is no password that 
 
 ### Git, `gh` and SSH
 
-- **SSH keys** move in with a button in the window. Doma tries the key, then takes the private file away and leaves the `.pub`. Your `~/.ssh/config` works unchanged. Doma's own key for your profile, `~/.ssh/doma_ed25519`, always stays in its file.
+- **SSH keys** move in with a button in the window. Doma signs in with the key at a server that takes it, then removes the private file and leaves the `.pub`. If the server can't be reached, the file stays, and you can move it again later. Your `~/.ssh/config` works unchanged. Only `ssh -i ~/.ssh/work` needs the end `.pub` from then on.
+- **Doma's own key for your profile,** `~/.ssh/doma_ed25519`, always stays in its file. If you have chosen another key for that, Doma goes back to its own first, and that one has to be at your Git host already.
 - **The window names the server** only if that has proven who it is. The branch and the number of commits are what Git says. A yes counts for this key, this account and the key of this server, and for no other.
-- **What you type yourself** needs no window: `ssh`, `git push`, and what `gh` does every day. It is good for one sign-in at the server that you typed. A hook of the project could take that one, and the next asks.
-- **Signing commits** is off. A box at each SSH key turns it on, and `git commit` then needs Doma Keys. A yes for pushing covers it.
-- **Nobody there?** The question closes after 100 seconds, because GitHub hangs up soon after. A balloon says what was wanted. It has no **Allow**, because another program could fake that click.
+- **What you type yourself** needs no window: `ssh`, `scp`, `git push`, and what `gh` does every day. It is good for one sign-in at the server that you typed. A hook of the project could take that one, and the next asks. `ssh` through another computer (`ProxyJump`) asks for that one, too. So does a `git` or `ssh` that isn't the one of the system or of your apps, such as another version in `nix develop`.
+- **Signing commits** is off. A box at each SSH key turns it on, on all of your computers. `git commit` and `git tag -m` then need Doma Keys. What you type needs no window, and a yes for pushing covers the rest. Your own settings for signing stay and go first.
+- **`ssh-add FILE`** puts a key in, too, after a question. The file stays where it is.
+- **Nobody there?** The question closes after 100 seconds, because GitHub hangs up soon after. A balloon says what was wanted, also if the screen was locked. It has no **Allow**, because another program could fake that click.
 - **While it is locked,** `ssh` still sees your keys, under names such as *PC, in Doma Keys, which is locked*. So an agent doesn't think that its key is wrong and make another one.
 - **`ssh -A`:** requests that come from another computer are always refused, and are in the log.
 - **`gh`** has one token for everything. **Everything it starts, for 4 hours** covers reading, and issues, pull requests, comments, labels, releases and runs. Everything else asks each time and says what it is, such as adding a key, inviting somebody or making a repository public. Doma reads that from the request itself. `cargo publish` asks each time, too.
@@ -124,7 +127,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 | `doma keys move gh`, `move cargo`, `move .env` | Moves tokens and keys out of their files, and says what it changes. `--back` puts them back, and `--dry-run` changes nothing | As `add`. The way back always |
 | `doma keys unlock`, `doma keys lock` | Opens it with your password, also over SSH, and closes it | |
 
-**What `run` is good for:** no value lies in a file, and none stands in what an agent reads and keeps. Where the output goes into a pipe or a file, each value in it is *<hidden by Doma Keys>*. Values with fewer than 6 letters aren't hidden, and a program that writes one in another way, such as in Base64, shows it. **It doesn't keep values away from the program that it starts,** or from others of yours that look into it.
+**What `run` is good for:** no value lies in a file, and none stands in what an agent reads and keeps. If the command crashes, systemd hears nothing of it, because it would write all values into the journal. `ulimit -c unlimited` inside of the command brings that back. Where the output goes into a pipe or a file, each value in it is *<hidden by Doma Keys>*. Values with fewer than 6 letters aren't hidden, and a program that writes one in another way, such as in Base64, shows it. **It doesn't keep values away from the program that it starts,** or from others of yours that look into it.
 
 **A `.env` after a move** has a line such as `DATABASE_URL=doma://shop/DATABASE_URL`. Libraries that read such files leave a value alone that is in the environment already, so `doma keys run` in front of the command is all that changes. Docker Compose with `env_file` reads the line as it is.
 
@@ -132,7 +135,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 
 `security.doma-keys = false` in the profile removes the add-on, the SSH agent and the way for `gh`, after an activation. The window, `doma keys` and the passwords of apps go on working, because apps have no other place for them. `keys.firefox = false` turns off only the add-on. With `keys.close-with-screen = false`, it stays open while the screen is locked. **Tools › Options…** in the window has these three switches.
 
-**Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. This counts for each of your computers, because the setting travels.
+**Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place. It never writes over a file, takes nothing out of Doma Keys, and can be done twice. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. This counts for each of your computers, because the setting travels.
 
 ### If something is wrong
 
@@ -247,7 +250,7 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `slots.json`, `slots.last.json` | `{"version": 1, "slots": […]}`: M for each password that opens it. Memory and rounds of Argon2, a salt of 16 bytes, M sealed with `doma-keys slot 1` and these three numbers, and the start of the computer in which it was made. The second file is the last one that a sign-in has used. If the first one is gone, empty or cut off, it opens with the second, and the first is written again |
 | `for-the-words` | M, encrypted for the recovery key. So the words also bring back the passwords of apps on this computer |
 | `computer`, `trusts`, `vault-key`, `seen` | The key of this computer from `crates/secrets`, whose keys it trusts, V with its generation, and which set it has seen last. All sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut in the middle of a removal closes nothing |
-| `set/` | The same files as in the repository |
+| `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
 | `one-password.sealed` | The sign-in at 1Password, and which version of each item is here. Sealed with P, and it never leaves this computer |
@@ -326,7 +329,7 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 | Apps, over the Secret Service | The name of the program or script without its path. If that says nothing, as for Java, the group of the session | What they have saved themselves, and what oo7 had if the name fits | What another one has saved, all of it with one question |
 
 - **"Doma's own file"** is what [the guard](SECURITY.md#becoming-root) finds out as root, with `Guard::who`: the same file on the disk as in an installed system, nothing loaded into it, and **the session manager** has started it. A start by systemd isn't enough, because every program can ask systemd for one, with a false desktop around it that clicks by itself.
-- **Typed** is only `ssh`, `ssh` below `git`, `ssh-keygen` below `git`, and `gh`, each of them the system's own file or an app of your profile, and nothing in between. It is good for one sign-in, at a server that has proven itself and to which the typed words lead. `rights.rs` has the chains that look like it and aren't.
+- **Typed** is only `ssh`, also below `scp`, `sftp` and `rsync`, `ssh` and `ssh-keygen` below `git`, and `gh`, each of them the system's own file or an app of your profile, and nothing in between. It is good for one sign-in, at a server that has proven itself and to which the typed words lead. `rights.rs` has the chains that look like it and aren't.
 - **A token goes only where its entry says.** A project can call its own registry `crates-io`, or bring settings that send Git somewhere else. So `cargo` and Git name the server that they are about to ask, and for another one than in the entry nobody gets anything, and nobody is asked.
 - **Whatever touches an entry that is there** asks and names that one by its own title. A program can't say where an entry belongs, whether it asks or whether it signs, and it hears only after a yes that another value is there. Otherwise it could try passwords.
 - **The window checks the other half:** its connection to the desktop has to come from the session manager, too. It can't be debugged. Menu commands over `desktop.sock` come only from the real Search, so no program can click **Copy** from outside.
@@ -344,9 +347,24 @@ The service asks through [the guard](SECURITY.md#becoming-root), which has a win
 - **Passwords of apps** are one question for all of one app: *curl wants to have the passwords of Chromium.* If nobody knows which app has saved something, the window says *Afterwards: It gets this one without a question*, and offers no time.
 - **The title and the sentence have only what is certain:** the entry, its server, and what the kernel says. What the program says about itself stands behind *It says:*.
 - **The process is held by the kernel** (`SO_PEERPIDFD`) from the moment it connects, so its number can't go to another one.
-- **What is proven, and what is only said:** `ssh` hands over a signature of the server at the start (`session-bind@openssh.com`), and what it wants signed later belongs to that connection. For a commit, the service compares the text with the checksum. Branches, numbers and commands are only said.
+- **What is proven, and what is only said:** `ssh` hands over a signature of the server at the start (`session-bind@openssh.com`), and what it wants signed later belongs to that connection. For a commit, the service compares the text with the checksum. What a server is asked to do stands in the words of `ssh`, which the kernel keeps, and only exactly what Git sends counts as a push or a fetch. Branches and numbers are only said, by `doma-key-look`.
+- **The name of a server** comes from `known_hosts`, where every program can write. So the keys of GitHub, GitLab and Codeberg are built in, and nobody else is called like that. If one of them gets another key, the window says *a server* and offers only **Once**, until an update of Doma knows it.
+- **A program that only has the name `ssh`** can do something else than its words say. Its question says *sign in* and not *push*, except at those three, where Git is all there is.
 - **The log is the guard's,** `Kind::Key`: `program` has the short words (*Push to github.com*), `what` the exact ones, `used` the entry, and `item` its number with the sort of use. Lines about logins, notes and apps are `private`: only a real part of Doma reads them, or `doma` typed in a terminal. `seen` says that the program got the value itself. `doma hit` reads that after a bad crate: what was seen has to be replaced.
 - **The log and "used last" stay on this computer.** Otherwise each use would be a commit.
+
+## SSH and Git
+
+- **The agent is Doma's own code** (`crates/key-programs/src/agent.rs`), about 200 lines, and the cryptography is what Doma has for TLS already. It signs with Ed25519, RSA, ECDSA and the new `mldsa44-ed25519` of OpenSSH 10.6. It signs nothing but sign-ins and what `ssh-keygen -Y sign` makes, because nobody could say what a yes to anything else means.
+- **It hears only the program that has connected.** Every message is from that process (`SO_PASSCRED`), and who that is gets looked at again for each signature, because a program can turn into another one.
+- **The order of the keys:** first the one that this server took last, then those with its name under **Website**. At GitHub, the first key that fits decides which account it is. **A key from a vault of 1Password that you share** comes last, asks once at each server even if you have typed the command, and the window names the vault.
+- **A key has one form in here:** a file of OpenSSH without a passphrase and without a name, which is always the same text for the same key. Its origin is `ssh:SHA256:…`. So a key that both computers have is one entry.
+- **Moving in** (`move_in.rs`) lets `ssh-add` read the file, whatever form it has, and hand the key to an agent that is there only for that. To try the key, `ssh` gets nothing but the public half and the way to Doma Keys. So a server that lets it in has proven that the file isn't needed any more.
+- **Signing commits:** the service writes the public half of the key whose box is on into `/run/doma-keys-git/config`, and `/etc/gitconfig` includes that file. Nothing of yours is changed. `git log --show-signature` knows the signatures by the file `signers` beside it.
+- **What stays in its file:** keys on a security key and certificates. `ssh-add -t` is refused, because nobody here would keep that time. `AddKeysToAgent yes` brings nothing in, or each `ssh` would ask.
+- **The profile service asks nobody:** its `ssh` has no agent. A source over SSH that only your own key opens can't be fetched once that key is in here.
+- **Programs find the agent by `SSH_AUTH_SOCK`,** which is set at the sign-in. So after the update that brings Doma Keys, they find it from the next sign-in on. An agent of your own that is there already stays.
+- **Rooms** have no agent.
 
 ## Between `gh` and GitHub
 
@@ -379,11 +397,12 @@ The token goes only to `api.github.com` and `uploads.github.com`. A request with
 
 **The set is under `refs/doma/keys`** in the repository of the profile, and not a branch: an older Doma would take a branch for the profile, and going back in [History](DESIGN.md#history) must not bring back old passwords.
 
-1. **The profile service carries it,** and the service believes nothing that it brings. It gets the set (`Exchange`), hears what it should be instead, and sends that as one commit on top, never forced. If the other computer was faster, it starts again.
-2. **When:** 30 seconds after a real change (`Send`), at least two minutes apart. A use is no change. It looks at the sign-in, after sleeping and unlocking, when the network comes back, when the window opens, and at the sign-out. Nothing repeats by itself, and a metered connection waits.
+1. **The profile service carries it,** and the service believes nothing that it brings. It gets the set (`Exchange`), hears what it should be instead, and sends that as one commit on top, never forced. If the other computer was faster, it starts again. The code is `services/profile-service/src/carrier.rs`, `services/keys/src/travel.rs` and `crates/vault/src/take_in.rs`.
+2. **When:** 30 seconds after a real change (`Send`), at least two minutes apart, and at the sign-out at once. A use is no change. It looks (`Look`) after opening, so at the sign-in and after unlocking, when the window opens, after sleeping, and when a network comes back that was missing. Nothing repeats by itself. On a metered connection, changes wait, and only a look that somebody has asked for goes. What was changed right before the screen was locked is sealed for the way at that moment and still leaves, as long as nobody else has sent something meanwhile.
 3. **Two changes become one** without a question. Another field each, and both count. The same field, and the newer value counts, with the other one first under **Earlier values**. A wrong clock can't undo a change, because each change is later than all before it in that entry.
-4. **The same thing twice is one entry:** two computers that both took over `gh` or the project `shop` before they knew of each other. Entries of one kind with the same origin become one, and so do logins with the same site, name and password. The value that loses is the first under **Earlier values**, and **To look at** says so once.
-5. **Private:** `send_sealed` in `crates/history` asks the server as a stranger before each send. If nobody can tell, nothing is sent.
+4. **The same thing twice is one entry:** two computers that both took over `gh` or the project `shop` before they knew of each other. Entries of one kind with the same origin become one, and so do logins with the same site, name and password, and the same SSH key. The entry with the smaller number stays, so both computers choose the same one. The value that loses is the first under **Earlier values**, and **To look at** says so once. The other entry keeps its content for 30 days without showing it, because a third computer may have put something into it at the same moment. Two SSH keys that only had the same file name stay two, and so do two items that 1Password has under two numbers.
+5. **Private:** `send_sealed` in `crates/history` asks the server as a stranger before each send. If nobody can tell, nothing is sent. A folder or a USB drive has no strangers.
+6. **Both began before they knew of each other:** with the same words, they become one set by themselves. The one that finds the other's set can't open it yet, so it only adds itself to the list, and the other one encrypts the key for it. With two papers, nothing happens before the owner types the words of the one that was there first.
 
 The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git host, 1`). GitHub gets its public half once as a deploy key that can only read. That is how a new computer reads the repository with nothing but the paper.
 
@@ -391,11 +410,13 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 **An encrypted copy is the same set in one file,** with the same signatures. So nobody can swap it for one that sends a login somewhere else. It comes back through the same code as the repository.
 
-**Removing a computer** asks for the 24 words, because a new computer believes only what they have signed. Without the paper at hand it goes on at once, and **To look at** asks for the words later. Each computer signs what it writes.
+**Removing a computer** needs no words. A new computer believes what the words have signed, and what a computer has signed that they have let in, or one that was let in by such a computer. **To look at** asks for the words only if that chain is broken: when the last computer is gone that they have let in themselves. Even then, nobody is locked out. A new computer opens the set with the words and says first that it can't tell whose it is.
+
+Each computer signs the set that it writes, because the key alone isn't enough: a removed computer has the one from before. What was sealed with an earlier key counts only in a set that a computer has signed that is still on the list. The same new key is made when a computer comes in under a name that is in the list already, and when the words are changed.
 
 **30 days after deleting** count from when this computer first saw it, and not only by the clock of the other one.
 
-**A new installation** types the words once. The setup reads the repository with them and leaves the key for the first sign-in in `/var/lib/doma-keys/arrive`. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
+**A new installation** types the words once. The setup reads the repository with them, comes in as a new computer while the disk is still whole, and leaves that for the first sign-in in `/var/lib/doma-keys/arrive`, sealed with the password of the account (`crates/vault/src/arrive.rs`). The words are in none of it. The new computer's own SSH key still has to be added at the Git host, before it can send something: the words can only read. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
 
 **Passwords of apps stay here.** They open data that is only on this computer.
 
@@ -490,9 +511,10 @@ The service takes about 5 MB and never wakes up by itself, unless you have signe
 - **Windows and programs** are built against the made-up Doma Keys (`doma_keys::fake`): in a test in memory, or over sockets in the folder that `DOMA_KEYS` names. It asks no guard and writes nothing to the disk. On a virtual screen, `doma-fake keys` is the made-up one, and `doma-fake keys-wish lock` lets something happen in it.
 - **A finished build on a virtual screen** finds no Doma Keys, and never the one of the computer that it runs on.
 - **The update from oo7** is tried with the real oo7, PAM and message bus in `services/keys/trial/apps.nix`, in the middle of a session and back again. `trial/box` runs Chromium, Signal, VSCodium and `gh` against the Secret Service of Doma Keys, without a network.
+- **SSH and Git** are the real ones in `services/keys/tests/ssh.rs`, with somebody who types in a real terminal and servers on this computer. `services/keys/trial/ssh` tries them with the real guard, which runs as root, and with systemd's sockets.
 - **The sign-in** is tried with the real PAM, greetd, logind and `passwd` in a small machine that is made in a minute, without root on your computer: `services/keys/trial/try.sh`. `vm-keys` does it with all of Doma.
 - **The service** is tried without its sockets in `services/keys/tests`: a folder, a made-up guard, and something that holds files as systemd does.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
 - **`gh`, Cargo and Git** are the real ones in the tests, with a made-up GitHub, a made-up registry and a made-up server. The build server has no `gh`, so that test says what to do.
 
-**Nobody has tried yet:** a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a push to the real GitHub out of Doma Keys, a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.

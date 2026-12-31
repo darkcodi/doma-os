@@ -153,11 +153,7 @@ async fn the_entries_of_one_computer_come_to_the_other_one() {
     // Nothing in the repository, in the profile or in a log says what it is.
     for both in [&pc, &laptop] {
         both.pc.never_shows(SECRET);
-        assert!(
-            both.computer
-                .git(&["log", "--all", "--format=%s"])
-                .is_empty()
-        );
+        assert_eq!(both.computer.git(&["branch", "--all"]), "");
     }
     let all = git(&host, &["log", "--format=%an %s %b", "refs/doma/keys"]);
     assert!(

@@ -330,7 +330,14 @@ impl Service {
         };
         match self.guard.ask(&question, by.process.as_ref()) {
             answer if answer.is_yes() => Ok(()),
-            answer => Err(no(answer, is_open)),
+            answer => {
+                let why = no(answer, is_open);
+                if let Refusal::Nobody | Refusal::Locked = why {
+                    let said = doma_keys::unanswered(&question, &by.by);
+                    self.desk.tell(Event::Unanswered { said });
+                }
+                Err(why)
+            }
         }
     }
 
@@ -509,6 +516,15 @@ impl Core for Service {
             return Ok(app);
         }
         inside.open()?.details(id).ok_or(Refusal::NoSuchEntry)
+    }
+
+    fn has(&self, id: &Id, field: &str, value: &Secret) -> bool {
+        let mut inside = self.inside();
+        let Ok(open) = inside.open() else {
+            return false;
+        };
+        let own = open.vault.get(&path(id)).and_then(|entry| entry.get(field));
+        own.is_some_and(|own| Secret::new(own) == *value)
     }
 
     fn takes(&self, server: &str) -> Option<Id> {
@@ -818,6 +834,10 @@ impl Core for Service {
 
     fn offer(&self, offer: Offer) -> Option<usize> {
         self.desk.offer(offer)
+    }
+
+    fn add_rows(&self, offer: u64, more: Vec<doma_keys::firefox::Choice>) {
+        self.desk.add_rows(offer, more);
     }
 
     fn close(&self, offer: u64) {

@@ -123,7 +123,7 @@ impl Program<'_> {
         Some(told.host.clone())
     }
 
-    fn server(&self, by: &Asker, seen: &Seen, key: Option<&[u8]>, user: &str, id: &Id) -> Server {
+    fn server(&self, by: &Asker, seen: &Seen, key: Option<&[u8]>, user: &str, row: &Row) -> Server {
         let said = match (&seen.look.told, &seen.told) {
             (Some(place), _) => place.host.as_str(),
             (None, Some(told)) => told.host.as_str(),
@@ -146,17 +146,19 @@ impl Program<'_> {
             Self::is_at(place, &server) && (place.user.is_empty() || place.user == user)
         });
         let name = Self::named(seen, &server);
+        let is_new = self.core.takes(&used_at(user, &server, &row.id)).is_none();
         Server {
             is_proven: name.is_some(),
-            is_new: self.core.takes(&used_at(user, &server, id)).is_none(),
-            is_meant,
+            is_new,
+            // A key that somebody else may have put there asks once at each server, also if the owner has typed it.
+            is_meant: is_meant && !(is_new && !row.shared.is_empty()),
             name: name.unwrap_or_else(|| said.into()),
             key: server,
         }
     }
 
-    fn sign_in(&self, by: &Asker, seen: &Seen, key: Option<&[u8]>, user: &str, id: &Id) -> Use {
-        let server = self.server(by, seen, key, user, id);
+    fn sign_in(&self, by: &Asker, seen: &Seen, key: Option<&[u8]>, user: &str, row: &Row) -> Use {
+        let server = self.server(by, seen, key, user, row);
         let user = user.to_owned();
         // Any program can be called `ssh` and have these words, and then do something else at a server. At GitHub there is nothing else.
         let is_sure = by.who.programs.first().is_some_and(|ssh| ssh.of_system)
@@ -256,6 +258,8 @@ impl Store for Program<'_> {
             let is_for_it = name.is_some_and(|name| row.websites.iter().any(|at| host(at) == name));
             match (Some(&row.id) == took.as_ref(), is_for_it) {
                 (true, _) => 0,
+                // Somebody else could have put it there, for a server where the owner has a key of their own.
+                _ if !row.shared.is_empty() => 3,
                 (_, true) => 1,
                 _ => 2,
             }
@@ -291,7 +295,7 @@ impl Store for Program<'_> {
         }
         let what = match asked.what {
             agent::Use::SignIn { user, server } => {
-                self.sign_in(&by, &seen, server.as_deref(), user, &row.id)
+                self.sign_in(&by, &seen, server.as_deref(), user, &row)
             }
             agent::Use::Signature { purpose, hash, sum } => {
                 self.signature(&seen, purpose, hash, sum, &row.id)

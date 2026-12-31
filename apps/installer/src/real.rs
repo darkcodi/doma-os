@@ -214,8 +214,16 @@ impl Engine for Real {
         self.run(job, |installer, job| installer.git_key(job))
     }
 
-    fn versions(&self, address: &str, job: &Job) -> Result<Vec<Version>, Trouble> {
-        let versions = self.run(job, |installer, job| installer.versions(address, job))?;
+    fn versions(
+        &self,
+        address: &str,
+        words: Option<&Secret>,
+        job: &Job,
+    ) -> Result<Vec<Version>, Trouble> {
+        let words = words.map(secret);
+        let versions = self.run(job, |installer, job| {
+            installer.versions_with(address, words.as_ref(), job)
+        })?;
         let versions = versions.into_iter().map(|version| Version {
             when: moment(&version.time),
             id: version.id,
@@ -223,6 +231,18 @@ impl Engine for Real {
             computer: version.computer,
         });
         Ok(versions.collect())
+    }
+
+    fn keys(&self, words: &Secret, job: &Job) -> Result<Option<KeysThere>, Trouble> {
+        let words = secret(words);
+        let there = self.run(job, |installer, job| installer.keys(&words, job))?;
+        Ok(there.map(|there| KeysThere {
+            entries: there.entries,
+            by: there.by,
+            when: there.at.map(|at| moment(&at)).unwrap_or_default(),
+            computers: there.computers,
+            is_vouched: there.is_vouched,
+        }))
     }
 
     fn read_version(&self, address: &str, version: &str, job: &Job) -> Result<Offer, Trouble> {
@@ -279,6 +299,7 @@ impl Engine for Real {
             passphrase: order.passphrase.as_ref().map(secret),
             recovery_key: order.recovery_key.as_ref().map(secret),
             push: order.push,
+            keys: order.keys.as_ref().map(secret),
         };
         let installed = self.run(job, |installer, job| {
             let confirmed = installer.confirm(order)?;

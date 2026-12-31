@@ -552,7 +552,7 @@ mod tests {
             assert_eq!(entry.elsewhere(ITEM).unwrap().text, "account/vault/item");
             assert!(entry.elsewhere("common/password").is_none());
             assert_eq!(entry.elsewhere("state").unwrap().text, "gone");
-            assert!(!serde_json::to_string(&entry).unwrap().contains("one"));
+            assert!(!serde_json::to_string(&entry).unwrap().contains("\"one\""));
         }
         entry.bring_back(at(3, "pc"));
         assert!(entry.deleted().is_none() && !entry.is_erased());

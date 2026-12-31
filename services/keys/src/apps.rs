@@ -70,8 +70,8 @@ pub struct Apps {
     core: Arc<dyn Core>,
     /// Whether passwords of apps are open.
     open: watch::Sender<bool>,
-    /// Whether what oo7 had is still on its way in here.
-    comes: watch::Sender<bool>,
+    /// How many desks have brought something of oo7 that isn't in here yet.
+    comes: watch::Sender<usize>,
     patience: Duration,
     sessions: Mutex<HashMap<OwnedObjectPath, Arc<Session>>>,
     /// Which sessions and prompts each program has.
@@ -208,7 +208,7 @@ impl Apps {
         let apps = Arc::new(Apps {
             patience,
             open: watch::Sender::new(core.status().apps_open),
-            comes: watch::Sender::new(false),
+            comes: watch::Sender::new(0),
             sessions: Mutex::default(),
             left: Mutex::default(),
             given: Mutex::default(),
@@ -248,7 +248,7 @@ impl Apps {
         let old = files.filter_map(|file| read(File::from(file)));
         let old: Vec<OldFile> = old.collect();
         // Nobody hears anything before that is done. The desk can be here before somebody has signed in, and then it waits, too.
-        self.comes.send_replace(true);
+        self.comes.send_modify(|count| *count += 1);
         let apps = self.clone();
         tokio::spawn(async move {
             let opened = apps.open.subscribe().wait_for(|open| *open).await.is_ok();
@@ -256,7 +256,7 @@ impl Apps {
             if opened && let Err(why) = beside(move || core.take_old(old)).await {
                 tracing::error!("What oo7 has isn't taken over: {why}");
             }
-            apps.comes.send_replace(false);
+            apps.comes.send_modify(|count| *count -= 1);
         });
 
         // The bus belongs to the owner, and lets nobody else in. Whoever has opened this connection was the owner.
@@ -306,7 +306,7 @@ impl Apps {
         let (mut open, mut comes) = (self.open.subscribe(), self.comes.subscribe());
         let opens = async {
             open.wait_for(|open| *open).await?;
-            comes.wait_for(|comes| !*comes).await.map(drop)
+            comes.wait_for(|count| *count == 0).await.map(drop)
         };
         match tokio::time::timeout(self.patience, opens).await {
             Ok(Ok(())) => Ok(()),
