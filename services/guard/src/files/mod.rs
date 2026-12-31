@@ -209,6 +209,8 @@ struct Round {
     files: BTreeSet<String>,
     /// A link is on the way to these.
     linked: Vec<PathBuf>,
+    /// What was at these places, because it can be something else before anybody waits for that.
+    seen: Vec<(PathBuf, Option<FileId>)>,
     /// Where the links lead now, by the names on the list.
     links: BTreeMap<String, PathBuf>,
     /// Where they led before, if that isn't there now.
@@ -218,6 +220,13 @@ struct Round {
     troubles: BTreeMap<String, String>,
     /// Something that Doma protects by itself can be there and isn't seen.
     is_hidden: bool,
+}
+
+impl Round {
+    fn waits_for(&mut self, place: PathBuf, was: Option<FileId>) {
+        self.seen.push((place.clone(), was));
+        self.missing.push(place);
+    }
 }
 
 /// Files that were picked, and who may open them.
@@ -1020,12 +1029,14 @@ impl Files {
         if let (At::Listed { .. } | At::Before(_), Some(Place::Here(place))) = (&asked.at, &found)
             && !place.is_folder
         {
-            round.missing.extend([whole.clone(), place.path.clone()]);
+            round.waits_for(whole.clone(), Some(place.id));
+            round.waits_for(place.path.clone(), Some(place.id));
             round.files.insert(asked.list.clone());
         }
         match (&asked.at, found) {
             (At::Listed { .. }, Some(Place::Here(place))) => {
                 if place.path != whole {
+                    round.seen.push((whole.clone(), Some(place.id)));
                     round.linked.push(whole);
                     if let Some(other) = self.is_on_another(&asked, &place.path) {
                         let words = doma_guard::files::in_words(&other);
@@ -1042,7 +1053,9 @@ impl Files {
             (At::Before(_), Some(Place::Here(place))) if place.path != whole => {}
             (_, Some(Place::Here(place))) => round.places.push((asked, place)),
             (At::Kept, Some(Place::Missing)) => {
-                round.missing.extend(self.home.kept_at(&asked.place));
+                if let Some(place) = self.home.kept_at(&asked.place) {
+                    round.waits_for(place, None);
+                }
             }
             // What is shown says what is wrong.
             (At::Kept, _) => {}
@@ -1050,12 +1063,12 @@ impl Files {
             (At::Trash(_) | At::Picked, _) => {}
             (At::Before(name), Some(Place::Missing)) => {
                 round.lost.push((name.clone(), whole.clone()));
-                round.missing.push(whole);
+                round.waits_for(whole, None);
             }
             (At::Before(_), Some(Place::Not(_))) => {}
             (At::Listed { .. }, Some(Place::Missing)) => {
                 round.linked.push(whole.clone());
-                round.missing.push(whole);
+                round.waits_for(whole, None);
             }
             (At::Listed { .. }, Some(Place::Not(why))) => {
                 round.linked.push(whole);
@@ -1103,9 +1116,10 @@ impl Files {
                 round.troubles.entry(asked.list.clone()).or_insert(why);
             }
         }
-        let (missing, linked) = (
+        let (missing, linked, seen) = (
             std::mem::take(&mut round.missing),
             std::mem::take(&mut round.linked),
+            std::mem::take(&mut round.seen),
         );
         let files = self.clone();
         let done = tokio::task::spawn_blocking(move || files.tell(round)).await;
@@ -1115,6 +1129,10 @@ impl Files {
         };
         if let Some(expected) = locked(&self.expected).as_mut() {
             expected.wait_for(&missing, &linked);
+            // Whoever makes a folder and at once another one in there is quicker than this.
+            if expected.is_late(&seen) {
+                self.wakes.places.notify_one();
+            }
         }
         if !searches.is_empty() {
             let files = self.clone();

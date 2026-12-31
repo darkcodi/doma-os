@@ -337,6 +337,8 @@ pub fn trash_of(home: &Home, item: &Path) -> Option<PathBuf> {
 pub struct Expected {
     watch: OwnedFd,
     names: BTreeMap<i32, BTreeSet<OsString>>,
+    /// What [`Expected::is_late`] has said already.
+    late: BTreeSet<(PathBuf, FileId)>,
 }
 
 impl Expected {
@@ -345,6 +347,7 @@ impl Expected {
         Ok(Expected {
             watch: inotify::init(flags)?,
             names: BTreeMap::new(),
+            late: BTreeSet::new(),
         })
     }
 
@@ -407,6 +410,23 @@ impl Expected {
             let _ = inotify::remove_watch(&self.watch, *number);
         }
         self.names = names;
+    }
+
+    /// Whether one of these has come, or is another one, since somebody looked for it. **Ask that after [`Expected::wait_for`],** or nobody looks
+    /// again: what happened before that is no event here. Says it only once for each, because not everything that is there can be found.
+    pub fn is_late(&mut self, seen: &[(PathBuf, Option<FileId>)]) -> bool {
+        let id_of = |path: &Path| {
+            let held = open(path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).ok()?;
+            FileId::of(held.as_fd())
+        };
+        let late = seen.iter().filter_map(|(path, was)| {
+            let now = id_of(path).filter(|now| Some(*now) != *was)?;
+            Some((path.clone(), now))
+        });
+        let late: BTreeSet<_> = late.collect();
+        let is_new = !late.is_subset(&self.late);
+        self.late = late;
+        is_new
     }
 
     /// Whether one of them could be there now.
@@ -552,6 +572,31 @@ mod tests {
         expected.wait_for(&places[1..], &[]);
         fs::create_dir(home.path.join(".ssh")).unwrap();
         assert!(expected.came());
+    }
+
+    /// An app makes `~/.config` and then its own folder in there, while the guard still looks.
+    #[test]
+    fn a_folder_that_comes_during_the_look() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = home(folder.path());
+        let place = home.whole("~/.config/gh");
+        let mut expected = Expected::new().unwrap();
+        expected.wait_for(std::slice::from_ref(&place), &[]);
+        let missing = [(place.clone(), None)];
+        assert!(!expected.is_late(&missing));
+        fs::create_dir_all(&place).unwrap();
+        expected.wait_for(std::slice::from_ref(&place), &[]);
+        assert!(!expected.came(), "nobody would look again");
+        assert!(expected.is_late(&missing));
+        assert!(!expected.is_late(&missing), "that would never end");
+        let Found::Here(found) = find(&home, "~/.config/gh", true) else {
+            panic!("it isn't there");
+        };
+        assert!(!expected.is_late(&[(place.clone(), Some(found.id))]));
+        // Many programs write a new file and put it in the place of the old one.
+        fs::create_dir(home.path.join("new")).unwrap();
+        fs::rename(home.path.join("new"), &place).unwrap();
+        assert!(expected.is_late(&[(place, Some(found.id))]));
     }
 
     /// Any program can have a link lead somewhere else, and the folder that is behind it now has to be protected as well.
