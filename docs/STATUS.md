@@ -76,6 +76,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 | What was seen | Repeated by |
 | --- | --- |
+| `sudo`, `systemctl` and `run0` from a program wait for a click, and what is typed in Terminal runs at once. The 15 minutes end with the program. Many ways around it end with the window or a no, among them a click without a mouse, a terminal that the program opens itself and a program that turns into a part of Doma. Without the guard, the owner still gets root | `vm-guard`, passes |
 | After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | `vm-starts`, passes |
 | Going to a project from an archive asks before its hook starts with Claude Code. In the same Terminal, a push with a key in it asks and stops, and a paste from the internet asks in a tab that is root. All three have the settings of the real modules | By hand, on a virtual screen, with a made-up root and a folder in place of GitHub. The case `terminal.questions` has the two about Git |
 | Something that was put away, a known hole and keys in files speak in the same minute. One balloon follows the other, and each button does its work | The case `notifications.security` |
