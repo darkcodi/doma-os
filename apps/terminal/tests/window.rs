@@ -8,7 +8,7 @@ use std::{
 
 use doma_desktop::ToCompositor;
 use doma_terminal::{APP, Ask, Order, Terminal, Tool, Wish};
-use doma_toolkit::{Cursor, Harness, Input, Mods, MouseButton};
+use doma_toolkit::{Cursor, Cx, Harness, Input, Mods, MouseButton, Start};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -33,6 +33,11 @@ fn shell() -> Vec<String> {
 }
 
 fn with(command: Vec<String>) -> Desk {
+    start(command, true)
+}
+
+/// Without a review, which draws the window in other sizes, too. The terminal then gets those sizes, and forgets what was selected.
+fn start(command: Vec<String>, is_reviewed: bool) -> Desk {
     let folder = tempfile::tempdir().unwrap();
     let own = folder.path().join("Projects");
     std::fs::create_dir(&own).unwrap();
@@ -48,13 +53,17 @@ fn with(command: Vec<String>) -> Desk {
         let why = why.lock().unwrap().clone();
         Box::pin(async { why.map_or(Ok(()), Err) })
     });
-    let app = Harness::new(APP, move |_, cx| {
+    let make = move |_: Start, cx: &mut Cx<_>| {
         let order = Order {
             command: command.clone(),
             folder: Some(own.clone()),
         };
         Terminal::new(order, ask.clone(), cx)
-    });
+    };
+    let app = match is_reviewed {
+        true => Harness::new(APP, make),
+        false => Harness::unreviewed(APP, make),
+    };
     Desk {
         app,
         folder,
@@ -65,7 +74,11 @@ fn with(command: Vec<String>) -> Desk {
 }
 
 fn script(text: &str) -> Desk {
-    with(["sh", "-c", text].map(String::from).to_vec())
+    with(line(text))
+}
+
+fn line(text: &str) -> Vec<String> {
+    ["sh", "-c", text].map(String::from).to_vec()
 }
 
 fn desk() -> Desk {
@@ -275,7 +288,8 @@ fn an_empty_prompt_closes_at_once() {
 
 #[test]
 fn letters_words_and_everything_are_selected() {
-    let mut desk = showing("one two-three four\\nfive six seven\\nand /usr/share/doc here\\n");
+    let lines = "one two-three four\\nfive six seven\\nand /usr/share/doc here\\n";
+    let mut desk = start(line(&format!("printf '{lines}'; exec cat")), false);
     desk.until("here");
     desk.drag((4, 0), (13, 0));
     assert_eq!(desk.copied(), "two-three");
@@ -296,8 +310,9 @@ fn letters_words_and_everything_are_selected() {
     desk.app.type_text("x");
     assert_eq!(desk.copied(), "");
 
-    let mut full = script(
-        "for i in $(seq 399); do printf 'src/main.rs '; done; printf 'ready       '; read x",
+    let mut full = start(
+        line("for i in $(seq 399); do printf 'src/main.rs '; done; printf 'ready       '; read x"),
+        false,
     );
     full.until("ready");
     full.app.double_click(SCREEN);
