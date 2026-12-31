@@ -1,4 +1,5 @@
-//! What Firefox needs from the real service. The rest of that conversation is in `src/firefox/tests.rs`.
+//! What Firefox needs from the real service. The rest of that conversation is in `src/firefox/tests.rs`, and with a real Firefox in
+//! `services/keys-firefox/examples`.
 
 mod common;
 use common::*;
