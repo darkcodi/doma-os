@@ -11,11 +11,9 @@ use std::{fs, iter};
 /// to be there.
 const POLKIT: &str = "nix/modules/session.nix";
 
-/// The other one: the add-on of Doma Keys, because Firefox takes add-ons in nothing else, and the made-up sites that it is tried on.
-const ADD_ON: [&str; 2] = [
-    "services/keys-firefox/addon/",
-    "services/keys-firefox/examples/pages/",
-];
+/// The other one: the add-on of Doma Keys, because Firefox takes add-ons in nothing else. The owner allows it for the add-on itself, and
+/// not for a test of it or a page that it is tried on.
+const ADD_ON: &str = "services/keys-firefox/addon/";
 
 /// These examples.
 const HERE: &str = "crates/fakes/tests/only_rust.rs";
@@ -28,7 +26,7 @@ const ENDINGS: [&str; 10] = [
 fn there_is_only_rust() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut names = files(&root);
-    names.retain(|name| name != HERE && !ADD_ON.iter().any(|folder| name.starts_with(folder)));
+    names.retain(|name| name != HERE && !name.starts_with(ADD_ON));
     assert!(names.iter().any(|name| name == "Cargo.toml"), "{names:?}");
     let mut found = Vec::new();
     for name in &names {

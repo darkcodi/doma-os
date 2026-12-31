@@ -1,4 +1,4 @@
-# The list at a field in Firefox, with made-up keys and Notepad in the place of Firefox. `services/keys-firefox/examples/try.sh` has the real one.
+# The list at a field in Firefox, with made-up keys and Notepad in the place of Firefox.
 schema = 1
 title = "A list from Doma Keys goes away when somebody goes on typing"
 fixture = "temporary-home"
