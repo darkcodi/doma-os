@@ -461,6 +461,9 @@ These details needed a first value before anyone could write code. Nobody has re
 | **If the guard crashes, everything stays protected,** and after the next start of the computer it is open. Root can end it at any time | Nobody may be locked out, and no program may turn it off by making the guard crash | [What happens when](PROTECTED_FILES.md#what-happens-when) |
 | **On a new computer, and right after the update that brings this, nothing is protected for some seconds,** until it is known which programs are the real ones. The same goes when Nix doesn't answer | Otherwise `ssh` and Firefox would be refused as well. From the second start on, it is known at once | [What happens when](PROTECTED_FILES.md#what-happens-when) |
 | **Everything that root has installed counts as code of a program on the list,** and not only what that program needs | Firefox and Telegram load drivers for the graphics card and parts for other languages while they run. They would open nothing for a moment otherwise, and could take their files for gone | [Which program it is](PROTECTED_FILES.md#which-program-it-is) |
+| **All places where a link has led stay protected,** until you take the line off the list | Any program can change a link. If only the last place counted, one command would open your keys after the next start | [The window](PROTECTED_FILES.md#the-window) |
+| **A new version of an isolated app doesn't start while its files are protected and Nix doesn't answer** | Nobody can say whether it is the real one, and whoever holds up Nix would get in otherwise. While nothing is protected, every app starts | [Apps in rooms](PROTECTED_FILES.md#apps-in-rooms) |
+| **Allow... is in Event Viewer, too** | Some refusals bring no balloon, such as `cp key ~/.ssh/`, and had no way to be allowed | [When something is refused](PROTECTED_FILES.md#when-something-is-refused) |
 
 ## To evaluate
 

@@ -37,8 +37,9 @@ A balloon says so: *Refused: your SSH keys. A build script of the project shop w
 - **A backup** such as restic, rclone or rsync can be on the list, because at night nobody is there to click. But it copies files to anywhere, for everybody who starts it, and the window says so. Backups that run in Python, such as Borg, only get the 4 hours. A backup that runs as root needs nothing.
 - **One window for all of it.** If the same program was refused at other things lately, each of them has a box in there.
 - **A build script has ended** long before you click. So the 4 hours go to Claude Code, or to the tab of Terminal that it all began in. The window says which. They never go to the desktop itself. If only that is left, there is no **Allow…**.
-- **500 refusals are one balloon.** A program that goes on trying doesn't get a second one within 10 minutes, and one that goes through many places, such as `grep -r` in your home folder, gets only the first. The list counts all of them.
-- **What brings no balloon** is only in the list: a new file that somebody wanted to make beside your keys or in the profile of Firefox, and parts of Doma that work by themselves, such as Search. Doma's own windows get a balloon like any other program.
+- **500 refusals are one balloon.** A program that goes on trying doesn't get a second one within 10 minutes, and one that goes through many places, such as `grep -r` in your home folder, gets only the first. The list counts all of them. Several programs in the same moment are one balloon, which names them.
+- **What brings no balloon** is only in the list: a new file that somebody wanted to make beside your keys or in the profile of Firefox, and parts of Doma that work by themselves, such as Search. Doma's own windows get a balloon like any other program. If the same program then opens a key, that is a line and a balloon of its own.
+- **Allow... is in the list, too,** for the selected line: in the menu **Action**, with a right-click and in its properties. It is there for as long as the guard remembers the refusal, so until it starts anew.
 - **What is allowed for a while** is in **Allowed now**, and can be taken back there. It also ends when the program does.
 - **A program that is refused while it saves** still has your text. The old file stays whole, and saving works again after **Allow**.
 - **After the update that brings this,** one balloon says once that these things are protected now. A backup that runs as you misses them from then on.
@@ -62,14 +63,16 @@ Doma has to be sure that it is the real `ssh`, and that nothing else runs in it.
 - **One of the usual six that you remove** stays in the list and says *every program*. The button is then called **Protect**.
 - **The same list is in the properties of a folder** in Explorer, on the tab **Protected**.
 - **When you add a folder, Doma suggests programs:** those that have something open in there right now, and Notepad, Paint, Picture Viewer, Snipping Tool and the print window. Explorer needs no entry.
-- **Not every folder can be protected.** Your whole home folder, `~/.config` and what Doma itself needs can't, because then nothing would start any more.
+- **Not every folder can be protected.** Your whole home folder, `~/.config` and what Doma itself needs can't, because then nothing would start any more. A folder that another program shows can't either, such as one of `rclone mount`, and none on NFS. The line says so.
+- **Allow a program… takes the one that runs in the end.** Chromium is only a small script around the package `chromium-unwrapped`, so that package gets onto the list. A program that is written in Python or for a shell, such as `yt-dlp`, only gets the 4 hours, and the window says why.
+- **If a folder is a link,** as with settings in `~/dotfiles`, what it leads to is protected. If it leads somewhere else later, both are, and the line says so: any program can change a link. If that was you, take the line off the list and protect it again. A link into a folder that has a list of its own changes nothing there.
 - **A folder in a protected folder** can have a list of its own. Then only that one counts for it.
 
 **A file that you pick in Doma's file dialog is open to the app that asked,** until that app ends. So you can attach a PDF from a protected Documents in Firefox, although Firefox isn't on the list. To save a new file there, the app has to be on the list.
 
 **A double-click in Explorer doesn't allow the app.** If Documents is protected and LibreOffice isn't on its list, LibreOffice is refused there, and the balloon lets you add it once and for all. Any program can say that it is the one for such files, and any program can have Explorer open something.
 
-**What you delete in Explorer stays protected in the Trash,** with the same list, until you empty it or put it back.
+**What you delete in Explorer stays protected in the Trash,** with the same list, until you empty it or put it back. That also goes for a protected folder in the one that you have deleted, and for the Trash of a drive, however often you take that out.
 
 **When you include a protected file in your profile,** Explorer has already ticked that it is encrypted. Otherwise a copy lies in `~/.config/doma`, where every program can read it, and in your repository.
 
@@ -104,8 +107,12 @@ allow = ["libreoffice:*", "restic:bin/restic"]
 - **A program that was written to get around exactly this.** An allowed program does what it is told, whoever starts it, and Linux doesn't look at how that was. Somebody else can start `ssh` with settings of their own, and it signs with your key for them or hands it to a false agent. They can start Firefox so that their program controls it. **So your SSH keys are only safe from such a program in [Doma Keys](SECURITY_OPTIONS.md#f-doma-keys),** because a key never leaves it. Protected files stop everything that collects files, which is what such attacks have done so far.
 - **Passwords of apps over the message bus.** Only the files are protected. Every program can ask the password store for each entry, until Doma Keys has taken its place.
 - **What isn't on the list,** such as an old `.env` in a project, or other browsers. You can add their folders.
+- **A key with the name of something that stays open** in `~/.ssh`, such as `config-work` or one that ends in `sock`. Give it another name.
 - **Copies.** What you copy from Documents to a USB drive is open there.
 - **What was open before.** A program that has a file open keeps it until it closes it.
+- **What an allowed program moves away itself.** Whoever may open your Documents may also give the folder another name. After the next start of the computer, nobody finds it there. Only Explorer says where it is now.
+- **Another folder in front of one of your own.** A program can have a file system of its own shown in place of a folder of yours. The real one stays protected until the guard starts anew, and then nobody sees it. For the usual six, the old protection stays for as long as that lasts.
+- **Somebody who only wants to annoy you.** Any program can make `~/.ssh` a link to your projects, if you have no keys there. Then only `ssh` may open them, until you take the line off the list.
 - **More than 64 folders deep** in a protected folder, a file is open to all. Only you and allowed programs can make so many.
 - **An older version of Doma** that you visit in History, if it doesn't have this yet. Everything is open during that visit.
 
@@ -168,7 +175,10 @@ The guard looks for them when it starts, after each new system or set of apps, a
 A file or folder in a protected one can have a list of its own, and only the innermost counts. Two things use that, and the kernel needs nothing new for them:
 
 - **`picked`:** `doma-portal` says which files were picked, and for which process, before the app hears of them. For this file, the guard makes a list with the programs of the folder and this process, or `doma-room` if the app is in a room. It is gone when the process ends. Nobody else may call this. Explorer doesn't, because every program can have it open something (`org.freedesktop.FileManager1`).
-- **`trashed`:** Explorer says what it has just moved to the Trash, and which thing that was from. The guard writes it down, so that it holds after a restart, too.
+- **`trashed`:** Explorer says what it has just moved to the Trash, and which thing that was from. The guard writes down where it really is, so that it holds after a restart, too. It is over only when its Trash is there and it isn't.
+- **A file has one list in the kernel.** What two apps have picked belongs to both of them, and when one ends, the other one goes on. `told.rs` works out which list has a file, and gives it to the next one before the last one is forgotten.
+- **The folders above** what is on a list have a number of their own, which nobody is allowed. So whoever may open one thing can't rename a folder that another one is in, too. If several lists have something in there, the strictest counts.
+- **A file with a second name somewhere else** is protected by itself. After it was picked or in the Trash, the guard looks for its other name again.
 
 ## Apps in rooms
 
@@ -181,6 +191,8 @@ The home of Firefox in its room belongs to Firefox as a whole. Programs in a roo
 - **Flathub and downloads** count by their ID. That is weaker, because their files belong to you, and other programs can change them.
 - **`doma-room` says what starts also while nothing is protected,** because it can be turned on while the app runs.
 - **An app that was open before the guard knew of it,** as after the update that brings this, goes on. The guard looks for the rooms that are open when it starts, and reads which app each of them is from what `doma-room` was started with.
+- **While nothing is protected, every app starts,** also if Nix doesn't answer and nobody can say whether it is the real one. Once the guard knows, an app that runs already keeps its files.
+- **If its files are protected and Nix doesn't answer,** a new version of the app doesn't start, and a window says so: *Firefox can't start right now.* It works again when Nix does, and the box in Control Panel is the way out. If the kernel let it in without a proof, whoever holds up Nix could get into the profile of Firefox.
 - **If the guard doesn't answer within 5 seconds,** `doma-room` tries to make a file in the home of the app. If that works, nothing is protected, and the app starts. If it is refused, the app doesn't start, and a window says: *Doma's protection isn't answering. Try again in a moment.* Otherwise Firefox would say that its profile is gone.
 
 ## The list and who may change it
@@ -201,15 +213,17 @@ The home of Firefox in its room belongs to Firefox as a whole. Programs in a roo
 | --- | --- |
 | A folder isn't there yet | The guard waits for it to come, and protects it within milliseconds. What somebody has opened in there until then stays open to them |
 | A folder is renamed or deleted | Only Explorer, root and allowed programs can. Explorer sends `Step::Move`. Otherwise the line stays and waits for the folder. An ordinary folder that comes after it isn't mistaken for it |
-| Somebody renames a folder above it, such as `~/.config` | It is refused. Otherwise nobody would find the protected one at the next start. Only Explorer may rename one that a folder of yours is in, and sends `Step::Move` for that, too |
-| A drive with a protected folder is taken out | The line stays. When the drive is back, the folder is protected right after that, and may be open for a moment before |
+| Somebody renames a folder above it, such as `~/.config` | It is refused, also on a drive. Otherwise nobody would find the protected one at the next start. Only Explorer may rename one that a folder of yours is in, and sends `Step::Move` for that, too |
+| Somebody has a link lead somewhere else, such as `~/.ssh` into `~/dotfiles` | Nothing stops that. `files.json` has all places where it has led, up to 20, and all of them stay protected until the owner takes the line off the list. The new one is protected as soon as the link is there |
+| A drive with a protected folder is taken out | The line stays. When the drive is back, the folder is protected right after that, and may be open for a moment before. The same goes for what is in its Trash |
+| Another program shows something in place of a protected folder, or it can't be opened | The kernel still protects the real one, and the line says what is wrong. If the guard starts anew meanwhile, the protection of the last one stays for the usual six |
 | Firefox makes a new profile | It is protected from the first moment, because the folder with all profiles is |
 | A folder is kept or no longer kept after restarts | The folder helper makes a new one, and the guard protects that |
-| A file has a second name elsewhere | The guard finds those when it starts and protects them, too |
-| The guard hangs, crashes or is updated | Nothing changes. systemd holds the programs in the kernel meanwhile. The next guard reads in `/run/doma-guard/files.json` which rooms are open, what is allowed for a while and which processes have called `here`, makes sure that they are the same, tells the kernel all of it, and only then lets go of the old protection. So Explorer goes on copying |
+| A file has a second name elsewhere | The guard finds those when it starts and protects them, too. In a large folder that takes a while. Until then, the protection of the last guard stays, but after a start of the computer there is none |
+| The guard hangs, crashes or is updated | Nothing changes. systemd holds the programs in the kernel meanwhile. The next guard reads in `/run/doma-guard/files.json` which rooms are open, what is allowed for a while and which processes have called `here`, makes sure that they are the same, tells the kernel all of it, and only then lets go of the old protection. If the kernel doesn't take one of the usual six, the old one stays. So Explorer goes on copying |
 | The guard crashes again and again | The protection stays, and systemd tries again, more and more slowly, but never gives up. Otherwise a program could turn all of it off by making the guard crash. What is new isn't protected meanwhile. After the next start of the computer, everything is open |
 | Root stops the guard | Everything is open again. This is also the way out if something is wrong: `sudo systemctl stop doma-guard-service`. With `mask --runtime --now` in place of `stop`, nothing starts it again before the computer does |
 | The sign-in comes before the guard is ready | It waits for at most 5 seconds. What isn't proven by then is protected a little later |
-| Nix doesn't answer | What was proven before counts. If that is nothing, nothing is protected yet, because the real programs would be refused as well. The guard asks again a few times, and the window says so |
+| Nix doesn't answer | What was proven before counts. If that is nothing, nothing is protected yet, because the real programs would be refused as well. The guard asks again a few times, and the window says so. No answer is never written down as a no |
 | A new kernel doesn't take the programs | Nothing is protected, and the window says so and why |
 | A computer gets this with an update | The six usual things are protected from then on, and one balloon says so. Nobody can know who opened them before, so the list has to be right |

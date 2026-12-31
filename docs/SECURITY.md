@@ -198,11 +198,13 @@ Every program of yours could read your SSH keys. Now the kernel lets only a few 
 | A program with the name of a real one, or one that shows itself in its place | The file on the disk counts, and only if Nix has it from a cache that root trusts, or root has installed it |
 | Code that somebody loads into a real one, or a debugger | It goes on as an ordinary program and opens nothing |
 | A guard that somebody makes crash | systemd holds the protection, and starts the guard again for as long as it takes |
+| Somebody who moves a key to where nobody looks for it at the next start: with another link, with a new name for a folder above it, or by waiting for the Trash | The folders above keep their names, and the guard remembers all places where a link has led and what is in the Trash |
+| A program that hides its refusal behind a harmless one | The guard marks each refusal that is worth a balloon, and the balloon is about all of them |
 | A click by a program on **Allow** | [The window for root](#becoming-root) and this one are the same: a user of its own, and only a real mouse and keyboard |
 
-**It stops programs that collect files, and not one that was written against exactly this.** Whoever may start `ssh` can sign in with your key, and can start it with settings that hand the key to somebody else. `gh auth token` prints the token. So SSH keys are only safe from such a program in Doma Keys. The whole list is [there](PROTECTED_FILES.md#what-it-doesnt-stop).
+**It stops programs that collect files, and not one that was written against exactly this.** Whoever may start `ssh` can sign in with your key, and can start it with settings that hand the key to somebody else. `gh auth token` prints the token. So SSH keys are only safe from such a program in Doma Keys. What is open after a start of the computer until the guard is ready, for a visit to an older Doma, or on a drive that another program shows, is open to it as well. The whole list is [there](PROTECTED_FILES.md#what-it-doesnt-stop).
 
-**Nobody is locked out by it.** Root may always. `sudo systemctl stop doma-guard-service` opens everything, and so does a kernel that doesn't take the programs, or a Nix that can't say which programs are real. The window says so then.
+**Nobody is locked out by it.** Root may always. `sudo systemctl stop doma-guard-service` opens everything, and so does a kernel that doesn't take the programs, or a Nix that can't say which programs are real. The window says so then. An isolated app starts whenever its files are open.
 
 ### Who may install an app
 

@@ -840,7 +840,7 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 | --- | --- |
 | Apps | What your own programs have written, and that one of them has crashed |
 | As root | What has become root, and who allowed it. [Below](#as-root) |
-| Protected files | Which program was refused [what is protected](#protected-files), how often, and what you have allowed. As for root, what is allowed right now stands above the list, with **Take back** |
+| Protected files | Which program was refused [what is protected](#protected-files), how often, and what you have allowed. As for root, what is allowed right now stands above the list, with **Take back**. **Allow...** for a selected refusal opens the same window as in the balloon |
 | Doma | Doma's desktop, apps and services |
 | Security | Signing in and out, wrong passwords, `sudo`, and what the kernel watches |
 | System | The kernel and all other services |
@@ -902,7 +902,7 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 ![A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow](images/security-options/refused-key.png)
 
-**The balloon** says who wanted what, and who had started it. **Show** opens the list **Protected files** in Event Viewer. **Allow…** opens one window that asks how far that goes, and it is only there if there is something to allow. No other program can send a balloon with this button.
+**The balloon** says who wanted what, and who had started it. **Show** opens the list **Protected files** in Event Viewer. **Allow…** opens one window that asks how far that goes, and it is only there if there is something to allow. No other program can send a balloon with this button. If several programs were refused at once, one balloon says so, and each of them has **Allow...** in the list.
 
 ![A window: restic wants to open your SSH keys. It names the file and what started it, and offers From now on, or Terminal and everything it starts, for 4 hours. A sentence says that restic copies files to anywhere. Two boxes offer the GitHub token and Firefox as well, and the buttons are Allow and Don't allow](images/protected-question.png)
 
