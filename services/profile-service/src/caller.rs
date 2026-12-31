@@ -124,7 +124,7 @@ impl Caller {
     /// Control Panel. The real one is a socket of the systemd that has started this service, too.
     async fn is_the_owners_bus(&self) -> bool {
         let own = i32::try_from(std::process::id()).unwrap_or_default();
-        if doma_who::fellow(own, None) != Fellow::Service {
+        if doma_who::fellow(own, None) == Fellow::Unknown {
             return true;
         }
         let systemd = std::os::unix::process::parent_id();

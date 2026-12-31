@@ -21,7 +21,7 @@ use std::{
     process::ExitCode,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -128,27 +128,14 @@ pub fn run<A: App>(info: AppInfo, make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A
     run_with(info, make, |_| Ok(()))
 }
 
-static ONLY_IN_THE_SESSION: AtomicBool = AtomicBool::new(false);
-
-/// For a program in which a click gives something away that is secret. Call this before [`run`].
-///
-/// Every program of the owner could put a desktop of its own in the place of the real one, and click there by itself. So this one ends
-/// unless a real part of Doma is at the other end. No debugger gets into it either.
-///
-/// Where the program itself isn't a part of an installed system, as on a virtual screen, there is nothing to compare with.
-pub fn only_in_the_session() {
-    only_on_the_real_desktop();
+/// For a program in which a click gives something away that is secret. Call this before [`run`]: a crash leaves no copy of its memory, and no debugger gets
+/// into it.
+pub fn lets_nobody_look() {
+    leaves_no_copy();
     let hidden = rustix::process::DumpableBehavior::NotDumpable;
     if let Err(error) = rustix::process::set_dumpable_behavior(hidden) {
         tracing::warn!("Other programs can look into this one: {error}");
     }
-}
-
-/// The same for a program that only knows names which nobody else may hear, such as Search. The rest of the desktop still sees which program it
-/// is: the compositor takes a choice in a window only from the real Search.
-pub fn only_on_the_real_desktop() {
-    ONLY_IN_THE_SESSION.store(true, Ordering::Relaxed);
-    leaves_no_copy();
 }
 
 /// For a program with something secret in it: from now on, a crash leaves no copy of its memory. Every program of the owner could make it crash, and read
@@ -163,12 +150,6 @@ pub fn leaves_no_copy() {
     if let Err(error) = rustix::process::setrlimit(Resource::Core, quietly) {
         tracing::warn!("A crash would leave a copy of this program: {error}");
     }
-}
-
-/// Who is at the other end. For a socket that waits, the kernel names the one who has made it.
-fn peer(socket: std::os::fd::BorrowedFd<'_>) -> Option<i32> {
-    let peer = rustix::net::sockopt::socket_peercred(socket).ok()?;
-    Some(peer.pid.as_raw_nonzero().get())
 }
 
 /// With something else that the loop listens to.
@@ -344,13 +325,10 @@ impl Link {
     fn new(app: &str) -> Result<Link, Problem> {
         let client = doma_desktop::Client::connect(app, env!("CARGO_PKG_VERSION"))?;
         let conn = connect()?;
-        if ONLY_IN_THE_SESSION.load(Ordering::Relaxed) {
-            let lines = client.as_ref().map(|client| client.peer());
-            let pictures = peer(conn.backend().poll_fd());
-            let mut both = lines.into_iter().chain([pictures]);
-            if !both.all(|pid| pid.is_some_and(|pid| doma_who::is_fellow_part(pid, None))) {
-                return Err(Problem::Stranger);
-            }
+        // Every program of the owner could put a desktop of its own in the place of the real one, and click there by itself.
+        let lines = client.as_ref().and_then(doma_desktop::Client::socket);
+        if !doma_who::is_own_desktop(lines.into_iter().chain([conn.backend().poll_fd()])) {
+            return Err(Problem::Stranger);
         }
         let (globals, queue) =
             registry_queue_init(&conn).map_err(|error| Problem::Global(error.to_string()))?;
@@ -786,9 +764,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn whoever_only_belongs_to_the_real_desktop_leaves_no_copy_of_its_memory() {
+    fn whoever_has_a_secret_leaves_no_copy_of_its_memory() {
         use rustix::process::{DumpableBehavior, Resource, dumpable_behavior, getrlimit};
-        only_on_the_real_desktop();
+        leaves_no_copy();
         // The limit goes up for nobody again, and 1 is the one with which the kernel tells nobody.
         let limit = getrlimit(Resource::Core);
         assert_eq!((limit.current, limit.maximum), (Some(1), Some(1)));
