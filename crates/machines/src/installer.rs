@@ -61,6 +61,9 @@ pub fn install_doma(of_the_disk: &str) {
     subtest("Computer, account, hardware, and the drive is checked");
     see("computer.name");
     choose("next");
+    write("zone.find", "berlin");
+    choose("zone.list.Europe/Berlin");
+    choose("next");
     write("account.full-name", "Amber Vale");
     choose("account.login");
     machine().send_key("ctrl-a");

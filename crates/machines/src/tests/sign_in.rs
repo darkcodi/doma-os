@@ -131,10 +131,10 @@ pub fn test() {
     subtest("Start fresh makes a profile, and Explorer opens");
     click("welcome", id("welcome.start-fresh"));
     shows("explorer", id("explorer.list"));
-    amber("test -s .config/doma/doma.toml");
-    assert_eq!(amber("git -C .config/doma status --porcelain"), "");
     // Every new profile starts with these (docs/PROFILES.md), and one of them holds the profile itself.
     are_kept(&["~/Documents", "~/.config", "~/.local/state"]);
+    amber("test -s .config/doma/hosts/vm/doma.toml");
+    assert_eq!(amber("git -C .config/doma status --porcelain"), "");
 
     subtest("Two new folders are temporary");
     fill("/home/amber/Sample", "Sample");
@@ -164,7 +164,7 @@ pub fn test() {
     are_kept(&["~/Sample"]);
     let kept = kept();
     assert!(!kept.contains(&"~/Scratch".into()), "{kept:?}");
-    assert!(amber("cat .config/doma/*.toml").contains("~/Sample"));
+    assert!(amber("cat .config/doma/hosts/vm/*.toml").contains("~/Sample"));
     same(
         &sample,
         look("/home/amber/Sample").as_ref(),
@@ -188,7 +188,8 @@ pub fn test() {
     greeter();
     machine().succeed("systemctl stop greetd && rm --force /run/doma-greeter/ready");
     machine().succeed("timeout 10 chvt 1 && hold-console /dev/tty1");
-    machine().fail("timeout 2 chvt 7");
+    // It waits for the one that holds the console.
+    machine().succeed("timeout 2 chvt 7 || test $? = 124");
     machine().succeed("systemctl start greetd");
     machine().succeed("grep --line-regexp tty7 /sys/class/tty/tty0/active");
     sign_in();

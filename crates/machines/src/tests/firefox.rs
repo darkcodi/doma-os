@@ -433,19 +433,19 @@ pub fn test() {
 
     subtest("Choosing Dark leaves Doma's window and settings in place");
     go("about:addons");
-    let mut themes = None;
-    wait_until(A_WHILE, "there is no list of themes", || {
-        themes = find_icon(&page(height), "appearance");
-        themes.is_some()
-    });
-    let (x, y) = themes.expect("it was there");
-    click_in_page(height, (x + 8, y + 8));
+    // Firefox's bar about its data can come at any moment and push the page down, and then a click lands beside it.
     let mut device = None;
     wait_until(
         A_WHILE,
         "nothing is chosen of Light, Dark and Device",
         || {
-            device = chosen(&page(height));
+            if let Some((x, y)) = find_icon(&page(height), "appearance") {
+                click_in_page(height, (x + 8, y + 8));
+            }
+            let begin = Instant::now();
+            while device.is_none() && begin.elapsed() < Duration::from_secs(3) {
+                device = chosen(&page(height));
+            }
             device.is_some()
         },
     );
