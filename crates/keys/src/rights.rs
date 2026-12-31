@@ -429,7 +429,10 @@ mod tests {
             (is_free, asker.why_not_free(&push).is_some())
         };
         assert_eq!(asker(1, &["ssh", "git", "bash"]), (true, true));
-        assert_eq!(asker(3, &["ssh", "git", "bash", "claude", "bash"]), (false, false));
+        assert_eq!(
+            asker(3, &["ssh", "git", "bash", "claude", "bash"]),
+            (false, false)
+        );
     }
 
     #[test]
