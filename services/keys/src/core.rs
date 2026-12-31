@@ -195,6 +195,29 @@ impl Open {
         Ok(there.clone())
     }
 
+    fn change_all(
+        &mut self,
+        ids: &[&Id],
+        change: impl Fn(&mut Entry, Stamp),
+    ) -> Result<(), Refusal> {
+        let mut changed = BTreeMap::new();
+        for id in ids {
+            let path = path(id);
+            let before = self.vault.get(&path).ok_or(Refusal::NoSuchEntry)?;
+            let mut entry = before.clone();
+            change(&mut entry, before.next(now(), self.vault.computer()));
+            // Otherwise the repository would get a file for nothing.
+            if entry != *before {
+                changed.insert(path, entry);
+            }
+        }
+        self.vault.put_all(changed).map_err(refused)?;
+        for id in ids {
+            checks::is_different(&mut self.here, id);
+        }
+        Ok(())
+    }
+
     /// The uses of the time while it was locked.
     pub(crate) fn comes_back(&mut self, away: Away) {
         for (id, used) in away.used {
@@ -361,7 +384,8 @@ impl Service {
         self.guard.write(&what.line(row, &by.by, Answer::Click));
     }
 
-    /// Changes several entries at once.
+    /// Changes several entries at once: all of them, or none if the disk is full. Each password of an app is a file for itself, and these go one
+    /// after the other.
     fn each(
         &self,
         ids: &[Id],
@@ -369,22 +393,17 @@ impl Service {
         app: impl Fn(&mut crate::saved::Saved, &Id) -> std::io::Result<()>,
     ) -> Result<Vec<Row>, Refusal> {
         let mut inside = self.inside();
-        // All of them or none.
         let rows: Result<Vec<Row>, Refusal> = ids.iter().map(|id| inside.row(id)).collect();
         let rows = rows?;
-        for id in ids {
-            if inside.is_app(id) {
-                let saved = inside.saved.as_mut().ok_or(Refusal::Locked)?;
-                app(saved, id).map_err(|e| Refusal::Other(disk::why(&e)))?;
-                continue;
-            }
-            let open = inside.open()?;
-            open.vault
-                .change(&path(id), now(), &change)
-                .map_err(refused)?;
-            checks::is_different(&mut open.here, id);
+        let (apps, entries): (Vec<&Id>, Vec<&Id>) = ids.iter().partition(|id| inside.is_app(id));
+        if !entries.is_empty() {
+            inside.open()?.change_all(&entries, change)?;
         }
         inside.has_changed();
+        for id in apps {
+            let saved = inside.saved.as_mut().ok_or(Refusal::Locked)?;
+            app(saved, id).map_err(|e| Refusal::Other(disk::why(&e)))?;
+        }
         Ok(rows)
     }
 

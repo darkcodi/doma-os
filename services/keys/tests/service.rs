@@ -102,6 +102,17 @@ fn a_password_that_was_changed_while_it_was_closed_waits_for_the_old_one() {
     assert_eq!(service.unlock(Typer::Window, b"horse"), State::Open);
     service.lock();
     assert_eq!(service.unlock(Typer::Screen, b"mule"), State::Open);
+
+    // Changed, and right back again. What the account had for a minute never opens this.
+    service.lock();
+    service.changed(b"1234");
+    assert_eq!(service.status().state, State::OtherPassword);
+    service.changed(b"mule");
+    assert_eq!(service.status().state, State::Locked);
+    assert!(!computer.names_held().contains(&"typed".into()));
+    assert_eq!(service.unlock(Typer::Window, b"mule"), State::Open);
+    service.lock();
+    assert_eq!(service.unlock(Typer::Window, b"1234"), State::Locked);
 }
 
 /// Whatever happens to `slots.json`: somebody opens it again, or it says that it can't, and nothing is ever made anew over what is there.
@@ -175,10 +186,11 @@ fn what_nobody_can_open_is_put_aside_and_never_deleted() {
     let mut computer = Pc::new();
     let service = computer.service();
     sign_in(&service, "amber");
-    put_in(&service, login(SECRET));
+    let id = put_in(&service, login(SECRET));
     // While it is open, or only locked, nobody starts anew.
     let anew = |service: &_| ask(service, Role::Window, Request::StartAnew);
     assert_eq!(anew(&service), Err(Refusal::Locked));
+    let slots = fs::read(computer.path("slots.json")).unwrap();
     for name in ["slots.json", "slots.last.json"] {
         fs::remove_file(computer.path(name)).unwrap();
     }
@@ -205,6 +217,25 @@ fn what_nobody_can_open_is_put_aside_and_never_deleted() {
     }
     let service = computer.restarts();
     assert_eq!(sign_in(&service, "amber"), State::Open);
+
+    // Somebody remembers the password after all, and brings the folder back as docs/DOMA_KEYS.md says.
+    service.signed_out();
+    let before = aside[0].path();
+    fs::create_dir(computer.path("before-anew")).unwrap();
+    for file in fs::read_dir(computer.path("")).unwrap().flatten() {
+        let name = file.file_name().into_string().unwrap();
+        if !name.starts_with("before-") {
+            let to = computer.path("before-anew").join(name);
+            fs::rename(file.path(), to).unwrap();
+        }
+    }
+    fs::write(before.join("slots.json"), slots).unwrap();
+    for file in fs::read_dir(&before).unwrap().flatten() {
+        fs::rename(file.path(), computer.path("").join(file.file_name())).unwrap();
+    }
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
 }
 
 /// Whatever is lost on this disk, the 24 words bring back the entries, and the passwords of apps as long as anything can.
@@ -349,6 +380,7 @@ fn with_a_full_disk_nothing_is_open_that_a_restart_would_lose() {
     assert_eq!(sign_in(&service, "amber"), State::Open);
     assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
     // A new password can't be written down, so it gets another chance.
+    service.changed(b"horse");
     service.changed(b"horse");
     assert!(!service.status().problem.is_empty());
     may_write(&computer, true);
@@ -586,6 +618,8 @@ fn an_update_of_the_service_asks_for_nothing_and_a_sign_out_leaves_nothing() {
     assert_eq!(service.status().state, State::Locked);
     // A key from somewhere else opens nothing.
     let shelf = doma_keys_service::shelf::Shelf::at(computer.folder.path().join("notify"));
+    // Nor does what only a newer Doma knows, and it must not stay with systemd after a sign-out.
+    shelf.put("half", &[8; 32]);
     shelf.put("open", &[7; 32]);
     let service = computer.service();
     assert_eq!(service.status().state, State::Locked);
@@ -672,4 +706,119 @@ fn what_the_setup_has_left_goes_once_the_words_are_typed_here() {
     assert_eq!(sign_in(&service, "horse"), State::Open);
     assert_eq!(service.status().problem, "");
     assert!(!computer.path("arrive").exists());
+}
+
+/// Whoever has closed the window about it knows it. It doesn't come back each time that the screen is unlocked.
+#[test]
+fn what_is_wrong_opens_the_window_once_and_again_only_for_something_new() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "horse"), State::OtherPassword);
+    let desk = core(&service).desk(Vec::new());
+    for typer in [Typer::Screen, Typer::Terminal] {
+        assert_eq!(service.unlock(typer, b"horse"), State::OtherPassword);
+    }
+    core(&service).open(Some(id.clone()));
+    assert_eq!(desk.next(), Some(Event::Open { id: None }));
+    assert_eq!(desk.next(), Some(Event::Open { id: Some(id) }));
+
+    assert_eq!(service.unlock(Typer::Window, b"amber"), State::Open);
+    service.lock();
+    service.changed(b"mule");
+    assert_eq!(service.unlock(Typer::Screen, b"mule"), State::OtherPassword);
+    assert_eq!(
+        waits_for(&desk, |event| matches!(event, Event::Open { .. })),
+        Event::Open { id: None }
+    );
+}
+
+/// After three wrong ones, the next one waits. Whoever locks the screen meanwhile must not have it open behind that.
+#[test]
+fn what_waits_after_wrong_passwords_doesnt_open_it_behind_a_locked_screen() {
+    let mut computer = Pc::new();
+    computer.times.wrong = Duration::from_secs(2);
+    let service = computer.service();
+    sign_in(&service, "amber");
+    service.lock();
+    for _ in 0..3 {
+        service.unlock(Typer::Window, b"wrong");
+    }
+    std::thread::scope(|scope| {
+        let begun = std::time::Instant::now();
+        scope.spawn(|| service.unlock(Typer::Window, b"amber"));
+        while begun.elapsed() < computer.times.wrong / 2 {
+            service.lock();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    assert_eq!(service.status().state, State::Locked);
+    assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
+}
+
+/// One of two entries can't be written. Then the other one stays as it was, too, and nobody has half of what they wanted.
+#[test]
+fn many_are_deleted_together_or_not_at_all() {
+    if rustix::process::getuid().is_root() {
+        return;
+    }
+    let computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let first = put_in(&service, token("a", "x:a", "value"));
+    let folder = |id: &Id| computer.path("set/entries").join(&id.as_str()[..1]);
+    // Entries are in 16 folders.
+    let second = (0..)
+        .map(|at| put_in(&service, token("b", &format!("x:{at}"), "value")))
+        .find(|second| folder(second) != folder(&first))
+        .unwrap();
+    let may_write = |mode| {
+        fs::set_permissions(folder(&second), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let delete = || {
+        let ids = vec![first.clone(), second.clone()];
+        ask(&service, Role::Window, Request::Delete { ids })
+    };
+    let is_deleted = |id| {
+        let details = core(&service).details(id).unwrap();
+        details.row.deleted.is_some()
+    };
+    may_write(0o500);
+    assert!(matches!(delete(), Err(Refusal::Other(_))));
+    assert!(!is_deleted(&first) && !is_deleted(&second));
+    may_write(0o700);
+    assert_eq!(delete(), Ok(Reply::Done));
+    assert!(is_deleted(&first) && is_deleted(&second));
+}
+
+/// With a fingerprint, for example. It can't open without the password, and Chromium throws away what it can't read.
+#[test]
+fn whoever_signs_in_without_a_password_is_asked_for_it_once() {
+    let mut computer = Pc::new();
+    computer.times.signs_in = Duration::from_millis(200);
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let service = computer.restarts();
+    let desk = core(&service).desk(Vec::new());
+    assert_eq!(desk.next(), Some(Event::Open { id: None }));
+
+    // Another desk of the same session, and one after a sign-in with the password. Neither is a reason to ask.
+    let says_nothing = |desk: std::sync::Arc<Feed>| {
+        std::thread::sleep(computer.times.signs_in * 3);
+        core(&service).open(Some(id.clone()));
+        let opens = waits_for(&desk, |event| matches!(event, Event::Open { .. }));
+        assert_eq!(
+            opens,
+            Event::Open {
+                id: Some(id.clone())
+            }
+        );
+    };
+    says_nothing(core(&service).desk(Vec::new()));
+    service.signed_out();
+    sign_in(&service, "amber");
+    says_nothing(core(&service).desk(Vec::new()));
 }

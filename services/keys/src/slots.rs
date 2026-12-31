@@ -280,6 +280,8 @@ impl Slots {
             sealed: hex::encode(seal(&with.key, &with.cost.about(), main.as_slice())),
             boot: boot.into(),
         };
+        // The same one again, because the disk was full. A second place for it would push out the one before.
+        self.slots.retain(|other| other.cost != with.cost);
         self.slots.insert(0, slot);
         self.slots.truncate(2);
     }
@@ -337,6 +339,9 @@ mod tests {
         assert!(again.is(b"new") && !again.is(b"old"));
         let mut slots = slots(&key, &[("old", "monday")]);
         slots.add(&again, &key, "monday");
+        // Written down at the second try, after the disk was full. The one before still opens it.
+        slots.add(&again, &key, "monday");
+        assert!(slots.open(b"old").is_some(), "it takes no second place");
         assert_eq!(slots.open(b"new").unwrap(), (key, 0));
         assert!(!format!("{typed:?}").contains(&hex::encode(typed.key.as_slice())));
         assert!(Stretched::from_bytes(b"{}").is_none());

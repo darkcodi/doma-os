@@ -70,6 +70,8 @@ pub struct Times {
     pub drafts: Duration,
     /// Until the next desk comes.
     pub desk: Duration,
+    /// Until a password that somebody has signed in with is here. PAM hands it over before the desk comes.
+    pub signs_in: Duration,
     /// How long the password of a sign-in stays, for what is in oo7's files.
     pub password: Duration,
     /// After the last session. PAM hands over the password before logind knows of the session that belongs to it, and the one from before can
@@ -90,6 +92,7 @@ impl Default for Times {
         Times {
             drafts: Duration::from_secs(1),
             desk: Duration::from_secs(10),
+            signs_in: Duration::from_secs(5),
             password: Duration::from_secs(120),
             ended: Duration::from_secs(3),
             no_session: Duration::from_secs(120),
@@ -135,9 +138,9 @@ pub(crate) struct Inside {
     pub(crate) away: Away,
     /// It is being closed, and this is the number of that.
     closing: Option<u64>,
-    /// Somebody has locked the screen while a password was being tried.
-    locks_soon: bool,
     turn: u64,
+    /// How often the screen was locked. Whoever tries a password meanwhile doesn't leave it open.
+    locks: u64,
     /// What somebody has typed is worth one sign-in.
     pub(crate) spent: VecDeque<(i32, u64)>,
     pub(crate) runs: Runs,
@@ -172,12 +175,16 @@ pub struct Service {
 }
 
 /// Somebody is trying a password. Whoever wants an entry waits for that.
-pub struct Trying(Arc<Service>);
+pub struct Trying {
+    service: Arc<Service>,
+    /// [`Inside::locks`] when they began.
+    locks: u64,
+}
 
 impl Drop for Trying {
     fn drop(&mut self) {
-        self.0.inside().opening -= 1;
-        self.0.rings.notify_all();
+        self.service.inside().opening -= 1;
+        self.service.rings.notify_all();
     }
 }
 
@@ -285,8 +292,8 @@ impl Service {
                 saved: None,
                 away: Away::default(),
                 closing: None,
-                locks_soon: false,
                 turn: 0,
+                locks: 0,
                 spent: VecDeque::new(),
                 runs: Runs::default(),
                 shown: VecDeque::new(),
@@ -336,7 +343,11 @@ impl Service {
                         None => self.shelf.take_away(&name),
                     }
                 }
-                other => tracing::warn!("Nobody knows \"{other}\" from the shelf."),
+                other => {
+                    // From a newer Doma. Nobody would ever take it away, and the sign-out has to leave nothing.
+                    tracing::warn!("Nobody knows \"{other}\" from the shelf.");
+                    self.shelf.take_away(other);
+                }
             }
         }
         let is_open = inside.people.is_some();
@@ -394,8 +405,12 @@ impl Service {
 
     /// From now on, whoever asks waits for the answer. Before [`Service::signed_in`], which takes its time.
     pub fn begins(&self) -> Trying {
-        self.inside().opening += 1;
-        Trying(self.me())
+        let mut inside = self.inside();
+        inside.opening += 1;
+        Trying {
+            service: self.me(),
+            locks: inside.locks,
+        }
     }
 
     /// Somebody has signed in with this password, and PAM says that it is right. Takes about half a second.
@@ -414,8 +429,7 @@ impl Service {
             State::New | State::Locked => self.desk.open_soon(),
             _ => {}
         }
-        drop(trying);
-        self.has_tried(state);
+        self.has_tried(state, trying);
         state
     }
 
@@ -518,8 +532,7 @@ impl Service {
                 _ => wrong.saturating_add(1),
             };
         }
-        drop(trying);
-        self.has_tried(state);
+        self.has_tried(state, trying);
         state
     }
 
@@ -538,11 +551,16 @@ impl Service {
         });
     }
 
-    fn has_tried(&self, state: State) {
+    fn has_tried(&self, state: State, trying: Trying) {
+        // Such as right after they have signed in.
+        let was_locked = self.inside().locks != trying.locks;
+        drop(trying);
         self.tell_state();
-        let locks = std::mem::take(&mut self.inside().locks_soon);
+        if state == State::Open {
+            self.desk.is_right();
+        }
         match state {
-            State::Open if locks => self.lock(),
+            State::Open if was_locked => self.lock(),
             // The other computers may have done something meanwhile.
             State::Open => {
                 self.tell(&Event::Look);
@@ -812,7 +830,17 @@ impl Service {
             // The same one again would push out the one before.
             let is_known = slots.open(password).is_some_and(|(_, at)| at == 0);
             let is_new = self.inside().rest == State::New;
-            if !is_known && !is_new {
+            if is_known {
+                // Somebody has changed it back. What the account had meanwhile must not open this.
+                let mut inside = self.inside();
+                // Otherwise the disk was full, and this is the very one that still has to get there.
+                if inside.is_whole && inside.typed.take().is_some() {
+                    self.shelf.take_away(TYPED);
+                }
+                if inside.rest == State::OtherPassword {
+                    inside.rest = State::Locked;
+                }
+            } else if !is_new {
                 let typed = Stretched::new(password);
                 let mut inside = self.inside();
                 let main = inside.people.as_ref().map(|people| people.main.clone());
@@ -839,9 +867,8 @@ impl Service {
     pub fn lock(&self) {
         let turn = {
             let mut inside = self.inside();
+            inside.locks += 1;
             if inside.people.is_none() || inside.closing.is_some() {
-                // Somebody has just signed in and locks the screen at once. It isn't open yet, and it mustn't stay open afterwards.
-                inside.locks_soon = inside.people.is_none() && inside.opening > 0;
                 return;
             }
             inside.turn += 1;
@@ -959,7 +986,24 @@ impl Service {
         }
         self.waits_for_desk(Some(feed.clone()));
         self.old_files_may_go();
+        self.asks_who_has_no_password();
         feed
+    }
+
+    /// Somebody has signed in without their password, such as with a fingerprint. Then nothing has opened this, and every app that wants its
+    /// password gets an error. So the window asks for it once.
+    fn asks_who_has_no_password(&self) {
+        let is_closed = |inside: &Inside| inside.rest == State::Locked && inside.saved.is_none();
+        if !is_closed(&self.inside()) {
+            return;
+        }
+        let service = self.me();
+        std::thread::spawn(move || {
+            let is_open = service.wait_open(true, service.setup.times.signs_in);
+            if !is_open && is_closed(&service.inside()) {
+                service.desk.open_soon();
+            }
+        });
     }
 
     /// What oo7 had is here for a month, and the 24 words are typed. So the desk can take it out of the home folder.
