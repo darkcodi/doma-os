@@ -809,12 +809,26 @@ impl<'a> Visit<'a> {
             return self.is_in(said, sign_in, keeps, before);
         }
         // Whatever the app says now, this is the way from now on. It goes on by itself once the app is open.
-        self.takes(sign_in, true);
-        if let Some(mut state) = self.state() {
+        self.takes(sign_in.clone(), true);
+        self.asks_app(line, sign_in)
+    }
+
+    /// Now, and not with the next look: what the program has open can be another way or another account. The owner has just clicked, so 1Password
+    /// may ask them.
+    fn asks_app(&mut self, line: &mut Line<'_>, sign_in: SignIn) -> Flow {
+        let before = {
+            let Some(mut state) = self.state() else {
+                return Flow::HangsUp;
+            };
             state.asking.is_wanted();
+            state.asking.takes();
             state.when.begins();
+            state.shown.now.standing()
+        };
+        match line.sign_in(sign_in) {
+            Ok(_) => self.looks(line),
+            Err(why) => self.has_looked(line, Err(why), before, false),
         }
-        self.looks(line)
     }
 
     /// What came of a sign-in with `op`.
@@ -973,16 +987,7 @@ impl<'a> Visit<'a> {
             sign_in
         };
         self.takes(sign_in.clone(), true);
-        // The app hears of it with a sign-in, and asks nobody again if it still knows this program. The owner has just clicked.
-        let said = line.sign_in(sign_in);
-        if let Some(mut state) = self.state() {
-            state.asking.is_wanted();
-        }
-        self.part().wants(Reason::Asked);
-        match said {
-            Err(why) if self.is_broken(&why) => Flow::HangsUp,
-            _ => Flow::Goes,
-        }
+        self.asks_app(line, sign_in)
     }
 
     fn signs_out(&mut self) {

@@ -363,6 +363,22 @@ fn the_app_says_no_or_isnt_there_and_nobody_is_asked_twice() {
     let world = pc.app.world();
     let there = world.things.keys().next().unwrap();
     assert_eq!(world.value(there, "password"), "two");
+    drop(world);
+
+    // A name that the app doesn't know, though another one is open.
+    let mut sign_in = MadeUp::sign_in(Changes::All);
+    sign_in.app.as_mut().unwrap().account = "Somebody".into();
+    wish(
+        &service,
+        Wish::SignIn {
+            sign_in,
+            keeps: false,
+        },
+    )
+    .unwrap();
+    let nobody = at(AtApp::NoSuchAccount);
+    until(&service, &feed, "somebody", |now| now.now == nobody);
+    assert_eq!(service.status().one_password, Standing::WantsYou);
 }
 
 #[test]
