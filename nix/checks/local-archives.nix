@@ -1,7 +1,11 @@
 # Exercise a local candidate, with every referenced archive in the same folder as programs.json.
 # tests/queue.sh nix build --offline --no-link --impure --file nix/checks/local-archives.nix --argstr directory /absolute/path
 # Seed only the content-addressed inputs. The system uses the production URLs and store paths.
-{ directory }:
+{
+  directory,
+  # Keep all inputs and results in the store between authorized checks.
+  keep ? false,
+}:
 let
   tree = builtins.getFlake (toString ../..);
   inputs = tree.inputs // {
@@ -23,6 +27,9 @@ let
   };
   local = lib.mapAttrsToList (
     _: item:
+    assert lib.assertMsg (
+      builtins.hashFile "sha256" (files + "/${item.archive}") == item.sha256
+    ) "Wrong SHA-256 for ${item.archive}";
     toString (
       builtins.path {
         name = item.archive;
@@ -36,11 +43,8 @@ let
   # take the same Git snapshot and supply only the new manifest separately.
   stored = tree.outPath + "/nix";
   pinned = stored + "/archives.json";
-  candidate =
-    if builtins.pathExists pinned && builtins.readFile pinned == builtins.readFile archives then
-      tree
-    else
-      import stored { inherit inputs archives; };
+  committed = builtins.pathExists pinned && builtins.readFile pinned == builtins.readFile archives;
+  candidate = if committed then tree else import stored { inherit inputs archives; };
   baseline = import ../tests/lib/released.nix { release = original; };
   patch = import ../tests/lib/released.nix {
     release = tree;
@@ -52,20 +56,47 @@ let
   kept = map toString config.system.extraDependencies;
   expected = builtins.unsafeDiscardStringContext package.archiveBase.outPath;
   stage = name: builtins.trace "Checking ${name}";
+  # The desktop alone doesn't retain the original archives or build-time
+  # tools. Keep the exact fetchurl outputs alive, including Try on x.y.0.
+  checked = inputs.nixpkgs.legacyPackages.${manifest.system}.linkFarm "doma-checked-archives" (
+    [
+      {
+        name = "desktop";
+        path = package;
+      }
+    ]
+    ++ map (path: {
+      name = "archives/${builtins.unsafeDiscardStringContext (baseNameOf path)}";
+      inherit path;
+    }) local
+    ++ map (path: {
+      name = "finished/${builtins.unsafeDiscardStringContext (baseNameOf (toString path))}";
+      inherit path;
+    }) config.doma.build.finished
+    ++ lib.mapAttrsToList (name: path: {
+      name = "programs/${name}";
+      inherit path;
+    }) config.doma.build.artifacts.binaries
+  );
 in
+assert !keep || (complete && committed && !builtins.pathExists (stored + "/programs.json"));
 if complete then
-  assert stage "the local archives" (builtins.deepSeq local true);
   assert stage "all Cargo binaries" (
     lib.attrNames manifest.programs == lib.attrNames config.doma.build.artifacts.binaries
   );
+  assert stage "the local archives" (builtins.deepSeq local true);
   assert stage "the release version" (
     package.version == manifest.version && patch.version == manifest.version
   );
   assert stage "the update plan" (
-    finished == null && lib.all (item: lib.elem item.path local) config.doma.artifacts
+    finished == null
+    &&
+      builtins.length config.doma.artifacts
+      == builtins.length (lib.attrNames (removeAttrs manifest.programs [ "doma-try" ]))
+    && lib.all (item: lib.elem item.path local) config.doma.artifacts
   );
   assert package.outPath == candidate.packages.${manifest.system}.doma.outPath;
-  package
+  if keep then checked else package
 else
   assert stage "the base commit" (original.narHash == manifest.baseNarHash);
   assert stage "the stored base source" (builtins.pathExists source);

@@ -2,8 +2,7 @@
 {
   inputs,
   archives ? if builtins.pathExists ./archives.json then ./archives.json else null,
-  # The hashes of the finished programs, for each platform that has any (`nix/programs.sh` writes the file). Nothing is made
-  # from them: they only say what a download has to be.
+  # Only older sources and the app-patch pilot name packages in the Nix cache.
   listed ?
     if builtins.pathExists ./programs.json then
       builtins.fromJSON (builtins.readFile ./programs.json)
@@ -38,7 +37,9 @@ let
       inherit (own) crane;
       current = import ./package.nix { inherit pkgs crane; };
     in
-    if archives != null && system != "x86_64-linux" && ((lib.importJSON archives).format or null) == 2 then
+    if
+      archives != null && system != "x86_64-linux" && ((lib.importJSON archives).format or null) == 2
+    then
       throw "Doma's Cargo programs need an x86-64 Linux computer."
     else if archives == null || system != "x86_64-linux" then
       current
@@ -293,33 +294,45 @@ in
     system:
     let
       names = lib.remove "finished-programs" (lib.attrNames inputs.self.checks.${system});
-      release = lib.filter (name: !lib.hasPrefix "vm-" name) names ++ [
-        "vm-boot-menu"
-        "vm-unlock"
-      ];
+      release =
+        if buildFor.${system}.artifacts == null || builtins.pathExists ./programs.json then
+          null
+        else
+          lib.filter (name: !lib.hasPrefix "vm-" name) names
+          ++ [
+            "vm-boot-menu"
+            "vm-unlock"
+          ];
       runner = description: checks: {
         type = "app";
         meta = { inherit description; };
         program = lib.getExe (
           pkgsFor.${system}.writeShellApplication {
             name = "doma-check";
-            text = ''
-              failed=()
-              for name in ${lib.escapeShellArgs (checks ++ [ "finished-programs" ])}; do
-                echo "== $name"
-                nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
-                  ".#checks.${system}.$name" || failed+=("$name")
-              done
-              if [ "''${failed[*]}" = finished-programs ]; then
-                echo "Every other check passed. This one only has to pass before main is pushed." >&2
-                exit 1
-              fi
-              if [ ''${#failed[@]} -gt 0 ]; then
-                echo "These checks failed: ''${failed[*]}" >&2
-                exit 1
-              fi
-              echo "Every check passed."
-            '';
+            text =
+              if checks == null then
+                ''
+                  echo "Release checks need a complete nix/archives.json in place of nix/programs.json." >&2
+                  exit 1
+                ''
+              else
+                ''
+                  failed=()
+                  for name in ${lib.escapeShellArgs (checks ++ [ "finished-programs" ])}; do
+                    echo "== $name"
+                    nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
+                      ".#checks.${system}.$name" || failed+=("$name")
+                  done
+                  if [ "''${failed[*]}" = finished-programs ]; then
+                    echo "Every other check passed. This one only has to pass before main is pushed." >&2
+                    exit 1
+                  fi
+                  if [ ''${#failed[@]} -gt 0 ]; then
+                    echo "These checks failed: ''${failed[*]}" >&2
+                    exit 1
+                  fi
+                  echo "Every check passed."
+                '';
           }
         );
       };
