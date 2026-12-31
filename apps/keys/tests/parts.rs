@@ -75,7 +75,10 @@ thread_local! {
 }
 
 fn stage(keys: Fake, make: Make) -> Stage {
-    doma_key_import::reader::testing::read_with(env!("CARGO_BIN_EXE_doma-key-reader").into());
+    // The build server has its folders somewhere else than whoever runs this for the pictures.
+    let reader = std::env::var_os("DOMA_KEY_READER");
+    let reader = reader.unwrap_or_else(|| env!("CARGO_BIN_EXE_doma-key-reader").into());
+    doma_key_import::reader::testing::read_with(reader.into());
     let folder = tempfile::tempdir().unwrap();
     let socket = folder.path().join("owner");
     keys.serve(&socket, Role::Window).unwrap();

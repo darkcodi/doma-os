@@ -30,6 +30,12 @@ pub(crate) struct Address<'a> {
     ssh: bool,
 }
 
+impl Address<'_> {
+    pub(crate) fn host(&self) -> &str {
+        &self.host
+    }
+}
+
 /// What Git may speak. Everything else would start another program.
 const PROTOCOLS: &str = "https:http:ssh:git:file";
 

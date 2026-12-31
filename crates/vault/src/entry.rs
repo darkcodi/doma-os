@@ -7,6 +7,7 @@
 //! [`Entry::merge`] gives the same result in whatever order and however often versions arrive. Nobody has to know what
 //! the two computers had in common before.
 
+use doma_keys::{Kind, field, is_secret};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use zeroize::Zeroize;
@@ -55,7 +56,34 @@ impl Drop for Value {
 struct Deleted {
     at: Stamp,
     is: bool,
+    /// A computer has let go of the content, because the 30 days are over or the owner said so. Then all of them do. Otherwise two
+    /// computers that count another day would send each other the content and the empty entry for ever.
+    #[serde(default, skip_serializing_if = "is_false")]
+    for_good: bool,
 }
+
+/// Both were the same thing. This one is deleted, and the other one has everything of it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+struct Became {
+    /// The same time as in [`Deleted`]. If somebody deletes it again later, that is something else.
+    at: Stamp,
+    name: String,
+}
+
+fn is_false(yes: &bool) -> bool {
+    !yes
+}
+
+/// What an entry has in common with an item that lives somewhere else, such as in 1Password. No secret for whoever has the vault.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Elsewhere {
+    /// The higher one counts, whichever computer has written it.
+    pub version: u64,
+    pub text: String,
+}
+
+/// The name in [`Entry::elsewhere`] for the number of that item. **Two entries with two numbers never become one,** however equal they are.
+pub const ITEM: &str = "item";
 
 /// A login, a key, a token, a project or a note.
 ///
@@ -73,6 +101,10 @@ pub struct Entry {
     /// computer may have changed the field in between, and that change has to stay.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     forgotten: BTreeMap<String, Stamp>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    elsewhere: BTreeMap<String, Elsewhere>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    became: Option<Became>,
     /// What only a newer Doma understands.
     #[serde(flatten)]
     more: BTreeMap<String, serde_json::Value>,
@@ -86,6 +118,8 @@ impl Entry {
             fields: BTreeMap::new(),
             deleted: None,
             forgotten: BTreeMap::new(),
+            elsewhere: BTreeMap::new(),
+            became: None,
             more: BTreeMap::new(),
         }
     }
@@ -158,11 +192,124 @@ impl Entry {
     }
 
     pub fn delete(&mut self, at: Stamp) {
-        self.deleted = Some(Deleted { at, is: true });
+        self.deleted = Some(Deleted {
+            at,
+            is: true,
+            for_good: false,
+        });
     }
 
     pub fn bring_back(&mut self, at: Stamp) {
-        self.deleted = Some(Deleted { at, is: false });
+        self.deleted = Some(Deleted {
+            at,
+            is: false,
+            for_good: false,
+        });
+    }
+
+    /// Lets go of the content of an entry that is deleted, on every computer. That it is deleted stays, or a computer that was off for months
+    /// would bring it back. Where it came from stays, too, or the next import would. A change that somebody has made after deleting it
+    /// brings it back all the same.
+    pub fn erase(&mut self) {
+        if self.deleted().is_some()
+            && let Some(deleted) = &mut self.deleted
+        {
+            deleted.for_good = true;
+            self.empty();
+        }
+    }
+
+    fn empty(&mut self) {
+        self.fields.retain(|name, _| name == field::FROM);
+        for values in self.fields.values_mut() {
+            values.truncate(1);
+        }
+        self.forgotten.clear();
+        self.elsewhere.retain(|name, _| name == ITEM);
+    }
+
+    /// Whether its content is gone for good.
+    pub fn is_erased(&self) -> bool {
+        self.deleted().is_some()
+            && self
+                .deleted
+                .as_ref()
+                .is_some_and(|deleted| deleted.for_good)
+    }
+
+    pub fn elsewhere(&self, name: &str) -> Option<&Elsewhere> {
+        self.elsewhere.get(name)
+    }
+
+    /// Remembers something about the same item somewhere else. An older version than the one that is there changes nothing.
+    pub fn note_elsewhere(&mut self, name: &str, version: u64, text: &str) {
+        let new = Elsewhere {
+            version,
+            text: text.into(),
+        };
+        let one = self.elsewhere.entry(name.into());
+        let one = one.or_insert_with(|| new.clone());
+        *one = new.max(one.clone());
+    }
+
+    /// The name of the entry that this one became a part of. A change on a computer that didn't know of that brings it back.
+    pub fn became(&self) -> Option<&str> {
+        let deleted = self.deleted()?;
+        let became = self.became.as_ref()?;
+        (became.at == *deleted).then_some(became.name.as_str())
+    }
+
+    /// `other` has everything of this one by now. **Its content stays for 30 days all the same:** another computer may have put something
+    /// into this one at the same moment, and that has to get into `other`, too.
+    pub(crate) fn becomes(&mut self, other: &str, at: Stamp) {
+        self.delete(at.clone());
+        self.became = Some(Became {
+            at,
+            name: other.into(),
+        });
+    }
+
+    /// The content of another one gets into this one.
+    pub(crate) fn with_content_of(&self, other: &Entry) -> Entry {
+        let mut other = other.clone();
+        (other.deleted, other.became) = (None, None);
+        self.merge(&other)
+    }
+
+    pub(crate) fn is_another_item(&self, other: &Entry) -> bool {
+        let item = |entry: &Entry| entry.elsewhere(ITEM).map(|item| item.text.clone());
+        matches!((item(self), item(other)), (Some(one), Some(two)) if one != two)
+    }
+
+    /// Whether both are the same thing, which two computers have put in without knowing of each other.
+    pub fn is_same_as(&self, other: &Entry) -> bool {
+        let same = |name: &str| self.get(name).is_some() && self.get(name) == other.get(name);
+        let both = |name: &str| self.get(name).is_some() && other.get(name).is_some();
+        if self.kind != other.kind || self.is_another_item(other) {
+            return false;
+        }
+        match Kind::parse(&self.kind) {
+            // Two files with the same name on two computers are two keys.
+            Kind::SshKey if both(field::PUBLIC_KEY) => same(field::PUBLIC_KEY),
+            Kind::Login => {
+                // Two items of the same export are two, too.
+                let two = both(field::FROM) && !same(field::FROM);
+                let login = [field::WEBSITE, field::USER, field::PASSWORD];
+                same(field::FROM) || !two && login.into_iter().all(same)
+            }
+            _ => same(field::FROM),
+        }
+    }
+
+    /// Whether becoming one with `other` puts a secret value into its earlier ones.
+    pub(crate) fn has_another_secret(&self, other: &Entry) -> bool {
+        let kind = Kind::parse(&self.kind);
+        let mut names = self.names().filter(|name| is_secret(&kind, name));
+        names.any(|name| {
+            other
+                .get(name)
+                .is_some_and(|text| Some(text) != self.get(name))
+        })
     }
 
     /// Since when it is deleted. An entry that somebody has changed after that on the other computer is there again.
@@ -191,6 +338,10 @@ impl Entry {
             mine.extend(values.iter().cloned());
         }
         both.deleted = self.deleted.clone().max(other.deleted.clone());
+        both.became = self.became.clone().max(other.became.clone());
+        for (name, theirs) in &other.elsewhere {
+            both.note_elsewhere(name, theirs.version, &theirs.text);
+        }
         for (name, theirs) in &other.forgotten {
             let mine = both
                 .forgotten
@@ -212,18 +363,18 @@ impl Entry {
             in_order(values);
             !values.is_empty()
         });
+        if both.is_erased() {
+            both.empty();
+        }
         both
     }
 
-    /// Lets go of what was deleted long ago. That it is deleted stays, or a computer that was off for months would
-    /// bring it back.
-    pub fn tidy(&mut self, now: u64) {
-        if self
-            .deleted()
-            .is_some_and(|at| at.time + KEPT_DELETED < now)
-        {
-            self.fields.clear();
-            self.forgotten.clear();
+    /// Lets go of what was deleted long ago. `seen` is when this computer has first seen that it is deleted. Both have to be 30 days ago:
+    /// the clock of the computer that has deleted it can be wrong, and so can this one's.
+    pub fn tidy(&mut self, seen: u64, now: u64) {
+        let is_over = |since: u64| since.saturating_add(KEPT_DELETED) < now;
+        if !self.is_erased() && is_over(seen) && self.deleted().is_some_and(|at| is_over(at.time)) {
+            self.erase();
         }
     }
 }
@@ -304,15 +455,19 @@ mod tests {
 
         // After 30 days its content is gone, also if a computer comes along that still has it.
         let late = 11 + KEPT_DELETED;
-        pc.tidy(late);
+        for (seen, now) in [(10, late - 11), (late, late), (late, 5)] {
+            pc.tidy(seen, now);
+            assert!(!pc.is_erased(), "seen at {seen}, and now it is {now}");
+        }
+        pc.tidy(10, late);
         assert_eq!(pc.names().count(), 0);
-        let mut again = pc.merge(&old);
-        again.tidy(late);
-        assert_eq!(again, pc);
+        assert_eq!(pc.merge(&old), pc);
+        assert_eq!(old.merge(&pc), pc);
         // A change on a laptop that was away for so long brings back all of it, not only the changed field.
         let mut back = pc.merge(&laptop);
-        back.tidy(late);
+        back.tidy(10, late);
         assert_eq!(back.get("title"), Some("GitHub"));
+        assert_eq!(back.get("password"), Some("two"));
 
         pc = login();
         pc.delete(at(10, "pc"));
@@ -364,6 +519,90 @@ mod tests {
         entry.set("password", Some("last"), at(40 * day, "pc"));
         assert!(!has(&entry));
         assert_eq!(entry.earlier("password").len(), MOST_VALUES - 1);
+    }
+
+    #[test]
+    fn what_is_erased_still_says_where_it_came_from() {
+        let mut entry = login();
+        entry.set(field::FROM, Some("1password:1"), at(1, "pc"));
+        entry.note_elsewhere(ITEM, 1, "account/vault/item");
+        entry.note_elsewhere("common/password", 3, "checksum");
+        let old = entry.clone();
+        entry.erase();
+        assert_eq!(entry, old, "only what is deleted");
+        entry.delete(at(2, "pc"));
+        entry.erase();
+        for entry in [entry.clone(), entry.merge(&old), old.merge(&entry)] {
+            assert_eq!(entry.names().collect::<Vec<_>>(), [field::FROM]);
+            assert_eq!(entry.elsewhere(ITEM).unwrap().text, "account/vault/item");
+            assert!(entry.elsewhere("common/password").is_none());
+            assert!(!serde_json::to_string(&entry).unwrap().contains("one"));
+        }
+        entry.bring_back(at(3, "pc"));
+        assert!(entry.deleted().is_none() && !entry.is_erased());
+    }
+
+    #[test]
+    fn the_higher_version_of_what_is_elsewhere_counts() {
+        let (mut pc, mut laptop) = (login(), login());
+        pc.note_elsewhere("common/password", 4, "new");
+        pc.note_elsewhere("common/password", 3, "older");
+        laptop.note_elsewhere("common/password", 2, "old");
+        laptop.note_elsewhere("common/user", 1, "user");
+        for both in [pc.merge(&laptop), laptop.merge(&pc)] {
+            assert_eq!(both.elsewhere("common/password").unwrap().text, "new");
+            assert_eq!(both.elsewhere("common/user").unwrap().text, "user");
+        }
+    }
+
+    #[test]
+    fn only_the_same_thing_becomes_one() {
+        let make = |kind: &str, fields: &[(&str, &str)]| {
+            let mut entry = Entry::new(kind, at(1, "pc"));
+            for (name, text) in fields {
+                entry.set(name, Some(text), at(1, "pc"));
+            }
+            entry
+        };
+        let gh = make("token", &[("from", "gh:github.com"), ("token", "a")]);
+        let other = make("token", &[("from", "gh:github.com"), ("token", "b")]);
+        assert!(gh.is_same_as(&other) && gh.has_another_secret(&other));
+        assert!(!gh.is_same_as(&make("note", &[("from", "gh:github.com")])));
+        assert!(!make("token", &[]).is_same_as(&make("token", &[])));
+        // The same file name on two computers.
+        let key = |line| {
+            make(
+                "ssh-key",
+                &[("from", "~/.ssh/id_ed25519"), ("public-key", line)],
+            )
+        };
+        assert!(key("ssh-ed25519 A").is_same_as(&key("ssh-ed25519 A")));
+        assert!(!key("ssh-ed25519 A").is_same_as(&key("ssh-ed25519 B")));
+        let login = |user, password| {
+            let fields = [
+                ("website", "shop.example"),
+                ("user", user),
+                ("password", password),
+            ];
+            make("login", &fields)
+        };
+        assert!(login("sam", "x").is_same_as(&login("sam", "x")));
+        assert!(!login("sam", "x").is_same_as(&login("sam", "y")));
+        assert!(!login("sam", "x").is_same_as(&login("kim", "x")));
+        // Three equal items in 1Password are three entries here.
+        let (mut one, mut two) = (login("sam", "x"), login("sam", "x"));
+        one.note_elsewhere(ITEM, 1, "1");
+        assert!(one.is_same_as(&two));
+        two.note_elsewhere(ITEM, 1, "2");
+        assert!(!one.is_same_as(&two));
+        let from = |from| {
+            let mut entry = login("sam", "x");
+            entry.set("from", Some(from), at(1, "pc"));
+            entry
+        };
+        assert!(!from("1password:1").is_same_as(&from("1password:2")));
+        assert!(from("1password:1").is_same_as(&from("1password:1")));
+        assert!(from("1password:1").is_same_as(&login("sam", "x")));
     }
 
     #[test]

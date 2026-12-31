@@ -417,12 +417,17 @@ fn a_token_moves_and_goes_back() {
     assert!(!world.read(".config/gh/hosts.yml").contains("gho_"));
     let socket = format!("http_unix_socket: {}\n", world.at("keys/gh").display());
     assert_eq!(world.read(".config/gh/config.yml"), socket);
+    std::fs::write(world.at("keys/gh"), "").unwrap();
     assert!(
         world
             .said(&["status"])
             .1
-            .ends_with("gh gets its token from here.\n")
+            .ends_with("gh gets its token from here.\n"),
+        "its socket is there"
     );
+    std::fs::remove_file(world.at("keys/gh")).unwrap();
+    let (_, text) = world.said(&["status"]);
+    assert!(text.contains("“doma keys move gh --back”"), "{text}");
     let (code, text) = world.said(&["move", "gh"]);
     assert!(
         code == 0 && text.starts_with("gh has no token of its own."),

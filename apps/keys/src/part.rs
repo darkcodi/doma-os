@@ -11,7 +11,6 @@ use std::sync::{Mutex, PoisonError};
 
 /// What slow work sends back to the app.
 pub enum Msg {
-
     /// Something has happened in the service. Every open part hears it.
     Happened(doma_keys::Event),
     /// The answer to [`ask`]. `to` is the [`Part::key`] of whoever has asked, or `keys` for the main window, and `what` is theirs.

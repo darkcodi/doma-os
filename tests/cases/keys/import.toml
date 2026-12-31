@@ -1,0 +1,85 @@
+# docs/DOMA_KEYS.md, "In and out": a table comes in through the real dialog and the real reader, and then the file goes.
+schema = 1
+title = "A table with passwords comes in, and its file goes"
+fixture = "keys"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''mkdir -p ~/Downloads && printf 'name,url,username,password,note\nForum,https://forum.example,sam,made-up 1,\nShop,https://shop.example,sam,made-up 2,remember\nHalf,https://half.example\n' > ~/Downloads/passwords.csv''']
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish together; do :; done"]
+
+[[step]]
+do = "run"
+command = ["keys", "--page=import"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "import.choose" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.choose" }
+
+[[step]]
+do = "wait"
+target = { window = "portal", role = "file", name = "passwords.csv" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "portal", role = "file", name = "passwords.csv" }
+
+[[step]]
+do = "click"
+target = { window = "portal", id = "chooser.accept" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "import.file" }
+until = { value = "~/Downloads/passwords.csv" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.next" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", role = "list-item", name = "Half has no password." }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.next" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "import.delete" }
+until = { checked = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.delete" }
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.next" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", role = "list-item", name = "Forum" }
+timeout-ms = 20000
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", "until ! test -e ~/Downloads/passwords.csv; do :; done"]

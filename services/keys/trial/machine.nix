@@ -3,9 +3,9 @@
 {
   programs,
   nixpkgs ? (builtins.getFlake (toString ../../..)).inputs.nixpkgs.outPath,
-  # For the parts around the service, such as `services/keys-github/trial`.
-  more ? { },
+  # What happens in there, and more modules for that.
   steps ? ./steps.sh,
+  more ? [ ],
 }:
 let
   put = builtins.path {
@@ -28,8 +28,8 @@ in
         ../../../nix/modules/options.nix
         ../../../nix/modules/guard.nix
         ../../../nix/modules/doma-keys.nix
-        more
-      ];
+      ]
+      ++ more;
       doma = {
         package = put;
         owner = "amber";
@@ -91,9 +91,11 @@ in
         pkgs.socat
         pkgs.gawk
       ];
-      environment.etc."trial/session".source = pkgs.writeShellScript "session" ''
-        PATH=/run/current-system/sw/bin; date +%s.%N > /tmp/session.new; mv /tmp/session.new /tmp/session; exec sleep infinity
-      '';
+      environment.etc."trial/session".source = lib.mkDefault (
+        pkgs.writeShellScript "session" ''
+          PATH=/run/current-system/sw/bin; date +%s.%N > /tmp/session.new; mv /tmp/session.new /tmp/session; exec sleep infinity
+        ''
+      );
       # Types what the trial has written down, as Doma's greeter does it.
       services.greetd = {
         enable = true;

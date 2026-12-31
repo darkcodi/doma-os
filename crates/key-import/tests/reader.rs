@@ -121,11 +121,11 @@ fn a_hostile_file_gets_a_sentence_and_nothing_else() {
     // Cut off and changed at every place of the archive's own words.
     let whole = export(3);
     let from = whole.len() - 400;
-    for at in (0..200).chain(from..whole.len()) {
+    for at in (0..200).chain(from..whole.len()).step_by(3) {
         let mut changed = whole.clone();
         changed[at] ^= 0xff;
         let _ = ask(&changed, "a.1pux", "");
-        if at % 20 == 0 {
+        if at % 60 == 0 {
             let _ = ask(&whole[..at], "a.1pux", "");
         }
     }

@@ -279,16 +279,16 @@ sizes! {
     }
     /// Doma Keys.
     KeysSize {
-        window: [f32; 2], least: [f32; 2], side: f32, side_apps: f32, side_range: [f32; 2], below: f32, below_log: f32,
+        window: [f32; 2], least: [f32; 2], side: f32, side_apps: f32, side_range: [f32; 2], below: f32, below_log: f32, below_look: f32,
         below_range: [f32; 2], around: f32, strip: f32, list_least: f32,
         items: [f32; 4], log: [f32; 5], allowed: [f32; 5], look_at: [f32; 2], earlier: [f32; 4],
         button: f32, clock: f32, long_shown: f32, editor: f32, label: f32, note: f32, long: f32, lines: f32, unlock: f32, words: f32,
-        move_in_window: f32, move_in: [f32; 3], move_in_list: f32, move_in_about: f32,
+        options: f32, move_in_window: f32, move_in: [f32; 3], move_in_list: f32, move_in_about: f32,
     }
     /// The smaller windows of Doma Keys: Import, Export, Generator and leaked passwords.
     KeysPartsSize {
         import: [f32; 2], name: f32, kind: f32, about: f32, left_out: f32, export: f32, indent: f32, keys: f32,
-        generator: f32, password: f32, count: f32, leaks: f32, times: f32, leaked: f32,
+        generator: f32, password: f32, count: f32, leaks: f32, leaked: [f32; 3], leaked_list: f32,
     }
     /// Event Viewer.
     EventsSize {

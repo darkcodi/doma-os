@@ -103,7 +103,10 @@ fn which(import: &Import) -> View {
                 ("A project", "its .env file"),
                 ("SSH", "a private key, such as id_ed25519"),
                 ("Doma Keys", "an encrypted copy"),
-            ]),
+            ])
+            .label_width(Track::Fit)
+            .gap(18.0)
+            .line_gap(2.0),
         ])
         .gap(5.0),
         Needs::Passphrase => secret(
@@ -150,16 +153,6 @@ fn counted(comes: &Comes) -> String {
     }
 }
 
-fn picture(kind: &Kind) -> &'static str {
-    match kind {
-        Kind::Login => "web",
-        Kind::SshKey => "key-file",
-        Kind::Token => "smart-card",
-        Kind::Project => "projects",
-        _ => "note",
-    }
-}
-
 fn what(import: &Import, comes: &Comes, cx: &ViewCx) -> View {
     let sizes = &cx.look().size.keys_parts;
     let columns = Columns::new([
@@ -174,7 +167,7 @@ fn what(import: &Import, comes: &Comes, cx: &ViewCx) -> View {
         .show(cx, |at| {
             let line = &comes.lines[at];
             let cells = [
-                named(picture(&line.kind), line.title.as_str(), false),
+                named(crate::rows::icon(&line.kind), line.title.as_str(), false),
                 text(line.kind.one()),
                 text(line.about.as_str()),
             ];
@@ -201,20 +194,20 @@ fn what(import: &Import, comes: &Comes, cx: &ViewCx) -> View {
             count => format!("Left out ({count}), and what is different:"),
         };
         all.push(text(about));
-        all.push(
-            List::new(LEFT, notes.len())
-                .name("Left out")
-                .show(cx, |at| {
-                    let (icon, words) = notes[at];
-                    row([named(icon, words, false)])
-                        .id(format!("import.left.{at}"))
-                        .role(Kit::ListItem)
-                        .name(words)
-                })
-                .surface(Part::Sunk)
-                .bar_when_needed()
-                .height(sizes.left_out),
-        );
+        let left = List::new(LEFT, notes.len())
+            .name("Left out")
+            .show(cx, |at| {
+                let (icon, words) = notes[at];
+                row([named(icon, words, false)])
+                    .id(format!("import.left.{at}"))
+                    .role(Kit::ListItem)
+                    .name(words)
+            })
+            .surface(Part::Sunk)
+            .bar_when_needed()
+            .grow();
+        // As high as three of them, whatever the other list leaves.
+        all.push(column([left]).height(sizes.left_out).rigid());
     }
     all.push(says(import));
     column(all).gap(6.0)
@@ -282,7 +275,7 @@ fn after(import: &Import, done: &Done) -> View {
                 count => format!(" {count} entries have a file in 1Password. They say which one."),
             };
             say(&mut all, format!(
-                "Passkeys aren’t in this file, because 1Password doesn’t give them away. Make new ones on each site.{files}"
+                "Passkeys aren't in this file, because 1Password doesn't give them away. Make new ones on each site.{files}"
             ));
             say(&mut all,
                 "1Password can stay on your phone. In Firefox, both would now offer your passwords, so turn off its add-on there. \
@@ -304,7 +297,7 @@ fn after(import: &Import, done: &Done) -> View {
         ),
         Some(Source::Env) => say(&mut all, format!(
             "{} stays where it is. The command “doma keys run -- COMMAND” starts a program with these values, and then the project \
-             doesn’t need the file any more.",
+             doesn't need the file any more.",
             import.name()
         )),
         Some(Source::SshKey) => say(&mut all, format!(

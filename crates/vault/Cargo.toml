@@ -26,6 +26,7 @@ thiserror.workspace = true
 zeroize = { version = "1.9", features = ["serde", "std"] }
 
 [dev-dependencies]
+doma-secrets = { workspace = true, features = ["stops"] }
 doma-key-import.workspace = true
 doma-history.workspace = true
 tempfile.workspace = true

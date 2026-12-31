@@ -69,6 +69,12 @@ socket = "shell"
 # From then on, a second Explorer hands over what it should open. Two of them would save their windows over each other's.
 ready = { bus = "os.doma.App.explorer" }
 
+# Shows what Doma Keys asks at a field in Firefox, and lends it the session bus for the passwords of apps. Without Doma Keys, it sleeps.
+[[part]]
+name = "keys-desk"
+program = "doma-keys-desk"
+socket = "shell"
+
 # Notices apps that are stuck. It sleeps until the kernel says that one has been busy for a minute.
 [[part]]
 name = "watcher"
@@ -174,6 +180,10 @@ program = "doma-installer"
 name = "lookout"
 program = "doma-lookout"
 socket = "shell"
+
+[[app]]
+name = "keys"
+program = "doma-keys"
 
 [[app]]
 name = "known-holes"

@@ -263,6 +263,8 @@ fn about(row: &Row) -> String {
         Kind::Folder => "Folder in",
         Kind::File => "File in",
         Kind::Command => "Command in",
+        Kind::Entry if row.detail.is_empty() => return "In Doma Keys".into(),
+        Kind::Entry => return format!("In Doma Keys, for {}", row.detail),
     };
     if row.detail.is_empty() {
         return "Open window".into();
@@ -461,6 +463,7 @@ fn value(kind: Kind) -> &'static str {
         Kind::Folder => "folder",
         Kind::File => "file",
         Kind::Command => "command",
+        Kind::Entry => "entry",
     }
 }
 

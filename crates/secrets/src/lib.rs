@@ -129,6 +129,7 @@ mod keys;
 mod place;
 mod recovery;
 mod sign;
+pub mod stops;
 mod trust;
 
 pub use agenix::{AGENIX_LIST, ForAgenix};
@@ -141,7 +142,7 @@ pub use error::{Error, Result};
 pub use keys::{add_keys, merge_keys};
 pub use place::{For, describe, is_secret};
 pub use recovery::RecoveryKey;
-pub use sign::GitKey;
+pub use sign::{Circle, GitKey, names_on};
 pub use trust::Reason;
 
 use disk::Folder;

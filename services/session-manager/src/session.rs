@@ -1429,6 +1429,7 @@ impl Session {
             self.watch_again(pid);
         }
         for pid in launched.keys() {
+            process::is_no_part(*pid);
             self.watch_again(*pid);
         }
         self.launched = launched.into_iter().collect();

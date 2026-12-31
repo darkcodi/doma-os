@@ -387,6 +387,15 @@ impl Keys {
     }
 
     pub(crate) fn why_closed(&self) -> Option<Closed> {
+        let has_problem = |status: &Status| !status.problem.is_empty();
+        if self.refused.is_some() && self.status.as_ref().is_some_and(has_problem) {
+            return Some((
+                "warning",
+                "Doma can't tell who opens this window",
+                "So it shows nothing. Your entries are still there.",
+                Some("keys.refresh"),
+            ));
+        }
         if self.refused.is_some() {
             return Some((
                 "info",
@@ -543,9 +552,11 @@ impl Keys {
 
     /// How high the lower half is. The sentence about a line of the log needs less room than an entry.
     pub(crate) fn below(&self) -> f32 {
-        match self.place.has_entries() {
-            true => self.below,
-            false => self.below_log,
+        match self.place {
+            // An advice of two lines, and its buttons.
+            Where::ToLookAt => self.below_log.max(Look::built_in().size.keys.below_look),
+            Where::Log | Where::Allowed => self.below_log,
+            _ => self.below,
         }
     }
 
@@ -817,6 +828,12 @@ impl Keys {
                 self.parts.push(part);
             }
         }
+    }
+
+    /// Opens a window that a test has made.
+    #[cfg(test)]
+    pub(crate) fn has_part(&mut self, part: Box<dyn Part>, cx: &mut Cx<Msg>) {
+        self.open_part(Some(part), cx);
     }
 
     /// Works out what every list shows, and keeps what is chosen in there.
@@ -1096,6 +1113,9 @@ impl Keys {
     fn save(&mut self, cx: &mut Cx<Msg>) {
         let Some(save) = self.editor.as_mut().and_then(Editor::save) else {
             self.quits = false;
+            if let Some(field) = self.editor.as_ref().and_then(Editor::wrong_field) {
+                cx.focus(editor::WINDOW, field);
+            }
             return;
         };
         let socket = part::socket();
@@ -1144,7 +1164,7 @@ impl Keys {
             Err(Refusal::OtherValue(_)) => {
                 if let Some(editor) = &mut self.editor {
                     editor.saving = false;
-                    self.sure = Some(Sure::Replace(editor.title()));
+                    self.sure = Some(Sure::Replace(editor.name()));
                 }
             }
             Err(why) => {
@@ -1170,7 +1190,7 @@ impl Keys {
         match &self.editor {
             Some(editor) if editor.is_changed() => {
                 self.sure = Some(Sure::Unsaved {
-                    title: editor.title(),
+                    title: editor.name(),
                     quits: false,
                 });
             }
@@ -1183,7 +1203,7 @@ impl Keys {
         match &self.editor {
             Some(editor) if editor.is_changed() => {
                 self.sure = Some(Sure::Unsaved {
-                    title: editor.title(),
+                    title: editor.name(),
                     quits: true,
                 });
             }
@@ -1974,6 +1994,7 @@ impl App for Keys {
             && *state != LockState::Open
         {
             self.values.forget();
+            self.parts.retain_mut(|part| part.locked() == Stays::Open);
         }
     }
 

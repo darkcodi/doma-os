@@ -17,6 +17,7 @@
 //! than another start of itself. The same goes for the folder around it. systemd starts this when that one comes, and wouldn't
 //! notice what happens right after.
 
+mod messenger;
 mod profiles;
 mod watch;
 
@@ -46,10 +47,18 @@ pub fn places(home: &Path, config: Option<PathBuf>) -> [PathBuf; 4] {
 }
 
 /// Gives all profiles in these places the style sheets from the folder `sheets`, also those that come until nothing has
-/// happened for as long as `quiet`, or `first` if a place is still without any.
-pub fn keep_dressing(places: &[PathBuf], sheets: &Path, quiet: Duration, first: Duration) {
+/// happened for as long as `quiet`, or `first` if a place is still without any. With `keys`, a home folder and a file, Firefox also finds the
+/// messenger of Doma Keys, wherever it has a profile.
+pub fn keep_dressing(
+    places: &[PathBuf],
+    sheets: &Path,
+    keys: Option<(&Path, &Path)>,
+    quiet: Duration,
+    first: Duration,
+) {
     let mut dresser = Dresser {
         sheets,
+        keys,
         said: BTreeSet::new(),
     };
     let watch = Watch::new().inspect_err(|e| tracing::warn!("new profiles aren't noticed: {e}"));
@@ -73,6 +82,7 @@ pub fn keep_dressing(places: &[PathBuf], sheets: &Path, quiet: Duration, first: 
 
 struct Dresser<'a> {
     sheets: &'a Path,
+    keys: Option<(&'a Path, &'a Path)>,
     /// The log has each sentence once.
     said: BTreeSet<String>,
 }
@@ -85,11 +95,30 @@ impl Dresser<'_> {
         for problem in problems {
             self.say(problem);
         }
+        if are_there {
+            self.link_keys(place);
+        }
         for profile in profiles {
             are_there &= profile.is_dir();
             self.dress(&profile);
         }
         are_there
+    }
+
+    /// In the home folder that this place is in.
+    fn link_keys(&mut self, place: &Path) {
+        let Some((own, keys)) = self.keys else { return };
+        let room = place.ancestors().find(|at| at.ends_with(profiles::ROOM));
+        let home = room.unwrap_or(own);
+        let name = home.display();
+        match messenger::link(home, room.is_some(), keys) {
+            Ok(messenger::Linked::New) => self.say(format!("Firefox in {name} finds Doma Keys")),
+            Ok(messenger::Linked::WasThere) => {}
+            Ok(messenger::Linked::IsTheirs) => self.say(format!(
+                "Firefox in {name} has something else in place of Doma Keys, and it stays"
+            )),
+            Err(why) => self.say(format!("Firefox in {name} doesn't find Doma Keys: {why}")),
+        }
     }
 
     fn dress(&mut self, profile: &Path) {

@@ -2,8 +2,9 @@
 //! compares the answers, so this never knows which one was meant. Package 9.
 
 use crate::part::{self, Msg, Part as Window, Stays};
+use crate::rows::icon;
 use doma_guard::clean;
-use doma_keys::{About, Event as Happened, Refusal, Reply, Request, State};
+use doma_keys::{About, Event as Happened, Kind, Refusal, Reply, Request, State};
 use doma_toolkit::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -198,16 +199,15 @@ impl Leaks {
             Some(0) => "There are no passwords in Doma Keys yet.".into(),
             // Each answer has about 40 kB.
             Some(count) => {
-                let size = (count * 40).div_ceil(1000);
-                let one = if count == 1 {
-                    "password"
-                } else {
-                    "different passwords"
+                let one = match count {
+                    1 => "password",
+                    _ => "different passwords",
                 };
-                format!(
-                    "You have {} {one}. The answers are about {size} MB.",
-                    number(count)
-                )
+                let size = match (count * 40).div_ceil(1000) {
+                    1 => String::new(),
+                    size => format!(" The answers are about {size} MB."),
+                };
+                format!("You have {} {one}.{size}", number(count))
             }
         };
         dialog(
@@ -252,16 +252,17 @@ impl Leaks {
         let close = button("leaks.close", "Close").on_return().on_escape();
         if found.is_empty() {
             let words = match all {
-                1 => "Your password isn’t in any of these lists.".to_owned(),
+                1 => "Your password isn't in any of these lists.".to_owned(),
                 all => format!("None of your {} passwords is in these lists.", number(all)),
             };
             return dialog("ok", [label("leaks.result", words).wrapped()], [close]);
         }
         let sizes = &cx.look().size.keys_parts;
+        let [name, about, times] = sizes.leaked;
         let columns = Columns::new([
-            Column::growing("name", "Name", sizes.name).unsorted(),
-            Column::new("about", "For", sizes.about).unsorted(),
-            Column::new("times", "Published", sizes.times).unsorted(),
+            Column::growing("name", "Name", name).unsorted(),
+            Column::new("about", "For", about).unsorted(),
+            Column::new("times", "Published", times).unsorted(),
         ])
         .fit(cx, LIST);
         let list = List::new(LIST, found.len())
@@ -274,7 +275,7 @@ impl Leaks {
                     times => format!("{} times", number(times as usize)),
                 };
                 let cells = [
-                    named("web", one.title.as_str(), false),
+                    named(icon(&Kind::Login), one.title.as_str(), false),
                     text(one.about.as_str()),
                     text(times),
                 ];
@@ -286,7 +287,7 @@ impl Leaks {
             })
             .surface(Part::Sunk)
             .bar_when_needed()
-            .height(sizes.leaked);
+            .height(sizes.leaked_list);
         let words = match found.len() {
             1 => "One password is in these lists. Change it on its website, and wherever else you use it.".to_owned(),
             count => format!(
@@ -299,7 +300,10 @@ impl Leaks {
             [
                 label("leaks.result", words).wrapped(),
                 list.margins(8.0, 0.0, 8.0, 0.0),
-                self.says("They stay in To look at until you have changed them."),
+                self.says(match found.len() {
+                    1 => "It stays in To look at until you have changed it.",
+                    _ => "They stay in To look at until you have changed them.",
+                }),
             ],
             [close],
         )

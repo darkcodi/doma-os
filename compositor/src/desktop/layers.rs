@@ -8,6 +8,7 @@
 //! | Search | overlay | At once |
 //! | Greeter | overlay | All of them |
 //! | What an app may do | overlay, above everything | All of them |
+//! | The list at a field of Firefox | overlay | None, see `list.rs` |
 //!
 //! A part that lies over everything and takes keys was called by the person, so it gets the keyboard as soon as it shows. One
 //! that is always there has to be clicked first. Whoever has the keyboard loses it to the next click elsewhere, and knows by
@@ -62,7 +63,7 @@ pub(super) fn announce(display: &DisplayHandle) -> Layers {
 
 impl State {
     /// The display that a person is looking at: the one with the active window, or else with the pointer.
-    fn display_in_use(&self) -> Option<Output> {
+    pub(super) fn display_in_use(&self) -> Option<Output> {
         let wm = &self.windows.wm;
         wm.active()
             .and_then(|id| wm.display_of(id))
@@ -109,6 +110,12 @@ impl State {
         self.close_window_menu();
         self.cancel_window_switch();
         self.take_keys_from_input_method();
+    }
+
+    /// The parts that show something.
+    pub(super) fn shown_layers(&self) -> impl Iterator<Item = LayerSurface> {
+        let shown = self.desktop.layers.shown.iter();
+        shown.filter_map(|surface| self.layer_of(surface).map(|(_, layer)| layer))
     }
 
     pub(crate) fn layer_of(&self, surface: &WlSurface) -> Option<(Output, LayerSurface)> {

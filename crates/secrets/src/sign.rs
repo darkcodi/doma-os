@@ -5,6 +5,7 @@
 
 use crate::cipher::{self, Closed};
 use crate::key::Public;
+use crate::trust::{self, Belief};
 use crate::{Error, RecoveryKey, Result, Secrets};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -32,6 +33,37 @@ impl Secrets {
         Ok(trusted.any(|public| public.has_signed(&statement, proof)))
     }
 
+    /// Which of the computers that this one trusts has signed it. The name is empty for the recovery key.
+    pub fn signer(&self, for_what: &str, content: &[u8], proof: &str) -> Result<Option<String>> {
+        Ok(signer(&self.book()?.belief, for_what, content, proof))
+    }
+
+    /// Whether somebody who knows nothing but the recovery key believes this signature, with this list.
+    pub fn follows_from_words(
+        &self,
+        list: &str,
+        for_what: &str,
+        content: &[u8],
+        proof: &str,
+    ) -> Result<bool> {
+        let recovery = self.book()?.belief.recovery.ok_or(Error::NotSetUp)?;
+        let circle = Circle::of(&crate::keys::Keys::parse(list)?, recovery);
+        Ok(circle.signer(for_what, content, proof).is_some())
+    }
+
+    /// Whether a list names the recovery key that this computer trusts. Then its computers and this one belong together, although neither
+    /// may know the other yet.
+    pub fn has_same_words(&self, list: &str) -> bool {
+        let theirs = crate::keys::Keys::parse(list).unwrap_or_default().recovery;
+        let mine = self.book().ok().and_then(|book| book.belief.recovery);
+        matches!((theirs, mine), (Some(theirs), Some(mine)) if theirs.is(&mine))
+    }
+
+    /// The mark of the recovery key on its paper and on the screen, such as `7C429B16D830`. It says nothing about the words.
+    pub fn recovery_id(&self) -> Result<Option<String>> {
+        Ok(self.book()?.belief.recovery.as_ref().map(id))
+    }
+
     /// Whether a list has this computer on it. Says nothing about whether the list is right.
     pub fn is_listed(&self, list: &str) -> bool {
         let keys = crate::keys::Keys::parse(list).unwrap_or_default();
@@ -53,7 +85,78 @@ impl Secrets {
     }
 }
 
+fn signer(belief: &Belief, for_what: &str, content: &[u8], proof: &str) -> Option<String> {
+    let statement = statement(for_what, content);
+    let recovery = belief.recovery.iter().map(|public| ("", public));
+    let computers = belief.computers.iter();
+    let mut trusted = recovery.chain(computers.map(|(name, public)| (name.as_str(), public)));
+    trusted
+        .find(|(_, public)| public.has_signed(&statement, proof))
+        .map(|(name, _)| name.to_owned())
+}
+
+fn id(public: &Public) -> String {
+    public.fingerprint()[..12].to_ascii_uppercase()
+}
+
+/// What the recovery key alone says about a list of computers, without a computer that knows any of them. For looking at a set before
+/// anybody believes it.
+pub struct Circle(Belief);
+
+impl std::fmt::Debug for Circle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Circle").field(&self.computers()).finish()
+    }
+}
+
+impl Circle {
+    fn of(keys: &crate::keys::Keys, recovery: Public) -> Circle {
+        Circle(Belief {
+            computers: trust::follow(keys, &recovery, &keys.removed),
+            recovery: Some(recovery),
+            ..Belief::default()
+        })
+    }
+
+    /// The computers that the recovery key has let in, or one that it let in.
+    pub fn computers(&self) -> Vec<String> {
+        self.0.computers.keys().cloned().collect()
+    }
+
+    /// See [`Secrets::signer`].
+    pub fn signer(&self, for_what: &str, content: &[u8], proof: &str) -> Option<String> {
+        signer(&self.0, for_what, content, proof)
+    }
+}
+
+/// The names on a list. **Nobody has checked any of them.**
+pub fn names_on(list: &str) -> Vec<String> {
+    let keys = crate::keys::Keys::parse(list).unwrap_or_default();
+    let names = keys.computers.into_keys();
+    names
+        .filter(|name| crate::keys::check_computer(name).is_ok())
+        .collect()
+}
+
 impl RecoveryKey {
+    /// [`Error::WrongRecoveryKey`] if the list belongs to another one.
+    pub fn circle(&self, list: &str) -> Result<Circle> {
+        let keys = crate::keys::Keys::parse(list)?;
+        if !keys
+            .recovery
+            .as_ref()
+            .is_some_and(|key| key.is(&self.0.public))
+        {
+            return Err(Error::WrongRecoveryKey);
+        }
+        Ok(Circle::of(&keys, self.0.public.clone()))
+    }
+
+    /// See [`Secrets::recovery_id`].
+    pub fn id(&self) -> String {
+        id(&self.0.public)
+    }
+
     pub fn sign(&self, for_what: &str, content: &[u8]) -> String {
         self.0.sign_bytes(&statement(for_what, content))
     }

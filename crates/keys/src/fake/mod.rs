@@ -152,6 +152,8 @@ struct World {
     offered: Vec<Offer>,
     /// Lists that wait for a click: whether it is a balloon, and who waits.
     open: BTreeMap<u64, (bool, Sender<Option<usize>>)>,
+    /// How many rows have come to a list since it opened.
+    rows: BTreeMap<u64, usize>,
     /// Lists that somebody has closed.
     closed: BTreeSet<u64>,
     feeds: Vec<Arc<Feed>>,
@@ -171,7 +173,13 @@ struct World {
     runs: BTreeSet<(i32, u64)>,
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
+    /// How often somebody has handed one over.
+    drafts: usize,
     only_i_read_it: bool,
+    /// The set of another computer, before this one belongs to it.
+    inside: Option<Inside>,
+    at_host: AtHost,
+    own_key: Option<String>,
     /// The time that a picture or a virtual screen has. `None`: the real one.
     clock: Option<Timestamp>,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
@@ -241,6 +249,12 @@ impl Fake {
             last,
         };
         world.computers = vec![computer("pc", true), computer("laptop", false)];
+        world.at_host.paper = Some(Paper {
+            by: "pc".into(),
+            mark: "7C429B16D830".into(),
+            line: "ssh-ed25519 AAAAmadeup doma-recovery".into(),
+            is_at_host: Some(true),
+        });
         drop(world);
         fake
     }
@@ -377,6 +391,34 @@ impl Fake {
         world.changed();
     }
 
+    /// As the screen does it. Whoever watches has a moment to hand over what is half typed, and with nobody there it happens at once.
+    pub fn lock(&self) {
+        self.tell(Event::Closing);
+        let before = {
+            let mut world = self.world();
+            if world.feeds.is_empty() {
+                return world.set_state(State::Locked);
+            }
+            world.drafts
+        };
+        let keys = self.clone();
+        std::thread::spawn(move || {
+            let has_come = || keys.world().drafts > before;
+            let until = std::time::Instant::now() + Duration::from_millis(250);
+            while !has_come() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            keys.set_state(State::Locked);
+        });
+    }
+
+    /// A full disk, or no guard.
+    pub fn has_problem(&self, problem: &str) {
+        let mut world = self.world();
+        world.status.problem = problem.into();
+        world.changed();
+    }
+
     pub fn set_travel(&self, travel: Travel) {
         let mut world = self.world();
         world.status.travel = travel;
@@ -391,6 +433,26 @@ impl Fake {
     /// As if one of them opens only with another password.
     pub fn set_old_waits(&self, waits: bool) {
         self.world().old_waits = waits;
+    }
+
+    /// The repository has the set of another computer, and this one knows nothing of it but that. The words are [`content::words`].
+    pub fn finds(&self, inside: Inside) {
+        let mut world = self.world();
+        world.status.travel = Travel::Found {
+            at: None,
+            by: String::new(),
+            computers: inside.computers.clone(),
+        };
+        world.computers.retain(|computer| computer.is_this);
+        world.at_host = AtHost::default();
+        world.inside = Some(inside);
+        world.changed();
+    }
+
+    /// What the Git host knows, and what the carrier has said its key is.
+    pub fn at_host(&self) -> (AtHost, Option<String>) {
+        let world = self.world();
+        (world.at_host.clone(), world.own_key.clone())
     }
 
     /// Another computer wants to be let in.
@@ -518,6 +580,15 @@ pub fn asker(role: Role) -> Asker {
 }
 
 impl World {
+    fn knew(&mut self, name: &str) {
+        let ids: Vec<Id> = self.items.iter().map(|item| item.id.clone()).collect();
+        let known = ids.into_iter().map(|id| Hint {
+            id: Some(id),
+            about: About::KnownTo(name.into()),
+        });
+        self.hints.extend(known);
+    }
+
     /// So that what happens in a picture happens on its day, and a one-time code is the same each time. The clock stands still there, and
     /// goes on by so little that two changes still have two times.
     fn now(&mut self) -> Timestamp {
@@ -892,7 +963,24 @@ impl Core for Fake {
         };
         let chosen = chosen.recv_timeout(offer.place.patience()).ok().flatten();
         self.close(offer.number);
-        chosen.filter(|row| *row < offer.choices.len())
+        let more = self.world().rows.remove(&offer.number).unwrap_or_default();
+        chosen.filter(|row| *row < offer.choices.len() + more)
+    }
+
+    fn add_rows(&self, offer: u64, more: Vec<crate::firefox::Choice>) {
+        let mut world = self.world();
+        if world.open.contains_key(&offer) {
+            *world.rows.entry(offer).or_default() += more.len();
+            if let Some(desk) = &world.desk {
+                desk.send(Event::Rows { offer, more });
+            }
+        }
+    }
+
+    fn has(&self, id: &Id, field: &str, value: &Secret) -> bool {
+        let world = self.world();
+        let found = world.item(id).ok().and_then(|item| item.get(field));
+        world.open().is_ok() && found == Some(value)
     }
 
     fn close(&self, offer: u64) {
@@ -957,8 +1045,8 @@ impl Core for Fake {
                 return Ok(Reply::Status(world.status.clone()));
             }
             Request::Lock => {
-                feed(&mut world.feeds, &Event::Closing);
-                world.set_state(State::Locked);
+                drop(world);
+                self.lock();
                 return Ok(Reply::Done);
             }
             Request::Look => {
@@ -1044,7 +1132,10 @@ impl Core for Fake {
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
             Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
-            Request::KeepDraft { draft } => world.draft = draft,
+            Request::KeepDraft { draft } => {
+                world.draft = draft;
+                world.drafts += 1;
+            }
             Request::Draft => return Ok(Reply::Secret(world.draft.clone().unwrap_or_default())),
             Request::LeakQuestions => return Ok(Reply::Leaks(vec!["0A1B2".into()])),
             Request::Leaked { answer, .. } => {
@@ -1140,13 +1231,39 @@ impl Core for Fake {
                 if words.reveal().split_whitespace().count() != 24 {
                     return Err(Refusal::WrongWords);
                 }
+                if let Some(inside) = world.inside.take() {
+                    let others = inside.computers.into_iter().map(|name| Computer {
+                        name,
+                        is_this: false,
+                        last: inside.at,
+                    });
+                    world.computers.extend(others);
+                }
+                world.asking.clear();
+                world.at_host.paper = Some(Paper {
+                    by: "pc".into(),
+                    mark: "7C429B16D830".into(),
+                    line: "ssh-ed25519 AAAAmadeup doma-recovery".into(),
+                    is_at_host: None,
+                });
                 world.status.travel = Travel::Together {
                     last: None,
                     waits: true,
                 };
                 feed(&mut world.feeds, &Event::Look);
             }
-            Request::AskToEnter => return Ok(Reply::Text("4821 0937 5512".into())),
+            Request::AskToEnter => {
+                let code = "4821 0937 5512";
+                let name = world.status.computer.clone();
+                // Its own question among those that wait, so that the window can show the code again.
+                if world.asking.iter().all(|asking| asking.name != name) {
+                    let code = code.into();
+                    world.asking.push(Asking { name, code });
+                }
+                feed(&mut world.feeds, &Event::Look);
+                world.changed();
+                return Ok(Reply::Text(code.into()));
+            }
             Request::LetIn { name, code } | Request::SendAway { name, code } => {
                 world
                     .asking
@@ -1156,12 +1273,13 @@ impl Core for Fake {
                 world
                     .computers
                     .retain(|one| one.name != name || one.is_this);
-                let logins: Vec<Id> = world.items.iter().map(|item| item.id.clone()).collect();
-                let known = logins.into_iter().map(|id| Hint {
-                    id: Some(id),
-                    about: About::KnownTo(name.clone()),
+                world.knew(&name);
+                let now = world.now();
+                world.at_host.removed.push(GoneComputer {
+                    name: name.clone(),
+                    at: Some(now),
+                    line: Some(format!("ssh-ed25519 AAAA{name}")),
                 });
-                world.hints.extend(known);
                 world.hints.push(Hint {
                     id: None,
                     about: About::StillAtHost(name),
@@ -1199,6 +1317,46 @@ impl Core for Fake {
                 world.only_i_read_it = yes;
                 feed(&mut world.feeds, &Event::Look);
             }
+            Request::LookInside { words } => {
+                let count = words.reveal().split_whitespace().count();
+                if count != 24 {
+                    let why = format!("A recovery key has 24 words. These are {count}.");
+                    return Err(Refusal::Other(why));
+                }
+                return match &world.inside {
+                    // `amber`, 24 times, are the words of the made-up one.
+                    Some(_) if words.reveal() != content::words() => Err(Refusal::WrongWords),
+                    inside => Ok(Reply::Inside(inside.clone())),
+                };
+            }
+            Request::NewWords { words } => {
+                if words.reveal().split_whitespace().count() != 24 {
+                    return Err(Refusal::WrongWords);
+                }
+                let paper = Paper {
+                    by: "pc".into(),
+                    mark: "9A7427119813".into(),
+                    line: "ssh-ed25519 AAAAnewer doma-recovery".into(),
+                    is_at_host: None,
+                };
+                world.at_host.paper = Some(paper);
+            }
+            Request::AtHost => return Ok(Reply::AtHost(world.at_host.clone())),
+            Request::IsAtHost { key, yes } => match key {
+                HostKey::Paper => {
+                    if let Some(paper) = &mut world.at_host.paper {
+                        paper.is_at_host = Some(yes);
+                    }
+                }
+                HostKey::Computer(name) if !yes => {
+                    world.at_host.removed.retain(|gone| gone.name != name);
+                    let about = About::StillAtHost(name);
+                    world.hints.retain(|hint| hint.about != about);
+                }
+                HostKey::Computer(_) => {}
+            },
+            Request::WasLost { name } => world.knew(&name),
+            Request::OwnKey { line } => world.own_key = Some(line),
             Request::OldPassword { .. } => {}
             // Everything else has a method of its own.
             _ => return Err(Refusal::NotForYou),

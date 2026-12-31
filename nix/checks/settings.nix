@@ -1193,6 +1193,31 @@ let
           false
         ];
       };
+    # A switch stops services of the owner that the new system doesn't have, and in the session in which Doma Keys arrives, oo7 has the
+    # passwords of all apps. So its unit is there, and nothing starts it.
+    apps-keep-their-passwords-while-oo7-leaves = {
+      expr =
+        let
+          user = plain.systemd.user;
+          starts = unit: unit.wantedBy ++ unit.requiredBy;
+        in
+        [
+          (starts user.services.oo7-daemon)
+          user.services.oo7-daemon.restartIfChanged
+          (lib.any (lib.hasInfix "oo7-server") (map toString plain.systemd.packages))
+          plain.security.pam.services.login.oo7.enable
+          (starts user.services.doma-keys-apps)
+          user.services.doma-keys-apps.unitConfig.ConditionUser
+        ];
+      expected = [
+        [ ]
+        false
+        true
+        false
+        [ ]
+        "amber"
+      ];
+    };
     a-profile-without-an-account = {
       expr =
         refused
@@ -1707,6 +1732,90 @@ let
           true
         ];
       };
+    };
+    # The add-on and Firefox's own offer to save passwords belong together: always one of the two, and never both.
+    firefox-has-doma-keys-or-saves-passwords-itself = {
+      expr =
+        let
+          signed.doma.keys.addOn = ./settings.nix;
+          of =
+            config:
+            let
+              config' = configWith config;
+              inherit (config'.environment) etc;
+              inherit (builtins.fromJSON etc."firefox/policies/policies.json".text) policies;
+            in
+            {
+              add-on = policies.ExtensionSettings or null;
+              offers = policies.OfferToSaveLoginsDefault or true;
+              has-messenger = etc ? "firefox/doma/keys.json";
+              has-file = etc ? "firefox/doma/keys.xpi";
+              links = lib.hasInfix "--keys /etc/firefox/doma/keys.json" config'.systemd.user.services.doma-firefox-look.serviceConfig.ExecStart;
+            };
+        in
+        {
+          signed = of { more = signed; };
+          # Firefox would refuse it, and only its log would say so.
+          unsigned = of { more.doma.keys.addOn = null; };
+          without-firefox = of {
+            more = signed;
+            setup.keys.firefox = false;
+          };
+          without-keys = of {
+            more = signed;
+            setup.security.doma-keys = false;
+          };
+          messenger =
+            let
+              inherit (plain.environment) etc;
+              manifest = builtins.fromJSON (
+                builtins.unsafeDiscardStringContext etc."firefox/doma/keys.json".text
+              );
+            in
+            [
+              manifest.name
+              manifest.allowed_extensions
+              (lib.hasSuffix "/bin/doma-keys-firefox" manifest.path)
+            ];
+        };
+      expected =
+        let
+          off = {
+            add-on."keys@doma.os".installation_mode = "blocked";
+            offers = true;
+            has-messenger = false;
+            has-file = false;
+            links = false;
+          };
+        in
+        {
+          signed = {
+            add-on."keys@doma.os" = {
+              installation_mode = "normal_installed";
+              install_url = "file:///etc/firefox/doma/keys.xpi";
+              private_browsing = true;
+              default_area = "navbar";
+            };
+            offers = false;
+            has-messenger = true;
+            has-file = true;
+            links = true;
+          };
+          unsigned = {
+            add-on = null;
+            offers = true;
+            has-messenger = true;
+            has-file = false;
+            links = true;
+          };
+          without-firefox = off;
+          without-keys = off;
+          messenger = [
+            "os.doma.keys"
+            [ "keys@doma.os" ]
+            true
+          ];
+        };
     };
     # With NixOS's own module for it, what the owner says there goes first.
     firefox-looks-as-the-owner-says = {

@@ -23,12 +23,12 @@
 //! ```
 
 use crate::{
-    Clicks, Command, Commands, LockState, Refusal, Screen, Seen, Server, ServerEvent, ToCompositor,
-    ToProgram, Token, Topic, VERSION, WindowAction, code,
+    Clicks, Command, Commands, Front, LockState, Refusal, Screen, Seen, Server, ServerEvent,
+    ToCompositor, ToProgram, Token, Topic, VERSION, WindowAction, code,
 };
 use crate::{Mode, ProgramId};
 use doma_profile::{Display, Projection};
-use doma_screens::protocol::{Node, Window};
+use doma_screens::protocol::{Node, Rect, Window};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -452,6 +452,19 @@ impl State {
             } => {
                 let list = self.commands(window);
                 self.server.answer(id, request, Ok(Commands { list }));
+            }
+            ToCompositor::Front { request } => {
+                let front = Front {
+                    window: self.windows.iter().find(|window| window.active).cloned(),
+                    pointer: (400.0, 300.0),
+                    display: Rect {
+                        width: 1280.0,
+                        height: 800.0,
+                        ..Rect::default()
+                    },
+                    scale: 1.0,
+                };
+                self.server.answer(id, request, Ok(front));
             }
             ToCompositor::TryDisplays {
                 request,

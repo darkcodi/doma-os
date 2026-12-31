@@ -2,6 +2,7 @@
 //! until that ends. So agents work on, and nobody can use, see or ask for anything else.
 
 use crate::core::Open;
+use crate::travel::Held;
 use doma_guard::Grant;
 use doma_keys::{Id, Kind, Row, Secret, Used, entry_of, is_secret};
 use jiff::Timestamp;
@@ -16,6 +17,8 @@ pub struct Away {
     pub used: BTreeMap<Id, Used>,
     pub took: BTreeMap<String, Id>,
     pub takes: BTreeMap<String, Id>,
+    /// What is ready for the repository.
+    pub travel: Held,
 }
 
 struct Covered {

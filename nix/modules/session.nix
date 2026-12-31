@@ -63,22 +63,6 @@ in
     login.lastlog.enable = lib.mkForce false;
   };
 
-  # Browsers and chat apps keep their passwords in here (docs/ARCHITECTURE.md, "Third-party apps"). Signing in opens it. Its
-  # files are in ~/.local/share/keyrings.
-  services.oo7.enable = true;
-  systemd.user.services.oo7-daemon = {
-    # The greeter has no passwords to keep.
-    unitConfig.ConditionUser = config.doma.owner;
-    # Without the wrapper of NixOS. That one is for locking memory, so that no password gets onto a disk with a swap file.
-    # The sandbox of this unit takes the right away again, and Doma only swaps to memory. And it would be the only wrapper
-    # that cache.nixos.org doesn't have, so every computer would need a compiler for it.
-    serviceConfig.ExecStart = [
-      ""
-      "${pkgs.oo7-server}/libexec/oo7-daemon"
-    ];
-  };
-  security.wrappers.oo7-daemon.enable = false;
-
   # You type your password to sign in and to unlock the screen, and never after that (docs/SECURITY.md). A program that wants root
   # needs a click (guard.nix).
   security.sudo = {
@@ -116,8 +100,6 @@ in
     source = "${config.security.loginDefs.package.out}/bin/passwd";
   };
   security.pam.services.passwd = {
-    # The stored passwords of apps follow to the new password, but only once the account has it.
-    oo7.enable = true;
     rules.password.unix.control = lib.mkForce "requisite";
     # A short one is allowed, as in the installer. Whoever types it reads how good it is.
     rules.password.unix.settings.minlen = 1;
