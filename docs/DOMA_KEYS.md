@@ -450,7 +450,7 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 Each computer signs the set that it writes, because the key alone isn't enough: a removed computer has the one from before. What was sealed with an earlier key counts only in a set that a computer has signed that is still on the list. The same new key is made when a computer comes in under a name that is in the list already, and when the words are changed.
 
-**30 days after deleting** count from when this computer first saw it, and not only by the clock of the other one.
+**30 days after deleting** count from when this computer first saw it, and not only by the clock of the other one. A password that was typed on a computer that was off meanwhile, and that no other one has ever seen, isn't gone with the rest: the entry is in **Deleted** for 30 more days then.
 
 **A new installation** types the words once. The setup reads the repository with them, comes in as a new computer while the disk is still whole, and leaves that for the first sign-in in `/var/lib/doma-keys/arrive`, sealed with the password of the account (`crates/vault/src/arrive.rs`). The words are in none of it. The new computer's own SSH key still has to be added at the Git host, before it can send something: the words can only read. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
 
@@ -575,7 +575,7 @@ The service takes about 5 MB and never wakes up by itself, unless it keeps 1Pass
 - **A finished build on a virtual screen** finds no Doma Keys, and never the one of the computer that it runs on.
 - **The update from oo7** is tried with the real oo7, PAM and message bus in `services/keys/trial/apps.nix`, in the middle of a session and back again. `trial/box` runs Chromium, Signal, VSCodium and `gh` against the Secret Service of Doma Keys, without a network.
 - **SSH and Git** are the real ones in `services/keys/tests/ssh.rs`, with somebody who types in a real terminal and servers on this computer. `services/keys/trial/ssh` tries them with the real guard, which runs as root, and with systemd's sockets.
-- **The sign-in** is tried with the real PAM, greetd, logind and `passwd` in a small machine that is made in a minute, without root on your computer: `services/keys/trial/try.sh`. `vm-keys` does it with all of Doma.
+- **The sign-in** is tried with the real PAM, greetd, logind and `passwd` in a small machine that is made in a minute, without root on your computer: `services/keys/trial/try.sh`. `vm-keys` does it with all of Doma. `trial/arrive.sh` tries there that the first sign-in takes in what the setup of a new computer has left.
 - **The service** is tried without its sockets in `services/keys/tests`: a folder, a made-up guard, and something that holds files as systemd does.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
 - **`gh`, Cargo and Git** are the real ones in the tests, with a made-up GitHub, a made-up registry and a made-up server. The build server has no `gh`, so that test says what to do.
