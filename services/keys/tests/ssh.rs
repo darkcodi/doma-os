@@ -668,6 +668,40 @@ fn the_key_that_a_server_took_goes_first() {
     assert_eq!(offered(), 1);
 }
 
+/// Somebody shares a vault at 1Password with the owner, and puts a key for the same server into it.
+#[test]
+fn a_key_of_somebody_else_never_goes_before_the_owners() {
+    let place = Place::new();
+    let server = Sshd::start(place.path(), "a", "");
+    place.knows(&[(&address(&server), &server)]);
+    let theirs = Key::new("").unwrap();
+    place.let_in(&theirs.line());
+    let shared = NewEntry::ssh_key("PC", Secret::new(theirs.file().unwrap().as_str()))
+        .with(field::PUBLIC_KEY, &theirs.line())
+        .with(field::WEBSITE, "127.0.0.1")
+        .with(field::SHARED, "Team");
+    let shared = place.keys.add(shared);
+    let own = place.key("Own");
+    let mut terminal = place.terminal(place.path());
+    let ssh = format!("ssh {} -p {} 127.0.0.1 true", place.options(), server.port);
+    assert!(terminal.types(&ssh).0);
+    assert_eq!(place.keys.takes(&checksum_of(&server)), Some(own.clone()));
+    assert_eq!(place.questions(), 0);
+    // Without the owner's, theirs fits. It asks once, also if somebody has typed the command.
+    let window = doma_keys::fake::asker(doma_keys::Role::Window);
+    place.keys.delete(&window, &[own]).unwrap();
+    for questions in [1, 1] {
+        assert!(terminal.types(&ssh).0);
+        assert_eq!(place.questions(), questions);
+    }
+    let question = place.keys.asked().pop().unwrap();
+    assert_eq!(
+        fact(&question, "From"),
+        Some("The vault “Team”, which you share")
+    );
+    assert_eq!(place.keys.takes(&checksum_of(&server)), Some(shared));
+}
+
 /// The box at an SSH key, without a line in the owner's own settings.
 #[test]
 fn commits_are_signed_by_the_key_whose_box_is_on() {
