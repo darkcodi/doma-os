@@ -27,6 +27,9 @@ struct World {
     changes_a_file: bool,
     forgets_to_sign: bool,
     file_elsewhere: bool,
+    /// The computer goes off right after the version is made.
+    makes_a_version_and_hangs_up: bool,
+    has_version: bool,
 }
 
 struct Fake {
@@ -111,15 +114,27 @@ fn serve(stream: TcpStream, own: &str, world: &Mutex<World>) {
         }
         ("GET", "upload/u-1/") if waits => json(200, json!({ "processed": false })),
         ("GET", "upload/u-1/") => {
+            let submitted = world.has_version;
             let valid = !world.finds_mistakes;
             let validation = json!({ "messages": [{ "message": "This is wrong." }] });
             json(
                 200,
-                json!({ "processed": true, "valid": valid, "validation": validation }),
+                json!({ "processed": true, "valid": valid, "validation": validation, "submitted": submitted }),
             )
         }
         ("POST", "addon/keys@doma.os/versions/") if !world.is_known => json(404, json!({})),
-        ("POST", "addon/keys@doma.os/versions/") => json(201, version),
+        // It takes an upload and a number only once.
+        ("POST", "addon/keys@doma.os/versions/") if world.has_version => {
+            json(409, json!({ "version": ["Version 1.0 already exists."] }))
+        }
+        ("POST", "addon/keys@doma.os/versions/") => {
+            world.has_version = true;
+            if world.makes_a_version_and_hangs_up {
+                return;
+            }
+            json(201, version)
+        }
+        ("GET", "addon/keys@doma.os/versions/v1.0/") if world.has_version => json(200, version),
         ("POST", "addon/") => {
             world.is_known = true;
             json(201, json!({ "id": 1, "version": version }))
@@ -229,6 +244,7 @@ fn a_new_add_on_comes_back_signed() {
             .unwrap_err()
             .contains("already")
     );
+    fake.world.lock().unwrap().has_version = false;
     signs(&fake, &packed("1.1"), to.path(), 20).unwrap();
     let asked = &fake.world.lock().unwrap().asked;
     assert_eq!(asked.iter().filter(|one| *one == "POST addon/").count(), 1);
@@ -259,6 +275,27 @@ fn it_goes_on_with_the_same_upload() {
         "{asked:?}"
     );
     assert!(to.path().join("keys.xpi").exists());
+}
+
+/// Before Mozilla has even looked at it, or right after it has made a version of it.
+#[test]
+fn it_goes_on_after_every_step() {
+    let fake = mozilla(World {
+        is_known: true,
+        waits: 1,
+        makes_a_version_and_hangs_up: true,
+        ..World::default()
+    });
+    let (to, packed) = (tempfile::tempdir().unwrap(), packed("1.0"));
+    let why = signs(&fake, &packed, to.path(), 0).unwrap_err();
+    assert!(why.contains("same upload"), "{why}");
+    signs(&fake, &packed, to.path(), 0).unwrap_err();
+    assert!(fake.world.lock().unwrap().has_version);
+    signs(&fake, &packed, to.path(), 20).unwrap();
+    let asked = &fake.world.lock().unwrap().asked;
+    let uploads = asked.iter().filter(|one| *one == "POST upload/").count();
+    assert_eq!(uploads, 1, "{asked:?}");
+    assert!(to.path().join("keys.xpi").exists() && !to.path().join("upload.json").exists());
 }
 
 #[test]

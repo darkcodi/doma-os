@@ -232,6 +232,18 @@ impl Mozilla {
         })
     }
 
+    /// The number of a version that is there already.
+    fn find_version(&self, version: &str) -> Result<i64> {
+        let (status, answer) = self.get(&format!("addon/{ADD_ON}/versions/v{version}/"))?;
+        let number = answer["id"].as_i64().filter(|_| status == 200);
+        number.with_context(|| {
+            format!(
+                "Mozilla has taken this upload and has no version {version} ({status}): {}",
+                short(&answer)
+            )
+        })
+    }
+
     fn fetch(&self, address: &str) -> Result<Vec<u8>> {
         // The key only goes to the server that it belongs to.
         let start = format!("{}/", self.server);
@@ -298,14 +310,26 @@ pub fn sign(
         );
     }
     let own = hex::encode(Sha256::digest(&packed.file));
-    // One upload for each version: Mozilla takes the same number only once.
+    // One upload for each version: Mozilla takes the same number only once. So every step is written down before the next one.
+    let keep = |going: Value| std::fs::write(to.join("upload.json"), going.to_string());
     let going = read("upload.json").filter(|going| going["file"] == json!(own));
-    let number = match going.and_then(|going| going["version"].as_i64()) {
+    let number = match going.as_ref().and_then(|going| going["version"].as_i64()) {
         Some(number) => number,
         None => {
-            let upload = mozilla.upload(packed, channel)?;
-            until(waits, || {
+            let before = going.and_then(|going| going["upload"].as_str().map(str::to_owned));
+            let upload = match before {
+                Some(upload) => upload,
+                None => {
+                    let upload = mozilla.upload(packed, channel)?;
+                    keep(json!({ "file": own, "upload": upload }))?;
+                    upload
+                }
+            };
+            let is_made = until(waits, || {
                 let (status, answer) = mozilla.get(&format!("upload/{upload}/"))?;
+                if status == 404 {
+                    let _ = std::fs::remove_file(to.join("upload.json"));
+                }
                 ensure!(
                     status == 200,
                     "Mozilla has lost the upload ({status}): {}",
@@ -319,11 +343,14 @@ pub fn sign(
                     "Mozilla found mistakes: {}",
                     short(&answer["validation"])
                 );
-                Ok(Some(()))
+                Ok(Some(answer["submitted"] == json!(true)))
             })?;
-            let number = mozilla.make_version(&upload)?;
-            let going = json!({ "file": own, "version": number });
-            std::fs::write(to.join("upload.json"), going.to_string())?;
+            // The computer can have gone off before the answer was here.
+            let number = match is_made {
+                true => mozilla.find_version(&packed.version)?,
+                false => mozilla.make_version(&upload)?,
+            };
+            keep(json!({ "file": own, "upload": upload, "version": number }))?;
             number
         }
     };
