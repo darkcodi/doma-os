@@ -4,8 +4,8 @@
 //! `sudo` calls it for every command and with exactly what is about to start: with `-n`, `-i`, `-s`, `sudoedit` and a changed name as
 //! well. It doesn't matter when somebody was asked the last time, or what is in the environment. A step of PAM would see none of that.
 //!
-//! **What the owner types always works,** also if the guard is missing, broken or slow. This finds out by itself whether they did, and
-//! tells the guard only for its log. A program gets a no then.
+//! **What the owner types always works,** also if the guard is missing, broken or slow. This finds out by itself whether they did, and then
+//! only the guard can object: it knows whether `~/.bashrc` is still as they have left it. A program gets a no without the guard.
 //!
 //! It runs inside of `sudo`, as root. So it is small, waits for nothing without a limit, and never panics.
 //!
@@ -74,8 +74,10 @@ pub struct Caller {
 
 static CALLER: Mutex<Option<Caller>> = Mutex::new(None);
 
-/// How long the owner's own command waits for the log.
+/// How long a click waits for the log.
 const FOR_THE_LOG: Duration = Duration::from_secs(1);
+/// How long the owner's own command waits for a guard that says nothing at all. No program of theirs can hold that one up for so long.
+const FOR_THE_GUARD: Duration = Duration::from_secs(2);
 
 /// # Safety
 /// `lines` is empty, or a list as [`Lines`] says, which stays as it is meanwhile.
@@ -184,24 +186,41 @@ pub fn request(
 pub fn decide(socket: &Path, mut request: Request, say: impl Fn(&str)) -> bool {
     let me = i32::try_from(std::process::id()).ok();
     let chain = me.and_then(|me| Reader::default().of_pid(me));
-    request.free = chain.as_ref().and_then(free);
-    if request.free.is_some() {
+    let free = chain.as_ref().and_then(free);
+    let is_typed = free == Some(Answer::Typed);
+    if free.is_some() && !is_typed {
         // For the log. If nobody keeps one, the journal has the line of `sudo` itself.
-        let _ = ask(socket, &request, FOR_THE_LOG, || {});
+        request.free = free;
+        let _ = ask(socket, &request, FOR_THE_LOG, |_| {});
         return true;
     }
-    let waiting = || {
-        say(
-            "Doma asks the owner of this computer first, in a window on the screen. This waits for their click.",
-        );
+    // Why the owner has to click although this looks typed.
+    let mut objects = None;
+    let waiting = |changed: &str| {
+        objects = Some(changed.to_owned());
+        say(&match changed {
+            "" => "Doma asks the owner of this computer first, in a window on the screen. This waits for their click.".into(),
+            changed => format!("{changed} So Doma asks you first, in a window on the screen."),
+        });
     };
-    match ask(socket, &request, doma_guard::root::AT_ONCE, waiting) {
+    let at_once = if is_typed {
+        FOR_THE_GUARD
+    } else {
+        doma_guard::root::AT_ONCE
+    };
+    let answer = ask(socket, &request, at_once, waiting);
+    match answer {
         Ok(verdict) if verdict.answer.is_yes() => true,
         Ok(verdict) => {
-            say(refusal(&verdict));
+            match objects.as_deref() {
+                None | Some("") => say(refusal(&verdict)),
+                Some(changed) => say(&way_out(changed)),
+            }
             false
         }
         Err(Trouble::Stopped) => false,
+        // It hasn't objected, because it isn't there.
+        Err(Trouble::Silent(_)) if is_typed && objects.is_none() => true,
         Err(Trouble::Silent(why)) => {
             say(&format!(
                 "Not allowed. Doma can't ask the owner right now, because its guard doesn't answer: {why}. What the owner types in Terminal \
@@ -229,6 +248,14 @@ fn refusal(verdict: &Verdict) -> &'static str {
         }
         _ => "Not allowed. Don't try it again. Tell the owner what you need and why.",
     }
+}
+
+/// The owner reads this, perhaps where no window can open, such as over SSH. So it says how to go on without one.
+fn way_out(changed: &str) -> String {
+    format!(
+        "Not allowed. {changed} If that was you, say so in the window. Without a screen, rename what has changed and open a new terminal, or \
+         sign in again."
+    )
 }
 
 /// On the standard error output, which can be closed.

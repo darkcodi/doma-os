@@ -7,6 +7,7 @@ use doma_bus::types::StaysAwake;
 use doma_bus::{Error, types};
 use doma_profile::{PowerMode, SoundChoice, SoundEvent};
 use serde::{Deserialize, Serialize};
+use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -389,10 +390,27 @@ async fn is_of_the_owner(bus: &Connection, header: &Header<'_>) -> bool {
         let sender = header.sender()?.to_owned();
         let known = zbus::fdo::DBusProxy::new(bus).await.ok()?;
         let pid = known.get_connection_unix_process_id(sender.into()).await;
-        doma_who::Reader::default().of_pid(i32::try_from(pid.ok()?).ok()?)
+        let held = doma_who::hold(i32::try_from(pid.ok()?).ok()?)?;
+        let chain = doma_who::Reader::default().of_pidfd(held.as_fd())?;
+        Some((chain, held))
     };
-    ask.await
-        .is_some_and(|chain| chain.part_of_doma().is_some() || chain.typed_part_of_doma().is_some())
+    let Some((chain, held)) = ask.await else {
+        return false;
+    };
+    if chain.part_of_doma().is_some() || chain.typed_part_of_doma().is_none() {
+        return chain.part_of_doma().is_some();
+    }
+    // A line in `~/.bashrc` can type, too, and the guard knows whether somebody has changed that file.
+    let ask = async {
+        let system = Connection::system().await?;
+        let guard = doma_bus::GuardProxy::new(&system).await?;
+        guard.changed(held.as_fd().into()).await
+    };
+    match tokio::time::timeout(Duration::from_secs(3), ask).await {
+        Ok(Ok(changed)) => changed.is_empty(),
+        // Without the guard, nobody has anything against it.
+        _ => true,
+    }
 }
 
 /// Whether this is the session of an installed system, and no virtual screen or test.

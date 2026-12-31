@@ -22,6 +22,7 @@ struct World {
     log: Vec<Entry>,
     allowed: Vec<Grant>,
     looks: Option<String>,
+    changed: String,
 }
 
 /// Says what it is told to, and without that **Once**.
@@ -54,6 +55,11 @@ impl Fake {
     /// What `look` answers.
     pub fn will_show(&self, json: &str) {
         self.world().looks = Some(json.into());
+    }
+
+    /// Whatever looks typed isn't any more, because of this.
+    pub fn has_changed(&self, why: &str) {
+        self.world().changed = why.into();
     }
 
     pub fn has_allowed(&self, grant: Grant) {
@@ -133,7 +139,16 @@ impl Fake {
         let reader = doma_who::Reader::default();
         let chain = reader.of_pidfd(who.as_fd());
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
-        crate::client::json(&Who::of(&chain, reader.unit(chain.first().pid)))
+        let mut who = Who::of(&chain, reader.unit(chain.first().pid));
+        let changed = self.world().changed.clone();
+        if !changed.is_empty() {
+            who.has_changed(changed);
+        }
+        crate::client::json(&who)
+    }
+
+    fn changed(&self, _who: zbus::OwnedFd) -> String {
+        self.world().changed.clone()
     }
 
     /// What a test has put in here.

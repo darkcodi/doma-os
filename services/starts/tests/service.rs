@@ -188,7 +188,9 @@ impl Computer {
                 let is_proven = who != UNPROVEN;
                 Box::pin(async move {
                     let held = doma_who::hold(std::process::id() as i32)?;
-                    Some(Caller::of(&chain?, held, is_proven))
+                    let chain = chain?;
+                    let typed = chain.typed_part_of_doma();
+                    Some(Caller::of(&chain, held, is_proven, typed))
                 })
             })
         };
@@ -332,6 +334,9 @@ async fn a_program_can_neither_hide_the_news_nor_say_that_doma_wrote_something()
     computer.is(STRANGER);
     denied(computer.asker.list().await);
     denied(computer.asker.allow(vec!["x".into()]).await);
+    // Nor can one say that the owner has said so. Only root does that.
+    computer.is(TYPED);
+    denied(computer.asker.vouch("[]").await);
     // Nobody.
     computer.is(1);
     denied(computer.asker.list().await);

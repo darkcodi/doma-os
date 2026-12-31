@@ -34,6 +34,10 @@ in
       systemd.services.doma-guard-service = {
         description = "Asks what programs may do";
         wantedBy = [ "multi-user.target" ];
+        # That one moves files of shells away, and the guard would take it for a program that hides something.
+        after = [ "doma-starts-boot.service" ];
+        # Where the system has its programs and the files that it puts into the home folder itself.
+        restartTriggers = [ config.environment.etc."doma/starts.json".source ];
         serviceConfig = {
           Type = "dbus";
           BusName = "os.doma.Guard";

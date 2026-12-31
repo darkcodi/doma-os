@@ -131,6 +131,9 @@ pub struct Thing {
     /// What a setting says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
+    /// Which file it was, see [`stamp`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stamp: String,
 }
 
 /// What the system has. Whatever leads there is declared.
@@ -155,6 +158,59 @@ pub fn print(parts: &[&[u8]]) -> String {
     hex::encode(sum.finalize())
 }
 
+/// Which file is there, and in which state: its number and the time of its last change, for a link also those of what it leads to. With them
+/// comes the later one of these times. The kernel sets that time whenever something is written, renamed or put back, and only root can set
+/// it otherwise.
+pub fn stamp(path: &Path) -> Option<(String, i128)> {
+    let of = |about: &fs::Metadata| {
+        let time = i128::from(about.ctime()) * 1_000_000_000 + i128::from(about.ctime_nsec());
+        (format!("{}.{time}", about.ino()), time)
+    };
+    let there = fs::symlink_metadata(path).ok()?;
+    let own = of(&there);
+    if !there.is_symlink() {
+        return Some(own);
+    }
+    Some(match fs::metadata(path) {
+        Ok(real) => {
+            let real = of(&real);
+            (format!("{} {}", own.0, real.0), own.1.max(real.1))
+        }
+        Err(_) => own,
+    })
+}
+
+/// The files that a place means, below this folder in place of the home folder itself. `Err` is a folder with too many.
+pub fn files(home: &Path, folder: &Path, at: &str, place: &Place) -> Result<Vec<PathBuf>, PathBuf> {
+    let mut found = Files::default();
+    let parts: Vec<&str> = at.split('/').collect();
+    expand(home, folder, &parts, place, &mut found);
+    found.too_many.map_or(Ok(found.files), Err)
+}
+
+/// One file as `look` sees it. None if it isn't there, or nothing in it counts. `programs` and `apps` are the names that the system has.
+pub fn one(
+    home: &Path,
+    system: &System,
+    (programs, apps): (BTreeSet<Vec<u8>>, BTreeSet<Vec<u8>>),
+    place: &Place,
+    path: &Path,
+) -> Option<Thing> {
+    let known = BTreeSet::new();
+    let mut eye = Eye {
+        home,
+        system,
+        known: &known,
+        programs,
+        apps,
+        things: BTreeMap::new(),
+        named: Vec::new(),
+        stamp: String::new(),
+    };
+    eye.see(place, path);
+    eye.things.into_values().next()
+}
+
 /// `known` are the texts that nobody needs again.
 pub fn look(home: &Path, system: &System, known: &BTreeSet<String>) -> Vec<Thing> {
     let mut eye = Eye {
@@ -165,15 +221,13 @@ pub fn look(home: &Path, system: &System, known: &BTreeSet<String>) -> Vec<Thing
         apps: names(&system.apps, 4),
         things: BTreeMap::new(),
         named: Vec::new(),
+        stamp: String::new(),
     };
     for place in PLACES {
-        let parts: Vec<&str> = place.at.split('/').collect();
-        let mut found = Files::default();
-        eye.expand(&PathBuf::new(), &parts, place, &mut found);
-        match found.too_many {
-            Some(folder) => eye.add_odd(&folder, place.what, "too many files"),
-            None => {
-                for path in found.files {
+        match files(home, Path::new(""), place.at, place) {
+            Err(folder) => eye.add_odd(&folder, place.what, "too many files"),
+            Ok(files) => {
+                for path in files {
                     eye.see(place, &path);
                 }
             }
@@ -184,7 +238,7 @@ pub fn look(home: &Path, system: &System, known: &BTreeSet<String>) -> Vec<Thing
 }
 
 /// The names in some folders. With a depth, those below them too, written with `-` as in the ID of an app.
-fn names(folders: &[PathBuf], depth: usize) -> BTreeSet<Vec<u8>> {
+pub fn names(folders: &[PathBuf], depth: usize) -> BTreeSet<Vec<u8>> {
     let mut found = BTreeSet::new();
     let mut open: Vec<(PathBuf, Vec<u8>, usize)> = folders
         .iter()
@@ -221,61 +275,64 @@ struct Eye<'a> {
     things: BTreeMap<(Below, Option<Name>), Thing>,
     /// Texts that may name other files.
     named: Vec<(String, usize, Below)>,
+    /// Of the file that this looks at, from before it was read. If somebody changes it meanwhile, it isn't the one that is there then.
+    stamp: String,
 }
 
-impl Eye<'_> {
-    /// All files that a place means.
-    fn expand(&self, below: &Path, parts: &[&str], place: &Place, found: &mut Files) {
-        let Some((first, rest)) = parts.split_first() else {
-            found.files.push(below.to_owned());
+/// All files that a place means.
+fn expand(home: &Path, below: &Path, parts: &[&str], place: &Place, found: &mut Files) {
+    let Some((first, rest)) = parts.split_first() else {
+        found.files.push(below.to_owned());
+        return;
+    };
+    if !first.contains('*') {
+        // Without looking whether it is there.
+        return expand(home, &below.join(first), rest, place, found);
+    }
+    let everything = *first == "**";
+    let mut folders = vec![(below.to_owned(), 0)];
+    while let Some((folder, depth)) = folders.pop() {
+        let mut entries: Vec<_> = fs::read_dir(home.join(&folder))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .take(MOST_IN_A_PLACE + 1)
+            .map(|entry| entry.file_name())
+            .collect();
+        found.seen += entries.len();
+        if found.seen > MOST_IN_A_PLACE {
+            found.too_many = Some(below.to_owned());
             return;
-        };
-        if !first.contains('*') {
-            // Without looking whether it is there.
-            return self.expand(&below.join(first), rest, place, found);
         }
-        let everything = *first == "**";
-        let mut folders = vec![(below.to_owned(), 0)];
-        while let Some((folder, depth)) = folders.pop() {
-            let mut entries: Vec<_> = fs::read_dir(self.home.join(&folder))
-                .into_iter()
-                .flatten()
-                .flatten()
-                .take(MOST_IN_A_PLACE + 1)
-                .map(|entry| entry.file_name())
-                .collect();
-            found.seen += entries.len();
-            if found.seen > MOST_IN_A_PLACE {
-                found.too_many = Some(below.to_owned());
-                return;
-            }
-            entries.sort();
-            for name in entries {
-                let path = folder.join(&name);
-                // Through a link too, as the programs do.
-                let is_folder = self.home.join(&path).is_dir();
-                let bytes = name.as_bytes();
-                if everything {
-                    if is_folder {
-                        if depth < DEEPEST {
-                            folders.push((path, depth + 1));
-                        }
-                    } else if ends_with_one(bytes, place.ends) {
-                        found.files.push(path);
+        entries.sort();
+        for name in entries {
+            let path = folder.join(&name);
+            // Through a link too, as the programs do.
+            let is_folder = home.join(&path).is_dir();
+            let bytes = name.as_bytes();
+            if everything {
+                if is_folder {
+                    if depth < DEEPEST {
+                        folders.push((path, depth + 1));
                     }
-                } else if matches(first.as_bytes(), bytes) {
-                    if !rest.is_empty() {
-                        self.expand(&path, rest, place, found);
-                    } else if !is_folder && ends_with_one(bytes, place.ends) {
-                        found.files.push(path);
-                    }
+                } else if ends_with_one(bytes, place.ends) {
+                    found.files.push(path);
+                }
+            } else if matches(first.as_bytes(), bytes) {
+                if !rest.is_empty() {
+                    expand(home, &path, rest, place, found);
+                } else if !is_folder && ends_with_one(bytes, place.ends) {
+                    found.files.push(path);
                 }
             }
         }
     }
+}
 
+impl Eye<'_> {
     fn see(&mut self, place: &Place, path: &Path) {
         let full = self.home.join(path);
+        self.stamp = stamp(&full).unwrap_or_default().0;
         let Ok(there) = fs::symlink_metadata(&full) else {
             return;
         };
@@ -414,6 +471,7 @@ impl Eye<'_> {
                 content: None,
                 because: None,
                 value: Some(one.value),
+                stamp: self.stamp.clone(),
             };
             self.things
                 .insert((thing.path.clone(), Some(one.name)), thing);
@@ -503,6 +561,7 @@ impl Eye<'_> {
     }
 
     fn add_odd(&mut self, path: &Path, what: What, why: &str) {
+        self.stamp = stamp(&self.home.join(path)).unwrap_or_default().0;
         let print = print(&[why.as_bytes()]);
         self.add(path, what, Form::Odd, print, 0, None);
     }
@@ -530,6 +589,7 @@ impl Eye<'_> {
             text,
             because: None,
             value: None,
+            stamp: self.stamp.clone(),
         };
         self.things
             .entry((thing.path.clone(), None))
@@ -550,6 +610,7 @@ impl Eye<'_> {
                     continue;
                 }
                 let full = self.home.join(&path);
+                self.stamp = stamp(&full).unwrap_or_default().0;
                 let Ok(about) = fs::metadata(&full) else {
                     continue;
                 };
@@ -632,12 +693,12 @@ fn is_script(path: &Path, bytes: &[u8]) -> bool {
     bytes.starts_with(b"#!") || ENDS.contains(&end) || path.file_name() == Some(OsStr::new("env"))
 }
 
-fn ends_with_one(name: &[u8], ends: &[&str]) -> bool {
+pub fn ends_with_one(name: &[u8], ends: &[&str]) -> bool {
     ends.is_empty() || ends.iter().any(|end| name.ends_with(end.as_bytes()))
 }
 
 /// Whether a name fits a pattern with one `*`.
-fn matches(pattern: &[u8], name: &[u8]) -> bool {
+pub fn matches(pattern: &[u8], name: &[u8]) -> bool {
     let Some(star) = pattern.iter().position(|byte| *byte == b'*') else {
         return pattern == name;
     };

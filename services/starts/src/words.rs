@@ -3,7 +3,7 @@
 
 use crate::kept::{Allowed, Away, By, State};
 use crate::look::{Below, print};
-use crate::places::What;
+use crate::places::{What, stays};
 use crate::settings::Name;
 use doma_bus::types::{Start, Starts, StartsNews};
 use doma_guard::clean;
@@ -243,7 +243,9 @@ pub fn starts(state: Option<&State>) -> Starts {
         .map(|group| away(group))
         .collect();
     gone.reverse();
-    let allowed = groups(&state.allowed);
+    let listed = state.allowed.iter().filter(|one| !stays(one.path.as_str()));
+    let listed: Vec<Allowed> = listed.cloned().collect();
+    let allowed = groups(&listed);
     let allowed = allowed.iter().map(|group| {
         let first = group[0];
         let about = About::from(first);
@@ -492,10 +494,18 @@ mod tests {
             content: None,
             because: None,
             value: None,
+            stamp: String::new(),
         };
         state.allow(&thing, By::Before);
+        // What direnv may run belongs to a project, and nobody puts it away.
+        let direnv = Thing {
+            path: below(".local/share/direnv/allow/0f3a"),
+            ..thing.clone()
+        };
+        state.allow(&direnv, By::Before);
         let list = starts(Some(&state));
         assert!(list.on && !list.trouble);
+        assert_eq!(list.allowed.len(), 1);
         assert_eq!(list.allowed[0].name, "~/.bashrc");
         assert_eq!(list.allowed[0].ids, [id(&thing.path, None)]);
         assert_eq!(starts(None), Starts::default());

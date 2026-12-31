@@ -9,7 +9,7 @@
 //! What polkit allows everybody who sits at the computer stays free, such as mounting a USB drive.
 
 use crate::guard::Guard;
-use doma_guard::root::free;
+use crate::typed::Free;
 use doma_guard::{Entry, Kind, Question, clean, command};
 use doma_who::Chain;
 use futures_util::StreamExt;
@@ -121,12 +121,12 @@ impl Polkit {
             .read_line(&mut line)
             .await?;
         let may: May = serde_json::from_str(&line)?;
-        let answer = self.may(&may.action, may.pid);
+        let answer = self.may(&may.action, may.pid).await;
         write.write_all(format!("{answer}\n").as_bytes()).await
     }
 
     /// Whether this process may do this without a click.
-    fn may(&self, action: &str, pid: i32) -> &'static str {
+    async fn may(&self, action: &str, pid: i32) -> &'static str {
         let Some(chain) = self.whose(action, pid) else {
             return AS_USUAL;
         };
@@ -135,8 +135,10 @@ impl Polkit {
             return YES;
         }
         let is_free = lock(&self.free).contains(action);
-        // The owner has typed it, or a part of Doma has started it.
-        if let Some(answer) = free(&chain).filter(|_| is_a_tool(&chain)) {
+        // The owner has typed it, or a part of Doma has started it. If they would have, but for a change, then it asks, and the window says so.
+        if is_a_tool(&chain)
+            && let Free::Yes(answer) = self.guard.free(&chain).await
+        {
             if !is_free {
                 self.guard.write(Entry {
                     answer,

@@ -61,14 +61,27 @@ fn facts(shown: &Shown, folder: bool) -> Part {
     if folder && !shown.folder.is_empty() {
         facts.push(("Folder:".into(), words::path(&shown.folder)));
     }
+    // They have typed it, and wonder why somebody asks.
+    if !shown.question.changed.is_empty() {
+        facts.push((
+            "Why:".into(),
+            doma_guard::clean(&shown.question.changed, 400),
+        ));
+    }
     if !shown.by.line.is_empty() {
         facts.push(("Started by:".into(), doma_guard::clean(&shown.by.line, 300)));
     }
     Part::Facts(facts)
 }
 
-/// **Once**, and **Everything it starts** if the question offers that.
+/// **Once**, and **Everything it starts** if the question offers that. If this is about a change, then whose it was.
 fn choices(shown: &Shown) -> Vec<String> {
+    if shown.question.can_be_theirs {
+        return vec![
+            "Once".into(),
+            "From now on, because I have changed it myself".into(),
+        ];
+    }
     let minutes = shown.question.minutes;
     let time = match (minutes, minutes % 60) {
         (0, _) => return Vec::new(),

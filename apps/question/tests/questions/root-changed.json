@@ -1,0 +1,11 @@
+{
+  "question": {
+    "kind": "root",
+    "wants": "run this as root",
+    "command": "systemctl restart tailscaled",
+    "changed": "~/.bashrc has changed since you signed in.",
+    "can-be-theirs": true
+  },
+  "by": { "name": "Your shell", "line": "bash › sudo" },
+  "folder": "~/Projects/doma-os"
+}

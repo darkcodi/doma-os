@@ -2,27 +2,40 @@
 //! kernel says which one that is.
 
 use crate::guard::Guard;
+use crate::typed::Free;
 use doma_guard::Kind;
-use doma_guard::root::{AT_ONCE, LONGEST, Request, Step, free};
+use doma_guard::root::{AT_ONCE, LONGEST, Request, Step};
+use doma_starts::shells::sentence;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener as Listener;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 /// The socket that systemd has opened, or a new one at this place.
-pub fn open(place: &Path) -> io::Result<UnixListener> {
+pub fn open(place: &Path) -> io::Result<Listener> {
     let _ = std::fs::remove_file(place);
     // Nobody else gets in between the two lines, because its folder belongs to root alone.
-    let listener = UnixListener::bind(place)?;
+    let listener = Listener::bind(place)?;
+    listener.set_nonblocking(true)?;
     std::fs::set_permissions(place, std::fs::Permissions::from_mode(0o600))?;
     Ok(listener)
 }
 
-/// Answers for as long as this service runs. `askers` are the users who may ask, which is root alone outside of tests.
-pub async fn serve(listener: UnixListener, guard: Arc<Guard>, askers: Vec<u32>) {
+/// Answers for as long as this service runs. `askers` are the users who may ask, which is root alone outside of tests. It has a thread of its
+/// own: whatever the owner has typed goes on if nobody answers, and a program that floods the bus could otherwise make sure of that.
+pub fn serve(listener: Listener, guard: Arc<Guard>, askers: Vec<u32>) -> io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(listen(listener, guard, askers))
+}
+
+async fn listen(listener: Listener, guard: Arc<Guard>, askers: Vec<u32>) -> io::Result<()> {
+    let listener = UnixListener::from_std(listener)?;
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
@@ -82,13 +95,22 @@ async fn answer(mut stream: UnixStream, guard: &Guard) -> io::Result<()> {
     let request: Request = serde_json::from_slice(&line)?;
     let gone = || io::Error::other("whoever asked has ended");
     let chain = guard.reader.of_pidfd(who.as_fd()).ok_or_else(gone)?;
-    let is_free = request.free.or_else(|| free(&chain)).is_some();
-    let is_allowed = || guard.grants.covers(Kind::Root, "", &chain).is_some();
-    let asks = !is_free && !is_allowed();
-    say(&mut stream, &Step::Heard { asks }).await?;
+    let free = match request.free {
+        Some(answer) => Free::Yes(answer),
+        None => guard.free(&chain).await,
+    };
+    let (asks, changed) = match &free {
+        Free::Yes(_) => (false, String::new()),
+        Free::Changed(changes) => (true, sentence(changes)),
+        Free::No => {
+            let is_allowed = guard.grants.covers(Kind::Root, "", &chain).is_some();
+            (!is_allowed, String::new())
+        }
+    };
+    say(&mut stream, &Step::Heard { asks, changed }).await?;
     let (mut read, mut write) = stream.into_split();
     let verdict = tokio::select! {
-        verdict = guard.root(&request, &chain, who, || {}) => verdict,
+        verdict = guard.root(&request, &chain, who, free) => verdict,
         // It says nothing more, so this is its end: somebody has pressed Ctrl+C.
         _ = read.read_u8() => return Ok(()),
     };

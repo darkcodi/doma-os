@@ -53,6 +53,11 @@ pub struct Question {
     pub seen: bool,
     /// As in [`Entry::private`].
     pub private: bool,
+    /// Why the owner is asked although this looks typed: `~/.bashrc has changed since you signed in.` The guard writes it. Whoever asks because
+    /// of [`Who::changed`] passes that on here, and then the window has this line, too.
+    pub changed: String,
+    /// Offers beside **Once** that the owner has changed it themselves. The guard decides that.
+    pub can_be_theirs: bool,
 }
 
 /// What came of a question or of something that nobody had to be asked about.
@@ -183,6 +188,9 @@ pub struct Who {
     pub programs: Vec<Program>,
     /// The last part of its group: `app-doma-firefox-4123.scope`.
     pub unit: String,
+    /// It looks typed, but the shell has read something that root doesn't know: `~/.bashrc has changed since you signed in.` Then nothing of
+    /// `typed` is true in here. Put it into [`Question::changed`] if you ask.
+    pub changed: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -234,7 +242,19 @@ impl Who {
             typed_part: chain.typed_part_of_doma().unwrap_or_default().into(),
             programs: programs.collect(),
             unit,
+            changed: String::new(),
         }
+    }
+
+    /// What looks typed isn't, because of this.
+    pub fn has_changed(&mut self, why: String) {
+        self.by.is_owner = false;
+        self.typed = false;
+        self.typed_part.clear();
+        for program in &mut self.programs {
+            program.typed = false;
+        }
+        self.changed = why;
     }
 }
 
