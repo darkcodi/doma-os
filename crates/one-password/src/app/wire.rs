@@ -6,7 +6,6 @@
 use doma_keys::door::{Heard, Peer};
 use rustix::event::{PollFd, PollFlags, poll};
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -164,6 +163,7 @@ fn head(length: usize, is_last: bool) -> [u8; 5] {
 pub(super) mod other {
     use super::*;
     use std::io;
+    use std::os::fd::AsFd;
 
     pub fn say(stream: impl AsFd, message: &[u8]) -> io::Result<()> {
         let mut stream = UnixStream::from(stream.as_fd().try_clone_to_owned()?);
