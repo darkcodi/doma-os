@@ -590,7 +590,8 @@ pub fn place(writer: &Writer, loaded: &Loaded, held: &mut Held) -> Result<Vec<St
                     continue;
                 }
             };
-            let done = if held.at(places, &path).is_some() {
+            let is_protected = held.at(places, &path).is_some();
+            let done = if is_protected {
                 let (hash, bytes) = copy.read().map_err(Failure::io(&path))?;
                 if !held.expects(&path, &hash) {
                     continue;
@@ -602,9 +603,6 @@ pub fn place(writer: &Writer, loaded: &Loaded, held: &mut Held) -> Result<Vec<St
                         mode: 0o600,
                     },
                 };
-                if folder_state(&kept, &path) != FolderState::Temporary {
-                    arrived.push(Include::Arrived { path: path.clone() });
-                }
                 with_the_owner.put(&path, content, from)
             } else {
                 match &copy {
@@ -620,6 +618,10 @@ pub fn place(writer: &Writer, loaded: &Loaded, held: &mut Held) -> Result<Vec<St
                     tracing::warn!("{path} stays in the repository, because it is protected here.");
                 }
                 Ok(_) => {
+                    // Until it is really here, the owner's word about it holds.
+                    if is_protected && folder_state(&kept, &path) != FolderState::Temporary {
+                        arrived.push(Include::Arrived { path: path.clone() });
+                    }
                     seen.here.insert(path.clone(), now.clone());
                     placed.push(path);
                 }

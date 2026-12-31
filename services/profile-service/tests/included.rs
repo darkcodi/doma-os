@@ -754,6 +754,39 @@ async fn a_protected_folder_is_no_doma_build() {
     }
 }
 
+/// On a new computer, something is in the way at the first try. The owner has agreed to the file by bringing the repository here, and that holds
+/// until it has arrived.
+#[tokio::test]
+async fn a_protected_file_still_comes_once_nothing_is_in_the_way() {
+    let tried = Tried::new().await;
+    // It stays over a restart by itself. What doesn't comes back at each start, and the guard goes on expecting it.
+    assert!(tried.guard.files.does(add("~/Documents")));
+    tried.edits("\"~/Documents\" = { include = true }\n\"~/real\" = { include = true }");
+    for folder in ["Documents", "real"] {
+        fs::create_dir_all(tried.repository("home").join(folder)).unwrap();
+        fs::write(tried.repository("home").join(folder).join("plan"), KEY).unwrap();
+    }
+    fs::write(tried.repository("home/note.txt"), "mine").unwrap();
+    tried.computer.commit_by_hand();
+    let documents = tried.computer.home("Documents");
+    fs::write(&documents, "a file in the place of the folder").unwrap();
+    let mut tried = tried.started().await;
+    let real = tried.computer.home("real/plan");
+    tried.computer.status_until(|_| real.exists()).await;
+    tried.computer.status().await;
+    let expected = tried.guard.files.included().expected;
+    assert!(expected.contains_key("~/Documents/plan"), "{expected:?}");
+
+    fs::remove_file(&documents).unwrap();
+    tried.computer.stop().await;
+    tried.computer.start().await;
+    let plan = documents.join("plan");
+    tried.computer.status_until(|_| plan.exists()).await;
+    assert_eq!(fs::read_to_string(&plan).unwrap(), KEY);
+    tried.computer.status().await;
+    assert_eq!(tried.guard.files.included().expected, Default::default());
+}
+
 /// The guard over the bus, as the service uses it.
 #[tokio::test]
 async fn the_guard_is_told_once_that_it_has_begun() {
