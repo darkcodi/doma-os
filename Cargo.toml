@@ -39,7 +39,7 @@ backend = "cranelift"
 "registry+https://github.com/rust-lang/crates.io-index#zune-jpeg@0.5.19" = "llvm"
 
 [workspace.package]
-version = "0.2.6"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.96"
