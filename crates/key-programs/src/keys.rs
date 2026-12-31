@@ -170,7 +170,8 @@ impl Key {
             _ => return None,
         };
         for _ in 0..fields {
-            from.string()?;
+            // The numbers of a key with 16384 bits. Working with longer ones would take a program's word for minutes.
+            (from.string()?.len() <= 2100).then_some(())?;
         }
         let fields = &start[..start.len() - from.rest().len()];
         let comment = String::from_utf8_lossy(from.string()?).into_owned();

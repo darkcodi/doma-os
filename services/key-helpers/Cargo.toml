@@ -15,12 +15,12 @@ name = "doma_key_helpers"
 
 [[bin]]
 name = "doma-aws-key"
-path = "src/bin/aws.rs"
+path = "src/bin/doma-aws-key.rs"
 
 # Docker chooses the start of this name.
 [[bin]]
 name = "docker-credential-doma"
-path = "src/bin/docker.rs"
+path = "src/bin/docker-credential-doma.rs"
 
 [dependencies]
 doma-loose-keys.workspace = true

@@ -42,7 +42,7 @@ pub struct Pc {
     boot: u32,
     asks: (tokio::runtime::Handle, Guard),
     _end: tokio::sync::oneshot::Sender<()>,
-    _bus: Bus,
+    message_bus: Bus,
 }
 
 /// Holds what the service hands over, by its name.
@@ -132,8 +132,21 @@ impl Pc {
             },
             boot: 0,
             _end: end,
-            _bus: bus,
+            message_bus: bus,
         }
+    }
+
+    pub fn address(&self) -> String {
+        self.message_bus.address.clone()
+    }
+
+    /// The bus that is the one of the system here.
+    pub fn bus(&self) -> zbus::Connection {
+        self.asks.1.proxy().inner().connection().clone()
+    }
+
+    pub fn waits<T>(&self, what: impl Future<Output = T>) -> T {
+        self.asks.0.block_on(what)
     }
 
     /// Lets this go on beside the test.
