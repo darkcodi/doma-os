@@ -252,6 +252,12 @@ impl Vault {
         self.newer.len()
     }
 
+    /// The names of the entries behind [`Vault::newer`] and [`Vault::unreadable`]. Nobody here knows what is in them, and there is one.
+    pub fn locked(&self) -> impl Iterator<Item = &str> {
+        let names = self.newer.keys().chain(&self.unreadable);
+        names.map(String::as_str)
+    }
+
     /// Whether the 24 words open what is here ([`Access::Allowed`]). Until they are typed, one forgotten password would lose everything.
     pub fn access(&self) -> Result<Access> {
         Ok(self.secrets.access()?)
