@@ -70,6 +70,8 @@ pub struct Times {
     pub drafts: Duration,
     /// Until the next desk comes.
     pub desk: Duration,
+    /// Until a password that somebody has signed in with is here. PAM hands it over before the desk comes.
+    pub signs_in: Duration,
     /// How long the password of a sign-in stays, for what is in oo7's files.
     pub password: Duration,
     /// After the last session. PAM hands over the password before logind knows of the session that belongs to it, and the one from before can
@@ -90,6 +92,7 @@ impl Default for Times {
         Times {
             drafts: Duration::from_secs(1),
             desk: Duration::from_secs(10),
+            signs_in: Duration::from_secs(5),
             password: Duration::from_secs(120),
             ended: Duration::from_secs(3),
             no_session: Duration::from_secs(120),
@@ -975,7 +978,24 @@ impl Service {
         }
         self.waits_for_desk(Some(feed.clone()));
         self.old_files_may_go();
+        self.asks_who_has_no_password();
         feed
+    }
+
+    /// Somebody has signed in without their password, such as with a fingerprint. Then nothing has opened this, and every app that wants its
+    /// password gets an error. So the window asks for it once.
+    fn asks_who_has_no_password(&self) {
+        let is_closed = |inside: &Inside| inside.rest == State::Locked && inside.saved.is_none();
+        if !is_closed(&self.inside()) {
+            return;
+        }
+        let service = self.me();
+        std::thread::spawn(move || {
+            let is_open = service.wait_open(true, service.setup.times.signs_in);
+            if !is_open && is_closed(&service.inside()) {
+                service.desk.open_soon();
+            }
+        });
     }
 
     /// What oo7 had is here for a month, and the 24 words are typed. So the desk can take it out of the home folder.

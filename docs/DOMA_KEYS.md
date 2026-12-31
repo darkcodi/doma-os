@@ -331,7 +331,7 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 ## Sign-in, lock, sign-out
 
-1. **PAM checks the password first.** Only then `pam_exec` starts `doma-keys-sign-in`, so a wrong password never gets here, and none is ever used to make a vault. The rule is `optional`. If the service hangs, the sign-in takes 3 seconds longer. An account without a password, as in the live image, doesn't have the rule. If your own settings add another way to sign in, such as Kerberos or a fingerprint, the right password still opens Doma Keys. Whoever signs in without that password types it in the window once.
+1. **PAM checks the password first.** Only then `pam_exec` starts `doma-keys-sign-in`, so a wrong password never gets here, and none is ever used to make a vault. The rule is `optional`. If the service hangs, the sign-in takes 3 seconds longer. An account without a password, as in the live image, doesn't have the rule. If your own settings add another way to sign in, such as Kerberos or a fingerprint, the right password still opens Doma Keys. Whoever signs in without that password gets the window, which asks for it once.
 2. **The service says `taken` at once** and opens the slot afterwards. Whoever asks meanwhile waits.
 3. **The desk hands over the session bus** as an open connection. So the service answers apps itself, and no program of the owner has the passwords of all apps in its memory.
 4. **While it is open, systemd keeps M** in a sealed piece of memory (`FDSTORE`). If the service is replaced or crashes, it opens again without a password. After a lock, only A is kept there, and the names of the SSH keys.

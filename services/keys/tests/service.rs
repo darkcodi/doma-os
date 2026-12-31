@@ -767,3 +767,33 @@ fn many_are_deleted_together_or_not_at_all() {
     assert_eq!(delete(), Ok(Reply::Done));
     assert!(is_deleted(&first) && is_deleted(&second));
 }
+
+/// With a fingerprint, for example. It can't open without the password, and Chromium throws away what it can't read.
+#[test]
+fn whoever_signs_in_without_a_password_is_asked_for_it_once() {
+    let mut computer = Pc::new();
+    computer.times.signs_in = Duration::from_millis(200);
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let service = computer.restarts();
+    let desk = core(&service).desk(Vec::new());
+    assert_eq!(desk.next(), Some(Event::Open { id: None }));
+
+    // Another desk of the same session, and one after a sign-in with the password. Neither is a reason to ask.
+    let says_nothing = |desk: std::sync::Arc<Feed>| {
+        std::thread::sleep(computer.times.signs_in * 3);
+        core(&service).open(Some(id.clone()));
+        let opens = waits_for(&desk, |event| matches!(event, Event::Open { .. }));
+        assert_eq!(
+            opens,
+            Event::Open {
+                id: Some(id.clone())
+            }
+        );
+    };
+    says_nothing(core(&service).desk(Vec::new()));
+    service.signed_out();
+    sign_in(&service, "amber");
+    says_nothing(core(&service).desk(Vec::new()));
+}
