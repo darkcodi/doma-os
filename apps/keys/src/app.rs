@@ -19,8 +19,8 @@ use doma_guard::{Entry, Grant, clean};
 use doma_keys::one_password::{OnePassword, Standing, Wish as Asks1Password};
 use doma_keys::window::{Page, Place};
 use doma_keys::{
-    Details, Digits, Event as News, Hint, Id, Kind, Reason, Refusal, Reply, Request, Row, Secret,
-    State, Status, Travel, Used, field, is_secret, label,
+    About, Details, Digits, Event as News, Hint, Id, Kind, Reason, Refusal, Reply, Request, Row,
+    Secret, State, Status, Travel, Used, field, is_secret, label,
 };
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
@@ -1392,6 +1392,12 @@ impl Keys {
                     };
                     keys.ask(&request).map(drop)
                 });
+            }
+            (Does::WasLost, _) => {
+                if let Some(About::TookAPlace(name)) = line.hints.first().map(|hint| &hint.about) {
+                    let name = name.clone();
+                    self.act("Nothing has changed.", Request::WasLost { name }, cx);
+                }
             }
             (Does::Ignore, _) => {
                 let hints = line.hints;

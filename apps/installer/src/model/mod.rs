@@ -337,7 +337,8 @@ pub struct Model {
     pub words: Secret,
     /// What they show of Doma Keys. It is only fetched together with the versions.
     pub keys: Load<Option<KeysThere>>,
-    without_keys: bool,
+    /// What the owner has said about that.
+    brings_them: Option<bool>,
     /// The recovery key is the words of the page before, and nobody has typed it for the secrets.
     is_guessed: bool,
     pub key: Load<String>,
@@ -513,6 +514,7 @@ impl Model {
             }
             Act::Words(words) => {
                 self.words = words;
+                self.brings_them = None;
                 self.drop_load(out, |m| &mut m.keys);
                 if self.is_guessed {
                     // Whatever they were, nobody has typed them for the secrets.
@@ -520,7 +522,7 @@ impl Model {
                     self.drop_load(out, |m| &mut m.secrets);
                 }
             }
-            Act::Keys(bring) => self.without_keys = !bring,
+            Act::Keys(bring) => self.brings_them = Some(bring),
             Act::CopyKey => out.extend(self.key.ready().cloned().map(Do::Copy)),
             Act::Connect => self.connect(out),
             Act::PickVersion(id) => self.pick_version(id, out),

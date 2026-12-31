@@ -24,6 +24,9 @@ backend = "cranelift"
 "registry+https://github.com/rust-lang/crates.io-index#x-wing@0.1.1" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#argon2@0.6.0" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#blake2@0.11.0" = "llvm"
+# Slow on purpose, and five times slower without LLVM.
+"registry+https://github.com/rust-lang/crates.io-index#scrypt@0.12.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#salsa20@0.11.0" = "llvm"
 
 [workspace.package]
 version = "0.2.6"

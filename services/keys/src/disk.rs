@@ -155,6 +155,11 @@ impl Disk {
     /// Puts everything into a folder of its own and deletes nothing. After a power cut in the middle, the rest is still here, and the next
     /// time puts that aside, too.
     pub fn put_aside(&self, seconds: i64) -> io::Result<PathBuf> {
+        self.put_aside_but("", seconds)
+    }
+
+    /// The same, and `stays` is left where it is.
+    pub fn put_aside_but(&self, stays: &str, seconds: i64) -> io::Result<PathBuf> {
         let aside = (0..)
             .map(|more| self.path(&format!("{ASIDE}{}", seconds + more)))
             .find(|path| !path.exists())
@@ -162,6 +167,7 @@ impl Disk {
         fs::create_dir(&aside)?;
         // What opens it goes last. Without the rest beside it, it would open nothing.
         let mut names = self.names()?;
+        names.retain(|path| path.file_name() != Some(OsStr::new(stays)));
         names.sort_by_key(|path| path.file_name() == Some(OsStr::new("slots.json")));
         for path in names {
             fs::rename(&path, aside.join(path.file_name().unwrap_or_default()))?;
@@ -205,6 +211,13 @@ mod tests {
         assert!(disk.is_untouched().unwrap());
         assert_eq!(fs::read(aside.join("apps/0123")).unwrap(), b"sealed");
         assert_eq!(fs::read(aside.join("slots.json")).unwrap(), b"{}");
+        disk.write("slots.json", b"again").unwrap();
+        fs::create_dir(disk.path("set")).unwrap();
+        fs::write(disk.path("set/mark"), "sealed").unwrap();
+        let aside_too = disk.put_aside_but("set", 8).unwrap();
+        assert!(disk.path("set/mark").exists() && !disk.path("slots.json").exists());
+        assert!(aside_too.join("slots.json").exists());
+        assert!(!disk.is_untouched().unwrap(), "nobody begins anew here");
         disk.write("slots.json", b"again").unwrap();
         assert_ne!(disk.put_aside(7).unwrap(), aside, "it never writes over it");
     }
