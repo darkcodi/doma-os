@@ -54,6 +54,41 @@ get() {
 }
 says() { sed -n "s/^$1: //p" "$2"; }
 
+# A patch also needs every archive pinned at the commit being pushed. Check the
+# inventory without a local stage, a compiler or downloading the archives.
+check_archives() {
+  local built file=nix/archives.json paths=() path bucket id tree
+  local api=repos/darkcodi/doma-os/releases
+  tree=$(git -C "$source" ls-tree "$commit" -- "$file")
+  [ -n "$tree" ] || return 0
+  git -C "$source" cat-file blob "$commit:$file" > "$work/pin"
+  built=$(jq -er '.source | select(test("^[a-f0-9]{40}$"))' "$work/pin") || {
+    echo "programs: invalid source commit in $file" >&2; exit 1
+  }
+  git -C "$source" merge-base --is-ancestor "$built" "$commit" || {
+    echo "programs: $built must be an ancestor of $commit. Fetch the full history if this copy is shallow." >&2; exit 1
+  }
+  git -C "$source" cat-file blob "$commit:tools/programs/metadata.txt" > "$work/metadata"
+  while IFS= read -r path; do paths+=(":(top,exclude,literal)$path"); done < "$work/metadata"
+  git -C "$source" diff --quiet --no-ext-diff "$built" "$commit" -- "${paths[@]}" || {
+    echo "programs: sources changed after packing $file. Prepare the archives again." >&2; exit 1
+  }
+  jq -r '.programs | map(.bucket) | unique[]' "$work/pin" > "$work/buckets"
+  while IFS= read -r bucket; do
+    [[ $bucket =~ ^programs(-([2-9]|[1-9][0-9]+))?$ ]] || { echo "programs: invalid archive bucket" >&2; exit 1; }
+    id=$(gh api --hostname github.com "$api/tags/$bucket" | jq -er --arg bucket "$bucket" '
+      select(.tag_name == $bucket and .draft == false) | .id | select(type == "number")')
+    gh api --hostname github.com --paginate --slurp "$api/$id/assets?per_page=100" |
+      jq -e --arg bucket "$bucket" --slurpfile pin "$work/pin" '
+        add as $assets | all($pin[0].programs[] | select(.bucket == $bucket);
+          . as $p | [$assets[] | select(.name == $p.archive)] as $same |
+          ($same | length) == 1 and $same[0].state == "uploaded" and
+          $same[0].size == $p.fileSize and $same[0].digest == ("sha256:" + $p.sha256))' > /dev/null || {
+      echo "programs: missing or incorrect archive in $bucket for $commit." >&2; exit 1
+    }
+  done < "$work/buckets"
+}
+
 # What a computer would get for this commit, asked in the same order.
 check() {
   local listed needed path hash wanted from answer program found good=1
@@ -91,6 +126,7 @@ check() {
     echo "programs: Don't push yet. Pack them, commit $file and upload them (docs/DEVELOPMENT.md, \"Finished programs\")." >&2
     exit 1
   fi
+  check_archives
   echo "programs: everything that commit ${commit:0:7} needs is on GitHub, as $file says." >&2
 }
 if [ -n "$check" ]; then check; exit; fi
