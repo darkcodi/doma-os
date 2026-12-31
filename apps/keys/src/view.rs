@@ -25,6 +25,8 @@ pub const FIND: &str = "keys.find";
 pub const TABS: &str = "keys.tabs";
 /// A row of the list, with the number of the entry behind.
 pub const ROW: &str = "keys.item.";
+/// The name of a shared vault behind a title. The ID of the entry follows.
+const VAULT: &str = "keys.vault.";
 /// A row at the left, with [`Where::key`] behind.
 pub const PLACE: &str = "keys.place.";
 /// The same in the menu **View**.
@@ -628,9 +630,13 @@ fn about(row: &Row) -> String {
 /// The name. Behind it is the vault that others can write to, too, and at the right a phone if 1Password has the same.
 fn name_cell(row: &Row, title: &str) -> View {
     let name = named(rows::icon(&row.kind), title, false);
-    let shared = (!row.shared.is_empty()).then(|| {
-        let shared = format!("in {}", clean(&row.shared, 40));
-        text(shared).soft().cut_end().margins(0.0, 0.0, 0.0, 2.0)
+    // The title is from somebody else, too. A long one becomes shorter, and doesn't push the vault out of sight.
+    let shared = rows::shared(row).map(|vault| {
+        text(vault)
+            .soft()
+            .rigid()
+            .id(format!("{VAULT}{}", row.id))
+            .margins(0.0, 0.0, 0.0, 2.0)
     });
     let is_there = !row.vault.is_empty() && row.deleted.is_none();
     let phone = is_there.then(|| [spacer(), icon("phone", 16.0).rigid()]);
@@ -670,6 +676,10 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
             let title = clean(&row.title, 100);
             let [used, by] = last(row);
             let never = row.used.is_none() && row.deleted.is_none();
+            let name = match rows::shared(row) {
+                Some(vault) => format!("{title} {vault}"),
+                None => title.clone(),
+            };
             let cells = [
                 name_cell(row, &title),
                 text(about(row)).cut_end(),
@@ -679,7 +689,7 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
             columns
                 .row(cx, cells)
                 .id(format!("{ROW}{}", row.id))
-                .name(title)
+                .name(name)
                 .value(about(row))
                 .with_menu()
         })
