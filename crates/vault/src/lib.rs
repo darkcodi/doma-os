@@ -36,16 +36,16 @@ mod set;
 mod take_in;
 mod vault;
 
-pub use circle::{HostKey, Paper, Removed};
+pub use circle::{Asked, HostKey, Paper, Removed};
 pub use entry::{Elsewhere, Entry, ITEM, Stamp, Value};
 pub use export::table;
 pub use import::Imported;
 pub use seal::{Closed, VaultKey};
-pub use set::{Files, Set};
+pub use set::{Files, Set, digest_of_all as checksum};
 pub use take_in::Notice;
 pub use vault::Vault;
 
-pub use doma_secrets::{Access, Asking, Drawer, InMemory, RecoveryKey};
+pub use doma_secrets::{Access, Asking, Drawer, InMemory, RecoveryKey, names_on};
 
 /// Whether an entry is one of the owner, and not only for the vault. Also one that is deleted.
 pub(crate) fn is_there(entry: &Entry) -> bool {

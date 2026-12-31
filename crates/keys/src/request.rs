@@ -190,6 +190,27 @@ pub enum Request {
     OnlyIReadIt {
         yes: bool,
     },
+    /// Looks into the set in the repository with the words, and takes nothing of it. The owner sees whose it is before [`Request::Words`].
+    /// [`Reply::Inside`]
+    LookInside {
+        words: Secret,
+    },
+    /// Another paper takes the place of the old one, which was lost or seen by somebody.
+    NewWords {
+        words: Secret,
+    },
+    /// This computer has taken the place of one with the same name, and that one was lost or stolen. [`crate::About::KnownTo`] then says
+    /// what to change.
+    WasLost {
+        name: String,
+    },
+    /// What the Git host has to know, and what it should forget. [`Reply::AtHost`]
+    AtHost,
+    /// The owner, or the window after it has asked the host, says whether that knows a key.
+    IsAtHost {
+        key: HostKey,
+        yes: bool,
+    },
     /// The window has opened: go and see what the other computers have done.
     Look,
 
@@ -205,6 +226,11 @@ pub enum Request {
     /// Nothing can be sent, and why.
     Stays {
         why: Why,
+    },
+    /// The public half of the key with which this computer reads and writes the repository. So another one can take it away at the Git host
+    /// when this one is lost.
+    OwnKey {
+        line: String,
     },
 
     // ---- For the portal ----
@@ -237,6 +263,16 @@ pub enum Request {
         #[serde(default)]
         query: Option<String>,
     },
+}
+
+/// A key at the Git host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HostKey {
+    /// The one that follows from the 24 words, see [`Request::GitKey`].
+    Paper,
+    /// That of a computer that was removed.
+    Computer(String),
 }
 
 /// How a program names an entry.
@@ -367,6 +403,9 @@ pub enum Reply {
         asking: Vec<Asking>,
     },
     Text(String),
+    /// `None` if there is no set of another computer.
+    Inside(Option<Inside>),
+    AtHost(AtHost),
     Files(Files),
     /// `None` if the set is right as it is.
     Exchange {
@@ -382,6 +421,54 @@ pub enum Reply {
 pub enum Exported {
     Sealed(Bytes),
     Table(Secret),
+}
+
+/// What the 24 words show of a set before anything of it is taken.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Inside {
+    /// Who has written it last, and when. Empty if nobody knows.
+    pub by: String,
+    pub at: Option<Timestamp>,
+    pub computers: Vec<String>,
+    pub entries: usize,
+    /// One of these computers or the words themselves have made its key. **Otherwise it can be from a stranger.**
+    pub is_vouched: bool,
+    /// One of the computers has the name of this one, which takes its place.
+    pub takes_a_place: bool,
+}
+
+/// What the Git host has to know, and what it should forget.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct AtHost {
+    /// `None` before the words are typed.
+    pub paper: Option<Paper>,
+    /// Computers that were removed, and that the host may still let in.
+    pub removed: Vec<GoneComputer>,
+}
+
+/// The paper with the 24 words.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Paper {
+    /// The computer on which the words were typed the first time.
+    pub by: String,
+    /// The mark on the paper, `7C429B16D830`.
+    pub mark: String,
+    /// See [`Request::GitKey`].
+    pub line: String,
+    /// `None` if the owner hasn't said anything yet.
+    pub is_at_host: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct GoneComputer {
+    pub name: String,
+    pub at: Option<Timestamp>,
+    /// Its key, if it has said so.
+    pub line: Option<String>,
 }
 
 /// What every program may know about an entry that is for programs.

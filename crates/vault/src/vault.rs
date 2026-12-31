@@ -70,6 +70,7 @@ pub struct Vault {
     unreadable: BTreeSet<String>,
     pub(crate) seen: Seen,
     pub(crate) standing: Standing,
+    changed: BTreeSet<String>,
 }
 
 impl std::fmt::Debug for Vault {
@@ -120,6 +121,7 @@ impl Vault {
             unreadable: BTreeSet::new(),
             seen: Seen::default(),
             standing: Standing::default(),
+            changed: BTreeSet::new(),
         })
     }
 
@@ -416,9 +418,15 @@ impl Vault {
         for (path, _) in &new {
             self.unreadable.remove(path);
             self.newer.remove(path);
+            self.changed.insert(path.clone());
         }
         self.entries.extend(new);
         Ok(())
+    }
+
+    /// Which entries are other ones since the last call of this.
+    pub fn take_changed(&mut self) -> BTreeSet<String> {
+        std::mem::take(&mut self.changed)
     }
 
     /// Changes an entry. The closure gets the time that this change has.
@@ -442,6 +450,7 @@ impl Vault {
         write(&self.folder.join(&name), &kept.sealed)?;
         self.unreadable.remove(&name);
         self.newer.remove(&name);
+        self.changed.insert(name.clone());
         self.entries.insert(name, kept);
         Ok(())
     }

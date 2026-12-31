@@ -6,6 +6,11 @@ use crate::{Kind, NewEntry, Passkey, Row, Secret, Server, Use, Used};
 use doma_guard::{Answer, By, Entry, Grant, Kind as Of};
 use jiff::Timestamp;
 
+/// The 24 words of the made-up one, those of the well-known example. They only open what [`super::Fake::finds`].
+pub fn words() -> String {
+    "abandon ".repeat(23) + "art"
+}
+
 /// Today in the pictures, 30 December 2026, 14:05:12 in UTC. The one-time code of GitHub is 492 031 then, for 18 seconds more.
 pub fn now() -> Timestamp {
     in_the_picture(30, 14, 5) + jiff::SignedDuration::from_secs(12)

@@ -2,7 +2,7 @@
 
 use doma_history::{Cancel, Options, Repository, SealedSent};
 use doma_secrets::RecoveryKey;
-use doma_vault::{Access, Entry, Files, HostKey, ITEM, InMemory, Notice, Set, Stamp, Vault};
+use doma_vault::{Access, Asked, Entry, Files, HostKey, ITEM, InMemory, Notice, Set, Stamp, Vault};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -301,7 +301,11 @@ fn a_code_on_both_screens_lets_a_computer_in() {
         .repository
         .send_sealed(&host.address(), &there, &files, &cancel);
     assert_eq!(sent.unwrap(), SealedSent::Done);
-    assert!(!third.vault().is_let_in(&there.files).unwrap());
+    assert_eq!(
+        third.vault().asked(&there.files).unwrap(),
+        Asked::Send(files.clone())
+    );
+    assert_eq!(third.vault().asked(&files).unwrap(), Asked::Waits);
     assert!(third.enter(&files, None).is_err());
     // It goes on with what it has.
     third = third.reopened();
@@ -314,14 +318,37 @@ fn a_code_on_both_screens_lets_a_computer_in() {
     pc.exchange(&host, START);
 
     let there = third.get(&host);
-    assert!(third.vault().is_let_in(&there).unwrap());
+    assert_eq!(third.vault().asked(&there).unwrap(), Asked::LetIn);
     assert_eq!(third.enter(&there, None).unwrap(), []);
+    assert!(third.vault().found().is_none());
     assert_eq!(third.field(&github, "password").as_deref(), Some("one"));
     assert_eq!(third.field(&own, "password").as_deref(), Some("r"));
     third.set(&github, "password", "two", START + DAY);
     third.exchange(&host, START + DAY);
     assert_eq!(pc.exchange(&host, START + DAY), []);
     assert_eq!(pc.field(&github, "password").as_deref(), Some("two"));
+}
+
+#[test]
+fn a_computer_that_was_turned_away_can_ask_again() {
+    let (host, mut pc, _, _) = two();
+    let mut third = Computer::begun("third");
+    let there = third.get(&host);
+    assert_eq!(
+        third.vault().take_in(&there, START).unwrap(),
+        [Notice::NotIn]
+    );
+    assert_eq!(third.vault().found().as_ref(), Some(&there));
+    let (first, files) = third.vault().ask(&there).unwrap();
+    pc.vault().take_in(&files, START).unwrap();
+    let asks = pc.vault().asking().unwrap();
+    pc.vault().decline(&asks[0]).unwrap();
+    let there = pc.vault().to_send(&files, START).unwrap().unwrap();
+    assert_eq!(third.vault().asked(&there).unwrap(), Asked::Declined);
+    let (again, files) = third.vault().ask(&there).unwrap();
+    assert_ne!(first.code, again.code);
+    pc.vault().take_in(&files, START).unwrap();
+    assert_eq!(pc.vault().asking().unwrap()[0].code, again.code);
 }
 
 /// Whoever carries the files, or has the repository, can do all of this.

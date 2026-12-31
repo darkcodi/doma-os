@@ -668,7 +668,9 @@ fn works_now(core: &dyn Core, request: &Request) -> bool {
         | Request::Desk
         | Request::Chosen { .. }
         | Request::Look
-        | Request::Stays { .. } => true,
+        // Something can be ready for the repository.
+        | Request::Exchange { .. }
+        | Request::Sent { .. } => true,
         // These two find only what a permission still covers.
         Request::Give { .. } | Request::GitHubToken { .. } => true,
         // An app that starts with the session.
@@ -767,6 +769,10 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
         Request::StartAnew => {
             core.consent(by, &Use::StartAnew)?;
             core.more(by, Request::StartAnew)
+        }
+        Request::NewWords { words } => {
+            core.consent(by, &Use::SetWords)?;
+            core.more(by, Request::NewWords { words })
         }
         // Later on, wrong words open nothing. The first time, they are the ones from then on.
         Request::Words { words }

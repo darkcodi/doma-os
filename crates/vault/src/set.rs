@@ -117,7 +117,7 @@ pub fn digest(files: &Files) -> String {
     hex::encode(hash.finalize())
 }
 
-/// Says exactly what a set is, with everything in it.
+/// Says exactly what a set is, with everything in it. Compare it with [`crate::Vault::seen_there`].
 pub fn digest_of_all(files: &Files) -> String {
     let mut all = Sha256::new();
     for (path, file) in files {

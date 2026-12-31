@@ -10,6 +10,22 @@ use doma_keys::field;
 use doma_secrets::{Asking, RecoveryKey, names_on};
 use std::collections::BTreeSet;
 
+/// What came of a question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    LetIn,
+    /// The set with the question in it.
+    Send(Files),
+    /// The owner has to answer on another computer.
+    Waits,
+    Declined,
+    /// The repository has no set any more.
+    NobodyThere,
+}
+
+/// The set of others, in the folder of this computer. It is sealed like everything there.
+const FOUND: &str = "found";
+
 /// Entries that are only for the vault. They travel like all others, and no window shows them.
 pub(crate) const REMOVED: &str = "removed-computer";
 const COMPUTER: &str = "computer";
@@ -171,11 +187,53 @@ impl Vault {
         notices.extend(self.take(&without, now)?);
         self.seen.there = digest_of_all(there);
         self.remember()?;
+        self.note_found(None)?;
         if let Some(recovery) = recovery {
             self.note_paper(recovery, now, false)?;
         }
         self.finish_removing(recovery)?;
         Ok(notices)
+    }
+
+    /// The set in the repository that this computer doesn't belong to, as it was at the last look.
+    pub fn found(&self) -> Option<Files> {
+        let copy = std::fs::read(self.folder.join(FOUND)).ok()?;
+        crate::export::files_of(&copy).ok()
+    }
+
+    /// Without this file, there is none.
+    pub(crate) fn note_found(&self, there: Option<&Files>) -> Result<()> {
+        let path = self.folder.join(FOUND);
+        let there = there.filter(|there| there.contains_key(KEYS) && there.contains_key(KEY));
+        match (there, path.exists()) {
+            (None, false) => Ok(()),
+            (None, true) => std::fs::remove_file(&path).map_err(crate::disk::io(&path)),
+            (Some(there), true) if self.found().as_ref() == Some(there) => Ok(()),
+            (Some(there), _) => write(&path, &crate::export::copy_of(there.clone())),
+        }
+    }
+
+    /// This computer has asked to be let in. What has come of it, and what to send if the others can't see the question yet.
+    pub fn asked(&mut self, there: &Files) -> Result<Asked> {
+        let Some(list) = there.get(KEYS).map(|list| text(list)) else {
+            return Ok(Asked::NobodyThere);
+        };
+        let mine = text(&read(&self.folder.join(KEYS))?);
+        if self.is_let_in(there)? {
+            return Ok(Asked::LetIn);
+        }
+        // Its question isn't there yet, or it is and somebody has turned it away.
+        let both = doma_secrets::add_keys(&list, &mine)?;
+        write(&self.folder.join(KEYS), both.as_bytes())?;
+        if !matches!(self.access()?, doma_secrets::Access::Asking { .. }) {
+            return Ok(Asked::Declined);
+        }
+        if both == list {
+            return Ok(Asked::Waits);
+        }
+        let mut files = there.clone();
+        files.insert(KEYS.into(), both.into_bytes());
+        Ok(Asked::Send(files))
     }
 
     /// Asks the owner's other computers to be let in, and says what to send. The [code](Vault::code) is for both screens.

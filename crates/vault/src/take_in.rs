@@ -39,16 +39,23 @@ impl Vault {
     pub fn take_in(&mut self, there: &Files, now: u64) -> Result<Vec<Notice>> {
         check_size(there)?;
         self.standing = Standing::Outside;
-        match self.access()? {
-            Access::Allowed { .. } => {}
-            Access::Removed => return Ok(vec![Notice::Removed]),
-            _ => return Ok(vec![Notice::NotIn]),
+        let notice = match self.access()? {
+            Access::Allowed { .. } => None,
+            Access::Removed => Some(Notice::Removed),
+            _ => Some(Notice::NotIn),
+        };
+        let notice = notice.or_else(|| {
+            self.standing = self.meets(there)?;
+            Some(Notice::NotIn)
+        });
+        if let Some(notice) = notice {
+            self.note_found(Some(there))?;
+            return Ok(vec![notice]);
         }
-        if let Some(standing) = self.meets(there) {
-            self.standing = standing;
-            return Ok(vec![Notice::NotIn]);
-        }
-        self.take(there, now)
+        let notices = self.take(there, now)?;
+        let is_outside = self.standing == Standing::Outside;
+        self.note_found(is_outside.then_some(there))?;
+        Ok(notices)
     }
 
     /// The same for a set that this computer belongs to.
@@ -409,6 +416,14 @@ impl Vault {
         Ok(Some(files))
     }
 
+    /// The whole set for later, when nothing is open any more. It fits only as long as the repository has what was [there last](Vault::seen_there).
+    pub fn whole(&self, now: u64) -> Result<Option<Files>> {
+        match self.standing {
+            Standing::In => self.set(now),
+            _ => Ok(None),
+        }
+    }
+
     /// Whether a set is exactly what this computer has.
     fn is_like(&self, there: &Files) -> Result<bool> {
         let Some(files) = self.bare_set()? else {
@@ -436,6 +451,12 @@ impl Vault {
     pub fn is_together(&self) -> Result<bool> {
         let here = self.now_here()?;
         Ok(self.standing == Standing::In && !here.is_empty() && here == self.seen.together)
+    }
+
+    /// Whether this computer was one of those that have the set, at the last time that it could look into it. If it isn't any more, somebody has
+    /// taken it off the list.
+    pub fn was_in(&self) -> bool {
+        self.secrets.is_listed(&self.seen.keys)
     }
 
     /// Both know the same 24 words, and another computer still has to encrypt its key for this one. That happens by itself.
