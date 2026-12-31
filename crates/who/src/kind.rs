@@ -155,11 +155,18 @@ pub(crate) fn of(short: &str, program: Option<&Path>, words: &[String]) -> (Kind
             return (Kind::Script, last(file));
         }
     }
-    if own == "electron"
-        && let Runs::File(file) = runs(words, &["-r", "--require"], &[])
-        && let Some(app) = crate::electron::app(file)
-    {
-        return (Kind::Other, app);
+    if own == "electron" {
+        // While it runs, it has put all its words into the first one.
+        let split = || first.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        let words = match words {
+            [_] => &split(),
+            words => words,
+        };
+        if let Runs::File(file) = runs(words, &["-r", "--require"], &[])
+            && let Some(app) = crate::electron::app(file)
+        {
+            return (Kind::Other, app);
+        }
     }
     let name = if own.is_empty() { short.into() } else { own };
     (Kind::Other, name)
@@ -343,6 +350,9 @@ mod tests {
             known(electron, &["electron", "--type=zygote"]).1,
             "electron"
         );
+        let later = format!("{electron} --password-store=gnome-libsecret --no-sandbox {app}");
+        assert_eq!(known(electron, &[&later]), signal);
+        assert_eq!(known(electron, &["electron --type=zygote"]).1, "electron");
         // An app can't call itself Claude Code or Doma by its folder alone.
         let claude = known(electron, &["electron", "/home/sam/claude/main.js"]);
         assert_eq!(claude, (Kind::Other, "claude".into()));

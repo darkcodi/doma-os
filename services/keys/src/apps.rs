@@ -5,7 +5,8 @@
 //! the window where the owner says yes or no. [`doma_keys::apps::may`] decides whose something is.
 //!
 //! **While it is closed, or after a no, the answer is never that there is nothing.** An app that hears that makes a new key and writes it over
-//! the old one. Chromium and Electron do that with the one for all their cookies.
+//! the old one. Chromium and Electron do that with the one for all their cookies. An error is bad enough: Chromium 159 then throws away the
+//! cookies that it can't read, whatever the error is, and only the key stays. So everything in here waits as long as an app does.
 //!
 //! **It is no wall between two programs of the owner.** The bus belongs to them, too: whoever listens there sees what an app gets that asks for
 //! no encryption, such as Chromium.
@@ -113,6 +114,13 @@ fn item_path(id: &Id) -> OwnedObjectPath {
 
 fn id_of(item: &OwnedObjectPath) -> Option<Id> {
     Id::parse(item.as_str().rsplit('/').next()?)
+}
+
+fn has_ended(process: &OwnedFd) -> bool {
+    use rustix::event::{PollFd, PollFlags, poll};
+    let now = rustix::time::Timespec::default();
+    let mut ends = [PollFd::new(process, PollFlags::IN)];
+    poll(&mut ends, Some(&now)).is_ok_and(|ready| ready > 0)
 }
 
 fn sender(header: &Header<'_>) -> String {
@@ -335,8 +343,19 @@ impl Apps {
                     rustix::process::pidfd_open(pid, flags).ok()
                 }),
         };
-        let (held, core) = (Arc::new(held.ok_or_else(gone)?), self.core.clone());
-        let by = beside(move || core.who(held)).await?.ok_or_else(gone)?;
+        let held = Arc::new(held.ok_or_else(gone)?);
+        let since = Instant::now();
+        let by = loop {
+            let (core, process) = (self.core.clone(), held.clone());
+            if let Some(by) = beside(move || core.who(process)).await? {
+                break by;
+            }
+            // The guard starts again after an update, and an error is too much for a moment like that: Chromium throws its cookies away.
+            if since.elapsed() > self.patience || has_ended(&held) {
+                return Err(gone());
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        };
         let mut all = lock(&self.known);
         all.retain(|_, (since, _)| since.elapsed() < KNOWN);
         all.insert(at.clone(), (Instant::now(), by.clone()));
@@ -906,6 +925,23 @@ impl Item {
         }
     }
 
+    async fn set(
+        &self,
+        name: &str,
+        text: String,
+        header: Option<Header<'_>>,
+        bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        let denied = |why: Error| zbus::fdo::Error::AccessDenied(why.to_string());
+        let header = header.ok_or_else(|| zbus::fdo::Error::AccessDenied("Who asks?".into()))?;
+        if text.len() > LONGEST / 16 {
+            return Err(denied(too_much()));
+        }
+        let (who, entry) = self.mine(&header, bus).await.map_err(denied)?;
+        let fields = vec![(name.to_owned(), Some(Secret::new(text)))];
+        self.change(who, &entry, fields).await.map_err(denied)
+    }
+
     /// Changes it for the one that it belongs to. A yes for reading is none for this.
     async fn change(
         &self,
@@ -1002,9 +1038,32 @@ impl Item {
     }
 
     #[zbus(property)]
+    async fn set_attributes(
+        &self,
+        own: HashMap<String, String>,
+        #[zbus(header)] header: Option<Header<'_>>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        let own: BTreeMap<_, _> = own.into_iter().collect();
+        let own = serde_json::to_string(&own);
+        let own = own.map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+        self.set(field::ATTRIBUTES, own, header, bus).await
+    }
+
+    #[zbus(property)]
     async fn label(&self) -> String {
         let entry = self.entry().await;
         entry.map(|entry| entry.row.title).unwrap_or_default()
+    }
+
+    #[zbus(property)]
+    async fn set_label(
+        &self,
+        label: String,
+        #[zbus(header)] header: Option<Header<'_>>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.set(field::TITLE, label, header, bus).await
     }
 
     #[zbus(property)]

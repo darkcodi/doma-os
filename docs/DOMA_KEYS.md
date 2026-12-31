@@ -134,7 +134,7 @@ systemd makes the sockets in `/run/doma-keys`, where only root can put anything.
 
 The other way round, **every program looks at who listens** before it says a password. Only root can make that socket. `DOMA_KEYS` and `DOMA_SCREEN` lead a finished build nowhere. Otherwise one line in `~/.profile` could send the password of the sign-in to a false service.
 
-**A stranger is never a direct child of the session manager.** It starts them through a small program that stays, so nobody takes one for a part of Doma.
+**A stranger that the session manager has started isn't a part of Doma,** whatever it turns into later. It gets a limit from the kernel that nobody can raise again and that stays with everything it starts or becomes (`doma_who::MARK`). An app that ran before the update gets it when the session manager is replaced.
 
 At most 64 programs are connected at the same time. Doma's own parts have places of their own.
 
@@ -202,13 +202,18 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 **A new password** comes from `passwd`, also with `sudo`, and makes a new slot while Doma Keys is open. While it is closed, nobody can do that, and the state is `OtherPassword`. What was typed stays on the shelf in stretched form, and becomes a slot as soon as M is there again.
 
-**A closed vault never says that there is nothing.** An app that hears that makes a new key and writes it over the old one. It waits 20 seconds and then gets the error `IsLocked`.
+**A closed vault never says that there is nothing.** An app that hears that makes a new key and writes it over the old one. It waits 20 seconds and then gets the error `IsLocked`. The same goes for a no: the key stays as it is. But Chromium throws away the cookies that it can't read, whatever it hears, so a no to Chromium signs you out of websites.
 
-**From oo7:** at the first sign-in after the update, the desk also hands over oo7's files, and the service seals them at once. Nobody has written down which app saved those entries. So an app gets without a window what [fits its name](../crates/keys/src/apps.rs), such as Chromium what says `chromium`, and Mail's go only to the real Mail. Every other program asks. That ends after 30 days, and reading never makes a program the owner of an entry.
+**Passwords of apps** are an entry each, with the app that has saved it, what the app wants to have back, and the password. The [name of an app](../crates/keys/src/apps.rs) is that of its program or script, and for Electron that of its folder. It is the same after an update, from the Start menu and in a terminal. A tool that hands on what it gets, such as `secret-tool`, counts as the program that has started it. An app that reads its own isn't in the log, because Mail does that every few minutes.
 
-- **oo7's files leave the home folder after 30 days,** because every program could copy them and try passwords elsewhere. The service keeps them, and **Put everything back…** writes them there again before you go to an older Doma.
-- **An older Doma may have made another key** for Chromium meanwhile. What was here first still counts, and the other one is an earlier value with a line in **To look at**. Otherwise Chromium's saved passwords would be gone.
-- **The update must not stop oo7 in the middle of a session.** Its unit and its line for `passwd` stay in the system, however many updates come. Nothing starts it once its files are taken over.
+**From oo7:** at each sign-in, the desk also hands over oo7's files. The service seals new ones at once and opens them with the password that was just typed. Nobody has written down which app saved those entries. So an app gets without a window what fits its name, such as Chromium what says `chromium`, and from then on the entry is its own. Mail's go only to the real Mail. After 30 days, whatever nobody has fetched is a question for everybody, and a yes makes it that program's own. The window says so. Otherwise a script that runs at night would ask every night.
+
+- **A file that opens with another password** waits, with a line in **To look at**. Until then, an app that finds nothing hears that something is locked.
+- **oo7's files leave the home folder after 30 days,** because every program could copy them and try passwords elsewhere. The service keeps them, and **Put everything back…** writes them there again before you go to an older Doma. They have what oo7 had, and open with the password that you had then.
+- **oo7 never replaces what is here,** with one exception. If an app has changed in an older Doma exactly what it had there, and nobody has changed it here, the change counts. That is a visit in an older Doma that goes on here, such as a new token of Mail.
+- **An older Doma without the files makes another key** for Chromium. What was here first still counts then, and the other one is an earlier value with a line in **To look at**. Otherwise Chromium's saved passwords would be gone.
+- **The update must not stop oo7 in the middle of a session.** Its unit and its line for `passwd` stay in the system, however many updates come. Nothing starts it any more. Doma Keys waits for its name on the message bus, and gets it at the next sign-in.
+- **An app that is faster than the desktop** waits, too: `doma-keys-apps` keeps its question on the message bus for up to 30 seconds.
 
 ## Who may ask for what
 
@@ -225,7 +230,8 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 | `doma`, typed by the owner | The guard: only shells are between it and a terminal | Names of SSH keys, tokens and projects. Puts new entries in. Unlocks with the password | Values. Changing an entry |
 | Every other program | | The same names. **Lock**, once in 10 minutes | Values. Puts entries in |
 | `ssh`, Git and `gh` | The guard: who has started them, whether that was typed, and that each is the system's own file | What the owner has typed, see below | The same for everybody else |
-| Apps, over the Secret Service | The group of the session, or the name of the program without its path | What they have saved themselves | What another one has saved, all of it with one question |
+| The portal, for apps in rooms | Doma's own file, which systemd has started, and the greeting | One key for each room | |
+| Apps, over the Secret Service | The name of the program or script without its path. If that says nothing, as for Java, the group of the session | What they have saved themselves, and what oo7 had if the name fits | What another one has saved, all of it with one question |
 
 - **"Doma's own file"** is what [the guard](SECURITY.md#becoming-root) finds out as root, with `Guard::who`: the same file on the disk as in an installed system, nothing loaded into it, and **the session manager** has started it. A start by systemd isn't enough, because every program can ask systemd for one, with a false desktop around it that clicks by itself.
 - **Typed** is only `ssh`, `ssh` below `git`, `ssh-keygen` below `git`, and `gh`, each of them the system's own file, and nothing in between. It is good for one sign-in, at a server that has proven itself and to which the typed words lead. `rights.rs` has the chains that look like it and aren't.

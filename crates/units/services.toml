@@ -380,6 +380,14 @@ needs = "base"
 without = "Wi-Fi and Bluetooth are on again after a restart"
 
 [[service]]
+unit = "doma-keys"
+name = "Doma Keys"
+about = "Keeps your passwords and keys, and those of apps"
+icon = "key"
+needs = "system"
+without = "apps can't reach the passwords that they have saved"
+
+[[service]]
 unit = "doma-tidy"
 name = "Cleared files"
 about = "Erases what was cleared away long enough ago"
@@ -420,10 +428,19 @@ session = true
 
 [[service]]
 unit = "oo7-daemon"
-name = "Saved passwords"
-about = "Keeps the passwords that apps have saved"
+name = "Saved passwords from before"
+about = "Kept the passwords of apps until Doma Keys came"
 needs = "system"
-without = "apps can't reach the passwords that they have saved"
+without = "apps may not reach the passwords that they have saved"
+session = true
+
+[[service]]
+unit = "doma-keys-apps"
+name = "Apps that wait for Doma Keys"
+about = "Lets an app wait that is faster than the desktop"
+icon = "key"
+needs = "system"
+without = "an app that starts early may not find its passwords"
 session = true
 
 [[service]]

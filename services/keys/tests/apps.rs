@@ -197,17 +197,27 @@ impl App {
         Ok(secret.2)
     }
 
+    async fn rename(&self, item: &str, label: &str) -> zbus::fdo::Result<()> {
+        let all = self.properties(item).await;
+        let interface = "org.freedesktop.Secret.Item".try_into().unwrap();
+        all.set(interface, "Label", &Variant::from(label)).await
+    }
+
     async fn is_locked(&self, item: &str) -> bool {
-        let all = zbus::fdo::PropertiesProxy::builder(&self.bus)
-            .destination(NAME)
-            .path(item.to_owned())
-            .build()
-            .await
-            .unwrap();
+        let all = self.properties(item).await;
         let item = zbus::names::InterfaceName::try_from("org.freedesktop.Secret.Item").unwrap();
         // As libsecret does it.
         let all = all.get_all(item).await.unwrap();
         bool::try_from(all["Locked"].try_clone().unwrap()).unwrap()
+    }
+
+    async fn properties(&self, item: &str) -> zbus::fdo::PropertiesProxy<'static> {
+        zbus::fdo::PropertiesProxy::builder(&self.bus)
+            .destination(NAME)
+            .path(item.to_owned())
+            .build()
+            .await
+            .unwrap()
     }
 
     /// Wants these unlocked, and says whether it was dismissed and what came.
@@ -278,6 +288,13 @@ async fn an_app_finds_what_it_has_saved_and_nobody_is_asked() {
     assert!(world.keys.asked().is_empty());
     // Mail reads its password every few minutes, and that isn't in the log.
     assert_eq!(world.log(), ["Put it in", "Changed"]);
+
+    // Another name, as libsecret sets it, and only for its own.
+    let stranger = world.app(program("curl")).await;
+    assert!(stranger.rename(&item, "Mine").await.is_err());
+    world.keys.everybody_is(program("chromium"));
+    app.rename(&item, "Cookies").await.unwrap();
+    assert_eq!(world.keys.apps().unwrap()[0].row.title, "Cookies");
 
     let deleted: OwnedObjectPath = app.call(&item, "Item", "Delete", &()).await.unwrap();
     assert_eq!(deleted.as_str(), "/");
