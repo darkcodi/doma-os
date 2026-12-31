@@ -538,6 +538,28 @@ fn without_a_desktop_it_locks_and_another_desk_keeps_it_open() {
     drop(desk);
 }
 
+/// Somebody signs out and in again within the 10 seconds after which a desktop counts as gone.
+#[test]
+fn the_end_of_the_desktop_before_doesnt_lock_the_next_sign_in() {
+    let mut computer = Pc::new();
+    // It is over while the password is being tried.
+    computer.times.desk = Duration::from_millis(200);
+    let service = computer.service();
+    sign_in(&service, "amber");
+    core(&service).desk(Vec::new()).close();
+    service.signed_out();
+    assert_eq!(sign_in(&service, "amber"), State::Open);
+    std::thread::sleep(computer.times.desk * 3);
+    assert_eq!(service.status().state, State::Open);
+
+    // With another password, the window still says what is the matter.
+    core(&service).desk(Vec::new()).close();
+    service.signed_out();
+    assert_eq!(sign_in(&service, "horse"), State::OtherPassword);
+    let desk = core(&service).desk(Vec::new());
+    assert_eq!(desk.next(), Some(Event::Open { id: None }));
+}
+
 #[test]
 fn an_update_of_the_service_asks_for_nothing_and_a_sign_out_leaves_nothing() {
     let computer = Pc::new();

@@ -164,9 +164,9 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 <img src="images/security-options/key-question.png" width="438" alt="A window: Claude Code wants to push 3 commits to the branch fix-tray at GitHub. It names the key, which stays here, and what started it, and offers Once or Everything it starts, for 4 hours">
 
-<img src="images/security-options/firefox-fill.png" width="620" alt="Firefox with a made-up sign-in page and a golden key in its toolbar. Below the field for the user name is a list with two logins, a passkey, New password and Open Doma Keys">
+<img src="images/security-options/firefox-fill.png" width="620" alt="Firefox with a made-up sign-in page and a golden key in its toolbar. Below the field for the user name is a list. Its first line says For shop.example, then come two logins, New password and Open Doma Keys">
 
-<img src="images/security-options/save-login.png" width="478" alt="A balloon: Save this login? sam at npmjs.com, in Doma Keys. Firefox fills it in next time. The buttons are Save and Not for this site">
+<img src="images/security-options/save-login.png" width="478" alt="A balloon: Save this login? sam-new at shop.example, in Doma Keys. Firefox fills it in next time. The buttons are Save and Not for this site">
 
 <img src="images/security-options/doma-keys-log.png" width="760" alt="Doma Keys with the log: the time, the program, what it did, the entry it used, and the answer, such as Once, Until 17:40, Your click or Not allowed. Below is what the first line was about: 3 commits by Claude Code in shop, with the key PC">
 

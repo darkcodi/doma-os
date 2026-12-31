@@ -159,6 +159,8 @@ pub struct Set {
     /// The key of the vault comes from the words or from one of these computers. **Otherwise a stranger can have made this set.** They would
     /// only need the public half of the recovery key.
     pub is_vouched: bool,
+    /// So many entries don't open: the drive has damaged them, or they are from a newer Doma.
+    pub unread: usize,
     pub(crate) entries: BTreeMap<String, Entry>,
 }
 
@@ -190,13 +192,15 @@ impl Set {
             circle.signer(what, text, proof)
         });
         let entries = files.iter().filter(|(path, _)| is_entry(path));
-        let entries = entries
+        let all = entries.clone().count();
+        let entries: BTreeMap<String, Entry> = entries
             .filter_map(|(path, file)| Some((path.clone(), opened(&keys, path, file).ok()?)))
             .collect();
         Ok(Set {
             written: mark.map(|mark| mark.at),
             computers: circle.computers(),
             is_vouched,
+            unread: all - entries.len(),
             entries,
         })
     }

@@ -128,8 +128,8 @@ pub(crate) struct Inside {
     is_newer: bool,
     /// The account has this password, and nothing here opens with it yet.
     typed: Option<Stretched>,
-    /// Of the last sign-in.
-    password: Option<Secret>,
+    /// Of the last sign-in, for the files of oo7. Whoever tries it takes it.
+    pub(crate) password: Option<Secret>,
     pub(crate) people: Option<People>,
     pub(crate) saved: Option<Saved>,
     pub(crate) away: Away,
@@ -401,16 +401,10 @@ impl Service {
         // The session for it is on its way, also if everything was still open from the one before.
         self.opened.fetch_add(1, Ordering::Relaxed);
         self.news.notify_one();
-        if let Ok(text) = std::str::from_utf8(password) {
-            self.inside().password = Some(Secret::new(text));
-            let service = self.me();
-            let patience = self.setup.times.password;
-            // It is for the files of oo7, which come with the desk.
-            std::thread::spawn(move || {
-                std::thread::sleep(patience);
-                service.inside().password = None;
-            });
+        if !self.desk.is_there() {
+            self.desk.next_session();
         }
+        self.keep_for_old_files(password);
         let state = self.attempt(password, true);
         match state {
             State::Open => self.arrives(password),
@@ -421,6 +415,31 @@ impl Service {
         drop(trying);
         self.has_tried(state);
         state
+    }
+
+    /// The files of oo7 open with the password of the sign-in, and come with the desk.
+    fn keep_for_old_files(&self, password: &[u8]) {
+        let Ok(text) = std::str::from_utf8(password) else {
+            return;
+        };
+        self.inside().password = Some(Secret::new(text));
+        let service = self.me();
+        let patience = self.setup.times.password;
+        std::thread::spawn(move || {
+            std::thread::sleep(patience);
+            service.inside().password = None;
+        });
+    }
+
+    /// They came at a moment when no password was at hand, such as after an update.
+    fn open_old_files(&self, password: &[u8]) {
+        let mut inside = self.inside();
+        if let Some(saved) = inside.saved.as_mut().filter(|saved| saved.old.waits())
+            && let Ok(text) = std::str::from_utf8(password)
+            && let Err(e) = saved.take_old(Vec::new(), Some(&Secret::new(text)))
+        {
+            tracing::warn!("What oo7 has can't be taken over: {e}");
+        }
     }
 
     /// The setup of this computer has left something for the first sign-in, because the owner has typed the 24 words there.
@@ -475,7 +494,14 @@ impl Service {
             std::thread::sleep(self.setup.times.wrong * times.min(Times::LONGEST_WAIT));
             self.inside().opening += 1;
         }
+        let is_first = self.inside().saved.is_none();
         let state = self.attempt(password, typer == Typer::Screen);
+        if state == State::Open {
+            if is_first {
+                self.keep_for_old_files(password);
+            }
+            self.open_old_files(password);
+        }
         if let Some(wrong) = &mut wrong {
             **wrong = match state {
                 State::Open => 0,
@@ -504,11 +530,9 @@ impl Service {
 
     fn has_tried(&self, state: State) {
         self.tell_state();
-        if std::mem::take(&mut self.inside().locks_soon) {
-            self.lock();
-            return;
-        }
+        let locks = std::mem::take(&mut self.inside().locks_soon);
         match state {
+            State::Open if locks => self.lock(),
             // The other computers may have done something meanwhile.
             State::Open => {
                 self.tell(&Event::Look);
@@ -892,6 +916,7 @@ impl Service {
             self.shelf.take_away(name);
         }
         self.desk.close_all();
+        self.desk.next_session();
         tracing::info!("Signed out");
         self.tell_state();
     }
@@ -944,14 +969,13 @@ impl Service {
     /// service before this one has had it.
     fn waits_for_desk(&self, feed: Option<Arc<Feed>>) {
         let service = self.me();
+        let session = self.desk.session();
         std::thread::spawn(move || {
             if let Some(feed) = &feed {
                 feed.wait_closed();
             }
-            if service
-                .desk
-                .stays_away(feed.as_ref(), service.setup.times.desk)
-            {
+            let patience = service.setup.times.desk;
+            if service.desk.stays_away(feed.as_ref(), session, patience) {
                 tracing::info!("There is no desktop any more.");
                 service.screen_is_locked();
                 service.news.notify_one();
@@ -1104,11 +1128,6 @@ impl Service {
     }
 
     // ---- For the Secret Service ----
-
-    /// The password of the last sign-in, for the files of oo7. Only once.
-    pub(crate) fn password(&self) -> Option<Secret> {
-        self.inside().password.take()
-    }
 
     /// Waits while somebody signs in. With `apps`, also until somebody does.
     pub fn wait_open(&self, apps: bool, patience: Duration) -> bool {

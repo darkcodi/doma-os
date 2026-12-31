@@ -215,6 +215,7 @@ fn what(import: &Import, comes: &Comes, cx: &ViewCx) -> View {
 
 fn title(done: &Done) -> String {
     match (done.new, done.changed) {
+        (0, 0) if done.unread > 0 => "Nothing new came in".into(),
         (0, 0) => "Everything was here already".into(),
         (0, changed) => format!("{} changed", plural_entries(changed)),
         (new, _) => format!("{} came in", plural_entries(new)),
@@ -232,6 +233,14 @@ fn plural_entries(count: usize) -> String {
 fn rest(done: &Done) -> String {
     let mut parts = Vec::new();
     let were = |count: usize| if count == 1 { "was" } else { "were" };
+    match done.unread {
+        0 => {}
+        1 => parts
+            .push("1 entry of this copy doesn't open. It is damaged, or from a newer Doma.".into()),
+        count => parts.push(format!(
+            "{count} entries of this copy don't open. They are damaged, or from a newer Doma."
+        )),
+    }
     if done.changed > 0 && done.new > 0 {
         parts.push(format!("{} {} changed.", done.changed, were(done.changed)));
     }

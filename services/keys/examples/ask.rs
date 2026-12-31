@@ -5,6 +5,7 @@
 //! ask lock
 //! ask unlock amber    # What a program hears that tries a password
 //! ask wait Open       # Until it is like that, at most 20 seconds
+//! ask travel          # What it has to do with other computers
 //! ```
 
 use doma_keys::{Client, Event, Refusal, Request, Secret, Status};
@@ -27,6 +28,7 @@ fn main() -> ExitCode {
         let mut keys = Client::connect()?;
         match words_of_command[..] {
             ["status"] => keys.status().map(|status| words(&status)),
+            ["travel"] => keys.status().map(|status| format!("{:?}", status.travel)),
             ["lock"] => keys.ask(&Request::Lock).map(|_| "locked".into()),
             ["unlock", password] => {
                 let status = keys.unlock(Secret::new(password))?;

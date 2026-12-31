@@ -320,8 +320,14 @@ impl Inside {
 }
 
 impl Service {
-    /// Asks the owner. While it is locked, only a permission that runs counts, because nobody could answer.
-    fn agrees(&self, by: &Asker, question: doma_guard::Question) -> Result<Answer, Refusal> {
+    /// Asks the owner. While it is locked, only a permission that runs counts, because nobody could answer. A balloon says so later. Whoever has
+    /// typed it reads in the terminal that it is locked.
+    fn agrees(
+        &self,
+        by: &Asker,
+        question: doma_guard::Question,
+        is_typed: bool,
+    ) -> Result<Answer, Refusal> {
         let is_open = self.inside().people.is_some();
         let question = doma_guard::Question {
             quiet: !is_open,
@@ -331,7 +337,12 @@ impl Service {
             answer if answer.is_yes() => Ok(answer),
             answer => {
                 let why = no(answer, is_open);
-                if let Refusal::Nobody | Refusal::Locked = why {
+                let is_news = match why {
+                    Refusal::Nobody => true,
+                    Refusal::Locked => !is_typed,
+                    _ => false,
+                };
+                if is_news {
                     let said = doma_keys::unanswered(&question, &by.by);
                     self.desk.tell(Event::Unanswered { said });
                 }
@@ -414,6 +425,7 @@ impl Service {
                 | Request::AtHost
                 | Request::LookInside { .. }
                 | Request::LeakQuestions
+                | Request::FoundLeaks
                 | Request::Export { .. }
         );
         let sends = matches!(
@@ -556,9 +568,13 @@ impl Core for Service {
     fn use_it(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal> {
         // One command of `gh` makes several requests.
         let run = Run::of(by, what);
-        let (row, is_free, is_covered, is_told) = {
+        let known = self.inside().row(id);
+        if let Err(Refusal::Locked) = known {
+            self.is_locked_for(by, Some(id), what);
+        }
+        let row = known?;
+        let (is_free, is_covered, is_told) = {
             let mut inside = self.inside();
-            let row = inside.row(id)?;
             let is_open = inside.people.is_some();
             let free = by.is_free(what).filter(|_| is_open);
             let free = free.filter(|free| match free.once_for {
@@ -572,7 +588,7 @@ impl Core for Service {
             let runs = &inside.runs;
             let is_covered = is_open && run.is_some_and(|run| runs.covers(run, Instant::now()));
             let is_told = run.is_some_and(|run| runs.is_told(run));
-            (row, free, is_covered, is_told)
+            (free, is_covered, is_told)
         };
         let without = match is_free {
             Some(free) => Some(free.answer),
@@ -590,7 +606,7 @@ impl Core for Service {
                     again: is_told,
                     ..what.question(Some(&row), &by.program)
                 };
-                Some(self.agrees(by, question)?)
+                Some(self.agrees(by, question, by.is_free(what).is_some())?)
             }
         };
         let values = {
@@ -622,7 +638,7 @@ impl Core for Service {
             }
             inside.row(first)?
         };
-        self.agrees(by, what.question(Some(&row), &by.program))?;
+        self.agrees(by, what.question(Some(&row), &by.program), false)?;
         let mut found = Vec::new();
         {
             let mut inside = self.inside();
@@ -686,11 +702,14 @@ impl Core for Service {
         if !Service::wait_open(self, true, SIGNS_IN) {
             return;
         }
-        let password = self.password();
-        if let Some(saved) = &mut self.inside().saved
-            && let Err(e) = saved.take_old(files, password.as_ref())
         {
-            tracing::warn!("What oo7 has can't be taken over: {e}");
+            let mut inside = self.inside();
+            let password = inside.password.take();
+            let saved = inside.saved.as_mut();
+            if let Some(Err(e)) = saved.map(|saved| saved.take_old(files, password.as_ref())) {
+                tracing::warn!("What oo7 has can't be taken over: {e}");
+                inside.problem = disk::why(&e);
+            }
         }
         self.tell(&Event::Changed);
     }
@@ -700,8 +719,24 @@ impl Core for Service {
         inside.saved.as_ref().is_none_or(|saved| saved.old.waits())
     }
 
+    fn is_locked_for(&self, by: &Asker, id: Option<&Id>, what: &Use) {
+        let row = id.and_then(|id| self.inside().away.name(id).cloned());
+        let line = what.line(row.as_ref(), &by.by, Answer::NotAllowed);
+        self.guard.write(&line);
+        // Whoever has typed it reads in the terminal that it is locked.
+        if by.is_free(what).is_none() {
+            let said = doma_keys::sentence(&line);
+            self.desk.tell(Event::Unanswered { said });
+        }
+    }
+
     fn refuse(&self, by: &Asker, id: &Id, what: &Use) {
-        let row = self.inside().row(id).ok();
+        let row = {
+            let inside = self.inside();
+            // While it is locked, only the names of the SSH keys are there.
+            let row = inside.row(id).ok();
+            row.or_else(|| inside.away.name(id).cloned())
+        };
         self.guard
             .write(&what.line(row.as_ref(), &by.by, Answer::NotAllowed));
     }
@@ -739,7 +774,7 @@ impl Core for Service {
         }
         let entry = with_public_half(entry)?;
         if asks.is_some() {
-            self.agrees(by, what.question(asks, ""))?;
+            self.agrees(by, what.question(asks, ""), false)?;
         }
         let (kept, row) = {
             let mut inside = self.inside();
@@ -810,7 +845,9 @@ impl Core for Service {
         if row.asks_always {
             self.take_back(std::slice::from_ref(id));
         }
-        self.log(by, Some(&row), what);
+        if !by.role.is_own_app(&row) {
+            self.log(by, Some(&row), what);
+        }
         match row.kind {
             Kind::App => self.tell(&Event::Changed),
             _ => self.tell_change(),
@@ -828,18 +865,27 @@ impl Core for Service {
             let mut inside = self.inside();
             if let Some(people) = &mut inside.people {
                 let now = Timestamp::now();
-                for id in ids {
-                    people.open.here.deleted.insert(id.to_string(), now);
+                for row in &rows {
+                    let id = row.id.to_string();
+                    match row.kind {
+                        // An app can make and delete thousands of them.
+                        Kind::App => people.open.here.used.remove(&id).map(drop),
+                        _ => people.open.here.deleted.insert(id, now).map(drop),
+                    };
                 }
             }
             inside.keep_here();
         }
         // Whatever runs for them ends.
         self.take_back(ids);
-        for row in &rows {
+        for row in rows.iter().filter(|row| !by.role.is_own_app(row)) {
             self.log(by, Some(row), &Use::Delete);
         }
-        self.tell_change();
+        // Passwords of apps stay on this computer.
+        match rows.iter().all(|row| row.kind == Kind::App) {
+            true => self.tell(&Event::Changed),
+            false => self.tell_change(),
+        }
         Ok(())
     }
 
@@ -1102,6 +1148,7 @@ impl Core for Service {
             }
             Request::LeakQuestions
             | Request::Leaked { .. }
+            | Request::FoundLeaks
             | Request::Import { .. }
             | Request::Export { .. } => self.with_open(request, checks::more),
             // What was sealed for the way before it was locked.

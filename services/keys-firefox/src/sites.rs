@@ -41,7 +41,9 @@ fn parts(address: &str) -> Option<(Option<&str>, String, Option<u16>)> {
     };
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     let fits = |c: char| c.is_alphanumeric() || "-._[]:".contains(c);
-    (!host.is_empty() && host.chars().all(fits)).then_some((scheme, host, port))
+    // The longest name that there can be.
+    let is_name = (1..=253).contains(&host.len()) && host.chars().all(fits);
+    is_name.then_some((scheme, host, port))
 }
 
 fn is_here(host: &str) -> bool {

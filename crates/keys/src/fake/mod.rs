@@ -36,7 +36,7 @@ use std::time::Duration;
 /// What opens it.
 pub const PASSWORD: &str = "amber";
 
-/// What an encrypted copy of this one is.
+/// What an encrypted copy of this one is. Each letter behind it is an entry that doesn't open.
 const SEALED_COPY: &[u8] = b"DOMA KEYS COPY 1\nmade-up";
 
 /// One value, since when, and from which computer. `None` if the field was taken away.
@@ -170,6 +170,7 @@ struct World {
     /// Files of oo7, and whether one of them is still closed.
     old: Vec<OldFile>,
     old_waits: bool,
+    disk_is_full: bool,
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
     seen: Option<String>,
@@ -191,7 +192,12 @@ struct World {
     own_key: Option<String>,
     /// The time that a picture or a virtual screen has. `None`: the real one.
     clock: Option<Timestamp>,
+    /// So many values are left until the minute is over.
+    gives: Option<usize>,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
+    /// Every password that was in the list, also if its line was ignored.
+    leaks: Vec<Hint>,
+    ignored: Vec<Hint>,
     revealed: Vec<String>,
     last: u128,
 }
@@ -389,6 +395,11 @@ impl Fake {
         self.world().log.clone()
     }
 
+    /// So many values, and then [`Refusal::TooOften`], as the service does it for a minute. `None`: as many as somebody wants.
+    pub fn gives_only(&self, values: Option<usize>) {
+        self.world().gives = values;
+    }
+
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
     pub fn revealed(&self) -> Vec<String> {
         self.world().revealed.clone()
@@ -454,6 +465,11 @@ impl Fake {
         let mut world = self.world();
         world.status.problem = problem.into();
         world.changed();
+    }
+
+    /// Apps can still read, and nothing that they save is kept.
+    pub fn has_a_full_disk(&self, is_full: bool) {
+        self.world().disk_is_full = is_full;
     }
 
     pub fn set_travel(&self, travel: Travel) {
@@ -682,6 +698,15 @@ impl World {
         }
     }
 
+    fn has_room(&self) -> Result<(), Refusal> {
+        match self.disk_is_full {
+            true => Err(Refusal::Other(
+                "The disk is full, so nothing new can be saved.".into(),
+            )),
+            false => Ok(()),
+        }
+    }
+
     /// Something that the repository doesn't have.
     fn is_different(&mut self) {
         self.changed();
@@ -867,6 +892,11 @@ impl Core for Fake {
     fn click(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        match &mut world.gives {
+            Some(0) => return Err(Refusal::TooOften),
+            Some(left) => *left -= 1,
+            None => {}
+        }
         let row = world.item(id)?.row();
         world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         world.values(id, fields, by)
@@ -883,6 +913,7 @@ impl Core for Fake {
     fn give_to_app(&self, id: &Id, app: &str) -> Result<(), Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        world.has_room()?;
         let app = Some(Secret::new(app));
         let item = world.item_mut(id)?;
         item.set(field::APP, app, Timestamp::now(), "pc");
@@ -917,6 +948,7 @@ impl Core for Fake {
             self.agrees(what.question(asks, ""), by)?;
         }
         let mut world = self.world();
+        world.has_room()?;
         let compared = world.compare(&entry);
         if !compared.other.is_empty() && !replaces {
             return Err(Refusal::OtherValue(compared.other));
@@ -939,7 +971,7 @@ impl Core for Fake {
         let item = world.item(&id)?;
         let public = Some(item.plain(field::PUBLIC_KEY)).filter(|key| !key.is_empty());
         let row = item.row();
-        if asks.is_none() {
+        if asks.is_none() && !by.role.is_own_app(&row) {
             world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         }
         Ok(Kept {
@@ -962,6 +994,7 @@ impl Core for Fake {
     ) -> Result<(), Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        world.has_room()?;
         let now = world.now();
         let item = world.item_mut(id)?;
         for (name, value) in fields {
@@ -974,7 +1007,9 @@ impl Core for Fake {
                 .allowed
                 .retain(|(_, item)| !item.starts_with(id.as_str()));
         }
-        world.log.push(what.line(Some(&row), &by.by, Answer::Click));
+        if !by.role.is_own_app(&row) {
+            world.log.push(what.line(Some(&row), &by.by, Answer::Click));
+        }
         world.is_different();
         Ok(())
     }
@@ -989,9 +1024,10 @@ impl Core for Fake {
             let item = world.item_mut(id)?;
             item.deleted = Some(now);
             let row = item.row();
-            world
-                .log
-                .push(Use::Delete.line(Some(&row), &by.by, Answer::Click));
+            if !by.role.is_own_app(&row) {
+                let line = Use::Delete.line(Some(&row), &by.by, Answer::Click);
+                world.log.push(line);
+            }
         }
         world.is_different();
         Ok(())
@@ -1209,6 +1245,7 @@ impl Core for Fake {
                     .filter(|hint| !world.ignored.contains(hint));
                 return Ok(Reply::Hints(there.chain(world.hints.clone()).collect()));
             }
+            Request::FoundLeaks => return Ok(Reply::Hints(world.leaks.clone())),
             Request::Ignore { hints } => {
                 world.hints.retain(|other| !hints.contains(other));
                 world.ignored.extend(hints);
@@ -1227,10 +1264,15 @@ impl Core for Fake {
                     .find(|item| item.plain(field::TITLE) == "Library");
                 let id = library.map(|item| item.id.clone());
                 if id.is_some() && !answer.is_empty() {
-                    world.hints.push(Hint {
+                    let leak = Hint {
                         id,
                         about: About::Leaked(3),
-                    });
+                    };
+                    // As the service does it: a new look doesn't show again what the owner has ignored.
+                    if !world.ignored.contains(&leak) {
+                        world.hints.push(leak.clone());
+                    }
+                    world.leaks = vec![leak];
                 }
             }
             Request::Import { entries } => {
@@ -1275,22 +1317,24 @@ impl Core for Fake {
                     changed,
                     same,
                     deleted,
+                    unread: 0,
                 });
             }
             Request::BringCopy { file, words } => {
                 if words.reveal().split_whitespace().count() != 24 {
                     return Err(Refusal::WrongWords);
                 }
-                if file.0 != SEALED_COPY {
+                let Some(damage) = file.0.strip_prefix(SEALED_COPY) else {
                     let why = "This isn't an encrypted copy of Doma Keys.";
                     return Err(Refusal::Other(why.into()));
-                }
+                };
                 let same = world.items.len();
                 return Ok(Reply::Imported {
                     new: 0,
                     changed: 0,
                     same,
                     deleted: 0,
+                    unread: damage.len(),
                 });
             }
             Request::Export { how } => {

@@ -8,7 +8,7 @@ use zeroize::Zeroizing;
 /// Reads the values of one project.
 ///
 /// Nothing is worked out: `$HOME` or `$(date)` in a value stays as it is, and is named, because some programs that read
-/// these files would replace it.
+/// these files would replace it. A value that is in Doma Keys already is left alone.
 pub fn env(question: &Question, text: &str) -> Import {
     let mut import = Import {
         source: Source::Env,
@@ -71,20 +71,35 @@ pub fn env(question: &Question, text: &str) -> Import {
                 Zeroizing::new(value[..end].trim().to_owned())
             }
         };
+        let own = format!("{}{name}", field::VALUE);
+        project.fields.retain(|(field, _)| *field != own);
+        if is_reference(&text) {
+            // What stands here is only its name. It would push the value itself out.
+            import
+                .remarks
+                .push(format!("{name} is in Doma Keys already."));
+            continue;
+        }
         if quote != Some('\'') && text.contains('$') {
             import.remarks.push(format!(
                 "{name} has a $ in it. Doma Keys keeps it as it is and puts nothing in its place."
             ));
         }
-        let name = format!("{}{name}", field::VALUE);
-        project.fields.retain(|(field, _)| *field != name);
-        project.add(&name, &text);
+        project.add(&own, &text);
     }
     let mut names = project.fields.iter();
     if names.any(|(name, _)| name.starts_with(field::VALUE)) {
         import.entries.push(project.entry());
     }
     import
+}
+
+/// `doma://shop/STRIPE_KEY`, which Doma Keys puts in the place of a value. `doma-key-programs` writes and reads it.
+fn is_reference(text: &str) -> bool {
+    let entry = text
+        .strip_prefix("doma://")
+        .and_then(|rest| rest.rsplit_once('/'));
+    entry.is_some_and(|(entry, name)| !entry.is_empty() && !name.is_empty())
 }
 
 fn is_name(name: &str) -> bool {
@@ -161,6 +176,27 @@ mod tests {
         assert_eq!(import.left_out, ["Line 11 isn't a value."]);
         assert_eq!(import.remarks.len(), 1);
         assert!(env(&shop(".env"), "# nothing\n").entries.is_empty());
+    }
+
+    /// The values are in Doma Keys already, and these words stand in their place. They would push the real ones out.
+    #[test]
+    fn a_value_that_is_in_doma_keys_stays_there() {
+        let text = "PORT=8080\nSTRIPE_KEY=before\nSTRIPE_KEY=doma://shop/STRIPE_KEY\nCLAUDE='doma://Claude API/token'\nSITE=doma://\n";
+        let import = env(&shop(".env"), text);
+        let entry = &import.entries[0];
+        let get = |name: &str| entry.get(name).map(|text| text.reveal());
+        assert_eq!(get("env/PORT"), Some("8080"));
+        assert_eq!(get("env/SITE"), Some("doma://"));
+        assert_eq!((get("env/STRIPE_KEY"), get("env/CLAUDE")), (None, None));
+        assert_eq!(
+            import.remarks,
+            [
+                "STRIPE_KEY is in Doma Keys already.",
+                "CLAUDE is in Doma Keys already."
+            ]
+        );
+        let all = env(&shop(".env"), "STRIPE_KEY=doma://shop/STRIPE_KEY\n");
+        assert!(all.entries.is_empty() && all.remarks.len() == 1);
     }
 
     #[test]
