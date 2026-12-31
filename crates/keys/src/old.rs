@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 /// The bus goes along with them, and the kernel takes only so many files at once.
 const MOST: usize = 12;
-/// Larger than any that somebody has.
-const LONGEST: u64 = 64 << 20;
+/// Larger than any that somebody has. The service has room for a few of these and not for more.
+pub const LONGEST: u64 = 8 << 20;
 
 /// `~/.local/share/keyrings/v1`
 pub fn folder() -> Option<PathBuf> {

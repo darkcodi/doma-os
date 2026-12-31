@@ -11,7 +11,8 @@
 //!   key for Chromium, for example, and with that one, all that Chromium has saved here would be gone.
 //! - After 30 days the files leave the home folder, because every program could copy them and try passwords elsewhere. They stay here.
 
-use crate::saved::{Saved, from_vault, now, remove, to_text, write};
+use crate::disk::write;
+use crate::saved::{Saved, from_vault, now, remove, to_text};
 use doma_keys::{About, Files, Hint, Id, Kind, NewEntry, OldFile, Refusal, Secret, apps, field};
 use doma_vault::VaultKey;
 use jiff::Timestamp;
@@ -24,8 +25,12 @@ use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 
-/// Larger than any that somebody has.
-pub const LONGEST: u64 = 64 << 20;
+/// The number that begins each file has this length, and how often the password is worked over: oo7 takes 100,000 times. **Every program can
+/// write a file with other numbers,** and with the largest one, everything in here would wait for half an hour, after each sign-in.
+const SALT: u32 = 32;
+/// Before it are `GnomeKeyring`, four signs, the version, and its length.
+const FROM: usize = 12 + 4 + 2 + 4;
+const MOST_ROUNDS: u32 = 1_000_000;
 /// So long the files stay in the home folder, too, for an older Doma.
 const STAY: jiff::SignedDuration = apps::FITS;
 /// The name of the list, beside the files.
@@ -71,6 +76,8 @@ pub(crate) struct Old {
     folder: PathBuf,
     key: VaultKey,
     list: List,
+    /// The last files that came aren't safe in here, because of a full disk, for example.
+    are_missing: bool,
 }
 
 /// One entry of oo7.
@@ -96,6 +103,7 @@ impl Old {
             folder: folder.into(),
             key: key.clone(),
             list: List::default(),
+            are_missing: false,
         };
         match fs::read(folder.join(LIST)) {
             Err(error) if error.kind() == ErrorKind::NotFound => {}
@@ -128,14 +136,37 @@ impl Old {
         opened.map_err(|why| io::Error::other(format!("{name}: {why:?}")))
     }
 
+    fn seal_new(&mut self, files: Vec<OldFile>) -> io::Result<()> {
+        let mut is_new = false;
+        for file in files {
+            let sum = apps::checksum(&file.bytes);
+            if self.list.files.contains_key(&sum) || file.bytes.is_empty() {
+                continue;
+            }
+            self.seal(&sum, &file.bytes)?;
+            let known = Known {
+                name: file.name,
+                since: Timestamp::now(),
+                state: State::Waits,
+            };
+            self.list.files.insert(sum, known);
+            is_new = true;
+        }
+        match is_new {
+            true => self.keep_list(),
+            false => Ok(()),
+        }
+    }
+
     fn waiting(&self) -> Vec<String> {
         let files = self.list.files.iter();
         let waiting = files.filter(|(_, file)| file.state == State::Waits);
         waiting.map(|(sum, _)| sum.clone()).collect()
     }
 
+    /// Whether something that somebody looks for can still be in there.
     pub fn waits(&self) -> bool {
-        !self.waiting().is_empty()
+        self.are_missing || !self.waiting().is_empty()
     }
 
     // ---- For **To look at** ----
@@ -146,7 +177,7 @@ impl Old {
             id: Some(id),
             about: About::AnotherKey,
         });
-        let waits = self.waits().then_some(Hint {
+        let waits = (!self.waiting().is_empty()).then_some(Hint {
             id: None,
             about: About::OldPasswords,
         });
@@ -201,24 +232,9 @@ impl Saved {
     /// Seals the files of oo7 that are new, and takes over those that this password opens, also of earlier times. `password` is the one of the
     /// last sign-in, if it is still at hand.
     pub fn take_old(&mut self, files: Vec<OldFile>, password: Option<&Secret>) -> io::Result<()> {
-        let mut is_new = false;
-        for file in files {
-            let sum = apps::checksum(&file.bytes);
-            if self.old.list.files.contains_key(&sum) || file.bytes.is_empty() {
-                continue;
-            }
-            self.old.seal(&sum, &file.bytes)?;
-            let known = Known {
-                name: file.name,
-                since: Timestamp::now(),
-                state: State::Waits,
-            };
-            self.old.list.files.insert(sum, known);
-            is_new = true;
-        }
-        if is_new {
-            self.old.keep_list()?;
-        }
+        self.old.are_missing = !files.is_empty();
+        self.old.seal_new(files)?;
+        self.old.are_missing = false;
         match password {
             Some(password) => self.open_old(password).map(drop),
             None => Ok(()),
@@ -227,7 +243,7 @@ impl Saved {
 
     /// The owner has typed the password that those files had.
     pub fn old_password(&mut self, password: &Secret) -> Result<(), Refusal> {
-        if !self.old.waits() {
+        if self.old.waiting().is_empty() {
             return Ok(());
         }
         let opened = self.open_old(password);
@@ -319,7 +335,10 @@ impl Saved {
             Some((id, mut entry)) => {
                 let own = entry.get(field::SAVED).unwrap_or_default();
                 let is_unchanged_here = had == Some(apps::checksum(own.as_bytes()));
-                let goes_on = self.old.list.begun.contains(begun) && is_unchanged_here;
+                // Somebody can put an old copy of the home folder back. oo7 only writes seconds down.
+                let since = entry.since(field::SAVED).map_or(0, |at| at.time / 1000);
+                let is_later = u64::try_from(item.changed.as_second()).unwrap_or(0) >= since;
+                let goes_on = self.old.list.begun.contains(begun) && is_unchanged_here && is_later;
                 let is_known = own == value.reveal()
                     || had_the_same
                     || !goes_on
@@ -371,14 +390,25 @@ impl Saved {
     /// The files as they were, for the way back to an older Doma. From now on, they may lie in the home folder for 30 days again.
     pub fn old_files(&mut self) -> io::Result<Files> {
         let mut files = Files::default();
-        let known: Vec<(String, Known)> = self.old.list.files.clone().into_iter().collect();
-        for (sum, file) in known {
-            // One that waits is newer than the one that was taken, and never the other way round.
-            if file.state == State::Taken && self.old.waits_with(&file.name) {
-                continue;
-            }
+        let known = self.old.list.files.clone().into_iter();
+        let mut known: Vec<(String, Known)> = known.collect();
+        // There can be several of one name, and the last one counts. One that waits is newer than the one that was taken. What is no file of
+        // oo7, or doesn't matter to the owner, never takes the place of a good one.
+        known.sort_by_key(|(_, file)| {
+            let counts = match file.state {
+                State::Ignored => 0,
+                State::Taken => 1,
+                State::Waits => 2,
+            };
+            (counts, file.since)
+        });
+        let last: BTreeMap<String, String> = known
+            .into_iter()
+            .map(|(sum, file)| (file.name, sum))
+            .collect();
+        for (name, sum) in last {
             let bytes = self.old.unseal(&sum)?.to_vec();
-            files.0.insert(file.name, doma_keys::Bytes(bytes));
+            files.0.insert(name, doma_keys::Bytes(bytes));
             if let Some(file) = self.old.list.files.get_mut(&sum) {
                 file.since = Timestamp::now();
             }
@@ -393,11 +423,6 @@ impl Saved {
 }
 
 impl Old {
-    fn waits_with(&self, name: &str) -> bool {
-        let mut files = self.list.files.values();
-        files.any(|file| file.state != State::Taken && file.name == name)
-    }
-
     /// Takes the one that `sum` has replaced off the list. Everything in it is here.
     fn replaced(&mut self, sum: &str) -> Vec<String> {
         let Some(name) = self.list.files.get(sum).map(|file| file.name.clone()) else {
@@ -417,11 +442,18 @@ impl Old {
 
 /// The random number at the start of a file of oo7. It stays as long as the file is written again, also with another password.
 fn begun(file: &[u8]) -> String {
-    /// `GnomeKeyring`, four signs, the version, and the length of the number.
-    const FROM: usize = 12 + 4 + 2 + 4;
-    file.get(FROM..FROM + 32)
+    file.get(FROM..FROM + SALT as usize)
         .map(hex::encode)
         .unwrap_or_default()
+}
+
+fn is_quick(file: &[u8]) -> bool {
+    let number = |at: usize| {
+        let bytes = file.get(at..at + 4)?;
+        Some(u32::from_le_bytes(bytes.try_into().ok()?))
+    };
+    number(FROM - 4) == Some(SALT)
+        && number(FROM + SALT as usize).is_some_and(|rounds| rounds <= MOST_ROUNDS)
 }
 
 /// Some add what kind of text it is when they save something, and not when they look for it.
@@ -433,6 +465,9 @@ pub(crate) fn plain(attributes: &BTreeMap<String, String>) -> BTreeMap<&str, &st
 
 /// The library only waits for the disk, but it does that in a way that needs a runtime. This may be called from within another one.
 fn open(file: &[u8], password: &Secret) -> Opened {
+    if !is_quick(file) {
+        return Opened::Broken("oo7 has never written it".into());
+    }
     let opened = std::thread::scope(|scope| {
         let open = scope.spawn(|| {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -752,6 +787,93 @@ mod tests {
         saved.take_old(file, Some(&amber())).unwrap();
         assert_eq!(saved.details().len(), 2);
         assert_eq!(values(&saved, "mail"), ["two", "one"]);
+        assert!(saved.hints().is_empty());
+    }
+
+    #[test]
+    fn a_file_that_would_take_hours_to_open_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let ring = Ring(folder.path().join("login.keyring"));
+        let mut file = ring.save("amber", &[("mail", "one")]).remove(0);
+        // How often the password is worked over stands in the file, and every program can write one.
+        assert_eq!(file.bytes[54..58], 100_000_u32.to_le_bytes());
+        file.bytes[54..58].copy_from_slice(&u32::MAX.to_le_bytes());
+        let (send, done) = std::sync::mpsc::channel();
+        let mut saved = at(folder.path());
+        std::thread::spawn(move || {
+            saved.take_old(vec![file], Some(&amber())).unwrap();
+            let _ = send.send(saved.old.waits());
+        });
+        let waits = done.recv_timeout(std::time::Duration::from_secs(20));
+        assert_eq!(waits, Ok(false), "everything else waits for this");
+    }
+
+    #[test]
+    fn until_a_file_is_safe_here_nobody_hears_that_there_is_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let ring = Ring(folder.path().join("login.keyring"));
+        let file = ring.save("amber", &[("mail", "one")]);
+        let mut saved = at(folder.path());
+        // As with a full disk, nothing can be written there.
+        let place = folder.path().join("keys/old");
+        fs::remove_dir(&place).unwrap();
+        fs::write(&place, "").unwrap();
+        assert!(saved.take_old(file.clone(), Some(&amber())).is_err());
+        assert!(saved.old.waits());
+        fs::remove_file(&place).unwrap();
+        fs::create_dir(&place).unwrap();
+        saved.take_old(file, Some(&amber())).unwrap();
+        assert!(!saved.old.waits());
+        assert_eq!(values(&saved, "mail"), ["one"]);
+    }
+
+    #[test]
+    fn the_file_that_opened_goes_back_and_not_what_somebody_has_put_in_its_place() {
+        let folder = tempfile::tempdir().unwrap();
+        let ring = Ring(folder.path().join("login.keyring"));
+        let good = ring.save("amber", &[("mail", "one")]);
+        let mut saved = at(folder.path());
+        saved.take_old(good.clone(), Some(&amber())).unwrap();
+        // One without an end, and one whose password nobody knows. The owner has said that this doesn't matter.
+        for bytes in [b"nonsense".to_vec(), good[0].bytes[..90].to_vec()] {
+            let name = "login.keyring".into();
+            let file = vec![OldFile { name, bytes }];
+            saved.take_old(file, Some(&amber())).unwrap();
+        }
+        fs::create_dir(folder.path().join("other")).unwrap();
+        let other = Ring(folder.path().join("other/login.keyring"));
+        let other = other.save("blue", &[("mail", "x")]);
+        saved.take_old(other.clone(), Some(&amber())).unwrap();
+        let back = |saved: &mut Saved| saved.old_files().unwrap().0["login.keyring"].0.clone();
+        assert!(back(&mut saved) == other[0].bytes, "it still waits");
+        let hint = Hint {
+            id: None,
+            about: About::OldPasswords,
+        };
+        assert!(saved.ignore(&hint).unwrap());
+        assert!(back(&mut saved) == good[0].bytes);
+    }
+
+    #[test]
+    fn a_home_folder_from_an_old_copy_brings_no_old_value_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let ring = Ring(folder.path().join("login.keyring"));
+        let mut saved = at(folder.path());
+        let before = ring.save("amber", &[("mail", "one")]);
+        saved.take_old(before.clone(), Some(&amber())).unwrap();
+        let after = ring.save("amber", &[("mail", "two")]);
+        saved.take_old(after, Some(&amber())).unwrap();
+        assert_eq!(values(&saved, "mail"), ["two", "one"]);
+        // All of this happens within a second, and oo7 only writes seconds down. So the visit was ten seconds later.
+        let there = saved.entries().next();
+        let (id, mut entry) = there
+            .map(|(id, entry)| (id.clone(), entry.clone()))
+            .unwrap();
+        let two = to_text(b"two");
+        entry.put(field::SAVED, Some(two.reveal()), saved.at(now() + 10_000));
+        saved.write(id, entry).unwrap();
+        saved.take_old(before, Some(&amber())).unwrap();
+        assert_eq!(values(&saved, "mail")[0], "two");
         assert!(saved.hints().is_empty());
     }
 }
