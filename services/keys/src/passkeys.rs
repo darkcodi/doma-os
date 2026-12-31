@@ -945,31 +945,3 @@ mod tests {
         assert_eq!(words(&keys)[0], "Make a passkey for shop.example");
     }
 }
-
-/// The answer to `Ready`. **Nobody has written it yet.**
-pub fn ready(_core: &dyn Core, asked: &FromPage) -> ToPage {
-    ToPage::Ready {
-        number: asked.number,
-        passkeys: false,
-    }
-}
-
-/// The page doesn't wait any more.
-pub fn enough(_core: &dyn Core, _by: &Asker, _asked: &FromPage) {}
-
-/// The messenger has hung up.
-pub fn gone(_core: &dyn Core, _by: &Asker) {}
-
-/// Which passkey a row of the list stands for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Wanted {}
-
-/// The passkeys for the list at this field.
-pub fn at_field(_core: &dyn Core, _asked: &FromPage) -> Vec<(doma_keys::firefox::Choice, Wanted)> {
-    Vec::new()
-}
-
-/// Somebody has clicked that row.
-pub fn chosen(core: &dyn Core, by: &Asker, asked: &FromPage, _wanted: &Wanted) -> ToPage {
-    answer(core, by, asked)
-}

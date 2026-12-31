@@ -344,6 +344,7 @@ fn whoever_unlocks_doma_keys_for_a_page_goes_on_there() {
     trial.desk.click("passkey.yes");
     assert_eq!(heard(&hears), Some(0));
     // Only once, and only for this page.
+    let offer = passkey(Row::Passkey, "shop.example");
     let hears = trial.offers(&offer);
     trial.is_front(&offer, &front(1));
     assert_eq!(heard(&hears), None);

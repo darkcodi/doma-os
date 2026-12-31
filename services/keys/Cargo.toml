@@ -20,6 +20,7 @@ doma-keys-firefox = { path = "../keys-firefox" }
 doma-log.workspace = true
 doma-vault.workspace = true
 doma-who.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff.workspace = true
 rustix = { workspace = true, features = ["fs", "net", "process", "rand"] }
 serde.workspace = true
