@@ -1,0 +1,91 @@
+# docs/DESIGN.md, "Doma Keys": a new entry is made with the mouse and the keyboard, and Options puts a switch into the real profile. In a real
+# session, `the_window_is_believed` in crates/machines/src/tests/keys.rs does the same with the real guard.
+schema = 1
+title = "A new note is made, and a switch gets into the profile"
+fixture = "keys"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish together; do :; done"]
+
+[[step]]
+do = "run"
+command = ["keys"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "keys", role = "list-item", name = "GitHub" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.new" }
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.new.note" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.editor.title" }
+until = { focused = true }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+text = "Garden gate"
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.editor.note" }
+
+[[step]]
+do = "type"
+text = "made-up digits"
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.editor.save" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.title" }
+until = { name = "Garden gate" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.menu.tools" }
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.options" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "options.closes" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "options.closes" }
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "options.ok" }
+
+[[expect]]
+do = "wait"
+target = { window = "keys", id = "options.note" }
+until = { name = "This is in your profile, and counts once you activate it." }
+timeout-ms = 20000
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", "grep -rqs --include=doma.toml '^close-with-screen = false' ~/.config/doma"]

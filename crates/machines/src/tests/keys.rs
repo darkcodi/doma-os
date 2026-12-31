@@ -61,6 +61,40 @@ fn as_before() {
     ));
 }
 
+/// Nobody can look into the window, so only the real guard can say that it is Doma's own: to Doma Keys, which shows it nothing otherwise, and
+/// to the profile service, which would have the owner asked. `tests/cases/keys/new.toml` does the same without a machine, and without a guard.
+fn the_window_is_believed() {
+    in_session(
+        "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass keys 0 ''",
+    );
+    shows("keys", id("keys.empty"));
+    click("keys", id("keys.new"));
+    click("keys", id("keys.new.note"));
+    shows("keys", id("keys.editor.title").is("focused", true));
+    machine().send_chars("Garden gate");
+    write_into("keys", id("keys.editor.note"), "made-up digits");
+    click("keys", id("keys.editor.save"));
+    // The first entry leads to the 24 words, and this computer has none.
+    click("keys", id("words.close"));
+    shows("keys", id("keys.title").is("name", "Garden gate"));
+    photo("00-first-entry");
+
+    click("keys", id("keys.menu.tools"));
+    click("keys", id("keys.options"));
+    shows("keys", id("options.closes").is("disabled", false));
+    click("keys", id("options.closes"));
+    click("keys", id("options.ok"));
+    let is_in = "This is in your profile, and counts once you activate it.";
+    shows("keys", id("options.note").is("name", is_in));
+    let asks = windows().iter().any(|window| window["app"] == "confirm");
+    assert!(
+        !asks,
+        "the owner is asked about a click in Doma's own window"
+    );
+    click("keys", id("options.close"));
+    close("keys", id("keys.title"));
+}
+
 pub fn test() {
     machine().start();
     started();
@@ -80,6 +114,9 @@ pub fn test() {
         "sh -c 'printf sesame | secret-tool store --label=Mail account mail'",
     ));
     has_saved("sesame");
+
+    subtest("The window shows what is in it, and changes the profile without a question");
+    the_window_is_believed();
 
     subtest("The screen locks and opens again, and apps go on meanwhile");
     and_it_says("Locked", || press("meta_l-l"));
