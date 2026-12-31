@@ -11,11 +11,29 @@ pub struct Manifest {
     pub format: u32,
     pub version: String,
     pub system: String,
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        deserialize_with = "nonempty"
+    )]
     pub base: String,
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        deserialize_with = "nonempty"
+    )]
     pub base_nar_hash: String,
     pub source: String,
     #[serde(deserialize_with = "unique")]
     pub programs: BTreeMap<String, Program>,
+}
+
+fn nonempty<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    if value.is_empty() {
+        return Err(de::Error::custom("empty base field"));
+    }
+    Ok(value)
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -98,25 +116,78 @@ impl Manifest {
         Ok(manifest)
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub(crate) fn check_identity(&self) -> Result<()> {
         ensure!(
-            self.format == 1 && self.system == "x86_64-linux",
+            matches!(self.format, 1 | 2) && self.system == "x86_64-linux",
             "unknown archive format or system"
         );
         ensure!(
             self.version.split('.').count() == 3 && self.version.split('.').all(decimal),
             "invalid version"
         );
-        ensure!(hex(&self.base, 40), "invalid base commit");
         ensure!(hex(&self.source, 40), "invalid source commit");
-        ensure!(
-            self.base_nar_hash
-                .strip_prefix("sha256-")
-                .is_some_and(|text| STANDARD.decode(text).is_ok_and(|hash| hash.len() == 32)),
-            "invalid base source hash"
-        );
+        Ok(())
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        self.check_records()?;
+        if self.format == 2 {
+            let mut expected = crate::linux(&self.version);
+            expected.insert(crate::EFI);
+            ensure!(
+                expected
+                    .into_iter()
+                    .eq(self.programs.keys().map(String::as_str)),
+                "the program list does not match this system"
+            );
+        }
+        Ok(())
+    }
+
+    // An older system can have a different program list. Never ask an old
+    // manifest which programs the current system should build or install.
+    pub(crate) fn history(path: &Path) -> Result<Self> {
+        let old: Self = serde_json::from_slice(&bytes(path)?)?;
+        old.check_records()?;
+        Ok(old)
+    }
+
+    fn check_records(&self) -> Result<()> {
+        self.check_identity()?;
+        if self.format == 1 {
+            ensure!(hex(&self.base, 40), "invalid base commit");
+            ensure!(
+                self.base_nar_hash
+                    .strip_prefix("sha256-")
+                    .is_some_and(|text| STANDARD.decode(text).is_ok_and(|hash| hash.len() == 32)),
+                "invalid base source hash"
+            );
+        } else {
+            ensure!(
+                self.base.is_empty() && self.base_nar_hash.is_empty(),
+                "unexpected base"
+            );
+            ensure!(
+                self.programs.contains_key(crate::EFI),
+                "missing firmware pin"
+            );
+        }
         for (name, p) in &self.programs {
-            check_name(name)?;
+            if self.format == 1 {
+                check_name(name)?;
+            } else {
+                ensure!(
+                    name == crate::EFI
+                        || name == "doma"
+                        || name.strip_prefix("doma-").is_some_and(|suffix| {
+                            !suffix.is_empty()
+                                && suffix.bytes().all(|b| {
+                                    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'
+                                })
+                        }),
+                    "invalid program name"
+                );
+            }
             check_bucket(&p.bucket)?;
             ensure!(
                 hex(&p.sha256, 64) && hex(&p.binary_sha256, 64),
@@ -177,9 +248,10 @@ impl Manifest {
         let Some(path) = path else {
             return Ok(BTreeMap::new());
         };
-        let previous = Self::read(path)?;
+        let previous = Self::history(path)?;
         ensure!(
-            self.base == previous.base && self.base_nar_hash == previous.base_nar_hash,
+            self.format == 2
+                || self.base == previous.base && self.base_nar_hash == previous.base_nar_hash,
             "previous manifest belongs to a different base"
         );
         Ok(previous.programs)

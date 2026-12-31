@@ -175,3 +175,91 @@ fn refuses_tampered_and_unlisted_files_and_extra_members() -> Result<()> {
     assert!(verify(&json, None, &out).is_err());
     Ok(())
 }
+
+#[test]
+fn complete_system_reuses_every_unchanged_archive_and_pins_firmware() -> Result<()> {
+    let root = fixture()?;
+    let dir = root.path();
+    let bin = dir.join("bin");
+    fs::create_dir(&bin)?;
+    for name in linux("1.0.0") {
+        fs::copy(dir.join(CALC), bin.join(name))?;
+    }
+    let mut pe = vec![0; 256];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[60] = 64;
+    pe[64..70].copy_from_slice(b"PE\0\0\x64\x86");
+    pe[88..90].copy_from_slice(&[11, 2]);
+    pe[156] = 10;
+    fs::write(dir.join(EFI), &pe)?;
+    let firmware = |source: &str, bytes: &[u8]| {
+        fs::write(
+            dir.join("firmware.json"),
+            serde_json::json!({
+                "source":source, "sha256":hex::encode(Sha256::digest(bytes))
+            })
+            .to_string(),
+        )
+    };
+    let first = dir.join("first");
+    let full = System {
+        version: "1.0.0",
+        source: SHA,
+        bucket: "programs",
+        previous: None,
+        firmware: Some(dir),
+        bin: &bin,
+        out: &first,
+    };
+    firmware(&"d".repeat(40), &pe)?;
+    assert!(pack_system(&full).is_err());
+    firmware(SHA, b"wrong")?;
+    assert!(pack_system(&full).is_err());
+    firmware(SHA, &pe)?;
+    let pin = pack_system(&full)?;
+    assert!(pin.programs.contains_key("doma-try"));
+    let first_pin = first.join("programs.json");
+    verify(&first_pin, None, &first)?;
+    assert!(serde_json::to_value(&pin)?.get("base").is_none());
+
+    let next = dir.join("next");
+    let patch = System {
+        version: "1.0.1",
+        bucket: "programs-2",
+        previous: Some(&first_pin),
+        out: &next,
+        ..full
+    };
+    fs::OpenOptions::new()
+        .append(true)
+        .open(bin.join("doma-compositor"))?
+        .write_all(b"change")?;
+    let changed = pack_system(&patch)?;
+    assert_eq!(fs::read_dir(&next)?.count(), 2);
+    assert_eq!(changed.programs["doma-compositor"].bucket, "programs-2");
+    assert_eq!(
+        changed.programs["doma-activation-helper"],
+        pin.programs["doma-activation-helper"]
+    );
+    assert_eq!(changed.programs[EFI], pin.programs[EFI]);
+    assert!(!changed.programs.contains_key("doma-try"));
+    let next_pin = next.join("programs.json");
+    verify(&next_pin, Some(&first_pin), &next)?;
+    let mut damaged = changed.clone();
+    damaged.programs.remove("doma-build-server");
+    assert!(Manifest::parse(&serde_json::to_vec(&damaged)?).is_err());
+    let unchanged = dir.join("unchanged");
+    pack_system(&System {
+        out: &unchanged,
+        previous: Some(&next_pin),
+        version: "1.0.2",
+        ..patch
+    })?;
+    assert_eq!(fs::read_dir(&unchanged)?.count(), 1);
+    verify(
+        &unchanged.join("programs.json"),
+        Some(&next_pin),
+        &unchanged,
+    )?;
+    Ok(())
+}

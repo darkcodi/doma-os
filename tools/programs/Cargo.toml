@@ -20,3 +20,11 @@ sha2 = "0.11"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 zstd = { version = "0.13", default-features = false }
+
+# The tools are normally built once with the default profile. Hashing the
+# entire returned set and compressing changed programs are the hot paths.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.zstd-sys]
+opt-level = 2
