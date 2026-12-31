@@ -233,6 +233,17 @@ known-holes = false
 
 It counts at once. **Look once a day** in the window [Known holes](DESIGN.md#known-holes) writes the same line. What was said and what you ignore isn't in the profile. It stays on the computer, in `~/.local/state/doma/lookout`.
 
+### Looking for keys in your files
+
+Once a day, Doma looks for [keys that every program can read](SECURITY.md#keys-that-lie-around). This turns it off:
+
+```toml
+[security]
+keys-in-files = false
+```
+
+It counts at once. **Look once a day** in the menu of the window [Keys in your files](DESIGN.md#keys-in-your-files) writes the same line. The list and what you don't want to be warned about aren't in the profile. They stay on the computer.
+
 ### Keys in a push
 
 ```toml

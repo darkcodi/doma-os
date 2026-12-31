@@ -9,3 +9,17 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+doma-key-programs.workspace = true
+doma-keys.workspace = true
+doma-log.workspace = true
+rustix = { workspace = true, features = ["event"] }
+tracing.workspace = true
+
+[dev-dependencies]
+doma-guard = { path = "../../crates/guard", default-features = false }
+doma-keys = { path = "../../crates/keys", features = ["fake"] }
+libc.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

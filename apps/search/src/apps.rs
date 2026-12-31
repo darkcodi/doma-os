@@ -193,6 +193,19 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         &["drivers", "hardware", "firmware", "devmgmt", "devmgmt.msc"],
     ),
     (
+        "loose-keys",
+        "Keys in your files",
+        "key-file",
+        &[
+            "secrets",
+            "tokens",
+            "passwords",
+            "credentials",
+            "security",
+            ".env",
+        ],
+    ),
+    (
         "solitaire",
         "Solitaire",
         "solitaire",

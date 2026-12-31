@@ -1428,9 +1428,13 @@ dependencies = [
  "doma-bus",
  "doma-dev",
  "doma-downloads",
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
  "doma-known-holes",
  "doma-log",
  "doma-lookout",
+ "doma-loose-keys",
  "doma-profile",
  "doma-profile-service",
  "doma-screens",
@@ -1449,6 +1453,7 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -1892,6 +1897,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-key-helpers"
+version = "0.2.6"
+dependencies = [
+ "doma-loose-keys",
+]
+
+[[package]]
 name = "doma-key-import"
 version = "0.2.6"
 dependencies = [
@@ -1922,7 +1934,8 @@ dependencies = [
  "base64 0.22.1",
  "doma-bus",
  "doma-changes",
- "doma-key-programs",
+ "doma-guard",
+ "doma-key-finder",
  "doma-keys",
  "doma-who",
  "httparse",
@@ -1933,7 +1946,10 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.24",
  "tokio",
+ "toml_edit",
+ "tracing",
  "zbus",
  "zeroize",
 ]
@@ -1989,7 +2005,9 @@ dependencies = [
 name = "doma-keys-commands"
 version = "0.2.6"
 dependencies = [
+ "doma-guard",
  "doma-key-programs",
+ "doma-keys",
  "doma-who",
  "rustix 1.1.7",
  "serde_json",
@@ -2021,6 +2039,17 @@ dependencies = [
 [[package]]
 name = "doma-keys-github"
 version = "0.2.6"
+dependencies = [
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-log",
+ "libc",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
 
 [[package]]
 name = "doma-keys-service"
@@ -2183,7 +2212,9 @@ dependencies = [
  "doma-bus",
  "doma-download",
  "doma-known-holes",
+ "doma-limits",
  "doma-log",
+ "doma-loose-keys",
  "doma-packages",
  "flate2",
  "jiff",
@@ -2196,6 +2227,44 @@ dependencies = [
  "ureq",
  "wayland-client",
  "wayland-protocols",
+ "zbus",
+]
+
+[[package]]
+name = "doma-loose-keys"
+version = "0.2.6"
+dependencies = [
+ "base64 0.22.1",
+ "doma-key-finder",
+ "doma-loose-keys",
+ "doma-packages",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.24",
+ "toml_edit",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
+name = "doma-loose-keys-app"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-limits",
+ "doma-loose-keys",
+ "doma-profile",
+ "doma-toolkit",
+ "jiff",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
  "zbus",
 ]
 

@@ -1146,6 +1146,53 @@ let
           true
         ];
       };
+    # `gh` gets only to the part between it and GitHub, and nobody but that part gets to the door with the token. All of it goes with the
+    # switch, and Git's own settings stay.
+    gh-and-git-ask-doma-keys =
+      let
+        off = configWith { setup.security.doma-keys = false; };
+        proxy = configWith { setup.network.proxy = "http://proxy.example:3128"; };
+        own = configWith {
+          more.programs.git = {
+            enable = true;
+            config.credential.helper = "store";
+          };
+        };
+        socket =
+          config: name:
+          let
+            inherit (config.systemd.sockets."doma-keys-${name}") socketConfig;
+          in
+          "${socketConfig.SocketUser} ${socketConfig.SocketMode} ${socketConfig.ListenStream}";
+        runs = config: config.systemd.services.doma-keys-gh;
+        git = config: lib.hasInfix "bin/git-credential-doma" config.environment.etc.gitconfig.text;
+      in
+      {
+        expr = [
+          (socket plain "gh")
+          (socket plain "github")
+          (runs plain).serviceConfig.User
+          (toString plain.systemd.services.doma-keys.serviceConfig.RestrictAddressFamilies)
+          (runs proxy).environment.https_proxy
+          (git plain)
+          (off.systemd.services ? doma-keys-gh || off.systemd.sockets ? doma-keys-gh)
+          (off.users.users ? doma-keys-github)
+          (git off)
+          (git own)
+        ];
+        expected = [
+          "amber 0600 /run/doma-keys/gh"
+          "doma-keys-github 0600 /run/doma-keys/github"
+          "doma-keys-github"
+          "AF_UNIX"
+          "http://proxy.example:3128"
+          true
+          false
+          false
+          false
+          false
+        ];
+      };
     a-profile-without-an-account = {
       expr =
         refused

@@ -206,7 +206,8 @@ pub struct Program {
     pub folder: String,
     /// The owner has typed this one.
     pub typed: bool,
-    /// It is the very file that root has installed for everybody under this name. A name alone can be anybody's.
+    /// It is the very file that root has installed for everybody under this name, or one of the apps in the owner's profile. A name alone can be
+    /// anybody's.
     pub of_system: bool,
     /// As [`Who::part`], for this one.
     pub part: String,

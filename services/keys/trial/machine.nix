@@ -3,6 +3,9 @@
 {
   programs,
   nixpkgs ? (builtins.getFlake (toString ../../..)).inputs.nixpkgs.outPath,
+  # For the parts around the service, such as `services/keys-github/trial`.
+  more ? { },
+  steps ? ./steps.sh,
 }:
 let
   put = builtins.path {
@@ -25,6 +28,7 @@ in
         ../../../nix/modules/options.nix
         ../../../nix/modules/guard.nix
         ../../../nix/modules/doma-keys.nix
+        more
       ];
       doma = {
         package = put;
@@ -119,7 +123,7 @@ in
           StandardOutput = "append:/tmp/shared/said";
           StandardError = "inherit";
         };
-        script = builtins.readFile ./steps.sh;
+        script = builtins.readFile steps;
       };
     };
 }).vm
