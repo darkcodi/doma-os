@@ -176,6 +176,26 @@ impl Computer {
         self.vault = Some(after);
         self
     }
+
+    /// As a newer Doma does it here: it has sealed this file, and signs a set with it.
+    fn seals_as_a_newer_doma(self, path: &str, file: &[u8], host: &Host, now: u64) -> Computer {
+        let place = self.folder().join("newer").join(path);
+        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+        std::fs::write(&place, file).unwrap();
+        let mut computer = self.reopened();
+        // Without a look before that, because it has taken in everything itself.
+        let cancel = Cancel::new();
+        let there = computer.repository.get_sealed(&host.address(), &cancel);
+        let there = there.unwrap();
+        let files = computer.vault().to_send(&there.files, now);
+        let files = files.unwrap().unwrap();
+        let repository = &computer.repository;
+        let sent = repository.send_sealed(&host.address(), &there, &files, false, &cancel);
+        assert_eq!(sent.unwrap(), SealedSent::Done);
+        computer.vault().sent(&files).unwrap();
+        assert_eq!(files[path], file);
+        computer
+    }
 }
 
 fn same(a: &Computer, b: &Computer) -> bool {
@@ -1140,16 +1160,17 @@ fn what_a_newer_doma_has_written_stays_as_it_is() {
     let github = pc.login("GitHub", "one", START);
     pc.exchange(&host, START);
     laptop.exchange(&host, START);
-    let mut there = laptop.get(&host);
     let newer = b"DOMA KEYS 2\nwhatever".to_vec();
     let other = "entries/0/000000000000000000000000000000a".to_owned();
     let other = format!("{}a", &other[..other.len() - 1]);
     let other = other[..41].to_owned();
     for name in [&github, &other] {
-        there.insert(name.clone(), newer.clone());
+        laptop = laptop.seals_as_a_newer_doma(name, &newer, &host, START);
     }
+    let there = laptop.get(&host);
     pc.vault().take_in(&there, START + 1).unwrap();
     assert_eq!(pc.vault().newer(), 2);
+    pc.login("Bank", "two", START + 1);
     let sent = pc.vault().to_send(&there, START + 1).unwrap().unwrap();
     assert_eq!((&sent[&github], &sent[&other]), (&newer, &newer));
     assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
@@ -1167,6 +1188,52 @@ fn what_a_newer_doma_has_written_stays_as_it_is() {
     drop(pc.vault.take());
     let again = Vault::open(&folder, own, "pc").unwrap();
     assert_eq!((again.newer(), again.unreadable()), (2, 0));
+}
+
+/// Everybody with the repository can write the first line of a newer Doma into a file. If that counted, nobody could change or delete this entry any
+/// more, on any computer, until a Doma that never comes.
+#[test]
+fn nobody_with_the_repository_can_pretend_to_be_a_newer_doma() {
+    let (host, mut pc, _, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    let mut there = pc.get(&host);
+    let other = format!("entries/0/{}a", "0".repeat(30));
+    for name in [&github, &other] {
+        there.insert(name.clone(), b"DOMA KEYS 2\nwhatever".to_vec());
+    }
+    let notices = pc.vault().take_in(&there, START + 1).unwrap();
+    assert!(
+        matches!(&notices[..], [Notice::NotWhole, Notice::Strange(names)] if names.len() == 2),
+        "{notices:?}"
+    );
+    assert_eq!(pc.vault().newer(), 0);
+    pc.set(&github, "password", "two", START + 2);
+    let sent = pc.vault().to_send(&there, START + 2).unwrap().unwrap();
+    assert!(!sent.contains_key(&other), "it goes on to the others");
+    let pc = pc.reopened();
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("two"));
+}
+
+/// The laptop is gone by now, so this computer is the only one that still has what it has written last.
+#[test]
+fn an_old_set_takes_the_place_of_nothing_that_a_newer_doma_has_written() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    let (first, last) = (b"DOMA KEYS 2\nfirst", b"DOMA KEYS 2\nlast");
+    let laptop = laptop.seals_as_a_newer_doma(&github, first, &host, START);
+    let old = laptop.get(&host);
+    laptop.seals_as_a_newer_doma(&github, last, &host, START + 1);
+    pc.exchange(&host, START + 1);
+    let notices = pc.vault().take_in(&old, START + 2).unwrap();
+    assert!(
+        matches!(notices[..], [Notice::WentBack { there: Some(_) }]),
+        "{notices:?}"
+    );
+    let sent = pc.vault().to_send(&old, START + 2).unwrap().unwrap();
+    assert_eq!(sent[&github], last);
 }
 
 #[test]
@@ -1327,6 +1394,65 @@ fn a_stranger_cant_let_a_computer_in() {
     assert_eq!(new.field(&bank, "password").as_deref(), Some("b"));
 }
 
+/// Everybody with the repository can write into the list of computers, and nothing of that counts without a signature. It must not get into our own
+/// list either: that one would grow with each look, until nobody can read it any more, and with it this computer couldn't open its entries.
+#[test]
+fn nobody_with_the_repository_can_fill_the_list_of_computers() {
+    const LIST: &str = "secrets/keys.toml";
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    let good = pc.get(&host);
+    let list = String::from_utf8(good[LIST].clone()).unwrap();
+    let mut asks = Computer::begun("x");
+    let (_, asked) = asks.vault().ask(&good).unwrap();
+    let asked = String::from_utf8(asked[LIST].clone()).unwrap();
+    let own = asked.split("[asking.x]\n").nth(1).unwrap();
+    let valid = list.split("proofs = [\"").nth(1).unwrap();
+    let valid = valid.split('"').next().unwrap().to_uppercase();
+    // Small enough for a list of many computers, and as large as a file can be.
+    for (round, count) in [20, 20, 20, 20, 20, 160, 160, 160].into_iter().enumerate() {
+        let more = |what: &str| -> String {
+            let names = (0..count).map(|at| format!("\n[{what}.n{round}-{at}]\n{own}"));
+            names.collect()
+        };
+        // Signatures that are none, and a good one in other letters.
+        let proofs = (0..count * 5).map(|at| format!("\"{:0128x}\", ", round * 1_000 + at));
+        let odd = proofs.collect::<String>() + &format!("\"{}\", ", valid.to_uppercase());
+        let mut there = good.clone();
+        let filled = list.replace("proofs = [", &format!("proofs = [{odd}"));
+        let filled = filled + &more("computers") + &more("asking");
+        assert!(filled.len() < 1 << 20, "{}", filled.len());
+        there.insert(LIST.into(), filled.into_bytes());
+        pc.vault().take_in(&there, START).unwrap();
+        // The new computer waits for an answer, and hears this.
+        let _ = asks.vault().asked(&there, None);
+        (pc, asks) = (pc.reopened(), asks.reopened());
+    }
+    assert_eq!(pc.vault().computers().unwrap(), ["laptop", "pc"]);
+    assert!(matches!(asks.vault().access(), Ok(Access::Asking { .. })));
+    pc.set(&github, "password", "two", START + 1);
+    pc.exchange(&host, START + 1);
+    assert_eq!(pc.get(&host)[LIST], good[LIST]);
+}
+
+/// The file with the list of computers opens nothing, so without it nobody may lose what is here.
+#[test]
+fn a_damaged_list_of_computers_closes_nothing() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    for junk in [&b"schema = "[..], b"\xff", b"[["] {
+        std::fs::write(pc.folder().join("secrets/keys.toml"), junk).unwrap();
+        pc = pc.reopened();
+        assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+        pc.exchange(&host, START);
+        assert_eq!(pc.vault().computers().unwrap(), ["laptop", "pc"]);
+    }
+}
+
 /// The laptop has a newer Doma and has changed an entry that was changed here, too, and nobody has sent that yet.
 #[test]
 fn a_change_from_here_stays_beside_what_a_newer_doma_has_written() {
@@ -1336,9 +1462,11 @@ fn a_change_from_here_stays_beside_what_a_newer_doma_has_written() {
     laptop.exchange(&host, START);
     laptop.set(&github, "note", "of the laptop", START + 1);
     laptop.exchange(&host, START + 1);
-    let mut there = laptop.get(&host);
     let version = "DOMA KEYS ".len();
-    there.get_mut(&github).unwrap()[version] = b'2';
+    let mut file = laptop.get(&host)[&github].clone();
+    file[version] = b'2';
+    let laptop = laptop.seals_as_a_newer_doma(&github, &file, &host, START + 1);
+    let there = laptop.get(&host);
 
     pc.set(&github, "password", "two", START + 2);
     pc.vault().take_in(&there, START + 2).unwrap();

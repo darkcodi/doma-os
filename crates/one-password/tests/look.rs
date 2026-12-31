@@ -651,7 +651,9 @@ fn the_first_time_only_adds_and_says_what_it_will_do() {
     let steps = pc.steps;
     let first = pc.look(&mut phone).unwrap().first.unwrap();
     assert_eq!((first.come, first.go), (3, 1));
-    assert_eq!((first.same, first.different), (4, 2), "{first:?}");
+    // The one that is newer here goes there. Who reads the numbers has to know that before the click.
+    let both = (first.same, first.different, first.newer);
+    assert_eq!(both, (2, 2, 2), "{first:?}");
     assert_eq!((pc.steps, phone.writes.len()), (steps, 0));
     // Only the four that go there are read again, each right before that.
     let requests = phone.requests;

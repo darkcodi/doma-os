@@ -90,7 +90,11 @@ pub fn state(state: &OnePassword) -> (&'static str, String, String) {
         Now::Same if state.last.is_some() => (
             "ok",
             "Both are the same".into(),
-            "What changes on one side is on the other shortly after.".into(),
+            match state.may_change() {
+                true => "What changes on one side is on the other shortly after.",
+                false => "What you change on your phone comes here, and new logins go there.",
+            }
+            .into(),
         ),
         Now::Same | Now::Looks | Now::Fetches { .. } | Now::Begins { .. } => (
             "refresh",
@@ -173,34 +177,62 @@ pub fn account(state: &OnePassword) -> String {
 
 // ---- The first time ----
 
-/// The numbers before anything happens, each with what it is.
-pub fn first(first: &Preview) -> Vec<(usize, &'static str)> {
+/// The numbers before anything happens, each with what it is. `may_change`: passwords here may take the place of those at 1Password.
+pub fn first(first: &Preview, may_change: bool) -> Vec<(usize, &'static str)> {
+    let newer = match may_change {
+        true => [
+            "is newer here, and 1Password gets that",
+            "are newer here, and 1Password gets that",
+        ],
+        false => [
+            "is newer here, and 1Password keeps what it has for now",
+            "are newer here, and 1Password keeps what it has for now",
+        ],
+    };
+    // The first three stand there without any, too.
     let all = [
-        (first.come, "come from 1Password"),
+        (first.come, ["comes from 1Password", "come from 1Password"]),
         (
             first.go,
-            "logins go to 1Password, because they are only here",
+            [
+                "login goes to 1Password, because it is only here",
+                "logins go to 1Password, because they are only here",
+            ],
         ),
-        (first.same, "are the same on both sides already"),
+        (
+            first.same,
+            [
+                "is the same on both sides already",
+                "are the same on both sides already",
+            ],
+        ),
         (
             first.different,
-            "get what 1Password has. What was here goes into Earlier values",
+            [
+                "gets what 1Password has. What was here goes into Earlier values",
+                "get what 1Password has. What was here goes into Earlier values",
+            ],
         ),
+        (first.newer, newer),
         (
             first.put_away,
-            "go into the archive of 1Password, because you deleted them here",
+            [
+                "goes into the archive of 1Password, because you deleted it here",
+                "go into the archive of 1Password, because you deleted them here",
+            ],
         ),
         (
             first.only_here,
-            "stay only here, because they were deleted in 1Password",
+            [
+                "stays only here, because it was deleted in 1Password",
+                "stay only here, because they were deleted in 1Password",
+            ],
         ),
     ];
-    let always = [true, true, true, false, false, false];
-    all.into_iter()
-        .zip(always)
-        .filter(|((count, _), always)| *always || *count > 0)
-        .map(|(line, _)| line)
-        .collect()
+    let numbered = all.into_iter().enumerate();
+    let there = numbered.filter(|(at, (count, _))| *at < 3 || *count > 0);
+    let words = there.map(|(_, (count, [one, many]))| (count, if count == 1 { one } else { many }));
+    words.collect()
 }
 
 pub fn who_can_change(vault: &Vault) -> &'static str {
@@ -332,7 +364,7 @@ pub fn where_new_goes(state: &OnePassword) -> Option<String> {
 mod tests {
     use super::*;
     use doma_keys::fake::{Fake, content};
-    use doma_keys::one_password::Wish;
+    use doma_keys::one_password::{Changes, Wish};
     use doma_keys::{Reply, Request, Role, door};
 
     fn is(word: &str) -> OnePassword {
@@ -381,6 +413,21 @@ mod tests {
     }
 
     #[test]
+    fn it_promises_only_what_it_may_do() {
+        let mut state = is("same-by-app");
+        let promise = |state: &OnePassword| super::state(state).2;
+        state.app.as_mut().unwrap().changes = Changes::Trial;
+        assert_eq!(
+            promise(&state),
+            "What you change on your phone comes here, and new logins go there."
+        );
+        state.app.as_mut().unwrap().changes = Changes::All;
+        let both = "What changes on one side is on the other shortly after.";
+        assert_eq!(promise(&state), both);
+        assert_eq!(promise(&is("same")), both);
+    }
+
+    #[test]
     fn everything_that_stays_different_has_a_heading_with_its_number() {
         let state = is("same-by-app");
         let headings = headings(&state);
@@ -405,10 +452,23 @@ mod tests {
             only_here: 2,
             ..Preview::default()
         };
-        let numbers: Vec<usize> = first(&numbers)
+        let numbers: Vec<usize> = first(&numbers, true)
             .into_iter()
             .map(|(count, _)| count)
             .collect();
         assert_eq!(numbers, [296, 0, 0, 2]);
+    }
+
+    #[test]
+    fn what_is_newer_here_isnt_the_same_already() {
+        let newer = Preview {
+            newer: 1,
+            ..Preview::default()
+        };
+        let words = |may_change| first(&newer, may_change).pop().unwrap();
+        assert_eq!(words(true), (1, "is newer here, and 1Password gets that"));
+        // With the app, before the trial with a login that nobody needs.
+        let waits = "is newer here, and 1Password keeps what it has for now";
+        assert_eq!(words(false), (1, waits));
     }
 }

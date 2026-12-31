@@ -157,6 +157,10 @@ impl Vault {
             seen: serde_json::from_slice(&seen).unwrap_or_default(),
             ..Vault::with(folder, own, computer, current)?
         };
+        if vault.access().is_err() && !vault.seen.keys.is_empty() {
+            // The list of computers is damaged. It opens nothing here, and the one that both sides had last is as good.
+            write(&folder.join(crate::set::KEYS), vault.seen.keys.as_bytes())?;
+        }
         vault.read_entries()?;
         let updated = vault.read_newer()?;
         // Before an earlier key goes. If the disk is full, for example, the next time does the rest. Nobody is locked out by that.
@@ -167,17 +171,26 @@ impl Vault {
             // This computer has another name by now. If another one is called like that already, the list keeps the name from before.
             let _ = vault.secrets.rename_computer(&before, computer);
         }
-        if vault.removing.is_some() {
-            vault.finish_removing(None)?;
-        } else if !vault.earlier.is_empty() || !folder.join(KEY).exists() {
-            if vault.is_allowed()? {
-                vault.repair_key()?;
-            }
-            if !vault.earlier.is_empty() && (vault.newer.is_empty() || vault.has_old_seals()) {
-                vault.seal_all()?;
-            }
-        }
+        // A full disk closes nothing. What is left to do comes before the next set ([`Vault::take_in`]).
+        let _ = vault.go_on();
         Ok(vault)
+    }
+
+    /// Goes on with what a power cut or a full disk has interrupted.
+    pub(crate) fn go_on(&mut self) -> Result<()> {
+        if self.removing.is_some() {
+            return self.finish_removing(None);
+        }
+        if self.earlier.is_empty() && self.folder.join(KEY).exists() {
+            return Ok(());
+        }
+        if self.is_allowed()? {
+            self.repair_key()?;
+        }
+        match !self.earlier.is_empty() && (self.newer.is_empty() || self.has_old_seals()) {
+            true => self.seal_all(),
+            false => Ok(()),
+        }
     }
 
     /// The key of the vault on this computer is lost, but its files are there. The 24 words open them again.
@@ -394,11 +407,16 @@ impl Vault {
     }
 
     /// From now on, this key counts. It is on the disk before anything is sealed with it, and the earlier one stays until nothing is any
-    /// more. [`Vault::seal_all`] comes afterwards.
+    /// more. [`Vault::seal_all`] comes afterwards. **If the disk is full, the one from before goes on.** Nobody could open tomorrow what somebody
+    /// saves today with a key that is only in memory.
     pub(crate) fn take_key(&mut self, new: Current) -> Result<()> {
         self.earlier
             .insert(0, std::mem::replace(&mut self.current, new));
-        self.keep_keys()
+        let kept = self.keep_keys();
+        if kept.is_err() {
+            self.current = self.earlier.remove(0);
+        }
+        kept
     }
 
     /// Seals everything with the key that counts, and only then lets go of the earlier ones. What a newer Doma has sealed with one of them can't

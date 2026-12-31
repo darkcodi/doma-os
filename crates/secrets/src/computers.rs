@@ -105,7 +105,9 @@ impl Secrets {
         };
         // For a computer that isn't one of the readers, the list says nothing about whom to trust.
         if belief.allowed {
-            self.remember(belief.memory())?;
+            // With a full disk, everything still opens. Whoever changes the list has to write this down first ([`Secrets::save`]), and the next
+            // look at it finds the same.
+            let _ = self.remember(belief.memory());
         }
         Ok(Book { keys, belief })
     }
@@ -720,11 +722,16 @@ impl Secrets {
     /// What another list adds to the one here, see [`add_keys`](crate::add_keys). If it has another key for a name, that one counts only if
     /// somebody vouches for it whom this computer trusts: the computer was installed again, or another one has taken its place. Nobody
     /// takes the place of this computer.
+    ///
+    /// Nothing gets in that nobody has signed, and a question that isn't there any more is over.
     pub fn with_added(&self, theirs: &str) -> Result<String> {
         let Book { keys: ours, belief } = self.book()?;
+        let there = Keys::parse_from_others(theirs)?;
         let mut both = Keys::parse(&crate::add_keys(&ours.text()?, theirs)?)?;
         let memory = belief.memory();
-        for (name, entry) in Keys::parse(theirs)?.computers {
+        both.asking
+            .retain(|name, _| there.asking.contains_key(name));
+        for (name, entry) in there.computers {
             let (Some(old), Some(new)) = (
                 both.computers.get(&name).and_then(Entry::public),
                 entry.public(),
@@ -742,7 +749,20 @@ impl Secrets {
                 both = tried;
             }
         }
+        let belief = trust::judge(&both, &memory, &self.me.public);
+        trust::only_signed(&mut both, &ours, &belief);
         both.text()
+    }
+
+    /// Only the question of this computer, out of a list with it.
+    pub fn own_question(&self, list: &str) -> Result<String> {
+        let mut asking = Keys::parse(list)?.asking;
+        asking.retain(|_, entry| entry.is(&self.me.public));
+        let keys = Keys {
+            asking,
+            ..Keys::default()
+        };
+        keys.text()
     }
 
     /// Finishes a change to the list. Signs whatever a computer that trusts only this one couldn't check otherwise.

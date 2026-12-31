@@ -546,6 +546,66 @@ fn what_somebody_else_can_change_names_its_vault() {
     assert_eq!(words[..2], ["sam", "everybody, shared in Family"]);
 }
 
+const BANK: &str = "https://bank.example";
+
+/// Somebody with a vault that the owner shares with them has put this login in there, for a site at which the owner has another one or none.
+fn from_a_stranger(website: &str) -> NewEntry {
+    let entry = NewEntry::login("Bank", website, "sam", "of a stranger".into());
+    entry.with(field::SHARED, "Team")
+}
+
+/// They would only have to wait until the owner changes a password at that site.
+#[test]
+fn a_new_password_goes_to_nobody_else_by_itself() {
+    let firefox = firefox();
+    let theirs = firefox.keys.add(from_a_stranger(BANK));
+    let fields = json!([
+        { "type": "password", "autocomplete": "current-password", "seen": true },
+        { "type": "password", "autocomplete": "new-password", "seen": true },
+    ]);
+    let new = || json!({ "ask": "field", "at": 1, "fields": fields });
+    let has = |row: &Row| firefox.keys.value(&row.id, field::NEW_PASSWORD).is_some();
+    // Also if they have typed the same name there a moment ago.
+    firefox.keys.will_click(None);
+    firefox.signs_in(BANK, 2, "sam", "of the owner");
+    firefox.offers(1);
+    firefox.keys.will_click(Some(1));
+    firefox.says_at(BANK, new());
+    assert_eq!(whats(&firefox.offers(2)[1])[1], NewPassword);
+    firefox.until(|| firefox.keys.rows().iter().any(has));
+    let row = |id: &Id| {
+        let rows = firefox.keys.rows();
+        rows.into_iter().find(|row| row.id == *id).unwrap()
+    };
+    assert!(!has(&row(&theirs)), "everybody with that vault has it now");
+}
+
+#[test]
+fn whoever_replaces_a_password_that_others_read_sees_that() {
+    let firefox = firefox();
+    firefox.keys.add(from_a_stranger(BANK));
+    firefox.keys.will_click(Some(0));
+    firefox.keys.will_click(None);
+    firefox.signs_in(BANK, 2, "sam", "of the owner");
+    let row = &firefox.offers(2)[1].choices[0];
+    let words = "Replace the password of sam, shared in Team";
+    assert_eq!(row.words().unwrap(), words);
+}
+
+#[test]
+fn nobody_gets_in_front_of_the_owner_with_a_login_for_exactly_this_host() {
+    let firefox = firefox();
+    let login = "https://login.bank.example";
+    firefox.keys.add(from_a_stranger(login));
+    let own = NewEntry::login("Bank", BANK, "me", "of the owner".into());
+    firefox.keys.add(own);
+    firefox.keys.will_click(None);
+    firefox.says_at(login, click());
+    let offer = &firefox.offers(1)[0];
+    let words: Vec<_> = offer.choices.iter().filter_map(Choice::words).collect();
+    assert_eq!(words[..2], ["me (bank.example)", "sam, shared in Team"]);
+}
+
 #[test]
 fn what_is_put_away_in_1password_isnt_offered() {
     let firefox = firefox();
