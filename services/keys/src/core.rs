@@ -311,7 +311,7 @@ impl Inside {
     }
 
     /// An entry is another one than before.
-    fn has_changed(&mut self) {
+    pub(crate) fn has_changed(&mut self) {
         self.problem.clear();
         self.keep_here();
         if let Some(people) = &self.people {
