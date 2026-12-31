@@ -618,6 +618,8 @@ fn an_update_of_the_service_asks_for_nothing_and_a_sign_out_leaves_nothing() {
     assert_eq!(service.status().state, State::Locked);
     // A key from somewhere else opens nothing.
     let shelf = doma_keys_service::shelf::Shelf::at(computer.folder.path().join("notify"));
+    // Nor does what only a newer Doma knows, and it must not stay with systemd after a sign-out.
+    shelf.put("half", &[8; 32]);
     shelf.put("open", &[7; 32]);
     let service = computer.service();
     assert_eq!(service.status().state, State::Locked);

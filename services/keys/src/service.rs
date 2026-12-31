@@ -340,7 +340,11 @@ impl Service {
                         None => self.shelf.take_away(&name),
                     }
                 }
-                other => tracing::warn!("Nobody knows \"{other}\" from the shelf."),
+                other => {
+                    // From a newer Doma. Nobody would ever take it away, and the sign-out has to leave nothing.
+                    tracing::warn!("Nobody knows \"{other}\" from the shelf.");
+                    self.shelf.take_away(other);
+                }
             }
         }
         let is_open = inside.people.is_some();
