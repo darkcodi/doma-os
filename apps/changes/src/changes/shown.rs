@@ -548,8 +548,9 @@ impl Changes {
                 ([], _) => format!("{versions} {change} only what {here} has changed, too."),
                 _ => format!("{versions} would change this on {here}:"),
             };
+            // Many blanks in a name that somebody else has chosen could make a second line of its end.
             let coming = incoming.differences.iter().map(|difference| Coming {
-                text: difference.text.clone(),
+                text: plain(&difference.text),
                 sensitive: difference.sensitive,
             });
             shown.changes = coming.collect();

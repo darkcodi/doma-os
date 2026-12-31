@@ -24,6 +24,9 @@ const NARROW: f32 = 420.0;
 /// How high a line of words is.
 const WORDS: f32 = 16.0;
 
+/// The room that the box and the icon take from the name of a change.
+const BESIDE_NAME: f32 = 44.0;
+
 /// Explorer resolves file addresses on disk, including `..` after a symbolic link and names that are not text.
 fn profile_folder(named: Option<std::ffi::OsString>) -> String {
     match named.as_deref().map(std::path::Path::new) {
@@ -254,7 +257,12 @@ fn row_of(change: &Row, columns: &Columns, places: bool, cx: &ViewCx) -> View {
     let tick = tick(change.control.as_str(), change.text.as_str(), change.ticked)
         .profile_key(change.key.as_str());
     let before = row([tick, icon]).gap(5.0).margins(0.0, 0.0, 0.0, 2.0);
-    let name = named_with(before, change.text.as_str()).cut_end();
+    let room = columns.get("change").map_or(0.0, |column| column.width) - BESIDE_NAME;
+    let name = named_with(before, change.text.as_str())
+        .cut_end()
+        .when(parts::is_long(&change.text, room), |view| {
+            view.tooltip(change.text.as_str())
+        });
     let when = text(change.time.as_str());
     let line = match places {
         true => columns.row(cx, [name, text(change.place.as_str()), when]),

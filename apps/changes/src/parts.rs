@@ -10,6 +10,11 @@ const BESIDE_VISIT: f32 = 236.0;
 /// About how wide a letter is.
 const LETTER: f32 = 6.6;
 
+/// Whether a text is probably too long for this much room, so that its end is cut off.
+pub(crate) fn is_long(text: &str, room: f32) -> bool {
+    text.chars().count() as f32 * LETTER > room
+}
+
 /// *You are looking at …*, with the two ways out. `app` begins the IDs: `changes.return` and `changes.keep`.
 pub fn visit_bar(app: &str, title: &str, enabled: bool, cx: &ViewCx) -> View {
     const BEFORE: &str = "You are looking at ";
@@ -146,8 +151,8 @@ pub fn change_icon(key: &str) -> &'static str {
         "files" => "text",
         "file" => "toml",
         "secrets" => "key",
-        // The two switches, and what somebody has chosen there.
-        "firefox" | "in-firefox" => "firefox",
+        // What somebody has chosen there.
+        "in-firefox" => "firefox",
         "git" => "git",
         "computer" | "computers" => "computers",
         "account" => "person",
@@ -208,7 +213,10 @@ mod tests {
         ] {
             assert_eq!(app_icon(app), icon, "{app}");
         }
-        for key in ["firefox.settings", "in-firefox.extension a@b.example"] {
+        for key in [
+            "in-firefox.switch settings",
+            "in-firefox.extension a@b.example",
+        ] {
             assert_eq!(change_icon(key), "firefox");
         }
         assert!(doma_look::icon_names().any(|icon| icon == "firefox"));
