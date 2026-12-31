@@ -270,26 +270,38 @@ pub fn test() {
 
     subtest("After the Trash is emptied, the folders above keep their names");
     machine().succeed(format!("rm -r {HOME}/.local/share/Trash/files/Taxes"));
-    // It is a kept folder, so nobody can rename it in the home folder anyway. Where it is kept, only the guard says no.
-    let moves = format!("cd /persistent{HOME}/.local && mv share other");
-    refused(&moves);
+    // Here it is a kept folder, and those can't be renamed anyway. `services/guard/tests/kernel.rs` has one that isn't.
+    let stays = || {
+        let (is_good, said) = owner("mv .local/share other");
+        let is_no = said.contains("not permitted") || said.contains("busy");
+        assert!(!is_good && is_no, "{said}");
+    };
+    stays();
     machine().succeed("systemctl restart doma-guard-service");
-    refused(&moves);
+    stays();
 
     subtest("A link that leads somewhere else opens nothing after the next start");
-    works("mkdir -p dotfiles evil");
-    let link = format!("cd {HOME} && mv .ssh dotfiles/ssh && ln -s dotfiles/ssh .ssh");
-    machine().succeed(format!("{link} && chown -h amber .ssh"));
-    is_refused_soon("mv dotfiles other");
-    works("ln -sfn evil .ssh");
-    is_refused_soon("sh -c ': > evil/x'");
-    machine().succeed("systemctl restart doma-guard-service");
-    refused("cat dotfiles/ssh/work");
-    assert_eq!(works("ssh-keygen -y -f dotfiles/ssh/work"), public);
+    // `~/.ssh` is a kept folder here, so nobody can put a link in its place. The one of `gh` is a folder as any other.
+    works("cd .config && mkdir -p dotfiles evil");
+    let token = "github.com:\n    oauth_token: made-up\n    user: amber\n";
     machine().succeed(format!(
-        "cd {HOME} && rm .ssh && mv dotfiles/ssh .ssh && systemctl restart doma-guard-service"
+        "cd {HOME}/.config/gh && printf '{token}' > hosts.yml && chown amber hosts.yml"
     ));
-    refused("cat .ssh/work");
+    let link = "mv gh dotfiles/gh && ln -s dotfiles/gh gh && chown -h amber gh";
+    machine().succeed(format!(
+        "systemctl stop doma-guard-service && cd {HOME}/.config && {link} && systemctl start doma-guard-service"
+    ));
+    refused("mv .config/dotfiles .config/other");
+    works("ln -sfn evil .config/gh");
+    is_refused_soon("sh -c ': > .config/evil/x'");
+    machine().succeed("systemctl restart doma-guard-service");
+    refused("cat .config/dotfiles/gh/hosts.yml");
+    let own = "GH_CONFIG_DIR=~/.config/dotfiles/gh gh auth token";
+    assert_eq!(works(own), "made-up");
+    machine().succeed(format!(
+        "cd {HOME}/.config && rm gh && mv dotfiles/gh gh && systemctl restart doma-guard-service"
+    ));
+    refused("cat .config/gh/hosts.yml");
 
     subtest("A folder of the owner's needs a click of theirs");
     works("mkdir -p Documents && echo dear > Documents/letter.txt");
@@ -333,8 +345,8 @@ pub fn test() {
         state["rules"]["things"]["~/Documents"].is_object(),
         "{state}"
     );
-    // The home folder is empty again. The program on the list makes a key, and another one doesn't get it.
-    works("mkdir -m 700 -p .ssh; ssh-keygen -q -t ed25519 -N '' -f .ssh/work");
+    // The key is in a kept folder, so it is still there.
+    assert_eq!(works("ssh-keygen -y -f .ssh/work"), public);
     refused("cat .ssh/work");
     works("b3sum .ssh/work");
     let waited =
