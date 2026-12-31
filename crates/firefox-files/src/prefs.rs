@@ -8,7 +8,8 @@
 //! - **Read:** only names of the [closed list](doma_firefox::list), each with [`is_usual`](doma_firefox::list::Preference::is_usual) and without
 //!   what [follows from another one](doma_firefox::list::Preference::along). The parts of tracking protection count only with `custom`, and then
 //!   all 21. [`CLEAR_FORMS`](doma_firefox::list::CLEAR_FORMS) is the other way round, and unknown without its mark. The folder for downloads
-//!   becomes `~/…`. A name that stands in `user.js` is unknown.
+//!   becomes `~/…`. If it isn't for the profile, [the line that turns it on](doma_firefox::list::DOWNLOAD_PLACE) is unknown, too. A name that
+//!   stands in `user.js` is unknown.
 //! - **Write:** the lines of the wishes with everything that goes along. With the category, all 21 parts, and `standard` instead of no line. With
 //!   anything about clearing, the mark and `formdata`.
 //!
