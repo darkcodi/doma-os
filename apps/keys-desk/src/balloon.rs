@@ -15,6 +15,8 @@ use zbus::Variant;
 const ICON: &str = "key";
 /// The names of the buttons on the bus begin with this, before their number.
 const BUTTON: &str = "row-";
+/// A click on the balloon itself, by its name in the standard.
+const WHOLE: &str = "default";
 const NAME: &str = "org.freedesktop.Notifications";
 /// Why one has closed: somebody has clicked its x, or one of its buttons.
 const BY_SOMEBODY: u32 = 2;
@@ -22,7 +24,19 @@ const BY_SOMEBODY: u32 = 2;
 /// One that shows. It closes when this is dropped.
 pub struct Balloon {
     pub offer: u64,
-    _closes: tokio::sync::oneshot::Sender<()>,
+    _closes: Closes,
+}
+
+/// Dropped, it closes the balloon.
+pub type Closes = tokio::sync::oneshot::Sender<()>;
+
+/// What one says, and its buttons.
+struct Says {
+    title: String,
+    text: String,
+    buttons: Vec<(usize, String)>,
+    /// A click beside the buttons counts as one on the first.
+    is_a_button: bool,
 }
 
 #[zbus::proxy(
@@ -78,7 +92,16 @@ pub fn show(offer: &Offer, cx: &mut Cx<Msg>) -> Balloon {
     let offer = offer.clone();
     let number = offer.number;
     cx.listen(move |sender| async move {
-        let row = clicked(&offer, closed).await.unwrap_or_else(|why| {
+        let choices = offer.choices.iter().enumerate();
+        let buttons = choices.filter_map(|(at, choice)| Some((at, choice.words()?)));
+        let (title, text) = words(&offer);
+        let says = Says {
+            title,
+            text,
+            buttons: buttons.collect(),
+            is_a_button: false,
+        };
+        let row = clicked(says, closed).await.unwrap_or_else(|why| {
             tracing::warn!("The balloon about a login can't be shown: {why}");
             None
         });
@@ -87,6 +110,30 @@ pub fn show(offer: &Offer, cx: &mut Cx<Msg>) -> Balloon {
     Balloon {
         offer: number,
         _closes: closes,
+    }
+}
+
+/// 1Password waits for the owner. **It doesn't say what for,** because every program can read balloons, and this one doesn't know it.
+pub fn needs_you(cx: &mut Cx<Msg>) -> Closes {
+    let (closes, closed) = tokio::sync::oneshot::channel();
+    cx.listen(move |sender| async move {
+        let clicked = clicked(about_1password(), closed).await;
+        let clicked = clicked.unwrap_or_else(|why| {
+            tracing::warn!("Nobody hears that 1Password waits: {why}");
+            None
+        });
+        sender.send(Msg::OnePassword(clicked.is_some()));
+    });
+    closes
+}
+
+fn about_1password() -> Says {
+    Says {
+        title: "1Password needs you".into(),
+        text: "Until you have looked, a password that you make on your phone may not get here."
+            .into(),
+        buttons: vec![(0, "Look at it...".into())],
+        is_a_button: true,
     }
 }
 
@@ -119,7 +166,7 @@ fn about_nobody(said: &str) -> (&'static str, String) {
 }
 
 async fn clicked(
-    offer: &Offer,
+    says: Says,
     closed: tokio::sync::oneshot::Receiver<()>,
 ) -> zbus::Result<Option<usize>> {
     let bus = zbus::Connection::session().await?;
@@ -131,16 +178,15 @@ async fn clicked(
         .interface(NAME)
         .build()?;
     let mut news = zbus::MessageStream::for_match_rule(theirs, &bus, None).await?;
-    let shown = offer.choices.iter().enumerate();
-    let buttons: Vec<String> = shown
-        .filter_map(|(at, choice)| Some([format!("{BUTTON}{at}"), choice.words()?]))
-        .flatten()
-        .collect();
+    let Says { title, text, .. } = &says;
+    let buttons = says.buttons.iter();
+    let buttons = buttons.map(|(at, words)| [format!("{BUTTON}{at}"), words.clone()]);
+    let whole = says.is_a_button.then(|| [WHOLE.into(), String::new()]);
+    let buttons: Vec<String> = whole.into_iter().chain(buttons).flatten().collect();
     let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
-    let (title, text) = words(offer);
-    let text = plain(&text);
+    let text = plain(text);
     let hints = HashMap::from([("desktop-entry", Variant::from("keys"))]);
-    let shows = balloons.notify("Doma Keys", 0, ICON, &title, &text, &buttons, hints, -1);
+    let shows = balloons.notify("Doma Keys", 0, ICON, title, &text, &buttons, hints, -1);
     let id = shows.await?;
     let names = zbus::fdo::DBusProxy::new(&bus).await?;
     let owner = names.get_name_owner(NAME.try_into()?).await?;
@@ -167,8 +213,11 @@ async fn clicked(
                 let (clicked, action): (u32, String) = body.deserialize()?;
                 if clicked == id {
                     let _ = balloons.close_notification(id).await;
-                    let row = action.strip_prefix(BUTTON);
-                    return Ok(row.and_then(|row| row.parse().ok()));
+                    let row = match action.as_str() {
+                        WHOLE => says.buttons.first().map(|(at, _)| *at),
+                        action => action.strip_prefix(BUTTON).and_then(|row| row.parse().ok()),
+                    };
+                    return Ok(row);
                 }
             }
             // It waits in the list of the taskbar until the service gives up. Only somebody who has closed it means no.

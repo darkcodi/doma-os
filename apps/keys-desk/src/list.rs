@@ -14,6 +14,9 @@ const AROUND: f32 = 3.0;
 const NARROWEST: f32 = 240.0;
 /// A field can be as wide as the page.
 const WIDEST: f32 = 480.0;
+/// About so wide is a letter, and what stands beside the words of a row.
+const LETTER: f32 = 6.3;
+const BESIDE: f32 = 36.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct List {
@@ -22,12 +25,25 @@ pub struct List {
     from_edge: f32,
     is_above: bool,
     width: f32,
+    /// How wide the display is.
+    room: f32,
     /// How many rows were there when it opened. More of them go where no other one has to move.
     first: usize,
     /// The marked one, by its number in the offer. `None` while there is nothing to choose yet.
     pub at: Option<usize>,
     /// Nothing more comes from 1Password.
     pub is_over: bool,
+}
+
+/// White behind a picture, because the fingerprint has the very blue of a marked row.
+#[derive(Debug, Clone, PartialEq)]
+struct White;
+
+impl Control for White {
+    fn draw(&self, cx: &mut DrawCx) {
+        let (rect, white) = (cx.rect(), cx.look.color(Paint::Doc));
+        cx.fill(rect, white);
+    }
 }
 
 /// The number of a row in the offer.
@@ -74,6 +90,7 @@ impl List {
             from_edge: 0.0,
             is_above: false,
             width: (width as f32).clamp(NARROWEST, WIDEST),
+            room: display.width as f32,
             first: offer.choices.len(),
             at: None,
             is_over: false,
@@ -86,9 +103,9 @@ impl List {
             true => (display.height - top).clamp(0.0, display.height) as f32,
             false => bottom.min(display.height - high).max(0.0) as f32,
         };
-        let most = (display.width - f64::from(list.width)).max(0.0);
         // Its words begin where those of the field do.
-        list.left = (x - display.x).clamp(0.0, most) as f32;
+        list.left = (x - display.x) as f32;
+        list.widens(offer);
         list.marks_first(offer);
         Some(list)
     }
@@ -98,6 +115,15 @@ impl List {
         let mut rows = self.parts(offer).concat();
         rows.retain(|at| offer.choices[*at].is_for_clicks());
         rows
+    }
+
+    /// As wide as its rows need it, also those that have just come. What tells two passkeys of one account apart is at their end.
+    pub fn widens(&mut self, offer: &Offer) {
+        let words = offer.choices.iter().filter_map(Choice::words);
+        let longest = words.map(|words| words.chars().count()).max();
+        let needs = longest.unwrap_or_default() as f32 * LETTER + BESIDE;
+        self.width = self.width.max(needs).min(WIDEST);
+        self.left = self.left.clamp(0.0, (self.room - self.width).max(0.0));
     }
 
     /// `true` if there was nothing to choose before, and now there is.
@@ -189,6 +215,9 @@ impl List {
         let row_of = |at: &usize| {
             let choice = &offer.choices[*at];
             let picture = match choice.icon() {
+                Some(name @ "fingerprint") if Some(*at) == self.at => {
+                    View::of("", Role::None, White).child(icon(name, 16.0))
+                }
                 Some(name) => icon(name, 16.0),
                 None => gap(16.0),
             };

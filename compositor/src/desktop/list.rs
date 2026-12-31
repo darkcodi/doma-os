@@ -15,10 +15,12 @@ use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
 };
 
-use crate::{clients, displays::geometry, seat::Owner, seat::Under, state::State};
+use crate::{clients, displays::geometry, seat::Owner, seat::Under, state::State, wm::WindowId};
 
 /// What it calls itself. Only parts of the desktop have layers.
 const LIST: &str = "keys-list";
+/// The app that has it. Its window about a passkey is an ordinary one with the keyboard, and a click in there signs somebody in at a website.
+const DESK: &str = "keys-desk";
 
 #[derive(Debug, Default)]
 pub(super) struct List {
@@ -77,6 +79,18 @@ impl State {
         true
     }
 
+    fn is_passkey(&self, id: WindowId) -> bool {
+        let client = self.windows.surface(id).and_then(|one| one.client());
+        self.windows.info(id).is_some_and(|info| &*info.app == DESK)
+            && client.is_some_and(|client| clients::is_part(&client))
+    }
+
+    /// Whether this key would answer the question about a passkey, and a program has made the keyboard.
+    pub(crate) fn is_a_false_answer(&self) -> bool {
+        let active = self.windows.wm.active();
+        self.desktop.list.by_program && active.is_some_and(|id| self.is_passkey(id))
+    }
+
     /// Somebody goes on with something else.
     pub(crate) fn leave_list(&mut self) {
         let Some(list) = self.list() else {
@@ -89,18 +103,24 @@ impl State {
         }
     }
 
-    /// Whether this press would hit the list. Where a finger or a pen goes down is known only afterwards, so those always could.
-    pub(crate) fn is_list_under_pointer<B: smithay::backend::input::InputBackend>(
+    /// Whether this press would hit the list or the window about a passkey. Where a finger or a pen goes down is known only afterwards, so
+    /// those always could.
+    pub(crate) fn is_answer_under_pointer<B: smithay::backend::input::InputBackend>(
         &self,
         event: &InputEvent<B>,
     ) -> bool {
         match event {
-            InputEvent::PointerButton { .. } => {
-                let under = self.under(self.seat.pointer_location());
-                matches!(under, Under::Surface { of: Owner::Layer(root), .. } if self.is_list(&root))
-            }
+            InputEvent::PointerButton { .. } => match self.under(self.seat.pointer_location()) {
+                Under::Surface { of, .. } => match of {
+                    Owner::Layer(root) => self.is_list(&root),
+                    Owner::Window(id) => self.is_passkey(id),
+                    Owner::Cover => false,
+                },
+                _ => false,
+            },
             InputEvent::TouchDown { .. } | InputEvent::TabletToolTip { .. } => {
-                self.list().is_some()
+                let windows = self.windows.wm.windows_of(DESK);
+                self.list().is_some() || windows.into_iter().any(|id| self.is_passkey(id))
             }
             _ => false,
         }

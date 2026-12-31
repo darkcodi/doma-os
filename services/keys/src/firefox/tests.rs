@@ -6,6 +6,7 @@ use doma_keys::fake::{Fake, chain, content};
 use doma_keys::firefox::What::*;
 use doma_keys::{State, Status};
 use serde_json::{Value, json};
+use std::io::Write;
 use std::sync::atomic::AtomicU64;
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -876,6 +877,57 @@ fn a_page_makes_a_passkey_and_finds_it_in_the_list() {
     firefox.says(json!({ "ask": "field", "at": 0, "fields": login() }));
     let list = firefox.offers(seen + 3).pop().unwrap();
     assert!(!list.choices.iter().any(|choice| choice.what == Passkey));
+}
+
+/// Half a letter in a name, as a site has it that cuts names by their length, and more brackets than anybody reads.
+#[test]
+fn a_page_never_waits_for_ever_for_what_nobody_can_read() {
+    let firefox = firefox();
+    let deep = format!("{}1{}", "[".repeat(500), "]".repeat(500));
+    for (number, options) in [
+        (
+            50,
+            r#"{ "challenge": "AAAA", "user": { "name": "sam \ud83d" } }"#,
+        ),
+        (51, deep.as_str()),
+    ] {
+        let message =
+            format!(r#"{{ "ask": "create-passkey", "number": {number}, "options": {options} }}"#);
+        let length = (message.len() as u32).to_ne_bytes();
+        let whole = [&length[..], message.as_bytes()].concat();
+        (&firefox.stream).write_all(&whole).unwrap();
+        // Firefox asks for a security key, or says what is wrong.
+        assert_eq!(firefox.hears(), json!({ "do": "answer", "number": number }));
+    }
+    assert!(firefox.keys.offered().is_empty());
+    firefox.hears_nothing();
+}
+
+#[test]
+fn a_password_goes_into_the_login_that_had_only_a_passkey() {
+    use doma_keys_firefox::passkeys::site::Website;
+    let firefox = firefox();
+    let mut shop = Website::new("https://shop.example", "shop.example");
+    firefox.keys.will_click(Some(0));
+    firefox.says(json!({ "ask": "create-passkey", "number": 41, "passkey": "p-1", "options": shop.wants_one("sam-new") }));
+    assert!(firefox.hears()["credential"].is_object());
+    let count = firefox.keys.rows().len();
+    // Somebody signs in there with a password, too. There is no other one that it could replace.
+    firefox.keys.will_click(Some(0));
+    firefox.signs_in("https://shop.example", 3, "sam-new", "right-horse-1");
+    let offer = firefox.offers(2).pop().unwrap();
+    assert_eq!(whats(&offer), [Save, NotForThisSite]);
+    let own = |keys: &Fake| {
+        let rows = keys.rows().into_iter();
+        rows.filter(|row| row.user == "sam-new")
+            .collect::<Vec<Row>>()
+    };
+    firefox.until(|| own(&firefox.keys).iter().any(|row| row.has_password));
+    assert_eq!(firefox.keys.rows().len(), count);
+    let row = own(&firefox.keys).remove(0);
+    assert_eq!(row.passkeys.len(), 1);
+    let kept = firefox.keys.value(&row.id, field::PASSWORD).unwrap();
+    assert_eq!(kept.reveal(), "right-horse-1");
 }
 
 /// Whoever lies about the page can't fill the memory of the service.

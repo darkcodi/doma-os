@@ -1,7 +1,8 @@
 //! The lists and balloons that wait for a click, and the desk that shows them.
 
 use doma_keys::firefox::{Choice, Offer};
-use doma_keys::{Event, Feed, Id};
+use doma_keys::one_password::Standing;
+use doma_keys::{Event, Feed, Id, Status};
 use std::collections::{BTreeMap, VecDeque};
 use std::os::fd::OwnedFd;
 use std::sync::mpsc::{Sender, channel};
@@ -25,6 +26,8 @@ struct Inside {
     buses: VecDeque<Vec<OwnedFd>>,
     /// The window was opened for something that the owner should know, and it waits for a desk.
     opens: bool,
+    /// What the desk knows, or has to hear when it comes: 1Password waits for the owner.
+    needs_you: Option<Status>,
     /// Another number for each sign-in. The desk of the one before says nothing about the next.
     session: u64,
     has_ended: bool,
@@ -55,8 +58,30 @@ impl Desk {
         if std::mem::take(&mut inside.opens) {
             feed.send(Event::Open { id: None });
         }
+        if let Some(status) = &inside.needs_you {
+            feed.send(Event::Status(status.clone()));
+        }
         self.rings.notify_all();
         feed
+    }
+
+    /// The desk hears when 1Password waits for the owner, and when that is over. **Nothing of what is in between,** because a look every two
+    /// minutes is no news for it.
+    pub fn hears_of_1password(&self, status: &Status) {
+        let mut inside = self.inside();
+        let is_news = match (status.one_password, &inside.needs_you) {
+            _ if !status.is_open() => false,
+            (Standing::WantsYou, None) => true,
+            (Standing::Same | Standing::Off, Some(_)) => true,
+            _ => false,
+        };
+        if is_news {
+            let waits = status.one_password == Standing::WantsYou;
+            inside.needs_you = waits.then(|| status.clone());
+            if let Some(desk) = &inside.feed {
+                desk.send(Event::Status(status.clone()));
+            }
+        }
     }
 
     /// The number of the session, for [`Desk::stays_away`].
@@ -232,6 +257,34 @@ mod tests {
                 return offer.number;
             }
         }
+    }
+
+    #[test]
+    fn the_desk_hears_once_that_1password_waits() {
+        let desk = Desk::default();
+        let with = |one_password| Status {
+            state: doma_keys::State::Open,
+            one_password,
+            ..Status::default()
+        };
+        let next = |feed: &Feed| match feed.next() {
+            Some(Event::Status(status)) => status.one_password,
+            other => panic!("{other:?}"),
+        };
+        // Before anybody is there to show it.
+        desk.hears_of_1password(&with(Standing::WantsYou));
+        let feed = desk.comes(Vec::new());
+        assert_eq!(next(&feed), Standing::WantsYou);
+        for standing in [Standing::Looks, Standing::WantsYou, Standing::Waits] {
+            desk.hears_of_1password(&with(standing));
+        }
+        // Locked, it says nothing about 1Password.
+        desk.hears_of_1password(&Status::default());
+        desk.hears_of_1password(&with(Standing::Same));
+        assert_eq!(next(&feed), Standing::Same);
+        desk.hears_of_1password(&with(Standing::Same));
+        desk.hears_of_1password(&with(Standing::WantsYou));
+        assert_eq!(next(&feed), Standing::WantsYou);
     }
 
     #[test]

@@ -142,7 +142,7 @@ struct World {
     items: Vec<Item>,
     status: Status,
     hints: Vec<Hint>,
-    /// What the owner wants to hear nothing of, of those that come out of how things are with 1Password.
+    /// What the owner wants to hear nothing of any more.
     ignored: Vec<Hint>,
     computers: Vec<Computer>,
     asking: Vec<Asking>,
@@ -186,6 +186,7 @@ struct World {
     drafts: usize,
     only_i_read_it: bool,
     one_password: crate::one_password::OnePassword,
+    needs_you: bool,
     /// The set of another computer, before this one belongs to it.
     inside: Option<Inside>,
     at_host: AtHost,
@@ -675,7 +676,7 @@ impl World {
     /// With what 1Password has to do with it: every login of the made-up one is there, and that of the library in a shared vault.
     fn row(&self, item: &Item) -> Row {
         let mut row = item.row();
-        let is_there = self.one_password.last.is_some() && row.deleted.is_none();
+        let is_there = self.one_password.has_begun && row.deleted.is_none();
         if is_there && row.kind == Kind::Login {
             row.vault = "Personal".into();
             if row.title == "Library" {
@@ -713,7 +714,20 @@ impl World {
     }
 
     fn changed(&mut self) {
+        use crate::one_password::Standing;
         let status = Event::Status(self.status.clone());
+        // The desk only hears when 1Password waits for the owner, and when that is over.
+        let is_news = match self.status.one_password {
+            Standing::WantsYou => !self.needs_you,
+            Standing::Same | Standing::Off => self.needs_you,
+            _ => false,
+        };
+        if is_news && self.status.is_open() {
+            self.needs_you = !self.needs_you;
+            if let Some(desk) = &self.desk {
+                desk.send(status.clone());
+            }
+        }
         feed(&mut self.feeds, &status);
         feed(&mut self.feeds, &Event::Changed);
     }
@@ -1138,6 +1152,9 @@ impl Core for Fake {
         world.open.clear();
         world.buses.push_back(files);
         world.desk = Some(feed.clone());
+        if world.needs_you {
+            feed.send(Event::Status(world.status.clone()));
+        }
         feed
     }
 

@@ -263,9 +263,7 @@ fn to_a_file(path: &Path, value: &Secret, public: &str) -> Came {
     let came = match write_new(path, value.reveal().as_bytes(), 0o600) {
         Ok(true) => Came::Well("Is back".into()),
         Ok(false) => match std::fs::read(path) {
-            Ok(there) if there == value.reveal().as_bytes() => {
-                Came::Well("Already there".into())
-            }
+            Ok(there) if there == value.reveal().as_bytes() => Came::Well("Already there".into()),
             _ => {
                 return Came::Badly(
                     "Another file has this name now, so Doma leaves it alone.".into(),

@@ -13,7 +13,8 @@
 //! - It only shows something for the window that somebody works in, if that belongs to the Firefox that asks. There is one exception: whoever has
 //!   unlocked Doma Keys for a page that wants a passkey still sees the window of Doma Keys, and gets the passkeys for that page.
 //! - Nothing counts in the first half second, or somebody who is typing or clicking could hit something that they haven't seen yet.
-//! - The keys come from the compositor and only from a real keyboard (`compositor/src/desktop/list.rs`), and the clicks as in every window.
+//! - The keys of the list come from the compositor. Neither there nor in the window about a passkey does a keyboard or a mouse count that a
+//!   program has made (`compositor/src/desktop/list.rs`).
 
 pub mod balloon;
 pub mod link;
@@ -23,6 +24,8 @@ pub mod passkey;
 use doma_ask::guard::Wait;
 use doma_desktop::{Front, ListKey, ToCompositor, ToProgram};
 use doma_keys::firefox::{Offer, Place, What as Row};
+use doma_keys::one_password::Standing;
+use doma_keys::window::{Page, Place as Goes};
 use doma_toolkit::{App, AppInfo, Cx, Event, View, ViewCx, What, WindowSpec};
 use link::Link;
 use list::List;
@@ -39,6 +42,9 @@ const FIRST: Duration = Duration::from_millis(500);
 /// An older desktop doesn't say what is in front.
 const ANSWERS: Duration = Duration::from_secs(5);
 
+/// The question to the desktop whether somebody has the window of Doma Keys in front already. Offers count from 1.
+const IS_LOOKING: u64 = u64::MAX;
+
 /// A finished build has no switches for tests.
 const IS_A_TRIAL: bool = cfg!(debug_assertions);
 
@@ -53,6 +59,10 @@ pub enum Msg {
     Seen(u64),
     /// Somebody has clicked in the balloon, or closed it.
     Balloon(u64, Option<usize>),
+    /// The same for the balloon about 1Password.
+    OnePassword(bool),
+    /// The time for unlocking Doma Keys for this one is over.
+    Unlocked(u64),
     /// The window about a passkey has been there for a moment.
     Looked(Wait),
     /// The service knows what was clicked.
@@ -77,9 +87,26 @@ pub struct Desk {
     /// What the next answer of the desktop is about.
     waits: Option<Offer>,
     shown: Option<Shown>,
-    /// Somebody unlocks Doma Keys for a passkey at this site, in this Firefox.
-    unlocks: Option<(i32, String)>,
+    /// Somebody unlocks Doma Keys for a passkey at the site of this offer, in the same Firefox.
+    unlocks: Option<Offer>,
     balloon: Option<balloon::Balloon>,
+    needs_you: NeedsYou,
+}
+
+/// 1Password waits for something that only the owner can say, such as whether so many deletions are right. **One balloon says so, once,**
+/// until everything is the same again. It looks every two minutes, and nobody wants to hear that each time.
+#[derive(Default)]
+enum NeedsYou {
+    #[default]
+    No,
+    /// The desktop is asked what is in front.
+    Asks,
+    Shows {
+        /// The balloon goes with it.
+        _closes: balloon::Closes,
+    },
+    /// Somebody has seen it, or has the window open.
+    Said,
 }
 
 impl Desk {
@@ -97,7 +124,37 @@ impl Desk {
             shown: None,
             unlocks: None,
             balloon: None,
+            needs_you: NeedsYou::No,
         }
+    }
+
+    fn hears_of_1password(&mut self, standing: Standing, cx: &mut Cx<Msg>) {
+        match (standing, &self.needs_you) {
+            (Standing::WantsYou, NeedsYou::No) => {
+                self.needs_you = NeedsYou::Asks;
+                cx.desktop(ToCompositor::Front {
+                    request: IS_LOOKING,
+                });
+                cx.after(ANSWERS, Msg::Late(IS_LOOKING));
+            }
+            // The balloon goes with it.
+            (Standing::Same | Standing::Off, _) => self.needs_you = NeedsYou::No,
+            _ => {}
+        }
+    }
+
+    /// Whoever has the window in front sees it there.
+    fn says_that_1password_waits(&mut self, front: Option<&Front>, cx: &mut Cx<Msg>) {
+        if !matches!(self.needs_you, NeedsYou::Asks) {
+            return;
+        }
+        let window = front.and_then(|front| front.window.as_ref());
+        self.needs_you = match window.is_some_and(|window| window.app == doma_keys::window::APP) {
+            true => NeedsYou::Said,
+            false => NeedsYou::Shows {
+                _closes: balloon::needs_you(cx),
+            },
+        };
     }
 
     fn says(&self, offer: u64, row: Option<usize>, cx: &mut Cx<Msg>) {
@@ -166,6 +223,7 @@ impl Desk {
                     && let How::List(list) = &mut shown.how
                 {
                     list.is_over |= is_over;
+                    list.widens(&shown.offer);
                     // The first one that somebody could choose. They have to see it before it counts, as a new list.
                     if list.marks_first(&shown.offer) {
                         shown.is_seen = false;
@@ -178,7 +236,9 @@ impl Desk {
                 self.shown.take_if(|shown| shown.offer.number == offer);
                 self.balloon.take_if(|balloon| balloon.offer == offer);
             }
-            Event::Open { id } => self.link.open(id, cx),
+            Event::Open { id } => {
+                self.link.open(id.map(Goes::entry).unwrap_or_default(), cx);
+            }
             Event::Unanswered { said } => balloon::unanswered(said, cx),
             Event::Status(status) if !status.is_open() => {
                 // One that leads to unlocking stays.
@@ -193,6 +253,7 @@ impl Desk {
                     self.says(balloon.offer, None, cx);
                 }
             }
+            Event::Status(status) => self.hears_of_1password(status.one_password, cx),
             _ => {}
         }
     }
@@ -208,8 +269,7 @@ impl Desk {
         let is_theirs = window.is_some_and(|pid| list::is_below(pid as i32, offer.firefox));
         let unlocked = self.unlocks.take();
         let goes_on = offer.place == Place::Window
-            && unlocked
-                .is_some_and(|(firefox, site)| firefox == offer.firefox && site == offer.site);
+            && unlocked.is_some_and(|one| one.firefox == offer.firefox && one.site == offer.site);
         if !is_theirs && !is_wish && !goes_on {
             tracing::warn!("A Firefox that nobody works in wanted to show a list.");
             return self.says(offer.number, None, cx);
@@ -260,7 +320,12 @@ impl App for Desk {
                     let offer = &shown.offer;
                     let choice = row.and_then(|row| offer.choices.get(row));
                     let unlocks = choice.is_some_and(|choice| choice.what == Row::Unlock);
-                    self.unlocks = unlocks.then(|| (offer.firefox, offer.site.clone()));
+                    self.unlocks = unlocks.then(|| offer.clone());
+                    if unlocks {
+                        // So long, the page waits for it. After that, nobody expects a window in front of what they are doing.
+                        let number = offer.number;
+                        cx.after(Place::Window.patience(), Msg::Unlocked(number));
+                    }
                     self.close(row, cx);
                 }
                 return;
@@ -268,16 +333,8 @@ impl App for Desk {
         };
         let row = list::row_of(&event.id);
         match event.what {
-            What::Activate => {
-                if row.is_some() {
-                    self.choose(row, cx);
-                }
-            }
-            What::Hover(true) => {
-                if row.is_some() {
-                    list.at = row;
-                }
-            }
+            What::Activate if row.is_some() => self.choose(row, cx),
+            What::Hover(true) if row.is_some() => list.at = row,
             _ => {}
         }
     }
@@ -289,6 +346,15 @@ impl App for Desk {
                 self.waits = None;
                 self.shown = None;
                 self.balloon = None;
+                // The next service says how it is.
+                self.needs_you = NeedsYou::No;
+            }
+            Msg::Late(IS_LOOKING) => self.says_that_1password_waits(None, cx),
+            Msg::OnePassword(is_clicked) => {
+                self.needs_you = NeedsYou::Said;
+                if is_clicked {
+                    self.link.open(Goes::page(Page::OnePassword), cx);
+                }
             }
             Msg::Late(number) => {
                 if self.waits.take_if(|waits| waits.number == number).is_some() {
@@ -321,12 +387,20 @@ impl App for Desk {
                     window.looked(wait, cx, Msg::Looked);
                 }
             }
+            Msg::Unlocked(number) => {
+                self.unlocks.take_if(|unlocks| unlocks.number == number);
+            }
             Msg::Said => {}
         }
     }
 
     fn desktop(&mut self, line: &ToProgram, cx: &mut Cx<Msg>) {
         match line {
+            ToProgram::Done(done) if done.request == IS_LOOKING => {
+                let front = done.result.clone().filter(|_| done.ok);
+                let front = front.and_then(|front| serde_json::from_value::<Front>(front).ok());
+                self.says_that_1password_waits(front.as_ref(), cx);
+            }
             ToProgram::Done(done) => {
                 let is_ours = |waits: &Offer| waits.number == done.request;
                 if !self.waits.as_ref().is_some_and(is_ours) {
