@@ -105,7 +105,7 @@ pub enum Error {
     Password,
     #[error("Gmail refused the sign-in. Check the address and sign in again.")]
     SignIn,
-    #[error("Mail couldn't open the saved passwords. Sign out of Doma and sign in again.")]
+    #[error("Mail couldn't open the saved passwords. Open Doma Keys to see why.")]
     Keyring,
     #[error("Mail couldn't reach Gmail. Check the connection and try again.")]
     Offline,

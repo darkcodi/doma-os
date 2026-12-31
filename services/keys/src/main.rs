@@ -108,6 +108,11 @@ fn run(kept: Vec<(String, std::os::fd::OwnedFd)>) -> Result<(), Box<dyn Error>> 
             }
         };
     }
+    // The files for Git, see `nix/modules/doma-keys-ssh.nix`. Without them, nothing but signing is missing.
+    let for_git = service.clone();
+    std::thread::Builder::new()
+        .name("signing".into())
+        .spawn(move || ssh::settings(for_git, std::path::Path::new(ssh::FOR_GIT)))?;
     let for_apps = service.clone();
     // Not one of those that end the service: without it, everything but the passwords of apps works.
     std::thread::Builder::new()
@@ -117,7 +122,7 @@ fn run(kept: Vec<(String, std::os::fd::OwnedFd)>) -> Result<(), Box<dyn Error>> 
             Err(e) => tracing::error!("Apps get no passwords any more: {e}"),
         })?;
 
-    runtime.block_on(async {
+    let done = runtime.block_on(async {
         let mut end = signal(SignalKind::terminate())?;
         tokio::spawn(lock::watch_permissions(service.clone()));
         tokio::spawn(lock::watch_sessions(service.clone(), buses));
@@ -133,5 +138,9 @@ fn run(kept: Vec<(String, std::os::fd::OwnedFd)>) -> Result<(), Box<dyn Error>> 
         };
         service.ends();
         done
-    })
+    });
+    // The other threads can still be in the middle of something, and they end with the process. Taking the runtime apart under them would be
+    // a crash.
+    std::mem::forget(runtime);
+    done
 }

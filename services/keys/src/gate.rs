@@ -52,7 +52,8 @@ fn hear(stream: &UnixStream) -> io::Result<Word> {
 fn answer(service: &Arc<Service>, stream: &UnixStream) -> io::Result<()> {
     // systemd has made the socket so that nobody else gets here. This is for the day when somebody changes that.
     let user = rustix::net::sockopt::socket_peercred(stream)?.uid;
-    let is_root = user.is_root() || cfg!(test) && user == rustix::process::getuid();
+    // A build for tests has nobody who is root.
+    let is_root = user.is_root() || cfg!(debug_assertions) && user == rustix::process::getuid();
     if !is_root {
         return Err(io::ErrorKind::PermissionDenied.into());
     }

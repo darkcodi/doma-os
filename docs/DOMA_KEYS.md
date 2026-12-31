@@ -106,7 +106,8 @@ flowchart LR
 | Program | Runs as | What it does |
 | --- | --- | --- |
 | `doma-keys-service` | `doma-keys` | Has the vault, and is the only one that opens an entry. No network, no rights, nothing swapped to a disk, no debugger |
-| `doma-keys-sign-in` | root, started by PAM | Hands over the password of the sign-in and of the lock screen, and ends after 3 seconds at the latest |
+| `doma-keys-sign-in` | root, started by PAM | Hands over the password of the sign-in and of `passwd`, and ends after 3 seconds at the latest |
+| `doma-check-password` | the owner, started by the lock screen | Has PAM check the password, and then hands it over in the same way |
 | `doma-keys-github` | `doma-keys-github` | Between `gh` and GitHub. The only part with a network. It gets the token for one request, after the question |
 | `doma-keys-desk` | the owner, as a part of the session | Shows the list at a field, opens the window, and hands the service its connection to the session bus. It never gets a value |
 | `doma-keys` | the owner, started by the session | The window |
@@ -147,11 +148,15 @@ systemd makes the sockets in `/run/doma-keys`, where only root can put anything.
 1. **Each message is from the process that has connected.** The kernel says that for every piece of it (`SO_PASSCRED`), and the child is another process.
 2. **It has sent back a random number** that the service sent after it had looked. What was sent before the `exec` can't know that number.
 
+**The profile service** is the only one that systemd starts and not the session. For it, these two things are the whole proof, together with its own unit and Doma's own file.
+
 The other way round, **every program looks at who listens** before it says a password. Only root can make that socket. `DOMA_KEYS` and `DOMA_SCREEN` lead a finished build nowhere. Otherwise one line in `~/.profile` could send the password of the sign-in to a false service.
 
-**A stranger is never a direct child of the session manager.** It starts them through a small program that stays, so nobody takes one for a part of Doma.
+**A stranger that the session manager has started isn't a part of Doma,** whatever it turns into later. It gets a limit from the kernel that nobody can raise again and that stays with everything it starts or becomes (`doma_who::MARK`). An app that ran before the update gets it when the session manager is replaced.
 
 At most 64 programs are connected at the same time. Doma's own parts have places of their own.
+
+A socket has one user who can connect (`doma.keys.sockets` in `nix/modules/doma-keys.nix`), and systemd names it for the service (`socket-owner`). So the service knows which language is spoken where, and a new socket is one line.
 
 **Rooms** get only the folder `firefox`, and only those whose app is a Firefox. The app can't choose its ID.
 
@@ -174,18 +179,21 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 
 | File | What it has |
 | --- | --- |
-| `slots.json`, `slots.last.json` | `{"version": 1, "slots": […]}`: M for each password that opens it. Memory and rounds of Argon2, a salt of 16 bytes, M sealed with `doma-keys slot 1` and these three numbers, and the start of the computer in which it was made. The second file is the last one that a sign-in has used |
+| `slots.json`, `slots.last.json` | `{"version": 1, "slots": […]}`: M for each password that opens it. Memory and rounds of Argon2, a salt of 16 bytes, M sealed with `doma-keys slot 1` and these three numbers, and the start of the computer in which it was made. The second file is the last one that a sign-in has used. If the first one is gone, empty or cut off, it opens with the second, and the first is written again |
 | `for-the-words` | M, encrypted for the recovery key. So the words also bring back the passwords of apps on this computer |
-| `computer`, `vault-key` | The key of this computer from `crates/secrets`, and V with its generation. Both sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut in the middle of a removal closes nothing |
+| `computer`, `trusts`, `vault-key`, `seen` | The key of this computer from `crates/secrets`, whose keys it trusts, V with its generation, and which set it has seen last. All sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut in the middle of a removal closes nothing |
 | `set/` | The same files as in the repository |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
-| `check` | Nothing, sealed with M. It tells whether a key is the right one |
-| `old/` | The files of oo7, sealed with A |
+| `check` | Nothing, sealed with M. It tells whether a key is the right one, such as the one that systemd has kept |
+| `before-<seconds>/` | What **Start anew** has put aside. Nothing in it is ever read again or deleted |
+| `old/` | The files of oo7, and a list of what oo7 had last. Sealed with A |
 
 **Slots.** Argon2id takes 64 MiB, one lane, and as many rounds as last 400 ms on this computer, from 3 to 12. There are two slots while a password changes: if the power fails before the disk has the new account password, the old one signs in and has to open this, too. The next sign-in after a restart removes the one that wasn't used.
 
-**A key is never made while there is something that it wouldn't open.** The state is `New` only if the whole folder is empty. If entries are there and no usable slot, it is `Damaged`: apps hear that it is locked, and nothing is deleted. And it is `Open` only once `slots.json` is on the disk, also if the disk is full.
+**A key is never made while there is something that it wouldn't open.** The state is `New` only if the whole folder is empty, apart from what was put aside. If entries are there and no usable slot, or if the folder can't be read, it is `Damaged`: apps hear that it is locked, and nothing is written or deleted. And it is `Open` only once `slots.json` is on the disk. With a full disk, a new one isn't made and says why, and one that is there opens as always.
+
+**The password of the account** is stored with yescrypt at a cost of 8 (`rounds` in `nix/modules/doma-keys.nix`, and the installer has the same). A guess there takes 128 MB and about 150 ms, before it was 16 MB and 20 ms. Otherwise the file with the accounts would be the easier place to try it. A password from before keeps its cost until it is changed.
 
 **A sealed file, version 1.** Entries, `mark`, `apps/…`, `computer`, `vault-key` and `here.sealed` all look like this:
 
@@ -206,24 +214,31 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 ## Sign-in, lock, sign-out
 
-1. **PAM checks the password first.** Only then `pam_exec` starts `doma-keys-sign-in`, so a wrong password never gets here, and none is ever used to make a vault. The rule is `optional`. If the service hangs, the sign-in takes 3 seconds longer. The image without an account doesn't have the rule.
+1. **PAM checks the password first.** Only then `pam_exec` starts `doma-keys-sign-in`, so a wrong password never gets here, and none is ever used to make a vault. The rule is `optional`. If the service hangs, the sign-in takes 3 seconds longer. An account without a password, as in the live image, doesn't have the rule.
 2. **The service says `taken` at once** and opens the slot afterwards. Whoever asks meanwhile waits.
 3. **The desk hands over the session bus** as an open connection. So the service answers apps itself, and no program of the owner has the passwords of all apps in its memory.
-4. **While it is open, systemd keeps M** in a sealed piece of memory (`FDSTORE`). If the service is replaced or crashes, it opens again without a password. After a lock, only A is kept there.
-5. **The screen locks:** windows get a second to hand over what is half typed (`Closing`), and what hasn't been sent is sealed for the way. Then SSH keys, tokens and projects that a permission of the guard still covers stay in memory until that permission ends, so agents can work on. Nothing else can be used, seen or asked for. The names and public halves of SSH keys stay, because they are no secret.
-6. **How it hears of that:** from the property `Locked` of the real session manager, and from logind on the system bus, where no program of the owner can be in between. If the desk is gone and no new one comes within 10 seconds, it counts as locked.
-7. **Unlocking the screen:** `doma-check-password` has PAM check the password, and PAM hands it to the socket `sign-in`, as at a sign-in. So nobody can hold it up with wrong ones. **Unlock…** in the window and `doma keys unlock` have a count of their own each, and take longer after three wrong ones, up to 32 seconds. Other programs can't try a password at all.
-8. **Sign-out:** when the last session of the owner ends, everything is forgotten and taken off systemd's shelf.
+4. **While it is open, systemd keeps M** in a sealed piece of memory (`FDSTORE`). If the service is replaced or crashes, it opens again without a password. After a lock, only A is kept there, and the names of the SSH keys.
+5. **The screen locks:** windows get a second to hand over what is half typed (`Closing`), and what hasn't been sent is sealed for the way. Then SSH keys, tokens and projects that a permission of the guard still covers stay in memory until that permission ends, so agents can work on. Nothing else can be used, seen or asked for, and no window opens that nobody could answer (`Question::quiet`). The names and public halves of SSH keys stay, because they are no secret. Whoever unlocks the screen within that second finds it open.
+6. **How it hears of that:** from logind on the system bus (`LockedHint`), where no program of the owner can be in between, and from the property `Locked` of the real session manager. The desk brings a second connection to the session bus for that. Only a yes counts: nothing that somebody says there opens anything. If the desk is gone and no new one comes within 10 seconds, it counts as locked. Without a desk from the start, such as after `doma keys unlock` over SSH, it stays open until that session ends.
+7. **Unlocking the screen:** `doma-check-password` runs as the owner, so it can't get to the socket of root. It asks at `owner`, after PAM has said yes. The service listens to it because the guard says that the real lock screen has started it (`Role::Lock`). It answers at once and opens afterwards, so nobody waits for Argon2 before they see their desktop, and nobody can hold it up with wrong ones. **Unlock…** in the window and `doma keys unlock` have a count of their own each, and take longer after three wrong ones, up to 32 seconds. Other programs can't try a password at all.
+8. **Sign-out:** when the last session of the owner ends, everything is forgotten and taken off systemd's shelf. The same happens if it is open for two minutes and nobody has a session.
 
-**A new password** comes from `passwd`, also with `sudo`, and makes a new slot while Doma Keys is open. While it is closed, nobody can do that, and the state is `OtherPassword`. What was typed stays on the shelf in stretched form, and becomes a slot as soon as M is there again.
+**A new password** comes from `passwd`, also with `sudo`, and makes a new slot while Doma Keys is open. While it is closed, nobody can do that, and the state is `OtherPassword`. What was typed stays on the shelf in stretched form, and becomes a slot as soon as M is there again. The same goes for a disk that is full at that moment: it tries again when the screen locks. The window comes once after the sign-in and asks for the old password.
 
-**A closed vault never says that there is nothing.** An app that hears that makes a new key and writes it over the old one. It waits 20 seconds and then gets the error `IsLocked`.
+**An update to a system with Doma Keys in the middle of a session:** the next time that somebody unlocks the screen or signs in makes it.
 
-**From oo7:** at the first sign-in after the update, the desk also hands over oo7's files, and the service seals them at once. Nobody has written down which app saved those entries. So an app gets without a window what [fits its name](../crates/keys/src/apps.rs), such as Chromium what says `chromium`, and Mail's go only to the real Mail. Every other program asks. That ends after 30 days, and reading never makes a program the owner of an entry.
+**A closed vault never says that there is nothing.** An app that hears that makes a new key and writes it over the old one. It waits 20 seconds and then gets the error `IsLocked`. The same goes for a no: the key stays as it is. But Chromium throws away the cookies that it can't read, whatever it hears, so a no to Chromium signs you out of websites.
 
-- **oo7's files leave the home folder after 30 days,** because every program could copy them and try passwords elsewhere. The service keeps them, and **Put everything back…** writes them there again before you go to an older Doma.
-- **An older Doma may have made another key** for Chromium meanwhile. What was here first still counts, and the other one is an earlier value with a line in **To look at**. Otherwise Chromium's saved passwords would be gone.
-- **The update must not stop oo7 in the middle of a session.** Its unit and its line for `passwd` stay in the system, however many updates come. Nothing starts it once its files are taken over.
+**Passwords of apps** are an entry each, with the app that has saved it, what the app wants to have back, and the password. The [name of an app](../crates/keys/src/apps.rs) is that of its program or script, and for Electron that of its folder. It is the same after an update, from the Start menu and in a terminal. A tool that hands on what it gets, such as `secret-tool`, counts as the program that has started it. An app that reads its own isn't in the log, because Mail does that every few minutes.
+
+**From oo7:** at each sign-in, the desk also hands over oo7's files. The service seals new ones at once and opens them with the password that was just typed. Nobody has written down which app saved those entries. So an app gets without a window what fits its name, such as Chromium what says `chromium`, and from then on the entry is its own. Mail's go only to the real Mail. After 30 days, whatever nobody has fetched is a question for everybody, and a yes makes it that program's own. The window says so. Otherwise a script that runs at night would ask every night.
+
+- **A file that opens with another password** waits, with a line in **To look at**. Until then, an app that finds nothing hears that something is locked.
+- **oo7's files leave the home folder after 30 days,** and not before the 24 words are typed, because every program could copy them and try passwords elsewhere. The service keeps them, and **Put everything back…** writes them there again before you go to an older Doma. They have what oo7 had, and open with the password that you had then.
+- **oo7 never replaces what is here,** with one exception. If an app has changed in an older Doma exactly what it had there, and nobody has changed it here, the change counts. That is a visit in an older Doma that goes on here, such as a new token of Mail.
+- **An older Doma without the files makes another key** for Chromium. What was here first still counts then, and the other one is an earlier value with a line in **To look at**. Otherwise Chromium's saved passwords would be gone.
+- **The update must not stop oo7 in the middle of a session.** Its unit and its line for `passwd` stay in the system, however many updates come. Nothing starts it any more. Doma Keys waits for its name on the message bus, and gets it at the next sign-in.
+- **An app that is faster than the desktop** waits, too: `doma-keys-apps` keeps its question on the message bus for up to 30 seconds.
 
 ## Who may ask for what
 
@@ -231,16 +246,18 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 | Who | How the service knows | Without a question | After a question |
 | --- | --- | --- | --- |
-| The window | Doma's own file, started by the session | Everything else. A value only for **Show**, **Copy** or **Edit…**, one at a time, at most 20 a minute, and each is in the log | **Export**, letting in a computer, **Start anew**, and the 24 words the first time. The window has no warning of its own for these, so nobody is asked twice |
+| The window | Doma's own file, started by the session | Everything else. A value only for **Show**, **Copy** or **Edit…**, one at a time, of at most 20 entries a minute, and each is in the log | **Export**, letting in a computer, **Start anew**, and the 24 words the first time. The window has no warning of its own for these, so nobody is asked twice |
 | The desk | The same | Shows lists, says what was clicked. No values | |
 | Search | The same | The names of all entries, no values | |
 | Keys in your files | The same | Puts entries in, and asks whether one has the same value | |
 | The profile service | Doma's own file. systemd may have started it, because the message bus does it like that | Sealed files | |
+| The lock screen | `doma-check-password`, started by Doma's own lock screen | Opens it with the password that PAM has just said yes to | |
 | `doma-keys-github` | Its own user | | A token for one request |
 | `doma`, typed by the owner | The guard: only shells are between it and a terminal | Names of SSH keys, tokens and projects. Puts new entries in. Unlocks with the password | Values. Changing an entry |
 | Every other program | | The same names. **Lock**, once in 10 minutes | Values. Puts entries in |
 | `ssh`, Git and `gh` | The guard: who has started them, whether that was typed, and that each is the system's own file | What the owner has typed, see below | The same for everybody else |
-| Apps, over the Secret Service | The group of the session, or the name of the program without its path | What they have saved themselves | What another one has saved, all of it with one question |
+| The portal, for apps in rooms | Doma's own file, which systemd has started, and the greeting | One key for each room | |
+| Apps, over the Secret Service | The name of the program or script without its path. If that says nothing, as for Java, the group of the session | What they have saved themselves, and what oo7 had if the name fits | What another one has saved, all of it with one question |
 
 - **"Doma's own file"** is what [the guard](SECURITY.md#becoming-root) finds out as root, with `Guard::who`: the same file on the disk as in an installed system, nothing loaded into it, and **the session manager** has started it. A start by systemd isn't enough, because every program can ask systemd for one, with a false desktop around it that clicks by itself.
 - **Typed** is only `ssh`, `ssh` below `git`, `ssh-keygen` below `git`, and `gh`, each of them the system's own file, and nothing in between. It is good for one sign-in, at a server that has proven itself and to which the typed words lead. `rights.rs` has the chains that look like it and aren't.
@@ -358,7 +375,9 @@ The service takes about 5 MB and never wakes up by itself. The only timers run a
 
 - **Windows and programs** are built against the made-up Doma Keys (`doma_keys::fake`): in a test in memory, or over sockets in the folder that `DOMA_KEYS` names. It asks no guard and writes nothing to the disk. On a virtual screen, `doma-fake keys` is the made-up one, and `doma-fake keys-wish lock` lets something happen in it.
 - **A finished build on a virtual screen** finds no Doma Keys, and never the one of the computer that it runs on.
-- **The sign-in** is tried with the real PAM, greetd and `passwd` in `services/keys/trial/machine.nix`, without root on your computer.
+- **The update from oo7** is tried with the real oo7, PAM and message bus in `services/keys/trial/apps.nix`, in the middle of a session and back again. `trial/box` runs Chromium, Signal, VSCodium and `gh` against the Secret Service of Doma Keys, without a network.
+- **The sign-in** is tried with the real PAM, greetd, logind and `passwd` in a small machine that is made in a minute, without root on your computer: `services/keys/trial/try.sh`. `vm-keys` does it with all of Doma.
+- **The service** is tried without its sockets in `services/keys/tests`: a folder, a made-up guard, and something that holds files as systemd does.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
 
 **Nobody has tried yet:** a real website, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.

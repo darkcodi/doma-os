@@ -1701,6 +1701,23 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         );
         out.push(said.then(": ", on_or_off(new.security.keys_in_pushes)));
     }
+    if old.security.doma_keys != new.security.doma_keys {
+        let title = "Use Doma Keys in Firefox, SSH, Git and gh";
+        let rank = asks(new.security.doma_keys);
+        let said = Said::new("security.doma-keys", rank, title);
+        out.push(said.then(": ", on_or_off(new.security.doma_keys)));
+    }
+    if old.keys.firefox != new.keys.firefox {
+        let title = "Fill in passwords in Firefox from Doma Keys";
+        let said = Said::new("keys.firefox", rank::OWNER, title);
+        out.push(said.then(": ", on_or_off(new.keys.firefox)));
+    }
+    if old.keys.close_with_screen != new.keys.close_with_screen {
+        let title = "Close Doma Keys when the screen locks";
+        let rank = asks(new.keys.close_with_screen);
+        let said = Said::new("keys.close-with-screen", rank, title);
+        out.push(said.then(": ", on_or_off(new.keys.close_with_screen)));
+    }
 }
 
 /// What is in one list and not in the other: added and removed. The order and repetitions don't count.

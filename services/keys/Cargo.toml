@@ -48,4 +48,5 @@ rustix = { workspace = true, features = ["pty", "stdio"] }
 doma-guard = { workspace = true, features = ["fake"] }
 doma-key-import.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }
+doma-who.workspace = true
 tempfile.workspace = true
