@@ -35,7 +35,7 @@ pub(super) fn view(import: &Import, cx: &ViewCx) -> View {
         }
         Page::What => {
             let comes = import.comes.as_ref();
-            let count = comes.map(|comes| counted(comes)).unwrap_or_default();
+            let count = comes.map(counted).unwrap_or_default();
             wizard(
                 banner("key", "This comes in", count),
                 comes.map_or_else(View::new, |comes| what(import, comes, cx)),
@@ -278,8 +278,12 @@ fn after(import: &Import, done: &Done) -> View {
                 "Passkeys aren't in this file, because 1Password doesn't give them away. Make new ones on each site.{files}"
             ));
             say(&mut all,
-                "1Password can stay on your phone. In Firefox, both would now offer your passwords, so turn off its add-on there. \
-                 Or let Doma Keys wait:".into(),
+                "1Password can stay on your phone, and from now on, both can always have the same:".into(),
+            );
+            all.push(row([button("import.same", "Keep them the same…").enabled(import.busy.is_empty())]));
+            say(&mut all,
+                "In Firefox, both would now offer your passwords. So turn off the add-on of 1Password there, or let Doma Keys wait:"
+                    .into(),
             );
             all.push(stay_out());
         }
