@@ -77,6 +77,10 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | What was seen | Repeated by |
 | --- | --- |
 | `sudo`, `systemctl` and `run0` from a program wait for a click, and what is typed in Terminal runs at once. The 15 minutes end with the program. Many ways around it end with the window or a no, among them a click without a mouse, a terminal that the program opens itself and a program that turns into a part of Doma. Without the guard, the owner still gets root | `vm-guard`, passes |
+| A real `cargo` with a bad `build.rs` can't open the SSH key, `git push` can, and **Allow…** lets one program through. A crash and a restart keep it that way | `vm-protected`, passes |
+| Doma Keys opens with the right password, and nobody is locked out by a wrong or changed one, a service that hangs, crashes or is missing, damaged files or a full disk. The passwords that oo7 had are there afterwards, and a push asks if a program wants it | `vm-keys`, `vm-password`, `vm-sign-in` and `vm-unlock`, pass. So do the three trials in `services/keys/trial` |
+| A computer with 0.2.6 installs all of this with six windows open, goes back in History, forward again, and restarts. Nothing is lost, and nobody has to sign out | `vm-real-update`, passes |
+| A new installation has all of it, and Firefox finds the way to Doma Keys | `vm-install` and `vm-firefox`, pass |
 | After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | `vm-starts`, passes |
 | The computer starts with all of it, no part has failed, and the menu before the start works with its new pictures | `vm-system` and `vm-boot-menu`, pass |
 | With this kernel, on Btrfs and ext4, a protected file stays closed on every way that we could think of. It also stays closed while the guard crashes or is replaced, and a single file that is written anew is protected again | `crates/protected/tests/kernel` and `services/guard/tests/kernel.rs` in a small virtual machine, pass |
@@ -92,6 +96,8 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | Real Claude Code starts nothing that a blocked project brings, and everything that is the owner's | By hand, in a sandbox |
 
 **Nobody has tried** a day of work with it. What is missing for each piece is [below](#what-nobody-has-tried-on-a-real-computer).
+
+**Not run with them:** `vm-third-party` and `vm-keys-computers`, which wait for the owner's permission. `vm-commits`, `vm-drivers`, `vm-switch`, `vm-updates`, `vm-going-back` and `vm-story` look for the profile at its old place and probably stop there.
 
 ## What works
 
