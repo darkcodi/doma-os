@@ -25,11 +25,18 @@ impl Outside for Local {
 }
 
 fn window(make: impl Fn() -> Source + 'static) -> (Harness<UpdatesApp>, impl Fn(Msg)) {
+    window_with(FakeDoma::new(), make)
+}
+
+fn window_with(
+    answers: FakeDoma,
+    make: impl Fn() -> Source + 'static,
+) -> (Harness<UpdatesApp>, impl Fn(Msg)) {
     let send = Arc::new(OnceLock::<Sender<crate::Msg>>::new());
     let reply = send.clone();
     let mut app = Harness::new(APP, move |start, cx| {
         let local = Local {
-            answers: FakeDoma::new(),
+            answers: answers.clone(),
             send: send.clone(),
         };
         UpdatesApp::with_source(local, make(), start, cx)
@@ -38,6 +45,73 @@ fn window(make: impl Fn() -> Source + 'static) -> (Harness<UpdatesApp>, impl Fn(
     (app, move |msg| {
         reply.get().unwrap().send(crate::Msg::Source(Box::new(msg)))
     })
+}
+
+fn pending_folder() -> Msg {
+    Msg::Current(
+        0,
+        Ok((
+            Sources {
+                build: "1.0".into(),
+                official_build: true,
+                build_revision: None,
+                build_time: None,
+                profile: None,
+            },
+            SourcePreparation {
+                job: None,
+                snapshot: Some("prepared".into()),
+                build: Some("/home/ana/doma".into()),
+            },
+        )),
+    )
+}
+
+#[test]
+fn reopening_waits_for_the_prepared_source_before_checking_for_updates() {
+    let mut answers = FakeDoma::new();
+    answers.updates = Default::default();
+    let (mut app, reply) = window_with(answers, || Source {
+        rejoining: true,
+        ..Source::default()
+    });
+    assert_eq!(app.node("updates.title").name, "Doma Update");
+    assert!(app.node("updates.check").disabled);
+    reply(pending_folder());
+    app.wait();
+    assert_eq!(app.node("updates.title").name, "Ready to activate");
+}
+
+#[test]
+fn activation_discards_a_failed_check_of_the_previous_source() {
+    use doma_software::service::{Kind, Trouble};
+
+    let mut answers = FakeDoma::new();
+    answers.updates = Default::default();
+    answers.refuse.push_back((
+        |ask| *ask == Ask::LookForUpdates,
+        Trouble::new(Kind::Refused, "The previous source is unavailable."),
+    ));
+    let (mut app, reply) = window_with(answers, Source::default);
+    assert_eq!(app.node("updates.title").name, "Doma can't say what is new");
+    reply(pending_folder());
+    app.wait();
+    app.click("updates.source.activate");
+    reply(Msg::Started(Ok("switch".into())));
+    let job = Job {
+        id: "switch".into(),
+        kind: "activate".into(),
+        state: JobState::Done,
+        about: None,
+        text: "Activated".into(),
+        percent: Some(100),
+        error: None,
+        code: None,
+        result: Some(serde_json::json!({"needs-restart": false})),
+    };
+    reply(Msg::Job("switch".into(), Ok(job)));
+    app.wait();
+    assert_eq!(app.node("updates.title").name, "Looking for updates");
 }
 
 fn opened() -> Opened {

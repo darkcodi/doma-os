@@ -188,12 +188,12 @@ impl App for UpdatesApp {
         match message {
             Msg::Connected(services) => self.outside.connected(*services),
             Msg::Told(told) => {
-                self.source.told(&told, cx);
+                self.source.told(&told, &mut self.model, cx);
                 self.model.told(told);
             }
-            Msg::Source(msg) => self.source.message(*msg, cx),
+            Msg::Source(msg) => self.source.message(*msg, &mut self.model, cx),
         }
-        if !self.source.editing() {
+        if self.source.can_look_automatically() {
             self.model.look_once(cx.now());
         }
         self.carry_out(cx);

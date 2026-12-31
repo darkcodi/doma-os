@@ -149,15 +149,7 @@ fn head(window: &Window, source: &Presentation, picking: bool) -> View {
         },
         "Check now",
     )
-    .enabled(
-        !picking
-            && !source.checking
-            && if source.editing {
-                source.can_check
-            } else {
-                window.can_look
-            },
-    )
+    .enabled(!picking && source.can_check && (source.editing || window.can_look))
     .when(retry, |view| view.on_return().first_focus());
     row([icon(sign, 40.0), column(lines).gap(1.0).grow(), check])
         .gap(11.0)

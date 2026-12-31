@@ -5,6 +5,7 @@ mod editor;
 mod fields;
 mod service;
 
+use crate::model::Model;
 use doma_about::ask::{Entry, Failure};
 use doma_about::chooser::Chooser;
 use doma_about::words::plain;
@@ -52,6 +53,8 @@ pub struct Presentation {
 #[derive(Default)]
 pub struct Source {
     desktop: bool,
+    /// The profile may already name a prepared source that isn't running yet.
+    rejoining: bool,
     running: Option<String>,
     editor: Editor,
     generation: u64,
@@ -95,7 +98,15 @@ impl Source {
     }
 
     fn can_edit(&self) -> bool {
-        !self.busy() && self.prepared.is_none() && self.chooser.is_none() && !self.versions
+        !self.rejoining
+            && !self.busy()
+            && self.prepared.is_none()
+            && self.chooser.is_none()
+            && !self.versions
+    }
+
+    pub(crate) fn can_look_automatically(&self) -> bool {
+        !self.rejoining && !self.editing()
     }
 
     pub fn editing(&self) -> bool {
@@ -133,6 +144,7 @@ impl Source {
     /// The source of the running system can differ from what the shared profile says.
     fn refresh(&mut self, cx: &mut AppCx) {
         if self.desktop {
+            self.rejoining = true;
             let ticket = self.generation;
             send(
                 cx,
@@ -236,7 +248,7 @@ impl Source {
 
     /// Called after the service has subscribed to changes, so preparing in another window
     /// or closing this one while a build runs doesn't lose the final job notification.
-    pub fn told(&mut self, told: &Told, cx: &mut AppCx) {
+    pub(crate) fn told(&mut self, told: &Told, model: &mut Model, cx: &mut AppCx) {
         match told {
             Told::Ready => self.refresh(cx),
             Told::Gone(_) => {
@@ -254,7 +266,7 @@ impl Source {
                 self.running = Some(build);
             }
             Told::JobChanged(job) if self.following.as_ref() == Some(&job.id) => {
-                self.moved((**job).clone(), cx);
+                self.moved((**job).clone(), model, cx);
             }
             Told::JobChanged(job)
                 if !self.editing()
@@ -277,7 +289,7 @@ impl Source {
         self.stopping = false;
     }
 
-    fn moved(&mut self, job: Job, cx: &mut AppCx) {
+    fn moved(&mut self, job: Job, model: &mut Model, cx: &mut AppCx) {
         match job.state {
             JobState::Running | JobState::Waiting => {
                 self.job = Some(job);
@@ -302,6 +314,7 @@ impl Source {
                 }
             }
             JobState::Done => {
+                model.source_activated(&job);
                 self.prepared = None;
                 self.reset();
                 self.refresh(cx);
@@ -310,9 +323,13 @@ impl Source {
         self.finished();
     }
 
-    pub fn message(&mut self, msg: Msg, cx: &mut AppCx) {
+    pub(crate) fn message(&mut self, msg: Msg, model: &mut Model, cx: &mut AppCx) {
         match msg {
-            Msg::Current(ticket, Ok((running, prepared))) if ticket == self.generation => {
+            Msg::Current(ticket, result) if ticket == self.generation => {
+                self.rejoining = false;
+                let Ok((running, prepared)) = result else {
+                    return;
+                };
                 let job = prepared.job.clone();
                 self.resumed(running.build, prepared);
                 self.compare(cx);
@@ -358,7 +375,7 @@ impl Source {
                 }
             }
             Msg::Job(id, result) if self.following.as_ref() == Some(&id) => match result {
-                Ok(job) => self.moved(job, cx),
+                Ok(job) => self.moved(job, model, cx),
                 Err(reason) => {
                     self.finished();
                     self.error = Some(reason);

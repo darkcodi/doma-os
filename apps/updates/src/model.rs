@@ -230,6 +230,22 @@ impl Model {
         (self.arrived, self.finished) = (false, false);
     }
 
+    /// The previous check, including any error, was about the old source.
+    pub(crate) fn source_activated(&mut self, job: &Job) {
+        self.folder_restart = job
+            .result
+            .as_ref()
+            .is_some_and(|result| result["needs-restart"] == true);
+        self.has_looked = self.folder_restart;
+        self.look_failed = None;
+        self.update_failed = None;
+        self.unknown = None;
+        self.updates = None;
+        self.taken.clear();
+        (self.arrived, self.finished) = (false, false);
+        self.ask_updates();
+    }
+
     /// What has to be asked now. Ask after every call that changes something.
     pub fn asks(&mut self) -> Vec<Ask> {
         self.work.asks()
@@ -240,7 +256,7 @@ impl Model {
         let Some(updates) = &self.updates else {
             return;
         };
-        if self.has_looked || !self.work.is_free() {
+        if self.has_looked || self.asking || !self.work.is_free() || !self.can_look() {
             return;
         }
         self.has_looked = true;
