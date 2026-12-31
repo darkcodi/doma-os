@@ -21,7 +21,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (recovery, cancel) = (RecoveryKey::generate(), Cancel::new());
     let (folder, own) = (dir.path().join("vault"), Arc::<InMemory>::default());
     let mut pc = Vault::new(&folder, own.clone(), "pc")?;
-    pc.set_words(&recovery)?;
+    pc.set_words(&recovery, 1)?;
     let repository = Repository::open(&dir.path().join("profile"), Options::default())?;
 
     let at = |time| Stamp {
@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let timed = Instant::now();
     let there = repository.get_sealed(&address, &cancel)?;
     let files = pc.to_send(&there.files, 1)?.unwrap_or_default();
-    repository.send_sealed(&address, &there, &files, &cancel)?;
+    repository.send_sealed(&address, &there, &files, false, &cancel)?;
     pc.sent(&files)?;
     let bytes: usize = files.values().map(Vec::len).sum();
     let (kilobytes, files) = (bytes / 1024, files.len());
@@ -79,7 +79,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let there = repository.get_sealed(&address, &cancel)?;
         pc.take_in(&there.files, 1000 + i)?;
         let files = pc.to_send(&there.files, 1000 + i)?.unwrap_or_default();
-        repository.send_sealed(&address, &there, &files, &cancel)?;
+        repository.send_sealed(&address, &there, &files, false, &cancel)?;
         pc.sent(&files)?;
     }
     let each = timed.elapsed() / u32::try_from(changes.max(1))?;

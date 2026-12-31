@@ -316,7 +316,7 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 **What is the same entry** (`crates/vault/src/import.rs`):
 
-1. The same number from the same program: `1password:<vault>/<item>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
+1. The same number from the same program: `1password:<number>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
 2. The same site, name and password, or the same key, wherever it came from. It then only gets what it didn't have yet.
 3. **Two entries that one program has under two numbers stay two,** also with the same password. Otherwise a table would make one of two items that 1Password still has.
 4. A table has no numbers, so its rows get one from their title, site and name.

@@ -15,8 +15,8 @@ workspace = true
 doma-beside.workspace = true
 doma-keys.workspace = true
 doma-limits.workspace = true
-# The version and features of doma-vault's cryptography. For an SSH key with a passphrase, once.
-aes = { version = "0.9", features = ["zeroize"] }
+# For an SSH key with a passphrase, once.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc"] }
 base64 = "0.23"
 # What OpenSSH makes a passphrase slow with. Nothing else has it.
 bcrypt-pbkdf = { version = "0.11", features = ["zeroize"] }

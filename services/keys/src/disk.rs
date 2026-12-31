@@ -1,6 +1,7 @@
 //! The folder of the service, `/var/lib/doma-keys`. **What is written is there after a power cut, or what was there before.** Whoever calls
 //! hears `Ok` only once it is on the disk, because somebody deletes an old file after that.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -41,6 +42,31 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Err(e);
     }
     File::open(folder)?.sync_all()
+}
+
+/// Every file below a folder, by its path in there. Leftovers don't count.
+pub fn files(folder: &Path) -> io::Result<BTreeMap<String, Vec<u8>>> {
+    let mut all = BTreeMap::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(next) = folders.pop() {
+        let inside = match fs::read_dir(&next) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            inside => inside?,
+        };
+        for file in inside {
+            let path = file?.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(folder).unwrap_or(&path);
+            let name = name.to_string_lossy().into_owned();
+            if !name.ends_with(LEFT) {
+                all.insert(name, fs::read(&path)?);
+            }
+        }
+    }
+    Ok(all)
 }
 
 #[derive(Debug, Clone)]

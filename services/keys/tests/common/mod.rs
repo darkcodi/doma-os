@@ -32,6 +32,8 @@ pub const SECRET: &str = "correct-horse-battery";
 type Held = Arc<Mutex<BTreeMap<String, OwnedFd>>>;
 
 pub struct Pc {
+    /// Its name for the owner's other computers.
+    pub name: &'static str,
     pub folder: Temporary,
     pub guard: MadeUpGuard,
     pub times: Times,
@@ -116,6 +118,7 @@ impl Pc {
             move || hold_as_systemd_does(socket, held)
         });
         Pc {
+            name: "pc",
             asks: asks.recv().unwrap(),
             folder,
             guard,
@@ -160,7 +163,7 @@ impl Pc {
         let setup = Setup {
             owner: "sam".into(),
             owner_id: rustix::process::getuid().as_raw(),
-            computer: "pc".into(),
+            computer: self.name.into(),
             boot: self.boot.to_string(),
             folder: self.folder.path().join("keys"),
             closes_with_screen: self.closes_with_screen,

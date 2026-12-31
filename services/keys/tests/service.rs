@@ -207,6 +207,71 @@ fn what_nobody_can_open_is_put_aside_and_never_deleted() {
     assert_eq!(sign_in(&service, "amber"), State::Open);
 }
 
+/// Whatever is lost on this disk, the 24 words bring back the entries, and the passwords of apps as long as anything can.
+#[test]
+fn the_words_open_what_no_password_opens_any_more() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let words = Secret::from(doma_vault::RecoveryKey::generate().words());
+    let other = Secret::from(doma_vault::RecoveryKey::generate().words());
+    let typed = |service: &_, words: &Secret| {
+        let words = words.clone();
+        ask(service, Role::Window, Request::Words { words })
+    };
+    let for_the_words = computer.path("for-the-words");
+    assert!(!for_the_words.exists());
+    assert_eq!(typed(&service, &words), Ok(Reply::Done));
+    let asked = computer.guard.asked();
+    assert_eq!(asked.last().unwrap().program, "Set the 24 words");
+    assert!(for_the_words.exists());
+    let app = NewEntry::new(Kind::App, "Mail").with_secret(field::SAVED, "bWFpbA==".into());
+    let keep = Use::Keep {
+        fields: Vec::new(),
+        changes: false,
+    };
+    let program = who(Role::Program);
+    let kept = core(&service).keep(&program, app, false, &keep, None);
+    kept.unwrap();
+
+    for (lost, apps) in [
+        // Both files with what a password opens.
+        (&["slots.json", "slots.last.json"][..], 1),
+        // The key of the entries. The password still opens what apps have saved.
+        (&["vault-key"], 1),
+        (
+            &["slots.json", "slots.last.json", "vault-key", "computer"],
+            1,
+        ),
+        // Nothing opens the main key any more. The set for the repository is still there.
+        (&["slots.json", "slots.last.json", "for-the-words"], 0),
+    ] {
+        for name in lost {
+            fs::remove_file(computer.path(name)).unwrap();
+        }
+        let service = computer.restarts();
+        assert_eq!(sign_in(&service, "amber"), State::Damaged, "{lost:?}");
+        assert_eq!(
+            typed(&service, &other),
+            Err(Refusal::WrongWords),
+            "{lost:?}"
+        );
+        let nonsense = typed(&service, &"amber amber".into());
+        assert!(matches!(nonsense, Err(Refusal::Other(_))), "{nonsense:?}");
+        assert_eq!(typed(&service, &words), Ok(Reply::Done), "{lost:?}");
+        assert_eq!(service.status().state, State::Open);
+        assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+        assert_eq!(core(&service).apps().unwrap().len(), apps, "{lost:?}");
+        // The password of the sign-in opens it from then on.
+        let service = computer.restarts();
+        assert_eq!(sign_in(&service, "amber"), State::Open, "{lost:?}");
+        assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+        assert!(for_the_words.exists());
+    }
+    computer.never_shows(words.reveal());
+}
+
 /// A disk that takes nothing more. A folder that nobody can write to is close enough here, and the test in the virtual machine has a full one.
 #[test]
 fn with_a_full_disk_nothing_is_open_that_a_restart_would_lose() {
