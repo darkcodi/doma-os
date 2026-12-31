@@ -129,8 +129,10 @@ fn has(question: &str, words: &str) {
 fn owners_files() {
     amber(
         "mkdir -p Pictures Letters .ssh; echo the sea > Pictures/sea.png; echo dear Ben > Letters/ben.txt; \
-         echo secret > .token; echo key > .ssh/id",
+         echo secret > .token",
     );
+    // Once the folder is there, it is protected, and a shell of the owner can't write into it any more.
+    machine().succeed("echo key > /home/amber/.ssh/id; chown amber: /home/amber/.ssh/id");
 }
 
 pub fn test() {
