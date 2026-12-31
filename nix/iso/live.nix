@@ -63,22 +63,8 @@ in
         # systemd would make it 5%, which looks broken. A rule writes the sign for percent twice.
         SUBSYSTEM=="backlight", ENV{ID_BACKLIGHT_CLAMP}="60%%"
       '';
-      # Nobody has a password here that could open Doma Keys, and apps would wait for one. Everything is in memory, so any password does, and
-      # nobody has to know it.
+      # Nobody has a password here that could open Doma Keys again. See `doma-keys-live` below.
       doma.keys.closesWithScreen = lib.mkForce false;
-      systemd.services.doma-keys-live = {
-        description = "Opens Doma Keys";
-        wantedBy = [ "multi-user.target" ];
-        environment = {
-          PAM_TYPE = "auth";
-          PAM_USER = owner;
-        };
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-        };
-        script = "head -c 32 /dev/urandom | base64 | tr -d '\\n' | ${package}/bin/doma-keys-sign-in";
-      };
 
       # An account without a password stays inside.
       services.openssh.enable = lib.mkForce false;
@@ -101,6 +87,20 @@ in
       };
 
       systemd.services = {
+        # Apps would wait for somebody to sign in with a password. Everything is in memory, so any password does, and nobody has to know it.
+        doma-keys-live = {
+          description = "Opens Doma Keys";
+          wantedBy = [ "multi-user.target" ];
+          environment = {
+            PAM_TYPE = "auth";
+            PAM_USER = owner;
+          };
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = "head -c 32 /dev/urandom | base64 | tr -d '\\n' | ${package}/bin/doma-keys-sign-in";
+        };
         # The desktop on the drive goes into the empty home folder.
         doma-live-home = {
           description = "Brings the profile on the drive";

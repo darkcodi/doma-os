@@ -63,41 +63,6 @@ in
     login.lastlog.enable = lib.mkForce false;
   };
 
-  # Browsers and chat apps keep their passwords in Doma Keys (doma-keys.nix, and docs/ARCHITECTURE.md, "Third-party apps"). Before that, it was
-  # oo7, whose files are in ~/.local/share/keyrings.
-  #
-  # **Its unit stays for good, and nothing starts it.** A switch stops the services of the owner that the new system doesn't have. In the session
-  # in which Doma Keys arrives, that would be all passwords of apps. `services.oo7` would start it again at each sign-in.
-  systemd.packages = [ pkgs.oo7-server ];
-  systemd.user.services.oo7-daemon = {
-    restartIfChanged = false;
-    unitConfig.ConditionUser = config.doma.owner;
-    # Without the wrapper of NixOS, which only locks memory. Doma swaps to memory.
-    serviceConfig.ExecStart = [
-      ""
-      "${pkgs.oo7-server}/libexec/oo7-daemon"
-    ];
-  };
-  # An app can be faster than the part of the desktop that brings Doma Keys to the message bus. Without this, it would hear that nobody keeps
-  # passwords here, and make a key of its own. The bus lets it wait until the name is there, or this has ended.
-  services.dbus.packages = [
-    (pkgs.writeTextDir "share/dbus-1/services/org.freedesktop.secrets.service" ''
-      [D-BUS Service]
-      Name=org.freedesktop.secrets
-      Exec=${pkgs.coreutils}/bin/false
-      SystemdService=doma-keys-apps.service
-    '')
-  ];
-  systemd.user.services.doma-keys-apps = {
-    description = "Lets apps wait for Doma Keys";
-    # The greeter has no passwords to keep.
-    unitConfig.ConditionUser = config.doma.owner;
-    serviceConfig = {
-      ExecStart = "${pkgs.coreutils}/bin/sleep 30";
-      Slice = "session.slice";
-    };
-  };
-
   # You type your password to sign in and to unlock the screen, and never after that (docs/SECURITY.md). A program that wants root
   # needs a click (guard.nix).
   security.sudo = {
@@ -135,9 +100,6 @@ in
     source = "${config.security.loginDefs.package.out}/bin/passwd";
   };
   security.pam.services.passwd = {
-    # In the session in which Doma Keys arrives, oo7 still has the passwords of apps, and its files follow to the new password. Later on, this
-    # finds nobody and does nothing.
-    oo7.enable = true;
     rules.password.unix.control = lib.mkForce "requisite";
     # A short one is allowed, as in the installer. Whoever types it reads how good it is.
     rules.password.unix.settings.minlen = 1;
