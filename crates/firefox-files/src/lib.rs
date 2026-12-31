@@ -32,8 +32,10 @@
 
 pub mod bookmarks_html;
 pub mod containers;
+mod controls;
 pub mod extensions;
 pub mod handlers;
+mod json;
 pub mod menu_bar;
 pub mod new_profile;
 pub mod places;
@@ -44,6 +46,7 @@ pub mod reader;
 pub mod search;
 pub mod sites;
 pub mod sqlite;
+mod store;
 pub mod toolbar;
 pub mod whole;
 pub mod zoom;
@@ -177,6 +180,8 @@ pub struct Wish {
     pub place: Place,
     /// Milliseconds since 1970, for the fields that need a time.
     pub now: i64,
+    /// New extensions that [want to be the default search engine](extensions::Manifest::wants_searches). Without this, Firefox asks about it.
+    pub searches: BTreeSet<String>,
 }
 
 /// Where it is.
@@ -217,7 +222,7 @@ pub enum Trouble {
     /// A newer or an older Firefox has another form, and nobody knows what is in it.
     UnknownForm,
     TooLarge,
-    /// Another process has written into it five times while it was read. Later.
+    /// Another process writes into it all the time, or it has left something half done. Later.
     Busy,
     /// What was written says something else when it is read again. Nothing of it may get into Firefox.
     NotTheSame,

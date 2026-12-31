@@ -1,0 +1,117 @@
+# Something of every kind. `examples/profile.rs` brings it into a Firefox, too.
+
+[firefox-settings]
+"browser.startup.page" = 3
+"browser.startup.homepage" = "https://example.org/|about:home"
+"browser.uidensity" = 0
+"browser.toolbars.bookmarks.visibility" = "always"
+"browser.ctrlTab.sortByRecentlyUsed" = true
+"layout.spellcheckDefault" = 2
+"general.smoothScroll" = false
+"general.autoScroll" = true
+"intl.accept_languages" = "de,en-US,en"
+"font.default.x-western" = "sans-serif"
+"font.name.serif.x-western" = 'Größe "Ö" \ Serif'
+"font.size.variable.x-western" = 18
+"browser.contentblocking.category" = "custom"
+"network.cookie.cookieBehavior" = 1
+"privacy.trackingprotection.enabled" = true
+"privacy.fingerprintingProtection" = true
+"browser.ai.control.default" = "blocked"
+"browser.ai.control.translations" = "blocked"
+"browser.ai.control.pdfjsAltText" = "enabled"
+"browser.ai.control.linkPreviewKeyPoints" = "blocked"
+"browser.ai.control.sidebarChatbot" = "blocked"
+"network.trr.mode" = 3
+"network.trr.uri" = "https://dns.example/dns-query"
+"network.trr.custom_uri" = "https://dns.example/dns-query"
+"dom.security.https_only_mode" = true
+"signon.rememberSignons" = false
+"media.autoplay.default" = 5
+"permissions.default.camera" = 2
+"privacy.sanitize.sanitizeOnShutdown" = true
+"privacy.clearOnShutdown_v2.cookiesAndStorage" = false
+"privacy.clearOnShutdown_v2.browsingHistoryAndDownloads" = false
+"privacy.clearOnShutdown_v2.formdata" = false
+"browser.search.suggest.enabled" = false
+"browser.download.dir" = "~/Files/From Firefox"
+"browser.download.folderList" = 2
+
+[firefox-window]
+theme = "firefox-compact-dark@mozilla.org"
+menu-bar = false
+zoom = 125
+
+[firefox-window.toolbar]
+version = 28
+nav-bar = [
+  "back-button", "forward-button", "home-button", "stop-reload-button", "spring", "urlbar-container",
+  "ublock0_raymondhill_net-browser-action", "downloads-button", "unified-extensions-button",
+]
+tabs = ["tabbrowser-tabs", "new-tab-button", "alltabs-button"]
+bookmarks = ["bookmarks-menu-button", "personal-bookmarks"]
+overflow = ["screenshot-button"]
+nav-bar-with-vertical-tabs = [
+  "sidebar-button", "back-button", "forward-button", "alltabs-button", "spring", "urlbar-container", "unified-extensions-button",
+]
+known = ["fxa-toolbar-menu-button", "sidebar-button"]
+
+[firefox-search]
+default = "ddg"
+order = ["ddg", "ac5a02f3-7d0e-4a3b-9a58-0d4b9b1c2d3e", "google", "bing", "perplexity", "wikipedia"]
+
+[search-engine.bing]
+hidden = true
+
+[search-engine.ddg]
+keyword = "d"
+
+[search-engine.ac5a02f3-7d0e-4a3b-9a58-0d4b9b1c2d3e]
+name = "Doma docs ä"
+url = "https://docs.example/find?q={searchTerms}"
+suggestions = "https://docs.example/s?q={searchTerms}"
+keyword = "dd"
+
+[container.1]
+name = "Zuhause"
+color = "cyan"
+icon = "fruit"
+place = 2
+
+[container.3]
+gone = true
+
+[container.6]
+name = "Doma ä"
+color = "purple"
+icon = "tree"
+place = 1
+
+[site."https://meet.example"]
+camera = "allow"
+microphone = "allow"
+
+[site."https://shop.example:8443"]
+cookies = "session"
+notifications = "block"
+
+[open-file."application/pdf"]
+do = "save"
+endings = ["pdf"]
+
+[open-file."image/webp"]
+do = "ask"
+endings = ["webp"]
+
+[open-file."text/csv"]
+do = "app"
+app = "doma-notepad.desktop"
+endings = ["csv"]
+
+[open-link.mailto]
+do = "website"
+name = "Gmail"
+url = "https://mail.google.com/mail/?extsrc=mailto&url=%s"
+
+[open-link.magnet]
+do = "ask"

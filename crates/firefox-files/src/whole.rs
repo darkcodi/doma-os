@@ -9,7 +9,7 @@ use crate::{
 };
 use doma_firefox::look::Facts;
 use doma_firefox::{
-    Changes, ExtensionKind, Key, Known, Part, Settings, Value, changes, list, tidy,
+    Changes, ExtensionKind, Key, Known, Part, Row, Settings, Value, changes, list, tidy,
 };
 use std::collections::BTreeSet;
 
@@ -133,6 +133,13 @@ fn is_there(after: &Found, key: &Key, wanted: Option<&Value>, park: &BTreeSet<St
         (Key::Extension(id), None) if park.contains(id) => {
             return matches!(has, Some(Value::Extension(one)) if is_off(one));
         }
+        // Firefox has no place for it while the tabs are at the side. It comes with the switch.
+        (Key::Toolbar(Row::NavBar), _) => {
+            let side = Key::preference(list::VERTICAL_TABS);
+            if after.known.settings.get(&side) == Some(&Value::Flag(true)) {
+                return true;
+            }
+        }
         _ => {}
     }
     // It says something about a row that isn't in these settings.
@@ -143,6 +150,19 @@ fn is_there(after: &Found, key: &Key, wanted: Option<&Value>, park: &BTreeSet<St
         return false;
     }
     match (has, wanted) {
+        // Each Firefox has engines and containers of its own, and lacks some of the others. What both have is in this order.
+        (has, Some(Value::List(order))) if *key == Key::EngineOrder => {
+            let is_here = |id: &&String| {
+                let own = Key::Engine(id.to_string());
+                after.facts.engines.contains(*id) || after.known.settings.contains_key(&own)
+            };
+            let order = order.iter().filter(is_here).cloned().collect();
+            has == Some(&Value::List(order))
+        }
+        (Some(Value::Numbers(has)), Some(Value::Numbers(order))) => {
+            let both = has.iter().filter(|number| order.contains(number));
+            both.eq(order)
+        }
         (None, None) => true,
         (Some(has), Some(wanted)) => has.is_like(wanted),
         _ => false,
@@ -171,9 +191,17 @@ fn touches_others(
         &known(&before.known.settings),
         &known(&after.known.settings),
     );
+    let changes = |is_one: fn(&Key) -> bool| wanted.keys().any(is_one);
     others.keys().any(|key| {
-        let is_parked = matches!(key, Key::Extension(id) if park.contains(id));
-        !wanted.contains_key(key) && !key.is_aside() && !is_parked
+        // An order changes with what is in it, and the rows of buttons with the place of the tabs.
+        let follows = match key {
+            Key::Extension(id) => park.contains(id),
+            Key::EngineOrder => changes(|key| matches!(key, Key::Engine(_))),
+            Key::ContainerOrder => changes(|key| matches!(key, Key::Container(_))),
+            Key::Toolbar(_) => wanted.contains_key(&Key::preference(list::VERTICAL_TABS)),
+            key => key.is_aside(),
+        };
+        !follows && !wanted.contains_key(key)
     })
 }
 
@@ -209,28 +237,37 @@ fn write(contents: &Contents, wish: &Wish) -> Result<Prepared, Trouble> {
         ..Written::default()
     };
     if is_wanted(&[Part::Preferences]) {
-        take(&mut new, &[], Ok(only(prefs::lines(&lines, wish))));
+        take(&mut new, &[], Ok(only(prefs::lines(wish))));
     }
-    let turns = plan
-        .changes
-        .contains_key(&Key::preference(list::VERTICAL_TABS));
-    if is_wanted(&[Part::Toolbar]) || turns {
-        take(
-            &mut new,
-            &[Part::Toolbar],
-            toolbar::lines(&lines, wish).map(only),
-        );
-    }
+    let side = Key::preference(list::VERTICAL_TABS);
+    let mut turned = wish.clone();
     if is_wanted(&[Part::Extensions, Part::Theme]) || !plan.park.is_empty() {
         let written = extensions::write(stored(contents), &lines, wish);
+        // An extension can put the tabs to the side, too, and gives that back here.
+        if let Ok(written) = &written
+            && let Some(line) = written.lines.get(list::VERTICAL_TABS)
+        {
+            turned.plan.changes.insert(side.clone(), line.clone());
+        }
         take(&mut new, &[Part::Extensions, Part::Theme], written);
+    }
+    let mut is_stuck = false;
+    if is_wanted(&[Part::Toolbar]) || turned.plan.changes.contains_key(&side) {
+        let rows = toolbar::lines(&lines, &turned);
+        // The switch alone would leave the buttons in the wrong rows.
+        is_stuck = rows.is_err() && turned.plan.changes.contains_key(&side);
+        take(&mut new, &[Part::Toolbar], rows.map(only));
     }
     if is_wanted(&[Part::Search]) {
         let written = search::write(of(File::Search), wish).map(|written| {
             new.left.extend(written.left);
-            written.file
+            let file = written.file.map(|bytes| (File::Search, bytes));
+            Written {
+                contents: file.into_iter().collect(),
+                ..Written::default()
+            }
         });
-        take(&mut new, &[Part::Search], file(File::Search, written));
+        take(&mut new, &[Part::Search], written);
     }
     if is_wanted(&[Part::Containers]) {
         let written = containers::write(of(File::Containers), wish);
@@ -244,14 +281,14 @@ fn write(contents: &Contents, wish: &Wish) -> Result<Prepared, Trouble> {
         take(
             &mut new,
             &[Part::Kinds],
-            handlers::write(of(File::Handlers), wish),
+            handlers::write(of(File::Handlers), &lines, wish),
         );
     }
     if is_wanted(&[Part::MenuBar]) {
         take(
             &mut new,
             &[Part::MenuBar],
-            menu_bar::write(of(File::MenuBar), wish),
+            menu_bar::write(of(File::MenuBar), &lines, wish),
         );
     }
     if is_wanted(&[Part::Sites]) {
@@ -275,6 +312,10 @@ fn write(contents: &Contents, wish: &Wish) -> Result<Prepared, Trouble> {
             &[],
             Ok(only(bookmarks_html::lines(&wish.place, false))),
         );
+    }
+    if is_stuck {
+        more.remove(list::VERTICAL_TABS);
+        new.left.insert(side);
     }
     if !more.is_empty() {
         let written = prefs::write(of(File::Prefs), &more)?;
