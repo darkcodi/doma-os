@@ -363,6 +363,10 @@ fn bring(profile: &File, name: &Path, kind: FileType, to: &Path) -> io::Result<(
     if !about.is_file() {
         return Err(io::Error::other("it isn't a file"));
     }
+    // It can also be a second name of a protected file.
+    if !doma_snapshot::may_be_copied(&from) {
+        return Err(io::Error::other("it is protected"));
+    }
     let mut copy = File::create_new(to)?;
     io::copy(&mut from, &mut copy)?;
     copy.set_permissions(about.permissions())
@@ -607,6 +611,28 @@ mod tests {
 
     const SAID_BY_SYSTEMD: &str = "Running as unit: run-u7.service; invocation ID: 2f\n\
         Finished with result: core-dump\nMain processes terminated with: code=dumped, status=11/SEGV\n";
+
+    /// The copy lies open to every program, and a file in the profile can be a second name of one that is protected.
+    #[test]
+    fn a_protected_file_is_in_no_copy_of_the_profile() {
+        let folder = tempfile::tempdir().unwrap();
+        let (profile, copy) = (folder.path().join("profile"), folder.path().join("copy"));
+        std::fs::create_dir_all(profile.join("assets")).unwrap();
+        std::fs::write(profile.join("doma.toml"), "schema = 1\n").unwrap();
+        std::os::unix::fs::symlink("../doma.toml", profile.join("assets/link")).unwrap();
+        // What the guard would say. The other tests here have no file as long as this.
+        doma_snapshot::never_copy(|file| file.metadata().is_ok_and(|about| about.len() == 4711));
+        lay_out(&profile, &copy).unwrap();
+        let text = std::fs::read_to_string(copy.join("doma.toml")).unwrap();
+        assert_eq!(text, "schema = 1\n");
+        let link = std::fs::read_link(copy.join("assets/link")).unwrap();
+        assert_eq!(link, Path::new("../doma.toml"));
+
+        std::fs::write(profile.join("assets/x"), [b'x'; 4711]).unwrap();
+        std::fs::remove_dir_all(&copy).unwrap();
+        assert!(lay_out(&profile, &copy).is_err());
+        assert!(!copy.join("assets/x").exists());
+    }
 
     /// A profile with a file, a folder and a link in it.
     fn a_profile(folder: &Path) -> PathBuf {

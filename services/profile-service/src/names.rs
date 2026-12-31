@@ -9,7 +9,6 @@
 
 use crate::builds;
 use crate::error::Result;
-use crate::places::write_whole;
 use crate::service::{Now, Service};
 use crate::visits;
 use doma_bus::ActivationProxy;
@@ -46,7 +45,10 @@ async fn say(service: &Arc<Service>) -> Result<()> {
     let generations: Vec<Generation> = serde_json::from_str(&helper.generations().await?)?;
     let look = move |service: &Arc<Service>| {
         let names = names(service, &generations)?;
-        let said = std::fs::read(service.places.state.join(SAID)).unwrap_or_default();
+        let said = service
+            .places
+            .read_own(&service.places.state.join(SAID))
+            .unwrap_or_default();
         let new = serde_json::from_slice::<Names>(&said).ok().as_ref() != Some(&names);
         Ok(new.then_some(names))
     };
@@ -60,7 +62,7 @@ async fn say(service: &Arc<Service>) -> Result<()> {
     helper.name_versions(&list).await?;
     service
         .apart(move |service| {
-            write_whole(
+            service.places.write_own(
                 &service.places.state.join(SAID),
                 &serde_json::to_vec(&names)?,
             )

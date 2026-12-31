@@ -196,9 +196,9 @@ pub fn gather(writer: &Writer, loaded: &Loaded) -> Result<Found> {
 }
 
 impl Found {
-    /// Only the first notice is shown. Offer the recovery key only when it helps with that notice.
+    /// Only the first notice is shown, and most of them can be there for good. So what the owner can lose comes before those. Offer the recovery
+    /// key only when it helps with that notice.
     fn add_notices(&self, notices: &mut Vec<String>) -> bool {
-        notices.extend(self.waiting.clone());
         if let [first, more @ ..] = self.cleared_soon.as_slice() {
             let (which, they, are) = match more.len() {
                 0 => (first.clone(), "It", "is"),
@@ -211,13 +211,18 @@ impl Found {
                  clears {them} away. To keep {them}, include {them} again or move {them} to a folder you keep."
             ));
         }
+        let mut protected = self.protected.sentences();
+        if self.protected.is_out_of_date() {
+            notices.push(protected.remove(0));
+        }
+        notices.extend(self.waiting.clone());
         let mut needs_key = false;
         if let Some((path, why)) = self.not_encrypted.first() {
             needs_key = notices.is_empty()
                 && matches!(why.code.as_ref(), "needs-recovery-key" | "not-allowed");
             notices.push(not_encrypted(path, why));
         }
-        notices.extend(self.protected.sentences());
+        notices.extend(protected);
         let gone = self.gone.iter();
         notices.extend(gone.map(|path| format!("{path} is in the profile, but the file is gone.")));
         needs_key
@@ -377,12 +382,14 @@ struct Looks {
 
 impl Looks {
     fn read(places: &Places) -> Looks {
-        let text = std::fs::read(places.state.join("looks.json")).unwrap_or_default();
+        let text = places
+            .read_own(&places.state.join("looks.json"))
+            .unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
     fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&places.state.join("looks.json"), &serde_json::to_vec(self)?)
+        places.write_own(&places.state.join("looks.json"), &serde_json::to_vec(self)?)
     }
 }
 

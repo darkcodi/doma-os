@@ -3,7 +3,7 @@
 
 use super::Here;
 use super::calls::local_build;
-use crate::places::{Places, write_whole};
+use crate::places::Places;
 use crate::{Failure, Result};
 use doma_bus::types::{Opened, Unchecked};
 use doma_history::Root;
@@ -412,11 +412,9 @@ fn release(snapshot: &Snapshot) -> Result<Option<Release>> {
 /// runs, nobody has opened its profile any more, and it still isn't official.
 const OTHER_CODE: &str = "other-code";
 
-/// Only what is in the file itself: a link there would lead anywhere.
 fn other_code(places: &Places) -> String {
-    let known = Root::open(&places.state).and_then(|state| state.read(OTHER_CODE));
-    let known = known.ok().flatten().unwrap_or_default();
-    String::from_utf8(known).unwrap_or_default()
+    let known = places.read_own(&places.state.join(OTHER_CODE));
+    String::from_utf8(known.unwrap_or_default()).unwrap_or_default()
 }
 
 fn remember_other_code(places: &Places, lock: &str) -> Result<()> {
@@ -425,7 +423,7 @@ fn remember_other_code(places: &Places, lock: &str) -> Result<()> {
         return Ok(());
     }
     let path = places.state.join(OTHER_CODE);
-    write_whole(&path, format!("{known}{lock}\n").as_bytes())
+    places.write_own(&path, format!("{known}{lock}\n").as_bytes())
 }
 
 /// Whether a check has found out that the release in this snapshot isn't one.

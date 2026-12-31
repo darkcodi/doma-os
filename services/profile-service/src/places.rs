@@ -1,7 +1,9 @@
 //! Where everything is. Tests put all of it into a temporary folder.
 
 use crate::error::{Failure, Result};
+use doma_history::Root;
 use serde::Deserialize;
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// Has a folder for each user, in which that user can keep things in the Nix store. Doma's NixOS modules make the owner's.
@@ -144,6 +146,41 @@ impl Places {
         let inside = path.strip_prefix(&self.home).ok()?.to_str()?;
         Some(format!("~/{inside}"))
     }
+
+    /// Doma's own folder, open. **Whatever is in there is reached below it and never through a link.** Every program of the owner can put one
+    /// there, and this service may open more than they can (docs/PROTECTED_FILES.md).
+    pub fn own(&self) -> Result<Root> {
+        std::fs::create_dir_all(&self.state).map_err(Failure::io(&self.state))?;
+        Ok(Root::open(&self.state)?)
+    }
+
+    /// What a file of [this folder](Places::own) holds. For a link, or anything else that is no file, the error is
+    /// [`InvalidData`](io::ErrorKind::InvalidData).
+    pub fn read_own(&self, path: &Path) -> io::Result<Vec<u8>> {
+        use doma_history::Error;
+        let name = path.strip_prefix(&self.state).map_err(io::Error::other)?;
+        match Root::open(&self.state).and_then(|own| own.read(name)) {
+            Ok(Some(bytes)) => Ok(bytes),
+            Ok(None) => Err(io::ErrorKind::NotFound.into()),
+            Err(Error::Io { error, .. }) => Err(error),
+            Err(error) => Err(io::Error::new(io::ErrorKind::InvalidData, error)),
+        }
+    }
+
+    /// Replaces a file of [this folder](Places::own) in one step, readable only by the owner.
+    pub fn write_own(&self, path: &Path, bytes: &[u8]) -> Result<()> {
+        let name = path.strip_prefix(&self.state).map_err(io::Error::other);
+        let name = name.map_err(Failure::io(path))?;
+        let folder = self.own()?.make(name.parent().unwrap_or(Path::new("")))?;
+        let file = folder.way().join(path.file_name().unwrap_or_default());
+        replace(&file, bytes).map_err(Failure::io(path))
+    }
+
+    /// `local.toml`, what only this computer knows about itself. Empty if there is none.
+    pub fn local_text(&self) -> String {
+        let text = self.read_own(&self.local()).unwrap_or_default();
+        String::from_utf8(text).unwrap_or_default()
+    }
 }
 
 /// The SSH key that opens the Git host: the one the owner chose, or else the one that Doma makes.
@@ -153,8 +190,7 @@ pub fn git_key(places: &Places) -> PathBuf {
     struct Local {
         git_key: Option<String>,
     }
-    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
-    let chosen = toml::from_str::<Local>(&text)
+    let chosen = toml::from_str::<Local>(&places.local_text())
         .ok()
         .and_then(|local| local.git_key);
     match chosen {
@@ -166,28 +202,36 @@ pub fn git_key(places: &Places) -> PathBuf {
 
 /// Changes one line of `local.toml`, what only this computer knows about itself. `None` removes it.
 pub fn set_local(places: &Places, key: &str, value: Option<&str>) -> Result<()> {
-    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    let path = places.local();
+    let text = match places.read_own(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        // Whatever is there says how this computer is called. It isn't replaced by a file that doesn't.
+        text => text.map_err(Failure::io(&path))?,
+    };
+    let text = String::from_utf8(text).unwrap_or_default();
     let mut local: toml::Table = toml::from_str(&text).unwrap_or_default();
     match value {
         Some(value) => local.insert(key.into(), value.into()),
         None => local.remove(key),
     };
-    write_whole(&places.local(), local.to_string().as_bytes())
+    places.write_own(&path, local.to_string().as_bytes())
 }
 
-/// Replaces a file of Doma's own in one step, readable only by the owner.
+/// Replaces a file in one step, readable only by the owner. For one of Doma's own folder, there is [`Places::write_own`].
 pub fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
-    use std::io::Write;
     let folder = path.parent().unwrap_or(Path::new("/"));
-    let write = || -> std::io::Result<()> {
-        std::fs::create_dir_all(folder)?;
-        let mut file = tempfile::NamedTempFile::new_in(folder)?;
-        file.write_all(bytes)?;
-        file.as_file().sync_all()?;
-        file.persist(path).map_err(|error| error.error)?;
-        Ok(())
-    };
-    write().map_err(Failure::io(path))
+    std::fs::create_dir_all(folder)
+        .and_then(|()| replace(path, bytes))
+        .map_err(Failure::io(path))
+}
+
+fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("/")))?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
 /// Which start of the computer this is. Files in temporary folders are gone after another one.

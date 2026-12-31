@@ -411,6 +411,67 @@ fn a_clock_that_was_wrong_deletes_nothing() {
     assert!(!place.path("nowhere").exists());
 }
 
+/// Every program of the owner can put a link into the store, and the one that clears it away may open more than they can.
+#[test]
+fn clearing_away_reaches_nothing_behind_a_link() {
+    use std::os::unix::fs::symlink;
+    let place = Place::new();
+    let kept = id(&place, &place.profile("amber"));
+    let hash = "0".repeat(64);
+    let mut files: Vec<String> = vec![
+        "private/id".into(),
+        "private/work/id".into(),
+        "private/work/origin.json".into(),
+        format!("private/{hash}/id"),
+    ];
+    for file in &files {
+        place.write(file, "private");
+    }
+    let private = place.path("private");
+    let along = place.store().join(".along");
+    let builds = place.store().join(".builds");
+    let clear = |store: &Path| collect_garbage(store, std::slice::from_ref(&kept), Duration::ZERO);
+    let all_there = |files: &[String], what: &str| {
+        for file in files {
+            let text = std::fs::read_to_string(place.path(file)).ok();
+            assert_eq!(text.as_deref(), Some("private"), "{what}: {file}");
+        }
+    };
+    // The folder of a snapshot that stays, and one of a snapshot that is gone.
+    std::fs::rename(along.join(&kept), place.path("its")).unwrap();
+    symlink(&private, along.join(&kept)).unwrap();
+    symlink(&private, along.join("gone")).unwrap();
+    clear(&place.store()).unwrap();
+    all_there(&files, "a folder in .along");
+    assert!(!along.join("gone").is_symlink());
+
+    std::fs::remove_dir_all(&along).unwrap();
+    symlink(&private, &along).unwrap();
+    clear(&place.store()).unwrap();
+    all_there(&files, ".along");
+    assert!(!along.is_symlink());
+
+    let _ = std::fs::remove_dir_all(&builds);
+    symlink(&private, &builds).unwrap();
+    clear(&place.store()).unwrap();
+    all_there(&files, ".builds");
+    assert!(!builds.is_symlink());
+    assert_eq!(place.leftovers(), [""; 0]);
+
+    // The whole store.
+    for more in [
+        "private/.old-taxes/old".into(),
+        format!("private/sha256-{hash}/id"),
+    ] {
+        place.write(&more, "private");
+        files.push(more);
+    }
+    let link = place.path("link");
+    symlink(&private, &link).unwrap();
+    assert!(clear(&link).is_err());
+    all_there(&files, "the store");
+}
+
 #[test]
 fn a_copy_is_made_from_the_id_and_nothing_else() {
     let place = Place::new();

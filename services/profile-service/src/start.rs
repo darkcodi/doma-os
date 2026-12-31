@@ -28,7 +28,7 @@ use crate::builds::{self, Running, Switched, not_active};
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::notes::{self, Note, Notes};
-use crate::places::{Places, boot, write_whole};
+use crate::places::{Places, boot};
 use crate::service::{Loaded, News, Now, Service};
 use crate::sets::{self, Set};
 use crate::visits::{self, Fits, HALFWAY, Origin, first_line};
@@ -83,12 +83,12 @@ impl Arrival {
     }
 
     fn read(places: &Places) -> Arrival {
-        let text = std::fs::read(Arrival::path(places)).unwrap_or_default();
+        let text = places.read_own(&Arrival::path(places)).unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
     fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&Arrival::path(places), &serde_json::to_vec(self)?)
+        places.write_own(&Arrival::path(places), &serde_json::to_vec(self)?)
     }
 }
 

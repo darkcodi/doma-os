@@ -5,9 +5,10 @@ use super::Here;
 use super::place::{Content, Home, Placed};
 use crate::held::{self, Held};
 use crate::included::{LeftOut, Seen, Stamp, name_of_place};
-use crate::places::{Places, write_whole};
+use crate::places::Places;
 use crate::{Failure, Result};
 use doma_bus::types;
+use doma_guard::files::Include;
 use doma_history::{KeyHolder, NoKey, Side};
 use doma_profile::{Change, Setup, file_rule};
 use doma_secrets::{Access, For, Merged, RecoveryKey, Renewed, Replace, Secrets, Stored};
@@ -106,13 +107,13 @@ pub fn state(here: Here) -> Result<types::Secrets> {
 }
 
 fn exposed(places: &Places) -> Vec<types::Exposed> {
-    let text = std::fs::read(places.exposed()).unwrap_or_default();
+    let text = places.read_own(&places.exposed()).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
 fn write_exposed(places: &Places, exposed: &[types::Exposed]) -> Result<()> {
     let text = serde_json::to_vec(exposed).map_err(|e| Failure::new("failed", e.to_string()))?;
-    write_whole(&places.exposed(), &text)
+    places.write_own(&places.exposed(), &text)
 }
 
 /// Remembers what a removed computer could read. The owner may find out only later that it was stolen.
@@ -307,6 +308,55 @@ impl Agreed {
         }
         Ok(done)
     }
+
+    /// Those that couldn't be written now, as the repository has them since they were encrypted anew. The owner has agreed to what is in them, so
+    /// they come [later](open_agreed).
+    pub fn later(&self, here: Here) -> Result<Vec<Include>> {
+        let home = Home::with_the_owner(&here.places.home)?;
+        let missing: Vec<_> = self.0.iter().filter(|one| !home.has(&one.0.name)).collect();
+        if missing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let secrets = open(here)?;
+        let is_missing = |path: &str| missing.iter().any(|(one, _)| one.name == path);
+        let stored = secrets.stored(here.computer, is_missing);
+        let stored = stored.map_err(failure)?.into_iter().filter(|now| {
+            let content = secrets.open_stored(now, None).ok();
+            // Somebody can have changed it a moment ago.
+            missing.iter().any(|(one, wanted)| {
+                (&one.name, one.is_link) == (&now.name, now.is_link)
+                    && content.as_ref() == Some(wanted)
+            })
+        });
+        Ok(stored
+            .map(|now| Include::Expect {
+                hash: hash_of(&now),
+                path: now.name,
+            })
+            .collect())
+    }
+}
+
+/// Protected files that aren't here, that the owner has agreed to and that this computer can read. Something was in the way the last time. Returns
+/// those that are there now.
+pub fn open_agreed(places: &Places, computer: &str, held: &Held) -> Result<Vec<String>> {
+    if !has_secrets(places, computer) {
+        return Ok(Vec::new());
+    }
+    let home = Home::with_the_owner(&places.home)?;
+    let secrets = open_at(places)?;
+    let is_missing = |path: &str| held.at(places, path).is_some() && !home.has(path);
+    let stored = secrets.stored(computer, is_missing).map_err(failure)?;
+    let mut agreed = Vec::new();
+    for one in stored {
+        // Before the recovery key is typed, this computer can't read them, and that is nothing to tell.
+        if held.expects(&one.name, &hash_of(&one))
+            && let Ok(content) = secrets.open_stored(&one, None)
+        {
+            agreed.push((one, content));
+        }
+    }
+    Agreed(agreed).put(places, &|_| false)
 }
 
 /// What was encrypted, for the home folder. Nobody else can read it there.

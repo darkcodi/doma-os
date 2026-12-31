@@ -183,7 +183,7 @@ fn import(service: &Service, state: &Path, server: &State, setup: &Setup) -> Res
             tracing::warn!("An old app setting could not be saved in the profile: {error}");
         }
     }
-    places::write_whole(&marker, b"1\n")
+    service.places.write_own(&marker, b"1\n")
 }
 
 /// Run before acquiring the bus name, after the first read has released the

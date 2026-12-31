@@ -130,8 +130,8 @@ impl Present {
 /// Makes Software show the versions that the profile has now. Called after its lock file has changed.
 pub fn settle(places: &Places) {
     let settle = || -> Result<()> {
-        let path = places.active().join(LOCK);
-        let lock = std::fs::read(&path).map_err(Failure::io(&path))?;
+        let lock = super::open::own_lock(places)?;
+        let lock = lock.ok_or_else(|| Failure::not_found("The profile has no locked versions."))?;
         Ok(updates::settle(&lock, &folders(places))?)
     };
     if let Err(failure) = settle() {
