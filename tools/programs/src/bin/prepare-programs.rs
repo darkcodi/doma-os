@@ -2,7 +2,7 @@
 //! Server's warm cache follows that path, independent of its local output
 //! folder. Write only a candidate, never a source pin or published files.
 use anyhow::{Context, Result, bail, ensure};
-use doma_programs::{METADATA, Manifest, Pack, pack, verify};
+use doma_programs::{METADATA, Manifest, Pack, System, linux, pack, pack_system, recipe, verify};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -139,11 +139,12 @@ fn plan(needed: &Apps, since: &Apps, old: &Apps) -> (Apps, Apps) {
     (build, old.difference(needed).copied().collect())
 }
 
-fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path) -> Result<()> {
+fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path, system: bool) -> Result<()> {
     let mut found = BTreeSet::new();
     let mut finished = false;
     for line in messages.split(|b| *b == b'\n').filter(|s| !s.is_empty()) {
         let msg: Value = serde_json::from_slice(line)?;
+        ensure!(!finished, "messages after the end of the build");
         match msg["reason"].as_str() {
             Some("compiler-artifact") if msg["target"]["kind"][0] == "bin" => {
                 let name = msg["target"]["name"]
@@ -153,12 +154,16 @@ fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path) -> Result<()> {
                     apps.contains(name)
                         && found.insert(name.to_owned())
                         && msg["profile"]["test"] == false
+                        && (!system || msg["profile"]["debug_assertions"] == false)
                         && msg["executable"].as_str().map(Path::new)
                             == Some(&target.join("debug").join(name)),
                     "unexpected executable reported by Cargo: {name}"
                 );
             }
-            Some("build-finished") => finished = msg["success"] == true,
+            Some("build-finished") => {
+                ensure!(msg["success"] == true, "unsuccessful Cargo build");
+                finished = true;
+            }
             _ => {}
         }
     }
@@ -179,12 +184,17 @@ struct Job {
     id: String,
 }
 
-fn build(head: &str, apps: &Apps, target: &Path) -> Result<()> {
-    let mut args = vec!["build", "--locked"];
-    for &name in apps {
-        args.extend(["-p", name, "--bin", name]);
-    }
-    args.push("--message-format=json-render-diagnostics");
+fn build(head: &str, apps: &Apps, target: &Path, system: bool) -> Result<()> {
+    let mut args = if system {
+        recipe::arguments(apps.contains("doma-try"))
+    } else {
+        let mut args = vec!["build".to_owned(), "--locked".to_owned()];
+        for &name in apps {
+            args.extend(["-p", name, "--bin", name].map(str::to_owned));
+        }
+        args
+    };
+    args.push("--message-format=json-render-diagnostics".into());
     let cargo = output("sh", &["-c", "command -v cargo"])?;
     let status = output("doma-build-server", &["status"])?;
     eprintln!("{}\n{status}", cargo.trim());
@@ -203,17 +213,22 @@ fn build(head: &str, apps: &Apps, target: &Path) -> Result<()> {
         "select a Doma build server and its Cargo launcher"
     );
     let mut command = Command::new("tests/queue.sh");
-    // Match the ordinary development profile, without shell overrides.
+    // No ambient profile or cross-compilation flags. The Build server
+    // applies the compiler and linker choices for this workspace.
     for (key, _) in env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"CARGO_PROFILE_") {
             command.env_remove(key);
         }
+    }
+    if system {
+        command.envs(recipe::PROFILE.iter().copied());
     }
     let child = command
         .arg("cargo")
         .args(&args)
         .env("CARGO_TARGET_DIR", target)
         .env_remove("CARGO_BUILD_TARGET")
+        .env_remove("CARGO_INCREMENTAL")
         .env_remove("RUSTFLAGS")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .stdout(Stdio::piped())
@@ -231,15 +246,17 @@ fn build(head: &str, apps: &Apps, target: &Path) -> Result<()> {
         result.status.success() && job.status == Some(0),
         "build failed"
     );
-    check_artifacts(&result.stdout, apps, target)
+    check_artifacts(&result.stdout, apps, target, system)
 }
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [version, base, nar_hash, bucket, bin, previous, out] = args.as_slice() else {
-        bail!(
-            "usage: prepare-programs VERSION BASE_SHA BASE_NAR_HASH BUCKET BASE_BIN PREVIOUS_SHA OUT\nUse - for the pinned base bin directory and - for no previous patch."
-        );
+    let out = match args.as_slice() {
+        [all, _, _, _, out] if all == "--all" => out,
+        [_, _, _, _, _, _, out] => out,
+        _ => bail!(
+            "usage: prepare-programs --all VERSION BUCKET EFI_DIR OUT\nUse - for unchanged firmware from a previous complete pin.\nLegacy: prepare-programs VERSION BASE_SHA BASE_NAR_HASH BUCKET BASE_BIN PREVIOUS_SHA OUT"
+        ),
     };
     let root = env::current_dir()?;
     ensure!(
@@ -258,6 +275,46 @@ fn main() -> Result<()> {
     let temp = tempfile::tempdir_in(parent)?;
     let head = git(&["rev-parse", "HEAD"])?.trim().to_owned();
     let original = checkpoint(&head)?;
+    let stage = temp.path().join("candidate");
+    if let [_, version, bucket, firmware, _] = args.as_slice() {
+        // The server compares its outputs to this directory. Keeping it
+        // avoids transferring every unchanged binary on a paired build.
+        let target = root.join("target/fast");
+        fs::create_dir_all(&target)?;
+        ensure!(
+            target.canonicalize()? == target,
+            "unexpected link in target/fast"
+        );
+        let before = Path::new(PIN).try_exists()?.then_some(Path::new(PIN));
+        let request = System {
+            version,
+            source: &head,
+            bucket,
+            previous: before,
+            firmware: (firmware != "-").then_some(Path::new(firmware)),
+            bin: &target.join("debug"),
+            out: &stage,
+        };
+        request.preflight()?;
+        build(&head, &linux(version), &target, true)?;
+        let manifest = pack_system(&request)?;
+        verify(&stage.join("programs.json"), before, &stage)?;
+        ensure!(
+            checkpoint(&head)? == original,
+            "the checkout changed during preparation"
+        );
+        let changed = fs::read_dir(&stage)?.count() - 1;
+        fs::rename(&stage, &out)?;
+        println!(
+            "Prepared {} programs for {version} at {head}. Staged {changed} archives in {}.",
+            manifest.programs.len(),
+            out.display()
+        );
+        return Ok(());
+    }
+    let [version, base, nar_hash, bucket, bin, previous, _] = args.as_slice() else {
+        unreachable!()
+    };
     let prev = if previous == "-" { base } else { previous };
     ancestor(prev, &head)?;
     ancestor(base, prev)?;
@@ -306,14 +363,13 @@ fn main() -> Result<()> {
     }
     let target = temp.path().join("target");
     if !build_apps.is_empty() {
-        build(&head, &build_apps, &target)?;
+        build(&head, &build_apps, &target, false)?;
         binaries.extend(
             build_apps
                 .iter()
                 .map(|name| target.join("debug").join(name)),
         );
     }
-    let stage = temp.path().join("candidate");
     let manifest = pack(Pack {
         version,
         base,
@@ -386,6 +442,36 @@ mod tests {
     }
 
     #[test]
+    fn a_system_job_requires_the_production_profile_and_one_complete_result() {
+        let mut artifact = serde_json::json!({
+            "reason": "compiler-artifact", "target": {"kind":["bin"],"name":"doma-lock"},
+            "profile":{"test":false,"debug_assertions":false},"executable":"/new/debug/doma-lock"
+        });
+        let done = serde_json::json!({"reason":"build-finished","success":true});
+        let check = |data: String| {
+            check_artifacts(
+                data.as_bytes(),
+                &Apps::from(["doma-lock"]),
+                Path::new("/new"),
+                true,
+            )
+        };
+        assert!(check(format!("{artifact}\n{done}")).is_ok());
+        assert!(check(format!("{artifact}\n{done}\n{done}")).is_err());
+        artifact["profile"]["debug_assertions"] = true.into();
+        assert!(check(format!("{artifact}\n{done}")).is_err());
+        assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false")));
+        assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_LTO", "off")));
+        let args = recipe::arguments(false);
+        assert!(args.iter().any(|s| s == "--locked"));
+        assert!(args.iter().any(|s| s == "--bin=doma-compositor"));
+        assert!(
+            args.iter()
+                .all(|s| !matches!(s.as_str(), "--bin=doma-try" | "--release"))
+        );
+    }
+
+    #[test]
     fn only_accepts_the_requested_output_of_a_successful_build() {
         let artifact = serde_json::json!({
             "reason": "compiler-artifact", "target": {"kind": ["bin"], "name": CALC},
@@ -393,7 +479,12 @@ mod tests {
         });
         let done = serde_json::json!({"reason":"build-finished", "success":true});
         let checked = |messages: String| {
-            check_artifacts(messages.as_bytes(), &Apps::from([CALC]), Path::new("/new"))
+            check_artifacts(
+                messages.as_bytes(),
+                &Apps::from([CALC]),
+                Path::new("/new"),
+                false,
+            )
         };
         assert!(checked(format!("{artifact}\n{done}\n")).is_ok());
         assert!(checked(format!("{artifact}")).is_err());
