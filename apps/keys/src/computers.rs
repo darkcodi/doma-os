@@ -16,6 +16,7 @@ use doma_keys::{
 };
 use doma_toolkit::*;
 use jiff::ZonedDateTime;
+use std::path::PathBuf;
 
 const KEY: &str = "computers";
 const LIST: &str = "computers.list";
@@ -40,7 +41,8 @@ pub struct Computers {
     chosen: Option<usize>,
     /// The owner is asked whether this one goes.
     removing: Option<String>,
-    has_token: bool,
+    /// To GitHub, if the token of `gh` is in Doma Keys.
+    way: Option<PathBuf>,
     busy: &'static str,
     trouble: String,
     said: String,
@@ -56,7 +58,7 @@ pub fn open() -> Option<Box<dyn Window>> {
         own: Own::default(),
         chosen: None,
         removing: None,
-        has_token: false,
+        way: None,
         busy: "",
         trouble: String::new(),
         said: String::new(),
@@ -437,18 +439,21 @@ impl Computers {
     fn take_away(&mut self, gone: GoneComputer, cx: &mut Cx<Msg>) {
         let host = self.host();
         let line = gone.line.clone().unwrap_or_default();
-        match host {
-            Host::GitHub { owner, name } if self.has_token && !line.is_empty() => {
+        match (host, self.way.clone()) {
+            (Host::GitHub { owner, name }, Some(way)) if !line.is_empty() => {
                 self.busy = "Doma asks you in a window of its own…";
                 self.trouble.clear();
                 self.said.clear();
                 cx.work(move || Msg::Done {
                     to: KEY,
                     what: TAKEN,
-                    done: Box::new(Taken(gone.name, host::take_away(&owner, &name, &line))),
+                    done: Box::new(Taken(
+                        gone.name,
+                        host::take_away(&way, &owner, &name, &line),
+                    )),
                 });
             }
-            host => {
+            (host, _) => {
                 if let Some(page) = host.page_for_all() {
                     part::site(cx, &page);
                 }
@@ -598,7 +603,7 @@ impl Window for Computers {
                 (ROWS, Ok(Reply::Rows(rows))) => {
                     let mut rows = rows.iter();
                     let has = rows.any(|row| row.deleted.is_none() && row.from == github::TOKEN);
-                    self.has_token = has && host::is_reachable();
+                    self.way = host::way().filter(|_| has);
                 }
                 (DID, answer) => {
                     self.busy = "";
@@ -636,7 +641,7 @@ impl Window for Computers {
                             Err(why) => {
                                 self.trouble = why;
                                 // The page is always there.
-                                self.has_token = false;
+                                self.way = None;
                             }
                         }
                     }

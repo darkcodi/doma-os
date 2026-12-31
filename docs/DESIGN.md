@@ -966,7 +966,23 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 **Until the 24 words are typed,** a yellow line above the list says that everything is only on this computer, and the first new entry leads to them.
 
+**Tools › Computers…** has a line on top that says where the entries are, such as *Everything is in your repository, where laptop can get it*, or why nothing leaves this computer. Below it are your computers with their last change, and **Remove…**, which asks once. A computer that wants to come in shows its name and 12 digits there, with **Let it in…** and **Turn away**. **If everything is lost** says which paper opens everything, whether that alone can read your repository, and which removed computers the Git host still lets in.
+
+**The 24 words** is a window with one step after the other. Without a paper, Doma makes the words and shows them once, in four columns, and you type them back. With one, you type them. On a new computer, the next step is *Are these all yours?*, with the computers in the set, the number of entries and who has changed them last. A set that none of them has made says so in brown. The last step lets the paper find your repository. For GitHub, Doma can do that itself with the token of `gh`. Otherwise it has the line to copy and a button that opens the right page.
+
+**Tools › Put everything back…** lists what came from files of yours, with a box for each, where it goes, and afterwards what came of it: *Is back*, *Was there already* or *Not back*. [Your changes](#your-changes) shows a question with that button before an activation turns Doma Keys off, and so does [History](#history) before it goes to a version without it.
+
 **File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. **Tools › Options…** has the three switches that the profile has for Doma Keys.
+
+![The window Import with its second page: 7 logins, 1 token and 2 notes come in, each with its name and kind. Below is what is left out: Rental contract, whose attached file isn't taken over](images/keys/import.png)
+
+**File › Import…** is a wizard with three pages: which file, what comes in, and what is left to do. The second one names everything that comes in and everything that doesn't, and never a value. The third one depends on where the file is from. After an export of 1Password, it has the way to [keeping both the same](DOMA_KEYS.md#the-same-as-1password), a box that keeps Doma Keys out of Firefox for now, and a box that deletes the file. That one is only there once the 24 words are typed, and it is ticked if nothing was left out.
+
+**File › Export…** has three ways: an encrypted copy, a table, and SSH keys as files, with a box for each key. It says beside each who could read the file. The question whether everything may go out comes in a window of its own, as for [root](#a-program-that-wants-root).
+
+**Tools › Generator…** shows a new password at once. The slider and both boxes make another one right away. **Use it** puts it into the entry that is open in the editor, or into a new login.
+
+**Tools › Check for leaked passwords…** says first who is asked and what they get to know, and how large the answers are. Nothing goes to the internet before a click on **Check**. Then it lists the passwords that somebody has published, and how often.
 
 ### Build Monitor
 

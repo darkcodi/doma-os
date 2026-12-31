@@ -13,10 +13,14 @@ has() { case $3 in *"$2"*) echo "right: $1" ;; *) echo "wrong: $1. It is \"$3\" 
 as() { runuser -u amber -- env HOME=/home/amber XDG_RUNTIME_DIR=/run/user/1000 "$@"; }
 # Somebody signs in on a console, types this and leaves. What it printed comes out.
 typed() {
-  rm -f /run/trial/typed
-  { sleep 1; printf '%s > /run/trial/typed 2>&1\nexit\n' "$1"; sleep 4; } |
-    timeout 20 socat - 'EXEC:login -f amber,pty,setsid,ctty' > /run/trial/console 2>&1
-  cat /run/trial/typed 2> /dev/null || { cat /run/trial/console; journalctl -b -t login -o cat --no-pager | tail -3; }
+  rm -f /run/trial/typed /run/trial/done
+  {
+    sleep 1
+    printf '{ %s\n} > /run/trial/typed 2>&1; touch /run/trial/done\nexit\n' "$1"
+    i=0
+    until [ -e /run/trial/done ] || [ $i -gt 300 ]; do sleep 0.2; i=$((i + 1)); done
+  } | timeout 90 socat - 'EXEC:login -f amber,pty,setsid,ctty,stderr' > /run/trial/console 2>&1
+  cat /run/trial/typed 2> /dev/null || cat /run/trial/console
 }
 
 printf amber > /run/trial/password

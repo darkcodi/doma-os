@@ -280,6 +280,7 @@ fn from_the_owners_repository_with_a_key_to_add_and_a_version_to_choose() {
     bench.act(Act::Connect);
     let asked = Ask::Versions {
         address: "git@codeberg.org:studio/doma-profile.git".into(),
+        words: None,
     };
     assert_eq!(bench.open.last().unwrap().1, asked);
     bench.say(Answer::Versions(Ok(fake::versions())));
@@ -784,6 +785,63 @@ fn up_to_confirm_from_the_repository(bench: &mut Bench) {
     assert_eq!(bench.model.page(), Page::Confirm);
 }
 
+/// Everything was lost. The paper opens the repository, brings the entries of Doma Keys, and opens the secrets of the profile.
+#[test]
+fn the_words_are_typed_once_for_everything() {
+    let words = Secret::new(fake::RECOVERY_KEY);
+    let mut bench = Bench::new();
+    bench
+        .settle()
+        .act(Act::Source(Source::Repository))
+        .hear(network(true))
+        .act(Act::Next)
+        .act(Act::Address("git@host:me/profile".into()))
+        .act(Act::Words(words.clone()))
+        .act(Act::Connect);
+    let asked = Ask::Versions {
+        address: "git@host:me/profile".into(),
+        words: Some(words.clone()),
+    };
+    assert_eq!(bench.open.last().unwrap().1, asked);
+    bench.say(Answer::Versions(Ok(fake::versions())));
+    let ticket = bench
+        .ticket(|ask| matches!(ask, Ask::Keys { .. }))
+        .expect("the words show what is there");
+    bench.hear(News::Answer(
+        ticket,
+        Box::new(Answer::Keys(Ok(Some(fake::keys())))),
+    ));
+    assert_eq!(bench.model.keys.ready(), Some(&Some(fake::keys())));
+    assert!(bench.model.wants_keys());
+    bench.act(Act::Keys(false));
+    assert!(!bench.model.wants_keys());
+    bench.act(Act::Keys(true)).settle();
+
+    // Nobody has to type them again for the secrets.
+    bench
+        .act(Act::Next)
+        .act(Act::PickComputer("desktop".into()))
+        .act(Act::Next)
+        .type_password()
+        .act(Act::Next);
+    let asked = bench.ticket(|ask| matches!(ask, Ask::RecoveryKey { key, .. } if *key == words));
+    assert!(asked.is_some());
+    bench.settle();
+    assert!(bench.model.secrets.ready().is_some());
+    bench.act(Act::Next).act(Act::Next);
+    bench
+        .act(Act::PickDisk(fake::disks()[0].id.clone()))
+        .settle()
+        .act(Act::Next)
+        .type_passphrase();
+    bench.act(Act::Install).act(Act::Yes);
+    let order = bench.orders.last().expect("it installs").clone();
+    assert_eq!(
+        (order.keys, order.recovery_key),
+        (Some(words.clone()), Some(words))
+    );
+}
+
 #[test]
 fn connecting_again_verifies_again() {
     let mut bench = Bench::new();
@@ -794,6 +852,7 @@ fn connecting_again_verifies_again() {
         .act(Act::Connect)
         .say(good(&Ask::Versions {
             address: String::new(),
+            words: None,
         }));
     bench.settle();
     assert!(bench.model.verified.ready().is_none());
