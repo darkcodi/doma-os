@@ -127,7 +127,7 @@ fn wrapped(start: &[u8]) -> Option<PathBuf> {
         .then(|| store_path(last))?
 }
 
-/// The language that a script is written in: `python` of `#!/nix/store/…-python3-3.13.9/bin/python3.13`.
+/// The language that a script is written in: `perl` of `#!/nix/store/…-perl-5.42.0/bin/perl5.42`.
 fn language(start: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(start);
     let line = text.lines().next()?.strip_prefix("#!")?;

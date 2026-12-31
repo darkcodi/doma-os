@@ -405,7 +405,10 @@ async fn an_inner_folder_keeps_its_own_list() {
 #[tokio::test]
 async fn the_old_protection_stays_while_something_is_hidden() {
     let tried = Tried::new(&[".ssh"]).await;
-    until("nobody searches", || locked(&tried.files.side).searching == 0).await;
+    until("nobody searches", || {
+        locked(&tried.files.side).searching == 0
+    })
+    .await;
     locked(&tried.files.side).before = Some(Before::made_up());
     let looks = |found: Option<Place>, place: &str| {
         let asked = Asked {
@@ -671,12 +674,12 @@ async fn a_program_on_the_list_is_the_one_that_runs() {
     );
     small.extend(note.as_bytes());
     writes("tool-2.0", "bin/tool", &small);
-    // Python, with a wrapper of its own.
-    has("yt-dlp-2026.12", &["bin/yt-dlp", "bin/.yt-dlp-wrapped"]);
-    let script = at("yt-dlp-2026.12", "bin/.yt-dlp-wrapped");
-    writes("yt-dlp-2026.12", "bin/yt-dlp", wraps(&script).as_bytes());
-    let python = format!("#!{}\nimport sys\n", at("python3-3.13.9", "bin/python3.13"));
-    writes("yt-dlp-2026.12", "bin/.yt-dlp-wrapped", python.as_bytes());
+    // A script in Perl, with a wrapper of its own.
+    has("exiftool-13.40", &["bin/exiftool", "bin/.exiftool-wrapped"]);
+    let script = at("exiftool-13.40", "bin/.exiftool-wrapped");
+    writes("exiftool-13.40", "bin/exiftool", wraps(&script).as_bytes());
+    let perl = format!("#!{}\nuse strict;\n", at("perl-5.42.0", "bin/perl5.42"));
+    writes("exiftool-13.40", "bin/.exiftool-wrapped", perl.as_bytes());
     has("xdg-utils-1.2", &["bin/xdg-open"]);
     writes(
         "xdg-utils-1.2",
@@ -708,7 +711,7 @@ async fn a_program_on_the_list_is_the_one_that_runs() {
         assert!(!tried.files.store.means(&program).is_empty(), "{line}");
     }
     for (short, file, why) in [
-        ("yt-dlp-2026.12", "bin/yt-dlp", "runs in python,"),
+        ("exiftool-13.40", "bin/exiftool", "runs in perl,"),
         ("xdg-utils-1.2", "bin/xdg-open", "runs in bash,"),
     ] {
         let seen = tried.files.seen(&at(short, file));
