@@ -206,16 +206,6 @@ impl Shell {
         }
     }
 
-    /// The person holds the title of a window that draws its own frame.
-    pub(super) fn move_window(&mut self, id: WinId) {
-        let window = self.shown(id).map(|at| &self.shown[at].role);
-        if let (Some(Role::Window(window)), Some(seat), Some(serial)) =
-            (window, &self.seat, self.serial)
-        {
-            window.move_(&seat.seat, serial);
-        }
-    }
-
     fn answer(&mut self, request: u64, answer: Result<impl serde::Serialize, Refusal>) {
         if let Some(desktop) = &mut self.desktop {
             desktop.client.answer(request, answer);

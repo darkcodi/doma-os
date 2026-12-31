@@ -146,16 +146,13 @@ pub fn build_arguments() -> Vec<String> {
     args
 }
 
-pub fn arguments(include_try: bool) -> Vec<String> {
+pub fn arguments() -> Vec<String> {
     let mut args = build_arguments();
     args.push("--workspace".into());
     // Cargo can't name one library, so it makes those of all packages. The programs need nearly all of them anyway.
     args.push("--lib".into());
     let programs = PROGRAMS.iter().filter(|name| **name != LIBRARY);
     args.extend(programs.map(|name| format!("--bin={name}")));
-    if include_try {
-        args.push("--bin=doma-try".into());
-    }
     args
 }
 

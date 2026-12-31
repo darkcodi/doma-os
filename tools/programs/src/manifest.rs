@@ -132,7 +132,7 @@ impl Manifest {
     pub(crate) fn validate(&self) -> Result<()> {
         self.check_records()?;
         if self.format == 2 {
-            let mut expected = crate::linux(&self.version);
+            let mut expected = crate::linux();
             expected.insert(crate::EFI);
             ensure!(
                 expected

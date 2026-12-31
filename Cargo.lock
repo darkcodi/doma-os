@@ -3475,20 +3475,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "doma-try"
-version = "0.3.0"
-dependencies = [
- "doma-download",
- "doma-toolkit",
- "rustix 1.1.7",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
-]
-
-[[package]]
 name = "doma-tunes"
 version = "0.3.0"
 dependencies = [

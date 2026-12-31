@@ -814,28 +814,6 @@ mod cargo_downloads {
     }
 
     #[test]
-    fn try_doma_is_never_installed_as_part_of_a_system_update() {
-        let owner = Owner::new();
-        let mut world = Recorded::with_release();
-        world.newest = OLD.into();
-        world
-            .branches
-            .push(("refs/tags/v1.1.0".into(), FORK.into()));
-        let mut pin = manifest();
-        pin["version"] = json!("1.1.0");
-        pin["programs"]["doma-try"] = archive("doma-try", 100, 1_000_000);
-        world.archives = Some(pin);
-        let shown = owner
-            .look(&world)
-            .unwrap()
-            .shown("1.0", owner.lock().as_deref());
-        assert_eq!(
-            shown.download,
-            Some(recipe::PROGRAMS.len() as u64 * 10_000_000 + 250_000)
-        );
-    }
-
-    #[test]
     fn an_incomplete_or_mismatched_list_never_claims_a_total() {
         let owner = Owner::new();
         let mut world = Recorded::with_release();

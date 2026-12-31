@@ -61,7 +61,7 @@ in
       # The desktop shows drives. The store of the live system is none, although it is a file that is opened like one.
       services.udev.extraRules = ''
         SUBSYSTEM=="block", KERNEL=="loop*", ENV{UDISKS_IGNORE}="1"
-        # Another Linux leaves the screen of a laptop off when it hands over. Nobody has chosen a brightness here yet, and
+        # The screen of a laptop can be off or nearly so when Doma starts. Nobody has chosen a brightness here yet, and
         # systemd would make it 5%, which looks broken. A rule writes the sign for percent twice.
         SUBSYSTEM=="backlight", ENV{ID_BACKLIGHT_CLAMP}="60%%"
       '';

@@ -409,7 +409,6 @@ mod tests {
         }
         for part in [
             "doma-assemble-cargo",
-            "doma-assemble-doma-try",
             "doma-assemble-doma-unknown",
             "doma-release-doma",
             "rustc",

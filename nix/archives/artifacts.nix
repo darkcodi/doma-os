@@ -15,7 +15,7 @@ let
   # What `sudo` loads into itself. The recipe of the build server calls it `LIBRARY`.
   gate = "libdoma_sudo_gate.so";
   local = folder != null;
-  wanted = names ++ [ firmware ] ++ lib.optional (!local && lib.hasSuffix ".0" version) "doma-try";
+  wanted = names ++ [ firmware ];
   manifest = import ./manifest.nix {
     inherit lib;
     names = wanted;
@@ -169,6 +169,6 @@ else
         inherit (item) fileSize;
         path = path archives.${name};
         program = path binaries.${name};
-      }) (removeAttrs manifest.programs [ "doma-try" ])
+      }) manifest.programs
     );
   }

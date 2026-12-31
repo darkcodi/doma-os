@@ -193,23 +193,6 @@ let
       { nixpkgs.hostPlatform = system; }
     ];
 
-  # Only the list itself says that. Nix wants to know it before it opens the shell for working on Doma, where the list can still be that
-  # of an older source.
-  shipsTry =
-    system:
-    let
-      list = if archives == null then { } else lib.importJSON archives;
-    in
-    system == "x86_64-linux" && ((list.format or null) != 2 || list.programs ? doma-try);
-  # Try Doma for this image, a folder with `doma.iso`.
-  tryDoma =
-    system: program: image:
-    import ./try {
-      pkgs = pkgsFor.${system};
-      inherit (buildFor.${system}.doma) version;
-      inherit image program;
-    };
-
   # The tests in `nix/tests`, for the example or for another computer.
   vmTestsFor =
     system: computer:
@@ -290,11 +273,6 @@ in
           }
         );
       };
-    }
-    # The same Doma for whoever has another Linux: a small app that downloads this image and starts it (docs/INSTALLER.md,
-    # "Without a USB drive"). It knows the checksum of the image, so that is made first.
-    // lib.optionalAttrs (shipsTry system) {
-      try-doma = tryDoma system build.try inputs.self.packages.${system}.image;
     }
   );
 
@@ -461,15 +439,6 @@ in
         program = "${buildFor.${system}.virtual-disks}/bin/virtual_disks";
         tests = buildFor.${system}.vm-tests;
       };
-    }
-    // lib.optionalAttrs (system == "x86_64-linux") {
-      # The packages of Try Doma, with a file that is no image.
-      try-doma =
-        tryDoma system
-          (if shipsTry system then buildFor.${system}.try else buildFor.${system}.doma-quick.try)
-          (
-            pkgsFor.${system}.runCommand "no-image" { } "mkdir $out && head -c 5000 /dev/zero > $out/doma.iso"
-          );
     }
   );
 
