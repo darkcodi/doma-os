@@ -402,7 +402,7 @@ fn remove(folder: &Path) -> std::io::Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     }
-    for entry in walkdir::WalkDir::new(folder) {
+    for entry in walkdir::WalkDir::new(folder).follow_root_links(false) {
         // Changed on the way in, before the walk looks inside.
         if let Ok(entry) = entry
             && entry.file_type().is_dir()
@@ -410,14 +410,21 @@ fn remove(folder: &Path) -> std::io::Result<()> {
                 .metadata()
                 .is_ok_and(|m| m.permissions().mode() & 0o700 != 0o700)
         {
-            std::fs::set_permissions(entry.path(), PermissionsExt::from_mode(0o700))?;
+            open_up(entry.path())?;
         }
     }
     std::fs::remove_dir_all(folder)
 }
 
+/// Lets the owner change what is in a folder. Never in one behind a link.
+fn open_up(folder: &Path) -> std::io::Result<()> {
+    let folder = Root::exactly(folder)?;
+    std::fs::set_permissions(folder.way(), PermissionsExt::from_mode(0o700))
+}
+
 fn size_of(folder: &Path) -> u64 {
     walkdir::WalkDir::new(folder)
+        .follow_root_links(false)
         .into_iter()
         .flatten()
         .filter(|entry| entry.file_type().is_file())
@@ -455,6 +462,7 @@ impl Store {
             .truncate(false)
             .write(true)
             .mode(0o600)
+            .custom_flags(OFlags::NOFOLLOW.bits() as i32)
             .open(&path)
             .map_err(Error::io(&path))?;
         flock(&file, FlockOperation::LockExclusive)
@@ -496,8 +504,7 @@ impl Store {
             .is_dir();
         // A folder can only move to another one while it may be written to.
         if is_folder {
-            std::fs::set_permissions(path, PermissionsExt::from_mode(0o700))
-                .map_err(Error::io(path))?;
+            open_up(path).map_err(Error::io(path))?;
         }
         std::fs::rename(path, &old).map_err(Error::io(path))?;
         // Until here, the empty holder would have removed itself.
@@ -515,6 +522,23 @@ impl Store {
     /// Everything that belongs to a snapshot and isn't covered by its ID.
     fn along(&self, id: &str) -> PathBuf {
         self.folder.join(ALONG).join(id)
+    }
+
+    /// Opens a folder in here, and makes what is missing of it. A link in its place is an error: what gets a name in there would get it
+    /// anywhere.
+    fn make(&self, names: &[&str]) -> Result<Root, Error> {
+        let mut path = self.folder.clone();
+        let mut folder = Root::open(&path).map_err(Error::io(&path))?;
+        for name in names {
+            path.push(name);
+            match std::fs::create_dir(folder.way().join(name)) {
+                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+                    return Err(Error::io(path)(e));
+                }
+                _ => folder = folder.folder(name).map_err(Error::io(&path))?,
+            }
+        }
+        Ok(folder)
     }
 
     /// Checks a snapshot and what it holds. It then counts as used.
@@ -550,8 +574,8 @@ impl Store {
         }
 
         let _lock = self.lock()?;
-        let along = self.along(id);
-        std::fs::create_dir_all(&along).map_err(Error::io(&along))?;
+        let folder = self.make(&[ALONG, id])?;
+        let along = folder.way();
         let place = along.join(&key);
         let is_complete =
             place.join(ORIGIN).is_file() && (source.is_none() || place.join(SOURCE).is_dir());
@@ -634,9 +658,8 @@ impl Store {
     }
 
     pub fn remember_doma(&self, commit: &str, id: &str) -> Result<(), Error> {
-        let folder = self.folder.join(BUILDS);
-        std::fs::create_dir_all(&folder).map_err(Error::io(&folder))?;
-        write_whole(&folder.join(commit), id.as_bytes())
+        let folder = self.make(&[BUILDS])?;
+        write_whole(&folder.way().join(commit), id.as_bytes())
     }
 }
 
@@ -910,6 +933,9 @@ pub(crate) fn read_setup(folder: &Path, id: &str) -> Result<Setup, Error> {
 ///
 /// Also removes what an interrupted Doma left behind. Safe to run at any time: a snapshot that is being made isn't
 /// touched.
+///
+/// Links lead nowhere. Every program of the owner can put one into the store, and whoever clears it away may open more than they can. So all of
+/// it is looked up below folders that are open already.
 pub fn collect_garbage(
     store: &Path,
     keep: &[String],
@@ -918,7 +944,9 @@ pub fn collect_garbage(
     if !store.exists() {
         return Ok(Garbage::default());
     }
-    let store = Store::open(store)?;
+    let path = Store::open(store)?.folder;
+    let root = Root::exactly(&path).map_err(Error::io(&path))?;
+    let store = Store { folder: root.way() };
     let now = SystemTime::now();
     // A time in the future means that the clock was wrong once. It says nothing about the age.
     let is_old = |used: SystemTime| now.duration_since(used).is_ok_and(|age| age >= unused_for);
@@ -968,13 +996,31 @@ pub fn collect_garbage(
                 }
             }
         }
-        for (id, path) in names(&store.folder.join(ALONG))? {
-            if !store.path_of(&id).exists() {
+        // A link in here is nobody's. It goes itself, and what it leads to stays.
+        for name in [ALONG, BUILDS] {
+            let path = store.folder.join(name);
+            if path.is_symlink() {
+                old.push(store.retire(&path)?);
+            }
+        }
+        let inside = |name: &str| match root.folder(name) {
+            Ok(folder) => Ok(Some(folder)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(Error::io(path.join(name))(error)),
+        };
+        let (along, builds) = (inside(ALONG)?, inside(BUILDS)?);
+        let all = |folder: &Option<Root>| match folder {
+            Some(folder) => names(&folder.way()),
+            None => Ok(Vec::new()),
+        };
+        for (id, path) in all(&along)? {
+            let its = along.as_ref().and_then(|along| along.folder(&id).ok());
+            let (true, Some(its)) = (store.path_of(&id).exists(), its) else {
                 old.push(store.retire(&path)?);
                 continue;
-            }
+            };
             let latest = store.latest(&id);
-            for (key, path) in names(&path)? {
+            for (key, path) in names(&its.way())? {
                 let stays = key == LATEST
                     || latest.as_ref() == Some(&key)
                     || keep.contains(&(id.as_str(), Some(key.as_str())));
@@ -985,7 +1031,7 @@ pub fn collect_garbage(
                 }
             }
         }
-        for (_, path) in names(&store.folder.join(BUILDS))? {
+        for (_, path) in all(&builds)? {
             let id = std::fs::read_to_string(&path).unwrap_or_default();
             if !is_id(&id) || !store.path_of(&id).exists() {
                 std::fs::remove_file(&path).map_err(Error::io(&path))?;
