@@ -133,6 +133,8 @@ struct State {
     shown: OnePassword,
     /// Somebody waits for the end of a look, which goes on or is about to begin.
     looks: bool,
+    /// They came in the middle of one, which may have its list already. So they wait for the one behind it.
+    looks_again: bool,
     /// `Known::settled` after the last look: with these entries, nothing was left to do.
     settled: Arc<BTreeMap<Id, u64>>,
     /// Tries everything again, see [`Reason::is_eager`].
@@ -320,7 +322,7 @@ impl Part {
         if !(can && state.is_open && state.has_begun && state.when.has_network()) {
             return false;
         }
-        state.looks = true;
+        state.is_awaited();
         drop(state);
         self.wants(Reason::Field { fits: false });
         true
@@ -369,6 +371,18 @@ impl State {
         };
         self.asking.is_wanted();
         self.when.somebody_is_there(true, Instant::now());
+    }
+
+    /// A look begins, and it is for everybody who waits by now.
+    fn begins(&mut self) {
+        self.when.begins();
+        self.looks_again = false;
+    }
+
+    /// From now on, somebody waits for what a look brings.
+    fn is_awaited(&mut self) {
+        self.looks_again |= self.is_busy;
+        self.looks = true;
     }
 
     /// Everybody who still waits.
@@ -468,7 +482,7 @@ pub fn more(service: &Service, wish: Wish) -> Result<OnePassword, Refusal> {
             {
                 let mut state = part.state();
                 state.asking.is_wanted();
-                state.looks = true;
+                state.is_awaited();
             }
             part.wants(Reason::Asked);
         }
@@ -746,7 +760,7 @@ impl<'a> Visit<'a> {
             if state.way.is_on() {
                 state.shown.now = Now::Trouble(why.clone());
             }
-            state.when.begins();
+            state.begins();
             state.when.ends(Some(&why), Instant::now());
         }
         self.tells();
@@ -850,7 +864,7 @@ impl<'a> Visit<'a> {
             };
             state.asking.is_wanted();
             state.asking.takes();
-            state.when.begins();
+            state.begins();
             state.shown.now.standing()
         };
         match line.sign_in(sign_in) {
@@ -1085,7 +1099,7 @@ impl<'a> Visit<'a> {
             let Some(mut state) = self.state() else {
                 return Flow::HangsUp;
             };
-            state.when.begins();
+            state.begins();
             let is_eager = std::mem::take(&mut state.is_eager);
             let standing = state.shown.now.standing();
             if !self.known.has_begun && !matches!(state.shown.now, Now::First(_)) {
@@ -1213,7 +1227,8 @@ impl<'a> Visit<'a> {
             let is_other =
                 last != state.shown.now.standing() || state.shown.now.standing() != before;
             let was_awaited = state.looks;
-            state.looks &= is_answered;
+            let again = std::mem::take(&mut state.looks_again) && trouble.is_none();
+            state.looks &= is_answered || again;
             state.is_decided(Ok(()));
             // Those in between without news are nobody's business.
             was_awaited || is_other || is_first || has_changed || !self.known.has_begun

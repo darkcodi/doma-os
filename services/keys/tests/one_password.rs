@@ -736,3 +736,38 @@ fn a_new_laptop_waits_for_the_other_computers_with_what_is_old() {
     carry(&on_pc, &mut there);
     assert_eq!(called(&on_pc, "Shop").len(), 1);
 }
+
+/// Somebody clicks into a field while a look goes on that nobody waited for. It has its list already, without the login of a moment ago. So it
+/// isn't over for them before the next one is.
+#[test]
+fn a_look_that_has_begun_too_early_isnt_the_one_that_somebody_waits_for() {
+    let pc = Computer::new("pc", app("service-early"));
+    let shop = pc
+        .app
+        .world()
+        .login("Shop", "https://shop.example", "sam", "one");
+    let (service, feed) = pc.starts();
+    turns_on(&service, &feed);
+    pc.app.world().set(&shop, "password", "two");
+    pc.app
+        .world()
+        .happens
+        .push(("ItemsGetAll", What::Slow(Duration::from_secs(1))));
+    service.one_password.wakes_up();
+    let begun = Instant::now();
+    while !pc.app.world().happens.is_empty() {
+        assert!(begun.elapsed() < Duration::from_secs(20), "nobody looks");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    pc.app
+        .world()
+        .login("New", "https://new.example", "sam", "from the phone");
+    let news = core(&service).watch();
+    assert!(Core::looks_elsewhere(&*service, "new.example"));
+    waits_for(
+        &news,
+        |event| matches!(event, Event::Status(status) if status.one_password != Standing::Looks),
+    );
+    assert_eq!(password(&service, "New"), "from the phone");
+    assert_eq!(password(&service, "Shop"), "two");
+}
