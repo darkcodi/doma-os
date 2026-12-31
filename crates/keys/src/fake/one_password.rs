@@ -15,6 +15,7 @@ fn vaults() -> Vec<Vault> {
         id: id.repeat(26),
         name: name.into(),
         items,
+        is_own: id == "p",
         is_left_out: false,
     };
     vec![vault("p", "Personal", 298), vault("t", "Family", 14)]
@@ -29,6 +30,7 @@ fn of_sam(now: Now) -> OnePassword {
         vaults: vaults(),
         last: None,
         waits: 0,
+        holds: 0,
         same: 0,
         stays: Vec::new(),
     }
@@ -40,6 +42,7 @@ const FIRST: Preview = Preview {
     same: 12,
     different: 4,
     put_away: 0,
+    only_here: 0,
 };
 
 pub(super) fn answer(state: &mut OnePassword, wish: Wish, now: Timestamp) -> Result<(), Refusal> {
