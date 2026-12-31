@@ -9,7 +9,7 @@ use crate::error::{Failure, Result};
 use crate::held::{self, Held};
 use crate::others::place::{Content, Home, Placed, copy, open, open_in, same_bytes, way};
 use crate::others::{Here, secrets};
-use crate::places::{Places, boot, write_whole};
+use crate::places::{Places, boot};
 use crate::service::{Loaded, News, Now, Service, Writer};
 use doma_guard::files::{Closed, Include};
 use doma_history::FileChange;
@@ -113,6 +113,11 @@ impl LeftOut {
         })
     }
 
+    /// Whether the first of the [sentences](LeftOut::sentences) is about an encrypted copy that no longer follows its file.
+    pub fn is_out_of_date(&self) -> bool {
+        self.sealed.values().any(|has_copy| *has_copy)
+    }
+
     /// What **Your changes** says about it.
     pub fn sentences(&self) -> Vec<String> {
         let mut all = Vec::new();
@@ -126,19 +131,7 @@ impl LeftOut {
         };
         let is = |many: bool| if many { "are" } else { "is" };
         let it = |many: bool| if many { "them" } else { "it" };
-        if let Some((names, many)) = of(&self.plain, true) {
-            all.push(format!(
-                "{names} {} protected now, so changes to {} stay out of your repository. It still has an older copy without encryption. In Explorer, turn on Encrypted for {}.",
-                is(many), it(many), it(many)
-            ));
-        }
-        if let Some((names, many)) = of(&self.plain, false) {
-            all.push(format!(
-                "{names} {} protected, so no copy goes into your repository. To include {}, turn on Encrypted for {} in Explorer.",
-                is(many), it(many), it(many)
-            ));
-        }
-        // Nobody may take that copy for a backup of what is here now.
+        // Nobody may take that copy for a backup of what is here now, so this comes first.
         if let Some((names, many)) = of(&self.sealed, true) {
             all.push(format!(
                 "{names} {} protected now, so the encrypted {} in your repository no longer {} {} and {} out of date. To update {}, turn Encrypted off and on again for {} in Explorer.",
@@ -149,6 +142,18 @@ impl LeftOut {
                 is(many),
                 it(many),
                 it(many)
+            ));
+        }
+        if let Some((names, many)) = of(&self.plain, true) {
+            all.push(format!(
+                "{names} {} protected now, so changes to {} stay out of your repository. It still has an older copy without encryption. In Explorer, turn on Encrypted for {}.",
+                is(many), it(many), it(many)
+            ));
+        }
+        if let Some((names, many)) = of(&self.plain, false) {
+            all.push(format!(
+                "{names} {} protected, so no copy goes into your repository. To include {}, turn on Encrypted for {} in Explorer.",
+                is(many), it(many), it(many)
             ));
         }
         if let Some((names, many)) = of(&self.sealed, false) {
@@ -183,12 +188,12 @@ impl Seen {
     }
 
     pub fn read(places: &Places) -> Seen {
-        let text = std::fs::read(Seen::path(places)).unwrap_or_default();
+        let text = places.read_own(&Seen::path(places)).unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
     pub fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&Seen::path(places), &serde_json::to_vec(self)?)
+        places.write_own(&Seen::path(places), &serde_json::to_vec(self)?)
     }
 
     /// This file is in the home folder now.
@@ -590,7 +595,8 @@ pub fn place(writer: &Writer, loaded: &Loaded, held: &mut Held) -> Result<Vec<St
                     continue;
                 }
             };
-            let done = if held.at(places, &path).is_some() {
+            let is_protected = held.at(places, &path).is_some();
+            let done = if is_protected {
                 let (hash, bytes) = copy.read().map_err(Failure::io(&path))?;
                 if !held.expects(&path, &hash) {
                     continue;
@@ -602,9 +608,6 @@ pub fn place(writer: &Writer, loaded: &Loaded, held: &mut Held) -> Result<Vec<St
                         mode: 0o600,
                     },
                 };
-                if folder_state(&kept, &path) != FolderState::Temporary {
-                    arrived.push(Include::Arrived { path: path.clone() });
-                }
                 with_the_owner.put(&path, content, from)
             } else {
                 match &copy {
@@ -620,12 +623,28 @@ pub fn place(writer: &Writer, loaded: &Loaded, held: &mut Held) -> Result<Vec<St
                     tracing::warn!("{path} stays in the repository, because it is protected here.");
                 }
                 Ok(_) => {
+                    // Until it is really here, the owner's word about it holds.
+                    if is_protected && folder_state(&kept, &path) != FolderState::Temporary {
+                        arrived.push(Include::Arrived { path: path.clone() });
+                    }
                     seen.here.insert(path.clone(), now.clone());
                     placed.push(path);
                 }
                 Err(failure) => tracing::warn!("{path} can't be written: {failure}"),
             }
         }
+    }
+    let opened = secrets::open_agreed(places, &loaded.computer, held);
+    let opened = opened.unwrap_or_else(|failure| {
+        tracing::warn!("Encrypted files stay in the repository: {failure}");
+        Vec::new()
+    });
+    for path in opened {
+        if folder_state(&kept, &path) != FolderState::Temporary {
+            arrived.push(Include::Arrived { path: path.clone() });
+        }
+        crate::written::note(&path);
+        placed.push(path);
     }
     held.say(writer.service, arrived);
     if !placed.is_empty() {
@@ -1014,10 +1033,12 @@ mod tests {
             left.sealed.insert(name.into(), true);
         }
         left.not_here.insert("~/.netrc".into());
+        assert!(left.is_out_of_date());
         assert_eq!(
-            left.sentences()[1..],
+            left.sentences(),
             [
                 "~/.ssh/a and 2 more are protected now, so the encrypted copies in your repository no longer follow them and are out of date. To update them, turn Encrypted off and on again for them in Explorer.",
+                "~/.config/gh is protected, so no copy goes into your repository. To include it, turn on Encrypted for it in Explorer.",
                 "~/.netrc from your repository isn't here. It is protected, and Doma writes nothing there without you."
             ]
         );

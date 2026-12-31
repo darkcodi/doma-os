@@ -52,6 +52,9 @@ pub struct FileChange {
     pub version: String,
     pub encrypted: bool,
     pub place: Place,
+    /// What Git calls this content, encrypted or not. Two looks that say the same are about the same content. Empty in the note of an older Doma.
+    #[serde(default)]
+    pub content: String,
 }
 
 /// What to do in the home folder. The owner has agreed to all of it.

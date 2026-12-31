@@ -86,7 +86,7 @@ impl Root {
     }
 
     /// For what takes only paths, in this process. It leads here, wherever the folder is by now.
-    pub(crate) fn way(&self) -> PathBuf {
+    pub fn way(&self) -> PathBuf {
         format!("/proc/self/fd/{}", self.folder.as_raw_fd()).into()
     }
 
@@ -122,7 +122,7 @@ impl Root {
     }
 
     /// Opens a folder, and makes what is missing of it.
-    pub(crate) fn make(&self, name: impl AsRef<Path>) -> Result<Root> {
+    pub fn make(&self, name: impl AsRef<Path>) -> Result<Root> {
         let name = name.as_ref();
         if let Some(there) = self.folder(name)? {
             return Ok(there);
@@ -172,7 +172,7 @@ impl Root {
     }
 
     /// Removes a file, a link or a folder with everything in it.
-    pub(crate) fn remove_all(&self, name: impl AsRef<Path>) -> Result<()> {
+    pub fn remove_all(&self, name: impl AsRef<Path>) -> Result<()> {
         let name = name.as_ref();
         let is_folder = self
             .stat(name)
@@ -187,7 +187,7 @@ impl Root {
         }
     }
 
-    pub(crate) fn names(&self) -> Result<Vec<OsString>> {
+    pub fn names(&self) -> Result<Vec<OsString>> {
         let mut names = Vec::new();
         for entry in Dir::read_from(&self.folder).map_err(at_os(&self.path))? {
             let entry = entry.map_err(at_os(&self.path))?;
@@ -207,7 +207,7 @@ impl Root {
     // What is in this very folder.
 
     /// About a link itself, and not about where it leads.
-    pub(crate) fn stat(&self, name: impl AsRef<Path>) -> rustix::io::Result<Stat> {
+    pub fn stat(&self, name: impl AsRef<Path>) -> rustix::io::Result<Stat> {
         rustix::fs::statat(&self.folder, name.as_ref(), AtFlags::SYMLINK_NOFOLLOW)
     }
 
@@ -294,7 +294,7 @@ impl Root {
     }
 
     /// Removes a file or link. Returns whether there was one.
-    pub(crate) fn remove(&self, name: impl AsRef<Path>) -> Result<bool> {
+    pub fn remove(&self, name: impl AsRef<Path>) -> Result<bool> {
         let name = name.as_ref();
         match rustix::fs::unlinkat(&self.folder, name, AtFlags::empty()) {
             Ok(()) => Ok(true),

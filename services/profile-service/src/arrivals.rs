@@ -32,12 +32,24 @@ pub fn incoming(service: &Service, is_owner: bool) -> Result<Incoming> {
     let loaded = writer.loaded()?;
     gather(&writer, &loaded)?;
     let repository = service.repository()?;
-    let (mut incoming, files) = repository.coming(&[], &*others::key_holder(service))?;
+    let holder = others::key_holder(service);
+    let (mut incoming, mut files) = repository.coming(&[], &*holder)?;
     let held = Held::now(service);
     let named = protected(&service.places, &held, &files);
+    let named: Vec<String> = named.map(|(path, _)| path.clone()).collect();
     if is_owner {
-        let asked = incoming.questions.iter().map(|question| &question.about);
-        held.were_named(service, named.iter().chain(asked).cloned().collect());
+        // A question names a file, too. What comes with the click depends on the answer.
+        for keep in ["there", "both"] {
+            let answers = incoming.questions.iter().map(|question| Answer {
+                question: question.id.clone(),
+                keep: keep.into(),
+            });
+            let answers: Vec<Answer> = answers.collect();
+            if !answers.is_empty() {
+                files.extend(repository.coming(&answers, &*holder)?.1);
+            }
+        }
+        held.were_named(service, &files);
     }
     incoming
         .differences
@@ -51,16 +63,18 @@ pub fn incoming(service: &Service, is_owner: bool) -> Result<Incoming> {
     Ok(incoming)
 }
 
-/// Where the protected ones of these files would go.
-fn protected(places: &Places, held: &Held, files: &[FileChange]) -> Vec<String> {
+/// The ones of these files that would go into a protected place, and where.
+fn protected<'f>(
+    places: &Places,
+    held: &Held,
+    files: &'f [FileChange],
+) -> impl Iterator<Item = (&'f String, &'f FileChange)> {
     let to = files.iter().filter_map(|file| match &file.place {
-        Place::Put => Some(&file.path),
-        Place::Beside(path) => Some(path),
+        Place::Put => Some((&file.path, file)),
+        Place::Beside(path) => Some((path, file)),
         Place::Leave | Place::LeftOut => None,
     });
-    to.filter(|path| held.at(places, path).is_some())
-        .cloned()
-        .collect()
+    to.filter(|(path, _)| held.at(places, path).is_some())
 }
 
 fn with_answers(service: &Service, answers: &[Answer]) -> Result<Incoming> {
@@ -135,9 +149,8 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
     let (coming, files) = repository.coming(answers, &*holder)?;
     // A click is about what the window has shown. A program can have changed the repository since.
     let unseen = protected(&service.places, &held, &files)
-        .into_iter()
-        .find(|path| agreed.is_some() || !held.was_named(service, path));
-    if let Some(path) = unseen {
+        .find(|(_, file)| agreed.is_some() || !held.was_named(service, file));
+    if let Some((path, _)) = unseen {
         return Err(Failure::new(
             "needs-answer",
             format!(
@@ -174,9 +187,12 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
             ));
         }
         Outcome::Got(got) => {
-            // What is left over from the last time isn't among those that were shown.
+            // What is left over from the last time isn't among those that were shown, and neither is what has come since a moment ago.
             let mut new = got.files;
-            new.retain(|file| files.iter().any(|shown| shown.path == file.path));
+            let is_shown = |file: &FileChange, shown: &FileChange| {
+                (&shown.path, &shown.content) == (&file.path, &file.content)
+            };
+            new.retain(|file| files.iter().any(|shown| is_shown(file, shown)));
             expect(&writer, &repository, &mut held, &new);
             (Some(got.version), got.notes)
         }
@@ -210,15 +226,7 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
 fn expect(writer: &Writer, repository: &Repository, held: &mut Held, files: &[FileChange]) {
     let places = &writer.service.places;
     let mut all = Vec::new();
-    for file in files {
-        let to = match &file.place {
-            Place::Put => &file.path,
-            Place::Beside(path) => path,
-            Place::Leave | Place::LeftOut => continue,
-        };
-        if held.at(places, to).is_none() {
-            continue;
-        }
+    for (to, file) in protected(places, held, files) {
         match repository.read(&file.version, &file.stored) {
             Ok(Some(bytes)) => all.push(Include::Expect {
                 path: to.clone(),

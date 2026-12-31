@@ -6,9 +6,10 @@
 
 use super::open::chosen_setup;
 use super::place::{folder_in, way};
-use crate::places::{Places, set_local, write_whole};
+use crate::places::{Places, set_local};
 use crate::{Failure, Result};
 use doma_guard::files::Closed;
+use doma_history::Root;
 use doma_profile::{Change, Computers, Profile};
 use doma_snapshot::Snapshot;
 use std::path::{Path, PathBuf};
@@ -87,9 +88,14 @@ pub fn is_done(places: &Places) {
 /// Every program can write such a note. So it says nothing about files that a change of the build never touches, and `closed` what is protected.
 pub fn take_back_interrupted(places: &Places, closed: impl FnOnce() -> Closed) -> Result<bool> {
     let path = note(places);
-    let text = match std::fs::read(&path) {
+    let text = match places.read_own(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        // A link. Doma makes none.
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+            is_done(places);
+            return Ok(false);
+        }
         Err(error) => return Err(Failure::io(&path)(error)),
     };
     let note = serde_json::from_slice::<Note>(&text).ok();
@@ -127,8 +133,10 @@ pub fn use_here(places: &Places, profile: &mut Profile, snapshot: &Snapshot) -> 
     files.push(LOCK.into());
     files.sort();
     files.dedup();
+    // The note lies open, so what is in it comes from the profile itself, and not from where a link leads.
+    let folder = Root::open(&places.active())?;
     let before = files.into_iter().map(|path| {
-        let now = content(&places.active().join(&path))?;
+        let now = folder.read_linked(&path)?;
         Ok((path, now))
     });
     let before: Then = before.collect::<Result<_>>()?;
@@ -137,7 +145,7 @@ pub fn use_here(places: &Places, profile: &mut Profile, snapshot: &Snapshot) -> 
         before: before.clone(),
         build: super::local_build(places),
     })?;
-    write_whole(&note(places), &text)?;
+    places.write_own(&note(places), &text)?;
     let written = replace(&places.active().join(LOCK), &snapshot.folder.join(LOCK))
         .and_then(|()| Ok(edited.save()?));
     if let Err(failure) = written {

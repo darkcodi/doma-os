@@ -698,7 +698,7 @@ const LOCAL: &str = "A folder on this computer";
 
 /// A Doma build in a folder on this computer, which no profile can name.
 pub fn local_build(places: &crate::places::Places) -> Option<String> {
-    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    let text = places.local_text();
     let local: toml::Table = toml::from_str(&text).ok()?;
     Some(local.get("build")?.as_str()?.to_owned())
 }
@@ -810,6 +810,8 @@ pub async fn recover(service: &Arc<Service>, words: OwnedFd) -> Result<()> {
         let arrived = there.into_iter().map(|path| Include::Arrived { path });
         held.say(&known, arrived.collect());
         let differ = secrets::open_files(here, &held)?;
+        // By now, nothing encrypts them anew any more.
+        held.say(&known, agreed.later(here)?);
         if !differ.is_empty() {
             tracing::info!(
                 "Other files stay in place of encrypted ones: {}",
