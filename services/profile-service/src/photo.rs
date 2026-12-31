@@ -4,7 +4,7 @@
 //! it with the owner's rights. `doma-picture-reader` does that once, for the pixels that the sign-in shows.
 
 use crate::error::{Failure, Result};
-use crate::own::read_file;
+use crate::own::Outside;
 use crate::places::Places;
 use crate::upkeep::write_for_all;
 use doma_profile::{
@@ -52,7 +52,7 @@ pub struct Photos(BTreeMap<String, Option<Vec<u8>>>);
 impl Photos {
     /// Notes what a change does to the photos. Returns whether that was all of it: a photo is no setting, and a drawing is
     /// one.
-    pub fn take(&mut self, places: &Places, profile: &Profile, change: &Change) -> Result<bool> {
+    pub fn take(&mut self, outside: &Outside, profile: &Profile, change: &Change) -> Result<bool> {
         let (value, computers) = match change {
             Change::Set {
                 key,
@@ -63,7 +63,7 @@ impl Photos {
             _ => return Ok(false),
         };
         let file = value.and_then(Json::as_str).and_then(|path| match path {
-            _ if path.starts_with("~/") => Some((places.at_home(path), path)),
+            _ if path.starts_with("~/") => Some((outside.places().at_home(path), path)),
             _ if path.starts_with('/') => Some((PathBuf::from(path), path)),
             _ => None,
         });
@@ -74,7 +74,7 @@ impl Photos {
                 if std::fs::metadata(&file).is_ok_and(|about| about.len() > PHOTO_LARGEST as u64) {
                     return Err(Failure::refused("This photo is too large."));
                 }
-                let bytes = read_file(&file, named)?;
+                let bytes = outside.read(&file, named)?;
                 check_photo(&bytes).map_err(Failure::refused)?;
                 Some(bytes)
             }

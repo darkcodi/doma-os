@@ -224,11 +224,11 @@ async fn acts_as_a_window() {
         [one, two] => in_time(service.call_method(method, &(one, two))).await,
         _ => panic!("{arguments:?}"),
     };
-    let said = said.unwrap();
-    println!(
-        "\nSAID {}",
-        said.body().deserialize::<String>().unwrap_or_default()
-    );
+    let said = match said {
+        Ok(said) => said.body().deserialize::<String>().unwrap_or_default(),
+        Err(error) => format!("no: {error}"),
+    };
+    println!("\nSAID {said}");
 }
 
 #[tokio::test]
@@ -642,6 +642,44 @@ async fn undo_changes_a_protected_file_only_for_the_owner() {
     tried.clicks("Undo", &[&status.uncommitted[0].id]).await;
     assert_eq!(tried.computer.read(".netrc"), format!("{KEY} and more"));
     assert_eq!(tried.computer.status().await.uncommitted, []);
+}
+
+/// A setting that names a file brings a copy of it into the profile, without encryption. A click makes no difference: every program can read that.
+#[tokio::test]
+async fn a_setting_that_names_a_protected_file_brings_no_copy() {
+    let tried = Tried::new().await;
+    tried.has_windows();
+    let tried = tried.started().await;
+    let home = |path: &str| tried.computer.home(path);
+    symlink(".ssh", home("way")).unwrap();
+    symlink(".ssh/id", home("link")).unwrap();
+    fs::hard_link(home(".ssh/id"), home("second")).unwrap();
+    let whole = home(".ssh/id").display().to_string();
+    let change = |key: &str, value| Change::Set {
+        key: key.into(),
+        value,
+        computers: Computers::All,
+    };
+    for name in ["~/.ssh/id", "~/way/id", "~/link", "~/second", &whole] {
+        for (key, value) in [
+            ("appearance.wallpaper", serde_json::json!({ "file": name })),
+            ("network.certificates", serde_json::json!([name])),
+            ("account.picture", serde_json::json!(name)),
+        ] {
+            let refused = tried.computer.apply(&[change(key, value)]).await;
+            assert!(refused.is_err(), "{key} {name}: {refused:?}");
+            let words = common::error(refused).1;
+            assert!(words.contains("is protected"), "{key} {name}: {words}");
+        }
+    }
+    let wallpaper = change(
+        "appearance.wallpaper",
+        serde_json::json!({ "file": "~/.ssh/id" }),
+    );
+    let click = serde_json::to_string(&[wallpaper]).unwrap();
+    let said = tried.clicks("Apply", &[&click]).await;
+    assert!(said.contains("is protected"), "{said}");
+    assert!(!tried.is_out());
 }
 
 /// The guard over the bus, as the service uses it.

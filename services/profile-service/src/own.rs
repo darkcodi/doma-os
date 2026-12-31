@@ -10,6 +10,7 @@ use crate::photo::{self, Photos};
 use crate::places::{Places, set_local};
 use crate::service::{Loaded, News, Service};
 use doma_bus::types::{Applied, Computer};
+use doma_guard::files::Closed;
 use doma_history::Repository;
 use doma_profile::{
     Activation, Change, Computers, Difference, Format, Hardware, Kind, PICTURE_KEY, Place, Problem,
@@ -320,6 +321,7 @@ pub(crate) fn change_with(
         Agreed::Window(window) => crate::automatic::begin(service, Some(window.clone())),
         _ => None,
     };
+    let outside = Outside::of(service);
     let mut copies = Copies::default();
     let mut photos = Photos::default();
     // From the disk, because somebody may have edited a file a moment ago.
@@ -350,10 +352,10 @@ pub(crate) fn change_with(
         {
             return Err(Failure::refused(format!("{path} isn't a regular file.")));
         }
-        if photos.take(places, &profile, &change)? {
+        if photos.take(&outside, &profile, &change)? {
             continue;
         }
-        copies.bring_in(places, &mut change)?;
+        copies.bring_in(&outside, &mut change)?;
         let edited = match profile.apply(&change) {
             Ok(edited) => edited,
             Err(problems) => {
@@ -634,7 +636,7 @@ impl Copies {
     }
 
     /// Copies every file that the change names outside of the profile to `assets/`, and names the copy instead.
-    fn bring_in(&mut self, places: &Places, change: &mut Change) -> Result<()> {
+    fn bring_in(&mut self, outside: &Outside, change: &mut Change) -> Result<()> {
         let Change::Set { key, value, .. } = change else {
             return Ok(());
         };
@@ -643,11 +645,11 @@ impl Copies {
             let inside = key.strip_prefix(entry.key.as_str());
             let Some(inside) = inside else { continue };
             match (inside.strip_prefix('.'), &entry.value) {
-                (None, kind) if inside.is_empty() => return self.look_in(places, kind, value),
+                (None, kind) if inside.is_empty() => return self.look_in(outside, kind, value),
                 (Some(name), Kind::Table { fields, .. }) => {
                     let field = fields.iter().find(|field| field.key == name);
                     if let Some(field) = field {
-                        return self.look_in(places, &field.value, value);
+                        return self.look_in(outside, &field.value, value);
                     }
                 }
                 _ => {}
@@ -656,21 +658,21 @@ impl Copies {
         Ok(())
     }
 
-    fn look_in(&mut self, places: &Places, kind: &Kind, value: &mut Json) -> Result<()> {
+    fn look_in(&mut self, outside: &Outside, kind: &Kind, value: &mut Json) -> Result<()> {
         match (kind, value) {
             (Kind::Text { format }, Json::String(path)) if format.names_file(path) => {
-                if let Some(copy) = self.copy(places, path)? {
+                if let Some(copy) = self.copy(outside, path)? {
                     *path = copy;
                 }
                 Ok(())
             }
             (Kind::List { of, .. }, Json::Array(items)) => items
                 .iter_mut()
-                .try_for_each(|item| self.look_in(places, of, item)),
+                .try_for_each(|item| self.look_in(outside, of, item)),
             (Kind::Table { fields, .. }, Json::Object(table)) => {
                 fields.iter().try_for_each(|field| {
                     let value = table.get_mut(&field.key);
-                    value.map_or(Ok(()), |value| self.look_in(places, &field.value, value))
+                    value.map_or(Ok(()), |value| self.look_in(outside, &field.value, value))
                 })
             }
             _ => Ok(()),
@@ -678,7 +680,8 @@ impl Copies {
     }
 
     /// The path in the profile that this file has from now on. `None` if it is a path in the profile already.
-    fn copy(&mut self, places: &Places, path: &str) -> Result<Option<String>> {
+    fn copy(&mut self, outside: &Outside, path: &str) -> Result<Option<String>> {
+        let places = outside.places();
         let from = match path {
             _ if path.starts_with("~/") => places.at_home(path),
             _ if path.starts_with('/') => PathBuf::from(path),
@@ -689,7 +692,7 @@ impl Copies {
         {
             return Ok(Some(inside.to_owned()));
         }
-        let bytes = read_file(&from, path)?;
+        let bytes = outside.read(&from, path)?;
         let name = from
             .file_name()
             .and_then(|name| name.to_str())
@@ -790,8 +793,34 @@ fn remove_copies<'a>(places: &Places, paths: impl Iterator<Item = &'a String>) {
     }
 }
 
+/// Files outside of the profile that a change names, such as a photo for the wallpaper. What is copied from there lies open in the profile, and any
+/// program can ask for a change. So a protected file isn't read, whoever asks: the owner can give away a copy in Explorer.
+pub struct Outside<'a> {
+    service: &'a Service,
+    /// Only asked for once a change names a file.
+    held: std::cell::OnceCell<Held>,
+}
+
+impl<'a> Outside<'a> {
+    pub fn of(service: &'a Service) -> Outside<'a> {
+        Outside {
+            service,
+            held: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub fn places(&self) -> &'a Places {
+        &self.service.places
+    }
+
+    pub fn read(&self, path: &Path, named: &str) -> Result<Vec<u8>> {
+        let held = self.held.get_or_init(|| Held::now(self.service));
+        read_file(path, named, &held.closed)
+    }
+}
+
 /// Reads an ordinary file that the owner chose, through a link if it is one.
-pub(crate) fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
+fn read_file(path: &Path, named: &str, closed: &Closed) -> Result<Vec<u8>> {
     use std::os::unix::fs::OpenOptionsExt;
     let shown = named.escape_debug();
     let open = std::fs::File::options()
@@ -808,6 +837,12 @@ pub(crate) fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
     };
     if !file.metadata().map_err(Failure::io(path))?.is_file() {
         return Err(Failure::refused(format!("{shown} isn't an ordinary file.")));
+    }
+    // Only now is it sure which file this is.
+    if closed.opened(&file).map_err(Failure::io(path))?.is_some() {
+        return Err(Failure::refused(format!(
+            "{shown} is protected, and every program could open the copy in your profile. Copy it to another folder in Explorer first."
+        )));
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(Failure::io(path))?;
