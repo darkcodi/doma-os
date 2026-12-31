@@ -10,7 +10,7 @@ use doma_firefox::{Key, Known, Part, Settings, Value};
 
 const SETTING: &str = "browser.content.full-zoom";
 
-/// As Firefox 153 to 163 make it.
+/// As Firefox 162 and 163 make it. ESR 153 has it without a `-wal`, so there it is unknown.
 pub const FORM: Form = Form {
     user_version: 6,
     cookie: 6,
