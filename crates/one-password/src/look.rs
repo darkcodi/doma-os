@@ -452,12 +452,18 @@ fn vaults(list: &List, left_out: &BTreeSet<String>) -> Vec<Vault> {
             items: 0,
             is_own: list.own.iter().any(|own| own == line.key.vault()),
             is_left_out: left_out.contains(line.key.vault()),
-            // The number of an account is that of its own vault, which gets what is new.
-            takes_new: line.key.vault() == list.account,
+            takes_new: false,
         });
         vault.items += 1;
     }
-    vaults.into_values().collect()
+    // The built-in one has the number of the account. A service account sees one that isn't, and then only that.
+    let is_only_one = vaults.len() == 1;
+    let all = vaults.into_values();
+    all.map(|vault| Vault {
+        takes_new: vault.id == list.account || is_only_one,
+        ..vault
+    })
+    .collect()
 }
 
 struct Look<'a> {
@@ -1362,6 +1368,7 @@ impl Look<'_> {
         let item = self.ask().write(&write)?;
         self.outcome.went += 1;
         self.known.did(Much::NewHere, id, self.now);
+        self.outcome.same += 1;
         self.takes_answer(id, None, &item, &entry.sums(), false)
     }
 
@@ -1396,7 +1403,7 @@ impl Look<'_> {
         let same = linked
             .iter()
             .filter(|(key, _)| self.known.items.contains_key(*key));
-        self.outcome.same = same.count();
+        self.outcome.same += same.count();
         let title = |id: &Id| {
             let key = linked
                 .iter()

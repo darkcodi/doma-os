@@ -5,7 +5,7 @@ use doma_keys::door::Peer;
 use doma_keys_service::guard::Asks;
 use doma_keys_service::service::{Service, Setup, Times};
 use doma_keys_service::shelf::{self, Shelf};
-use doma_keys_service::{apps, door_of_owner, firefox, gate, lock, ssh};
+use doma_keys_service::{apps, door_of_owner, firefox, gate, lock, one_password, ssh};
 use std::error::Error;
 use std::os::unix::net::UnixListener;
 use std::process::ExitCode;
@@ -113,6 +113,14 @@ fn run(kept: Vec<(String, std::os::fd::OwnedFd)>) -> Result<(), Box<dyn Error>> 
     std::thread::Builder::new()
         .name("signing".into())
         .spawn(move || ssh::settings(for_git, std::path::Path::new(ssh::FOR_GIT)))?;
+    // Nor one of these: whatever is wrong with it, every entry is still here.
+    if let Some(folder) = doma_keys::door::folder() {
+        let place = folder.join(doma_keys::one_password::SOCKET);
+        let service = service.clone();
+        std::thread::Builder::new()
+            .name("1password".into())
+            .spawn(move || one_password::serve(&service, &place))?;
+    }
     let for_apps = service.clone();
     // Not one of those that end the service: without it, everything but the passwords of apps works.
     std::thread::Builder::new()

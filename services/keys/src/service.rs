@@ -8,6 +8,7 @@ use crate::core::{Here, Open};
 use crate::desk::Desk;
 use crate::disk::{self, Disk};
 use crate::guard::Asks;
+use crate::one_password::Part;
 use crate::own::{HERE, Own};
 use crate::saved::Saved;
 use crate::shelf::Shelf;
@@ -79,6 +80,8 @@ pub struct Times {
     pub ended: Duration,
     /// Somebody has opened it, and no session has come: PAM has said yes, and the session couldn't start.
     pub no_session: Duration,
+    /// Until the entries of the other computers are here. They can have something newer that 1Password doesn't know.
+    pub others: Duration,
     /// What a wrong password costs after three of them. Each further one takes twice as long, up to [`Times::LONGEST_WAIT`] of these.
     pub wrong: Duration,
 }
@@ -96,6 +99,7 @@ impl Default for Times {
             password: Duration::from_secs(120),
             ended: Duration::from_secs(3),
             no_session: Duration::from_secs(120),
+            others: Duration::from_secs(20),
             wrong: Duration::from_millis(500),
         }
     }
@@ -171,6 +175,8 @@ pub struct Service {
     buses: UnboundedSender<OwnedFd>,
     /// How often somebody has signed in or opened it.
     opened: AtomicU64,
+    /// Keeps it the same as 1Password.
+    pub one_password: Part,
     me: Weak<Service>,
 }
 
@@ -266,10 +272,12 @@ impl Service {
     ) -> std::io::Result<(Arc<Service>, UnboundedReceiver<OwnedFd>)> {
         let disk = Disk::at(&setup.folder)?;
         let found = look(&disk);
+        let one_password = Part::new()?;
         let (buses, comes) = unbounded_channel();
         let service = Arc::new_cyclic(|me| Service {
             me: me.clone(),
             opened: AtomicU64::new(0),
+            one_password,
             buses,
             covers: Notify::new(),
             setup,
@@ -384,7 +392,19 @@ impl Service {
         self.feeds().retain(|feed| feed.send(event.clone()));
     }
 
+    /// It has opened, or it closes.
+    pub(crate) fn one_password_follows(&self) {
+        let own = {
+            let inside = self.inside();
+            let people = inside.people.as_ref();
+            let people = people.filter(|_| inside.closing.is_none());
+            people.map(|people| people.own.clone())
+        };
+        self.one_password.follows(own);
+    }
+
     pub(crate) fn tell_state(&self) {
+        self.one_password_follows();
         let status = self.status();
         self.desk.hears_of_1password(&status);
         self.tell(&Event::Status(status));
@@ -395,6 +415,7 @@ impl Service {
 
     pub fn status(&self) -> Status {
         let mut status = self.inside().status(&self.setup.computer);
+        status.one_password = self.one_password.standing();
         if status.problem.is_empty() && self.guard.is_away() {
             status.problem = NO_GUARD.into();
         }
@@ -875,6 +896,8 @@ impl Service {
             inside.closing = Some(inside.turn);
             inside.turn
         };
+        // Before anything else, because there is a password in the memory of another program, too.
+        self.one_password_follows();
         self.desk.close_all();
         if !self.feeds().is_empty() {
             self.tell(&Event::Closing);

@@ -237,7 +237,8 @@ pub enum Job {
     Write(Write),
     /// The answer to [`Said::WantsApp`]: a connection to the app of 1Password comes along as a file, or there is none, and why.
     App { why_not: Option<Trouble> },
-    /// There was no network. [`Said::Network`] once there is another one. The next job ends the waiting, and then no answer comes.
+    /// There was no network. [`Said::Network`] once there is another one. The next job ends the waiting, and then it comes in front of the
+    /// answer to that one and says nothing.
     WaitForNetwork,
 }
 

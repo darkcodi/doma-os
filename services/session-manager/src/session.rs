@@ -1623,6 +1623,11 @@ impl Session {
                     tokio::spawn(async move { logind.set_locked(locked).await });
                 }
             }
+            Effect::IdleChanged(idle) => {
+                if let Some(logind) = self.logind.clone() {
+                    tokio::spawn(async move { logind.set_idle(idle).await });
+                }
+            }
             Effect::BuildChanged(build) => {
                 tracing::info!("the desktop runs from {}", build.display());
                 self.view().build = build;

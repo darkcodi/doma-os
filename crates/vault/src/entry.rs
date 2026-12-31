@@ -249,6 +249,12 @@ impl Entry {
         self.elsewhere.get(name)
     }
 
+    /// Every note of that kind, by its name.
+    pub fn all_elsewhere(&self) -> impl Iterator<Item = (&str, &Elsewhere)> {
+        let all = self.elsewhere.iter();
+        all.map(|(name, note)| (name.as_str(), note))
+    }
+
     /// Remembers something about the same item somewhere else. An older version than the one that is there changes nothing.
     pub fn note_elsewhere(&mut self, name: &str, version: u64, text: &str) {
         let new = Elsewhere {

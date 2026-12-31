@@ -145,6 +145,12 @@ pub fn test() {
     let shows_no_password = !journal(UNIT).contains("sesame") && !journal(UNIT).contains("amber");
     assert!(shows_no_password, "a password is in the journal");
 
+    subtest("1Password can be turned on, and nothing of it runs before that");
+    machine().succeed("systemctl is-active doma-keys-1password.socket");
+    machine().succeed("! systemctl is-active -q doma-keys-1password.service");
+    // Started by the session, and known to the guard.
+    wait_for_line(UNIT, "The way to the app of 1Password is there");
+
     subtest("Without the part on the desktop, it still hears that the screen is locked");
     // It starts again by itself, so it may do that only afterwards.
     and_it_says("Locked", || {

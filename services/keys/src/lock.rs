@@ -26,6 +26,8 @@ trait Manager {
     fn session_new(&self, id: String, path: OwnedObjectPath) -> zbus::Result<()>;
     #[zbus(signal)]
     fn session_removed(&self, id: String, path: OwnedObjectPath) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(
@@ -39,6 +41,8 @@ trait Session {
     fn state(&self) -> zbus::Result<String>;
     #[zbus(property(emits_changed_signal = "false"))]
     fn locked_hint(&self) -> zbus::Result<bool>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn idle_hint(&self) -> zbus::Result<bool>;
 }
 
 /// The sessions of the owner in which somebody works, on the screen or over SSH.
@@ -72,6 +76,20 @@ async fn is_locked(bus: &Connection, session: &OwnedObjectPath) -> bool {
     session.await.unwrap_or(false)
 }
 
+/// Whether anybody uses one of these. **If nobody says so, somebody does.**
+async fn is_somebody_there(bus: &Connection, own: &[OwnedObjectPath]) -> bool {
+    for session in own {
+        let is_idle = async {
+            let session = SessionProxy::builder(bus).path(session.clone());
+            session.build().await?.idle_hint().await
+        };
+        if !is_idle.await.unwrap_or(false) && !is_locked(bus, session).await {
+            return true;
+        }
+    }
+    own.is_empty()
+}
+
 /// Whether each of these has a locked screen. One over SSH has none, so somebody is there.
 async fn are_locked(bus: &Connection, sessions: &[OwnedObjectPath]) -> bool {
     for session in sessions {
@@ -97,12 +115,26 @@ fn has_locked(message: &message::Message) -> Option<OwnedObjectPath> {
     bool::try_from(is_locked).ok()?.then(|| path.into())
 }
 
+/// Whether a session says something else about who is there.
+fn is_about_somebody(message: &message::Message) -> bool {
+    let changed = zbus::fdo::PropertiesChanged::from_message(message.clone());
+    let changed = changed.as_ref().and_then(|changed| changed.args().ok());
+    changed.is_some_and(|changed| {
+        let is_new = |name| {
+            changed.changed_properties.contains_key(name)
+                || changed.invalidated_properties.contains(&name)
+        };
+        is_new("IdleHint") || is_new("LockedHint")
+    })
+}
+
 /// Until the system bus is gone. Then the service has to start again, and systemd has the key.
 pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Result<()> {
     let owner = service.setup.owner_id;
     let manager = ManagerProxy::new(&bus).await?;
     let mut removed = manager.receive_session_removed().await?;
     let mut new = manager.receive_session_new().await?;
+    let mut sleeps = manager.receive_prepare_for_sleep().await?;
     let changes = MatchRule::builder()
         .msg_type(message::Type::Signal)
         .sender("org.freedesktop.login1")
@@ -119,6 +151,8 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
             lock(&service);
         }
     }
+    let one_password = &service.one_password;
+    one_password.somebody_is_there(is_somebody_there(&bus, &own).await);
     let mut had_session = !own.is_empty();
     let mut opened = service.times_opened();
     let mut until = None;
@@ -150,12 +184,19 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
         tokio::select! {
             Some(_) = removed.next() => {}
             Some(_) = new.next() => {}
+            Some(sleeps) = sleeps.next() => {
+                if sleeps.args().is_ok_and(|sleeps| !sleeps.start) {
+                    one_password.wakes_up();
+                }
+                continue;
+            }
             Some(message) = changes.next() => {
-                let session = message.ok().as_ref().and_then(has_locked);
-                match session {
+                let message = message.ok();
+                match message.as_ref().and_then(has_locked) {
                     Some(session) if own.contains(&session) => lock(&service),
                     // A session that was too new for the list.
                     Some(_) => {}
+                    None if message.as_ref().is_some_and(is_about_somebody) => {}
                     None => continue,
                 }
             }
@@ -181,6 +222,7 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
         if before.iter().any(|session| !own.contains(session)) && are_locked(&bus, &own).await {
             lock(&service);
         }
+        one_password.somebody_is_there(is_somebody_there(&bus, &own).await);
     }
 }
 

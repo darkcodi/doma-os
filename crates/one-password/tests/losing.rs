@@ -4,7 +4,7 @@
 #[allow(dead_code)]
 mod world;
 
-use doma_keys::one_password::{Fate, Got, Item, Key, List, Sort, Trouble, Why, Write};
+use doma_keys::one_password::{Fate, Got, Item, Key, List, MARK, Sort, Trouble, Why, Write};
 use doma_keys::{Id, Kind, NewEntry, Secret, field};
 use doma_one_password::{Applied, Entry, Here, Kept, Known, Short, Step, There, id_for, look};
 use doma_vault::{InMemory, Stamp, Vault};
@@ -399,6 +399,56 @@ fn c04_brought_back_while_it_goes_into_the_archive() {
     assert_eq!(pc.called("Shop").len(), 1);
     assert!(!phone.item(&key).is_archived || titled(&phone, "Shop") == 1);
     assert!(!pc.is_put_away(&id));
+}
+
+/// The phone has put a login into the archive, and somebody deletes it here, too. Who brings it back later has it everywhere again, whether or
+/// not Doma has looked in between.
+#[test]
+fn c07_brought_back_after_the_phone_had_archived_it() {
+    for looks_between in [true, false] {
+        let (mut phone, mut pc, key, id) = both();
+        phone.archive(&key, true);
+        pc.look(&mut phone).unwrap();
+        assert!(pc.is_put_away(&id));
+        pc.delete(&mut phone, &id, true);
+        if looks_between {
+            pc.look(&mut phone).unwrap();
+        }
+        pc.delete(&mut phone, &id, false);
+        assert!(!pc.is_put_away(&id), "Firefox offers it at once");
+        settle(&mut phone, &mut [&mut pc]);
+        assert_eq!(pc.one("Shop"), id);
+        assert!(!pc.is_put_away(&id));
+        let new = pc.key(&id).unwrap();
+        assert_ne!(new, key);
+        assert_eq!(phone.password(&new), "one");
+        // The one from before stays where the phone has put it, and nobody sees it twice.
+        assert!(phone.item(&key).is_archived);
+        assert_eq!(titled(&phone, "Shop"), 1);
+    }
+}
+
+/// The same, and the laptop sees the new item before it hears that anybody has deleted anything.
+#[test]
+fn c08_what_the_phone_had_archived_comes_back_once_on_both_computers() {
+    for hears_of_it in [true, false] {
+        let (mut phone, mut pc, key, id) = both();
+        let mut laptop = Pc::new("laptop");
+        laptop.look(&mut phone).unwrap();
+        phone.archive(&key, true);
+        pc.look(&mut phone).unwrap();
+        laptop.look(&mut phone).unwrap();
+        pc.delete(&mut phone, &id, true);
+        if hears_of_it {
+            meet(&mut pc, &mut laptop);
+        }
+        pc.delete(&mut phone, &id, false);
+        pc.look(&mut phone).unwrap();
+        laptop.look(&mut phone).unwrap();
+        settle(&mut phone, &mut [&mut pc, &mut laptop]);
+        assert_eq!((pc.one("Shop"), laptop.one("Shop")), (id.clone(), id));
+        assert_eq!(titled(&phone, "Shop"), 1);
+    }
 }
 
 /// The laptop deletes a login and is off for a month. The phone has given it another password since then, and uses it every day.
@@ -1121,4 +1171,94 @@ fn b05_what_nobody_can_list_isnt_deleted() {
     let mut there = Late(&mut phone, list, keys);
     let done = look(&mut pc, &mut there, &mut known, &mut kept, now).unwrap();
     assert_eq!((done.went, done.stays), (0, Vec::new()));
+}
+
+/// The phone copies a login for a second account, and that one again for a third. All of them have the number of the entry of the first one in
+/// them, which was deleted meanwhile. It stays deleted, and stays what it was.
+#[test]
+fn g04_a_copy_of_a_copy_never_takes_the_place_of_what_was_deleted() {
+    for deletes_here in [true, false] {
+        let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
+        phone.login("Other", "https://other.example", "sam", "x");
+        let id = pc.login(&mut phone, "Shop", "https://shop.example", "sam", "one");
+        pc.look(&mut phone).unwrap();
+        let first = pc.key(&id).unwrap();
+        let copy = |phone: &mut Phone, key: &Key, user: &str| {
+            let copy = phone.copy(key);
+            phone.set(&copy, "username", user);
+            phone.set(&copy, "password", &format!("that of {user}"));
+            copy
+        };
+        let second = copy(&mut phone, &first, "kim");
+        pc.look(&mut phone).unwrap();
+        match deletes_here {
+            true => pc.delete(&mut phone, &id, true),
+            false => phone.delete(&first, true),
+        }
+        pc.look(&mut phone).unwrap();
+        copy(&mut phone, &second, "lou");
+        settle(&mut phone, &mut [&mut pc]);
+        assert!(pc.entries[&id].entry.deleted().is_some());
+        assert_eq!(
+            (pc.text(&id, field::USER), pc.text(&id, field::PASSWORD)),
+            ("sam", "one")
+        );
+        assert_eq!((pc.called("Shop").len(), titled(&phone, "Shop")), (2, 2));
+    }
+}
+
+/// It moves away and comes back out of **Recently Deleted**, with its number from before. Then the phone puts it into the archive.
+#[test]
+fn g05_the_archive_counts_for_one_that_has_its_number_from_before() {
+    let (mut phone, mut pc, key, id) = both();
+    let moved = phone.move_to(&key, SECOND);
+    settle(&mut phone, &mut [&mut pc]);
+    assert_eq!(pc.key(&id), Some(moved.clone()));
+    phone.delete(&moved, true);
+    settle(&mut phone, &mut [&mut pc]);
+    phone.delete(&key, false);
+    settle(&mut phone, &mut [&mut pc]);
+    let own = pc.one("Shop");
+    phone.archive(&key, true);
+    settle(&mut phone, &mut [&mut pc]);
+    assert!(pc.is_put_away(&own), "Firefox still offers it");
+}
+
+/// Two entries for one item have become one, such as after an old backup, and the item has the number of the one that gave way in it. The phone
+/// moves it to another vault.
+#[test]
+fn g06_an_item_with_the_number_of_an_entry_that_gave_way_isnt_deleted() {
+    let (mut phone, mut pc, key, id) = both();
+    let gave_way = pc.login(&mut phone, "Shop", "https://shop.example", "sam", "one");
+    pc.entries.get_mut(&gave_way).unwrap().notes = pc.entries[&id].notes.clone();
+    pc.delete(&mut phone, &gave_way, true);
+    phone.change(&key, |thing| {
+        let mark = piece(MARK, Sort::Text, gave_way.as_str());
+        thing.item.pieces.push(mark);
+    });
+    settle(&mut phone, &mut [&mut pc]);
+    let moved = phone.move_to(&key, SECOND);
+    settle(&mut phone, &mut [&mut pc]);
+    assert_eq!((pc.one("Shop"), pc.key(&id)), (id, Some(moved.clone())));
+    assert!(!phone.item(&moved).is_archived, "a login in use");
+}
+
+/// The same, and the one that gave way knows its item as gone. Whoever deletes the other one has deleted it.
+#[test]
+fn g07_deleted_stays_deleted_beside_an_entry_that_gave_way() {
+    let (mut phone, mut pc, key, id) = both();
+    // One of them has a smaller number.
+    for _ in 0..4 {
+        let gave_way = pc.login(&mut phone, "Shop", "https://shop.example", "sam", "one");
+        let mut notes = pc.entries[&id].notes.clone();
+        notes.insert(doma_one_password::STATE.into(), (1, "gone".into()));
+        pc.entries.get_mut(&gave_way).unwrap().notes = notes;
+        pc.delete(&mut phone, &gave_way, true);
+    }
+    assert!(pc.entries.keys().next() < Some(&id));
+    pc.look(&mut phone).unwrap();
+    pc.delete(&mut phone, &id, true);
+    settle(&mut phone, &mut [&mut pc]);
+    assert!(pc.called("Shop").is_empty());
+    assert!(phone.item(&key).is_archived);
 }

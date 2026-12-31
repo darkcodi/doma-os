@@ -780,6 +780,8 @@ impl Keys {
         self.status = Some(status);
         if was_open && self.is_open() && before != self.status.as_ref().map(|new| new.one_password)
         {
+            // What is being read may be from before, and would take the place of the new state.
+            self.reads_again |= self.is_reading;
             match self.has_1password() {
                 true => own(cx, Request::OnePassword(Asks1Password::State), |answer| {
                     Own::OnePassword(match answer {

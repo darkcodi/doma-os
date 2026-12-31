@@ -9,8 +9,11 @@ fn main() -> ExitCode {
     // Unlike every other program of Doma Keys, this one stays readable: 1Password looks up in `/proc` who has connected.
     doma_log::start("warn,doma=info");
     let Some(folder) = folder() else {
-        tracing::warn!("On this screen, there is no Doma Keys.");
-        return ExitCode::SUCCESS;
+        tracing::info!("On this screen, there is no Doma Keys.");
+        // If it ended, the session would start it again and again.
+        loop {
+            std::thread::park();
+        }
     };
     match run(&folder.join("owner"), &Places::of_this_computer()) {
         Ok(()) => ExitCode::SUCCESS,

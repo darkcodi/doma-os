@@ -548,8 +548,18 @@ impl Pc {
 
     pub fn delete(&mut self, phone: &mut Phone, id: &Id, yes: bool) {
         let now = self.now(phone);
+        self.delete_at(id, yes, now);
+    }
+
+    /// As the service does it.
+    fn delete_at(&mut self, id: &Id, yes: bool, now: u64) {
+        let back = self.common(id).note_when_back().filter(|_| !yes);
         let own = self.entries.get_mut(id).unwrap();
         let at = own.entry.next(now, &self.name);
+        if let Some((name, text)) = back {
+            let last = own.notes.get(&name).map_or(0, |(version, _)| *version);
+            own.notes.insert(name, (at.time.max(last + 1), text));
+        }
         match yes {
             true => own.entry.delete(at),
             false => own.entry.bring_back(at),
@@ -569,12 +579,7 @@ impl Pc {
 
     /// Without a clock: something in the vault has changed by itself.
     pub fn delete_now(&mut self, id: &Id, yes: bool) {
-        let own = self.entries.get_mut(id).unwrap();
-        let at = own.entry.next(0, &self.name);
-        match yes {
-            true => own.entry.delete(at),
-            false => own.entry.bring_back(at),
-        }
+        self.delete_at(id, yes, 0);
     }
 
     pub fn text(&self, id: &Id, name: &str) -> &str {

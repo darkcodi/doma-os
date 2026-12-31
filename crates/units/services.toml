@@ -387,6 +387,13 @@ needs = "system"
 without = "apps can't reach the passwords that they have saved"
 
 [[service]]
+unit = "doma-keys-1password"
+name = "Doma Keys and 1Password"
+about = "Keeps the two the same, if you want that"
+needs = "system"
+without = "what is new on your phone doesn't get here"
+
+[[service]]
 unit = "doma-tidy"
 name = "Cleared files"
 about = "Erases what was cleared away long enough ago"

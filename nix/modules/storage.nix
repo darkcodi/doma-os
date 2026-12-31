@@ -142,6 +142,13 @@ in
             mode = "0700";
           }
         ]
+        # The program of 1Password, if somebody has wanted it. Nothing secret, but 15 MB from the internet.
+        ++ lib.optional config.doma.keys.enable {
+          directory = "/var/lib/doma-keys-1password";
+          user = "doma-keys-1password";
+          group = "doma-keys-1password";
+          mode = "0700";
+        }
         ++ lib.optional config.hardware.bluetooth.enable {
           directory = "/var/lib/bluetooth";
           mode = "0700";

@@ -45,6 +45,7 @@ fn it_does_the_same_as_the_real_one() {
         password: "amber".into(),
         secret_key: "A3-AAAAAA-AAAAAA-AAAAA-AAAAA-AAAAA-AAAAA".into(),
         code: None,
+        token: None,
         user: "B".repeat(26),
         account: "A".repeat(26),
         vaults: recording.vaults,

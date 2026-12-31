@@ -9,9 +9,10 @@
 //! | Something has changed here | After 5 seconds, so that somebody who types has finished |
 //! | The entries of the other computers have come, and something was waiting for that ([`crate::Outcome::holds`]) | At once |
 //! | In between, while somebody is there | Every 2 minutes. With a service account every 15, because a whole account has only 1,000 requests a day |
+//! | There was no network | As soon as there is another one. And every 15 minutes, because it can also be the server that is gone |
 //!
 //! This is the only thing in Doma that repeats, because the owner wants it the same all the time. **It stops when nobody is there:** with a
-//! locked screen, after a while without the pointer and the keyboard, and without a network.
+//! locked screen, after a while without the pointer and the keyboard, and while only the owner can say how it goes on ([`When::rests`]).
 
 use std::time::{Duration, Instant};
 
@@ -62,6 +63,7 @@ pub struct When {
     /// See [`When::is_service_account`].
     is_seldom: bool,
     has_no_network: bool,
+    rests: bool,
     /// How often in a row 1Password wanted a break, and until when.
     breaks: u32,
     until: Option<Instant>,
@@ -82,10 +84,32 @@ impl When {
         self.is_here = yes;
     }
 
+    /// Nothing comes of asking again and again: 1Password wants the password, or the owner has said no. A [`Reason`] still counts.
+    pub fn rests(&mut self) {
+        self.rests = true;
+    }
+
+    /// The computer was asleep, and that clock has stood still. The network needs a moment longer than this.
+    pub fn wakes_up(&mut self, now: Instant) {
+        self.last = None;
+        if self.is_here {
+            self.wants(Reason::Here, now);
+        }
+    }
+
+    /// Whether a look now would come to something, as far as anybody knows.
+    pub fn has_network(&self) -> bool {
+        !self.has_no_network
+    }
+
     pub fn wants(&mut self, reason: Reason, now: Instant) {
         let after_last = |least: Duration| self.last.map_or(now, |last| (last + least).max(now));
         let due = match reason {
-            Reason::Asked | Reason::Others => now,
+            Reason::Asked => {
+                self.has_no_network = false;
+                now
+            }
+            Reason::Others => now,
             Reason::Field { fits: false } => after_last(LEAST),
             Reason::Network => {
                 self.has_no_network = false;
@@ -111,15 +135,14 @@ impl When {
 
     /// How long until the next look. Zero: now. `None`: nothing is planned, so whoever waits sleeps until there is a reason.
     pub fn next(&self, now: Instant) -> Option<Duration> {
-        let between = if self.is_seldom { SELDOM } else { OFTEN };
+        let is_seldom = self.is_seldom || self.has_no_network;
+        let between = if is_seldom { SELDOM } else { OFTEN };
         let regular = self
             .last
-            .filter(|_| self.is_here)
+            .filter(|_| self.is_here && !self.rests)
             .map(|last| last + between);
-        let next = [self.due, regular].into_iter().flatten().min()?;
-        if self.has_no_network {
-            return None;
-        }
+        let due = self.due.filter(|_| !self.has_no_network);
+        let next = [due, regular].into_iter().flatten().min()?;
         let next = self.until.map_or(next, |until| next.max(until));
         Some(next.saturating_duration_since(now))
     }
@@ -127,6 +150,7 @@ impl When {
     /// A look begins. What comes from now on is a reason for another one.
     pub fn begins(&mut self) {
         self.due = None;
+        self.rests = false;
     }
 
     /// It is over. `None`: everything is the same. Something of it can still wait here for [`Reason::Asked`].
@@ -134,8 +158,8 @@ impl When {
         use doma_keys::one_password::Trouble;
         self.last = Some(now);
         self.until = None;
+        self.has_no_network = trouble == Some(&Trouble::NoNetwork);
         match trouble {
-            Some(Trouble::NoNetwork) => self.has_no_network = true,
             Some(Trouble::TooMany) => {
                 let longer = 2u32.saturating_pow(self.breaks);
                 self.until = Some(now + BREAK.saturating_mul(longer).min(LONGEST_BREAK));
@@ -202,15 +226,37 @@ mod tests {
     }
 
     #[test]
+    fn while_only_the_owner_can_go_on_nothing_repeats() {
+        let (mut when, start) = (When::default(), Instant::now());
+        when.somebody_is_there(true, start);
+        when.begins();
+        when.ends(Some(&Trouble::WrongSignIn), start);
+        when.rests();
+        assert_eq!(when.next(start), None);
+        when.wakes_up(start);
+        assert_eq!(when.next(start), Some(Duration::ZERO));
+        when.begins();
+        when.ends(None, start);
+        assert_eq!(when.next(start), Some(OFTEN));
+    }
+
+    #[test]
     fn without_a_network_and_in_a_break_nothing_happens() {
         let (mut when, start) = (When::default(), Instant::now());
         when.somebody_is_there(true, start);
         when.begins();
         when.ends(Some(&Trouble::NoNetwork), start);
         when.wants(Reason::Changed, start);
+        // The network can be there, and the server is gone.
+        assert_eq!(when.next(start), Some(SELDOM));
+        when.somebody_is_there(false, start);
         assert_eq!(when.next(start), None);
+        when.somebody_is_there(true, start);
         when.wants(Reason::Network, start + SECOND);
         assert_eq!(when.next(start + SECOND), Some(Duration::ZERO));
+        when.ends(Some(&Trouble::NoNetwork), start);
+        when.wants(Reason::Asked, start);
+        assert_eq!(when.next(start), Some(Duration::ZERO));
         for expected in [BREAK, 2 * BREAK, 4 * BREAK] {
             when.begins();
             when.ends(Some(&Trouble::TooMany), start);

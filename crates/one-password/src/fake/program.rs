@@ -211,6 +211,8 @@ impl Op {
             "signout" => self.sign_out(),
             "whoami" => self.who_am_i(out),
             "vault list" => self.vault_list(out),
+            "vault get" => self.vault_get(out),
+            "vault user" | "vault group" => self.vault_members(out),
             "item list" => self.item_list(out),
             "item get" => self.item_get(out),
             "item create" => self.item_create(out),
@@ -446,6 +448,14 @@ impl Op {
 
     fn who_am_i(&self, out: &mut String) -> Result<(), Refused> {
         self.json()?;
+        if std::env::var_os("OP_SERVICE_ACCOUNT_TOKEN").is_some() {
+            let account = self.account.read().map_err(broken)?.account;
+            print(
+                out,
+                &json!({ "account_uuid": account, "user_type": "SERVICE_ACCOUNT" }),
+            );
+            return Ok(());
+        }
         let account = self.chosen()?;
         if self.session(text(&account, "userUUID")).is_none() {
             return Err((
@@ -507,9 +517,12 @@ impl Op {
         &mut self,
         does: impl FnOnce(&mut Op, &mut World, &mut Seen) -> Result<T, Refused>,
     ) -> Result<T, Refused> {
-        let user = text(&self.chosen()?, "userUUID").to_owned();
-        if self.session(&user).is_none() {
-            return Err((1, NOT_SIGNED_IN.into()));
+        let token = std::env::var("OP_SERVICE_ACCOUNT_TOKEN").ok();
+        if token.is_none() {
+            let user = text(&self.chosen()?, "userUUID").to_owned();
+            if self.session(&user).is_none() {
+                return Err((1, NOT_SIGNED_IN.into()));
+            }
         }
         if self.wish.fail == Some(Fail::Offline) {
             let host = "lookup my.1password.com: no such host";
@@ -521,7 +534,18 @@ impl Op {
         let mut seen = Seen::read(self.told.flag("cache") != Some("false"));
         let done = self.server(|op, world| {
             op.count(world, if seen.any { 1 } else { 2 })?;
-            does(op, world, &mut seen)
+            let Some(token) = token else {
+                return does(op, world, &mut seen);
+            };
+            if world.token != Some(token) {
+                return Err((1, "failed to DecodeSACredentials: this is no token".into()));
+            }
+            // It sees nothing else, and what it changes there is what it is for.
+            let own = world.vaults.len().saturating_sub(1);
+            let hidden: Vec<_> = world.vaults.drain(..own).collect();
+            let done = does(op, world, &mut seen);
+            world.vaults.splice(..0, hidden);
+            done
         });
         seen.any = true;
         seen.write();
@@ -587,6 +611,47 @@ impl Op {
             Ok(vaults.collect::<Vec<_>>())
         })?;
         print(out, &json!(list));
+        Ok(())
+    }
+
+    /// The vault that a word means.
+    fn one_vault(&mut self, at: usize) -> Result<super::Vault, Refused> {
+        let wanted = self.told.words.get(at).cloned().unwrap_or_default();
+        self.with(|op, world, _| {
+            op.count(world, 1)?;
+            let vaults = world.vaults.iter();
+            let mut fits = vaults.filter(|vault| vault.id == wanted || vault.name == wanted);
+            fits.next().cloned().ok_or((
+                1,
+                format!(
+                    "{wanted:?} isn't a vault in this account. Specify the vault with its ID or name."
+                ),
+            ))
+        })
+    }
+
+    fn vault_get(&mut self, out: &mut String) -> Result<(), Refused> {
+        self.json()?;
+        let vault = self.one_vault(2)?;
+        let shown = json!({
+            "id": vault.id, "name": vault.name, "content_version": vault.content_version, "type": vault.kind,
+            "created_at": "2020-01-01T00:00:00Z", "updated_at": "2026-11-01T00:00:00Z",
+        });
+        print(out, &shown);
+        Ok(())
+    }
+
+    /// `op vault user list`, and the same for groups.
+    fn vault_members(&mut self, out: &mut String) -> Result<(), Refused> {
+        self.json()?;
+        let who = self.told.words[1].clone();
+        let vault = self.one_vault(3)?;
+        let one =
+            |right: &str| json!({ "id": "M".repeat(26), "name": who, "permissions": [right] });
+        let own = (who == "user").then(|| one("allow_managing"));
+        let others = vault.others.iter().filter(|(kind, _)| *kind == who);
+        let all = own.into_iter().chain(others.map(|(_, right)| one(right)));
+        print(out, &json!(all.collect::<Vec<_>>()));
         Ok(())
     }
 

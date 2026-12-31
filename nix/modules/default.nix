@@ -32,6 +32,7 @@
     ./dbus.nix
     ./doma-keys.nix
     ./doma-keys-apps.nix
+    ./doma-keys-1password.nix
     ./doma-keys-commands.nix
     ./doma-keys-ssh.nix
     ./firefox.nix

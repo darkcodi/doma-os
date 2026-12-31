@@ -63,7 +63,7 @@ Before anything changes on either side, you see the numbers: *296 come from 1Pas
 - **From here:** a new login goes to 1Password after 5 seconds, into your own vault and never into a shared one. **Another password for a login that is there already goes only once you have [tried it](#the-trial-with-a-login-that-nobody-needs).** Until then the window says *You changed it here. Change it in 1Password, too*. SSH keys, tokens, projects and notes that you put in here stay here.
 - **Nothing gets lost.** If you change the same password on both sides, the later one counts, and the other one is the first under **Earlier values**. What you delete there is in **Deleted** here for 30 days. What you delete here goes into the archive there, and never further.
 - **What is only in Doma stays,** also when somebody tidies up on the phone. If the login there is deleted, an entry with a passkey of Doma or with your own SSH key stays here, and says so.
-- **Who brings something back has it everywhere again.** Out of **Deleted** here, it is made anew at 1Password, because only 1Password's own apps take something out of the archive.
+- **Who brings something back has it everywhere again.** Out of **Deleted** here, it is made anew at 1Password, because only 1Password's own apps take something out of the archive. That counts also if you had put it into the archive on the phone before.
 - **Many in one day:** if more than 10 entries were deleted, more than 20 passwords have changed or more than 20 logins would be new there, those wait until you say that it is right. The rest goes on.
 - **A vault that you share,** such as that of your family: a new password for a login in there goes there, for everybody. What only you have put into such an entry, such as a one-time code or a note, stays here, and the window says so. An entry that looks like a login in there always stays an entry of its own, because somebody else can put anything into that vault.
 - **What is in 1Password's archive** stays in the window here, and Firefox doesn't offer it. What was in the archive before the first look doesn't come, because the app lets nobody read that.
@@ -245,7 +245,7 @@ flowchart LR
 | `services/keys-1password` | The part between the service and 1Password, and `doma-keys-link` |
 | `services/keys-commands` | `cargo-credential-doma`, `git-credential-doma` and `doma-key-look` |
 | `apps/keys`, `apps/keys-desk` | The window, and the part on the desktop |
-| `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, and `firefox.nix` the policy |
+| `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, `doma-keys-1password.nix` the part between the service and 1Password, and `firefox.nix` the policy |
 
 ## Doors
 
@@ -304,7 +304,8 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them. `set/newer/` has what a newer Doma has written |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
-| `one-password.sealed` | Which way leads to 1Password, with the sign-in if there is one, and which version of each item is here. Sealed with P, and it never leaves this computer |
+| `one-password.sealed` | Which way leads to 1Password, with the sign-in if there is one. Sealed with P, and it never leaves this computer |
+| `one-password-known.sealed` | Which version of each item is here, which vaults stay away, and that you have said **Start**. The same. If it is lost, the next look reads everything once more and asks once more |
 | `check` | Nothing, sealed with M. It tells whether a key is the right one, such as the one that systemd has kept |
 | `before-<seconds>/` | What **Start anew** has put aside, or the 24 words when no main key was left. Doma never reads or deletes anything in it, and [you can bring it back](#if-something-is-wrong) |
 | `old/` | The files of oo7, and a list of what oo7 had last. Sealed with A |
@@ -521,6 +522,11 @@ The app of 1Password listens for programs on this computer (`crates/one-password
 
 **1Password's program for a terminal** needs no app and no click, and signs in as the owner. It is unfree, so it is in no image and in no release of Doma: each computer fetches it from 1Password after the sign-in, in the version of Doma's nixpkgs, and checks it against the checksum there. When the service hangs up, systemd also ends the daemon that `op` leaves behind for a day, and the folder in `/run` where `op` keeps the Secret Key as it is.
 
+- **It asks for the password and the code only where a person types.** So `doma-keys-1password` gives it a terminal that nobody sees (`src/run.rs`), and answers there.
+- **Each command has 30 seconds,** and fifty items at once two minutes. `op` itself would wait for ever. It is killed as soon as the service hangs up.
+- **What its errors mean** is mostly only in their sentences. A wrong password, a password that was changed since, and a code that is asked for again stop everything until you type something, so nobody tries a wrong password twice.
+- **Without a network,** the kernel says when there is another way out (`src/network.rs`), and Doma looks at once.
+
 ### One look
 
 Both ways do the same (`crates/one-password/src/look.rs`):
@@ -535,12 +541,12 @@ It can stop after every step, because of the network, the lock or a power cut. *
 **What both had last** is a checksum for each field, in the sealed file of the entry. Three values are compared, and no clock is asked who was first: another one there comes here, another one here goes there, and only if both are other ones, their times decide, or 1Password's counts. User name and password always come from the same side, unless one side has only filled in a name that was missing. An echo, an answer that got lost, an old backup and the second computer are nothing special then.
 
 - **Two computers make the same entry of the same item,** because the number of the entry follows from that of the item, and a value from there has the same time on both. So they have nothing to send each other.
-- **A new item carries the number of its entry** in a field named `doma`. If nobody hears that it arrived, the next look finds it by that, and doesn't make it twice.
+- **A new item carries the number of its entry** in a field named `doma`. If nobody hears that it arrived, the next look finds it by that, and doesn't make it twice. A copy that somebody makes on the phone has the same number in it. So an entry whose item is in the archive or gone only takes one with the same site and user name, and stays deleted otherwise.
 - **An item that moves to another vault** gets a new number there. The entry stays the same, with its passkeys and permissions, because everything else of it is equal. It remembers its number from before (`before/…`), so the old half of a move that comes back is something else. An item that moves into a vault that the owner has left out isn't deleted here.
 - **The first time only adds and links.** An item belongs to an entry if it has the same number (from an import), the same SSH key, the same site and user name, or exactly the same content. Never by the title alone, and two items are never one entry. A password that somebody has typed here counts if it is later than the item.
 - **Only items in the owner's own vaults find an entry like that** (`List::own`, `look/link.rs`): the built-in one, and those that nobody else can write to. Everything else gets an entry of its own, with the name of the vault in the field `shared`. No file of the owner goes away because such an entry has the same key (`Compared`). Otherwise somebody with a shared vault could make a login for `github.com` with the owner's user name, and would get the one-time code, the notes and every later password. A field that is new here never goes into such a vault.
 - **Deleted counts only if 1Password says so:** the vault is still there, and there is no such item. An error, an empty account, a vault that isn't shared any more, or another account never deletes anything. A secret that was never at 1Password keeps its entry here (`State::OnlyHere`).
-- **Doma remembers that it was the one who archived an item** (`State::PutAway`). Who brings that entry back gets a new item, and the one in the archive isn't shown a second time.
+- **Doma remembers that it was the one who archived an item** (`State::PutAway`). Who brings that entry back gets a new item, and the one in the archive isn't shown a second time. If somebody else had put it there before, the click on **Bring back** notes the same (`Common::note_when_back`).
 - **Nothing that is deleted gets a new value.** One that is newer than the deletion would bring it back. So an entry that is deleted on its way there only gets notes, and the next look archives its item.
 - **One item never stops the others.** The vault says apart whether this one can't be kept or nothing can (`Applied::Refused`). What this Doma can't read, because a newer one has written it, stays as it is (`Here::locked`).
 - **Another computer may know more** (`Here::is_behind`). An item without an entry gets one with the time of the item, and that would count more than an older change on a computer that this one hasn't heard of. So old items wait for the repository.
@@ -549,7 +555,9 @@ It can stop after every step, because of the network, the lock or a power cut. *
 
 **`op` never gets JSON for an item that is there.** It would throw away what isn't in there, such as a passkey, without a word. So a change names only the fields that have changed (`password=…`). Every program of a computer can read such arguments, so `crates/one-password/src/hidden.rs` starts `op` in a way that nobody sees them. The first change of an account is one item, which is read again and compared before the next one follows. If anything else in it is different, nothing is written any more until the owner says so.
 
-**When it looks** is in `crates/one-password/src/when.rs`. 1Password tells nobody that something is new, so this is the one thing in Doma that asks again and again, as the owner has wished. It stops while the screen is locked, while nobody is there, and without a network.
+**When it looks** is in `crates/one-password/src/when.rs`. 1Password tells nobody that something is new, so this is the one thing in Doma that asks again and again, as the owner has wished. It stops while the screen is locked, while nobody is there, and without a network. **Nobody is there** as soon as the picture of the screen saver covers the displays: the session manager says so to logind (`IdleHint`), and the service hears it there, where no program of yours is in between. If 1Password's server doesn't answer although there is a network, Doma tries again every 15 minutes. And where only you can say how it goes on, such as after a no or with a wrong password, it doesn't look again by itself at all.
+
+**In the service,** all of it is one thread in `services/keys/src/one_password.rs`. It takes the lock of the service for one entry at a time and never while something goes over the network, so nothing else waits for 1Password. Closing hangs up first, before the windows hear that it closes.
 
 ## What an attacker gets
 
@@ -603,6 +611,7 @@ The service takes about 5 MB and never wakes up by itself, unless it keeps 1Pass
 - **The sign-in** is tried with the real PAM, greetd, logind and `passwd` in a small machine that is made in a minute, without root on your computer: `services/keys/trial/try.sh`. `vm-keys` does it with all of Doma. `trial/arrive.sh` tries there that the first sign-in takes in what the setup of a new computer has left.
 - **The service** is tried without its sockets in `services/keys/tests`: a folder, a made-up guard, and something that holds files as systemd does.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
+- **1Password** is made up everywhere: its app and `op`, which does the same as the real one in 74 recorded commands. `apps/keys/tests/real.rs` has the window with the real service in front of it. `services/keys/tests/one_password.rs` has the whole service with the app, also for two computers with one repository on a day with a hundred changes, and with a stop after each step of a look. `services/keys-1password/tests/whole.rs` has it with `op`. **The real `op`** runs without a network in `services/keys/trial/one-password.nix`, in its real unit, and there the real guard also tells a made-up app that root has installed from one that an owner's program has started. `services/keys-1password/examples/try_op.rs` tries it at a made-up server.
 - **`gh`, Cargo and Git** are the real ones in the tests, with a made-up GitHub, a made-up registry and a made-up server. The build server has no `gh`, so that test says what to do.
 
-**Nobody has tried yet:** a push to the real GitHub out of Doma Keys, a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, and the code at the first sign-in), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.
+**Nobody has tried yet:** a push to the real GitHub out of Doma Keys, a real website, also none with passkeys, a real security key, GitHub with `refs/doma/keys` and a deploy key, a real export of 1Password (ours are made up from its documentation), **a real account at 1Password** (above all whether a real passkey survives a changed password, how long a look takes, the code at the first sign-in, a wrong password, and what it says after too many requests), `gh` with a real token at the real GitHub, a real `cargo publish`, and how long Argon2 takes on the ThinkPad.

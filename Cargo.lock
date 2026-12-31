@@ -1997,11 +1997,30 @@ dependencies = [
 name = "doma-keys-1password"
 version = "0.2.6"
 dependencies = [
+ "base64 0.22.1",
+ "doma-download",
+ "doma-guard",
+ "doma-key-import",
+ "doma-key-programs",
  "doma-keys",
+ "doma-keys-1password",
+ "doma-keys-service",
  "doma-log",
  "doma-one-password",
+ "doma-vault",
+ "doma-who",
+ "hex",
+ "jiff",
+ "rustix 1.1.7",
+ "serde_json",
+ "sha2",
  "tempfile",
+ "tokio",
  "tracing",
+ "ureq",
+ "zbus",
+ "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -2017,6 +2036,7 @@ dependencies = [
  "doma-key-programs",
  "doma-keys",
  "doma-keys-service",
+ "doma-one-password",
  "doma-portal",
  "doma-profile",
  "doma-screens",
@@ -2124,6 +2144,7 @@ dependencies = [
  "doma-keys",
  "doma-keys-firefox",
  "doma-log",
+ "doma-one-password",
  "doma-secrets",
  "doma-vault",
  "doma-who",

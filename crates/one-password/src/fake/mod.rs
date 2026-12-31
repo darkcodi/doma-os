@@ -19,7 +19,8 @@
 //! | `calls.jsonl` | [`Call`]: every start, with the arguments **as every program could read them in `/proc`** |
 //!
 //! It does what the real one did in `tests/recordings`, and a test compares the two. **What isn't in there is a guess:** the sign-in after the
-//! password (a wrong one, and a second factor), and what a real server says when there were too many requests.
+//! password (a wrong one, and a second factor), what a real server says when there were too many requests, and the answers to `vault get`,
+//! `vault user list` and `vault group list`, which are like those in the documentation of 1Password.
 //!
 //! **A test of another package** has no `CARGO_BIN_EXE_doma-fake-op`. It takes this crate with the feature `fake` as a dev-dependency, and an example
 //! with the one line `fn main() -> std::process::ExitCode { doma_one_password::fake::main() }`. Cargo puts that into `examples`, beside the programs.
@@ -56,6 +57,9 @@ pub struct World {
     pub secret_key: String,
     /// A computer that this account doesn't know has to say this, too.
     pub code: Option<String>,
+    /// The token of a service account, which sees the last vault and nothing else.
+    #[serde(default)]
+    pub token: Option<String>,
     pub user: String,
     pub account: String,
     pub vaults: Vec<Vault>,
@@ -73,6 +77,12 @@ pub struct Vault {
     /// Somebody else shares it, and only for reading.
     #[serde(default)]
     pub read_only: bool,
+    /// `PERSONAL` for the built-in one, `USER_CREATED`, or `EVERYONE`.
+    #[serde(default)]
+    pub kind: String,
+    /// Who may do what in there, beside Sam: `user` or `group`, and the name of the right.
+    #[serde(default)]
+    pub others: Vec<(String, String)>,
 }
 
 /// An entry as 1Password itself keeps it. `op` makes something else of it, see `shown.rs`.
@@ -159,6 +169,16 @@ impl Account {
             name: name.into(),
             content_version: 1,
             read_only: false,
+            kind: if id == "p" {
+                "PERSONAL"
+            } else {
+                "USER_CREATED"
+            }
+            .into(),
+            others: match id {
+                "p" => Vec::new(),
+                _ => vec![("user".into(), "allow_editing".into())],
+            },
         };
         Account::with(
             folder,
@@ -168,6 +188,7 @@ impl Account {
                 password: "amber".into(),
                 secret_key: "A3-AAAAAA-AAAAAA-AAAAA-AAAAA-AAAAA-AAAAA".into(),
                 code: None,
+                token: None,
                 user: "B".repeat(26),
                 account: "A".repeat(26),
                 vaults: vec![vault("p", "Personal"), vault("t", "Shared")],
