@@ -132,12 +132,7 @@ pub fn start(program: &Program) -> io::Result<Started> {
         if !is_doma {
             // The guard believes parts of Doma that the owner has clicked. An app could turn into one, after somebody else got its
             // connections. This stays with it (`crates/who`).
-            let mut limit = rustix::process::getrlimit(Resource::Msgqueue);
-            let lower = |most: Option<u64>| {
-                Some(most.map_or(doma_who::MARK, |most| most.min(doma_who::MARK)))
-            };
-            limit.current = lower(limit.current);
-            limit.maximum = lower(limit.maximum);
+            let limit = marked(rustix::process::getrlimit(Resource::Msgqueue));
             setrlimit(Resource::Msgqueue, limit)?;
         }
         if let Some(mark) = &mark {
@@ -166,6 +161,28 @@ pub fn start(program: &Program) -> io::Result<Started> {
             collect(pid);
             Err(e.into())
         }
+    }
+}
+
+fn marked(limit: Rlimit) -> Rlimit {
+    let lower =
+        |most: Option<u64>| Some(most.map_or(doma_who::MARK, |most| most.min(doma_who::MARK)));
+    Rlimit {
+        current: lower(limit.current),
+        maximum: lower(limit.maximum),
+    }
+}
+
+/// The same for an app that runs already, because an older session manager has started it.
+pub fn is_no_part(pid: u32) {
+    let Some(pid) = to_pid(pid) else { return };
+    let none = Rlimit {
+        current: None,
+        maximum: None,
+    };
+    let limit = marked(none);
+    if let Err(e) = rustix::process::prlimit(Some(pid), Resource::Msgqueue, limit) {
+        tracing::warn!("an app that ran before could be taken for a part of Doma: {e}");
     }
 }
 
@@ -340,6 +357,37 @@ mod tests {
                 .unwrap();
             assert_eq!(collect(started.pid), exit, "{script}");
         }
+    }
+
+    /// `crates/who` tells a program of a stranger from a part of Doma by this, whatever it turns into later.
+    #[test]
+    fn an_app_is_marked_for_good_and_a_part_of_doma_isnt() {
+        let is_marked = |rank: Rank, more: &dyn Fn(u32)| {
+            let environment = Environment::from([("PATH".into(), "/usr/bin:/bin".into())]);
+            let started = start(&Program {
+                path: Path::new("/bin/sh"),
+                // It tries to raise it again, and then turns into another program.
+                arguments: &["-c".into(), "ulimit -q unlimited; exec sleep 1000".into()],
+                environment: &environment,
+                folder: Path::new("/"),
+                descriptors: &[],
+                belongs_to_us: true,
+                rank,
+            })
+            .unwrap();
+            more(started.pid);
+            let limits = format!("/proc/{}/limits", started.pid);
+            let limits = std::fs::read_to_string(limits).unwrap();
+            signal(started.pid, Signal::Kill);
+            collect(started.pid);
+            let line = limits.lines().find(|line| line.starts_with("Max msgqueue"));
+            line.unwrap().contains(&format!(" {} ", doma_who::MARK))
+        };
+        assert!(is_marked(Rank::App, &|_| {}));
+        for ours in [Rank::Part, Rank::Own, Rank::Compositor] {
+            assert!(!is_marked(ours, &|_| {}), "{ours:?}");
+        }
+        assert!(is_marked(Rank::Part, &is_no_part), "from an older Doma");
     }
 
     #[tokio::test]
