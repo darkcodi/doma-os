@@ -1,0 +1,311 @@
+//! `firefox-bookmarks.toml` and the bookmarks in Firefox. The same three steps as for the settings, with whole trees: each side is put together with the
+//! other one, bookmark by bookmark.
+//!
+//! What is different: a file that Doma hasn't written is always asked about, a visit never touches bookmarks, and Firefox takes a new tree only at its
+//! next start, by an [import](super::import) that can stop in the middle.
+
+use super::{
+    BookmarksNow, FileNow, FirefoxNow, Import, Memory, Plan, Progress, ROUNDS, Seen, Sight,
+    progress,
+};
+use crate::bookmarks::{Item, Tree};
+use crate::key::Part;
+use crate::limits;
+use crate::merge::{merge, with_dates};
+use crate::opens::many_bookmarks_are_gone;
+use crate::words::Sentence;
+
+#[derive(Default)]
+pub(super) struct Marked {
+    /// For the file.
+    pub tree: Option<Tree>,
+    pub commits_itself: bool,
+    pub is_agreed: bool,
+    pub question: Option<Tree>,
+    pub plan: Plan,
+}
+
+/// As the profile has it, and how many bookmarks stay only in Firefox. The ones that each new Firefox has don't count.
+fn view(tree: &Tree) -> (Tree, usize) {
+    let (tree, left_out) = tree.for_profile();
+    (tree.without_usual(), left_out)
+}
+
+/// Whether a file with this can be read again.
+fn fits(tree: &Tree) -> bool {
+    fn depth(items: &[Item]) -> usize {
+        let of = |item: &Item| match item {
+            Item::Folder(folder) => 1 + depth(&folder.items),
+            _ => 0,
+        };
+        items.iter().map(of).max().unwrap_or_default()
+    }
+    let roots = crate::Root::ALL.map(|root| depth(tree.root(root)));
+    roots.iter().all(|depth| *depth < limits::DEPTH) && tree.marks().len() <= limits::BOOKMARKS
+}
+
+/// What Firefox has.
+struct There {
+    /// `F`, as the profile has it, and how many bookmarks aren't for it.
+    has: Tree,
+    left_out: usize,
+    /// What somebody has done is between these two: usually `C` and `F`. No `C` is a first contact.
+    was: Option<Tree>,
+    now: Tree,
+    /// Everything that an import has to bring back: `F` with what isn't for the profile, and with what an import before has erased. `known` is the
+    /// same as the profile would have it.
+    whole: Tree,
+    known: Tree,
+    /// Something that isn't for the profile is only in the file of the import now.
+    is_missing: bool,
+    progress: Progress,
+}
+
+fn compare(seen: &mut Seen, now: &BookmarksNow) -> There {
+    if seen.bookmarks_made != 0 && seen.bookmarks_made != now.made {
+        // Firefox has restored a backup.
+        seen.bookmarks = None;
+        seen.import = None;
+    }
+    seen.bookmarks_made = now.made;
+    let (tree, left_out) = view(&now.tree);
+    let mut there = There {
+        left_out,
+        was: seen.bookmarks.clone(),
+        now: tree.clone(),
+        whole: now.tree.clone(),
+        known: tree.clone(),
+        has: tree,
+        is_missing: false,
+        progress: Progress::Whole,
+    };
+    let Some(import) = &mut seen.import else {
+        return there;
+    };
+    if !import.is_whole {
+        there.progress = progress(now, import);
+        if there.progress == Progress::Whole {
+            import.is_whole = true;
+            there.was = Some(view(&import.tree).0);
+        } else {
+            there.whole = merge(&Tree::default(), &import.tree, &now.tree);
+            let (known, left_out) = view(&there.whole);
+            there.is_missing = left_out > there.left_out;
+            there.known = known;
+            let half = Some(now.mobile_changed);
+            if there.progress == Progress::Unfinished && import.half != half {
+                // Nothing that is missing was deleted by a person. From now on, what is left of it is what Firefox has.
+                import.half = half;
+                there.was = Some(view(&import.tree).0);
+                there.now = there.known.clone();
+            }
+        }
+    }
+    if import.is_whole && !now.import_waits {
+        seen.import = None;
+    }
+    there
+}
+
+/// The switch is off. What was prepared before that goes, too.
+pub(super) fn leave(seen: &Seen, now: &FirefoxNow) -> Plan {
+    let waits = now.bookmarks.as_ref().is_some_and(|now| now.import_waits);
+    Plan {
+        ends_import: waits && seen.import.is_some(),
+        ..Plan::default()
+    }
+}
+
+pub(super) fn settle(
+    memory: &mut Memory,
+    seen: &mut Seen,
+    now: Option<&FirefoxNow>,
+    sight: &Sight,
+    back: Option<&Tree>,
+    says: &mut Vec<Sentence>,
+) -> Marked {
+    if sight.is_visit {
+        return Marked::default();
+    }
+    let nothing = Tree::default();
+    let (file, is_in_a_version, is_whole) = match &sight.bookmarks {
+        FileNow::Broken => return Marked::default(),
+        FileNow::Silent => (&nothing, false, true),
+        FileNow::Says {
+            what,
+            is_in_a_version,
+            is_whole,
+            ..
+        } => (what, *is_in_a_version, *is_whole),
+    };
+    let mut agreed = memory.agreed_bookmarks.clone().unwrap_or_default();
+    let mut pending = None;
+    let mut is_wish = false;
+    if let FileNow::Says { checksum, .. } = &sight.bookmarks {
+        let is_other = !file.is_like(&agreed);
+        if is_other && !memory.knows(checksum) {
+            pending = Some(file.clone());
+        } else {
+            if is_other {
+                is_wish = true;
+                agreed = file.clone();
+            }
+            if is_whole && !memory.knows(checksum) {
+                memory.learn(checksum.clone());
+            }
+        }
+    }
+
+    let mut marked = Marked::default();
+    let mut is_first = false;
+    let mut is_much = false;
+    let bookmarks = now.and_then(|now| now.bookmarks.as_ref());
+    let before = seen.clone();
+    let there = bookmarks.map(|now| compare(seen, now));
+    if let Some(there) = &there {
+        let base = there.was.as_ref();
+        if base.is_none_or(|was| !there.now.is_like(was)) {
+            let base = base.unwrap_or(&nothing);
+            let new = merge(base, &agreed, &there.now);
+            let other = pending.as_ref().map(|file| merge(base, file, &there.now));
+            if !fits(&new) || other.as_ref().is_some_and(|other| !fits(other)) {
+                *seen = before;
+                says.push(Sentence::Unreadable(Part::Bookmarks));
+                return Marked::default();
+            }
+            is_first = there.was.is_none();
+            is_much = many_bookmarks_are_gone(base, &there.now);
+            agreed = new;
+            if let Some(refused) = &mut memory.refused
+                && let Some(tree) = &mut refused.bookmarks
+                && pending.as_ref().is_some_and(|file| file.is_like(tree))
+            {
+                *tree = other.clone().unwrap_or_default();
+            }
+            pending = other;
+        }
+        seen.bookmarks = Some(there.has.clone());
+    }
+    let is_back = |file: &Tree| back.is_some_and(|back| back.is_like(file));
+    pending = pending.filter(|file| !file.is_like(&agreed) && !is_back(file));
+    let refused = memory.refused.as_ref();
+    let refused = refused.and_then(|refused| refused.bookmarks.as_ref());
+    let is_refused = |file: &&Tree| refused.is_some_and(|refused| refused.is_like(file));
+    marked.question = pending.as_ref().filter(|file| !is_refused(file)).cloned();
+
+    let new = pending.as_ref().unwrap_or(&agreed);
+    marked.tree = (!new.is_like(file)).then(|| new.clone());
+    marked.is_agreed = pending.is_none() && is_whole;
+    let is_quiet = is_first || is_much || back.is_some();
+    marked.commits_itself = marked.tree.is_some() && is_in_a_version && !is_quiet;
+
+    if is_wish && let Some(import) = &mut seen.import {
+        import.rounds = 0;
+    }
+    if let (Some(now), Some(there)) = (bookmarks, &there) {
+        if there.left_out > 0 {
+            says.push(Sentence::LeftOut(there.left_out));
+        }
+        let has_sync = sight
+            .firefox
+            .as_ref()
+            .is_some_and(|firefox| firefox.facts.sync.bookmarks);
+        marked.plan = wish(seen, now, there, &agreed, has_sync, says);
+    } else if let Some(now) = now
+        && now.is_running
+        && !now.facts.sync.bookmarks
+        && seen.import.is_none()
+        && seen
+            .bookmarks
+            .as_ref()
+            .is_some_and(|had| !had.is_like(&agreed))
+    {
+        // Nobody reads them while somebody browses, and this is known without that.
+        says.push(Sentence::Waits);
+    }
+    let was_there = memory.agreed_bookmarks.is_some() || !file.is_empty();
+    if was_there || there.is_some() {
+        memory.agreed_bookmarks = Some(agreed);
+    }
+    marked
+}
+
+/// Which tree Firefox has to import, if any.
+fn wish(
+    seen: &mut Seen,
+    now: &BookmarksNow,
+    there: &There,
+    agreed: &Tree,
+    has_sync: bool,
+    says: &mut Vec<Sentence>,
+) -> Plan {
+    let is_half = there.progress == Progress::Unfinished || there.is_missing;
+    let is_wanted = is_half || !agreed.is_like(&there.has);
+    // Somebody else wants an import, or it is one of ours that isn't needed any more.
+    let is_ours = seen.import.is_some();
+    let ends = Plan {
+        ends_import: now.import_waits && is_ours,
+        ..Plan::default()
+    };
+    if !is_wanted {
+        if !now.import_waits {
+            seen.import = None;
+        }
+        return ends;
+    }
+    if has_sync {
+        says.push(Sentence::SyncHasBookmarks);
+        return ends;
+    }
+    if now.has_mobile || now.cant_be_carried || now.exports {
+        says.push(Sentence::CantCarryBookmarks);
+        return ends;
+    }
+    if now.import_waits && !is_ours {
+        return Plan::default();
+    }
+    if let Some(import) = seen.import.as_mut().filter(|import| !import.is_whole) {
+        let (ready, kept) = view(&import.tree);
+        if now.import_waits && ready.is_like(agreed) && kept == view(&there.whole).1 {
+            // Firefox takes it at its next start.
+            return Plan::default();
+        }
+        if there.progress == Progress::NotBegun && now.import_waits {
+            // It hasn't tried this one yet.
+            import.rounds = 0;
+        }
+        if import.rounds >= ROUNDS {
+            says.push(Sentence::BookmarksNeverArrived);
+            return ends;
+        }
+    }
+    // With what the profile leaves out, at its place.
+    let mut tree = merge(&there.known, agreed, &there.whole);
+    with_dates(&mut tree, &there.whole);
+    Plan {
+        bookmarks: Some(tree),
+        ..Plan::default()
+    }
+}
+
+/// A tree that is about to be written.
+pub(super) fn begin(seen: &mut Seen, now: Option<&BookmarksNow>, tree: &Tree) {
+    let rounds = seen.import.as_ref().filter(|import| !import.is_whole);
+    let rounds = rounds.map_or(0, |import| import.rounds);
+    seen.import = Some(Import {
+        tree: tree.clone(),
+        // A new Firefox has no such date.
+        before: now
+            .filter(|now| now.made != 0)
+            .map(|now| now.mobile_changed),
+        rounds: rounds + 1,
+        ..Import::default()
+    });
+}
+
+/// It didn't come to that.
+pub(super) fn take_back(seen: &mut Seen) {
+    if let Some(import) = &mut seen.import {
+        import.rounds = import.rounds.saturating_sub(1);
+    }
+}

@@ -5,6 +5,7 @@ use crate::bookmarks::{Mark, Steps, Tree, steps};
 use crate::file::{Broken, Note, key_of};
 use crate::key::{Key, Part, Permission};
 use crate::list::{self, Said};
+use crate::look::Which;
 use crate::opens::{new_addresses, opens};
 use crate::value::{
     Changes, Container, DEFAULT_THEME, Does, Engine, Extension, Rule, Settings, Value, changes,
@@ -187,6 +188,18 @@ fn counted(steps: &Steps) -> Option<String> {
     }
 }
 
+/// What the question says about a switch in `doma.toml` that somebody has turned on.
+pub(crate) fn turning_on(which: Which) -> Vec<String> {
+    let settings =
+        "Firefox: what you choose there goes into your profile, where every program can read it";
+    let bookmarks = "Bookmarks: they go into your profile, where every program can read them";
+    let all = [(which.settings, settings), (which.bookmarks, bookmarks)];
+    all.into_iter()
+        .filter(|(is_on, _)| *is_on)
+        .map(|(_, line)| line.into())
+        .collect()
+}
+
 /// What the question about a bookmark file says that Doma hasn't written: how many come, go and change, and where each changed address leads now.
 pub fn bookmark_questions(steps: &Steps) -> Vec<String> {
     let mut lines: Vec<String> = counted(steps)
@@ -281,7 +294,7 @@ pub fn about(key: &Key) -> String {
     }
 }
 
-fn engine_name(id: &str, engine: Option<&Engine>) -> String {
+pub(crate) fn engine_name(id: &str, engine: Option<&Engine>) -> String {
     if let Some(own) = engine.and_then(|engine| engine.own.as_ref()) {
         return plain(&own.name);
     }
@@ -632,7 +645,7 @@ impl fmt::Display for Sentence {
                 "Your profile has other bookmarks than Firefox. Doma doesn't change them there, because one of them would get lost.",
             ),
             Sentence::BookmarksNeverArrived => f.write_str(
-                "Firefox was closed three times before it had all bookmarks of your profile. Leave it open for a minute the next time.",
+                "Firefox was closed three times before it had all bookmarks of your profile, so some of them are missing there. Your profile still has all of them.",
             ),
             Sentence::NewerFirefox => f.write_str(
                 "A newer Firefox than this one was open last, so Doma leaves its settings alone.",

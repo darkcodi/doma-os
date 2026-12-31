@@ -27,9 +27,16 @@
 //! | `C` | what Firefox had at the last look | [`Seen::settings`], [`Seen::bookmarks`] |
 //! | `F` | what Firefox has now | [`FirefoxNow`] |
 
+mod containers;
 mod import;
+mod marks;
+mod rules;
+mod settings;
+mod steps;
 
 pub use import::{Progress, last_piece, progress};
+pub use rules::{answered, look};
+pub use steps::{Resume, begin, resume, taken_back, written};
 
 use crate::bookmarks::Tree;
 use crate::key::Key;
@@ -63,6 +70,8 @@ pub struct Memory {
     pub number: u64,
     /// `A` for `firefox.toml`.
     pub agreed: Settings,
+    /// The highest number that a container in `A` ever had. None is given out twice, because an earlier version still has the first one.
+    pub last_container: u32,
     /// `A` for `firefox-bookmarks.toml`. `None`: there were never any.
     pub agreed_bookmarks: Option<Tree>,
     /// [Checksums](checksum) of texts that Doma has written or that the owner has agreed to on this computer, the newest last. Such a text counts
@@ -177,8 +186,9 @@ pub struct Seen {
     pub parked: BTreeSet<String>,
     /// Extensions that Doma has put there and that Firefox hasn't taken in yet, with what was written about them.
     pub arriving: BTreeMap<String, Extension>,
-    /// Containers that Firefox has and the profile hasn't, by the number in this Firefox. Doma removes none.
-    pub own_containers: BTreeSet<u32>,
+    /// Containers that Firefox has and the profile hasn't any more: the number in this Firefox, and the one that the profile had for it. Doma removes
+    /// none.
+    pub own_containers: BTreeMap<u32, u32>,
     /// From the number of a container in the profile to its number here, where they differ.
     pub numbers: BTreeMap<u32, u32>,
     /// Size, time and inode of each file at the last look.
@@ -232,6 +242,9 @@ pub struct Import {
     pub rounds: u32,
     /// All of it has arrived, and only the lines in `prefs.js` still have to go.
     pub is_whole: bool,
+    /// [`BookmarksNow::mobile_changed`] when somebody has found half of it. While it is the same, that half is what Firefox had at the last look,
+    /// and a person can delete something in there.
+    pub half: Option<i64>,
 }
 
 /// A visit to an earlier version. During it, nothing is written into the profile.
@@ -346,7 +359,9 @@ pub struct BookmarksNow {
 /// it stops there, and the next look finds the same again.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Decision {
-    /// With the new `A`, and with the old `C` for each click. If the computer stops now, the next look finds the same click again.
+    /// The old `A` and the old `C`, and what the new texts will be. If the computer stops before both files are written, the next look finds the same
+    /// clicks again. If it stops after that, the text that is there now is known, so all of it counts. Nothing has to be saved here if neither file
+    /// changes.
     pub first: Memory,
     /// For `firefox.toml`.
     pub settings: Changes,
@@ -358,7 +373,7 @@ pub struct Decision {
     /// Everything in the new text counts, so it needs no question later. The service [learns it](Decision::wrote_settings) before it writes the
     /// file. Not while something in it waits for an answer.
     pub is_agreed: Which,
-    /// With the new `C`. The files of Firefox that were read have to be on the disk before.
+    /// With the new `A` and the new `C`. The files of Firefox that were read have to be on the disk before.
     pub then: Memory,
     pub question: Option<Question>,
     /// What waits for Firefox to close, or can go there now.
@@ -422,69 +437,12 @@ impl Plan {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::value::Value;
-
-    #[test]
-    fn a_text_is_known_until_many_others_were_there() {
-        let mut memory = Memory::default();
-        memory.learn(checksum("first"));
-        memory.learn(checksum("second"));
-        memory.learn(checksum("first"));
-        assert_eq!(memory.texts.len(), 2);
-        for at in 0..TEXTS - 1 {
-            memory.learn(checksum(at.to_string()));
-        }
-        assert!(memory.knows(&checksum("first")) && !memory.knows(&checksum("second")));
-    }
-
-    #[test]
-    fn the_memory_can_be_read_again_and_by_an_older_one() {
-        let zoom = (Key::Zoom, Value::Number(125));
-        let mut memory = Memory {
-            version: VERSION,
-            number: 7,
-            agreed: Settings::from([zoom.clone()]),
-            agreed_bookmarks: Some(Tree::default()),
-            ..Memory::default()
-        };
-        let seen = Seen {
-            settings: Some(Settings::from([zoom.clone()])),
-            failed: BTreeMap::from([(Key::Theme, Failed::default())]),
-            unstarted: BTreeMap::from([(Key::Zoom, Some(3))]),
-            not_here: Changes::from([(Key::MenuBar, None)]),
-            arriving: BTreeMap::from([("a@b".into(), Extension::default())]),
-            numbers: BTreeMap::from([(6, 7)]),
-            step: Some(Step {
-                plan: Plan {
-                    changes: Changes::from([(zoom.0, None)]),
-                    ..Plan::default()
-                },
-                ..Step::default()
-            }),
-            files: BTreeMap::from([("prefs.js".into(), Stamp::default())]),
-            ..Seen::default()
-        };
-        memory.seen.insert("x.default".into(), seen);
-        let json = serde_json::to_string(&memory).unwrap();
-        assert_eq!(serde_json::from_str::<Memory>(&json).unwrap(), memory);
-        let newer = json.replacen('{', "{\"later\":3,", 1);
-        assert_eq!(serde_json::from_str::<Memory>(&newer).unwrap(), memory);
-        assert_eq!(
-            serde_json::from_str::<Memory>("{}").unwrap(),
-            Memory::default()
-        );
-        memory.forget_firefox();
-        assert_eq!(memory.seen["x.default"].settings, None);
-        assert_eq!(memory.agreed.len(), 1, "what the owner has agreed to stays");
-    }
-
-    #[test]
-    fn both_switches_are_on_unless_somebody_turns_them_off() {
-        assert!(Switches::default().settings && Switches::default().bookmarks);
-        let half: Switches = serde_json::from_str("{\"settings\":false}").unwrap();
-        assert!(!half.settings && half.bookmarks);
-    }
+/// The same things in the same order. Those that are gone don't count, and neither do new ones at the end.
+fn is_same_order<T: Ord>(old: &[T], new: &[T]) -> bool {
+    let there: BTreeSet<&T> = new.iter().collect();
+    let common: Vec<&T> = old.iter().filter(|one| there.contains(one)).collect();
+    new.iter().take(common.len()).eq(common)
 }
+
+#[cfg(test)]
+mod tests;
