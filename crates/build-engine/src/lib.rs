@@ -18,7 +18,9 @@ mod policy;
 pub use policy::{Backend, Linker, ToolChoice, ToolPackage, ToolPreferences, ToolProject};
 mod request;
 mod sandbox;
+mod seed;
 mod selection;
+mod skeleton;
 mod tools;
 mod usage;
 mod worker;
@@ -27,7 +29,7 @@ pub use usage::Usage;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Choices of the machine doing the work. Clients cannot replace the server's programs.
 #[derive(Clone, Debug)]
@@ -136,7 +138,7 @@ pub struct Report {
     pub fetch_reused: bool,
     pub seeded_bytes: u64,
     pub build_ms: u64,
-    /// CPU time of both Cargo invocations and their reaped descendants.
+    /// CPU time of the Cargo invocations and their reaped descendants.
     pub cpu_ms: u64,
     /// A cancelled job or a cache daemon that didn't exit can leave partial counts.
     pub cpu_incomplete: bool,
@@ -211,6 +213,29 @@ pub struct Engine {
     downloads: downloads::Downloads,
 }
 
+fn restore_dependencies(
+    permit: &mut schedule::Permit<'_>,
+    seed: Option<seed::Seed>,
+    target: &Path,
+    stop: &Cancellation,
+) {
+    // Only this command's index proves that preparation succeeded. A failed
+    // attempt can still borrow unrelated units from the same external graph.
+    let ready = seed.as_ref().is_some_and(seed::Seed::ready);
+    if ready {
+        permit.prepared(true);
+    }
+    if let Some(seed) = seed
+        && !stop.cancelled()
+    {
+        seed.restore(target, stop);
+    }
+    if !ready {
+        // Drop the failed attempt's claim before admitting its replacement.
+        permit.prepared(false);
+    }
+}
+
 impl Engine {
     pub fn new(state_dir: PathBuf, config: Config) -> Result<Self> {
         std::fs::create_dir_all(&state_dir)?;
@@ -249,7 +274,7 @@ impl Engine {
         let request = request::Request::parse(job)?;
         emit(Event::Stage("Waiting for the build server".into()))?;
         let cold = if self.config.cache_gib > 0 {
-            cold::key(job, &request).filter(|_| cold::available())
+            cold::key(job, &request)
         } else {
             None
         };
@@ -331,6 +356,55 @@ impl Engine {
             output.account(got, &measurements);
         }
         let mut locks = request.locks(&sandbox.scratch.path().join("changed"));
+        let seed = if output.report.status == 0
+            && !stop.cancelled()
+            && locks.is_empty()
+            && self.config.cache_gib > 0
+        {
+            seed::Seed::new(
+                &self.state,
+                job,
+                &request,
+                plan.as_ref(),
+                &selection,
+                &output.report,
+                self.config.cache_gib,
+            )
+        } else {
+            None
+        };
+        // Only a separate, source-free sandbox can populate the shared
+        // target. On a cache failure the original request still runs.
+        if let Some(seed) = &seed
+            && !seed.ready()
+            && let Some(dependencies) = seed.job(job, stop)
+            && let Ok(args) = request::Request::parse(&dependencies)
+            && let Ok(builder) = sandbox::Sandbox::new(
+                &self.state,
+                &self.config,
+                &dependencies,
+                &args,
+                &tools,
+                &selection,
+                &output.report,
+            )
+            && let Ok(command) = builder.build(self.queue.processors, permit.threads, zero)
+        {
+            let published = builder.warm_up(
+                command,
+                stop,
+                span("cargo", "Building dependencies"),
+                seed,
+                &mut output,
+                &mut emit,
+            )?;
+            // Only the exact download plan can skip another fetch.
+            // A matching external graph alone says nothing about it.
+            if published && let Some(plan) = &plan {
+                self.downloads.completed(plan.clone(), true);
+            }
+        }
+        restore_dependencies(&mut permit, seed, &target, stop);
         if output.report.status == 0 && !stop.cancelled() {
             emit(Event::Stage(
                 if request.tests {
@@ -345,19 +419,18 @@ impl Engine {
             let built = process::run(&mut command, stop, span("cargo", "Cargo"), |update| {
                 output.update(&request, serial, update, &mut emit)
             })?;
-            output.report.build_ms = built.elapsed_ms;
+            output.report.build_ms += built.elapsed_ms;
             output.account(built, &measurements);
             output.telemetry(&measurements);
             if request.custom_sources {
                 locks = request.locks(&sandbox.scratch.path().join("changed"));
             }
-            if sandbox.cache && output.report.status == 0 {
-                let added = cache::publish(
+            if sandbox.cache && output.report.status == 0 && !stop.cancelled() {
+                cache::publish(
                     &sandbox.scratch.path().join("entries"),
                     &self.state.join("cache"),
                     self.config.cache_gib,
                 );
-                permit.warm = added || output.report.cache_hits > 0;
             }
         }
         let artifacts = if stop.cancelled() {

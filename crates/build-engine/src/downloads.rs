@@ -15,7 +15,7 @@ use walkdir::WalkDir;
 
 type Key = [u8; 32];
 const INDEX: &str = "index.crates.io-1949cf8c6b5b557f";
-const PUBLIC: &str = "registry+https://github.com/rust-lang/crates.io-index";
+pub(crate) const PUBLIC: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
 // The two public repositories in Doma's lock file. Never expose the rest of the
 // server owner's Git cache, checkouts, hooks, credentials or Cargo configuration.
@@ -36,8 +36,10 @@ pub(crate) struct Downloads {
     copying: Mutex<()>,
 }
 
+#[derive(Clone)]
 pub(crate) struct Plan {
-    key: Option<Key>,
+    pub(crate) key: Option<Key>,
+    pub(crate) host: String,
     pub ready: bool,
     pub copied: u64,
 }
@@ -45,6 +47,7 @@ pub(crate) struct Plan {
 impl Downloads {
     pub fn plan(&self, state: &Path, root: &Path, req: &Request, tools: &Tools) -> Plan {
         let mut plan = Plan {
+            host: tools.host.clone(),
             key: None,
             ready: false,
             copied: 0,
