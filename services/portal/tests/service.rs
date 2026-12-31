@@ -1729,6 +1729,95 @@ async fn an_app_gets_the_file_that_was_clicked() {
     assert_eq!(next(&mut responses).await.0, 1, "the owner said no");
 }
 
+/// An answer that the owner has not given.
+fn made_up() -> String {
+    let answer = Answer::Files {
+        files: vec!["/home/ana/Documents/taxes.pdf".into()],
+        filter: None,
+        choices: vec![],
+    };
+    serde_json::to_string(&answer).unwrap()
+}
+
+/// Asks for a file, does this once the dialog can be used, and says no in there. Returns what the app hears.
+async fn declined_after(desk: &Desk, meanwhile: impl FnOnce()) -> Reply {
+    let body = (
+        path("request/1"),
+        "org.example.Editor",
+        "",
+        "Open a letter",
+        Given::new(),
+    );
+    let owner = async {
+        let [ready, click] = click(chooser::CANCEL);
+        desk.does(vec![ready]).await;
+        meanwhile();
+        desk.does(vec![click]).await;
+    };
+    let (reply, ()) = tokio::join!(desk.call("FileChooser", "OpenFile", &body), owner);
+    reply.unwrap()
+}
+
+#[tokio::test]
+async fn only_the_dialog_answers_for_the_owner() {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    const NONBLOCK: i32 = rustix::fs::OFlags::NONBLOCK.bits() as i32;
+    let mut desk = Desk::new(&["1200x800"]).await;
+    desk.start_portal().await;
+    let portal = desk.children.last().unwrap().id();
+    let reply = declined_after(&desk, || {
+        let tasks = std::fs::read_dir(format!("/proc/{portal}/task")).unwrap();
+        let children = tasks.map(|task| task.unwrap().path().join("children"));
+        let children: String = children
+            .map(|file| std::fs::read_to_string(file).unwrap_or_default())
+            .collect();
+        let dialog = children.split_whitespace().next().expect("a dialog");
+        // What these two have open. The first three of the portal belong to this test.
+        let ends = std::fs::read_dir(format!("/proc/{portal}/fd")).unwrap();
+        let ends = ends.map(|end| end.unwrap().path());
+        let ends = ends.filter(|end| {
+            let number = end.file_name().and_then(|name| name.to_str());
+            number.is_some_and(|number| number.parse::<u32>().unwrap() > 2)
+        });
+        let own = ["0", "1"].map(|end| PathBuf::from(format!("/proc/{dialog}/fd/{end}")));
+        for end in ends.chain(own) {
+            let is_pipe = std::fs::read_link(&end)
+                .is_ok_and(|leads| leads.to_string_lossy().starts_with("pipe:"));
+            let mut open = std::fs::OpenOptions::new();
+            let open = open.write(true).custom_flags(NONBLOCK);
+            if let (true, Ok(mut pipe)) = (is_pipe, open.open(&end)) {
+                let _ = writeln!(pipe, "{}", made_up());
+            }
+        }
+    })
+    .await;
+    assert_eq!(reply.0, 1, "the owner said no: {reply:?}");
+}
+
+/// Whatever is in the folder by now that the portal was called from.
+#[tokio::test]
+async fn a_dialog_is_the_same_program_as_the_portal() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let mut desk = Desk::new(&["1200x800"]).await;
+    let build = desk.folder.path().join("build");
+    let program = build.join("bin/doma-portal");
+    for folder in ["bin", "share/doma"] {
+        std::fs::create_dir_all(build.join(folder)).unwrap();
+    }
+    std::fs::write(build.join("share/doma/session.toml"), "").unwrap();
+    symlink(env!("CARGO_BIN_EXE_doma-portal"), &program).unwrap();
+    assert!(desk._served.release_name(NAME).await.unwrap());
+    desk.launch(NAME, &mut Command::new(&program)).await;
+    assert_eq!(declined_after(&desk, || {}).await.0, 1);
+
+    std::fs::remove_file(&program).unwrap();
+    let script = format!("#!/bin/sh\nread question\necho '{}'\n", made_up());
+    std::fs::write(&program, script).unwrap();
+    let all = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(&program, all).unwrap();
+    assert_eq!(declined_after(&desk, || {}).await.0, 1);
+}
+
 #[tokio::test]
 async fn the_owner_allows_a_picture_and_picks_what_is_in_it() {
     let mut desk = Desk::new(&["1200x800"]).await;

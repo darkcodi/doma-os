@@ -1345,6 +1345,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
+ "doma-activation-helper",
  "doma-build-engine",
  "doma-bus",
  "doma-profile",
@@ -1745,7 +1746,9 @@ version = "0.3.0"
 dependencies = [
  "clap",
  "doma-bus",
+ "doma-guard",
  "doma-log",
+ "doma-who",
  "futures-util",
  "jiff",
  "libc",
@@ -3659,6 +3662,7 @@ dependencies = [
 name = "doma-who"
 version = "0.3.0"
 dependencies = [
+ "libc",
  "rustix 1.1.7",
  "serde",
  "tempfile",

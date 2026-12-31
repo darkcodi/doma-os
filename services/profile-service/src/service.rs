@@ -85,12 +85,15 @@ pub enum Now {
 pub struct Service {
     pub(crate) printers: crate::printers::Printers,
     pub(crate) app_settings: std::sync::OnceLock<doma_build_server::State>,
+    pub(crate) first_start: crate::first_start::FirstStart,
     pub places: Places,
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::answers`].
     pub answers: crate::answers::Seen,
     /// The state of [`crate::protected`].
     pub protected: crate::protected::Turn,
+    /// The state of [`crate::held`].
+    pub held: crate::held::Known,
     /// The state of [`crate::others`].
     pub others: Others,
     /// The state of [`crate::builds`].
@@ -269,10 +272,12 @@ impl Service {
         let (tell, news) = Teller::new();
         let service = Service {
             app_settings: std::sync::OnceLock::new(),
+            first_start: crate::first_start::FirstStart::default(),
             places,
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),
             protected: crate::protected::Turn::default(),
+            held: crate::held::Known::default(),
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),
@@ -373,7 +378,8 @@ impl Service {
             _lock: lock,
         };
         // Whoever holds the writer removes its note before it lets go. So this is about a program that was killed.
-        if others::use_here::take_back_interrupted(&self.places)? {
+        let closed = || crate::held::Held::now(self).closed;
+        if others::use_here::take_back_interrupted(&self.places, closed)? {
             writer.reload();
         }
         Ok(writer)
@@ -650,12 +656,8 @@ impl Writer<'_> {
             }) {
                 service.printers.changed.notify_one();
             }
-            if keys
-                .iter()
-                .any(|key| matches!(key.as_str(), "profile" | "build-server" | "build-tools"))
-            {
-                crate::preferences::project(service, &now, false);
-            }
+            let before = last.as_ref().map(|last| &last.setup);
+            crate::preferences::project(service, before, &now, false);
             service.apps.wish_changed(&keys);
             service.flathub.wish_changed(&keys);
             if keys.iter().any(|key| {

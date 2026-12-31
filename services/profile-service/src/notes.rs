@@ -284,11 +284,12 @@ fn matters(places: &Places) -> bool {
 
 fn note(service: &Service) -> Result<Option<(Sent, Vec<Missing>)>> {
     let places = &service.places;
+    // Nobody changes the profile while this compares it with its versions. Whoever makes a new one holds this until its first version
+    // is there, and has everybody told before that. So only now it is certain whether there are any.
+    let writer = service.write()?;
     if !matters(places) {
         return Ok(None);
     }
-    // Nobody changes the profile while this compares it with its versions.
-    let writer = service.write()?;
     writer.reload();
     let all = service.repository()?.overview()?;
     let before = Notes::read(places);

@@ -41,8 +41,8 @@ impl Include {
         let mut hints = Vec::new();
         if self.is_protected {
             hints.push(match self.paths.len() {
-                1 => "This is protected, and every program could read the copy in ~/.config/doma. Doma suggests encrypting it.".into(),
-                _ => "Some of these are protected, and every program could read the copies in ~/.config/doma. Doma suggests encrypting them.".to_string(),
+                1 => "This is protected, so only an encrypted copy goes into your repository. A program that takes the key of this computer can open it.".into(),
+                _ => "Some of these are protected, so only encrypted copies of them go into your repository. A program that takes the key of this computer can open them.".to_string(),
             });
         } else if self.looks_secret {
             hints.push(match self.paths.len() {

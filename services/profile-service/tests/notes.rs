@@ -1564,6 +1564,37 @@ async fn the_version_before_the_last_one_keeps_its_apps() {
     assert_eq!(krita.version.reach, Reach::RightAway);
 }
 
+/// **Start fresh** in Welcome. The menu hears of the first version by itself, because nothing else may happen before the computer
+/// starts again.
+#[tokio::test]
+async fn the_first_version_of_a_new_computer_is_in_the_menu() {
+    let mut computer = Computer::empty().await;
+    fs::remove_file(computer.home(".local/state/doma/local.toml")).unwrap();
+    for (name, text) in [
+        (
+            "hardware.json",
+            r#"{"computer":"desktop","hardware":{"platform":"x86_64-linux"}}"#,
+        ),
+        (
+            "setup.json",
+            r#"{"schema":1,"name":"Installed","build":"1.0"}"#,
+        ),
+        ("flake.lock", "{}"),
+        ("snapshot.json", r#"{"files":{}}"#),
+    ] {
+        fs::write(computer.outside("system/doma").join(name), text).unwrap();
+    }
+    computer.has_apps(&[]);
+    let helper = Activation::default();
+    let _bus = helper.on(&computer).await;
+    computer.start().await;
+    let profile = computer.proxy().await;
+    in_time(profile.create("Installed", "desktop"))
+        .await
+        .unwrap();
+    helper.menu_is(1, &ALL[3..]).await;
+}
+
 /// The unit isn't there in a system from before the sets, so nobody has to know any numbers.
 #[tokio::test]
 async fn an_older_system_offers_nothing() {

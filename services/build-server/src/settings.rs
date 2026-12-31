@@ -2,14 +2,16 @@
 //! cannot enable a listener, raise a resource limit or grant permissions.
 
 use crate::state::{State, atomic, private, remove};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 pub use doma_build_engine::Permissions;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::ErrorKind;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::{error, fmt};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuildMode {
@@ -56,6 +58,45 @@ pub struct Settings {
 impl Settings {
     pub fn serving(&self) -> bool {
         self.enabled && (self.mode == BuildMode::Local || self.incoming)
+    }
+
+    /// Where Cargo runs. A saved choice counts only while Build server is on.
+    pub fn mode_in_use(&self) -> BuildMode {
+        if self.enabled {
+            self.mode
+        } else {
+            BuildMode::Normal
+        }
+    }
+
+    /// Whether other computers can build here.
+    pub fn shared(&self) -> bool {
+        self.enabled && self.incoming
+    }
+
+    /// On without a server for anybody is the same as off.
+    pub fn in_use(&self) -> bool {
+        self.mode_in_use() != BuildMode::Normal || self.shared()
+    }
+
+    /// With the build server on this computer.
+    pub fn local(self) -> Self {
+        Self {
+            enabled: true,
+            mode: BuildMode::Local,
+            ..self
+        }
+    }
+
+    /// With a remote server that was just added. What was saved about other computers while everything was off must not
+    /// start the server here.
+    pub(crate) fn connected(self) -> Self {
+        Self {
+            enabled: true,
+            mode: BuildMode::Remote,
+            incoming: self.shared(),
+            ..self
+        }
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -106,6 +147,47 @@ impl Settings {
     }
 }
 
+/// Somebody stopped the server while a change waited for its start, with [`State::stop_waiting`] or with systemctl. The
+/// settings are as they were before that change. Find it with `error.is::<StartCancelled>()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartCancelled;
+
+impl fmt::Display for StartCancelled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("The start of Build server was cancelled. Its settings are as before.")
+    }
+}
+
+impl error::Error for StartCancelled {}
+
+/// Without `wait`, only what is wrong with the request itself comes back.
+fn service(action: &str, wait: bool) -> Result<()> {
+    let options: &[&str] = if wait { &[] } else { &["--no-block"] };
+    systemctl(options, action, "doma-build-server.service")
+}
+
+pub(crate) fn systemctl(options: &[&str], action: &str, unit: &str) -> Result<()> {
+    let out = Command::new("systemctl")
+        .args(options)
+        .args(["--user", action, unit])
+        // Ctrl+C in a terminal is for the command there, which then ends what this waits for.
+        .process_group(0)
+        .output()
+        .context("Cannot reach the service manager")?;
+    let why = String::from_utf8_lossy(&out.stderr);
+    // The exit status is the same as for a failure. These words are never translated.
+    let cancelled = why.contains(".service canceled.");
+    if !out.status.success() && cancelled && action != "stop" {
+        bail!(StartCancelled);
+    }
+    ensure!(
+        out.status.success(),
+        "Could not {action} Build server. {}",
+        why.trim()
+    );
+    Ok(())
+}
+
 impl State {
     pub fn settings_path(&self) -> PathBuf {
         self.root.join("settings.json")
@@ -129,6 +211,15 @@ impl State {
         }
     }
 
+    /// What Cargo goes by, even if this one edits the profile.
+    pub fn settings_in_use(&self) -> Result<Settings> {
+        let runs = Self {
+            editor: None,
+            ..self.clone()
+        };
+        runs.settings()
+    }
+
     pub fn enabled(&self) -> bool {
         self.settings().is_ok_and(|s| s.enabled)
     }
@@ -145,22 +236,46 @@ impl State {
     }
 
     pub(crate) fn apply_runtime(&self, settings: &Settings, startup: bool) -> Result<()> {
-        self.apply(settings, |action| {
-            let mut command = Command::new("systemctl");
-            if startup {
-                command.arg("--no-block");
-            }
-            let out = command
-                .args(["--user", action, "doma-build-server.service"])
-                .output()
-                .context("Cannot reach the service manager")?;
-            ensure!(
-                out.status.success(),
-                "Could not {action} Build server. {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-            Ok(())
-        })
+        self.apply(settings, |action, wait| service(action, wait && !startup))
+    }
+
+    /// Stops the start or restart that a change waits for right now, in this program or in another one. That change then
+    /// ends with [`StartCancelled`]. Without one, nothing happens, so a click that comes too late never stops a server.
+    pub(crate) fn cancel_start(&self) -> Result<()> {
+        self.cancel_with(service)
+    }
+
+    fn cancel_with(&self, mut service: impl FnMut(&str, bool) -> Result<()>) -> Result<()> {
+        let lock = match File::options().append(true).open(self.settings_lock()) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            lock => lock?,
+        };
+        // A change holds it until the server has started. Cargo only looks at it, and shares it.
+        match lock.try_lock_shared() {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(e)) => return Err(e.into()),
+        }
+        service("stop", true)?;
+        // If the server was ready a moment before, the change counts and its server has to come back.
+        lock.lock()?;
+        if self.settings_in_use()?.serving() {
+            service("start", false)?;
+        }
+        Ok(())
+    }
+
+    /// Waits while a change starts the server, which takes seconds. Its settings are there already, but whoever took them for
+    /// true would look for a server that isn't ready, or never will be.
+    pub(crate) fn settle(&self) -> Result<()> {
+        match File::open(self.settings_lock()) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            lock => Ok(lock?.lock_shared()?),
+        }
+    }
+
+    fn settings_lock(&self) -> PathBuf {
+        self.root.join("settings.lock")
     }
 
     fn persist(&self, settings: &Settings) -> Result<()> {
@@ -173,10 +288,11 @@ impl State {
         }
     }
 
+    /// `service` gets the action, and whether to wait until it is done.
     fn apply(
         &self,
         settings: &Settings,
-        mut service: impl FnMut(&str) -> Result<()>,
+        mut service: impl FnMut(&str, bool) -> Result<()>,
     ) -> Result<()> {
         settings.validate()?;
         // A restored destination may still need pairing. Without even a saved
@@ -191,17 +307,18 @@ impl State {
         let lock = File::options()
             .append(true)
             .create(true)
-            .open(self.root.join("settings.lock"))?;
+            .open(self.settings_lock())?;
         lock.lock()?;
         let old = self.settings()?;
         let action = old.action(settings);
         if let Err(err) = self.persist(settings).and_then(|()| match action {
-            Some(name) => service(name),
+            Some(name) => service(name, true),
             None => Ok(()),
         }) {
             self.persist(&old)?;
             if old.serving() {
-                let _ = service("start");
+                // The caller hears why at once. Another wait could take as long as the first one.
+                let _ = service("start", false);
             }
             return Err(err);
         }
@@ -215,12 +332,7 @@ impl State {
     }
 
     pub(crate) fn mode(&self) -> Result<BuildMode> {
-        let settings = self.settings()?;
-        Ok(if settings.enabled {
-            settings.mode
-        } else {
-            BuildMode::Normal
-        })
+        Ok(self.settings()?.mode_in_use())
     }
 
     pub(crate) fn selected_remote(&self) -> Result<Option<crate::Server>> {
@@ -255,7 +367,7 @@ mod tests {
         assert!(!settings.incoming);
         settings.enabled = true;
         let mut actions = Vec::new();
-        let mut run = |action: &str| {
+        let mut run = |action: &str, _: bool| {
             actions.push(action.to_owned());
             Ok(())
         };
@@ -276,6 +388,29 @@ mod tests {
     }
 
     #[test]
+    fn adding_a_remote_server_never_starts_the_local_one() {
+        let off = Settings {
+            incoming: true,
+            ..Settings::default()
+        };
+        for before in [Settings::default(), off.clone()] {
+            let after = before.clone().connected();
+            assert_eq!(after.mode_in_use(), BuildMode::Remote);
+            assert_eq!(before.action(&after), None);
+            assert!(!after.serving());
+        }
+        // One that already works for other computers goes on.
+        let on = Settings {
+            enabled: true,
+            mode: BuildMode::Normal,
+            ..off
+        };
+        let after = on.clone().connected();
+        assert!(after.shared());
+        assert_eq!(on.action(&after), None);
+    }
+
+    #[test]
     fn invalid_settings_and_a_failed_start_do_not_enable_builds() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
@@ -284,18 +419,111 @@ mod tests {
             ..Settings::default()
         };
         settings.limits.memory_percent = 0;
-        assert!(state.apply(&settings, |_| panic!()).is_err());
+        assert!(state.apply(&settings, |_, _| panic!()).is_err());
         settings.limits.memory_percent = 65;
         assert!(
             state
-                .apply(&settings, |_| anyhow::bail!("start failed"))
+                .apply(&settings, |_, _| anyhow::bail!("start failed"))
                 .is_err()
         );
         assert!(!state.enabled());
         assert!(!state.root.join("serving").exists());
         settings.mode = BuildMode::Remote;
-        assert!(state.apply(&settings, |_| panic!()).is_err());
+        assert!(state.apply(&settings, |_, _| panic!()).is_err());
         assert_eq!(state.mode()?, BuildMode::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn cargo_waits_for_a_start_and_never_goes_by_one_that_fails() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        let settings = Settings::default().local();
+        for works in [false, true] {
+            let (asks, asked) = std::sync::mpsc::channel();
+            let mut cargo = None;
+            let change = state.apply(&settings, |action, _| {
+                if action == "start" {
+                    let (state, asks) = (state.clone(), asks.clone());
+                    cargo = Some(std::thread::spawn(move || {
+                        asks.send(())?;
+                        state.settle()?;
+                        state.mode()
+                    }));
+                    asked.recv()?;
+                    ensure!(works, "start failed");
+                }
+                Ok(())
+            });
+            assert_eq!(change.is_ok(), works);
+            let expected = if works {
+                BuildMode::Local
+            } else {
+                BuildMode::Normal
+            };
+            assert_eq!(cargo.unwrap().join().unwrap()?, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cancel_only_ends_a_start_that_a_change_waits_for() -> Result<()> {
+        use std::{sync::mpsc, thread};
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        // Nothing has ever started, and later, nothing starts right now.
+        state.cancel_with(|_, _| panic!())?;
+        let mut settings = Settings {
+            enabled: true,
+            ..Settings::default()
+        };
+        state.apply(&settings, |_, _| Ok(()))?;
+        state.cancel_with(|_, _| panic!())?;
+
+        // The first restart is cancelled. The second one was done just before the cancel.
+        for (parallel, cancelled) in [(2, true), (3, false)] {
+            let before = state.settings()?;
+            settings.limits.parallel = parallel;
+            let (starts, started) = mpsc::channel();
+            let (stops, stopped) = mpsc::channel();
+            let change = {
+                let (state, settings) = (state.clone(), settings.clone());
+                thread::spawn(move || {
+                    let mut asked = Vec::new();
+                    let result = state.apply(&settings, |action, wait| {
+                        asked.push(format!("{action} {wait}"));
+                        if action == "restart" {
+                            starts.send(())?;
+                            stopped.recv()?;
+                            ensure!(!cancelled, StartCancelled);
+                        }
+                        Ok(())
+                    });
+                    (result, asked)
+                })
+            };
+            started.recv()?;
+            let mut asked = Vec::new();
+            state.cancel_with(|action, wait| {
+                asked.push(format!("{action} {wait}"));
+                if action == "stop" {
+                    stops.send(())?;
+                }
+                Ok(())
+            })?;
+            // Whatever came first, the server runs afterwards, because it ran before.
+            assert_eq!(asked, ["stop true", "start false"]);
+            let (result, asked) = change.join().unwrap();
+            if cancelled {
+                assert!(result.unwrap_err().is::<StartCancelled>());
+                assert_eq!(asked, ["restart true", "start false"]);
+                assert_eq!(state.settings()?, before);
+            } else {
+                result?;
+                assert_eq!(asked, ["restart true"]);
+                assert_eq!(state.settings()?, settings);
+            }
+        }
         Ok(())
     }
 

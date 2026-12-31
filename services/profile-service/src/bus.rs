@@ -212,12 +212,26 @@ impl Interface {
         json(others::file_versions(&self.service, &path).await?)
     }
 
-    async fn bring_back(&self, path: String, version: String) -> Result<String, Error> {
-        Ok(others::bring_back(&self.service, &path, &version).await?)
+    async fn bring_back(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        path: String,
+        version: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(others::bring_back(&self.service, &caller, &path, &version).await?)
     }
 
-    async fn file_version(&self, path: String, version: String) -> Result<Vec<u8>, Error> {
-        Ok(others::file_version(&self.service, &path, &version).await?)
+    async fn file_version(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        path: String,
+        version: String,
+    ) -> Result<Vec<u8>, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(others::file_version(&self.service, &caller, &path, &version).await?)
     }
 
     async fn diff(&self, changes: Vec<String>) -> Result<String, Error> {
@@ -248,8 +262,17 @@ impl Interface {
         Ok(changes::look_there(&self.service)?)
     }
 
-    async fn incoming(&self) -> Result<String, Error> {
-        json(self.apart(|service| arrivals::incoming(service)).await?)
+    async fn incoming(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        let is_owner = caller.is_trusted(&self.service.places).await;
+        json(
+            self.apart(move |service| arrivals::incoming(service, is_owner))
+                .await?,
+        )
     }
 
     async fn get_changes(

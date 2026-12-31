@@ -137,6 +137,24 @@ impl State {
     /// The optional port lets two servers coexist in tests. A bare IPv6 address
     /// always uses the default port, including when its last group is decimal.
     pub fn connect(&self, address: &str, code: Option<&str>) -> Result<Server> {
+        self.connect_with(address, code, self.settings()?.connected())
+    }
+
+    /// As [`Self::connect`], and from then on no other computer can build here.
+    pub fn connect_alone(&self, address: &str, code: Option<&str>) -> Result<Server> {
+        let settings = crate::Settings {
+            incoming: false,
+            ..self.settings()?.connected()
+        };
+        self.connect_with(address, code, settings)
+    }
+
+    fn connect_with(
+        &self,
+        address: &str,
+        code: Option<&str>,
+        settings: crate::Settings,
+    ) -> Result<Server> {
         let address = address.trim();
         let address = address
             .parse::<IpAddr>()
@@ -148,10 +166,7 @@ impl State {
             "Enter the IP address of the build server."
         );
         let code = code.map(str::trim).filter(|s| !s.is_empty());
-        let mut settings = self.settings()?;
         let server = crate::auth::pair(self, address, code)?;
-        settings.enabled = true;
-        settings.mode = crate::BuildMode::Remote;
         let path = self.root.join("remote.json");
         let old = fs::read(&path).ok();
         atomic(&path, &serde_json::to_vec(&server)?)?;

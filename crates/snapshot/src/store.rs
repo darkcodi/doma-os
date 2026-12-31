@@ -883,6 +883,8 @@ pub(crate) fn copy(
     for (name, frozen) in &expected.files {
         freezer.take(&root, id, name, frozen)?;
     }
+    // Which commit a folder was at can only be found out where it is.
+    freezer.folder_revision = expected.folder_revision.clone();
     let made = freezer.finish(expected.schema, &expected.entry, expected.build.clone())?;
     match made == expected {
         true => Ok(made),

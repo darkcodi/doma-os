@@ -133,8 +133,6 @@ pub fn test() {
             quote(text)
         ));
     }
-    let said = builds();
-    assert!(said.contains("not permitted"), "{said}");
     machine().succeed(format!(
         "cp {HOME}/.ssh/work.pub /run/git-keys && chmod 644 /run/git-keys && cd / && \
          runuser -u git -- git init -q --bare -b main /srv/git/notes.git"
@@ -150,6 +148,9 @@ pub fn test() {
     let there = machine()
         .succeed("runuser -u git -- git --git-dir=/srv/git/notes.git log --format=%s main");
     assert_eq!(there.trim(), "First");
+    // The last thing here, because its balloon goes by itself after a while.
+    let said = builds();
+    assert!(said.contains("not permitted"), "{said}");
 
     subtest("Allow… in the balloon lets the agent through, and nobody else");
     let shown = balloon_with(

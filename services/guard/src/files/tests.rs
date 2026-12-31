@@ -495,6 +495,45 @@ async fn picked_and_in_the_trash() {
     assert_eq!(next.thing(".ssh/id").as_deref(), Some("ssh-keys"));
 }
 
+/// The profile service goes by both when it brings files into the repository and back.
+#[tokio::test]
+async fn it_remembers_what_the_owner_has_included_and_says_what_is_protected_elsewhere() {
+    let tried = Tried::new(&["dotfiles/ssh", ".local/share/Trash/files"]).await;
+    std::os::unix::fs::symlink("dotfiles/ssh", tried.home(".ssh")).unwrap();
+    let item = tried.home(".local/share/Trash/files/old");
+    fs::write(&item, "secret").unwrap();
+    tried.files.refresh().await;
+    let is_there = tried.files.is_trashed("ssh-keys".into(), item.clone());
+    assert!(is_there.await);
+    let elsewhere = |tried: &Tried| tried.files.state().elsewhere;
+    let one = |path: PathBuf, in_trash| Elsewhere {
+        thing: "ssh-keys".into(),
+        path,
+        in_trash,
+    };
+    let both = [one(tried.home("dotfiles/ssh"), false), one(item, true)];
+    assert_eq!(elsewhere(&tried), both);
+
+    let click = Include::Click {
+        path: "~/.ssh/id".into(),
+    };
+    assert!(!tried.files.includes(&[]).unwrap().has_begun);
+    let now = tried.files.includes(std::slice::from_ref(&click)).unwrap();
+    assert!(now.has("~/.ssh/id") && !now.has("~/.ssh/other"));
+    let file = tried.computer.folder.path().join(INCLUDED);
+    assert!(fs::read_to_string(&file).unwrap().contains("~/.ssh/id"));
+    let next = tried.again().await;
+    assert_eq!(next.files.includes(&[]).unwrap(), now);
+    assert_eq!(elsewhere(&next), both);
+
+    // What can't be written down doesn't count.
+    let full = file.with_extension("new");
+    fs::create_dir(&full).unwrap();
+    let path = "~/.ssh".into();
+    assert!(next.files.includes(&[Include::Click { path }]).is_err());
+    assert_eq!(next.files.includes(&[]).unwrap(), now);
+}
+
 /// `cat` that Claude Code has started, for the kernel.
 fn note(number: u32, pid: i32, file: &Path) -> Refusal {
     Refusal {

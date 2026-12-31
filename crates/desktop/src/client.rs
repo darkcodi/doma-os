@@ -124,9 +124,9 @@ impl Client {
         Ok(client)
     }
 
-    /// The process at the other end, or the one that has made the socket. The kernel says that.
-    pub fn peer(&self) -> Option<i32> {
-        self.link.as_ref()?.peer()
+    /// The connection itself, to ask the kernel who is at the other end. `None` once the compositor has gone.
+    pub fn socket(&self) -> Option<BorrowedFd<'_>> {
+        Some(self.link.as_ref()?.socket())
     }
 
     /// Sends what is waiting and returns everything that has arrived.

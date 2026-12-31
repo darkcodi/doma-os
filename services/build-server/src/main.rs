@@ -1,12 +1,13 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use doma_build_engine::Config;
-use doma_build_server::{BuildMode, Limits, PORT, Service, State};
+use doma_build_server::{BuildMode, Limits, PORT, Service, StartCancelled, State};
 use rustix::net::{AddressFamily, SocketFlags, SocketType, bind, listen, socket_with, sockopt};
 use std::io::Write;
 use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6, TcpListener};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr as UnixAddr, UnixDatagram};
+use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(about = "Build Rust projects on this or another Doma computer")]
@@ -29,7 +30,7 @@ enum Action {
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
         mold: bool,
     },
-    /// Start the server and keep it enabled across sign-ins.
+    /// Start the server and keep it enabled across sign-ins. The first time, this downloads the compiler and its tools.
     Enable {
         /// Also accept jobs from paired computers on the network.
         #[arg(long)]
@@ -63,6 +64,20 @@ enum Action {
     Log { id: String },
     /// Stop a queued or running build.
     Cancel { id: String },
+    /// What doma-build-tools.service runs.
+    #[command(hide = true)]
+    GetTools {
+        #[arg(long)]
+        nix: PathBuf,
+        #[arg(long)]
+        from: PathBuf,
+    },
+    /// What doma-build-server.service runs before each start.
+    #[command(hide = true)]
+    RenewTools {
+        #[arg(long)]
+        from: PathBuf,
+    },
 }
 
 // The PC may have IPv6 sockets set to accept IPv6 only by default. The
@@ -198,11 +213,13 @@ fn main() -> Result<()> {
             service.serve_on(listener, local)?;
         }
         Action::Enable { incoming } => {
-            let state = state.editing()?;
-            let mut settings = state.settings()?;
-            settings.enabled = true;
-            settings.incoming |= incoming;
-            state.set_settings(&settings)?;
+            if let Err(error) = state.editing()?.enable(incoming) {
+                if error.is::<StartCancelled>() {
+                    eprintln!("{error}");
+                    std::process::exit(130)
+                }
+                return Err(error);
+            }
         }
         Action::Disable => state.editing()?.set_enabled(false)?,
         Action::Connect { address, code } => {
@@ -259,6 +276,8 @@ fn main() -> Result<()> {
         }
         Action::Log { id } => print!("{}", state.log(&id)?),
         Action::Cancel { id } => state.cancel(&id)?,
+        Action::GetTools { nix, from } => state.get_tools(&nix, &from)?,
+        Action::RenewTools { from } => state.renew_tools(&from)?,
     }
     Ok(())
 }

@@ -150,6 +150,17 @@ async fn settle(
     Ok(())
 }
 
+/// Says once that this service is here, and waits until the guard has heard it, but not for long.
+pub async fn say_here(service: &Service) {
+    let Some(bus) = service.system_bus().await else {
+        return;
+    };
+    let said = async { Files::on(bus).await?.here().await };
+    if let Err(error) = said.await {
+        tracing::info!("The guard doesn't know the profile service yet: {error}");
+    }
+}
+
 /// Keeps both at the same list for as long as the service runs.
 pub async fn follow(service: Arc<Service>) {
     let Some(bus) = service.system_bus().await else {

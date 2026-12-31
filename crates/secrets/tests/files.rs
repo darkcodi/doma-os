@@ -69,6 +69,42 @@ fn any_content_and_any_name_arrives_as_it_was() {
     assert!(!files(&b.home()).keys().any(|name| is_leftover(name)));
 }
 
+/// Whoever looks at a file before it goes into the home folder writes exactly what was looked at.
+#[test]
+fn a_file_can_be_looked_at_before_it_is_opened() {
+    let (a, recovery) = Computer::first("a");
+    a.write("~/.aws/credentials", "all");
+    symlink("elsewhere", a.home().join("link")).unwrap();
+    assert!(encrypt(&a, "~/.aws/credentials") && encrypt(&a, "~/link"));
+    a.write("~/.aws/credentials", "mine");
+    let only = For::Computer("a".into());
+    let done = &a.secrets;
+    done.encrypt_file(&a.home(), "~/.aws/credentials", &only)
+        .unwrap();
+    let all = done.stored("a", |_| true).unwrap();
+    let names: Vec<(&str, bool)> = all.iter().map(|one| (&*one.name, one.is_link)).collect();
+    assert_eq!(names, [("~/.aws/credentials", false), ("~/link", true)]);
+    assert_eq!(*done.open_stored(&all[0], None).unwrap(), b"mine");
+    assert_eq!(*done.open_stored(&all[1], None).unwrap(), b"elsewhere");
+    let others = done.stored("b", |name| name != "~/link").unwrap();
+    assert_eq!(others.len(), 1);
+
+    // A new computer that hasn't been let in, with the words of the owner.
+    let new = Computer::new("a");
+    new.set_repository(&files(&a.repo()));
+    let there = new.secrets.stored("a", |_| true).unwrap();
+    assert!(new.secrets.open_stored(&there[0], None).is_err());
+    let opened = new.secrets.open_stored(&there[0], Some(&recovery));
+    assert_eq!(*opened.unwrap(), b"mine");
+    assert!(!format!("{:?}", there[0]).contains("bytes"));
+
+    assert!(done.is_stored(&a.home(), "~/.aws/credentials").unwrap());
+    assert!(done.is_stored(&a.home(), "~/link").unwrap());
+    std::fs::write(a.home().join(".aws/credentials"), "new").unwrap();
+    assert!(!done.is_stored(&a.home(), "~/.aws/credentials").unwrap());
+    assert!(!done.is_stored(&a.home(), "~/none").unwrap());
+}
+
 #[test]
 fn the_same_content_is_no_change() {
     let (a, b) = two();

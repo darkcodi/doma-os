@@ -726,6 +726,7 @@ impl State {
 pub async fn network_changed(service: &Arc<Service>) {
     service.notes.network_changed();
     service.start.network.notify_one();
+    crate::first_start::network_changed(service).await;
     let from_flathub = crate::flathub::waits_for_network(service);
     let waits = |now: &State| {
         let mut stuck = now.stuck.values();
