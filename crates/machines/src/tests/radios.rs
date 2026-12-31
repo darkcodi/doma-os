@@ -23,6 +23,7 @@ fn bluetooth_is_blocked() {
 
 pub fn test() {
     machine().start();
+    folders_shown();
 
     subtest("A new computer has both on");
     radios("On", "enabled");

@@ -53,6 +53,7 @@ pub fn test() {
     subtest("The owner signs in without a password, and nobody else may");
     for computer in [&desktop, &thinkpad] {
         at(computer);
+        folders_shown();
         computer.wait_for_unit("tailscaled-set.service");
         computer.wait_until_succeeds(format!("nc -z {} 8080", fact("router")));
         if *computer == desktop {

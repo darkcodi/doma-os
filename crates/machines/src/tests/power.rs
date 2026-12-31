@@ -94,6 +94,7 @@ fn is_locked() -> bool {
 
 pub fn test() {
     machine().start();
+    folders_shown();
     battery("battery_capacity", "50");
     plug(true);
     machine().write_file("/run/profile.toml", PROFILE.as_bytes());
