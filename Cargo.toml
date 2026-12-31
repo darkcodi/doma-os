@@ -69,6 +69,8 @@ doma-vault = { path = "crates/vault" }
 doma-updates = { path = "crates/updates" }
 doma-dev = { path = "crates/dev" }
 doma-download = { path = "crates/download" }
+doma-firefox = { path = "crates/firefox" }
+doma-firefox-files = { path = "crates/firefox-files" }
 doma-downloads = { path = "crates/downloads" }
 doma-hardware = { path = "crates/hardware" }
 doma-processes = { path = "crates/processes" }

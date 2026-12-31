@@ -1,0 +1,31 @@
+# The groups of languages that have fonts of their own, as Firefox names them, with its defaults on Linux.
+group	name	default	monospace	minimum
+ar	Arabic	sans-serif	12	0
+x-armn	Armenian	serif	13	0
+x-beng	Bengali	serif	13	0
+zh-CN	Simplified Chinese	sans-serif	16	0
+zh-HK	Traditional Chinese (Hong Kong)	sans-serif	16	0
+zh-TW	Traditional Chinese (Taiwan)	sans-serif	16	0
+x-cyrillic	Cyrillic	serif	12	0
+x-devanagari	Devanagari	serif	13	0
+x-ethi	Ethiopic	serif	13	0
+x-geor	Georgian	serif	13	0
+el	Greek	serif	12	0
+x-gujr	Gujarati	serif	13	0
+x-guru	Gurmukhi	serif	13	0
+he	Hebrew	sans-serif	12	0
+ja	Japanese	sans-serif	16	0
+x-knda	Kannada	serif	13	0
+x-khmr	Khmer	serif	13	0
+ko	Korean	sans-serif	16	0
+x-western	Latin	serif	12	0
+x-mlym	Malayalam	serif	13	0
+x-math	Mathematics	serif	13	0
+x-orya	Odia	serif	13	0
+x-sinh	Sinhala	serif	13	0
+x-tamil	Tamil	serif	13	0
+x-telu	Telugu	serif	13	0
+th	Thai	sans-serif	13	13
+x-tibt	Tibetan	serif	13	0
+x-cans	Unified Canadian Syllabary	serif	13	0
+x-unicode	Other Writing Systems	serif	12	0

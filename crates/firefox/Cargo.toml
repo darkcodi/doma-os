@@ -1,0 +1,25 @@
+[package]
+name = "doma-firefox"
+description = "What somebody has chosen in Firefox, as the profile has it, and the rules that keep both the same"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-key-finder.workspace = true
+doma-permissions.workspace = true
+hex.workspace = true
+serde.workspace = true
+sha2.workspace = true
+toml_edit.workspace = true
+# Reads an address as Firefox does.
+url = "2.5"
+
+[dev-dependencies]
+doma-key-finder = { workspace = true, features = ["fake"] }
+serde_json.workspace = true

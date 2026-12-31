@@ -1729,6 +1729,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-firefox"
+version = "0.3.0"
+dependencies = [
+ "doma-key-finder",
+ "doma-permissions",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml_edit",
+ "url",
+]
+
+[[package]]
 name = "doma-firefox-look"
 version = "0.3.0"
 dependencies = [

@@ -1,0 +1,213 @@
+# The closed list: every setting of Firefox that Doma takes along. `src/list.rs` says what the columns mean.
+name	class	default	kind	opens	with	label	section
+layout.css.prefers-color-scheme.content-override	choice	2	number 0=Dark,1=Light,2=System	no	-	Website appearance	Appearance
+browser.uidensity	choice	1	number 0=Standard,1=Compact,2=Touch	no	-	Window density	Appearance
+browser.touchmode.auto	choice	false	flag	no	-	Use touch spacing for tablet mode	Appearance
+browser.zoom.full	choice	true	flag!	no	-	Zoom text only	Accessibility > Default zoom
+font.default.<group>	choice	<default>	word serif=Serif,sans-serif=Sans Serif	no	-	Proportional font for <Group>	Accessibility > Fonts
+font.name.serif.<group>	choice	empty	font	no	-	Serif font for <Group>	Accessibility > Fonts
+font.name.sans-serif.<group>	choice	empty	font	no	-	Sans-serif font for <Group>	Accessibility > Fonts
+font.name.monospace.<group>	choice	empty	font	no	-	Monospace font for <Group>	Accessibility > Fonts
+font.size.variable.<group>	choice	16	number 9-72	no	-	Font size for <Group>	Accessibility > Fonts
+font.size.monospace.<group>	choice	<monospace>	number 9-72	no	-	Monospace font size for <Group>	Accessibility > Fonts
+font.minimum-size.<group>	choice	<minimum>	number 0=None,9-72	no	-	Minimum font size for <Group>	Accessibility > Fonts
+browser.display.use_document_fonts	choice	1	number 0=off,1=on	no	-	Allow pages to choose their own fonts	Accessibility > Fonts
+browser.display.document_color_use	choice	1	number 0=Automatic,1=Off,2=Custom	no	-	Override colors	Accessibility > Website contrast
+browser.display.foreground_color	choice	#000000	color	no	-	Text color	Accessibility > Website contrast
+browser.display.background_color	choice	#FFFFFF	color	no	-	Background color	Accessibility > Website contrast
+browser.anchor_color	choice	#0000EE	color	no	-	Color of unvisited links	Accessibility > Website contrast
+browser.visited_color	choice	#551A8B	color	no	-	Color of visited links	Accessibility > Website contrast
+media.hardwaremediakeys.enabled	choice	true	flag	no	-	Control media via keyboard, headset, or virtual interface	Accessibility > Keyboard navigation and scrolling
+general.autoScroll	choice	false	flag	no	-	Use autoscrolling	Accessibility > Keyboard navigation and scrolling
+general.smoothScroll	choice	true	flag	no	-	Use smooth scrolling	Accessibility > Motion and link styling
+widget.gtk.overlay-scrollbars.enabled	choice	false	flag!	no	-	Always show scrollbars	Accessibility > Keyboard navigation and scrolling
+layout.css.always_underline_links	choice	false	flag	no	-	Always underline links	Accessibility > Motion and link styling
+browser.download.dir	choice	none	folder	set	-	Save files to	Downloads
+browser.download.folderList	choice	1	number 0=Desktop,1=Downloads,2=the chosen folder	to 2	-	Save files to (kind of folder)	Downloads
+browser.download.useDownloadDir	choice	true	flag!	no	-	Ask where to save files before downloading	Downloads
+browser.download.deletePrivate	choice	false	flag	no	browser.download.deletePrivate.chosen=true	Delete private window downloads on close	Downloads
+browser.download.always_ask_before_handling_new_types	choice	false	flag	no	-	Ask whether to open or save other files	Downloads > Files and applications
+browser.startup.homepage	choice	about:home	pages	pages	-	Homepage	Home and startup
+browser.newtabpage.enabled	choice	true	flag	no	-	New tabs with Firefox Home	Home and startup
+browser.startup.page	choice	1	number 0=off,1=off,3=on	no	-	Open previous windows and tabs	Home and startup
+browser.sessionstore.newTabOnRestore	choice	false	flag	no	-	Also open a new tab	Home and startup
+browser.shell.checkDefaultBrowser	choice	true	flag	no	-	Always check if Firefox is your default browser	Home and startup
+browser.newtabpage.activity-stream.hideLogo	choice	false	flag!	no	-	Firefox logo (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.showSearch	choice	true	flag	no	-	Search (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.feeds.topsites	choice	true	flag	no	-	Shortcuts (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.topSitesRows	choice	1	number 1-4	no	-	Rows of shortcuts (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.widgets.enabled	choice	true	flag	no	-	Widgets (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.widgets.weather.enabled	choice	true	flag	no	-	Weather (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.feeds.section.topstories	choice	false	flag	no	-	Stories (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.feeds.section.highlights	choice	false	flag	no	-	Recent activity (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.section.highlights.rows	choice	2	number 1-4	no	-	Rows of recent activity (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.section.highlights.includeVisited	choice	true	flag	no	-	Visited pages in recent activity (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.section.highlights.includeBookmarks	choice	true	flag	no	-	Bookmarks in recent activity (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.section.highlights.includeDownloads	choice	true	flag	no	-	Most recent download in recent activity (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.showSponsoredCheckboxes	choice	false	flag	no	-	Support Firefox (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.showSponsoredTopSites	choice	false	flag	no	-	Sponsored shortcuts (Firefox Home)	Home and startup > Firefox Home
+browser.newtabpage.activity-stream.showSponsored	choice	false	flag	no	-	Sponsored stories (Firefox Home)	Home and startup > Firefox Home
+intl.locale.requested	choice	none	languages	no	-	Preferred language	Languages > Browser language
+intl.regional_prefs.use_os_locales	choice	false	flag	no	-	Use your operating system settings to format dates, times, numbers, and measurements	Languages > Browser language
+intl.accept_languages	choice	und	languages	no	-	Preferred languages of websites	Languages > Website language
+browser.translations.automaticallyPopup	choice	true	flag	no	-	Offer full page translation	Languages > Translations
+browser.translations.alwaysTranslateLanguages	choice	empty	languages	no	-	Always translate these languages	Languages > Translations
+browser.translations.neverTranslateLanguages	choice	empty	languages	no	-	Never translate these languages	Languages > Translations
+layout.spellcheckDefault	choice	1	number 0=off,1=on,2=in all fields	no	-	Check your spelling as you type	Languages > Spell check
+signon.rememberSignons	choice	any	flag	to true	-	Ask to save passwords	Passwords and autofill > Passwords
+signon.autofillForms	choice	true	flag	to true	-	Save and autofill usernames and passwords	Passwords and autofill > Passwords
+signon.generation.enabled	choice	true	flag	to false	-	Suggest strong passwords	Passwords and autofill > Passwords
+signon.management.page.breach-alerts.enabled	choice	true	flag	to false	-	Show alerts about passwords for breached websites	Passwords and autofill > Passwords
+signon.firefoxRelay.feature	choice	available	word disabled=off,available=on,offered=on,enabled=on	no	-	Suggest Firefox Relay email masks	Privacy and security > Additional protections
+extensions.formautofill.creditCards.enabled	choice	true	flag	to true	-	Save and autofill payment info	Passwords and autofill > Payment methods
+extensions.formautofill.creditCards.cvv.enabled	choice	true	flag	to true	-	Save security codes	Passwords and autofill > Payment methods
+extensions.formautofill.addresses.enabled	choice	true	flag	to true	-	Save and autofill addresses	Passwords and autofill > Addresses and more
+extensions.formautofill.passports.enabled	choice	false	flag	to true	-	Save and autofill personal info	Passwords and autofill > Personal info
+dom.disable_open_during_load	choice	true	flag	to false	dom.security.framebusting_intervention.enabled=same	Block pop-ups and third-party redirects	Permissions and data > Permissions
+xpinstall.whitelist.required	choice	true	flag	to false	-	Show warning when websites try to install extensions	Permissions and data > Permissions
+permissions.default.register-protocol-handler	choice	0	number 0=on,2=off	to 0	-	Allow sites to ask to open app links	Permissions and data > Permissions
+permissions.default.geo	choice	0	number 0=off,2=on	to 0	-	Block new requests asking to access your location	Permissions and data > Permissions
+permissions.default.camera	choice	0	number 0=off,2=on	to 0	-	Block new requests asking to access your camera	Permissions and data > Permissions
+permissions.default.microphone	choice	0	number 0=off,2=on	to 0	-	Block new requests asking to access your microphone	Permissions and data > Permissions
+permissions.default.desktop-notification	choice	0	number 0=off,2=on	to 0	-	Block new requests asking to allow notifications	Permissions and data > Permissions
+permissions.default.xr	choice	0	number 0=off,2=on	to 0	-	Block new requests asking to access your virtual reality devices	Permissions and data > Permissions
+permissions.default.local-network	choice	0	number 0=off,2=on	to 0	-	Block new requests to access apps and services on devices connected to your Wi-Fi or local network	Permissions and data > Permissions
+permissions.default.loopback-network	choice	0	number 0=off,2=on	to 0	-	Block new requests to access apps and services on this device	Permissions and data > Permissions
+media.autoplay.default	choice	1	number 0=Allow Audio and Video,1=Block Audio,5=Block Audio and Video	no	-	Autoplay on all websites	Permissions and data > Permissions
+datareporting.healthreport.uploadEnabled	choice	true	flag	no	-	Send technical and interaction data to Mozilla	Permissions and data
+datareporting.usage.uploadEnabled	choice	true	flag	no	-	Send daily usage ping to Mozilla	Permissions and data
+browser.discovery.enabled	choice	false	flag	no	-	Allow personalized extension recommendations	Permissions and data
+app.shield.optoutstudies.enabled	choice	true	flag	to true	-	Allow Firefox to run feature studies	Permissions and data
+nimbus.rollouts.enabled	choice	true	flag	to true	-	Allow Firefox to improve features, performance, and stability between updates	Permissions and data
+browser.crashReports.unsubmittedCheck.autoSubmit2	choice	false	flag	no	-	Automatically send crash reports	Permissions and data
+browser.contentblocking.category	choice	standard	word standard=Standard,strict=Strict,custom=Custom	unless strict	privacy.trackingprotection.allow_list.hasMigratedCategoryPrefs=true;privacy.trackingprotection.allow_list.hasUserInteractedWithETPSettings=true	Enhanced Tracking Protection	Enhanced Tracking Protection
+privacy.trackingprotection.allow_list.baseline.enabled	choice	true	flag	to true	-	Fix major site issues	Enhanced Tracking Protection
+privacy.trackingprotection.allow_list.convenience.enabled	choice	true	flag	to true	-	Fix minor site issues	Enhanced Tracking Protection
+network.cookie.cookieBehavior	part	5	number 0=Allow all,1=Block all cross-site,2=Block all,3=Block from unvisited websites,4=Block cross-site tracking cookies,5=Isolate cross-site cookies	to 0,3,4	-	Cookies	Enhanced Tracking Protection > Custom
+network.cookie.cookieBehavior.pbmode	part	5	number 0=Allow all,1=Block all cross-site,2=Block all,3=Block from unvisited websites,4=Block cross-site tracking cookies,5=Isolate cross-site cookies	to 0,3,4	-	Cookies in private windows	Enhanced Tracking Protection > Custom
+network.cookie.cookieBehavior.optInPartitioning	part	any	flag	to false	-	Opt-in partitioning of cookies	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.enabled	part	false	flag	to false	privacy.trackingprotection.emailtracking.enabled=same;privacy.trackingprotection.socialtracking.enabled=same	Block tracking content in all windows	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.pbmode.enabled	part	true	flag	to false	privacy.trackingprotection.emailtracking.pbmode.enabled=same	Block tracking content in private windows	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.socialtracking.enabled	part	false	flag	to false	-	Block social media trackers	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.emailtracking.enabled	part	false	flag	to false	-	Block email trackers in all windows	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.emailtracking.pbmode.enabled	part	true	flag	to false	-	Block email trackers in private windows	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.cryptomining.enabled	part	true	flag	to false	-	Block cryptominers	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.fingerprinting.enabled	part	true	flag	to false	-	Block known fingerprinters	Enhanced Tracking Protection > Custom
+privacy.fingerprintingProtection	part	false	flag	to false	-	Block suspected fingerprinters in all windows	Enhanced Tracking Protection > Custom
+privacy.fingerprintingProtection.pbmode	part	true	flag	to false	-	Block suspected fingerprinters in private windows	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.consentmanager.skip.enabled	part	false	flag	to true	-	Let consent managers through in all windows	Enhanced Tracking Protection > Custom
+privacy.trackingprotection.consentmanager.skip.pbmode.enabled	part	true	flag	to true	-	Let consent managers through in private windows	Enhanced Tracking Protection > Custom
+privacy.annotate_channels.strict_list.enabled	part	false	flag	to false	-	Use the strict list of trackers	Enhanced Tracking Protection > Custom
+network.http.referer.disallowCrossSiteRelaxingDefault	part	true	flag	to false	-	Keep addresses from other websites	Enhanced Tracking Protection > Custom
+network.http.referer.disallowCrossSiteRelaxingDefault.top_navigation	part	false	flag	to false	-	Keep addresses from other websites that you open	Enhanced Tracking Protection > Custom
+privacy.query_stripping.enabled	part	false	flag	to false	-	Take tracking parts out of addresses in all windows	Enhanced Tracking Protection > Custom
+privacy.query_stripping.enabled.pbmode	part	false	flag	to false	-	Take tracking parts out of addresses in private windows	Enhanced Tracking Protection > Custom
+privacy.bounceTrackingProtection.mode	part	3	number 0-4	unless 1	-	Bounce tracking protection	Enhanced Tracking Protection > Custom
+network.lna.blocking	part	any	flag	to false	-	Block websites from devices at home	Enhanced Tracking Protection > Custom
+browser.urlbar.trackerCount.enabled	choice	true	flag	no	-	Show trackers blocked in address bar	Privacy and security
+browser.urlbar.trustPanel.breachAlerts	choice	true	flag	to false	-	Show breach messages	Connection and software security
+privacy.globalprivacycontrol.enabled	choice	false	flag	to false	privacy.globalprivacycontrol.was_ever_enabled=true	Tell websites not to sell or share my data	Privacy and security > Additional protections
+dom.security.https_only_mode	choice	false	flag	to false	dom.security.https_only_mode_ever_enabled=true	HTTPS-Only Mode in all windows	Connection and software security
+dom.security.https_only_mode_pbm	choice	false	flag	to false	dom.security.https_only_mode_ever_enabled_pbm=true	HTTPS-Only Mode in private windows only	Connection and software security
+browser.safebrowsing.malware.enabled	choice	true	flag	to false	browser.safebrowsing.phishing.enabled=same	Block dangerous and deceptive content	Connection and software security
+browser.safebrowsing.downloads.enabled	choice	true	flag	to false	-	Block dangerous downloads	Connection and software security
+browser.safebrowsing.downloads.remote.block_uncommon	choice	true	flag	to false	browser.safebrowsing.downloads.remote.block_potentially_unwanted=same;false:urlclassifier.malwareTable=goog-malware-proto,moztest-harmful-simple,moztest-malware-simple	Warn you about unwanted and uncommon software	Connection and software security
+network.proxy.type	choice	5	number 0=No proxy,1=Manual,2=Automatic URL,4=Auto-detect,5=System	any	-	Proxy	Connection and software security > Proxy settings
+network.proxy.http	choice	empty	host	any	-	HTTP Proxy	Connection and software security > Proxy settings
+network.proxy.http_port	choice	0	number 0-65535	any	-	HTTP Proxy port	Connection and software security > Proxy settings
+network.proxy.share_proxy_settings	choice	false	flag	any	-	Also use this proxy for HTTPS	Connection and software security > Proxy settings
+network.proxy.ssl	choice	empty	host	any	-	HTTPS Proxy	Connection and software security > Proxy settings
+network.proxy.ssl_port	choice	0	number 0-65535	any	-	HTTPS Proxy port	Connection and software security > Proxy settings
+network.proxy.socks	choice	empty	host	any	-	SOCKS Host	Connection and software security > Proxy settings
+network.proxy.socks_port	choice	0	number 0-65535	any	-	SOCKS Host port	Connection and software security > Proxy settings
+network.proxy.socks_version	choice	5	number 4=SOCKS v4,5=SOCKS v5	any	-	SOCKS version	Connection and software security > Proxy settings
+network.proxy.socks_remote_dns	choice	false	flag	any	-	Proxy DNS when using SOCKS v4	Connection and software security > Proxy settings
+network.proxy.socks5_remote_dns	choice	true	flag	any	-	Proxy DNS when using SOCKS v5	Connection and software security > Proxy settings
+network.proxy.no_proxies_on	choice	empty	hosts	any	-	No proxy for	Connection and software security > Proxy settings
+network.proxy.autoconfig_url	choice	empty	address	any	-	Automatic proxy configuration URL	Connection and software security > Proxy settings
+signon.autologin.proxy	choice	false	flag	to true	-	Do not prompt for authentication if password is saved	Connection and software security > Proxy settings
+network.trr.mode	choice	0	number 0=Default,2=Custom with a fallback,3=Custom,5=Off	any	-	DNS over HTTPS	DNS over HTTPS
+network.trr_ui.fallback_was_checked	choice	true	flag	no	-	Always warn me if secure DNS isn't available	DNS over HTTPS
+network.trr.uri	choice	empty	https	any	-	DNS provider	DNS over HTTPS
+network.trr.custom_uri	choice	empty	https	any	-	Custom DNS provider	DNS over HTTPS
+network.trr.excluded-domains	choice	empty	hosts	any	-	Exceptions from DNS over HTTPS	DNS over HTTPS
+privacy.history.custom	choice	false	flag	no	-	Customize history	Privacy and security > History
+places.history.enabled	choice	true	flag	to false	-	Remember browsing and download history	Privacy and security > History
+browser.formfill.enable	choice	true	flag	to false	-	Remember search and form history	Privacy and security > History
+browser.privatebrowsing.autostart	choice	false	flag	to true	-	Always use private browsing mode	Privacy and security > History
+privacy.sanitize.sanitizeOnShutdown	choice	false	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Clear history when Firefox closes	Privacy and security > History
+privacy.clearOnShutdown_v2.browsingHistoryAndDownloads	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Browsing and downloads history (when Firefox closes)	Privacy and security > History
+privacy.clearOnShutdown_v2.cookiesAndStorage	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Cookies and site data (when Firefox closes)	Privacy and security > History
+privacy.clearOnShutdown_v2.cache	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Temporary files (when Firefox closes)	Privacy and security > History
+privacy.clearOnShutdown_v2.formdata	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Saved form info (when Firefox closes)	Privacy and security > History
+privacy.clearOnShutdown_v2.siteSettings	choice	false	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Site settings (when Firefox closes)	Privacy and security > History
+browser.search.suggest.enabled	choice	true	flag	no	-	Show search suggestions	Search > Search engine suggestions
+browser.urlbar.suggest.searches	choice	true	flag	no	-	Show search suggestions in address bar results	Search > Search engine suggestions
+browser.search.suggest.enabled.private	choice	false	flag	no	-	Search suggestions in private windows	Search > Search engine suggestions
+browser.urlbar.showSearchSuggestionsFirst	choice	true	flag	no	-	Show search suggestions before browsing history in address bar results	Search > Search engine suggestions
+browser.urlbar.suggest.trending	choice	true	flag	no	-	Trending search suggestions	Search > Search engine suggestions
+browser.urlbar.showSearchTerms.enabled	choice	true	flag	no	-	Show search terms in the address bar on results pages	Search > Default search engine
+browser.search.separatePrivateDefault.enabled	choice	false	flag	no	-	Use a different default search engine in private windows	Search > Default search engine
+browser.urlbar.suggest.history	choice	true	flag	no	-	Browsing history in the address bar	Search > Address bar
+browser.urlbar.suggest.bookmark	choice	true	flag	no	-	Bookmarks in the address bar	Search > Address bar
+browser.urlbar.suggest.openpage	choice	true	flag	no	-	Open tabs in the address bar	Search > Address bar
+browser.urlbar.suggest.topsites	choice	true	flag	no	-	Shortcuts in the address bar	Search > Address bar
+browser.urlbar.suggest.recentsearches	choice	true	flag	no	-	Recent searches in the address bar	Search > Address bar
+browser.urlbar.suggest.engines	choice	true	flag	no	-	Suggest search engines to use	Search > Address bar
+browser.urlbar.suggest.quickactions	choice	true	flag	no	-	Quick actions	Search > Address bar
+browser.urlbar.suggest.clipboard	choice	true	flag	no	-	Clipboard in the address bar	Search > Address bar
+browser.urlbar.suggest.quicksuggest.all	choice	false	flag	no	-	Suggestions from Firefox	Search > Address bar
+browser.urlbar.suggest.quicksuggest.sponsored	choice	false	flag	no	-	Suggestions from sponsors	Search > Address bar
+browser.urlbar.quicksuggest.online.enabled	choice	true	flag	to true	-	Retrieve suggestions from Mozilla as you type	Search > Address bar
+browser.urlbar.suggest.temporal.seasonal	choice	true	flag	no	-	Seasonal search suggestions	Search > Address bar
+browser.urlbar.resultMenu.keyboardAccessible	choice	true	flag!	no	-	Skip the results menu when using the tab key to move focus	Search > Address bar
+sidebar.verticalTabs	choice	false	flag	no	-	Vertical tabs	Tabs and browsing > Browser layout
+sidebar.position_start	choice	true	flag!	no	-	Sidebar on the right	Tabs and browsing > Browser layout
+browser.toolbars.bookmarks.visibility	choice	newtab	word always=Always Show,never=Never Show,newtab=Only Show on New Tab	no	-	Bookmarks Toolbar	Toolbars
+browser.link.open_newwindow	choice	3	number 1=in the same tab,2=off,3=on	no	-	Open links in tabs instead of new windows	Tabs and browsing > Tabs
+browser.link.open_newwindow.override.external	choice	-1	number -1=off,1=in the same tab,2=in a new window,3=in a new tab,7=on	no	-	Open links from apps next to your active tab	Tabs and browsing > Tabs
+browser.tabs.loadInBackground	choice	true	flag!	no	-	When opening links or media in a new tab, switch to it immediately	Tabs and browsing > Tabs
+browser.tabs.warnOnOpen	choice	true	flag	no	-	Warn you when opening multiple tabs might slow down Firefox	Tabs and browsing > Tabs
+browser.tabs.warnOnClose	choice	false	flag	no	-	Ask before closing multiple tabs	Tabs and browsing > Tabs
+browser.warnOnQuitShortcut	choice	true	flag	no	-	Ask before quitting with Ctrl+Q	Tabs and browsing > Tabs
+browser.ctrlTab.sortByRecentlyUsed	choice	false	flag	no	-	Ctrl+Tab cycles through tabs in recently used order	Tabs and browsing > Tabs
+browser.tabs.hoverPreview.showThumbnails	choice	true	flag	no	-	Show an image preview when you hover on a tab	Tabs and browsing > Tabs
+browser.tabs.dragDrop.createGroup.enabled	choice	true	flag	no	-	Drag tabs together to create tab groups	Tabs and browsing > Tabs
+browser.tabs.groups.smart.userEnabled	choice	true	flag	no	-	Use AI to suggest tabs and a name for tab groups	Tabs and browsing > Tabs
+privacy.userContext.enabled	choice	true	flag	no	-	Use Container Tabs	Tabs and browsing > Tabs
+privacy.userContext.newTabContainerOnLeftClick.enabled	choice	false	flag	no	-	Select a container for each new tab	Tabs and browsing > Container settings
+browser.link.force_default_user_context_id_for_external_opens	choice	false	flag	no	-	Don't use containers for links opened from external apps	Tabs and browsing > Container settings
+accessibility.browsewithcaret	choice	false	flag	no	-	Always use the cursor keys to navigate within pages	Tabs and browsing > Page navigation
+accessibility.typeaheadfind	choice	false	flag	no	-	Search for text when you start typing	Tabs and browsing > Page navigation
+browser.ml.linkPreview.enabled	choice	true	flag	no	-	Enable link previews	Tabs and browsing > Page navigation
+browser.ml.linkPreview.optin	choice	false	flag	to true	-	Allow AI to read the beginning of the page and generate key points	Tabs and browsing > Page navigation
+browser.ml.linkPreview.longPress	choice	true	flag	no	-	Shortcut for link previews: click and hold the link for 1 second	Tabs and browsing > Page navigation
+browser.highlightToSearch.enabled	choice	true	flag	no	-	Show actions menu when selecting text	Tabs and browsing > Page navigation
+browser.highlightToSearch.search.enabled	choice	true	flag	no	-	Search in the actions menu	Tabs and browsing > Page navigation
+browser.highlightToSearch.copy.enabled	choice	true	flag	no	-	Copy in the actions menu	Tabs and browsing > Page navigation
+browser.ml.chat.shortcuts	choice	true	flag	no	-	Ask AI in the actions menu	Tabs and browsing > Page navigation
+media.videocontrols.picture-in-picture.video-toggle.enabled	choice	true	flag	no	-	Use Picture-in-Picture	Tabs and browsing > Media
+media.videocontrols.picture-in-picture.enable-when-switching-tabs.enabled	choice	false	flag	no	-	Keep playing videos in Picture-in-Picture when switching tabs	Tabs and browsing > Media
+media.eme.enabled	choice	false	flag	no	-	Play DRM-controlled content	Tabs and browsing > Media
+browser.preferences.defaultPerformanceSettings.enabled	choice	true	flag	no	-	Use recommended performance settings	Tabs and browsing > Performance
+layers.acceleration.disabled	choice	false	flag!	no	-	Use hardware acceleration when available	Tabs and browsing > Performance
+browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons	choice	false	flag	no	-	Recommend extensions as you browse	Tabs and browsing > Recommendations
+browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features	choice	false	flag	no	-	Recommend features as you browse	Tabs and browsing > Recommendations
+browser.ai.control.default	choice	available	word available=off,blocked=on	unless blocked	blocked:extensions.ml.enabled=false	Block AI enhancements	AI controls
+browser.ai.control.translations	choice	default	word default=Available,available=Available,blocked=Blocked	unless blocked	blocked:browser.translations.enable=false	Translations (AI)	AI controls
+browser.ai.control.speechRecognition	choice	default	word default=Available,available=Available,blocked=Blocked	unless blocked	-	Speech recognition (AI)	AI controls
+browser.ai.control.pdfjsAltText	choice	default	word default=Available,available=Available,enabled=Enabled,blocked=Blocked	unless blocked	blocked:pdfjs.enableAltText=false;enabled:pdfjs.enableGuessAltText=true;enabled:pdfjs.enableAltTextModelDownload=true	Image alt text in Firefox PDF viewer (AI)	AI controls
+browser.ai.control.smartTabGroups	choice	default	word default=Available,available=Available,enabled=Enabled,blocked=Blocked	unless blocked	blocked:browser.tabs.groups.smart.enabled=false;blocked:browser.tabs.groups.smart.userEnabled=false;enabled:browser.tabs.groups.smart.optin=true	Tab group suggestions (AI)	AI controls
+browser.ai.control.linkPreviewKeyPoints	choice	default	word default=Available,available=Available,enabled=Enabled,blocked=Blocked	unless blocked	blocked:browser.ml.linkPreview.enabled=false;enabled:browser.ml.linkPreview.optin=true	Key points in link previews (AI)	AI controls
+browser.ai.control.sidebarChatbot	choice	default	word default=Available,available=Available,enabled=Enabled,blocked=Blocked	unless blocked	blocked:browser.ml.chat.enabled=false;blocked:browser.ml.chat.page=false	Chatbot in sidebar (AI)	AI controls
+browser.ai.control.smartWindow	choice	default	word default=Available,available=Available,blocked=Blocked	unless blocked	blocked:browser.smartwindow.memories.generateFromConversation=false;blocked:browser.smartwindow.memories.generateFromHistory=false	Smart Window (AI)	AI controls
+browser.ai.control.generatedWidgets	choice	default	word default=Available,available=Available,enabled=Enabled,blocked=Blocked	unless blocked	-	Custom widgets (AI)	AI controls
+browser.ml.chat.provider	choice	empty	https	set	-	Provider of the chatbot in the sidebar	AI controls
+browser.smartwindow.isDefaultWindow	choice	false	flag	no	-	Use Smart Window by default	AI controls > Smart Window
+browser.smartwindow.sidebar.openByDefault	choice	true	flag	no	-	Open assistant automatically	AI controls > Smart Window
+browser.ml.chat.shortcuts.smartwindow	choice	true	flag	no	-	Show shortcuts when selecting text in Smart Window	AI controls > Smart Window
+browser.smartwindow.memories.generateFromConversation	choice	true	flag	to true	-	Learn from chats in Smart Window	AI controls > Smart Window
+browser.smartwindow.memories.generateFromHistory	choice	true	flag	to true	-	Learn from browsing in Classic and Smart Windows	AI controls > Smart Window
+browser.smartwindow.firstrun.modelChoice	choice	none	text	no	-	Model of Smart Window	AI controls > Smart Window
+browser.smartwindow.model	choice	none	text	no	-	Model name of Smart Window	AI controls > Smart Window
+browser.smartwindow.customEndpoint	choice	none	address	set	-	Model endpoint of Smart Window	AI controls > Smart Window
