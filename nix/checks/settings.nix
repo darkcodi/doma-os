@@ -1661,7 +1661,7 @@ let
         needs = map (program: {
           plan = builtins.unsafeDiscardStringContext program.drvPath;
           path = builtins.unsafeDiscardStringContext program.outPath;
-        }) finished;
+        }) ([ (listing { }).doma.package ] ++ builtins.tail finished);
       };
     };
     # A fork without the file, or without programs for this platform.
@@ -1677,7 +1677,7 @@ let
     };
     a-system-has-the-finished-programs = {
       expr = [
-        plain.doma.package
+        plain.doma.package.archiveBase or plain.doma.package
       ]
       ++ plain.boot.plymouth.themePackages
       ++ [ plain.doma.build.splash.draw ]

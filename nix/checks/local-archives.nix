@@ -1,0 +1,38 @@
+# Exercise a local candidate, with every referenced archive in the same folder as programs.json.
+# tests/queue.sh nix build --offline --no-link --impure --file nix/checks/local-archives.nix --argstr directory /absolute/path
+# Seed only the content-addressed inputs. The system uses the production URLs and store paths.
+{ directory }:
+let
+  tree = builtins.getFlake (toString ../..);
+  inputs = tree.inputs // {
+    self = tree;
+  };
+  inherit (inputs.nixpkgs) lib;
+  files = /. + directory;
+  archives = files + "/programs.json";
+  manifest = import ../archives/manifest.nix { inherit lib; } (lib.importJSON archives);
+  original = builtins.getFlake "git+file://${toString ../..}?rev=${manifest.base}";
+  local = lib.mapAttrsToList (
+    _: item:
+    toString (
+      builtins.path {
+        name = item.archive;
+        path = files + "/${item.archive}";
+        recursive = false;
+        inherit (item) sha256;
+      }
+    )
+  ) manifest.programs;
+  candidate = import ../. { inherit inputs archives; };
+  inherit ((candidate.lib.fromFolder ./folders/amber).nixosConfigurations.doma.config.doma)
+    package
+    finished
+    ;
+  expected = builtins.unsafeDiscardStringContext package.archiveBase.outPath;
+in
+assert original.narHash == manifest.baseNarHash;
+assert map toString local == map (item: item.path) finished.archives;
+assert finished.needs != [ ] && (builtins.head finished.needs).path == expected;
+assert lib.all (need: finished.programs ? ${need.path}) finished.needs;
+assert package.outPath == candidate.packages.${manifest.system}.doma.outPath;
+package

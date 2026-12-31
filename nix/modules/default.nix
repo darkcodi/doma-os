@@ -61,9 +61,11 @@
   doma.finished =
     let
       programs = listed.${pkgs.stdenv.hostPlatform.system} or null;
+      inherit (config.doma) package;
       # Those of `finished` in `../package.nix` that are in this system. An image has no dialog for a passphrase, for example.
       needs = [
-        config.doma.package
+        # A patch is put together locally after the old helper has checked its complete base.
+        package.archiveBase or package
       ]
       # The program draws the name of the computer when the system is built.
       ++ lib.optionals config.boot.plymouth.enable (
@@ -73,7 +75,9 @@
       ++ lib.optional config.doma.bootMenu.enable config.doma.build.bootMenu.program;
       name = builtins.unsafeDiscardStringContext;
     in
-    if programs == null then
+    if package ? archiveBase && programs == null then
+      throw "An archive update needs the checked base in nix/programs.json."
+    else if programs == null then
       null
     else
       {
@@ -82,7 +86,8 @@
           plan = name program.drvPath;
           path = name program.outPath;
         }) needs;
-      };
+      }
+      // lib.optionalAttrs (package ? archiveBase) { inherit (package) archives; };
   # What a first profile pins its versions with. A system that was made from a folder has the lock file of that one.
   doma.recorded."flake.lock" = lib.mkDefault (
     builtins.toFile "flake.lock" (
@@ -99,5 +104,6 @@
     ++ [ inputs.self.outPath ]
     # These are others as soon as the owner has updated the packages.
     ++ lib.attrValues own
+    ++ lib.optional (config.doma.package ? archiveBase) config.doma.build.archiveSource
   );
 }
