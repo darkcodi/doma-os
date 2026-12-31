@@ -119,7 +119,6 @@ assert lib.any (lib.hasSuffix "-doma-folder-base") folderInputs;
 assert pinned.doma-quick.outPath == pinned.doma.outPath;
 assert lib.hasInfix (builtins.unsafeDiscardStringContext pkgs.hello.outPath)
   pinned.doma-system.buildCommand;
-assert pinned.doma-quick.try.name == "doma-try-test-fixture";
 assert parse manifest == manifest && parse withApp == withApp;
 assert parseAll complete == complete;
 assert lib.all (value: rejects (parseAll value)) [

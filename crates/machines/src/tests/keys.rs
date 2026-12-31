@@ -103,7 +103,7 @@ fn a_push_with_and_without_a_question() {
         )));
     };
     let ends = || {
-        let code = machine().wait_until_succeeds_within("cat /home/amber/code", SOON);
+        let code = machine().wait_until_succeeds_within("grep . /home/amber/code", SOON);
         (
             code.trim().to_owned(),
             machine().succeed("cat /home/amber/said"),

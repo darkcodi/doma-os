@@ -18,6 +18,7 @@ use tokio::net::UnixStream;
 #[path = "../../build-server/src/folder/recipe.rs"]
 mod recipe;
 pub(crate) use recipe::PROGRAMS;
+pub use recipe::is_name;
 
 pub const PROGRAM_DIR: &str = "folder-programs";
 pub const BOOT_INPUTS: &str = "boot-inputs";

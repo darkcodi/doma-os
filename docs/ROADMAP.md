@@ -45,7 +45,7 @@ flowchart LR
 | [M6: Sharing](#m6-sharing) | Built, and taken out again on 28 December 2026 | |
 | [M7: Real hardware](#m7-real-hardware) | Support for the owner's PC and laptop, lock screen, updates and secrets | Use Doma every day |
 | [M8: New laptop, same desktop](#m8-new-laptop-same-desktop) | Installer, bootable images and a complete move | Put Doma on a computer, or move to a new one |
-| [M9: One click to Doma](#m9-one-click-to-doma) | A demo in the browser, an app for other Linux systems that starts Doma, and the first public release | Try Doma without a USB drive or a terminal |
+| [M9: One click to Doma](#m9-one-click-to-doma) | A demo in the browser, and the first public release | Look around in Doma before you download it |
 | [M10: Loose ends](#m10-loose-ends) | Everything the other milestones left open | Rely on Doma, without a list of exceptions |
 | [M11: Apps without a build](#m11-apps-without-a-build) | The app layer, beside the system, and a menu before the start with every commit | Install an app and open it seconds later |
 | [M12: One system for everybody](#m12-one-system-for-everybody) | A finished base system, and services and settings that need no build | Change anything without waiting for Nix |
@@ -78,7 +78,7 @@ flowchart LR
 | 20 | App proxy | M7 | |
 | 21 | Updates, secrets | M7 | |
 | 22 | Installer and images | M8 | M9: images of an official release |
-| 23 | App that starts Doma from another Linux | M9: Try Doma, as `.deb` and AppImage | Later: `.rpm`, Windows |
+| 23 | App that starts Doma from another Linux | M9: built, and taken out again on 31 December 2026 | |
 | 24 | App layer, and an entry in the menu for each commit | M11 | M13: apps from more than one source |
 | 25 | Rooms for apps, the questions, and the windows with the answers | M13 | Later: [what apps did to your files](FILE_HISTORY.md) |
 | 26 | Guard, with the window for root and protected files | M14 | |
@@ -210,20 +210,19 @@ This was about opening, trying and passing on a desktop. Doma had all of it, and
 
 ### M9: One click to Doma
 
-**Goal:** somebody who has never seen Doma gets from its page to a running desktop, without a USB drive, a program to write one, or a terminal.
+**Goal:** somebody who has never seen Doma gets from its page to a running desktop.
 
-You find Doma on GitHub and click on the demo. A desktop opens in the browser tab, and you look around in it. You like it and click on **Install Doma** there, which downloads a small app for the system you have. You open the app. It is a wizard that fetches the image, waits until you have saved your work, asks for your password once, closes your programs and starts Doma from memory. If you like it, you choose **Install Doma** there. If you don't, you restart, and your computer is as it was.
+You find Doma on GitHub and click on the demo. A desktop opens in the browser tab, and you look around in it. You like it and click on **Install Doma** there, which leads to the image and says how to put it on a USB drive. You start your computer from the drive and try Doma. If you like it, you choose **Install Doma** there. If you don't, you restart without the drive, and your computer is as it was.
 
-1. The demo in a browser tab: a picture of the desktop that clicks, on GitHub Pages, with an **Install Doma** icon on it. It is made of Doma's own windows and compiled from Rust, because the [repository has no JavaScript](../AGENTS.md#rules-of-the-owner). How that works is still open. It says that it is a picture of Doma and not the system itself. Whoever comes from a system without an app reads what there is instead.
-2. What you set up in the demo comes along: the apps, the shortcuts and the wallpaper. The demo makes a profile of it, and Doma starts with that. Doma shows it before it runs.
-3. A clickable mock of the app and of the icon in the demo. The owner approves both before anyone writes code for them.
-4. The app for Linux, as a `.deb` and as one file for all others. Done, as [Try Doma](INSTALLER.md#try-doma-the-app), but nobody has tried it on a real Ubuntu, Fedora or Arch. An `.rpm` follows once a double-click on one works in Fedora again.
-5. The download from GitHub. The image fits into one file, which [has to be under 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases). It goes on after a break. The app knows the checksum of its image, and starts no other one. Done, without a signature.
-6. The switch to Doma, [as the script on the image does it](INSTALLER.md#without-a-usb-drive). Done, and the app signs you out first.
-7. **Write to USB** in the same app, for computers with too little memory and as a way to repair one.
-8. The first public release, with a tag, so that a review can tell it from a fork. Its images have full compression. The ISO should stay under 2 GiB, so that it is one download for those who write their own drive. Done on 25 December 2026, with [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
+1. The demo in a browser tab: a picture of the desktop that clicks, on GitHub Pages, with an **Install Doma** icon on it. It is made of Doma's own windows and compiled from Rust, because the [repository has no JavaScript](../AGENTS.md#rules-of-the-owner). How that works is still open. It says that it is a picture of Doma and not the system itself.
+2. What you set up in the demo comes along: the apps, the shortcuts and the wallpaper. The demo makes a profile of it, and Doma starts with that. Doma shows it before it runs. How it gets from the browser to the drive is still open.
+3. A clickable mock of the icon in the demo. The owner approves it before anyone writes code for it.
+4. The image as one file, which [has to be under 2 GiB](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) on GitHub. Done.
+5. The first public release, with a tag, so that a review can tell it from a fork. Its images have full compression. Done on 25 December 2026, with [0.1.0](https://github.com/darkcodi/doma-os/releases/tag/v0.1.0).
 
-**Done when** the demo opens from the README in a browser tab, an app that somebody installed there is in the Doma that starts, a fresh Ubuntu and a fresh Fedora with 8 GB of memory get from a double-click to an installed Doma without a terminal, the app refuses an image that was changed, and the same works on the owner's ThinkPad.
+An app and a script that started Doma from memory, out of another Linux, were part of this. The owner had [both taken out again](DECISIONS.md#computers-and-installation), after the app had failed on several PCs.
+
+**Done when** the demo opens from the README in a browser tab, an app that somebody installed there is in the Doma that starts, and the owner's ThinkPad gets from a real USB drive to an installed Doma.
 
 ### M10: Loose ends
 

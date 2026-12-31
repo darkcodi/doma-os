@@ -1369,19 +1369,6 @@ The lock screen is the same dialog. It says that this computer is locked, by who
 
 If the computer has no profile yet, a small window, **Getting started**, offers two choices when you first sign in: **Start fresh**, or **Get your setup back** [from your private repository](INSTALLER.md#getting-everything-back). At its left it lists the steps, with a tick at those that are done. The [installer](INSTALLER.md) is a wizard, with **Back**, **Next** and **Cancel**.
 
-### Try Doma
-
-The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a wizard, like the installer. The owner chose that on 27 December 2026. Its pages:
-
-1. **Try Doma:** what happens, in three lines, and that the other Linux and all files stay as they are.
-2. **This computer can do it,** or **can't do it yet.** The list has everything that was looked at, also what is fine. What is in the way is bold with a red sign, and below it stands what helps against the first one, with a button: **Restart into These Settings…**, **How to Use a USB Drive** or **Look Again**. This comes before the download, and there is no **Next** as long as something is in the way.
-3. **Downloading Doma,** with how much is there and how long it takes. Whoever goes back to an earlier page doesn't stop it.
-4. **Save your work.** **Next** only works with the tick at **I have saved my work**.
-5. **Ready to start Doma,** with **Start Doma**. **That button isn't the one for `Return`,** and nothing has the keyboard when the page opens. Somebody has to click it, or go to it with `Tab`.
-6. **Starting Doma:** the password, a bar while Doma is prepared, and signing out. **Cancel** works until the programs close.
-
-**It draws its own frame,** with the title bar, **Minimize** and **Close** of Doma, because GNOME draws none. The window is moved by its title, as anywhere. On X11, no window opens, and a message of the other desktop says what to do.
-
 ## Before anything risky
 
 | Action | Doma shows first | If you do nothing |

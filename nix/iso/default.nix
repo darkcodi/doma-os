@@ -104,7 +104,6 @@ in
   imports = [
     (modulesPath + "/installer/cd-dvd/iso-image.nix")
     ./live.nix
-    ./memory.nix
   ];
 
   options.doma.image = {
