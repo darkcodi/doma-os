@@ -281,8 +281,9 @@ impl Apps {
         for entry in self.core.apps().unwrap_or_default() {
             self.show(objects, &entry.row.id).await?;
         }
-        // In the session in which the update arrived, oo7 still has the name, and the apps use it. This one gets it when oo7 ends.
-        let flags = RequestNameFlags::REPLACE_EXISTING;
+        // In the session in which the update arrived, oo7 still has the name, and the apps use it. This one waits in line for it, and must not
+        // take it away: it could still be closed.
+        let flags = RequestNameFlags::empty();
         let got = bus.request_name_with_flags(NAME, flags).await?;
         tracing::info!("Has asked for {NAME}: {got}");
         Ok(())
