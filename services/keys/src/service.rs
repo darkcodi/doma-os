@@ -20,6 +20,7 @@ use rustix::fs::FileType;
 use std::collections::VecDeque;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -158,6 +159,8 @@ pub struct Service {
     pub(crate) covers: Notify,
     /// For `lock.rs`: connections to the session bus.
     buses: UnboundedSender<OwnedFd>,
+    /// How often the entries were opened.
+    opened: AtomicU64,
     me: Weak<Service>,
 }
 
@@ -252,6 +255,7 @@ impl Service {
         let (buses, comes) = unbounded_channel();
         let service = Arc::new_cyclic(|me| Service {
             me: me.clone(),
+            opened: AtomicU64::new(0),
             buses,
             covers: Notify::new(),
             setup,
@@ -624,6 +628,8 @@ impl Service {
     fn waits(&self, inside: &mut Inside, typed: Stretched) {
         self.shelf.put(TYPED, &typed.to_bytes());
         inside.typed = Some(typed);
+        // Its session is on its way, too.
+        self.opened.fetch_add(1, Ordering::Relaxed);
         if inside.rest == State::Locked {
             inside.rest = State::OtherPassword;
         }
@@ -693,6 +699,7 @@ impl Service {
                     inside.problem = disk::why(&e);
                 }
                 self.keep_open(&people);
+                self.opened.fetch_add(1, Ordering::Relaxed);
                 inside.people = Some(people);
             }
             Err(problem) => {
@@ -877,6 +884,11 @@ impl Service {
         self.desk.close_all();
         tracing::info!("Signed out");
         self.tell_state();
+    }
+
+    /// Another number as soon as somebody has opened it again.
+    pub fn times_opened(&self) -> u64 {
+        self.opened.load(Ordering::Relaxed)
     }
 
     /// Whether anything here is worth closing at the sign-out.

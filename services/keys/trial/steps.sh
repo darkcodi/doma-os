@@ -102,7 +102,8 @@ first() {
 
   say "the sign-out"
   sign_out
-  sleep 1
+  # It waits for 3 seconds, in case the next session is on its way.
+  sleep 5
   is "nothing stays open" "Locked no-apps" "$(state)"
   is "nothing is on the shelf" 0 "$(systemctl show -P NFileDescriptorStore doma-keys)"
   systemctl restart doma-keys

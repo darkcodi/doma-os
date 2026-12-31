@@ -133,12 +133,12 @@ pub fn test() {
     subtest(
         "Changed by root while it is closed: the new one signs in, and Doma Keys asks for the old one",
     );
-    signs_out();
+    and_it_says("Signed out", signs_out);
     machine().succeed("printf 'mule\\nmule\\n' | passwd amber");
     and_it_says("Signed in: OtherPassword", || sign_in_with("mule"));
     wait_for_window("keys");
     photo("01-other-password");
-    signs_out();
+    and_it_says("Signed out", signs_out);
     machine().succeed("printf 'horse\\nhorse\\n' | passwd amber");
 
     subtest("It hangs, it can't start, and it isn't there: each time, somebody signs in");
@@ -163,7 +163,7 @@ pub fn test() {
         ("cut off", "truncate -s 100"),
     ] {
         subtest(format!("The file with what opens it is {how}"));
-        signs_out();
+        and_it_says("Signed out", signs_out);
         machine().succeed(format!(
             "{breaks} {FOLDER}/slots.json && systemctl restart {UNIT}"
         ));
@@ -172,14 +172,14 @@ pub fn test() {
     }
 
     subtest("A full disk");
-    signs_out();
+    and_it_says("Signed out", signs_out);
     machine().execute("dd if=/dev/zero of=/persistent/full bs=1M; dd if=/dev/zero of=/persistent/fuller bs=4k; sync");
     and_it_says("Signed in: Open", || sign_in_with("horse"));
     has_saved("sesame");
     machine().succeed("rm /persistent/full /persistent/fuller && sync");
 
     subtest("Both files are gone: somebody signs in, and nothing is made anew over what is there");
-    signs_out();
+    and_it_says("Signed out", signs_out);
     machine().succeed(format!(
         "rm {FOLDER}/slots.json {FOLDER}/slots.last.json && systemctl restart {UNIT}"
     ));
