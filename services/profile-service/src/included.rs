@@ -113,6 +113,11 @@ impl LeftOut {
         })
     }
 
+    /// Whether the first of the [sentences](LeftOut::sentences) is about an encrypted copy that no longer follows its file.
+    pub fn is_out_of_date(&self) -> bool {
+        self.sealed.values().any(|has_copy| *has_copy)
+    }
+
     /// What **Your changes** says about it.
     pub fn sentences(&self) -> Vec<String> {
         let mut all = Vec::new();
@@ -126,19 +131,7 @@ impl LeftOut {
         };
         let is = |many: bool| if many { "are" } else { "is" };
         let it = |many: bool| if many { "them" } else { "it" };
-        if let Some((names, many)) = of(&self.plain, true) {
-            all.push(format!(
-                "{names} {} protected now, so changes to {} stay out of your repository. It still has an older copy without encryption. In Explorer, turn on Encrypted for {}.",
-                is(many), it(many), it(many)
-            ));
-        }
-        if let Some((names, many)) = of(&self.plain, false) {
-            all.push(format!(
-                "{names} {} protected, so no copy goes into your repository. To include {}, turn on Encrypted for {} in Explorer.",
-                is(many), it(many), it(many)
-            ));
-        }
-        // Nobody may take that copy for a backup of what is here now.
+        // Nobody may take that copy for a backup of what is here now, so this comes first.
         if let Some((names, many)) = of(&self.sealed, true) {
             all.push(format!(
                 "{names} {} protected now, so the encrypted {} in your repository no longer {} {} and {} out of date. To update {}, turn Encrypted off and on again for {} in Explorer.",
@@ -149,6 +142,18 @@ impl LeftOut {
                 is(many),
                 it(many),
                 it(many)
+            ));
+        }
+        if let Some((names, many)) = of(&self.plain, true) {
+            all.push(format!(
+                "{names} {} protected now, so changes to {} stay out of your repository. It still has an older copy without encryption. In Explorer, turn on Encrypted for {}.",
+                is(many), it(many), it(many)
+            ));
+        }
+        if let Some((names, many)) = of(&self.plain, false) {
+            all.push(format!(
+                "{names} {} protected, so no copy goes into your repository. To include {}, turn on Encrypted for {} in Explorer.",
+                is(many), it(many), it(many)
             ));
         }
         if let Some((names, many)) = of(&self.sealed, false) {
@@ -1016,10 +1021,12 @@ mod tests {
             left.sealed.insert(name.into(), true);
         }
         left.not_here.insert("~/.netrc".into());
+        assert!(left.is_out_of_date());
         assert_eq!(
-            left.sentences()[1..],
+            left.sentences(),
             [
                 "~/.ssh/a and 2 more are protected now, so the encrypted copies in your repository no longer follow them and are out of date. To update them, turn Encrypted off and on again for them in Explorer.",
+                "~/.config/gh is protected, so no copy goes into your repository. To include it, turn on Encrypted for it in Explorer.",
                 "~/.netrc from your repository isn't here. It is protected, and Doma writes nothing there without you."
             ]
         );

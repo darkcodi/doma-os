@@ -687,6 +687,25 @@ async fn an_answer_brings_only_what_the_window_has_shown() {
     assert_eq!(tried.computer.read(".ssh/id"), "the last key");
 }
 
+/// Your changes shows one sentence at a time. Some of them stay for good, and nobody may take an old copy for a backup because of that.
+#[tokio::test]
+async fn nothing_hides_that_a_copy_is_out_of_date() {
+    let tried = Tried::new().await;
+    tried.was_included(&["~/.ssh/id"]);
+    let text = tried.computer.doma_toml();
+    let text = format!("{text}\"~/.config\" = {{ include = true }}\n");
+    tried.computer.write(".config/doma/doma.toml", text);
+    let tried = tried.started().await;
+    let notice = tried.looked().await.notice.unwrap();
+    assert!(notice.starts_with("~/.config/gh is protected"), "{notice}");
+    tried.computer.write(".ssh/id", format!("{KEY} and more"));
+    let is_about_it = |status: &Status| {
+        let notice = status.notice.as_deref().unwrap_or_default();
+        notice.starts_with("~/.ssh/id is protected") && notice.contains("out of date")
+    };
+    tried.computer.status_until(is_about_it).await;
+}
+
 /// **Undo** puts a file back as it was in the last version. Only the owner can want that for a protected one.
 #[tokio::test]
 async fn undo_changes_a_protected_file_only_for_the_owner() {
