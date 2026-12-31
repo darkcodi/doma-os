@@ -5,7 +5,6 @@ use crate::output::{Said, note};
 use crate::paths;
 use clap::Subcommand;
 use doma_loose_keys::look::{Where, check};
-use doma_loose_keys::outside::{Guard, Nobody};
 use doma_loose_keys::{Key, Limits, List, look, way, words};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -43,7 +42,7 @@ pub fn run(args: Args) -> Result<Said> {
 fn lying(args: &Lying) -> Result<Said> {
     let home = std::env::home_dir().ok_or_else(|| Error::failed("There is no home folder."))?;
     let state = paths::state()?;
-    let guarded = Nobody.guarded();
+    let guarded = doma_lookout::closed(&home);
     let places = Where {
         home: &home,
         state: &state,

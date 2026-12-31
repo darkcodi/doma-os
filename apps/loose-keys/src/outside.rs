@@ -8,8 +8,9 @@ use doma_loose_keys::moving::{Failed, Move};
 use doma_loose_keys::outside::{Guard, Nobody, Trouble, Vault};
 use doma_loose_keys::{Key, Limits, List, Way, look, way};
 use doma_profile::{Change, Computers, Setup};
+use doma_protected_windows::Protection as _;
 use doma_toolkit::Cx;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -54,7 +55,7 @@ impl Profile {
         let work = async { tokio::time::timeout(SOON, work).await };
         match runtime.map_err(|error| error.to_string())?.block_on(work) {
             Ok(done) => done.map_err(|error| error.to_string()),
-            Err(_) => Err("Doma's profile service doesn't answer.".into()),
+            Err(_) => Err("Doma doesn't answer. Try again in a moment.".into()),
         }
     }
 }
@@ -84,11 +85,49 @@ impl Daily for Profile {
     }
 }
 
+/// Protected files, by the guard. Control Panel has the window that asks who may open a file.
+struct Protected {
+    home: PathBuf,
+}
+
+impl Guard for Protected {
+    fn guarded(&mut self) -> Option<Vec<PathBuf>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        runtime
+            .ok()?
+            .block_on(doma_guard::files::closed(&self.home))
+    }
+
+    fn protect(&mut self, file: PathBuf, programs: &[&str]) -> Result<(), String> {
+        let odd = || "Its name has letters that Doma can't read.".to_owned();
+        let file = file.strip_prefix(&self.home).ok().and_then(Path::to_str);
+        let file = format!("~/{}", file.ok_or_else(odd)?);
+        let address = doma_protected_windows::address_of_new(&file, programs);
+        Profile::ask(async {
+            let bus = zbus::Connection::session().await?;
+            let session = SessionProxy::new(&bus).await?;
+            session.open("settings", &[&address], "").await?;
+            Ok(())
+        })
+    }
+}
+
+/// Says [`Msg::Changed`] whenever something else is protected, for as long as the window is there.
+pub fn follow(cx: &mut Cx<Msg>) {
+    cx.listen(|sender| async move {
+        let guard = doma_protected_windows::Guard::default();
+        let tell = Arc::new(move || sender.send(Msg::Changed));
+        guard.watch(tell).await;
+    });
+}
+
 struct Inner {
     home: PathBuf,
     state: PathBuf,
     vault: Mutex<Box<dyn Vault>>,
-    guard: Mutex<Option<Box<dyn Guard>>>,
+    guard: Mutex<Box<dyn Guard>>,
     daily: Mutex<Box<dyn Daily>>,
     stop: AtomicBool,
 }
@@ -108,14 +147,21 @@ impl Outside {
         let state = get("DOMA_STATE")
             .or_else(|| Some(get("XDG_STATE_HOME")?.join("doma")))
             .unwrap_or_else(|| home.join(".local/state/doma"));
-        Outside::with(home, state, Box::new(Nobody), None, Box::new(Profile))
+        let guard = Protected { home: home.clone() };
+        Outside::with(
+            home,
+            state,
+            Box::new(Nobody),
+            Box::new(guard),
+            Box::new(Profile),
+        )
     }
 
     pub fn with(
         home: PathBuf,
         state: PathBuf,
         vault: Box<dyn Vault>,
-        guard: Option<Box<dyn Guard>>,
+        guard: Box<dyn Guard>,
         daily: Box<dyn Daily>,
     ) -> Outside {
         Outside(Arc::new(Inner {
@@ -190,11 +236,7 @@ impl Outside {
         cx.work(move || {
             let programs = way::programs(&key.path, &key.what);
             let mut guard = own.guard.lock().unwrap();
-            let asked = match &mut *guard {
-                Some(guard) => guard.protect(own.home.join(&key.path), programs),
-                None => Nobody.protect(own.home.join(&key.path), programs),
-            };
-            Msg::Protecting(asked)
+            Msg::Protecting(guard.protect(own.home.join(&key.path), programs))
         });
     }
 
@@ -238,13 +280,9 @@ impl Outside {
 
 impl Inner {
     fn list(&self, everything: bool) -> Msg {
-        let guarded = self
-            .guard
-            .lock()
-            .unwrap()
-            .as_mut()
-            .map(|guard| guard.guarded())
-            .unwrap_or_default();
+        let known = self.guard.lock().unwrap().guarded();
+        let protect = known.is_some();
+        let guarded = known.unwrap_or_default();
         let places = Where {
             home: &self.home,
             state: &self.state,
@@ -272,7 +310,7 @@ impl Inner {
         let can = Can {
             vault: open,
             ways,
-            protect: self.guard.lock().unwrap().is_some(),
+            protect,
         };
         Msg::Listed(list.map_err(|error| error.to_string()), can)
     }

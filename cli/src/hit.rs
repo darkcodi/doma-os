@@ -2,12 +2,14 @@
 
 use crate::error::{Error, Result};
 use crate::output::Said;
+use doma_guard::files::{Files, State};
 use doma_guard::{Entry, Guard, Kind};
 use doma_known_holes::List;
 use doma_packages::hit::{self, Answers, Asked, IsIn, Key, Keys, Places, Verdict, Versions};
 use jiff::Timestamp;
 use std::collections::HashSet;
 use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -114,7 +116,7 @@ fn entry(id: &str, list: &mut Option<List>) -> Result<Arc<doma_known_holes::Entr
 pub fn run(args: &Args) -> Result<Said> {
     let asked = packages(&args.names)?;
     let places = Places::here().ok_or_else(|| Error::failed("You have no home folder."))?;
-    let answers = hit::look(&asked, &places, &Log::read());
+    let answers = hit::look(&asked, &places, &Log::read(&places.home));
     let screen = std::io::stdout();
     let color = screen.is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let mut text = text(&answers, args.all, color, &places);
@@ -137,14 +139,24 @@ pub fn run(args: &Args) -> Result<Said> {
     Ok(Said::new(&answers, text).exit(exit))
 }
 
-/// What the guard has written down about keys and protected files. Empty if it doesn't run here.
-struct Log(Vec<Entry>);
+/// What the guard knows about keys and protected files. Nothing if it doesn't run here.
+#[derive(Default)]
+struct Log {
+    home: PathBuf,
+    entries: Vec<Entry>,
+    protected: State,
+}
+
+/// How long before a package came somebody can have allowed a program something that still held then.
+const ALLOWED: i64 = doma_guard::files::MINUTES as i64 * 60;
 
 impl Log {
-    fn read() -> Log {
+    fn read(home: &Path) -> Log {
         let ask = async {
-            let guard = Guard::system().await.ok()?;
-            guard.log(None).await.ok()
+            let entries = Guard::system().await.ok()?.log(None).await.ok()?;
+            // An older guard has no such list.
+            let protected = async { Files::system().await?.state().await }.await;
+            Some((entries, protected.unwrap_or_default()))
         };
         // An answer without the log is better than none.
         let limit = std::time::Duration::from_secs(3);
@@ -152,11 +164,41 @@ impl Log {
         let log = runtime.and_then(|runtime| {
             runtime.block_on(async { tokio::time::timeout(limit, ask).await.ok()? })
         });
-        Log(log.unwrap_or_default())
+        let (entries, protected) = log.unwrap_or_default();
+        Log {
+            home: home.into(),
+            entries,
+            protected,
+        }
     }
 }
 
 impl Keys for Log {
+    /// Without a gap, and nobody was allowed more in that time. A visit to an older Doma in between isn't known.
+    fn is_protected(&self, file: &Path, from: Timestamp, to: Timestamp) -> bool {
+        let short = file.strip_prefix(&self.home).ok().and_then(Path::to_str);
+        let Some(short) = short.map(|rest| format!("~/{rest}")) else {
+            return false;
+        };
+        let state = &self.protected;
+        let Some(thing) = state.rules.thing_of(&short).filter(|_| state.on) else {
+            return false;
+        };
+        let is_closed = state.rows.iter().any(|row| {
+            row.id == thing
+                && row.trouble.is_empty()
+                && row.since.is_some_and(|since| since <= from)
+        });
+        let was_allowed = |entry: &Entry| {
+            let at = entry.at.as_second();
+            entry.kind == Kind::File
+                && entry.answer.is_yes()
+                && entry.item == thing
+                && (from.as_second() - ALLOWED..=to.as_second()).contains(&at)
+        };
+        state.trouble.is_empty() && is_closed && !self.entries.iter().any(was_allowed)
+    }
+
     fn used(&self, folders: &[String], from: Timestamp, to: Timestamp) -> Vec<Key> {
         let is_it = |entry: &&Entry| {
             matches!(entry.kind, Kind::Key | Kind::File)
@@ -167,14 +209,18 @@ impl Keys for Log {
         };
         let key = |entry: &Entry| Key {
             name: match entry.kind {
-                Kind::File => doma_guard::clean(&entry.what, 100),
+                // `open ~/.ssh/id_ed25519`
+                Kind::File => {
+                    let what = entry.what.strip_prefix("open ").unwrap_or(&entry.what);
+                    doma_guard::clean(what, 100)
+                }
                 _ => format!("\"{}\" in Doma Keys", doma_guard::clean(&entry.used, 60)),
             },
             place: None,
             since: None,
         };
         let mut keys: Vec<Key> = Vec::new();
-        for key in self.0.iter().filter(is_it).map(key) {
+        for key in self.entries.iter().filter(is_it).map(key) {
             if !keys.contains(&key) {
                 keys.push(key);
             }
@@ -292,7 +338,7 @@ mod tests {
         let entry = |minute: i64, kind: Kind, place: &str, used: &str, answer: Answer| Entry {
             at: Timestamp::from_second(minute * 60).unwrap(),
             kind,
-            what: "~/.ssh/id_ed25519".into(),
+            what: "open ~/.ssh/id_ed25519".into(),
             by: By {
                 name: "Codex".into(),
                 place: place.into(),
@@ -302,7 +348,7 @@ mod tests {
             used: used.into(),
             ..Entry::default()
         };
-        let log = Log(vec![
+        let entries = vec![
             entry(5, Kind::Key, "fix-icons", "PC", Answer::Until),
             entry(6, Kind::Key, "fix-icons", "PC", Answer::Once),
             entry(6, Kind::Key, "fix-icons", "Mail", Answer::No),
@@ -310,10 +356,59 @@ mod tests {
             entry(7, Kind::Root, "fix-icons", "", Answer::Once),
             entry(7, Kind::Key, "other", "Bank", Answer::Once),
             entry(20, Kind::Key, "fix-icons", "Late", Answer::Once),
-        ]);
+        ];
+        let log = Log {
+            entries,
+            ..Log::default()
+        };
         let at = |minute: i64| Timestamp::from_second(minute * 60).unwrap();
         let keys = log.used(&["fix-icons".into()], at(1), at(10));
         let names: Vec<&str> = keys.iter().map(|key| key.name.as_str()).collect();
         assert_eq!(names, ["\"PC\" in Doma Keys", "~/.ssh/id_ed25519"]);
+    }
+
+    #[test]
+    fn a_protected_key_isn_t_one_to_replace() {
+        const HOUR: i64 = 3600;
+        let at = |hour: i64| Timestamp::from_second(hour * HOUR).unwrap();
+        let rules = doma_guard::files::Rules::default();
+        let mut rows = doma_guard::files::rows(&rules);
+        for row in &mut rows {
+            // The passwords of apps were open for a while.
+            row.since = Some(at(if row.id == "passwords" { 50 } else { 10 }));
+        }
+        let mut log = Log {
+            home: "/home/sam".into(),
+            entries: Vec::new(),
+            protected: State {
+                on: true,
+                rows,
+                rules,
+                ..State::default()
+            },
+        };
+        let is = |log: &Log, file: &str, from: i64| {
+            log.is_protected(&log.home.join(file), at(from), at(60))
+        };
+        assert!(is(&log, ".ssh/id_ed25519", 20) && is(&log, ".config/gh/hosts.yml", 20));
+        // Before the update that brought it, on no list, or with a name that everybody may open.
+        assert!(!is(&log, ".ssh/id_ed25519", 9));
+        assert!(!is(&log, ".local/share/keyrings", 20) && !is(&log, ".netrc", 20));
+        assert!(!is(&log, ".ssh/config", 20));
+        // For four hours, somebody could open the keys.
+        let allowed = |hour: i64| Entry {
+            at: at(hour),
+            kind: Kind::File,
+            item: "ssh-keys".into(),
+            answer: Answer::Until,
+            ..Entry::default()
+        };
+        log.entries = vec![allowed(15)];
+        assert!(is(&log, ".ssh/id_ed25519", 20));
+        log.entries = vec![allowed(17)];
+        assert!(!is(&log, ".ssh/id_ed25519", 20) && is(&log, ".config/gh/hosts.yml", 20));
+        log.entries.clear();
+        log.protected.trouble = "This version of Linux can't protect files.".into();
+        assert!(!is(&log, ".ssh/id_ed25519", 20));
     }
 }

@@ -6,7 +6,7 @@
 
 | | Piece | Agent-hours | When | Today |
 | --- | --- | ---: | --- | --- |
-| A | [Protected files](#a-protected-files) | 12 | First night | Not yet |
+| A | [Protected files](#a-protected-files) | 12 | First night | Built |
 | B | [A window for `sudo`](#b-a-window-for-sudo) | 6 | First night | Built |
 | C | [No crate younger than 7 days](#c-no-crate-younger-than-7-days) | 1 | First night | Built |
 | E | [A daily look for known holes](#e-a-daily-look-for-known-holes) | 2 | First night | Built |
@@ -215,7 +215,7 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **5 agent-hours, second night**
 
-**Built in part.** The daily look, the window, the list and the moves are there. **Move into Doma Keys** and **Protect the file…** stay grey until [F](#f-doma-keys) and [A](#a-protected-files) are in Doma, too. [Security](SECURITY.md#keys-that-lie-around) says where it looks and what a move does, and [Design](DESIGN.md#keys-in-your-files) describes the window.
+**Built in part.** The daily look, the window, the list and the moves are there, and **Protect the file…** works. **Move into Doma Keys** stays grey until [F](#f-doma-keys) is in Doma, too. [Security](SECURITY.md#keys-that-lie-around) says where it looks and what a move does, and [Design](DESIGN.md#keys-in-your-files) describes the window.
 
 <img src="images/security-options/keys-in-files.png" width="540" alt="The window Keys in your files: Doma found 4 keys that every program can read, a Cargo token, an AWS key, a Google key and an old SSH key, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close">
 

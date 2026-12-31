@@ -1,7 +1,7 @@
 # On some days, everything that looks after the owner speaks in the same minute: what was put away at the start, a known hole and keys
-# in files. One balloon follows the other, none is lost, and each still does what its button says.
+# in files. Meanwhile a build script wants the SSH keys. One balloon follows the other, none is lost, and each still does what its button says.
 schema = 1
-title = "Three balloons about security come one after the other"
+title = "Four balloons about security come one after the other"
 fixture = "loose-keys"
 
 [[step]]
@@ -21,6 +21,11 @@ tar -czf ~/.local/state/doma/lookout/rustsec.tar.gz -C ~ list
 touch ~/.local/state/doma/lookout/rustsec.tag
 doma-starts tell
 DOMA_KNOWN_HOLES=http://127.0.0.1:1/ doma-lookout holes --now
+mkdir -p ~/.ssh ~/bin
+echo secret >~/.ssh/id_ed25519
+cp "$(command -v doma-fake)" ~/bin/backup
+doma-fake guard-wish wait ssh-keys
+! ~/bin/backup guard-wish open ~/.ssh/id_ed25519
 doma-lookout keys --now
 ''']
 
@@ -42,6 +47,26 @@ timeout-ms = 20000
 [[step]]
 do = "click"
 target = { role = "button", name = "Ignore this one" }
+
+[[step]]
+do = "wait"
+target = { name = "Refused: your SSH keys" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Allow…" }
+
+# In the first moment, nothing can be clicked there.
+[[step]]
+do = "wait"
+target = { id = "question.deny" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "question.deny" }
 
 [[step]]
 do = "wait"

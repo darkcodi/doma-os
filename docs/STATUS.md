@@ -72,14 +72,15 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 ## Twelve pieces of security
 
-[Ten of the twelve](SECURITY_OPTIONS.md) were built on 30 December 2026, for version 0.3.0. Protected files and Doma Keys are still missing. **No real computer has run any of it yet.** This is what tests, virtual screens and virtual machines have shown:
+[Eleven of the twelve](SECURITY_OPTIONS.md) were built on 30 December 2026, for version 0.3.0. Doma Keys is still missing. **No real computer has run any of it yet.** This is what tests, virtual screens and virtual machines have shown:
 
 | What was seen | Repeated by |
 | --- | --- |
 | `sudo`, `systemctl` and `run0` from a program wait for a click, and what is typed in Terminal runs at once. The 15 minutes end with the program. Many ways around it end with the window or a no, among them a click without a mouse, a terminal that the program opens itself and a program that turns into a part of Doma. Without the guard, the owner still gets root | `vm-guard`, passes |
 | After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | `vm-starts`, passes |
 | Going to a project from an archive asks before its hook starts with Claude Code. In the same Terminal, a push with a key in it asks and stops, and a paste from the internet asks in a tab that is root. All three have the settings of the real modules | By hand, on a virtual screen, with a made-up root and a folder in place of GitHub. The case `terminal.questions` has the two about Git |
-| Something that was put away, a known hole and keys in files speak in the same minute. One balloon follows the other, and each button does its work | The case `notifications.security` |
+| Something that was put away, a known hole, a refused build script and keys in files speak in the same minute. One balloon follows the other, and each button does its work | The case `notifications.security` |
+| A password in `~/.netrc` is protected from the window **Keys in your files**, and stays so after an editor has written the file anew. The kernel's part is made up there | The case `loose-keys.protect` |
 | `cargo update` with the real crates.io takes no version from this week, and one exception lets in one version | By hand. `services/build-server/tests/young.rs` has a made-up crates.io |
 | With the real list, a copy of Doma's own `Cargo.lock` has two known holes in `zbus` 6.8.0 | By hand |
 | `doma hit arrayref@0.3.10` says no on the owner's PC, after a look at about 100 projects | By hand |

@@ -21,11 +21,23 @@ pub mod keys;
 pub mod memory;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The start of the addresses of a look: `doma:lookout/holes/`.
 pub fn address(look: &str) -> String {
     format!("doma:lookout/{look}/")
+}
+
+/// Files and folders that only some programs may open (docs/PROTECTED_FILES.md). A look leaves them out: the kernel would refuse them anyway, and
+/// the owner would hear of a program that wants to open all of it.
+pub fn closed(home: &Path) -> Vec<PathBuf> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    let closed = runtime
+        .ok()
+        .and_then(|runtime| runtime.block_on(doma_guard::files::closed(home)));
+    closed.unwrap_or_default()
 }
 
 /// Doma's own folder for what isn't in the profile, `~/.local/state/doma`.

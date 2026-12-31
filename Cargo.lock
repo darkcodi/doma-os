@@ -2002,6 +2002,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-download",
+ "doma-guard",
  "doma-known-holes",
  "doma-limits",
  "doma-log",
@@ -2047,9 +2048,11 @@ name = "doma-loose-keys-app"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-limits",
  "doma-loose-keys",
  "doma-profile",
+ "doma-protected-windows",
  "doma-toolkit",
  "jiff",
  "serde_json",

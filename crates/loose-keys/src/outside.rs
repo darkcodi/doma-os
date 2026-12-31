@@ -74,8 +74,8 @@ pub trait Vault: Send {
 
 /// Protected files.
 pub trait Guard: Send {
-    /// What is protected already.
-    fn guarded(&mut self) -> Vec<PathBuf>;
+    /// What is protected already. `None` if nobody can say, and then nothing can be protected either.
+    fn guarded(&mut self) -> Option<Vec<PathBuf>>;
     /// Opens the question about which programs may open this file. The answer is its matter.
     fn protect(&mut self, file: PathBuf, programs: &[&str]) -> Result<(), String>;
 }
@@ -109,8 +109,8 @@ impl Vault for Nobody {
 }
 
 impl Guard for Nobody {
-    fn guarded(&mut self) -> Vec<PathBuf> {
-        Vec::new()
+    fn guarded(&mut self) -> Option<Vec<PathBuf>> {
+        None
     }
     fn protect(&mut self, _: PathBuf, _: &[&str]) -> Result<(), String> {
         Err("Protected files isn't there.".into())

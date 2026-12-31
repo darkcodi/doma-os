@@ -3,7 +3,7 @@
 
 use crate::balloon::{Balloon, Button, clean};
 use crate::memory::Memory;
-use crate::{address, due, escape, state_folder, unescape};
+use crate::{address, closed, due, escape, state_folder, unescape};
 use doma_known_holes::list::{ADDRESS, Copy};
 use doma_known_holes::{Hole, Item, Kind, List, Look, group, look, words};
 use doma_packages::{Kind as LockKind, Limits, LockFile, Project, projects, projects_in};
@@ -29,6 +29,8 @@ pub struct Places {
     pub state: PathBuf,
     /// Where the public list is.
     pub list: String,
+    /// Says where nobody looks, because the files in there are protected.
+    pub closed: fn(&Path) -> Vec<PathBuf>,
 }
 
 impl Places {
@@ -39,6 +41,7 @@ impl Places {
             state: state.ok_or("There is no home folder.")?,
             // For tests, and for whoever has a copy of the list on a server of their own.
             list: std::env::var("DOMA_KNOWN_HOLES").unwrap_or_else(|_| ADDRESS.into()),
+            closed,
         })
     }
 
@@ -111,7 +114,11 @@ impl Found {
 
 /// Goes through all projects of the owner, which can take seconds.
 pub fn everywhere(places: &Places, list: &List) -> Result<Found, String> {
-    let all = projects(&places.home, &Limits::default());
+    let limits = Limits {
+        skip: (places.closed)(&places.home).into_iter().collect(),
+        ..Limits::default()
+    };
+    let all = projects(&places.home, &limits);
     let mut found = Found::new(look(&all.projects, list), places.is_ignored());
     found.is_cut_off = all.is_cut_off;
     // For the window. It also knows then what an agent has repaired since.
@@ -136,7 +143,10 @@ pub fn again(places: &Places, list: &List) -> Result<Found, String> {
     let known = memory.note(PROJECTS).cloned().unwrap_or_default();
     drop(memory);
     let known: Vec<Known> = serde_json::from_value(known).unwrap_or_default();
-    let projects: Vec<Project> = known.into_iter().map(Known::project).collect();
+    let closed = (places.closed)(&places.home);
+    let is_open = |known: &Known| !closed.iter().any(|place| known.folder.starts_with(place));
+    let known = known.into_iter().filter(is_open);
+    let projects: Vec<Project> = known.map(Known::project).collect();
     Ok(Found::new(look(&projects, list), places.is_ignored()))
 }
 
@@ -423,6 +433,7 @@ mod tests {
                 home: folder.path().join("home"),
                 state: folder.path().join("state"),
                 list: server(std::sync::Arc::clone(&list)),
+                closed: |home| vec![home.join("closed")],
             };
             fs::create_dir(&places.home).unwrap();
             Room {
@@ -481,6 +492,8 @@ mod tests {
     fn a_hole_is_said_once_and_no_network_is_no_error() {
         let room = Room::new();
         room.has("Projects/shop", &[("zbus", "6.8.0"), ("old", "1.0.0")]);
+        // Protected files, and the daily look isn't on their list.
+        room.has("closed/secret", &[("zbus", "6.8.0")]);
         // Nobody is there, and there has never been a list.
         assert_eq!(room.look(), None);
         assert!(room.is_due());

@@ -938,7 +938,7 @@ Services of the session, such as sound, are in the list with the tick. They star
 - **Remove** is called **Protect** for one of the usual six that every program can open. Those stay in the list.
 - **Protect these files** is the switch for all of it.
 - **What is wrong takes the place of the sentence** at the lower edge, about all of it or about the selected line. **Show what was refused** opens Event Viewer.
-- An address opens it at one line: `doma:settings/protected-files/ssh-keys`, or `doma:settings/protected-files/~/Documents`.
+- An address opens it at one line: `doma:settings/protected-files/ssh-keys`, or `doma:settings/protected-files/~/Documents`. `doma:settings/protected-files/new/curl,git/~/.netrc` proposes a single file with two programs, for **Protect the file…** in [Keys in your files](#keys-in-your-files). Nothing counts before **OK**.
 
 **The properties of a folder in Explorer have the same,** on the tab **Protected**. There it counts with **OK** or **Apply**, like everything else in that window. A folder that belongs to one of the usual six says so and can't be changed there, and one in another protected folder can get a list of its own.
 
@@ -977,7 +977,7 @@ Doma [looks for keys](SECURITY.md#keys-that-lie-around) that every program can r
 - **One row for each kind of key in a file,** the newest first. An SSH key outside of `~/.ssh` that is older than a year is an *Old SSH key*. The list grows with its rows, up to twelve.
 - **The line below the list** says what a move changes for the selected key, such as *After a move, Cargo asks Doma Keys for it.* If it can't move, the line says why, and **Move into Doma Keys** is grey.
 - **Move into Doma Keys** starts at once and asks nothing. Several rows can move together. The keys of one `.env` always do.
-- **Protect the file…** opens the question of [Protected files](SECURITY_OPTIONS.md#a-protected-files) with the programs that need this file, as far as Doma knows them.
+- **Protect the file…** opens a small window of [Protected files](#protected-files) with the programs that need this file, as far as Doma knows them. With **OK**, nobody else can open it, and its row is gone.
 - **Don't warn again** takes the row out of the list, for good. The same key in another file stays quiet, too, and so does a new key of the same kind in this file. `doma keys lying --all` still shows it.
 - **A right-click** has the same, **Show in Explorer**, **Look again** (`F5`) and **Look once a day**, which turns the daily look off.
 

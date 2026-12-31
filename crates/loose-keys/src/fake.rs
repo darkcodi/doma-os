@@ -271,8 +271,8 @@ impl Gives for Fake {
 }
 
 impl Guard for Fake {
-    fn guarded(&mut self) -> Vec<PathBuf> {
-        self.0.lock().unwrap().guarded.clone()
+    fn guarded(&mut self) -> Option<Vec<PathBuf>> {
+        Some(self.0.lock().unwrap().guarded.clone())
     }
 
     fn protect(&mut self, file: PathBuf, programs: &[&str]) -> Result<(), String> {

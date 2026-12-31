@@ -19,9 +19,11 @@ path = "src/main.rs"
 
 [dependencies]
 doma-bus.workspace = true
+doma-guard.workspace = true
 doma-limits.workspace = true
 doma-loose-keys.workspace = true
 doma-profile.workspace = true
+doma-protected-windows.workspace = true
 doma-toolkit.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

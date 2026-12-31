@@ -312,6 +312,7 @@ Many programs keep their keys in plain files, and every program you start can re
 
 - **What Git has.** [A key in a push](#keys-in-a-push) is found there. Only a `.env` that Git has counts here, too.
 - **Browsers, password managers and apps in rooms,** which guard what is theirs.
+- **What is [protected](#protected-files).** Not every program can read that.
 - **What agents have written down about their work,** in `~/.claude` and `~/.codex`. It changes all the time, and nothing in it could move. Their sign-in in there does count.
 - **Caches, folders with what builds made, other people's packages, and files over 256 KB.**
 - **Links, other computers and phones.** A drive that isn't there can't hold it up.
@@ -469,7 +470,7 @@ Then it says what the package could read and which keys to replace. `--all` list
 
 **A build behind the wall of the build server saw only the project.** If the program was started afterwards, that saw your home folder as every other program does, and Doma says so.
 
-**Which keys to replace** comes from the places where programs usually keep them, such as `~/.config/gh/hosts.yml`. Doma only looks whether such a file is there. Keys that the build used are in the log of the guard, and are named, too.
+**Which keys to replace** comes from the places where programs usually keep them, such as `~/.config/gh/hosts.yml`. Doma only looks whether such a file is there. Keys that the build used are in the log of the guard, and are named, too. A key that was [protected](#protected-files) all of that time isn't one to replace, unless you had allowed more programs to open it meanwhile. Doma doesn't know whether you went to an older version in between, where it was open.
 
 **A no is only as good as the traces.** Doma says where it looked and what it can't know: projects that you have deleted, caches that were emptied, containers and other computers. Cargo itself throws away what it hasn't used for three months. Many finished programs don't say what is in them, such as those from Flathub or a download. If a place couldn't be read, the answer isn't no, but **Not found, but Doma couldn't look everywhere.**
 
