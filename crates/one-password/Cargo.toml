@@ -1,6 +1,6 @@
 [package]
 name = "doma-one-password"
-description = "1Password's own program op: how Doma starts it, and a made-up one with an account in a folder"
+description = "1Password and Doma Keys as the same: how two sides become one, how op is started, and a made-up op"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 # A made-up `op`, and its account in a folder. For tests only.
-fake = ["dep:base64", "dep:jiff", "dep:serde", "dep:serde_json", "dep:toml", "rustix/termios"]
+fake = ["dep:serde_json", "dep:toml", "rustix/termios"]
 
 # For tests only. It is in no package and no image.
 [[bin]]
@@ -21,17 +21,21 @@ path = "src/bin/doma-fake-op.rs"
 required-features = ["fake"]
 
 [dependencies]
-base64 = { version = "0.22", optional = true }
-jiff = { workspace = true, optional = true }
+doma-keys.workspace = true
+base64 = "0.22"
+hex.workspace = true
+jiff.workspace = true
 libc.workspace = true
 rustix.workspace = true
-serde = { workspace = true, optional = true }
+serde.workspace = true
 serde_json = { workspace = true, optional = true }
+sha2.workspace = true
 toml = { workspace = true, optional = true }
+zeroize = "1.9"
 
 [dev-dependencies]
+doma-vault.workspace = true
 doma-one-password = { path = ".", features = ["fake"] }
 rustix = { workspace = true, features = ["pty"] }
-serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile.workspace = true
