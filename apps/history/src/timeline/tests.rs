@@ -717,3 +717,23 @@ fn a_version_without_doma_keys_asks_first() {
     act(&mut bench, &mut app, Action::Choose(Choice::WithoutKeys));
     assert_eq!(count_of(&bench, is_visit), 1);
 }
+
+/// The buttons at the top go without picking anything first, so nobody has looked at that version yet.
+#[test]
+fn one_step_back_to_a_version_without_doma_keys_asks_as_well() {
+    let mut world = World::new();
+    let setups = &mut world.versions[1].setups;
+    setups.common.security.doma_keys = false;
+    for setup in setups.computers.values_mut() {
+        setup.security.doma_keys = false;
+    }
+    let (mut bench, mut app) = open(world);
+    act(&mut bench, &mut app, Action::Back);
+    assert_eq!(count_of(&bench, is_visit), 0);
+    assert!(asked(&app).0.contains("has no Doma Keys"));
+    act(&mut bench, &mut app, Action::Choose(Choice::Nothing));
+    assert_eq!(count_of(&bench, is_visit), 0);
+    act(&mut bench, &mut app, Action::Back);
+    act(&mut bench, &mut app, Action::Choose(Choice::WithoutKeys));
+    assert_eq!(count_of(&bench, is_visit), 1);
+}

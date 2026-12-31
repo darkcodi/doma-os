@@ -556,6 +556,7 @@ fn how_it_is(same: &SameAs, state: &OnePassword, cx: &ViewCx) -> View {
 fn help(same: &SameAs, state: &OnePassword) -> Option<View> {
     let is_free = same.is_free();
     let does = |id: &str, words: &str| Some(button(id, words).enabled(is_free));
+    let again = || does("one-password.sign-in-again", "Sign in anew…");
     match &state.now {
         Now::Asks(_) => does("one-password.questions", "Look at them…"),
         Now::WantsPassword => does("one-password.questions", "Type it…"),
@@ -564,12 +565,12 @@ fn help(same: &SameAs, state: &OnePassword) -> Option<View> {
             does("one-password.help", words_of(button))
         }
         Now::Trouble(Trouble::ChangedMore) => does("one-password.go-on", "It is right, go on"),
-        Now::Trouble(
-            Trouble::AnotherAccount
-            | Trouble::WrongSignIn
-            | Trouble::OtherSignIn
-            | Trouble::NoProgram,
-        ) => does("one-password.sign-in-again", "Sign in anew…"),
+        // Either it is the one that the owner wants from now on, or a slip.
+        Now::Trouble(Trouble::AnotherAccount) => {
+            let both = does("one-password.go-on", "Use this one…").into_iter();
+            Some(column(both.chain(again())).align(Align::Stretch).gap(4.0))
+        }
+        Now::Trouble(Trouble::WrongSignIn | Trouble::OtherSignIn | Trouble::NoProgram) => again(),
         _ => None,
     }
 }

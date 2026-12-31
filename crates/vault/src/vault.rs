@@ -20,6 +20,8 @@ use std::sync::Arc;
 /// [`doma_secrets::TRUSTS`].
 const OWN_KEYS: &str = "vault-key";
 const SEEN: &str = "seen";
+/// Beside the entries, with the same names below it.
+const NEWER: &str = "newer/";
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -64,7 +66,8 @@ pub struct Vault {
     /// A computer that is on its way out.
     removing: Option<Removing>,
     entries: BTreeMap<String, Kept>,
-    /// Files from a newer Doma. They stay as they are, here and in the set.
+    /// Files from a newer Doma. They stay as they are, here and in the set. **On this disk they are beside the entries and not in their place:** an
+    /// entry here can have a change that the other computer has never seen, and an update puts both together.
     pub(crate) newer: Files,
     /// Files that don't open. They stay as they are.
     unreadable: BTreeSet<String>,
@@ -142,6 +145,7 @@ impl Vault {
     pub fn open(folder: &Path, own: Arc<dyn Drawer>, computer: &str) -> Result<Vault> {
         // Whatever is wrong with the disk, what is there still opens.
         let _ = finish(folder, ENTRIES, is_entry);
+        let _ = finish(folder, &format!("{NEWER}{ENTRIES}"), |_| false);
         let keys = own.read(OWN_KEYS).map_err(own_failed)?;
         let keys = keys.ok_or(Error::Damaged)?;
         let keys: OwnKeys = serde_json::from_slice(&keys).map_err(|_| Error::Damaged)?;
@@ -154,6 +158,9 @@ impl Vault {
             ..Vault::with(folder, own, computer, current)?
         };
         vault.read_entries()?;
+        let updated = vault.read_newer()?;
+        // Before an earlier key goes. If the disk is full, for example, the next time does the rest. Nobody is locked out by that.
+        let _ = vault.take_updated(updated);
         if let Access::Allowed { computer: before } = vault.access()?
             && before != computer
         {
@@ -166,7 +173,7 @@ impl Vault {
             if vault.is_allowed()? {
                 vault.repair_key()?;
             }
-            if !vault.earlier.is_empty() {
+            if !vault.earlier.is_empty() && (vault.newer.is_empty() || vault.has_old_seals()) {
                 vault.seal_all()?;
             }
         }
@@ -193,9 +200,12 @@ impl Vault {
         }
         // Before anything is changed.
         crate::set::Set::open(&files, recovery)?;
+        // This key opens nothing here, and `come_in` puts the right one in its place. **On the disk it would be a new beginning:** if the power
+        // failed now, the next start would open with it, without any entry, and never ask for the words again.
         let mut vault = Vault::with(folder, own, computer, Current::first()?)?;
-        vault.keep_keys()?;
         vault.come_in(Some(recovery), &files, false, now)?;
+        let updated = vault.read_newer()?;
+        vault.take_updated(updated)?;
         // This was no look at the repository.
         vault.seen = Seen::default();
         vault.remember()?;
@@ -245,6 +255,53 @@ impl Vault {
         Ok(())
     }
 
+    /// What a newer Doma on another computer has written. Gives back what this one can read by now, because it was updated.
+    fn read_newer(&mut self) -> Result<Vec<(String, Entry)>> {
+        let folder = self.folder.join(NEWER);
+        let mut updated = Vec::new();
+        for path in entries_in(&folder)? {
+            let sealed = read(&folder.join(&path)).unwrap_or_default();
+            let mut keys = vec![&self.current.key];
+            keys.extend(self.earlier.iter().map(|earlier| &earlier.key));
+            match opened(&keys, &path, &sealed) {
+                Ok(entry) => updated.push((path, entry)),
+                Err(_) if is_newer(&sealed) => {
+                    self.newer.insert(path, sealed);
+                }
+                // The other computer still has it.
+                Err(_) => {}
+            }
+        }
+        Ok(updated)
+    }
+
+    /// Puts it together with what this computer has.
+    fn take_updated(&mut self, updated: Vec<(String, Entry)>) -> Result<()> {
+        for (path, theirs) in updated {
+            let both = match self.get(&path) {
+                Some(mine) => mine.merge(&theirs),
+                None => theirs,
+            };
+            self.keep(path.clone(), both)?;
+            let file = self.folder.join(NEWER).join(&path);
+            std::fs::remove_file(&file).map_err(io(&file))?;
+        }
+        Ok(())
+    }
+
+    /// A file from a newer Doma, for the others and for the update of this one.
+    pub(crate) fn put_newer(&mut self, path: String, file: Vec<u8>) -> Result<()> {
+        write(&self.folder.join(NEWER).join(&path), &file)?;
+        self.newer.insert(path, file);
+        Ok(())
+    }
+
+    /// Whether an entry was sealed with an earlier key.
+    fn has_old_seals(&self) -> bool {
+        let mut entries = self.entries.values();
+        entries.any(|kept| !self.current.key.is_for(&kept.sealed))
+    }
+
     /// So many files on this disk don't open. They stay as they are, and the next set or copy that has them brings them back.
     pub fn unreadable(&self) -> usize {
         self.unreadable.len()
@@ -271,11 +328,6 @@ impl Vault {
 
     pub fn computers(&self) -> Result<Vec<String>> {
         Ok(self.secrets.computers()?)
-    }
-
-    /// The code of this computer for both screens.
-    pub fn code(&self) -> String {
-        self.secrets.code().to_owned()
     }
 
     pub fn asking(&self) -> Result<Vec<Asking>> {
@@ -343,14 +395,17 @@ impl Vault {
         self.keep_keys()
     }
 
-    /// Seals everything with the key that counts, and only then lets go of the earlier ones.
+    /// Seals everything with the key that counts, and only then lets go of the earlier ones. What a newer Doma has sealed with one of them can't
+    /// be sealed anew before the update, so they stay for that.
     pub(crate) fn seal_all(&mut self) -> Result<()> {
         for (path, kept) in &mut self.entries {
             kept.sealed = sealed(&self.current.key, path, &kept.entry)?;
         }
         let all = self.entries.iter();
         write_all(&self.folder, all.map(|(path, kept)| (path, &kept.sealed)))?;
-        self.earlier.clear();
+        if self.newer.is_empty() {
+            self.earlier.clear();
+        }
         self.keep_keys()
     }
 
@@ -451,7 +506,6 @@ impl Vault {
         )?;
         for (path, _) in &new {
             self.unreadable.remove(path);
-            self.newer.remove(path);
             self.changed.insert(path.clone());
         }
         self.entries.extend(new);
@@ -519,7 +573,6 @@ impl Vault {
         let (name, kept) = self.kept(name, entry)?;
         write(&self.folder.join(&name), &kept.sealed)?;
         self.unreadable.remove(&name);
-        self.newer.remove(&name);
         self.changed.insert(name.clone());
         self.entries.insert(name, kept);
         Ok(())

@@ -1,5 +1,5 @@
 //! The Git host of the owner's repository: which page there has its keys, and, with the token of `gh` in Doma Keys, putting a key there or
-//! taking one away. Package 7.
+//! taking one away.
 //!
 //! **This window never has the token.** It speaks to the same socket as `gh` (`/run/doma-keys/gh`), and what is behind that asks the owner
 //! for each of these requests, puts the token in, and goes to GitHub.

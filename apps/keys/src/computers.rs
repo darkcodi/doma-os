@@ -1,5 +1,5 @@
 //! **Computers…**: which of the owner's computers have the same entries, letting one in with 12 digits, removing a lost one, and what the Git
-//! host has to know. Package 7.
+//! host has to know.
 //!
 //! Letting a computer in gives it everything, so the guard asks about that in its own window, and this one has no question of its own.
 //! Removing one takes only rights away. That is asked here.
@@ -29,6 +29,10 @@ const DID: u32 = 5;
 const ROWS: u32 = 6;
 const TAKEN: u32 = 7;
 
+/// After the owner has said that both screens show the same number.
+const COMPARED: &str =
+    "This takes a few seconds. If nothing happens, click Let it in on the other computer first.";
+
 pub struct Computers {
     /// The window for the words is open in the place of this one.
     words: Option<Words>,
@@ -43,6 +47,8 @@ pub struct Computers {
     removing: Option<String>,
     /// To GitHub, if the token of `gh` is in Doma Keys.
     way: Option<PathBuf>,
+    /// The owner has just said that both screens show the same number.
+    has_compared: bool,
     busy: &'static str,
     trouble: String,
     said: String,
@@ -59,6 +65,7 @@ pub fn open() -> Option<Box<dyn Window>> {
         chosen: None,
         removing: None,
         way: None,
+        has_compared: false,
         busy: "",
         trouble: String::new(),
         said: String::new(),
@@ -216,11 +223,18 @@ impl Computers {
         let is_free = self.busy.is_empty();
         asks.enumerate().map(move |(at, asking)| {
             let name = clean(&asking.name, 40);
+            let mut list = self.list.iter();
+            let takes_a_place = list.any(|computer| computer.name == asking.name);
+            let more = match takes_a_place {
+                true => format!(
+                    "You have a {name} already. This one takes its place, and the one from before gets nothing new. Let it in only if it is \
+                     yours and shows the same number:"
+                ),
+                false => format!("Let it in only if it is yours and {name} shows the same number:"),
+            };
             column([
                 text(format!("{name} wants to have your entries")).strong(),
-                paragraph(format!(
-                    "Let it in only if it is yours and {name} shows the same number:"
-                )),
+                label(format!("computers.asks.{at}"), more).wrapped(),
                 row([
                     label(format!("computers.code.{at}"), clean(&asking.code, 20))
                         .text(Type::Mono)
@@ -250,14 +264,21 @@ impl Computers {
             return column([
                 text(format!("Now go to {others}")).strong(),
                 paragraph(
-                    "Open Doma Keys there, and then Computers… in the menu Tools. It shows the same number. Click Let it in there.",
+                    "Open Doma Keys there, and then Computers… in the menu Tools. If it shows this number, click Let it in there. Then come back \
+                     and click here.",
                 ),
                 label("computers.own-code", clean(code, 20))
                     .text(Type::Mono)
                     .strong()
                     .margins(4.0, 0.0, 0.0, 0.0),
-                row([button("computers.words", "Type the 24 words instead…").enabled(is_free)])
-                    .margins(4.0, 0.0, 0.0, 0.0),
+                row([
+                    button("computers.same", "Both show this number")
+                        .on_return()
+                        .enabled(is_free),
+                    button("computers.words", "Type the 24 words instead…").enabled(is_free),
+                ])
+                .gap(6.0)
+                .margins(4.0, 0.0, 0.0, 0.0),
             ])
             .gap(4.0)
             .margins(8.0, 0.0, 0.0, 0.0);
@@ -423,8 +444,7 @@ impl Computers {
         )
     }
 
-    fn begin_words(&mut self, cx: &mut Cx<Msg>) {
-        let mut words = words::begin();
+    fn begin(&mut self, mut words: Words, cx: &mut Cx<Msg>) {
         words.opened(cx);
         self.words = Some(words);
     }
@@ -540,11 +560,18 @@ impl Window for Computers {
                     );
                 }
             }
-            ("computers.words" | "computers.paper-reads", What::Activate) if is_free => {
-                self.begin_words(cx);
+            ("computers.words", What::Activate) if is_free => self.begin(words::begin(), cx),
+            ("computers.paper-reads", What::Activate) if is_free => {
+                self.begin(words::for_the_paper(), cx);
             }
             ("computers.ask", What::Activate) if is_free => {
                 self.does("Asking…", Request::AskToEnter, cx);
+            }
+            ("computers.same", What::Activate) if is_free => {
+                if let Some(code) = self.own_code().map(Into::into) {
+                    self.does("Looking…", Request::SameCode { code }, cx);
+                    self.has_compared = true;
+                }
             }
             ("computers.only-i", What::Change(Value::Bool(yes))) if is_free => {
                 self.does("Sending…", Request::OnlyIReadIt { yes }, cx);
@@ -590,7 +617,12 @@ impl Window for Computers {
             };
         }
         match message {
-            Msg::Happened(Happened::Status(_) | Happened::Changed) => self.read(cx),
+            Msg::Happened(Happened::Status(_) | Happened::Changed) => {
+                if !self.is_outside() && self.said == COMPARED {
+                    self.said.clear();
+                }
+                self.read(cx);
+            }
             Msg::Answer { what, answer, .. } => match (what, answer) {
                 (STATUS, Ok(Reply::Status(status))) => self.status = status,
                 (LIST_OF, Ok(Reply::Computers { list, asking })) => {
@@ -607,7 +639,11 @@ impl Window for Computers {
                 }
                 (DID, answer) => {
                     self.busy = "";
+                    let has_compared = std::mem::take(&mut self.has_compared);
                     match answer {
+                        Ok(_) if has_compared => {
+                            self.said = COMPARED.into();
+                        }
                         Err(Refusal::No | Refusal::Nobody) | Ok(_) => {}
                         Err(why) => self.trouble = why.to_string(),
                     }

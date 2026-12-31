@@ -405,7 +405,7 @@ pub(crate) mod tests {
             id: Some(first),
             about: About::Twice(vec![second.clone()]),
         };
-        assert_eq!(hints(&open, now()), [twice.clone()]);
+        assert_eq!(hints(&open, now()), std::slice::from_ref(&twice));
         open.here.ignored = vec![twice];
         assert_eq!(hints(&open, now()), []);
         // The same password in both does no harm, and is no question.

@@ -534,12 +534,16 @@ fn a_login_whose_passkey_is_only_on_the_phone_says_so() {
 #[test]
 fn what_somebody_else_can_change_names_its_vault() {
     let firefox = firefox();
+    // Older than the owner's own, and behind it all the same.
     let shared = NewEntry::login("Films", "https://films.example", "everybody", "x".into());
     firefox.keys.add(shared.with(field::SHARED, "Family"));
+    let own = NewEntry::login("Films", "https://films.example", "sam", "y".into());
+    firefox.keys.add(own);
     firefox.keys.will_click(None);
     firefox.says_at("https://films.example", click());
-    let words = firefox.offers(1)[0].choices[0].words().unwrap();
-    assert_eq!(words, "everybody, shared in Family");
+    let offer = &firefox.offers(1)[0];
+    let words: Vec<_> = offer.choices.iter().filter_map(Choice::words).collect();
+    assert_eq!(words[..2], ["sam", "everybody, shared in Family"]);
 }
 
 #[test]
@@ -648,6 +652,12 @@ fn a_changed_password_needs_a_click_that_no_program_can_make() {
         "Replace the password of sam@example.org"
     );
     assert!(is(old.reveal()));
+    // The list only opens in front of Firefox, and somebody can click the balloon later, from another window.
+    firefox.until(|| firefox.keys.said_not_saved().len() == 1);
+    assert_eq!(
+        firefox.keys.said_not_saved()[0],
+        "sam@example.org at shop.example isn't changed in Doma Keys. Firefox has to be in front for that."
+    );
     for _ in 0..2 {
         firefox.keys.will_click(Some(0));
     }
@@ -853,7 +863,6 @@ fn a_new_password_fits_into_its_field() {
     }
 }
 
-/// The first half says that a messenger can end, the second that a list isn't forgotten meanwhile.
 #[test]
 fn no_secret_is_in_a_log_or_an_error() {
     let firefox = firefox();
@@ -1058,6 +1067,7 @@ fn what_was_typed_is_forgotten_once_nobody_needs_it() {
         to: Mutex::new(stream),
         here: Mutex::default(),
         waiting: AtomicUsize::new(0),
+        rest: REST,
     };
     let says = |more: Value| -> FromPage {
         let mut message = json!({ "form": 2, "fields": login(), "values": [pack("sam"), pack("x-1")],
@@ -1185,4 +1195,81 @@ fn whoever_clicked_save_hears_if_it_isnt_saved() {
     );
     let everything = format!("{:?}", firefox.keys.said_not_saved());
     assert!(!everything.contains("tell-nobody") && !everything.contains("changed 4"));
+}
+
+/// Somebody has two accounts at a site, and has just changed from one to the other by typing.
+#[test]
+fn a_new_password_goes_to_the_account_that_was_used_last() {
+    let firefox = firefox();
+    firefox.keys.will_click(Some(0));
+    firefox.says(click());
+    for told in ["watch", "fill", "button"] {
+        assert_eq!(firefox.hears()["do"], told);
+    }
+    let known = firefox.keys.rows();
+    let bot = known.iter().find(|row| row.user == "sam-bot").unwrap();
+    let password = firefox.keys.value(&bot.id, field::PASSWORD).unwrap();
+    firefox.signs_in("https://shop.example", 2, "Sam-Bot", password.reveal());
+    firefox.keys.will_click(Some(2));
+    let fields = json!([
+        { "type": "password", "autocomplete": "current-password", "seen": true },
+        { "type": "password", "autocomplete": "new-password", "seen": true },
+    ]);
+    firefox.says(json!({ "ask": "field", "at": 1, "fields": fields }));
+    assert_eq!(whats(&firefox.offers(2)[1])[2], NewPassword);
+    let has = |row: &Row| firefox.keys.value(&row.id, field::NEW_PASSWORD).is_some();
+    firefox.until(|| firefox.keys.rows().iter().any(has));
+    let all = firefox.keys.rows();
+    let new: Vec<&Row> = all.iter().filter(|row| has(row)).collect();
+    assert!(new.len() == 1 && new[0].id == bot.id, "{:?}", new[0].user);
+}
+
+/// At rest, no program of Doma Keys runs in Firefox. The first half says that the messenger can end, the second that a list isn't forgotten
+/// meanwhile.
+#[test]
+fn a_messenger_may_end_once_nothing_waits() {
+    let keys = keys();
+    // Without a desk, there would be no list.
+    let _desk = keys.desk(Vec::new());
+    let (own, page) = UnixStream::pair().unwrap();
+    let visit = Arc::new(Visit {
+        core: Arc::new(keys.clone()),
+        known: Arc::default(),
+        by: in_firefox(),
+        firefox: 101,
+        to: Mutex::new(own.try_clone().unwrap()),
+        here: Mutex::default(),
+        waiting: AtomicUsize::new(0),
+        rest: Duration::from_millis(20),
+    });
+    // Only what is sent from now on has the name of its sender.
+    let peer = Peer::of(&own).unwrap();
+    let listens = thread::spawn(move || visit.listen(&own, &peer, false));
+    let says = |number: u64, mut message: Value| {
+        message["number"] = json!(number);
+        message["form"] = json!(1);
+        message["page"] = json!({ "tab": 1, "document": "d", "origin": "https://shop.example" });
+        send(&page, &message, &[]).unwrap();
+    };
+    let hears = |patience| {
+        page.set_read_timeout(Some(patience)).unwrap();
+        let heard = receive::<Value>(&page, LONGEST).ok()?;
+        Some(heard.expect("it hung up").0)
+    };
+    says(7, json!({ "ask": "back" }));
+    assert_eq!(
+        hears(PATIENCE).unwrap(),
+        json!({ "do": "rest", "number": 7 })
+    );
+    says(8, click());
+    assert_eq!(hears(PATIENCE).unwrap()["do"], "watch");
+    let heard = hears(Duration::from_millis(200));
+    assert_eq!(heard, None, "the list is open");
+    says(9, json!({ "ask": "away" }));
+    assert_eq!(
+        hears(PATIENCE).unwrap(),
+        json!({ "do": "rest", "number": 9 })
+    );
+    drop(page);
+    listens.join().unwrap().unwrap();
 }

@@ -173,6 +173,8 @@ pub struct Timeline {
     facts: BTreeMap<String, Facts>,
     /// Where the owner is going.
     to: Option<String>,
+    /// The owner wants to go there, as soon as it is known what that leaves behind.
+    wants: Option<String>,
     /// This way needs a restart, and the owner is asked about that. Nothing has changed yet.
     planned: Option<Way>,
     /// The owner has agreed to a restart. It follows as soon as the version is in place.
@@ -236,31 +238,26 @@ impl Timeline {
         let mut asks = Vec::new();
         match action {
             Action::Select(at) => {
+                self.wants = None;
                 if let Some(version) = self.versions().get(at) {
                     self.picked = Some(version.id.clone());
                     self.load_facts(&mut asks);
                 }
             }
-            Action::SelectNow => self.picked = Some(NOW.into()),
+            Action::SelectNow => (self.picked, self.wants) = (Some(NOW.into()), None),
             Action::Back => {
                 if let Some(at) = self.here() {
-                    self.go(at + 1, &mut asks);
+                    self.go_or_ask(at + 1, &mut asks);
                 }
             }
             Action::Forward => {
                 if let Some(at) = self.here().and_then(|at| at.checked_sub(1)) {
-                    self.go(at, &mut asks);
+                    self.go_or_ask(at, &mut asks);
                 }
             }
             Action::Go => {
                 if let Some(at) = self.picked_at().filter(|_| self.can_go()) {
-                    match self.leaves_keys(at) {
-                        true => {
-                            let text = "That version has no Doma Keys, or it is turned off there.";
-                            self.alert = Some(Alert::without_keys(text, "Go anyway"));
-                        }
-                        false => self.go(at, &mut asks),
-                    }
+                    self.go_or_ask(at, &mut asks);
                 }
             }
             Action::Stop => {
@@ -318,7 +315,10 @@ impl Timeline {
                 asks.push(self.service.call(Call::Setup));
                 self.moved(&mut asks);
             }
-            Some(Signal::Gone) => self.trouble = Some(Failure::unavailable()),
+            Some(Signal::Gone) => {
+                self.wants = None;
+                self.trouble = Some(Failure::unavailable());
+            }
             Some(Signal::Here) => {
                 self.trouble = None;
                 asks.push(self.service.call(Call::Setup));
@@ -513,13 +513,41 @@ impl Timeline {
         }
     }
 
-    fn leaves_keys(&self, at: usize) -> bool {
-        let facts = self
-            .versions()
-            .get(at)
-            .and_then(|version| self.facts.get(&version.id));
+    /// Goes there, and asks first if that version has no Doma Keys. If nobody knows that yet, it finds out before anything else happens.
+    fn go_or_ask(&mut self, at: usize, asks: &mut Vec<Ask>) {
+        if self.travelling() || !self.reachable() {
+            return;
+        }
+        let Some(id) = self.versions().get(at).map(|version| version.id.clone()) else {
+            return;
+        };
+        let facts = self.facts.get(&id).filter(|facts| !facts.old);
         let visit = facts.and_then(|facts| facts.visit.as_ref());
-        visit.is_some_and(|visit| visit.as_ref().is_ok_and(|visit| visit.leaves_doma_keys))
+        match visit {
+            Some(Ok(visit)) if visit.leaves_doma_keys => {
+                self.picked = Some(id);
+                let text = "That version has no Doma Keys, or it is turned off there.";
+                self.alert = Some(Alert::without_keys(text, "Go anyway"));
+            }
+            Some(_) => self.go(at, asks),
+            None => {
+                self.picked = Some(id.clone());
+                self.wants = Some(id);
+                self.load_facts(asks);
+            }
+        }
+    }
+
+    /// Now that it is known what this leaves behind.
+    fn go_on(&mut self, asks: &mut Vec<Ask>) {
+        let facts = self.wants.as_ref().and_then(|id| self.facts.get(id));
+        if facts.is_some_and(|facts| !facts.old && facts.visit.is_some()) {
+            let wants = self.wants.take();
+            let mut versions = self.versions().iter();
+            if let Some(at) = versions.position(|version| Some(&version.id) == wants.as_ref()) {
+                self.go_or_ask(at, asks);
+            }
+        }
     }
 
     fn go(&mut self, at: usize, asks: &mut Vec<Ask>) {
@@ -708,6 +736,7 @@ impl Timeline {
                 let facts = self.facts.entry(id).or_default();
                 (facts.visit, facts.old) = (Some(visit), false);
                 self.load_facts(asks);
+                self.go_on(asks);
             }
             (call @ (Call::DiffOf(_) | Call::Diff(_)), result) => {
                 let id = match call {

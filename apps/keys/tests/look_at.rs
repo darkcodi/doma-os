@@ -175,3 +175,20 @@ fn many_at_once_are_ignored_only_after_a_question() {
     app.click("keys.sure.yes");
     app.wait_until("it is gone", |app| number(app) == "3");
 }
+
+/// Somebody has set up a new computer, and the setup has no place for this question.
+#[test]
+fn a_computer_that_took_a_place_asks_about_the_one_before() {
+    let world = World::of_the_pictures();
+    world.keys.wish("hint took-a-place").unwrap();
+    let mut app = open(&world);
+    assert_eq!(
+        app.node("keys.below-title").name,
+        "Your computers had another pc before"
+    );
+    picture(&mut app, MAIN, "f-7-took-a-place");
+    app.click("keys.look.was-lost");
+    app.wait_until("it says what that one knew", |app| {
+        app.node("keys.below-title").name.starts_with("pc knew")
+    });
+}

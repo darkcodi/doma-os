@@ -979,11 +979,22 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 **Until the 24 words are typed,** a yellow line above the list says that everything is only on this computer, and the first new entry leads to them.
 
-**Tools › Computers…** has a line on top that says where the entries are, such as *Everything is in your repository, where laptop can get it*, or why nothing leaves this computer. Below it are your computers with their last change, and **Remove…**, which asks once. A computer that wants to come in shows its name and 12 digits there, with **Let it in…** and **Turn away**. **If everything is lost** says which paper opens everything, whether that alone can read your repository, and which removed computers the Git host still lets in.
+**Tools › Computers…** has a line on top that says where the entries are, such as *Everything is in your repository, where laptop can get it*, or why nothing leaves this computer. Below it are your computers with their last change, and **Remove…**, which asks once. A computer that wants to come in shows its name and 12 digits there, with **Let it in…** and **Turn away**. The computer that wants to come in shows the same digits, and **Both show this number**, because it has to know as well who lets it in. **If everything is lost** says which paper opens everything, whether that alone can read your repository, and which removed computers the Git host still lets in.
 
 **The 24 words** is a window with one step after the other. Without a paper, Doma makes the words and shows them once, in four columns, and you type them back. With one, you type them. On a new computer, the next step is *Are these all yours?*, with the computers in the set, the number of entries and who has changed them last. A set that none of them has made says so in brown. The last step lets the paper find your repository. For GitHub, Doma can do that itself with the token of `gh`. Otherwise it has the line to copy and a button that opens the right page.
 
 **Tools › Put everything back…** lists what came from files of yours, with a box for each, where it goes, and afterwards what came of it: *Is back*, *Was there already* or *Not back*. [Your changes](#your-changes) shows a question with that button before an activation turns Doma Keys off, and so does [History](#history) before it goes to a version without it.
+
+![The window 1Password before the first time: 296 come from 1Password, 3 logins go there, 12 are the same already and 4 get what 1Password has. Below are the vaults Personal and Family with a box each, and the buttons Start and Cancel](images/keys/one-password.png)
+
+**Tools › 1Password…** is a wizard until both are [the same](DOMA_KEYS.md#the-same-as-1password) for the first time, and then a window with three pages.
+
+- **The first page** has three steps: open 1Password, turn on its switch, type the name of the account. Below are links to the two other ways, signing in without the app and a service account. If something is wrong, the sentence is on the same page, with what was typed. The password and the Secret Key have to be typed again.
+- **Before anything changes,** the numbers say what will happen, and a box at each vault says whether it takes part.
+- **General** says how it is, in large letters, with one button that helps, such as **Open 1Password**. **Vaults** has the boxes, and **Differences** what can't be the same, sort by sort, with a sentence for the chosen one.
+- **Many at once** has a page of its own, *Is this right?*, with every name and what **Go on** does.
+- **Change passwords in 1Password, too** shows four steps first, because 1Password doesn't promise that a passkey survives that.
+- **In the main window,** the status bar has a panel for it, which isn't there while it is off. A phone at the right of a name says that 1Password has this entry, too, and the vault behind a name that others can change it. The editor of a new login says into which vault it goes.
 
 **File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. **Tools › Options…** has the three switches that the profile has for Doma Keys.
 
@@ -1337,6 +1348,18 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *Doma couldn't go to "Add Blender", which was chosen before the start.* *Doma couldn't return from the earlier version.* The reason follows, such as *It took too long.* | The first sign in the tray and **Your changes**, after signing in |
 | *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Restore** |
 | A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps*, *to install and remove apps*, *to take back what you have answered about an app*, *to let apps do more than now* | The confirmation prompt |
+
+**These came with [1Password](DOMA_KEYS.md#the-same-as-1password), and the owner hasn't seen them yet:**
+
+| Words | Where |
+| --- | --- |
+| *Always the same as 1Password*, **Turn on**, *Sign in without the app…*, *Use a service account…* | The first page. No page says *sync* |
+| *This happens when you click Start* | Before the first time |
+| *Both are the same*, *Something waits for you*, *1Password isn’t open*, **Look now**, **Use this one…** after a sign-in to another account, **Turn off…** | **General** |
+| *Is this right?* **Go on**, **Not now** | Many at once |
+| *Same as 1Password, 14:05*, *Looking in 1Password...*, *3 changes wait for the network*, *1Password needs you* | The status bar. The last one is also the balloon |
+| *Looking in 1Password...*, *From 1Password:*, *Nothing new in 1Password*, *sam, shared in Family*, *sam: no password, maybe a passkey on your phone* | The list in Firefox |
+| *Deleted in 1Password*, *Changed only here*, *2 are different in 1Password*, *There are 2 logins for the same account* | **To look at** and **Differences** |
 
 **These came with [app isolation](APP_ISOLATION.md), and the owner hasn't seen them yet.** The words in the windows that he chose aren't among them:
 
