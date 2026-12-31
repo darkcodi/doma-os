@@ -47,10 +47,18 @@ pub fn has_saved(value: &str) {
     machine().wait_until_succeeds_within(format!(r#"test "$({look_up})" = {value}"#), SOON);
 }
 
-/// Locks the screen, and opens it with this password.
-pub fn locks_and_unlocks(password: &str) {
+fn locks() {
     press("meta_l-l");
     shows("lock", id("lock.password").is("focused", true));
+}
+
+/// Locks the screen, and opens it with this password. Doma Keys may stay open for that, because it waits a second before it closes.
+pub fn locks_and_unlocks(password: &str) {
+    locks();
+    unlocks(password);
+}
+
+fn unlocks(password: &str) {
     machine().send_chars(format!("{password}\n"));
     shows("lock", id("lock.password").is("gone", true));
 }
@@ -180,8 +188,10 @@ pub fn test() {
     a_push_with_and_without_a_question();
 
     subtest("It locks with the screen, and stays open when it is killed");
+    // Whoever unlocks the screen within the first second finds it open, and this test can be that fast.
+    and_it_says("Locked", locks);
     and_it_says("The screen is unlocked: Open", || {
-        and_it_says("Locked", || locks_and_unlocks("amber"));
+        unlocks("amber");
     });
     and_it_says("It was open, and it is open again", || {
         machine().succeed(format!("systemctl kill -s KILL {UNIT}"));
