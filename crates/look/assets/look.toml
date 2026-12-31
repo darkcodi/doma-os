@@ -1173,6 +1173,7 @@ below = 221                 # the lower half for an entry
 below-log = 134             # for a line of the log
 below-look = 160            # and for something to look at
 below-range = [90, 460]
+status = 214                # the panel about 1Password in the status bar
 around = 74                 # the menus, the tools and the status bar
 strip = 42                  # a line above the list that says something
 list-least = 66
@@ -1219,6 +1220,9 @@ last-change = 130
 back-window = 560           # Put Everything Back
 back = [184, 104]           # Goes to, and what came of it
 back-list = 148
+one-password = [500, 408]    # 1Password
+vaults = [116, 56]           # the columns of its vaults: Who can change it, Entries
+difference = 42              # how high the sentence about something that stays different is
 
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer

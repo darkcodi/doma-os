@@ -1086,6 +1086,9 @@ impl Core for Service {
                 Ok(Reply::Done)
             }
             Request::ToLookAt => {
+                // It looks for itself, so nothing may be held here.
+                let there = one_password::more(self, doma_keys::one_password::Wish::State)?;
+                let there = doma_keys::one_password::hints(&there, Timestamp::now());
                 let mut inside = self.inside();
                 let own = self.own_hints(&inside);
                 let apps = inside.saved.as_ref().map(|saved| saved.hints());
@@ -1094,6 +1097,7 @@ impl Core for Service {
                 hints.extend(travel::hints(open));
                 hints.extend(own);
                 hints.extend(apps.unwrap_or_default());
+                hints.extend(there);
                 let ignored = &open.here.ignored;
                 hints.retain(|hint| !ignored.contains(hint));
                 Ok(Reply::Hints(hints))

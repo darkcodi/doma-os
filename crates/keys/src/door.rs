@@ -893,7 +893,7 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
                 return Err(Refusal::Other("There is nothing to begin.".into()));
             };
             let what = Use::ToOnePassword {
-                account: state.email.clone(),
+                account: state.account().into(),
                 logins: first.go,
             };
             core.consent(by, &what)?;

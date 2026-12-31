@@ -4,6 +4,7 @@
 use crate::app::{Keys, Sure, Trouble, pieces};
 use crate::log;
 use crate::look_at::listed;
+use crate::one_password::words as there;
 use crate::page;
 use crate::rows::{self, Where};
 use crate::values::Which;
@@ -24,6 +25,8 @@ pub const FIND: &str = "keys.find";
 pub const TABS: &str = "keys.tabs";
 /// A row of the list, with the number of the entry behind.
 pub const ROW: &str = "keys.item.";
+/// The name of a shared vault behind a title. The ID of the entry follows.
+const VAULT: &str = "keys.vault.";
 /// A row at the left, with [`Where::key`] behind.
 pub const PLACE: &str = "keys.place.";
 /// The same in the menu **View**.
@@ -102,7 +105,10 @@ pub mod lower {
     }
 
     pub fn sheet(parts: impl IntoIterator<Item = View>) -> View {
-        let parts = column(parts).align(Align::Stretch).padding(12.0);
+        // The sheet has a line around it, inside of the room.
+        let parts = column(parts)
+            .align(Align::Stretch)
+            .paddings(10.0, 11.0, 10.0, 11.0);
         scroll("keys.lower", parts)
             .bar_when_needed()
             .surface(Part::Sheet)
@@ -130,7 +136,7 @@ pub fn main(app: &Keys, cx: &ViewCx) -> View {
         }
         _ => closed(app),
     };
-    column([menus(app), tools(app), inside, status(app)])
+    column([menus(app), tools(app), inside, status(app, cx)])
 }
 
 fn right(app: &Keys, cx: &ViewCx) -> View {
@@ -356,6 +362,7 @@ fn menus(app: &Keys) -> View {
                 item("keys.leaks", "Check for leaked passwords...").enabled(open),
                 MenuItem::line(),
                 item("keys.computers", "Computers...").enabled(open),
+                item("keys.one-password", "1Password...").enabled(open),
                 item("keys.put-back", "Put everything back...").enabled(open),
                 MenuItem::line(),
                 item("keys.options", "Options..."),
@@ -476,7 +483,7 @@ fn tools(app: &Keys) -> View {
     ])
 }
 
-fn status(app: &Keys) -> View {
+fn status(app: &Keys, cx: &ViewCx) -> View {
     let words = match (app.is_open(), app.values.copied()) {
         (false, _) => String::new(),
         (_, Some(copied)) => format!("{} is on the clipboard for one minute", copied.what),
@@ -491,7 +498,26 @@ fn status(app: &Keys) -> View {
         true => allowed,
         false => text(""),
     };
-    status_bar([label("keys.status", words), allowed.width(150.0)])
+    let sizes = &Look::built_in().size.keys;
+    let one_password = app
+        .is_open()
+        .then(|| there::in_status_bar(&app.one_password, cx.now()))
+        .flatten()
+        .map(|(picture, words)| {
+            row([icon(picture, 16.0), text(words.as_str()).cut_end().grow()])
+                .gap(4.0)
+                .align(Align::Center)
+                .id("keys.status.one-password")
+                .name(words)
+                .clickable()
+                .width(sizes.status)
+        });
+    status_bar(
+        [label("keys.status", words)]
+            .into_iter()
+            .chain(one_password)
+            .chain([allowed.width(150.0)]),
+    )
 }
 
 // --- At the left --------------------------------------------------------------------------------------------------------------
@@ -567,10 +593,30 @@ fn nothing_here(app: &Keys) -> View {
         ),
         _ => (
             "Nothing in here yet",
-            "New makes an entry, and File, Import takes over what another password manager has.",
+            "New makes an entry. What another password manager has comes in here:",
         ),
     };
-    empty("keys.empty", what, more).surface(Part::Sunk)
+    let is_first = app.rows.is_empty() && !app.is_finding();
+    let is_first = is_first && matches!(app.place, Where::All | Where::Kind(Kind::Login));
+    if !is_first {
+        return empty("keys.empty", what, more).surface(Part::Sunk);
+    }
+    // The first time, the two ways in are right here.
+    let ways = row([
+        button("keys.one-password", "Always the same as 1Password..."),
+        button("keys.import", "Import a file..."),
+    ])
+    .gap(6.0)
+    .margins(12.0, 0.0, 0.0, 0.0);
+    column([
+        text(what).strong().id("keys.empty"),
+        text(more).soft(),
+        ways,
+    ])
+    .gap(4.0)
+    .align(Align::Center)
+    .justify(Justify::Center)
+    .surface(Part::Sunk)
 }
 
 /// The column **For**. An app has a name that people know: `Signal`, and not `org.signal.signal`.
@@ -579,6 +625,22 @@ fn about(row: &Row) -> String {
         Kind::App => clean(&doma_keys::apps::people(&row.about, &row.title), 60),
         _ => clean(&row.about, 100),
     }
+}
+
+/// The name. Behind it is the vault that others can write to, too, and at the right a phone if 1Password has the same.
+fn name_cell(row: &Row, title: &str) -> View {
+    let name = named(rows::icon(&row.kind), title, false);
+    // The title is from somebody else, too. A long one becomes shorter, and doesn't push the vault out of sight.
+    let shared = rows::shared(row).map(|vault| {
+        text(vault)
+            .soft()
+            .rigid()
+            .id(format!("{VAULT}{}", row.id))
+            .margins(0.0, 0.0, 0.0, 2.0)
+    });
+    let is_there = !row.vault.is_empty() && row.deleted.is_none();
+    let phone = is_there.then(|| [spacer(), icon("phone", 16.0).rigid()]);
+    name.children(shared).children(phone.into_iter().flatten())
 }
 
 fn items(app: &Keys, cx: &ViewCx) -> View {
@@ -614,8 +676,12 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
             let title = clean(&row.title, 100);
             let [used, by] = last(row);
             let never = row.used.is_none() && row.deleted.is_none();
+            let name = match rows::shared(row) {
+                Some(vault) => format!("{title} {vault}"),
+                None => title.clone(),
+            };
             let cells = [
-                named(rows::icon(&row.kind), title.as_str(), false),
+                name_cell(row, &title),
                 text(about(row)).cut_end(),
                 text(used).cut_end().when(never, View::soft),
                 text(by).cut_end(),
@@ -623,7 +689,7 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
             columns
                 .row(cx, cells)
                 .id(format!("{ROW}{}", row.id))
-                .name(title)
+                .name(name)
                 .value(about(row))
                 .with_menu()
         })
@@ -677,13 +743,9 @@ fn look_at_details(app: &Keys, cx: &ViewCx) -> View {
     let Some(line) = app.look_line() else {
         return lower::nothing();
     };
-    let title = match line.entries(&app.rows) {
-        names if names.is_empty() => "Doma Keys".to_owned(),
-        names => names,
-    };
     let head = lower::head(
         line.icon(),
-        &title,
+        &line.title(&app.rows),
         line.what(&app.rows, cx.now()),
         std::iter::empty(),
     );

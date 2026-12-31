@@ -87,7 +87,8 @@ first() {
   is "the end of the session before closes nothing" "Open apps" "$(state)"
 
   say "logind says that the screen is locked"
-  session=$(loginctl list-sessions --no-legend | gawk '$3 == "amber" && $5 != "manager" {print $1; exit}')
+  # Its class is `user`. The systemd of the owner has a session, too, and that one has no screen.
+  session=$(loginctl list-sessions --no-legend | gawk '$3 == "amber" && / user / {print $1}' | tail -1)
   path=$(busctl --json=short call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager GetSession s "$session" | sed 's/.*\["\(.*\)"\].*/\1/')
   busctl call org.freedesktop.login1 "$path" org.freedesktop.login1.Session SetLockedHint b true
   is "it locks" "Locked apps" "$(as ask wait Locked)"

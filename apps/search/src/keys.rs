@@ -18,9 +18,18 @@ fn picture(kind: &Kind) -> &'static str {
 fn entry(row: Row) -> Entry {
     // A name can come from a file that somebody has imported.
     let clean = |text: &str| doma_guard::clean(text, 100);
+    // Others can write in that vault, so the name can be from somebody else.
+    let vault = doma_guard::clean(&row.shared, 20);
+    let about = match (vault.is_empty(), clean(&row.about)) {
+        (true, about) => about,
+        (false, about) if about.is_empty() => {
+            format!("In the vault {vault}, which others can change, too")
+        }
+        (false, about) => format!("In the vault {vault}, which others can change, too: {about}"),
+    };
     Entry {
         name: clean(&row.title),
-        about: clean(&row.about),
+        about,
         picture: picture(&row.kind),
         words: Place::entry(row.id).arguments(),
     }
@@ -54,5 +63,16 @@ mod tests {
         assert_eq!(Place::of(&shown.words).entry, Some(github.id.clone()));
         let said = format!("{:?}", Input::Entries(vec![shown]));
         assert!(!said.contains("GitHub"), "{said}");
+    }
+
+    #[test]
+    fn one_that_others_can_change_says_so() {
+        let mut rows = content::rows(&content::now());
+        let github = rows.iter_mut().find(|row| row.title == "GitHub").unwrap();
+        github.shared = "Family".into();
+        assert_eq!(
+            entry(github.clone()).about,
+            "In the vault Family, which others can change, too: sam"
+        );
     }
 }

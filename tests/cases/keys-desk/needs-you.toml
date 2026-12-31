@@ -1,0 +1,34 @@
+# docs/DOMA_KEYS.md, "The same as 1Password": one balloon says that 1Password waits for the owner, and leads to its window.
+schema = 1
+title = "A balloon says that 1Password waits"
+fixture = "keys"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish together; do :; done"]
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys-wish", "1password same"]
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys-wish", "1password asks"]
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", name = "Look at it..." }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "notifications.1", name = "Look at it..." }
+
+[[expect]]
+do = "wait"
+target = { window = "keys", id = "one-password.many.0" }
+timeout-ms = 20000
