@@ -293,12 +293,13 @@ fn it_goes_on_after_everything_that_can_go_wrong() {
         assert_eq!(service.status().one_password, standing);
         assert!(!Core::looks_elsewhere(&*service, "shop.example"));
     }
-    // What was typed meanwhile is there afterwards, and only once.
+    // What is typed meanwhile waits.
+    let waits = state(&service).waits;
     put_in(
         &service,
         NewEntry::login("Mine", "https://mine.example", "sam", Secret::new("x")),
     );
-    fails(Fail::DiesAfterwards, "item create");
+    assert_eq!((waits, state(&service).waits), (0, 1));
     // After too many requests, only a click asks again so soon.
     wish(&service, Wish::Look).unwrap();
     std::thread::sleep(Duration::from_millis(500));

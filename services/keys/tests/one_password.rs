@@ -168,6 +168,7 @@ fn both_sides_are_the_same_from_the_first_yes_on() {
         unreachable!()
     };
     assert_eq!((first_time.come, first_time.go), (1, 1));
+    assert!(!first.has_begun);
     assert!(
         first
             .vaults
@@ -182,7 +183,7 @@ fn both_sides_are_the_same_from_the_first_yes_on() {
     wish(&service, Wish::Begin).unwrap();
     let now = until(&service, &feed, "begins", is_over);
     assert_eq!((now.now, now.same, now.waits), (Now::Same, 2, 0));
-    assert!(now.last.is_some());
+    assert!(now.last.is_some() && now.has_begun);
     assert_eq!(password(&service, "Shop"), "one");
     let row = core_rows(&service)
         .into_iter()

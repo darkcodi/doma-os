@@ -35,7 +35,7 @@ use doma_keys::{Event, Id, Kind, Refusal, Secret, field};
 use doma_one_password::app::{Asking, is_1password};
 use doma_one_password::{
     Applied, Common, Entry, Field, Helps, Here, Kept, Known, Line, Outcome, Reason, Short,
-    SignedIn, Step, There, When, look,
+    SignedIn, State as Where, Step, There, When, look,
 };
 use doma_vault::{Drawer, Error, Stamp};
 use jiff::Timestamp;
@@ -133,6 +133,8 @@ struct State {
     shown: OnePassword,
     /// Somebody waits for the end of a look, which goes on or is about to begin.
     looks: bool,
+    /// `Known::settled` after the last look: with these entries, nothing was left to do.
+    settled: Arc<BTreeMap<Id, u64>>,
     /// Tries everything again, see [`Reason::is_eager`].
     is_eager: bool,
     /// The set of the other computers was here.
@@ -290,6 +292,7 @@ impl Part {
     pub(crate) fn link(&self, link: Link) {
         let mut state = self.state();
         state.link = Some(Arc::new(link));
+        tracing::info!("The way to the app of 1Password is there.");
         let waits = matches!(
             state.shown.now,
             Now::Trouble(Trouble::App(AtApp::NotYet)) | Now::Begins { .. }
@@ -327,6 +330,7 @@ impl Part {
     fn shows(&self) -> OnePassword {
         let state = self.state();
         let mut shown = state.shown.clone();
+        shown.has_begun = state.has_begun;
         // What waits for a click stays to be seen.
         if state.looks && !matches!(shown.now, Now::Asks(_) | Now::First(_) | Now::Begins { .. }) {
             shown.now = Now::Looks;
@@ -352,6 +356,7 @@ impl Part {
 impl State {
     fn opens(&mut self, way: Way, known: Known) {
         self.has_begun = known.has_begun;
+        self.settled = Arc::new(known.settled.clone());
         self.known = known;
         self.way = way;
         self.shows_way();
@@ -475,7 +480,30 @@ pub fn more(service: &Service, wish: Wish) -> Result<OnePassword, Refusal> {
     if waits && let Ok(Err(why)) = decided.recv_timeout(DECIDED) {
         return Err(why);
     }
-    Ok(part.shows())
+    Ok(with_waiting(service, part.shows()))
+}
+
+/// How many changes wait here, as long as 1Password can't be reached. Otherwise the last look has counted them.
+fn with_waiting(service: &Service, mut shown: OnePassword) -> OnePassword {
+    let part = &service.one_password;
+    if !shown.has_begun || !matches!(shown.now, Now::Trouble(_)) {
+        return shown;
+    }
+    let mut inside = service.inside();
+    let Ok(open) = inside.open() else {
+        return shown;
+    };
+    let settled = part.state().settled.clone();
+    let waits = |path: &str, entry: &doma_vault::Entry| {
+        let is_settled = id(path).is_some_and(|id| settled.get(&id) == Some(&state_of(entry)));
+        let common = common(entry);
+        let is_there = common.item.is_some() && common.state == Where::There;
+        let is_new = entry.deleted().is_none() && Kind::parse(&entry.kind) == Kind::Login;
+        !is_settled && (is_there || is_new)
+    };
+    let entries = open.vault.entries();
+    shown.waits = entries.filter(|(path, entry)| waits(path, entry)).count();
+    shown
 }
 
 // ---- The thread ----
@@ -1138,6 +1166,9 @@ impl<'a> Visit<'a> {
                 .as_ref()
                 .filter(|why| !(is_app && **why == Trouble::NoNetwork));
             state.when.ends(paced, now);
+            if *state.settled != self.known.settled {
+                state.settled = Arc::new(self.known.settled.clone());
+            }
             if let Some(outcome) = &outcome {
                 let shown = &mut state.shown;
                 shown.vaults.clone_from(&outcome.vaults);
