@@ -112,14 +112,14 @@ impl Program {
         }
     }
 
-    /// `doma-check-password`, beside this program.
+    /// `doma-check-password`, beside this program in `bin/` of its build. In the store, each is in a folder of its own.
     ///
     /// On a virtual screen it is another one: the passwords of the computer that the screen runs on are nobody's business
     /// there, and some systems lock an account after a few wrong ones. `DOMA_CHECKER` names it, or else a development build
     /// brings one along that knows the password `amber`. The programs of a real system don't have that one in them.
     pub fn here() -> Result<Program, String> {
         let own =
-            std::env::current_exe().map_err(|e| format!("Doma can't find its own folder: {e}."))?;
+            doma_beside::program().map_err(|e| format!("Doma can't find its own folder: {e}."))?;
         if std::env::var_os("DOMA_SCREEN").is_none() {
             return Ok(Program::new(own.with_file_name(PROGRAM)));
         }
