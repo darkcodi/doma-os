@@ -115,3 +115,30 @@ fn text_is_as_wide_as_its_letters() {
             .size()
     );
 }
+
+/// A box is as wide as the words in it say, and then they are laid out in exactly that width. Between whole scales, letters
+/// don't add up to whole pixels: the first sentence is 276.003 wide at 150%.
+#[test]
+fn text_fits_into_its_own_width_at_every_scale() {
+    let place = LookPlace::find();
+    let (look, _) = place.load();
+    let mut engine = TextEngine::new(&place, &look).unwrap();
+    let mut broken = Vec::new();
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        for line in [
+            "Everything it starts, for 15 minutes",
+            "Everything it starts, for 4 hours",
+            "Terminal and everything it starts, for 4 hours",
+            "Click here to look at them, then commit and push.",
+        ] {
+            for style in [Type::Body, Type::Strong, Type::Note, Type::Label] {
+                let own = engine.layout(&TextSpec::new(line, style), &look, scale);
+                let wrapped = TextSpec::new(line, style).wrapped(own.size().width);
+                if engine.layout(&wrapped, &look, scale).size() != own.size() {
+                    broken.push(format!("{line:?} as {style:?} at {scale}"));
+                }
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{broken:#?}");
+}

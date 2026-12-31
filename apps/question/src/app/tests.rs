@@ -500,3 +500,27 @@ fn every_window_at_every_scale() {
         }
     }
 }
+
+/// Beside a choice is a lot of room, and it is as high as the one above it.
+#[test]
+fn a_choice_stands_in_one_line_at_every_scale() {
+    let mut key: Shown = serde_json::from_str(KEY).unwrap();
+    key.question.minutes = 15;
+    let key = serde_json::to_string(&key).unwrap();
+    let mut broken = Vec::new();
+    for (kind, text) in [
+        ("root", ROOT),
+        ("root", CHANGED),
+        ("key", &key),
+        ("file", FILE),
+    ] {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let (app, _) = open_at(kind, text.into(), scale);
+            let [first, second] = [0, 1].map(|at| app.node(&format!("question.choice.{at}")));
+            if first.bounds.height != second.bounds.height {
+                broken.push(format!("{:?} of {kind} at {scale}", second.name));
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{broken:#?}");
+}
