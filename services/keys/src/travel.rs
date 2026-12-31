@@ -402,10 +402,15 @@ pub fn status(open: &Open) -> Travel {
     if let Some(there) = found {
         let list = there.get("secrets/keys.toml");
         let list = list.map(|list| String::from_utf8_lossy(list).into_owned());
+        let computers = doma_vault::names_on(&list.unwrap_or_default());
         return Travel::Found {
+            // Who has written it last, and when, only the words show.
             at: None,
-            by: String::new(),
-            computers: doma_vault::names_on(&list.unwrap_or_default()),
+            by: match &computers[..] {
+                [only] => only.clone(),
+                _ => String::new(),
+            },
+            computers,
         };
     }
     let carried = &open.here.travel;

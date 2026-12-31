@@ -43,7 +43,12 @@ fn everything_arrives_as_it_was() {
         Ok(fake::drive(fake::someone_elses()))
     );
     assert_eq!(remote.disks(&job), Ok(fake::disks()));
-    assert_eq!(remote.versions("x", &job), Ok(fake::versions()));
+    let words = Secret::new(fake::RECOVERY_KEY);
+    assert_eq!(
+        remote.versions("x", Some(&words), &job),
+        Ok(fake::versions())
+    );
+    assert_eq!(remote.keys(&words, &job), Ok(Some(fake::keys())));
     assert_eq!(remote.read_version("x", "y", &job), Ok(fake::own()));
     let disk = &fake::disks()[0];
     assert_eq!(remote.plan(disk, true, &job), Ok(fake::plan(disk, true)));

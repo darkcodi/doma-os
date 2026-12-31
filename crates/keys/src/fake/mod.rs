@@ -440,7 +440,7 @@ impl Fake {
         let mut world = self.world();
         world.status.travel = Travel::Found {
             at: None,
-            by: String::new(),
+            by: inside.by.clone(),
             computers: inside.computers.clone(),
         };
         world.computers.retain(|computer| computer.is_this);
