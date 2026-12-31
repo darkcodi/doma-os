@@ -5,8 +5,8 @@
 use crate::error::{Error, Result};
 use crate::files;
 use crate::places::Places;
+use ring::digest::{Context as Hash, SHA256};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt;
@@ -106,7 +106,7 @@ async fn receive(mut wire: impl AsyncRead + Unpin, staged: &Path) -> Result<()> 
         }
         let path = staged.join(name);
         let mut file = tokio::fs::File::create_new(&path).await.map_err(failed)?;
-        let mut hash = Sha256::new();
+        let mut hash = Hash::new(&SHA256);
         while left > 0 {
             let count = left.min(buffer.len() as u64) as usize;
             let bytes = &mut buffer[..count];
@@ -119,7 +119,7 @@ async fn receive(mut wire: impl AsyncRead + Unpin, staged: &Path) -> Result<()> 
             left -= count as u64;
         }
         file.flush().await.map_err(failed)?;
-        if hex::encode(hash.finalize()) != entry.sha256 {
+        if hex::encode(hash.finish()) != entry.sha256 {
             return Err(invalid());
         }
         files::finish(&file.into_std().await, &path)?;

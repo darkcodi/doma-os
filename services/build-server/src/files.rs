@@ -5,9 +5,9 @@
 use crate::state::{atomic, private};
 use anyhow::{Context, Result, bail, ensure};
 use flate2::{Compression, bufread::ZlibDecoder, write::ZlibEncoder};
+use ring::digest::{Context as Hash, SHA256};
 use rustix::fs::{Mode, OFlags, ResolveFlags, mkdirat, openat, openat2};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, Metadata, Permissions};
 use std::io::{self, BufRead, BufWriter, Read, Write};
@@ -139,7 +139,9 @@ pub(crate) fn open(root: &File, path: &Path) -> Result<File> {
 }
 
 pub(crate) fn digest(mut reader: impl Read) -> Result<String> {
-    let mut hash = Sha256::new();
+    // Folder returns several GiB. Use the same native SHA-256 routines with
+    // Cranelift as with LLVM, including for the independent copy check.
+    let mut hash = Hash::new(&SHA256);
     let mut buffer = [0; 32 * 1024];
     loop {
         let count = reader.read(&mut buffer)?;
@@ -148,7 +150,7 @@ pub(crate) fn digest(mut reader: impl Read) -> Result<String> {
         }
         hash.update(&buffer[..count]);
     }
-    Ok(hex::encode(hash.finalize()))
+    Ok(hex::encode(hash.finish()))
 }
 
 /// Size and modification date alone miss a checkout which restores timestamps.
@@ -329,7 +331,7 @@ pub(crate) fn receive(
 }
 
 pub(crate) fn checked_copy(input: &mut dyn Read, output: &mut File, hash: &str) -> Result<()> {
-    let mut digest = Sha256::new();
+    let mut digest = Hash::new(&SHA256);
     let mut buf = vec![0; 64 * 1024];
     loop {
         let n = input.read(&mut buf)?;
@@ -340,7 +342,7 @@ pub(crate) fn checked_copy(input: &mut dyn Read, output: &mut File, hash: &str) 
         output.write_all(&buf[..n])?;
     }
     ensure!(
-        hex::encode(digest.finalize()) == hash,
+        hex::encode(digest.finish()) == hash,
         Changed("A file changed during the transfer. Try the build again.".into())
     );
     Ok(())
@@ -449,6 +451,18 @@ pub(crate) fn install_lock(
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn manifest_and_streaming_copy_agree_on_a_million_bytes() -> Result<()> {
+        // Published SHA-256 test vector. Both readers cross many buffer boundaries.
+        let expected = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
+        let data = || io::repeat(b'a').take(1_000_000);
+        assert_eq!(digest(data())?, expected);
+        let mut out = tempfile::tempfile()?;
+        checked_copy(&mut data(), &mut out, expected)?;
+        assert_eq!(out.metadata()?.len(), 1_000_000);
+        Ok(())
+    }
 
     #[test]
     fn lockfile_updates_preserve_edits_made_during_the_build() -> Result<()> {
