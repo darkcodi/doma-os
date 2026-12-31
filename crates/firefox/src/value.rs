@@ -231,7 +231,7 @@ impl Value {
     }
 }
 
-fn is_like(one: Option<&Value>, other: Option<&Value>) -> bool {
+pub(crate) fn is_like(one: Option<&Value>, other: Option<&Value>) -> bool {
     match (one, other) {
         (None, None) => true,
         (Some(one), Some(other)) => one.is_like(other),
@@ -379,6 +379,20 @@ pub fn tidy(settings: &mut Settings) {
         }
         _ => true,
     });
+    // What a click on another one writes, too, says nothing beside it.
+    let along = settings.iter().filter_map(|(key, value)| match key {
+        Key::Preference(name) => Some(list::find(name)?.along(Some(value))),
+        _ => None,
+    });
+    let follows: Vec<Key> = along
+        .flatten()
+        .filter_map(|(name, line)| Some((Key::preference(name), line?)))
+        .filter(|(key, line)| settings.get(key) == Some(line))
+        .map(|(key, _)| key)
+        .collect();
+    for key in follows {
+        settings.remove(&key);
+    }
     // Without a row, they say nothing.
     if !settings.keys().any(|key| matches!(key, Key::Toolbar(_))) {
         settings.retain(|key, _| !key.is_aside());
@@ -498,6 +512,23 @@ mod tests {
         let once = settings.clone();
         tidy(&mut settings);
         assert_eq!(settings, once, "it changes for ever");
+    }
+
+    /// Firefox can't tell them apart either, so two sets with and without it have to be the same.
+    #[test]
+    fn what_follows_from_another_one_says_nothing() {
+        let points = Key::preference("browser.ai.control.linkPreviewKeyPoints");
+        let previews = Key::preference("browser.ml.linkPreview.enabled");
+        let mut settings = Settings::from([
+            (points.clone(), Value::Text("blocked".into())),
+            (previews.clone(), Value::Flag(false)),
+        ]);
+        tidy(&mut settings);
+        assert_eq!(settings.keys().collect::<Vec<_>>(), [&points]);
+        settings.insert(points, Value::Text("enabled".into()));
+        settings.insert(previews, Value::Flag(false));
+        tidy(&mut settings);
+        assert_eq!(settings.len(), 2, "somebody has turned the previews off");
     }
 
     /// `tidy` takes a menu bar that shows for "as Firefox comes".
