@@ -3,7 +3,7 @@
 //! Nothing here writes to the home folder. That is the profile service's job, and a note on the disk remembers what it
 //! still has to do.
 
-use crate::error::{Result, at};
+use crate::error::Result;
 use crate::incoming::{FileChange, Place};
 use crate::layers::{self, Layer, Layers, home_path};
 use crate::merge::{Keep, KeyHolder, question_id};
@@ -547,22 +547,16 @@ impl Turn<'_> {
     }
 
     pub(crate) fn left(&self) -> Result<Left> {
-        let path = self.repository.own.join(NOTE);
-        match std::fs::read(&path) {
-            // Written in one piece, so it is whole. What a later Doma may have made of it isn't worth stopping for.
-            Ok(note) => Ok(serde_json::from_slice(&note).unwrap_or_default()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Left::default()),
-            Err(e) => Err(at(&path)(e)),
-        }
+        // Written in one piece, so it is whole. What a later Doma may have made of it isn't worth stopping for.
+        let note = self.own.read(NOTE)?;
+        Ok(note
+            .and_then(|note| serde_json::from_slice(&note).ok())
+            .unwrap_or_default())
     }
 
     pub(crate) fn write_left(&self, left: &Left) -> Result<()> {
-        let path = self.repository.own.join(NOTE);
         if left.is_empty() {
-            return match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(at(&path)(e)),
-                _ => Ok(()),
-            };
+            return self.own.remove(NOTE).map(|_| ());
         }
         self.write_whole(NOTE, left)
     }

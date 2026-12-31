@@ -1,12 +1,14 @@
 //! The repository, and taking turns with it.
 
+use crate::beneath::{Root, kind};
 use crate::cancel::Cancel;
 use crate::disk::{self, Disk};
-use crate::error::{Error, Result, at, at_os};
+use crate::error::{Error, Result, at};
 use crate::git::Git;
 use crate::setups::Known;
 use crate::step::Step;
 use crate::tree::{Id, Store, Tree};
+use rustix::fs::FileType;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -83,8 +85,6 @@ impl Default for Options {
 #[derive(Debug)]
 pub struct Repository {
     pub(crate) git: Git,
-    /// Doma's own notes, in Git's folder: they belong to this copy of the repository and never travel.
-    pub(crate) own: PathBuf,
     pub(crate) options: Options,
     pub(crate) known: Mutex<Known>,
 }
@@ -140,35 +140,35 @@ impl Repository {
             }
             None => (folder.as_path(), None),
         };
-        std::fs::create_dir_all(&folder).map_err(at(&folder))?;
+        std::fs::create_dir_all(checkout).map_err(at(checkout))?;
+        if let Some(prefix) = &prefix {
+            Root::open(checkout)?.make(prefix)?;
+        }
         let dir = checkout.join(".git");
         let git = Git::new(&options.git, checkout, &dir);
         // Also completes one whose creation was interrupted. Git never overwrites anything here.
-        let dir = if let Some(found) = its_folder(&git)? {
-            found
-        } else {
-            git.call("create the repository of your profile")
-                .args(["init", "--quiet", "--template=", "--initial-branch", BRANCH])
-                .run()?;
-            dir
+        let dir = match its_folder(&git)? {
+            Some(found) => found,
+            None => {
+                git.call("create the repository of your profile")
+                    .args(["init", "--quiet", "--template=", "--initial-branch", BRANCH])
+                    .run()?;
+                its_folder(&git)?.ok_or(Error::InTheWay(dir))?
+            }
         };
         let mut git = Git::new(&options.git, &folder, &dir);
         git.prefix = prefix;
-        let own = dir.join("doma");
-        std::fs::create_dir_all(&own).map_err(at(&own))?;
-        let info = dir.join("info");
-        std::fs::create_dir_all(&info).map_err(at(&info))?;
-        let exclude = info.join("exclude");
-        if !exclude.exists() {
-            std::fs::write(&exclude, IGNORED).map_err(at(&exclude))?;
+        let gits = git.folder()?;
+        gits.make("doma")?;
+        let info = gits.make("info")?;
+        if !info.has("exclude") {
+            info.replace("exclude", IGNORED.as_bytes())?;
         }
-        let attributes = info.join("attributes");
-        if std::fs::read_to_string(&attributes).ok().as_deref() != Some(ATTRIBUTES) {
-            std::fs::write(&attributes, ATTRIBUTES).map_err(at(&attributes))?;
+        if !matches!(info.read("attributes"), Ok(Some(there)) if there == ATTRIBUTES.as_bytes()) {
+            info.replace("attributes", ATTRIBUTES.as_bytes())?;
         }
         let repository = Repository {
             git,
-            own,
             options,
             known: Mutex::default(),
         };
@@ -256,27 +256,24 @@ impl Repository {
         self.options = options;
     }
 
+    /// Doma's own notes, in Git's folder: they belong to this copy of the repository and never travel. Opened anew each time, because this can
+    /// live longer than the folder.
+    pub(crate) fn own(&self) -> Result<Root> {
+        self.git.folder()?.make("doma")
+    }
+
     /// Waits until nobody else uses the repository, and finishes what was interrupted.
     pub(crate) fn turn(&self) -> Result<Turn<'_>> {
-        let path = self.own.join("lock");
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(at(&path))?;
-        // Goes away with the program, however it ends.
-        rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive)
-            .map_err(at_os(&path))?;
-        let temporary = self.own.join("temporary");
+        let own = self.own()?;
+        let lock = own.lock("lock")?;
         // It's our turn, so what is in there belongs to nobody any more.
-        disk::empty(&temporary)?;
-        std::fs::create_dir_all(&temporary).map_err(at(&temporary))?;
+        let temporary = own.fresh("temporary")?;
         // The same goes for the lock of our own index. A git leaves it behind if the power fails while it looks at the folder,
         // and nobody could commit any more.
-        let _ = std::fs::remove_file(self.own.join("index.lock"));
+        let _ = own.remove("index.lock");
         let turn = Turn {
             repository: self,
+            own,
             temporary,
             _lock: lock,
         };
@@ -292,15 +289,21 @@ impl Repository {
     /// work in this folder, and the file has been there for a while or is one of ours.
     pub(crate) fn remove_stale_locks(&self, ours: bool) -> bool {
         const YOUNG: Duration = Duration::from_secs(5);
+        let Ok(gits) = self.git.folder() else {
+            return false;
+        };
         let mut found = Vec::new();
-        let mut folders = vec![self.git.dir.clone()];
+        let mut folders = vec![PathBuf::new()];
         while let Some(folder) = folders.pop() {
-            for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
-                let (path, name) = (entry.path(), entry.file_name());
-                let Ok(kind) = entry.file_type() else {
+            let Ok(Some(open)) = gits.folder(&folder) else {
+                continue;
+            };
+            for name in open.names().unwrap_or_default() {
+                let Ok(about) = open.stat(&name) else {
                     continue;
                 };
-                if kind.is_dir() {
+                let path = folder.join(&name);
+                if kind(&about) == FileType::Directory {
                     // Objects have no locks, and there are many of them.
                     if !["objects", "doma", "hooks", "logs"]
                         .iter()
@@ -318,19 +321,38 @@ impl Repository {
         }
         let mut removed = false;
         for path in found {
-            let age = std::fs::symlink_metadata(&path)
-                .and_then(|about| about.modified())
+            let Ok(Some((folder, name))) = gits.parent(&path) else {
+                continue;
+            };
+            let age = folder.stat(name).map(|about| {
+                let seconds = u64::try_from(about.st_mtime).unwrap_or(0);
+                let written = Duration::new(seconds, about.st_mtime_nsec as u32);
                 // A time in the future says that the clock was wrong, not that the file is new.
-                .map(|time| {
-                    SystemTime::now()
-                        .duration_since(time)
-                        .unwrap_or(Duration::MAX)
-                });
+                SystemTime::now()
+                    .duration_since(SystemTime::UNIX_EPOCH + written)
+                    .unwrap_or(Duration::MAX)
+            });
             if ours || age.is_ok_and(|age| age >= YOUNG) {
-                removed |= std::fs::remove_file(&path).is_ok();
+                removed |= folder.remove(name).unwrap_or(false);
             }
         }
         removed
+    }
+}
+
+/// Git's own folder of the repository in this folder, for what belongs beside Git's files. `None` if there is no repository.
+pub fn git_folder(checkout: &Path) -> Result<Option<Root>> {
+    let dir = checkout.join(".git");
+    if dir.symlink_metadata().is_err() {
+        return Ok(None);
+    }
+    match Root::open(checkout)?.folder(".git") {
+        // The owner keeps it somewhere else, and Git knows where.
+        Err(Error::InTheWay(_)) => {
+            let found = its_folder(&Git::new("git".as_ref(), checkout, &dir))?;
+            found.map(|found| Root::exactly(&found)).transpose()
+        }
+        found => found,
     }
 }
 
@@ -363,7 +385,8 @@ fn git_runs_in(folder: &Path) -> bool {
 /// The right to use the repository. Everything that reads or changes it goes through here, one at a time.
 pub(crate) struct Turn<'a> {
     pub(crate) repository: &'a Repository,
-    pub(crate) temporary: PathBuf,
+    pub(crate) own: Root,
+    pub(crate) temporary: Root,
     _lock: File,
 }
 
@@ -426,7 +449,7 @@ impl<'a> Turn<'a> {
     }
 
     pub(crate) fn disk(&self, known: &Tree) -> Result<Disk> {
-        disk::look(self.git(), &self.repository.own, known)
+        disk::look(self.git(), &self.own, known)
     }
 
     /// Everything under a name, such as [`refs::LOCAL`], with where it points.
@@ -473,6 +496,7 @@ impl<'a> Turn<'a> {
 
     /// Refuses to touch anything while the owner is in the middle of something with Git by hand.
     pub(crate) fn nothing_under_way(&self) -> Result<()> {
+        let gits = self.git().folder()?;
         for (file, what) in [
             ("MERGE_HEAD", "merge"),
             ("CHERRY_PICK_HEAD", "cherry-pick"),
@@ -480,7 +504,7 @@ impl<'a> Turn<'a> {
             ("rebase-merge", "rebase"),
             ("rebase-apply", "rebase"),
         ] {
-            if self.git().dir.join(file).exists() {
+            if gits.has(file) {
                 return Err(Error::UnderWay {
                     what,
                     folder: self.git().work.clone(),
