@@ -3,6 +3,8 @@
 mod common;
 #[path = "../../../services/keys/tests/common/mod.rs"]
 mod pc;
+#[path = "../../../services/keys/tests/common/one_password.rs"]
+mod sync;
 
 use common::{Pretended, all_of};
 use doma_keys::fake::asker;
@@ -358,4 +360,228 @@ fn a_change_leaves_everything_else_as_it_was() {
     app.wait_until("it is back", |_| shows("passkey/bWFkZS11cA").is_ok());
     assert_eq!(shows("passkey/bWFkZS11cA").unwrap(), passkey);
     pc.never_shows(SECRET);
+}
+
+mod one_password {
+    use super::*;
+    use doma_keys::link::{self, Link};
+    use doma_keys::one_password::{Fate, Got, Item, Key, List, Said, SignIn, Trouble, Write};
+    use doma_keys::{Core, Secret};
+    use doma_one_password::app::{App, fake::MadeUp};
+    use doma_one_password::{Account, There};
+    use std::io;
+    use std::os::unix::net::UnixStream;
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::Duration;
+    use sync::{begins, serves, socket};
+
+    const PAGE: &str = "one-password";
+
+    /// An account with a password and a second factor, and nothing in it.
+    struct Empty {
+        is_in: bool,
+        /// It answers to a sign-in once the test has seen that the window waits.
+        answers: Arc<Mutex<Receiver<()>>>,
+    }
+
+    impl Empty {
+        fn thinks(&self) {
+            let answers = self.answers.lock().unwrap();
+            answers.recv_timeout(Duration::from_secs(20)).unwrap();
+        }
+    }
+
+    impl There for Empty {
+        fn list(&mut self) -> Result<List, Trouble> {
+            Ok(List {
+                account: "sam".into(),
+                own: vec!["personal".into()],
+                ..List::default()
+            })
+        }
+
+        fn get(&mut self, _: &[Key]) -> Result<Vec<Got>, Trouble> {
+            Ok(Vec::new())
+        }
+
+        fn check(&mut self, _: &[Key]) -> Result<Vec<Fate>, Trouble> {
+            Ok(Vec::new())
+        }
+
+        fn write(&mut self, _: &Write) -> Result<Item, Trouble> {
+            Err(Trouble::NotAllowed)
+        }
+    }
+
+    impl Account for Empty {
+        fn is_signed_in(&self) -> bool {
+            self.is_in
+        }
+
+        fn sign_in(&mut self, sign_in: SignIn, _: &mut dyn FnMut(Said)) -> Result<Said, Trouble> {
+            self.thinks();
+            match sign_in.password.reveal() == "beryl" {
+                true => Ok(Said::WantsCode),
+                false => Err(Trouble::WrongSignIn),
+            }
+        }
+
+        fn code(&mut self, code: Secret) -> Result<Said, Trouble> {
+            self.thinks();
+            self.is_in = code.reveal() == "123456";
+            match self.is_in {
+                true => Ok(Said::SignedIn {
+                    account: "sam".into(),
+                    device: Secret::new("made-up"),
+                }),
+                false => Err(Trouble::WrongCode),
+            }
+        }
+
+        fn wait_for_network(&mut self, _: &UnixStream) -> io::Result<Said> {
+            Ok(Said::Network)
+        }
+    }
+
+    fn opens(app: &mut Harness<Keys>) {
+        app.activate_window(MAIN);
+        app.call(&["--page=1password"]);
+        app.wait_until("1Password opens", |app| is_open(app, PAGE));
+        app.activate_window(PAGE);
+    }
+
+    fn says(app: &mut Harness<Keys>, words: &str) {
+        app.wait_until(words, |app| {
+            is_open(app, PAGE) && all_of(app, PAGE).contains(words)
+        });
+        app.wait();
+        assert!(all_of(app, PAGE).contains(words), "{words} goes away again");
+    }
+
+    /// The service tries first and then goes back to where it was. The page has to say all the same what was wrong.
+    #[test]
+    fn what_was_wrong_with_a_sign_in_can_be_read() {
+        let pc = Pc::new();
+        let service = pc.service();
+        let (go, answers) = channel();
+        let answers = Arc::new(Mutex::new(answers));
+        let (place, _) = socket(&pc, "1password", move |stream, runs| {
+            let answers = answers.clone();
+            let is_in = false;
+            serves(stream, runs, Empty { is_in, answers })
+        });
+        begins(&service, &place);
+        super::sign_in(&service, PASSWORD);
+        let mut app = window(&pc, &service);
+        opens(&mut app);
+        let answers = |app: &mut Harness<Keys>| {
+            // Its question is on the way, so this can't wait for the end of everything.
+            app.wait_until("it tries", |app| {
+                is_open(app, PAGE) && all_of(app, PAGE).contains("Nothing changes yet")
+            });
+            go.send(()).unwrap();
+        };
+        app.wait_until("the first page", |app| app.has("one-password.by-doma"));
+        app.click("one-password.by-doma");
+        app.wait();
+        app.click("one-password.email");
+        app.type_text("sam@example.org");
+        for password in ["amber", "beryl"] {
+            app.click("one-password.secret-key");
+            app.type_text("A3-MADE-UP");
+            app.click("one-password.password");
+            app.type_text(password);
+            app.click("one-password.next");
+            answers(&mut app);
+            if password == "amber" {
+                says(&mut app, "doesn’t know this email address");
+            }
+        }
+        says(&mut app, "This computer is new for 1Password");
+        app.type_text("000000");
+        app.press("Return");
+        answers(&mut app);
+        says(&mut app, "the code of this moment");
+        app.type_text("123456");
+        app.press("Return");
+        // This code belongs to a new sign-in, because the one from before is over.
+        answers(&mut app);
+        go.send(()).unwrap();
+        says(&mut app, "This happens when you click Start");
+        app.click("one-password.next");
+        says(&mut app, "Both are the same");
+        says(&mut app, "sam@example.org at my.1password.com");
+        pc.is_never_on_the_disk("beryl");
+    }
+
+    #[test]
+    fn a_login_from_the_phone_comes_into_the_window_and_stays_without_1password() {
+        let pc = Pc::new();
+        let service = pc.service();
+        service.one_password.takes_for_app(|_| Ok(()));
+        let (place, _) = socket(&pc, "1password", |stream, runs| {
+            serves(stream, runs, App::new(stream))
+        });
+        begins(&service, &place);
+        super::sign_in(&service, PASSWORD);
+        let phone = Arc::new(MadeUp::new("window"));
+        let (own, other) = UnixStream::pair().unwrap();
+        let places = phone.places();
+        std::thread::spawn(move || link::serve(&other, || places.find()));
+        let peer = door::Peer::of(&own).unwrap();
+        Core::link(&*service, Link::new(own, Some(peer)));
+
+        let mut app = window(&pc, &service);
+        opens(&mut app);
+        app.wait_until("the first page", |app| app.has("one-password.account"));
+        app.click("one-password.account");
+        let account = MadeUp::sign_in(Default::default()).app.unwrap().account;
+        app.type_text(&account);
+        app.click("one-password.next");
+        // It isn't there. It is a moment later, and somebody doesn't want to wait.
+        says(&mut app, "1Password isn’t installed on this computer");
+        phone.opens();
+        phone
+            .world()
+            .login("Bakery", "https://bakery.example", "sam", SECRET);
+        app.click("one-password.look");
+        says(&mut app, "This happens when you click Start");
+        assert_eq!(app.node("one-password.first.0").name, "1");
+        assert!(!all_of(&app, MAIN).contains("Bakery"));
+        app.click("one-password.next");
+        says(&mut app, "Both are the same");
+        app.wait_until("it is in the list", |app| {
+            all_of(app, MAIN).contains("Bakery")
+        });
+        app.wait_until("the status bar", |app| {
+            all_of(app, MAIN).contains("Same as 1Password, ")
+        });
+
+        phone.closes();
+        app.click("one-password.look");
+        says(&mut app, "1Password isn’t installed on this computer");
+        app.wait_until("the status bar, too", |app| {
+            all_of(app, MAIN).contains("1Password isn't installed")
+        });
+        phone.opens();
+        phone
+            .world()
+            .login("Library", "https://library.example", "sam", "made-up");
+        app.click("one-password.look");
+        says(&mut app, "Both are the same");
+        app.wait_until("the new one", |app| all_of(app, MAIN).contains("Library"));
+
+        app.click("one-password.turn-off");
+        app.wait();
+        app.click("one-password.next");
+        says(&mut app, "Always the same as 1Password");
+        // The entries still say that they are in 1Password, too, because they are.
+        app.wait_until("the status bar has nothing of it", |app| {
+            !all_of(app, MAIN).contains("keys.status.one-password")
+        });
+        for title in ["Bakery", "Library"] {
+            assert!(all_of(&app, MAIN).contains(title), "{title} stays");
+        }
+    }
 }

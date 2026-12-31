@@ -2036,6 +2036,7 @@ dependencies = [
  "doma-key-programs",
  "doma-keys",
  "doma-keys-service",
+ "doma-one-password",
  "doma-portal",
  "doma-profile",
  "doma-screens",

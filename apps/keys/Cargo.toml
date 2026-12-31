@@ -46,6 +46,7 @@ doma-guard = { workspace = true, features = ["fake"] }
 doma-keys = { workspace = true, features = ["fake"] }
 # The real one, for tests/real.rs.
 doma-keys-service = { path = "../../services/keys" }
+doma-one-password = { workspace = true, features = ["fake"] }
 doma-screens = { workspace = true, default-features = false }
 doma-who.workspace = true
 rustix = { workspace = true, features = ["net", "process"] }
