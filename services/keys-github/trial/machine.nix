@@ -10,6 +10,8 @@ import ../../keys/trial/machine.nix {
       imports = [ ../../../nix/modules/doma-keys-commands.nix ];
       environment.systemPackages = [ pkgs.gh ];
       programs.git.enable = true;
+      # For a sign-in on a console.
+      systemd.services.trial.path = [ pkgs.shadow ];
       # Only a build for tests goes by it.
       systemd.services.doma-keys-gh.environment.DOMA_GITHUB = "127.0.0.1:8080";
       systemd.services.github = {

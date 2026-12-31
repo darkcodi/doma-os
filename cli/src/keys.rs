@@ -276,14 +276,39 @@ fn table(names: &[Name]) -> String {
         for name in own {
             let title = plain(&name.title);
             let more = match (&name.values[..], name.ends) {
-                ([], None) => String::new(),
-                ([], Some(day)) => format!("ends on {}", day.strftime("%-d %B %Y")),
-                (values, _) => plain(&values.join(", ")),
+                ([], None) => vec![String::new()],
+                ([], Some(day)) => vec![format!("ends on {}", day.strftime("%-d %B %Y"))],
+                (values, _) => wrapped(values, WIDTH.saturating_sub(widest + 4)),
             };
-            lines.push(format!("  {title:widest$}  {more}").trim_end().to_owned());
+            for (number, more) in more.iter().enumerate() {
+                let title = if number == 0 { title.as_str() } else { "" };
+                lines.push(format!("  {title:widest$}  {more}").trim_end().to_owned());
+            }
         }
     }
     lines.join("\n")
+}
+
+/// So wide is a terminal at least.
+const WIDTH: usize = 80;
+
+/// The names of values, with as many in each line as fit.
+fn wrapped(names: &[String], width: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for (number, name) in names.iter().enumerate() {
+        let comma = if number + 1 < names.len() { "," } else { "" };
+        let name = format!("{}{comma}", plain(name));
+        let last = lines.last_mut().expect("there is always one");
+        if last.is_empty() {
+            *last = name;
+        } else if last.chars().count() + 1 + name.chars().count() < width {
+            last.push(' ');
+            last.push_str(&name);
+        } else {
+            lines.push(name);
+        }
+    }
+    lines
 }
 
 /// From another program, or typed by somebody.
@@ -667,6 +692,24 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn a_long_list_of_values_stays_in_its_column() {
+        let names = ["DATABASE_URL", "S3_KEY", "S3_SECRET"].map(String::from);
+        assert_eq!(wrapped(&names, 23), ["DATABASE_URL, S3_KEY,", "S3_SECRET"]);
+        assert_eq!(wrapped(&names, 1).len(), 3);
+        let shop = Name {
+            kind: Kind::Project,
+            title: "shop".into(),
+            values: names.into_iter().cycle().take(9).collect(),
+            ends: None,
+            from: String::new(),
+        };
+        let shown = table(&[shop]);
+        let lines: Vec<&str> = shown.lines().collect();
+        assert!(lines.iter().all(|line| line.len() < WIDTH), "{shown}");
+        assert!(lines[2].starts_with("        S"), "{shown}");
     }
 
     #[test]

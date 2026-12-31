@@ -16,7 +16,7 @@ typed() {
   rm -f /run/trial/typed
   { sleep 1; printf '%s > /run/trial/typed 2>&1\nexit\n' "$1"; sleep 4; } |
     timeout 20 socat - 'EXEC:login -f amber,pty,setsid,ctty' > /run/trial/console 2>&1
-  cat /run/trial/typed
+  cat /run/trial/typed 2> /dev/null || cat /run/trial/console
 }
 
 printf amber > /run/trial/password
