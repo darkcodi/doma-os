@@ -58,6 +58,21 @@ pub fn in_a_log(at: Timestamp, now: &ZonedDateTime) -> String {
     then.strftime(form).to_string()
 }
 
+pub fn is_same_day(a: Timestamp, b: Timestamp, zone: &TimeZone) -> bool {
+    let day = |at: Timestamp| at.to_zoned_datetime(zone.clone()).date();
+    day(a) == day(b)
+}
+
+/// The heading above the lines of a day: `Yesterday`, `27 December`. None for today.
+pub fn day_name(at: Timestamp, now: &ZonedDateTime) -> Option<String> {
+    let then = at_home(at, now).date();
+    match days_between(then, now.date()) {
+        ..=0 => None,
+        1 => Some("Yesterday".into()),
+        _ => Some(date(then, now)),
+    }
+}
+
 /// `17:40`, and `tomorrow 01:40` for the other side of midnight.
 pub fn until(at: Timestamp, now: &ZonedDateTime) -> String {
     let then = at_home(at, now);
@@ -108,6 +123,11 @@ mod tests {
         assert_eq!(in_a_log(today, &now), "14:02");
         assert_eq!(in_a_log(yesterday, &now), "29 Dec 17:30");
         assert_eq!(in_a_log(at("2025-12-29T17:30:00Z"), &now), "2025-12-29");
+        assert_eq!(day_name(today, &now), None);
+        assert_eq!(day_name(yesterday, &now).as_deref(), Some("Yesterday"));
+        let older = at("2026-12-27T19:12:00Z");
+        assert_eq!(day_name(older, &now).as_deref(), Some("27 December"));
+        assert!(!is_same_day(older, today, now.time_zone()));
         assert_eq!(until(at("2026-12-30T17:40:00Z"), &now), "17:40");
         assert_eq!(until(at("2026-12-31T01:40:00Z"), &now), "tomorrow 01:40");
         let ends = |day| in_days(day, &now);

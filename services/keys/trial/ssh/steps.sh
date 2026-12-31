@@ -25,14 +25,18 @@ typed() {
 answer() { tail -1 $log | sed 's/.*"answer":"\([a-z-]*\)".*/\1/'; }
 lines() { wc -l < $log; }
 
+# The greeter that has just started must not take it, too.
+systemctl stop greetd
 printf amber > /run/trial/password
-systemctl restart greetd
+systemctl start greetd
+# Nobody asks before the session is there. That would be a session of the owner, too, and its end a sign-out.
 i=0
-until as ask status 2> /dev/null | grep -q '^Open '; do
+until [ -e /tmp/session ]; do
   sleep 0.2
   i=$((i + 1))
   [ $i -lt 600 ] || break
 done
+as ask wait Open > /dev/null
 is "it is open" "Open apps" "$(as ask status)"
 
 say "a key moves in"
