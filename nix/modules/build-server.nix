@@ -17,26 +17,6 @@ let
       system = "${pkgs.stdenv.hostPlatform.system}";
     }
   '';
-  # The worker binds only our installed nix/ at this location. The other
-  # directories there are data from the frozen workspace. No incoming flake,
-  # expression, package list or choice of compiler is evaluated.
-  recipe = builtins.toFile "doma-folder.nix" ''
-    { heic }:
-    let
-      pkgs = import ${own.nixpkgs} {
-        system = "${pkgs.stdenv.hostPlatform.system}";
-        config = {};
-        overlays = [];
-      };
-      build = import /project/nix/package.nix {
-        inherit pkgs;
-        crane = ${own.crane};
-      };
-    in map (drv: {
-      path = drv.outPath;
-      plan = drv.drvPath;
-    }) (build.forServer heic).serverPrograms
-  '';
   state = "%S/doma/builds";
 in
 {
@@ -58,9 +38,6 @@ in
       DOMA_BUILD_WORKER = "${package}/bin/doma-build-worker";
       DOMA_BUILD_SYSTEMCTL = "${pkgs.systemd}/bin/systemctl";
       DOMA_FOLDER_SOURCE = source;
-      DOMA_FOLDER_RECIPE = recipe;
-      DOMA_FOLDER_NIX = "${config.nix.package}/bin";
-      DOMA_FOLDER_BWRAP = "${pkgs.bubblewrap}/bin/bwrap";
       # Doma always keeps its own state. The ordinary cache is temporary.
       DOMA_BUILD_CACHE = "${state}/cache";
     };

@@ -158,9 +158,7 @@ impl Service {
                     }
                     result
                 }
-                crate::wire::First::Folder { live_usage } => {
-                    self.serve_folder(&mut socket, None, &peer, &stop, live_usage)
-                }
+                crate::wire::First::Folder => self.serve_folder(&mut socket, None, &peer, &stop),
             };
             let _ = socket.shutdown(Shutdown::Read);
             result

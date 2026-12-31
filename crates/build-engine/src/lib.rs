@@ -3,7 +3,6 @@
 //! Paths sent back to the client refer to /workspace and /target inside the sandbox.
 
 mod process;
-pub use process::run_folder_command;
 mod schedule;
 pub use schedule::Cancellation;
 
@@ -109,6 +108,8 @@ pub struct Artifact {
     /// as the source for the public name requested by the client.
     pub source: Option<PathBuf>,
     pub executable: bool,
+    /// Cargo profile of this individual artifact, when Cargo supplied one.
+    pub debug_assertions: Option<bool>,
 }
 
 #[derive(Debug)]
@@ -248,19 +249,6 @@ impl Engine {
             queue,
             downloads: downloads::Downloads::default(),
         })
-    }
-
-    /// Hold the same admission slot as Cargo while the installed Folder worker
-    /// runs. Only the build computer chooses the number of compiler threads.
-    pub fn run_folder<T>(
-        &self,
-        stop: &Cancellation,
-        work: impl FnOnce(usize) -> Result<T>,
-    ) -> Result<T> {
-        let Some(permit) = self.queue.enter(true, None, stop)? else {
-            anyhow::bail!("The build was cancelled.");
-        };
-        work(permit.threads)
     }
 
     pub fn run(

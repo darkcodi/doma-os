@@ -1,72 +1,147 @@
-//! The sender reads only files named by the validated plan. The receiver
-//! never unpacks an archive, follows a path or keeps a partial result.
+//! Cargo can leave old executables in its target directory. Only executables
+//! reported for this invocation and reviewed in the installed recipe may leave
+//! the sandbox. The installer sees plain bytes in plan order, never store paths.
 
 use super::*;
-use sha2::{Digest, Sha256};
+use crate::files::{Index, Item};
+use doma_build_engine::Artifact;
+use std::io::{self, BufReader};
 use std::os::fd::AsRawFd;
 
-const MAX_METADATA: u64 = 8 * 1024 * 1024;
-const MAX_RESULT: u64 = 16 * 1024 * 1024 * 1024;
-
-#[derive(Default)]
-struct Stream {
+#[derive(Serialize)]
+struct Program<'a> {
+    name: &'a str,
     size: u64,
-    hash: Sha256,
+    sha256: &'a str,
 }
 
-impl Stream {
-    fn append(&mut self, input: &mut impl Read, out: &mut impl Write, size: u64) -> Result<()> {
+fn path(name: &str) -> PathBuf {
+    Path::new("debug").join(name)
+}
+
+pub(super) fn manifest(
+    plan: &Plan,
+    target: &Path,
+    cache: &Path,
+    artifacts: &[Artifact],
+) -> Result<Manifest> {
+    let mut index = Index::load(&cache.join("outputs"), target)?;
+    let root = File::open(target)?;
+    let mut files = Manifest::new();
+    for name in &plan.outputs {
+        let relative = path(name);
         ensure!(
-            size > 0
-                && (self.size != 0 || size <= MAX_METADATA)
-                && size <= MAX_RESULT.saturating_sub(self.size + 8),
-            "A program or its description is missing or too large."
+            artifacts.iter().any(|item| {
+                item.relative == relative
+                    && item.source.is_none()
+                    && item.executable
+                    && item.debug_assertions == Some(false)
+            }),
+            "Cargo did not produce a system build of {name}."
         );
-        self.size += 8 + size;
-        out.write_all(&size.to_be_bytes())?;
-        self.hash.update(size.to_be_bytes());
-        let mut file = input.take(size);
-        let mut buffer = [0; 60 * 1024];
-        while file.limit() > 0 {
-            let count = file.read(&mut buffer)?;
-            ensure!(
-                count > 0,
-                "The program transfer was interrupted. Try again."
-            );
-            out.write_all(&buffer[..count])?;
-            self.hash.update(&buffer[..count]);
+        files.insert(relative.clone(), index.file(&root, &relative)?);
+    }
+    index.save()?;
+    Ok(files)
+}
+
+fn describe<'a>(plan: &'a Plan, files: &'a Manifest) -> Result<Vec<Program<'a>>> {
+    files::validate(files, false)?;
+    ensure!(
+        plan.outputs.len() == files.len(),
+        "Invalid list of programs."
+    );
+    plan.outputs
+        .iter()
+        .map(|name| {
+            let Some(Item::File {
+                size,
+                hash,
+                execute: true,
+            }) = files.get(&path(name))
+            else {
+                bail!("The server did not send the requested programs.");
+            };
+            ensure!(*size > 0, "A returned program is empty.");
+            Ok(Program {
+                name,
+                size: *size,
+                sha256: hash,
+            })
+        })
+        .collect()
+}
+
+struct Count<'a, W>(&'a mut W, u64);
+impl<W: Write> Write for Count<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let n = self.0.write(bytes)?;
+        self.1 += n as u64;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+pub(super) fn write(
+    wire: &mut (impl Read + Write),
+    target: &Path,
+    files: &Manifest,
+    transfer: &mut Transfer,
+) -> Result<()> {
+    let wanted: Vec<PathBuf> = receive(wire)?;
+    let mut out = Count(wire, 0);
+    files::send(&mut out, target, files, &wanted)?;
+    transfer.downloaded_files = wanted.len() as u64;
+    transfer.downloaded_bytes = out.1;
+    Ok(())
+}
+
+pub(super) fn read(
+    wire: &mut (impl Read + Write),
+    plan: &Plan,
+    files: &Manifest,
+    cache: &Path,
+    stop: &Cancellation,
+) -> Result<File> {
+    let programs = describe(plan, files)?;
+    let saved = cache.join("folder-programs-v3");
+    private(&saved)?;
+    let root = File::open(&saved)?;
+    // Keep one generation of non-executable files. Only changes travel back
+    // over the paired connection. Recheck even reused bytes during handoff.
+    let mut index = Index::load(&cache.join("outputs"), &saved)?;
+    let mut wanted = Vec::new();
+    let mut size = 0;
+    for program in &programs {
+        let relative = path(program.name);
+        if !matches!(index.file(&root, &relative), Ok(Item::File { hash, size, .. })
+            if hash == program.sha256 && size == program.size)
+        {
+            size += program.size;
+            wanted.push(relative);
         }
-        Ok(())
     }
-}
+    send(wire, &wanted)?;
+    let limit = size + size / 8 + 1024 * 1024;
+    let mut input = BufReader::new(wire.take(limit));
+    files::receive(&mut input, files, &wanted, |name, hash, _, bytes| {
+        ensure!(!stop.cancelled(), "The build was cancelled.");
+        files::install(&root, name, hash, false, bytes)
+    })?;
+    index.save()?;
 
-pub(super) fn write(wire: &mut impl Write, plan: &Plan, output: &Path) -> Result<(u64, String)> {
-    let root = File::open(output)?;
-    let mut stream = Stream::default();
-    let mut append = |name: &str| -> Result<()> {
-        let mut input = files::open(&root, Path::new(name))?;
-        let size = input.metadata()?.len();
-        stream.append(&mut input, wire, size)
-    };
-    append("paths.json")?;
-    for path in &plan.outputs {
-        let (hash, _) = path
-            .trim_start_matches("/nix/store/")
-            .split_once('-')
-            .unwrap();
-        append(&format!("{hash}.nar"))?;
-    }
-    Ok((stream.size, hex::encode(stream.hash.finalize())))
-}
-
-pub(super) fn read(wire: &mut impl Read, plan: &Plan, cache: &Path) -> Result<(File, String)> {
     let mut out = tempfile::tempfile_in(cache)?;
-    let mut stream = Stream::default();
-    for _ in 0..=plan.outputs.len() {
-        let mut size = [0; 8];
-        wire.read_exact(&mut size)?;
-        stream.append(wire, &mut out, u64::from_be_bytes(size))?;
+    let description = serde_json::to_vec(&programs)?;
+    out.write_all(&(description.len() as u64).to_be_bytes())?;
+    out.write_all(&description)?;
+    for program in programs {
+        ensure!(!stop.cancelled(), "The build was cancelled.");
+        let mut body = files::open(&root, &path(program.name))?.take(program.size);
+        out.write_all(&program.size.to_be_bytes())?;
+        files::checked_copy(&mut body, &mut out, program.sha256)?;
+        ensure!(body.limit() == 0, "The returned program is incomplete.");
     }
-    let file = File::open(format!("/proc/self/fd/{}", out.as_raw_fd()))?;
-    Ok((file, hex::encode(stream.hash.finalize())))
+    Ok(File::open(format!("/proc/self/fd/{}", out.as_raw_fd()))?)
 }

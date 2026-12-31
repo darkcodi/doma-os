@@ -113,14 +113,13 @@ impl Service {
             .set_write_timeout(Some(Duration::from_secs(60)))?;
         let request = match crate::wire::first::<Request>(&mut wire)? {
             crate::wire::First::Cargo(request) => request,
-            crate::wire::First::Folder { live_usage } => {
+            crate::wire::First::Folder => {
                 let socket = wire.socket.try_clone()?;
                 return self.serve_folder(
                     &mut wire,
                     Some(&peer),
                     &socket,
                     &Cancellation::default(),
-                    live_usage,
                 );
             }
         };
