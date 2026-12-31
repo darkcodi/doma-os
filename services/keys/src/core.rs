@@ -1105,11 +1105,9 @@ impl Core for Service {
                 Core::keep(self, by, new, false, &what, None).map(Reply::Kept)
             }
             Request::BringBack { ids } => {
-                self.each(
-                    &ids,
-                    |entry, at| entry.bring_back(at),
-                    |saved, id| saved.bring_back(id),
-                )?;
+                self.each(&ids, one_password::brings_back, |saved, id| {
+                    saved.bring_back(id)
+                })?;
                 let mut inside = self.inside();
                 if let Some(people) = &mut inside.people {
                     for id in &ids {

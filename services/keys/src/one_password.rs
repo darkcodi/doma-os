@@ -1550,6 +1550,16 @@ fn whole(id: &Id, entry: &doma_vault::Entry) -> Entry {
     }
 }
 
+/// Somebody takes the entry out of **Deleted**.
+pub(crate) fn brings_back(entry: &mut doma_vault::Entry, at: Stamp) {
+    let is_deleted = entry.deleted().is_some();
+    if let Some((name, text)) = common(entry).note_when_back().filter(|_| is_deleted) {
+        let last = entry.elsewhere(&name).map_or(0, |note| note.version);
+        entry.note_elsewhere(&name, at.time.max(last.saturating_add(1)), &text);
+    }
+    entry.bring_back(at);
+}
+
 /// The entry as it is after this step. `None` if there is none to begin with.
 fn after(was: Option<&doma_vault::Entry>, step: &Step) -> Option<doma_vault::Entry> {
     let stamp = |last: Option<u64>| Stamp {

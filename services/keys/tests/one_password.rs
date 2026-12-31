@@ -224,6 +224,50 @@ fn both_sides_are_the_same_from_the_first_yes_on() {
     pc.pc.is_never_on_the_disk("Sam’s family");
 }
 
+/// The app lets nobody read what is in its archive. What somebody brings back here is made anew there all the same.
+#[test]
+fn what_the_phone_had_archived_is_everywhere_again_once_it_is_brought_back() {
+    let pc = Computer::new("pc", app("service-back"));
+    let old = pc
+        .app
+        .world()
+        .login("Shop", "https://shop.example", "sam", "one");
+    let (service, feed) = pc.starts();
+    turns_on(&service, &feed);
+    let id = one(&service, "Shop");
+    let row = || {
+        let mut rows = core_rows(&service).into_iter();
+        rows.find(|row| row.id == id).unwrap()
+    };
+    pc.app
+        .world()
+        .change(&old, |thing| thing.is_archived = true);
+    looks(&service, &feed);
+    assert!(row().is_put_away());
+
+    let ids = vec![id.clone()];
+    ask(&service, Role::Window, Request::Delete { ids: ids.clone() }).unwrap();
+    looks(&service, &feed);
+    ask(&service, Role::Window, Request::BringBack { ids }).unwrap();
+    assert!(!row().is_put_away(), "Firefox offers it at once");
+    looks(&service, &feed);
+    // Once more, for whoever would make a second one.
+    looks(&service, &feed);
+    assert_eq!(
+        (one(&service, "Shop"), row().vault),
+        (id.clone(), "Personal".into())
+    );
+    assert_eq!(password(&service, "Shop"), "one");
+    let world = pc.app.world();
+    let there: Vec<_> = world
+        .things
+        .iter()
+        .filter(|(_, thing)| !thing.is_archived)
+        .collect();
+    assert_eq!((world.things.len(), there.len()), (2, 1));
+    assert_eq!(world.value(there[0].0, "password"), "one");
+}
+
 #[test]
 fn a_locked_screen_hangs_up_and_the_next_opening_goes_on() {
     let mut pc = Computer::new("pc", app("service-lock"));
