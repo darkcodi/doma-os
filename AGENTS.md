@@ -274,7 +274,7 @@ Select named non-VM tests for the changed package and its users. `cargo tree --w
 | Who gets the clipboard, the screen or the keys, or the layer `ask` in the compositor | `tests/queue.sh cargo test -p doma-compositor --test rooms --test desktop` |
 | A new program | It is in the package by itself, but belongs into `PROGRAMS` in `services/build-server/src/folder/recipe.rs`, or nobody can [prepare the finished programs](docs/DEVELOPMENT.md#finished-programs). `services/session-manager/session.toml` says when it starts. For a name on the bus, add it to `onDemand` in `nix/package.nix` and to `tests/stage.sh` |
 | What the kernel refuses, `crates/protected`, or a new kernel in `flake.lock` | `tests/queue.sh cargo test -p doma-guard-service --lib -- files::`. Only with explicit permission, `doma-small-vm files` with `crates/protected/tests/kernel` and with `services/guard/tests/kernel.rs`, about four minutes together. For an `x.y.0`, `vm-protected` |
-| A new crate | Put it into one of the folders above and add it here |
+| A new crate | Put it into one of the folders above and add it here. One that no program of the system uses also belongs into `LEFT_OUT` in `services/build-server/src/folder/recipe.rs` |
 | nixpkgs in `flake.lock`, or an app that needs a part of the system | `nix/catalog/update.sh`, see [Development](docs/DEVELOPMENT.md#when-nixpkgs-moves) |
 | `rust-toolchain.toml`, or a tool of the build server | `nix/build-tools.sh --check` for the commit, see [Development](docs/DEVELOPMENT.md#when-rust-moves) |
 | How a set of apps is made, `nix/app-set` or `nix/modules/apps.nix` | The checks `app-set` and `settings`, and for an `x.y.0` `vm-switch`. A set that comes out otherwise has to be made anew on every computer |

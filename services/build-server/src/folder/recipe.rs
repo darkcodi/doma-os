@@ -157,9 +157,31 @@ pub fn build_arguments() -> Vec<String> {
     args
 }
 
+/// No program of the system needs these packages: stand-ins, tests in virtual machines, the menu before the start, which is built for the
+/// firmware, and what only a developer starts. **They have to stay out,** because Cargo gives each program the features that all packages of
+/// the same build want together, and stand-ins want what only a test may have. `nix/package.nix` reads this list, too.
+pub const LEFT_OUT: &[&str] = &[
+    "doma-addon-signing",
+    "doma-boot-menu",
+    "doma-fakes",
+    "doma-inside",
+    "doma-login-service",
+    "doma-machines",
+    "doma-preview",
+    "doma-small-vm",
+    "doma-toolkit-tests",
+];
+
+/// The features that a package of Doma can have in a finished program. Every other one is for tests, and no program is packed with it.
+#[allow(dead_code)] // The build server has no use for it.
+pub const FEATURES: &[&str] = &[
+    "bus", "cases", "default", "heic", "make", "manager", "shell", "updates",
+];
+
 pub fn arguments() -> Vec<String> {
     let mut args = build_arguments();
     args.push("--workspace".into());
+    args.extend(LEFT_OUT.iter().map(|name| format!("--exclude={name}")));
     // Cargo can't name one library, so it makes those of all packages. The programs need nearly all of them anyway.
     args.push("--lib".into());
     let programs = PROGRAMS.iter().filter(|name| **name != LIBRARY);
