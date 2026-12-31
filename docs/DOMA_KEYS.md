@@ -34,17 +34,18 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 ### In and out
 
-**Import…** takes an export of 1Password (`.1pux`), a table (CSV) of Firefox, Chrome, Bitwarden, KeePassXC and others, the `.env` file of a project, a private SSH key, and an encrypted copy of Doma Keys. It shows what comes in and names what it has to leave out. Then all of it comes in, or nothing does.
+**Import…** takes an export of 1Password (`.1pux`), a table (CSV) of Firefox, Chrome, Bitwarden, KeePassXC and others, the `.env` file of a project, a private SSH key, and an encrypted copy of Doma Keys. It shows what comes in and names what it has to leave out. Then all of it comes in, or nothing does, also if the power fails in the middle.
 
 - **Twice is no problem.** The same file again changes and doubles nothing, and a login that is there already from another program stays one. A newer file brings the new password, and the one before is in **Earlier values**. A value that you have changed here after the file was made stays.
+- **A `.env` that Doma Keys has been in already** has names such as `doma://shop/STRIPE_KEY` in it. They are left alone, so they never take the place of the real value.
 - **What you have deleted here stays deleted,** and the last page says how many that are.
 - **Not in a file of 1Password:** passkeys, because 1Password doesn't give them away. Attached files aren't taken over either. The entry then says **File in 1Password** with their name.
 - **The file afterwards:** once the 24 words are typed, the last page offers to delete it, without the Trash, where it would lie around. A `.env` and an SSH key stay where they are used.
 - **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched, and the last page has the way to [keeping both the same](#the-same-as-1password).
 
-**Export…** saves an encrypted copy, a table for another password manager, or your SSH keys as files. A window of its own asks before everything goes out at once. Only the 24 words open the copy, so it needs them first, and **Import…** brings it back without undoing anything newer. The table has your logins and nothing else, and the window says how many entries have no place in it.
+**Export…** saves an encrypted copy, a table for another password manager, or your SSH keys as files. A window of its own asks before everything goes out at once. Only the 24 words open the copy, so it needs them first, and **Import…** brings it back without undoing anything newer. The table has the name, website, user name, password, one-time code and note of each login and nothing else, and the window says how many entries have no place in it. At most 20 SSH keys go out in a minute, and the others stay ticked for the next click.
 
-**Generator…** makes a password by length, digits and signs, and leaves out letters that look like others. The usual one has 20 letters.
+**Generator…** makes a password by length, digits and signs, and leaves out letters that look like others. The usual one has 20 letters. **Copy** puts it on the clipboard for a minute, also if you close the window.
 
 ### The same as 1Password
 
@@ -422,7 +423,7 @@ Each computer signs the set that it writes, because the key alone isn't enough: 
 
 ## What goes in and out
 
-**A file is never read in the window.** `doma-key-reader` gets it as an open file, gives up everything but its memory before it looks at the first byte, and ends after one answer. So a file that takes it over finds nothing else to take, and what the reader had in memory is gone. The window has the entries only until the click on **Import**, and the service writes them all with one step.
+**A file is never read in the window.** `doma-key-reader` gets it as an open file, gives up everything but its memory before it looks at the first byte, and ends after one answer. So a file that takes it over finds nothing else to take, and what the reader had in memory is gone. The window has the entries only until the click on **Import**, and the service writes them all in one step: each file beside its place first, then a list of them, and only then each into its place. After a power cut, the next start finishes what is on that list and throws away what is on none.
 
 **What is the same entry** (`crates/vault/src/import.rs`):
 
@@ -431,13 +432,13 @@ Each computer signs the set that it writes, because the key alone isn't enough: 
 3. **Two entries that one program has under two numbers stay two,** also with the same password. Otherwise a table would make one of two items that 1Password still has.
 4. A table has no numbers, so its rows get one from their title, site and name.
 
-**A change goes by its time.** If a file says when something changed, and what is here is newer, the value of the file becomes an earlier one. A table says nothing, so there the file counts. Values that are in **Earlier values** already are no news.
+**A change goes by its time.** If a file says when something changed, and what is here is newer, the value of the file becomes an earlier one. A table says nothing, so there the file counts. Values that are in **Earlier values** already are no news. A password that 1Password itself only has among its earlier ones, because somebody uses a passkey there by now, never becomes the one that counts here.
 
-**An SSH key** becomes a file of OpenSSH without a passphrase, whatever form it had. One with a passphrase needs that once.
+**An SSH key** becomes a file of OpenSSH without a passphrase, whatever form it had. One with a passphrase needs that once. A file with a key that is here already changes neither its name nor its note.
 
 **Weak** is worked out without a list of a million passwords: it counts words that can be said aloud, names, years, rows of keys and repetitions for less than letters that a program has drawn (`services/keys/src/checks/weak.rs`). Eight drawn letters and digits are enough, *horsebattery* isn't.
 
-**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about two thousand was meant. What it finds counts for that value only: with another password, the line is gone.
+**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about two thousand was meant. What it finds counts for that value only: with another password, the line is gone. The window also names those whose line you have ignored, because *none of them* would be wrong.
 
 ## Inside: the same as 1Password
 

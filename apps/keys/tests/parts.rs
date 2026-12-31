@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex};
 /// One part, in the hands of something that does what the main window does.
 struct Alone {
     part: Option<Box<dyn Part>>,
+    copied: Option<Arc<zeroize::Zeroizing<String>>>,
     made: Arc<Mutex<Option<Secret>>>,
     went: Arc<Mutex<Vec<Place>>>,
 }
@@ -53,6 +54,23 @@ impl App for Alone {
         let message = match message {
             Msg::Made(new) => {
                 *self.made.lock().unwrap() = Some(new);
+                return;
+            }
+            // The main window holds it for a minute.
+            Msg::Copied { secret, .. } => {
+                let text = Arc::new(zeroize::Zeroizing::new(secret.reveal().to_owned()));
+                cx.copy_private(&text);
+                self.copied = Some(text);
+                let over = Msg::Done {
+                    to: "keys",
+                    what: 0,
+                    done: Box::new(()),
+                };
+                cx.after(std::time::Duration::from_secs(60), over);
+                return;
+            }
+            Msg::Done { to: "keys", .. } => {
+                self.copied = None;
                 return;
             }
             Msg::GoTo(place) => {
@@ -108,6 +126,7 @@ fn stage(keys: Fake, make: Make) -> Stage {
         part.opened(cx);
         Alone {
             part: Some(part),
+            copied: None,
             made: its_made.clone(),
             went: its_went.clone(),
         }
@@ -488,14 +507,21 @@ fn a_new_password_is_made_copied_for_a_minute_and_used() {
     stage.app.pass(std::time::Duration::from_secs(61));
     assert_eq!(*stage.app.clipboard(), "");
     stage.app.click("generator.copy");
+    assert!(stage.says("generator.says").contains("clipboard"));
+    stage.app.click("generator.new");
+    assert!(
+        !stage.says("generator.says").contains("clipboard"),
+        "not this one"
+    );
+    let shown = stage.says("generator.password");
+    stage.app.click("generator.copy");
     stage.app.click("generator.use");
     stage.app.wait();
     assert!(!stage.app.has("generator.use"));
-    assert_eq!(
-        *stage.app.clipboard(),
-        "",
-        "closed, and gone from the clipboard"
-    );
+    // Somebody closes it to get at the page where it belongs.
+    assert_eq!(*stage.app.clipboard(), shown);
+    stage.app.pass(std::time::Duration::from_secs(61));
+    assert_eq!(*stage.app.clipboard(), "");
     let made = stage.made.lock().unwrap().clone().unwrap();
     assert_eq!(made.reveal(), shown);
 }
@@ -579,4 +605,54 @@ fn a_list_that_doesnt_answer_is_a_sentence() {
     gone.app.click("leaks.check");
     gone.app.wait();
     assert!(gone.says("leaks.says").contains("can't be reached"));
+}
+
+/// The service gives at most 20 values in a minute. The rest has to get out as well, and into the same folder.
+#[test]
+fn the_other_keys_go_out_a_minute_later() {
+    let keys = Fake::new();
+    for number in 0..5 {
+        let title = format!("Key {number}");
+        keys.add(doma_keys::NewEntry::ssh_key(&title, Secret::new("made-up")));
+    }
+    keys.gives_only(Some(3));
+    let mut stage = stage(keys, export::open);
+    stage.app.click("export.keys");
+    let folder = stage.folder.path().join("out");
+    std::fs::create_dir(&folder).unwrap();
+    stage.picks("export.save", &folder);
+    let says = stage.says("export.says");
+    assert!(says.starts_with("3 of 5 are written."), "{says}");
+    assert_eq!(stage.app.node("export.key.0").checked, Some(false));
+    assert_eq!(stage.app.node("export.key.4").checked, Some(true));
+    stage.keys.gives_only(None);
+    stage.picks("export.save", &folder);
+    let says = stage.says("export.says");
+    assert!(says.starts_with("2 keys are in"), "{says}");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 5);
+}
+
+/// *None of your passwords* would be wrong, and it is what somebody has clicked for.
+#[test]
+fn a_leak_that_was_ignored_is_still_a_leak() {
+    let (address, _) = list("003D68EB55068C33ACE09247EE4C639306B:3\r\n", "200 OK");
+    LIST.set(address);
+    let keys = Fake::with_content();
+    let mut first = stage(keys.clone(), with_list);
+    first.app.click("leaks.check");
+    first.app.wait();
+    let socket = first.folder.path().join("owner");
+    let mut client = doma_keys::Client::at(&socket).unwrap();
+    let hints = client.hints().unwrap().into_iter();
+    let leaks = hints.filter(|hint| matches!(hint.about, doma_keys::About::Leaked(_)));
+    client
+        .ask(&doma_keys::Request::Ignore {
+            hints: leaks.collect(),
+        })
+        .unwrap();
+    let mut second = stage(keys, with_list);
+    second.app.click("leaks.check");
+    second.app.wait();
+    let says = second.says("leaks.result");
+    assert!(says.starts_with("One password is in these lists"), "{says}");
 }
