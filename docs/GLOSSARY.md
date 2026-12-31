@@ -107,6 +107,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
 
+**Protected files.** What [only the programs on a short list](PROTECTED_FILES.md) may open: your SSH keys, the passwords of apps, and folders that you choose. Linux itself refuses all others.
+
 **Question at the first touch.** An app that opens a file or folder of yours by itself [has to wait](APP_ISOLATION.md#an-app-wants-a-file) until you have answered.
 
 **Recovery key.** Opens your secrets after a new installation. You store it away from your computer.

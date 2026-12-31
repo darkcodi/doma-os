@@ -294,6 +294,11 @@ pub fn list(app: &Viewer, root: &AsRoot, cx: &ViewCx) -> View {
                 return View::new();
             };
             let (picture, answer) = answer(entry, now.time_zone());
+            // The whole sentence is in the properties.
+            let short = match (entry.answer, entry.times) {
+                (Answer::NotAllowed, 2..) => format!("Refused ({})", entry.times),
+                _ => answer.clone(),
+            };
             columns
                 .row(
                     cx,
@@ -302,7 +307,7 @@ pub fn list(app: &Viewer, root: &AsRoot, cx: &ViewCx) -> View {
                         text(entry.program.as_str()).cut_middle(),
                         text(entry.what.as_str()).cut_end(),
                         text(entry.by.words()).cut_end(),
-                        named(picture, answer.as_str(), false),
+                        named(picture, short, false),
                     ],
                 )
                 .id(format!("{ROW}{at}"))

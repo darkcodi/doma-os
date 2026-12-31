@@ -11,7 +11,7 @@ wait-ready = true
 [[step]]
 do = "wait"
 target = { id = "settings.protected-files.list.1" }
-until = { selected = true }
+until = { name = "GitHub token" }
 timeout-ms = 20000
 
 [[step]]
@@ -26,7 +26,7 @@ timeout-ms = 20000
 
 [[step]]
 do = "file"
-path = "~/.config/doma/hosts/studio/protected-files.toml"
+path = "~/.config/doma/hosts/desktop/protected-files.toml"
 contains = "open = true"
 timeout-ms = 20000
 

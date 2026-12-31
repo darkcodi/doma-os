@@ -51,5 +51,5 @@ wait-ready = true
 [[expect]]
 do = "wait"
 target = { id = "settings.protected-files.list.6" }
-until = { selected = true }
+until = { name = "Taxes" }
 timeout-ms = 20000

@@ -56,7 +56,7 @@ Doma has to be sure that it is the real `ssh`, and that nothing else runs in it.
 
 ## The window
 
-**Control Panel › Security › Protected files** has the list. **Add folder…** protects a folder of yours, **Allow a program…** adds a program to the selected line, and **Remove** ends the protection of one. A double-click on a line shows its programs, to take single ones away.
+**Control Panel › Security › Protected files** has the list. **Add folder…** protects a folder of yours, **Allow a program…** adds a program to the selected line, and **Remove** ends the protection of one. A double-click on a line shows its programs with a box for each, to take single ones away. [Design](DESIGN.md#protected-files) has the pictures.
 
 - **One switch turns all of it off:** the box **Protect these files**. From then on everything is as before Doma had this.
 - **One of the usual six that you remove** stays in the list and says *every program*. The button is then called **Protect**.
@@ -137,8 +137,10 @@ flowchart LR
 | `crates/guard/src/files` | The list, the rules, the messages, and a made-up guard for tests. **Read it first** |
 | `services/guard/src/files` | Root: finds the folders and the programs, keeps the list, collects refusals, asks |
 | `services/room` | Tells the guard which app starts in a room |
+| `crates/protected-windows` | What the window and the tab share: the list with the boxes, and the window that picks a program |
 | `apps/settings`, `apps/explorer` | The window and the tab |
 | `apps/notifications`, `apps/question`, `apps/events` | The balloon, the question and the list of refusals |
+| `apps/taskbar` | Wakes the program with the balloons, which ends when nothing is on the screen. It only says that there is something new |
 | `services/portal` | Tells the guard which files were picked in the file dialog |
 | `services/profile-service` | Keeps the profile and the guard at the same list |
 
