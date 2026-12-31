@@ -13,9 +13,11 @@
 //! | File | What it does |
 //! | --- | --- |
 //! | [`op`] | Every command of `op`, how its JSON becomes an [`Item`](doma_keys::one_password::Item), and what its errors mean |
+//! | [`link`] | `doma-keys-link`, another program: it runs as the owner and makes the connections to the app of 1Password |
 //!
 //! `program.rs`, which fetches `op` from 1Password and checks it, and `network.rs`, which waits for a network, are still to be written.
 
+pub mod link;
 pub mod op;
 
 pub use op::Op;

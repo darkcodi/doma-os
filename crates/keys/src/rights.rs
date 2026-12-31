@@ -8,6 +8,7 @@
 //! | The finder, for keys that lie around | The same | Puts entries in, and compares |
 //! | The carrier, which is the profile service | It is Doma's own file, started by systemd, and the connection is its own | Sealed files |
 //! | The lock screen | `doma-check-password`, started by the real lock screen | Opens Doma Keys with the password that PAM has just said yes to |
+//! | The link, `doma-keys-link` | It is Doma's own file, and the session has started it | Hands over connections to the app of 1Password. It never gets a value |
 //! | The portal, `doma-portal` | It is Doma's own file. systemd starts it | One key for each room, with which the app in there seals its own passwords |
 //! | The part that talks to GitHub | A user of its own, on a socket of its own | A token, after a question about the `gh` behind it |
 //! | `doma`, typed by the owner | The guard: only shells are between it and a terminal | As every other program, but it puts something new in without a question, and opens Doma Keys with the password |
@@ -29,6 +30,8 @@ pub enum Role {
     Search,
     Finder,
     Carrier,
+    /// `doma-keys-link`, which only makes connections to the app of 1Password. See [`crate::link`].
+    Link,
     /// `doma-portal`, which answers apps in rooms.
     Portal,
     /// `doma-check-password`, which the real lock screen has started. PAM has said yes to the password that it brings.
@@ -38,12 +41,13 @@ pub enum Role {
     Program,
 }
 
-pub const ROLES: [Role; 10] = [
+pub const ROLES: [Role; 11] = [
     Role::Window,
     Role::Desk,
     Role::Search,
     Role::Finder,
     Role::Carrier,
+    Role::Link,
     Role::Portal,
     Role::Lock,
     Role::GitHub,
@@ -69,6 +73,7 @@ impl Role {
                 "doma-keys-desk" => return Role::Desk,
                 "doma-search" => return Role::Search,
                 "doma-loose-keys" => return Role::Finder,
+                crate::link::PROGRAM => return Role::Link,
                 _ => {}
             }
             // The lock screen starts nothing else that comes here.
@@ -225,7 +230,7 @@ impl Asker {
         })
     }
 
-    /// **Once** counts for this run of `gh`, which makes several requests for one command.
+    /// The process that asks, by its number and its start. No other one ever has both.
     pub fn run(&self) -> Option<(i32, u64)> {
         let first = self.who.programs.first()?;
         Some((first.pid, first.start))
@@ -235,7 +240,7 @@ impl Asker {
 /// Every request is here, so that a new one doesn't compile without an answer to this.
 pub fn may(role: Role, request: &Request) -> May {
     use May::{Ask, No, Yes};
-    use Role::{Carrier, Desk, Finder, GitHub, Lock, Portal, Program, Search, Typed, Window};
+    use Role::{Carrier, Desk, Finder, GitHub, Link, Lock, Portal, Program, Search, Typed, Window};
     let only = |roles: &[Role]| if roles.contains(&role) { Yes } else { No };
     match request {
         // Everybody may make things stricter.
@@ -317,6 +322,8 @@ pub fn may(role: Role, request: &Request) -> May {
         // It has found out which room asks. Nobody else can say that for an app.
         Request::RoomKey { .. } => only(&[Portal]),
         Request::Desk | Request::Chosen { .. } => only(&[Desk]),
+        // It hears no secret, and could only say that 1Password isn't there.
+        Request::Link => only(&[Link]),
         Request::GitHubToken { .. } => match role {
             GitHub => Ask,
             _ => No,

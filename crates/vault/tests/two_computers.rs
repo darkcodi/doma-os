@@ -1132,6 +1132,16 @@ fn what_a_newer_doma_has_written_stays_as_it_is() {
     let sent = pc.vault().to_send(&there, START + 1).unwrap().unwrap();
     assert_eq!((&sent[&github], &sent[&other]), (&newer, &newer));
     assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+    let set = |entry: &mut Entry, at| entry.set("password", Some("two"), at);
+    assert!(pc.vault().change(&github, START + 2, set).is_err());
+    let entry = Entry::new(
+        "login",
+        Stamp {
+            time: START,
+            by: "pc".into(),
+        },
+    );
+    assert!(pc.vault().put_all([(other.clone(), entry)].into()).is_err());
     let (folder, own) = (pc.folder(), pc.own.clone());
     drop(pc.vault.take());
     let again = Vault::open(&folder, own, "pc").unwrap();

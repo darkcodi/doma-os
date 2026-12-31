@@ -1,21 +1,34 @@
 //! Both sides in memory: a 1Password with a phone, and computers with real entries. Everything that can break in between breaks when a test says
 //! so. **[`Pc`] is how the service has to do it, too.**
 
+mod through;
+
 use doma_keys::one_password::{
     At, Fate, Got, Item, Key, Line, List, MARK, Piece, Sort, Trouble, Write,
 };
 use doma_keys::{Id, Kind, Secret, field};
 use doma_one_password::{
-    Common, Entry, Field, Here, Kept, Known, Outcome, Short, State, Step, There, look,
+    Applied, Common, Entry, Field, Here, Kept, Known, Outcome, Short, State, Step, There, look,
 };
 use doma_vault::Stamp;
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// `app_look.rs` runs the same tests with the app of 1Password between a look and the phone.
+pub fn is_app() -> bool {
+    let own = std::env::current_exe().unwrap();
+    let name = own.file_name().unwrap().to_string_lossy().into_owned();
+    name.starts_with("app_")
+}
 
 pub const ACCOUNT: &str = "SAM";
 /// The vault for new ones.
 pub const OWN: &str = "personal";
+/// Another one that nobody else can write to.
+pub const SECOND: &str = "second";
+/// Others can write to this one.
+pub const SHARED: &str = "shared";
 
 pub fn time(second: i64) -> Timestamp {
     Timestamp::from_second(1_800_000_000 + second).unwrap()
@@ -32,14 +45,28 @@ pub struct Thing {
     pub history: Vec<Item>,
 }
 
+/// Something that happens in the middle of something else.
+pub type Then<T> = Box<dyn FnOnce(&mut T) + Send>;
+
+/// Something between a look and the phone, with a number for each request. `tests/app_look.rs` puts the app of 1Password there.
+pub trait Between {
+    fn list(&mut self, phone: &mut Phone) -> Result<List, Trouble>;
+    fn get(&mut self, phone: &mut Phone, keys: &[Key]) -> Result<Vec<Got>, Trouble>;
+    fn check(&mut self, phone: &mut Phone, keys: &[Key]) -> Result<Vec<Fate>, Trouble>;
+    fn write(&mut self, phone: &mut Phone, write: &Write) -> Result<Item, Trouble>;
+}
+
 #[derive(Default)]
 pub struct Phone {
+    pub between: Option<Box<dyn Between + Send>>,
     pub things: BTreeMap<Key, Thing>,
     pub vaults: Vec<String>,
+    /// Those that nobody else can write to.
+    pub own: Vec<String>,
     pub read_only: Vec<String>,
     pub account: String,
     pub clock: i64,
-    last: u32,
+    pub last: u32,
     pub requests: usize,
     pub writes: Vec<Write>,
     /// After so many more requests, this happens once.
@@ -56,6 +83,10 @@ pub struct Phone {
     pub shouts: bool,
     /// It says yes to another note, and keeps the old one.
     pub sleeps: bool,
+    /// These can't be read, once.
+    pub hiccups: std::collections::BTreeSet<Key>,
+    /// Somebody uses the phone right before the next write.
+    pub before_write: Option<Then<Phone>>,
 }
 
 pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
@@ -71,7 +102,9 @@ pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
 impl Phone {
     pub fn new() -> Phone {
         Phone {
-            vaults: vec![OWN.into(), "shared".into()],
+            between: is_app().then(through::between),
+            vaults: vec![OWN.into(), SECOND.into(), SHARED.into()],
+            own: vec![OWN.into(), SECOND.into()],
             account: ACCOUNT.into(),
             ..Phone::default()
         }
@@ -88,6 +121,7 @@ impl Phone {
             changed: time(self.clock),
             is_archived: false,
             is_favorite: false,
+            is_from_app: false,
             vault: vault.into(),
             category: category.into(),
             title: title.into(),
@@ -159,6 +193,22 @@ impl Phone {
         new
     }
 
+    /// **Duplicate** in the app: everything but the number is the same.
+    pub fn copy(&mut self, key: &Key) -> Key {
+        let old = self.things[key].clone();
+        let new = self.add(key.vault(), &old.item.category, &old.item.title, Vec::new());
+        let thing = self.things.get_mut(&new).unwrap();
+        let (made, changed) = (thing.item.made, thing.item.changed);
+        thing.item = Item {
+            key: new.clone(),
+            version: 1,
+            made,
+            changed,
+            ..old.item
+        };
+        new
+    }
+
     pub fn password(&self, key: &Key) -> &str {
         value(&self.things[key].item, "password")
     }
@@ -178,7 +228,14 @@ impl Phone {
         self.vaults.iter().any(|vault| vault == key.vault())
     }
 
-    fn asks(&mut self) -> Result<(), Trouble> {
+    fn through<T>(&mut self, how: impl FnOnce(&mut dyn Between, &mut Phone) -> T) -> Option<T> {
+        let mut between = self.between.take()?;
+        let done = how(&mut *between, self);
+        self.between = Some(between);
+        Some(done)
+    }
+
+    pub fn asks(&mut self) -> Result<(), Trouble> {
         self.requests += 1;
         match &mut self.fails {
             Some((0, _)) => Err(self.fails.take().unwrap().1),
@@ -195,6 +252,12 @@ impl Phone {
         let there = there.filter(|thing| !thing.is_deleted && self.has_vault(&thing.item.key));
         List {
             account: self.account.clone(),
+            own: self
+                .own
+                .iter()
+                .filter(|own| self.vaults.contains(own))
+                .cloned()
+                .collect(),
             lines: there
                 .map(|thing| Line {
                     key: thing.item.key.clone(),
@@ -202,8 +265,11 @@ impl Phone {
                     vault: thing.item.vault.clone(),
                     title: thing.item.title.clone(),
                     is_archived: thing.item.is_archived,
+                    changed: None,
+                    is_unsure: false,
                 })
                 .collect(),
+            unread: Vec::new(),
         }
     }
 }
@@ -225,12 +291,26 @@ fn set(item: &mut Item, id: &str, text: &str) {
 impl There for Phone {
     fn list(&mut self) -> Result<List, Trouble> {
         self.asks()?;
+        if let Some(done) = self.through(|between, phone| between.list(phone)) {
+            return done;
+        }
         Ok(self.old_list.take().unwrap_or_else(|| self.whole_list()))
     }
 
     fn get(&mut self, keys: &[Key]) -> Result<Vec<Got>, Trouble> {
         self.asks()?;
+        let hiccups = std::mem::take(&mut self.hiccups);
+        if let Some(done) = self.through(|between, phone| between.get(phone, keys)) {
+            let mut got = done?;
+            for (key, got) in keys.iter().zip(&mut got) {
+                if hiccups.contains(key) {
+                    *got = Got::Not("try again".into());
+                }
+            }
+            return Ok(got);
+        }
         let get = |key: &Key| match self.things.get(key) {
+            _ if hiccups.contains(key) => Got::Not("try again".into()),
             Some(thing) if !thing.is_deleted && self.has_vault(key) => {
                 Got::Item(Box::new(thing.item.clone()))
             }
@@ -241,6 +321,9 @@ impl There for Phone {
 
     fn check(&mut self, keys: &[Key]) -> Result<Vec<Fate>, Trouble> {
         self.asks()?;
+        if let Some(done) = self.through(|between, phone| between.check(phone, keys)) {
+            return done;
+        }
         let fate = |key: &Key| match self.things.get(key) {
             _ if !self.has_vault(key) => Fate::NoVault,
             Some(thing) if !thing.is_deleted => Fate::There,
@@ -251,6 +334,12 @@ impl There for Phone {
 
     fn write(&mut self, write: &Write) -> Result<Item, Trouble> {
         self.asks()?;
+        if let Some(then) = self.before_write.take() {
+            then(self);
+        }
+        if let Some(done) = self.through(|between, phone| between.write(phone, write)) {
+            return done;
+        }
         if let Some((key, password)) = self.is_faster.take() {
             self.set(&key, "password", &password);
         }
@@ -353,6 +442,12 @@ pub struct Pc {
     pub typed: Vec<String>,
     /// So many steps have changed something.
     pub steps: usize,
+    /// Somebody does this right before so many more steps.
+    pub then: Option<(usize, Then<Pc>)>,
+    /// It belongs to other computers and hasn't heard of them, until it [meets](meet) one.
+    pub is_behind: bool,
+    /// It can't read these.
+    pub locked: BTreeSet<Id>,
     last: u32,
 }
 
@@ -371,7 +466,18 @@ impl Pc {
             types: None,
             typed: Vec::new(),
             steps: 0,
+            then: None,
+            is_behind: false,
+            locked: BTreeSet::new(),
             last: 0,
+        }
+    }
+
+    /// One that the owner has just set up beside the others.
+    pub fn newcomer(name: &str) -> Pc {
+        Pc {
+            is_behind: true,
+            ..Pc::new(name)
         }
     }
 
@@ -461,6 +567,16 @@ impl Pc {
         own.is_erased = true;
     }
 
+    /// Without a clock: something in the vault has changed by itself.
+    pub fn delete_now(&mut self, id: &Id, yes: bool) {
+        let own = self.entries.get_mut(id).unwrap();
+        let at = own.entry.next(0, &self.name);
+        match yes {
+            true => own.entry.delete(at),
+            false => own.entry.bring_back(at),
+        }
+    }
+
     pub fn text(&self, id: &Id, name: &str) -> &str {
         self.entries[id].entry.get(name).unwrap_or_default()
     }
@@ -518,6 +634,14 @@ fn clock(at: &Stamp) -> Timestamp {
 }
 
 impl Here for Pc {
+    fn is_behind(&mut self) -> bool {
+        self.is_behind
+    }
+
+    fn locked(&mut self) -> Result<BTreeSet<Id>, Trouble> {
+        Ok(self.locked.clone())
+    }
+
     fn all(&mut self) -> Result<Vec<Short>, Trouble> {
         let short = |(id, own): (&Id, &Own)| {
             let entry = &own.entry;
@@ -528,12 +652,14 @@ impl Here for Pc {
             Short {
                 id: id.clone(),
                 kind: Kind::parse(&entry.kind),
+                title: entry.get(field::TITLE).unwrap_or_default().into(),
                 from: entry.get(field::FROM).unwrap_or_default().into(),
                 user: entry.get(field::USER).unwrap_or_default().into(),
                 websites: websites
                     .filter_map(|name| Some(entry.get(name)?.into()))
                     .collect(),
                 item: common.item,
+                before: common.before,
                 item_state: common.state,
                 state: self.state(id),
                 made: clock(&entry.made),
@@ -555,6 +681,8 @@ impl Here for Pc {
                 text: now.text.as_deref().map(Secret::new),
                 since: clock(&now.at),
                 earlier: earlier.map(Secret::new).collect(),
+                is_typed: ![Step::BY, "import"].contains(&now.at.by.as_str()),
+                has_forgotten: own.entry.has_forgotten(name),
             };
             Some((name.to_owned(), field))
         });
@@ -562,13 +690,18 @@ impl Here for Pc {
             id: id.clone(),
             kind: Kind::parse(&own.entry.kind),
             fields: fields.collect(),
-            is_deleted: own.entry.deleted().is_some(),
+            deleted: own.entry.deleted().map(clock),
             common: self.common(id),
             state: self.state(id),
         }))
     }
 
-    fn apply(&mut self, step: Step) -> Result<Option<u64>, Trouble> {
+    fn apply(&mut self, step: Step) -> Result<Applied, Trouble> {
+        match self.then.take() {
+            Some((0, then)) => then(self),
+            Some((left, then)) => self.then = Some((left - 1, then)),
+            None => {}
+        }
         if let Some((id, name, text)) = self.types.take() {
             let own = self.entries.get_mut(&id).unwrap();
             let at = own.entry.next(0, &self.name);
@@ -577,8 +710,10 @@ impl Here for Pc {
         }
         let is_there = self.entries.contains_key(&step.id);
         if step.was != is_there.then(|| self.state(&step.id)) {
-            return Ok(None);
+            return Ok(Applied::Changed);
         }
+        let is_deleted = is_there && self.entries[&step.id].entry.deleted().is_some();
+        assert!(!is_deleted || step.brings_back || step.take.is_empty() && step.before.is_empty());
         if let Some(left) = &mut self.dies {
             if *left == 0 {
                 self.dies = None;
@@ -651,7 +786,7 @@ impl Here for Pc {
         let is_other = was.is_none_or(|was| was.entry != own.entry || was.notes != own.notes);
         self.steps += usize::from(is_other);
         self.entries.insert(step.id.clone(), own);
-        Ok(Some(self.state(&step.id)))
+        Ok(Applied::Yes(self.state(&step.id)))
     }
 }
 
@@ -705,6 +840,9 @@ pub fn meet(one: &mut Pc, two: &mut Pc) -> bool {
                 .or_insert_with(|| theirs.clone());
             *mine = mine.clone().max(theirs.clone());
         }
+        if own.entry.is_erased() {
+            own.notes.retain(|name, _| !name.starts_with("common/"));
+        }
     }
     become_one(&mut both);
     let same = |pc: &Pc| {
@@ -717,5 +855,6 @@ pub fn meet(one: &mut Pc, two: &mut Pc) -> bool {
     let is_new = !same(one) || !same(two);
     one.entries.clone_from(&both);
     two.entries = both;
+    (one.is_behind, two.is_behind) = (false, false);
     is_new
 }

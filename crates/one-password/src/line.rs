@@ -8,9 +8,10 @@ use crate::There;
 use doma_keys::Secret;
 use doma_keys::door::{LONGEST, receive, send};
 use doma_keys::one_password::{
-    AT_ONCE, Fate, Got, Item, Job, Key, List, Said, SignIn, Trouble, Write,
+    AT_ONCE, AtApp, Fate, Got, Item, Job, Key, List, Said, SignIn, Trouble, Write,
 };
 use std::io::{self, ErrorKind};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 /// The end of the service. When it is dropped, everything of the program ends.
@@ -25,6 +26,20 @@ pub trait Helps {
     fn sign_in(&mut self) -> Option<SignIn>;
     /// It has worked. `device` belongs into the vault, in place of the one from before.
     fn signed_in(&mut self, account: &str, device: Secret);
+    /// It hasn't worked.
+    fn is_not_in(&mut self, why: &Trouble) {
+        let _ = why;
+    }
+    /// Why [`Helps::sign_in`] has none.
+    fn why_not(&self) -> Trouble {
+        Trouble::WrongSignIn
+    }
+    /// A new connection to the app of 1Password, from [`doma_keys::link::Link::connect`].
+    fn connect(&mut self) -> Result<OwnedFd, Trouble> {
+        Err(Trouble::App(AtApp::NotYet))
+    }
+    /// The app of 1Password asks the owner, and nobody has clicked yet.
+    fn waits_for_click(&mut self) {}
     /// So many of so many bytes of the program of 1Password are here.
     fn fetches(&mut self, done: u64, all: u64) {
         let _ = (done, all);
@@ -52,7 +67,8 @@ impl<'a> Line<'a> {
 
     /// Somebody has typed it, or the program wants it.
     pub fn sign_in(&mut self, sign_in: SignIn) -> Result<SignedIn, Trouble> {
-        let said = self.say(&Job::SignIn(sign_in))?;
+        let said = self.say(&Job::SignIn(sign_in));
+        let said = said.inspect_err(|why| self.helps.is_not_in(why))?;
         self.is_in(said)
     }
 
@@ -80,6 +96,15 @@ impl<'a> Line<'a> {
             match receive::<Said>(&self.stream, LONGEST) {
                 Ok(Some((Said::Trouble(why), _))) => return Err(why),
                 Ok(Some((Said::Fetches { done, all }, _))) => self.helps.fetches(done, all),
+                Ok(Some((Said::WaitsForClick, _))) => self.helps.waits_for_click(),
+                Ok(Some((Said::WantsApp, _))) => {
+                    let (file, why_not) = match self.helps.connect() {
+                        Ok(file) => (Some(file), None),
+                        Err(why) => (None, Some(why)),
+                    };
+                    let along: Vec<_> = file.iter().map(AsFd::as_fd).collect();
+                    send(&self.stream, &Job::App { why_not }, &along).map_err(stopped)?;
+                }
                 Ok(Some((said, _))) => return Ok(said),
                 Err(why) if why.kind() == ErrorKind::InvalidData => return odd(),
                 Ok(None) | Err(_) => return Err(Trouble::Stopped),
@@ -93,7 +118,9 @@ impl<'a> Line<'a> {
         if said != Said::WantsSignIn {
             return Ok(said);
         }
-        let sign_in = self.helps.sign_in().ok_or(Trouble::WrongSignIn)?;
+        let Some(sign_in) = self.helps.sign_in() else {
+            return Err(self.helps.why_not());
+        };
         match self.sign_in(sign_in)? {
             SignedIn::Yes => match self.say(job)? {
                 Said::WantsSignIn => odd(),
@@ -148,7 +175,7 @@ impl There for Line<'_> {
 
 // ---- The end of the program ----
 
-/// 1Password, as the program with `op` has it.
+/// 1Password, as the program that talks to it has it: [`crate::app::App`], or `op`.
 pub trait Account: There {
     /// Whether the session of `op` still goes on, as far as anybody knows without asking the server.
     fn is_signed_in(&self) -> bool;
@@ -175,6 +202,8 @@ pub fn serve(stream: &UnixStream, account: &mut dyn Account) -> io::Result<()> {
                 account.sign_in(sign_in, &mut tell)
             }
             Job::Code { code } => account.code(code),
+            // Nobody has asked for it.
+            Job::App { .. } => odd(),
             Job::List => account.list().map(Said::List),
             Job::Get { keys } if keys.len() <= AT_ONCE => account.get(&keys).map(Said::Items),
             Job::Get { .. } => odd(),
