@@ -110,6 +110,8 @@ impl Pc {
                     .unwrap();
                 let _ = ends.await;
             });
+            // As in the real program: threads of a service can still be asking the guard.
+            std::mem::forget(runtime);
         });
         let held = Held::default();
         let socket = UnixDatagram::bind(folder.path().join("notify")).unwrap();
