@@ -55,6 +55,7 @@
   ];
 
   doma.build = builds.${pkgs.stdenv.hostPlatform.system};
+  doma.artifacts = config.doma.build.artifacts.downloads or null;
   doma.package = lib.mkDefault (
     if config.doma.heic then config.doma.build.doma else config.doma.build.without-heic
   );
@@ -75,7 +76,11 @@
       ++ lib.optional config.doma.bootMenu.enable config.doma.build.bootMenu.program;
       name = builtins.unsafeDiscardStringContext;
     in
-    if package ? archiveBase && programs == null then
+    # A 0.2.6 helper must not preflight these local assembly plans as downloads
+    # from its NAR cache. Their inputs are pinned and checked by the chosen source.
+    if config.doma.build.artifacts or null != null then
+      null
+    else if package ? archiveBase && programs == null then
       throw "An archive update needs the checked base in nix/programs.json."
     else if programs == null then
       null
@@ -89,14 +94,16 @@
       }
       // lib.optionalAttrs (package ? archiveBase) { inherit (package) archives; };
   # What a first profile pins its versions with. A system that was made from a folder has the lock file of that one.
-  doma.recorded."flake.lock" = lib.mkDefault (
-    builtins.toFile "flake.lock" (
-      import ../lock.nix {
-        inherit lib;
-        inherit (inputs) self;
-      }
-    )
-  );
+  doma.recorded = (config.doma.build.artifacts.recorded or { }) // {
+    "flake.lock" = lib.mkDefault (
+      builtins.toFile "flake.lock" (
+        import ../lock.nix {
+          inherit lib;
+          inherit (inputs) self;
+        }
+      )
+    );
+  };
 
   # An installed computer has to be able to work out its next version without a network.
   doma.sources = lib.unique (

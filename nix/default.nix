@@ -70,6 +70,17 @@ let
     modules: folder:
     let
       read = readFolder folder;
+      # A Folder flake never uses a release's archives, even if the worktree
+      # still has that list. Everything including the generators uses these inputs.
+      selected = lib.optional read.localBuild {
+        doma.build = lib.mkForce (
+          import ./archives/complete.nix {
+            inherit folder;
+            pkgs = pkgsFor.${read.platform};
+            inherit (own) crane;
+          }
+        );
+      };
       # For something else than a computer that has been set up already.
       other =
         extra:
@@ -79,6 +90,7 @@ let
             extra
             { nixpkgs.hostPlatform = lib.mkDefault read.platform; }
           ]
+          ++ selected
           ++ modules
         );
       # A drive to start from (nix/iso). A lightweight one leaves out the apps, which come with the installation.
@@ -133,6 +145,7 @@ let
                     file = name: builtins.toFile name "";
                   };
                 }
+                ++ selected
                 ++ modules
               )).config;
             disko = import ./iso/disko.nix {
@@ -150,32 +163,7 @@ let
             read.settings
             read.computer
           ]
-          ++ lib.optional read.localBuild (
-            { config, ... }:
-            let
-              inherit (config.doma) build heic;
-              packages = if read.server then build.forServer heic else build.forFolder heic;
-              system = config.nixpkgs.hostPlatform.system;
-              name = builtins.unsafeDiscardStringContext;
-              needs = map (program: {
-                plan = name program.drvPath;
-                path = name program.outPath;
-              }) packages.serverPrograms;
-            in
-            {
-              doma.package = lib.mkOverride 900 packages.doma;
-              doma.finished = lib.mkIf read.server (
-                lib.mkForce {
-                  inherit needs;
-                  programs = listed.${system} or { };
-                  server = {
-                    inherit system heic;
-                    outputs = map (need: need.path) needs;
-                  };
-                }
-              );
-            }
-          )
+          ++ selected
           ++ modules
         );
       }
@@ -195,13 +183,18 @@ let
     ];
 
   # Try Doma for this image, a folder with `doma.iso`.
+  shipsTry =
+    system:
+    let
+      build = buildFor.${system};
+    in
+    system == "x86_64-linux" && (build.artifacts == null || build.artifacts.binaries ? doma-try);
   tryDoma =
-    system: image:
+    system: program: image:
     import ./try {
       pkgs = pkgsFor.${system};
-      program = buildFor.${system}.try;
-      inherit (buildFor.${system}.common) version;
-      inherit image;
+      inherit (buildFor.${system}.doma) version;
+      inherit image program;
     };
 
   # The tests in `nix/tests`, for the example or for another computer.
@@ -286,8 +279,8 @@ in
     }
     # The same Doma for whoever has another Linux: a small app that downloads this image and starts it (docs/INSTALLER.md,
     # "Without a USB drive"). It knows the checksum of the image, so that is made first.
-    // lib.optionalAttrs (system == "x86_64-linux") {
-      try-doma = tryDoma system inputs.self.packages.${system}.image;
+    // lib.optionalAttrs (shipsTry system) {
+      try-doma = tryDoma system build.try inputs.self.packages.${system}.image;
     }
   );
 
@@ -395,7 +388,7 @@ in
       };
       finished-programs = import ./checks/programs.nix {
         pkgs = pkgsFor.${system};
-        inherit (buildFor.${system}) finished;
+        inherit (buildFor.${system}) finished artifacts;
         listed = listed.${system} or null;
       };
       program-archives = import ./checks/program-archives.nix { pkgs = pkgsFor.${system}; };
@@ -431,9 +424,12 @@ in
     }
     // lib.optionalAttrs (system == "x86_64-linux") {
       # The packages of Try Doma, with a file that is no image.
-      try-doma = tryDoma system (
-        pkgsFor.${system}.runCommand "no-image" { } "mkdir $out && head -c 5000 /dev/zero > $out/doma.iso"
-      );
+      try-doma =
+        tryDoma system
+          (if shipsTry system then buildFor.${system}.try else buildFor.${system}.doma-quick.try)
+          (
+            pkgsFor.${system}.runCommand "no-image" { } "mkdir $out && head -c 5000 /dev/zero > $out/doma.iso"
+          );
     }
   );
 

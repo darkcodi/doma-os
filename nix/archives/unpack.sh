@@ -17,6 +17,10 @@ zstd --quiet --decompress --memory=128MB --stdout "$archive" | head -c "$((limit
 [[ "$(tar --ignore-zeros -tvf members.tar)" == -* ]]
 tar -xOf members.tar -- "$member" | head -c "$((unpackedSize + 1))" > "$file"
 check "$file" "$unpackedSize" "$binarySha256" binary
+if [ "${complete:-}" = 1 ]; then
+  # The full set also has firmware. Its caller checks and installs each file by kind.
+  exit 0
+fi
 # readelf inspects the file without invoking its interpreter. Keep the architecture, loader,
 # linked libraries and their search paths exactly as in the checked release.
 runtime() {

@@ -45,12 +45,15 @@ let
     archives = lib.mapAttrs fetch manifest.programs;
   };
 in
-current
-// {
-  inherit doma;
-  # Still what legacy clients fetch and verify before building a system, and what
-  # nix/programs.sh checks and keeps in the permanent cache.
-  inherit (checked) finished;
-  programs = checked.programs // doma.replacements;
-  archiveSource = source;
-}
+if (lib.importJSON manifestFile).format or null == 2 then
+  import ./complete.nix { inherit pkgs crane manifestFile; }
+else
+  current
+  // {
+    inherit doma;
+    # Still what legacy clients fetch and verify before building a system, and what
+    # nix/programs.sh checks and keeps in the permanent cache.
+    inherit (checked) finished;
+    programs = checked.programs // doma.replacements;
+    archiveSource = source;
+  }
