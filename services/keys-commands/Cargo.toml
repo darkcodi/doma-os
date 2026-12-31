@@ -10,6 +10,15 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+doma-key-programs.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+doma-who.workspace = true
+tempfile.workspace = true
+
 # Each is started by another program under exactly this name.
 [[bin]]
 name = "cargo-credential-doma"

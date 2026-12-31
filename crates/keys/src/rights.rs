@@ -287,8 +287,20 @@ pub fn may(role: Role, request: &Request) -> May {
         | Request::RemoveComputer { .. }
         | Request::GitKey
         | Request::OnlyIReadIt { .. }
+        | Request::LookInside { .. }
+        | Request::WasLost { .. }
+        | Request::AtHost
+        | Request::IsAtHost { .. }
         | Request::Look => only(&[Window]),
-        Request::Exchange { .. } | Request::Sent { .. } | Request::Stays { .. } => only(&[Carrier]),
+        // Whoever chooses the words can open everything from then on.
+        Request::NewWords { .. } => match role {
+            Window => Ask,
+            _ => No,
+        },
+        Request::Exchange { .. }
+        | Request::Sent { .. }
+        | Request::Stays { .. }
+        | Request::OwnKey { .. } => only(&[Carrier]),
         // It has found out which room asks. Nobody else can say that for an app.
         Request::RoomKey { .. } => only(&[Portal]),
         Request::Desk | Request::Chosen { .. } => only(&[Desk]),

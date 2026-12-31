@@ -1349,6 +1349,21 @@ mod differences_in_plain_words {
                 "Ask before a push with a key in it: on",
             ),
             (
+                "[security]\ndoma-keys = false",
+                "",
+                "Use Doma Keys in Firefox, SSH, Git and gh: on",
+            ),
+            (
+                "",
+                "[keys]\nfirefox = false",
+                "Fill in passwords in Firefox from Doma Keys: off",
+            ),
+            (
+                "[keys]\nclose-with-screen = false",
+                "",
+                "Close Doma Keys when the screen locks: on",
+            ),
+            (
                 "",
                 "[git]\nprivate = \"git@example.org:amber/doma.git\"",
                 "Private repository: git@example.org:amber/doma.git",
@@ -1504,6 +1519,9 @@ mod differences_in_plain_words {
             "[security]\nknown-holes = false",
             "[security]\nask-for-root = false",
             "[security]\nkeys-in-pushes = false",
+            "[security]\ndoma-keys = false",
+            "[keys]\nfirefox = false",
+            "[keys]\nclose-with-screen = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
             let list = differences(&setup(), &with(rest));
@@ -1579,6 +1597,8 @@ mod differences_in_plain_words {
                 "account.name" => with("[account]\nname = \"eve\""),
                 "security.ask-for-root" => with("[security]\nask-for-root = false"),
                 "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
+                "security.doma-keys" => with("[security]\ndoma-keys = false"),
+                "keys.close-with-screen" => with("[keys]\nclose-with-screen = false"),
                 key => match key.strip_prefix("services.") {
                     Some(service) => {
                         // One of them is on from the start.
@@ -1617,6 +1637,8 @@ mod differences_in_plain_words {
             ("[security]\nknown-holes = false", Activation::Live),
             ("[security]\nask-for-root = false", Activation::Rebuild),
             ("[security]\nkeys-in-pushes = false", Activation::Live),
+            ("[security]\ndoma-keys = false", Activation::Rebuild),
+            ("[keys]\nclose-with-screen = false", Activation::Rebuild),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),
             ("[account]\nname = \"amber\"", Activation::Rebuild),

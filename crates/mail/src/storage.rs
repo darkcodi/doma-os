@@ -1,4 +1,5 @@
-//! The desktop's Secret Service keeps credentials. The private Mail folder holds
+//! Doma Keys keeps credentials, and answers as the desktop's Secret Service. Only
+//! the real Mail gets them without a question. The private Mail folder holds
 //! inbox headers, unfinished replies and the offline search index.
 
 use crate::{Error, Inbox, Result, message::account};
@@ -58,7 +59,9 @@ impl Passwords {
                 .build()
                 .map_err(|_| Error::Keyring)?;
             rt.block_on(async {
-                tokio::time::timeout(Duration::from_secs(15), async {
+                // Doma Keys lets everybody wait for 20 seconds while
+                // somebody signs in, and then says that it is locked.
+                tokio::time::timeout(Duration::from_secs(25), async {
                     #[cfg(test)]
                     let ring = {
                         let (path, key) = self.file.as_ref().ok_or(Error::Keyring)?;

@@ -479,8 +479,13 @@ impl Use {
         }
         if let Some(server) = server {
             if !server.is_proven {
-                let said = name(&server.name);
-                fact("Server", format!("It says {said}. Nobody has checked that"));
+                fact(
+                    "Server",
+                    match name(&server.name).as_str() {
+                        "" => "It doesn't say which one".into(),
+                        said => format!("It says {said}. Nobody has checked that"),
+                    },
+                );
             } else if server.is_new {
                 fact("New", "This key wasn't used there before".into());
             }
@@ -636,6 +641,17 @@ pub fn sentence(line: &Entry) -> String {
     }
 }
 
+/// For [`crate::Event::Unanswered`]: *Claude Code in shop wanted to push to github.com.*
+pub fn unanswered(question: &Question, by: &By) -> String {
+    sentence(&Entry {
+        program: question.program.clone(),
+        used: question.used.clone(),
+        by: by.clone(),
+        answer: Answer::Nobody,
+        ..Entry::default()
+    })
+}
+
 /// The line below that says what the program has now: *PC. The program never saw it.*
 pub fn what_it_saw(line: &Entry) -> String {
     match (line.answer.is_yes(), line.seen, line.used.as_str()) {
@@ -725,6 +741,21 @@ mod tests {
         assert_eq!((question.used.as_str(), question.seen), ("PC", false));
         assert!(!question.private);
         assert!(Use::Print.question(Some(&row("Bank")), "").private);
+    }
+
+    #[test]
+    fn a_server_that_is_only_said_is_a_line_and_never_a_title() {
+        let server = |said: &str| {
+            let question = fetch(Server::said(said), "git").question(Some(&row("PC")), "");
+            assert_eq!(question.title, "Key for PC");
+            let mut facts = question.facts.into_iter();
+            facts.find(|(name, _)| name == "Server").unwrap().1
+        };
+        assert_eq!(
+            server("github.com"),
+            "It says github.com. Nobody has checked that"
+        );
+        assert_eq!(server(""), "It doesn't say which one");
     }
 
     #[test]

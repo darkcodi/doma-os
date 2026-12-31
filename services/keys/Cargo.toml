@@ -18,6 +18,7 @@ doma-key-programs.workspace = true
 doma-keys.workspace = true
 doma-keys-firefox = { path = "../keys-firefox" }
 doma-log.workspace = true
+doma-secrets.workspace = true
 doma-vault.workspace = true
 doma-who.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -35,6 +36,8 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc", "zero
 # Same version as age.
 chacha20poly1305 = "0.11"
 hex.workspace = true
+# The list of leaked passwords goes by it.
+sha1 = "0.11"
 # Two keys out of one. age has it, too.
 hkdf = "0.13"
 # How apps and the Secret Service agree on a key, and what the service before this one has written.
@@ -42,8 +45,10 @@ oo7 = { version = "0.7", features = ["unstable"] }
 zeroize = { version = "1.9", features = ["serde"] }
 
 [dev-dependencies]
+rustix = { workspace = true, features = ["pty", "stdio"] }
 doma-guard = { workspace = true, features = ["fake"] }
+doma-key-import.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }
 doma-keys-firefox = { path = "../keys-firefox", features = ["fake"] }
-doma-secrets.workspace = true
+doma-who.workspace = true
 tempfile.workspace = true

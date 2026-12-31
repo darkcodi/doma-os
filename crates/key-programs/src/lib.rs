@@ -1,6 +1,7 @@
 //! How programs use what Doma Keys keeps, without seeing it where that is possible.
 //!
-//! - [`agent`]: `ssh`, `git push` and signing of commits. They never see a key.
+//! - [`agent`]: `ssh`, `git push` and signing of commits. They never see a key. [`look`] says what they are about to do, [`hosts`] who a server
+//!   is, and [`move_in`] takes the keys out of the files where they are now.
 //! - [`github`]: `gh`, which never sees its token either.
 //! - [`cargo`]: `cargo publish`, which gets the token.
 //! - [`run`]: any command with the values of a project, which it and all that it starts can read.
@@ -12,9 +13,12 @@ pub mod cargo;
 #[cfg(feature = "fake")]
 pub mod fake;
 pub mod git;
+mod git_host;
 pub mod github;
 pub mod hosts;
 pub mod keys;
+pub mod look;
+pub mod move_in;
 pub mod run;
 pub mod wire;
 

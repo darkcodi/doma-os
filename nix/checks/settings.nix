@@ -53,6 +53,37 @@ let
       more
     ]).config;
   plain = configWith { };
+
+  # The rules of PAM from the one that checks the password on.
+  withKeys =
+    config: service: kind:
+    let
+      text = config.security.pam.services.${service}.text;
+      rules = lib.filter (lib.hasPrefix "${kind} ") (lib.splitString "\n" text);
+      isLast = rule: lib.hasInfix "pam_unix.so" rule && !lib.hasInfix "unix-early" rule;
+    in
+    lib.foldl' (
+      after: rule: if after != [ ] || isLast rule then after ++ [ rule ] else after
+    ) [ ] rules;
+  # `optional pam_exec.so quiet program`, without folders, the words that are the same everywhere and what NixOS notes behind it.
+  rule =
+    text:
+    let
+      words = lib.splitString " " (lib.head (lib.splitString " # " text));
+      isUsual =
+        word:
+        lib.elem word [
+          ""
+          "likeauth"
+          "nullok"
+          "try_first_pass"
+          "yescrypt"
+        ]
+        || lib.hasInfix "minlen=" word
+        || lib.hasInfix "rounds=" word;
+      short = word: if lib.hasPrefix "/nix/store/" word then baseNameOf word else word;
+    in
+    lib.concatStringsSep " " (map short (lib.filter (word: !isUsual word) (lib.tail words)));
   full = configWith {
     setup = {
       account.full-name = "Amber \"$(id)\" Lee";
@@ -1023,6 +1054,123 @@ let
         "/persistent/doma/accounts/amber.hash"
       ];
     };
+    # A wrong password ends at `deny`, and a right one jumps over it. So whatever stands behind it hears only of right ones.
+    a-wrong-password-never-gets-to-doma-keys = {
+      expr = map rule (withKeys plain "login" "auth");
+      expected = [
+        "[success=1 default=ignore] pam_unix.so"
+        "requisite pam_deny.so"
+        "optional pam_exec.so expose_authtok quiet quiet_log doma-keys-sign-in"
+        "required pam_permit.so"
+      ];
+    };
+    # It hears of a new one only once the account has it, and costs as much to guess as in Doma Keys.
+    a-new-password-gets-to-doma-keys = {
+      expr = map rule (withKeys plain "passwd" "password");
+      expected = [
+        "requisite pam_unix.so"
+        "optional pam_oo7.so"
+        "optional pam_exec.so seteuid expose_authtok quiet quiet_log doma-keys-sign-in"
+      ];
+    };
+    # The lock screen has the same rules as before, and an account without a password isn't asked for one.
+    without-doma-keys-everything-signs-in-as-before =
+      let
+        noPassword = configWith {
+          more.users.users.amber = {
+            hashedPasswordFile = lib.mkForce null;
+            hashedPassword = "";
+          };
+        };
+        has = config: service: lib.hasInfix "doma-keys" config.security.pam.services.${service}.text;
+      in
+      {
+        expr = [
+          (has plain "doma-lock")
+          (has plain "sudo")
+          (has plain "su")
+          (has noPassword "login")
+          (has noPassword "passwd")
+        ];
+        expected = [
+          false
+          false
+          false
+          false
+          false
+        ];
+      };
+    # Only root can say that somebody has signed in, and the switch takes away the ways of Firefox and SSH, but not the service.
+    the-doors-of-doma-keys =
+      let
+        doors =
+          config:
+          lib.mapAttrs' (
+            name: socket:
+            lib.nameValuePair (lib.removePrefix "doma-keys-" name) "${socket.socketConfig.SocketUser} ${socket.socketConfig.SocketMode} ${socket.socketConfig.ListenStream}"
+          ) (lib.filterAttrs (name: _: lib.hasPrefix "doma-keys-" name) config.systemd.sockets);
+        off = configWith { setup.security.doma-keys = false; };
+        always = {
+          owner = "amber 0600 /run/doma-keys/owner";
+          sign-in = "root 0600 /run/doma-keys/sign-in";
+        };
+        stays = configWith { setup.keys.close-with-screen = false; };
+        kept =
+          config:
+          map (
+            folder: folder.directory or folder
+          ) config.environment.persistence."/persistent/system".directories;
+      in
+      {
+        expr = [
+          (removeAttrs (doors plain) [
+            "github"
+            "gh"
+          ])
+          (doors off)
+          (plain.systemd.services.doma-keys.environment ? DOMA_KEYS_STAY_OPEN)
+          (stays.systemd.services.doma-keys.environment ? DOMA_KEYS_STAY_OPEN)
+          (lib.elem "/var/lib/doma-keys" (kept plain))
+        ];
+        expected = [
+          (
+            always
+            // {
+              ssh = "amber 0600 /run/doma-keys/ssh";
+              firefox = "amber 0600 /run/doma-keys/firefox/socket";
+            }
+          )
+          always
+          false
+          true
+          true
+        ];
+      };
+    # A switch stops services of the owner that the new system doesn't have, and in the session in which Doma Keys arrives, oo7 has the
+    # passwords of all apps. So its unit is there, and nothing starts it.
+    apps-keep-their-passwords-while-oo7-leaves = {
+      expr =
+        let
+          user = plain.systemd.user;
+          starts = unit: unit.wantedBy ++ unit.requiredBy;
+        in
+        [
+          (starts user.services.oo7-daemon)
+          user.services.oo7-daemon.restartIfChanged
+          (lib.any (lib.hasInfix "oo7-server") (map toString plain.systemd.packages))
+          plain.security.pam.services.login.oo7.enable
+          (starts user.services.doma-keys-apps)
+          user.services.doma-keys-apps.unitConfig.ConditionUser
+        ];
+      expected = [
+        [ ]
+        false
+        true
+        false
+        [ ]
+        "amber"
+      ];
+    };
     a-profile-without-an-account = {
       expr =
         refused
@@ -1162,6 +1310,40 @@ let
           true
           true
           true
+        ];
+      };
+
+    # `ssh` asks Doma Keys, in a session and in services. Whoever has an agent keeps it, and one switch turns it off.
+    ssh-asks-doma-keys =
+      let
+        all = config: [
+          (lib.hasInfix "SSH_AUTH_SOCK=\"/run/doma-keys/ssh\"" config.environment.extraInit)
+          (config.environment.etc."environment.d/60-doma-keys.conf".text or "")
+          (lib.hasInfix "path = \"/run/doma-keys-git/config\"" config.environment.etc.gitconfig.text)
+        ];
+      in
+      {
+        expr = map all [
+          plain
+          (configWith { more.programs.ssh.startAgent = true; })
+          (configWith { setup.security.doma-keys = false; })
+        ];
+        expected = [
+          [
+            true
+            "SSH_AUTH_SOCK=\${SSH_AUTH_SOCK:-/run/doma-keys/ssh}\n"
+            true
+          ]
+          [
+            false
+            ""
+            true
+          ]
+          [
+            false
+            ""
+            false
+          ]
         ];
       };
 

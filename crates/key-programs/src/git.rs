@@ -1,35 +1,29 @@
-//! What Git is about to do, as far as anybody can tell from outside.
+//! What Git and `ssh` are about to do, from their words.
 //!
-//! **Proven** is the server, and what a commit says: its text has the checksum that gets signed. **Only said** is everything about a
-//! push, because Git signs in before it says what it sends. A program that has a yes can send something else.
+//! **Certain** is the server, and what a commit says: its text has the checksum that gets signed. What the server is asked to do stands in the
+//! words of `ssh`, which the kernel keeps. **Only said** is everything about a push, because Git signs in before it says what it sends. A
+//! program that has a yes can send something else.
 
 use aws_lc_rs::digest;
-use std::fs::File;
-use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-/// No commit is that long, except on purpose.
-const LONGEST: u64 = 1024 * 1024;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Work {
-    /// `git push`, before it has begun.
-    Push(Push),
+    /// `git push`, before it has begun. The text is the repository on the server, `sam/shop`.
+    Push(String),
     /// `git fetch`, `git pull`, `git clone`, `git ls-remote`.
-    Get { repository: String },
+    Get(String),
     /// Another command on a server.
     Command(String),
     /// Somebody wants to work on the server.
     Shell,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// What a push is about, as Git says it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
 pub struct Push {
-    /// On the server, `sam/shop`.
-    pub repository: String,
-    /// Branches and tags there.
+    /// Branches and tags on the server.
     pub to: Vec<String>,
     /// How many commits aren't on any branch that this computer has seen on the server.
     pub commits: Option<u32>,
@@ -37,155 +31,252 @@ pub struct Push {
     pub is_forced: bool,
 }
 
+/// Where the words of `ssh` lead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Told {
+    /// `github.com`, `10.0.0.4`, or a name from the owner's settings.
+    pub host: String,
+    pub work: Work,
+    /// So many words come before the ones for the server, with `ssh` itself.
+    pub until: usize,
+}
+
 /// Options of `ssh` with a value.
 const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 
-/// The server as `ssh` was told, and what it is to do there.
-pub fn ssh(words: &[String]) -> Option<(String, Vec<String>)> {
-    let mut rest = words.iter().skip(1).peekable();
-    let (mut host, mut port) = (None, None);
+/// Reads the words of `ssh` as it does itself. `None` if they lead nowhere.
+pub fn ssh(words: &[String]) -> Option<Told> {
+    let (mut at, mut host) = (1, None);
     // There can be options after the server, too.
-    while let Some(word) = rest.next_if(|word| host.is_none() || word.starts_with('-')) {
+    while let Some(word) = words.get(at) {
         let Some(letters) = word.strip_prefix('-').filter(|letters| !letters.is_empty()) else {
-            host = Some(word.as_str());
+            if host.is_some() {
+                break;
+            }
+            host = Some(word);
+            at += 1;
             continue;
         };
+        at += 1;
         if letters == "-" {
-            host = host.or_else(|| rest.next().map(String::as_str));
+            if host.is_none() {
+                host = words.get(at);
+                at += 1;
+            }
             break;
         }
-        let Some(at) = letters.find(|letter| WITH_VALUE.contains(letter)) else {
-            continue;
-        };
-        let value = match &letters[at + 1..] {
-            "" => rest.next()?.as_str(),
-            value => value,
-        };
-        if letters[at..].starts_with('p') {
-            port = Some(value.to_owned());
+        if let Some(option) = letters.find(|letter| WITH_VALUE.contains(letter))
+            && letters[option + 1..].is_empty()
+        {
+            at += 1;
         }
     }
     let host = host?;
     let host = host.strip_prefix("ssh://").unwrap_or(host);
     let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-    let host = match port.filter(|port| port != "22") {
-        Some(port) => format!("[{host}]:{port}"),
-        None => host.to_owned(),
-    };
-    Some((host, rest.cloned().collect()))
+    let until = at.min(words.len());
+    Some(Told {
+        host: host.to_owned(),
+        work: work(&words[until..].join(" ")),
+        until,
+    })
 }
 
-/// `git` is the program that has started `ssh`, with the folder it works in.
-pub fn work(ssh: &[String], git: Option<(&[String], &Path)>) -> Work {
-    let whole = ssh.join(" ");
-    let Some((command, repository)) = whole.split_once(' ') else {
-        return if whole.is_empty() {
-            Work::Shell
-        } else {
-            Work::Command(whole)
-        };
-    };
-    let repository = repository
-        .trim_matches('\'')
-        .trim_start_matches('/')
-        .trim_end_matches(".git")
-        .to_owned();
-    match command {
-        "git-upload-pack" => Work::Get { repository },
-        "git-receive-pack" => {
-            let push = git
-                .and_then(|(words, folder)| push(words, folder))
-                .unwrap_or_default();
-            Work::Push(Push { repository, ..push })
-        }
-        _ => Work::Command(whole),
+/// What the server is to do. **Only exactly what Git sends counts as Git's,** because the shell over there runs all of it:
+/// `git-upload-pack 'x'; rm -rf .` is something else.
+fn work(command: &str) -> Work {
+    if command.is_empty() {
+        return Work::Shell;
     }
+    let gits = || {
+        let (program, repository) = command.split_once(' ')?;
+        let repository = unquoted(repository)?;
+        let repository = repository.strip_prefix('/').unwrap_or(&repository);
+        let repository = repository.strip_suffix(".git").unwrap_or(repository);
+        match program {
+            "git-receive-pack" => Some(Work::Push(repository.into())),
+            "git-upload-pack" | "git-upload-archive" => Some(Work::Get(repository.into())),
+            _ => None,
+        }
+    };
+    gits().unwrap_or_else(|| Work::Command(command.into()))
 }
 
-fn push(words: &[String], folder: &Path) -> Option<Push> {
-    let mut folder = folder.to_owned();
-    let mut words = words.iter().skip(1);
-    // Before the word `push`: where, and settings.
+/// Git's way to write a text for a shell: between two `'`, and `'` and `!` as `'\''` and `'\!'`. `None` for everything else.
+fn unquoted(text: &str) -> Option<String> {
+    let mut plain = String::new();
+    let mut rest = text.strip_prefix('\'')?;
     loop {
-        match words.next()?.as_str() {
-            "-C" => folder.push(words.next()?),
-            "-c" | "--exec-path" | "--namespace" => drop(words.next()?),
-            "push" => break,
+        let (inside, after) = rest.split_once('\'')?;
+        plain.push_str(inside);
+        if after.is_empty() {
+            return Some(plain);
+        }
+        let after = after.strip_prefix('\\')?;
+        let sign = after
+            .chars()
+            .next()
+            .filter(|sign| ['\'', '!'].contains(sign))?;
+        plain.push(sign);
+        rest = after[1..].strip_prefix('\'')?;
+    }
+}
+
+/// The words of `git` after its own options: `push`, `origin`, `main`.
+pub struct Called<'a> {
+    /// What stands behind `-C`, one inside the other, and `--git-dir`, `--work-tree`.
+    pub place: Vec<&'a str>,
+    pub what: &'a str,
+    pub rest: &'a [String],
+}
+
+pub fn called(words: &[String]) -> Option<Called<'_>> {
+    let mut place = Vec::new();
+    let mut at = 1;
+    loop {
+        let word = words.get(at)?.as_str();
+        at += 1;
+        match word {
+            "-C" | "--git-dir" | "--work-tree" => {
+                place.extend([word, words.get(at)?.as_str()]);
+                at += 1;
+            }
+            "-c" | "--exec-path" | "--namespace" | "--super-prefix" | "--config-env" => at += 1,
+            word if word.starts_with("--git-dir=") || word.starts_with("--work-tree=") => {
+                place.push(word)
+            }
             word if word.starts_with('-') => {}
-            _ => return None,
+            what => {
+                return Some(Called {
+                    place,
+                    what,
+                    rest: &words[at..],
+                });
+            }
         }
     }
-    let mut push = Push::default();
-    let (mut names, mut takes_away, mut everything) = (Vec::new(), false, false);
+}
+
+/// `git push origin main`, taken apart.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Pushes {
+    /// Where to, if somebody says it: the name of a remote or an address.
+    pub remote: Option<String>,
+    /// What from here, and what it is called there.
+    pub what: Vec<(String, String)>,
+    pub is_forced: bool,
+    pub everything: bool,
+}
+
+pub fn pushes(rest: &[String]) -> Pushes {
+    let mut push = Pushes::default();
+    let (mut names, mut takes_away) = (Vec::new(), false);
+    let mut words = rest.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
-            "-f" | "--force" | "--mirror" => push.is_forced = true,
+            "-f" | "--force" => push.is_forced = true,
+            "--mirror" => (push.is_forced, push.everything) = (true, true),
+            "-d" | "--delete" => (push.is_forced, takes_away) = (true, true),
+            "--all" | "--branches" | "--tags" => push.everything = true,
+            "-o" | "--push-option" | "--receive-pack" | "--exec" => drop(words.next()),
+            "--repo" => push.remote = words.next().cloned(),
             word if word.starts_with("--force-") => push.is_forced = true,
-            "-d" | "--delete" => takes_away = true,
-            "--all" | "--branches" | "--tags" => everything = true,
-            "-o" | "--push-option" | "--receive-pack" | "--exec" | "--repo" => drop(words.next()),
             word if word.starts_with('-') => {}
             word => names.push(word),
         }
     }
-    let here = || said(&folder, &["symbolic-ref", "--short", "HEAD"]);
-    let mut from = Vec::new();
-    for name in names.iter().skip(1) {
-        push.is_forced |= name.starts_with('+') || name.starts_with(':') || takes_away;
+    let mut names = names.into_iter();
+    push.remote = names.next().map(str::to_owned).or(push.remote);
+    for name in names {
+        push.is_forced |= name.starts_with('+') || name.starts_with(':');
         let name = name.trim_start_matches('+');
-        let (local, remote) = name.split_once(':').unwrap_or((name, name));
-        let remote = remote.strip_prefix("refs/heads/").unwrap_or(remote);
-        let remote = if remote == "HEAD" {
-            here()?
-        } else {
-            remote.to_owned()
-        };
-        push.to.push(remote);
-        from.extend((!local.is_empty() && !takes_away).then(|| local.to_owned()));
+        let (from, to) = name.split_once(':').unwrap_or((name, name));
+        let from = if takes_away { "" } else { from };
+        let to = to.strip_prefix("refs/heads/").unwrap_or(to);
+        push.what.push((from.into(), to.into()));
     }
-    if push.to.is_empty() && !everything {
-        push.to.extend(here());
-        from.push("HEAD".into());
-    }
-    if !from.is_empty() && from.iter().all(|name| !name.starts_with('-')) {
-        let mut ask = vec!["rev-list", "--count"];
-        ask.extend(from.iter().map(String::as_str));
-        ask.extend(["--not", "--remotes", "--"]);
-        push.commits = said(&folder, &ask).and_then(|count| count.parse().ok());
-    }
-    Some(push)
+    push
 }
 
-/// Asks Git about a folder that may belong to anybody. These two questions start no other program, and the settings make sure of it.
-fn said(folder: &Path, ask: &[&str]) -> Option<String> {
-    let mut git = Command::new("git");
-    git.args([
+/// Where `git fetch`, `pull`, `clone` and `ls-remote` go, if somebody says it.
+pub fn fetches(rest: &[String]) -> Option<&str> {
+    let with_value = [
+        "-b",
+        "--branch",
+        "-o",
+        "--origin",
+        "--upload-pack",
+        "-u",
+        "--depth",
+        "--deepen",
+        "--shallow-since",
+        "--shallow-exclude",
+        "-j",
+        "--jobs",
+        "--reference",
         "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-C",
-    ])
-    .arg(folder)
-    .args(ask);
-    for name in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_CONFIG_PARAMETERS",
-        "GIT_CONFIG_COUNT",
-        "GIT_EXTERNAL_DIFF",
-    ] {
-        git.env_remove(name);
+        "--config",
+        "--template",
+        "--separate-git-dir",
+        "--filter",
+        "--refmap",
+        "-s",
+        "--strategy",
+        "-X",
+        "--strategy-option",
+        "--server-option",
+    ];
+    let mut words = rest.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match word {
+            "--" => return words.next(),
+            word if with_value.contains(&word) => drop(words.next()),
+            word if word.starts_with('-') => {}
+            word => return Some(word),
+        }
     }
-    let output = git
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    None
+}
+
+/// The user, the server and its port in an address of Git, for `ssh -G`. `None` if it doesn't lead over SSH.
+pub fn address(text: &str) -> Option<Vec<String>> {
+    let (at, port) = if let Some(rest) = ["ssh://", "git+ssh://", "ssh+git://"]
+        .iter()
+        .find_map(|start| text.strip_prefix(start))
+    {
+        let at = rest.split('/').next()?;
+        // `[::1]:22`
+        let (user, host) = at.rsplit_once('@').unwrap_or(("", at));
+        let (host, port) = match host.strip_prefix('[').and_then(|host| host.split_once(']')) {
+            Some((host, rest)) => (host, rest.strip_prefix(':')),
+            None => match host.split_once(':') {
+                Some((host, port)) => (host, Some(port)),
+                None => (host, None),
+            },
+        };
+        let user = user.split(':').next().unwrap_or(user);
+        let at = match user {
+            "" => host.to_owned(),
+            user => format!("{user}@{host}"),
+        };
+        (at, port.filter(|port| !port.is_empty()))
+    } else {
+        // `git@github.com:sam/shop.git`. A path of this computer can have a colon, but only behind a slash.
+        let (at, _) = text.split_once(':')?;
+        if text.contains("://") || at.contains('/') {
+            return None;
+        }
+        (at.to_owned(), None)
+    };
+    let is_odd = at.is_empty() || at.starts_with('-') || at.ends_with('@');
+    let port = port.map(|port| ["-p".to_owned(), port.to_owned()]);
+    let port_is_odd = port
+        .as_ref()
+        .is_some_and(|[_, port]| port.parse::<u16>().is_err());
+    if is_odd || port_is_odd {
+        return None;
+    }
+    Some(port.into_iter().flatten().chain([at]).collect())
 }
 
 /// What a signature of Git is for.
@@ -198,39 +289,25 @@ pub struct Signed {
     pub author: String,
 }
 
-/// Finds the commit behind a checksum. `ssh-keygen` gets it as a file, and nobody has to believe that: what is in there has this
-/// checksum, or it is something else.
-pub fn signed(ssh_keygen: &[String], folder: &Path, hash: &str, sum: &[u8]) -> Option<Signed> {
+/// What this text of Git says, if it has this checksum. Nobody has to believe whoever has brought it.
+pub fn signed(text: &[u8], hash: &str, sum: &[u8]) -> Option<Signed> {
     let hash = match hash {
         "sha512" => &digest::SHA512,
         "sha256" => &digest::SHA256,
         _ => return None,
     };
-    let file: PathBuf = folder.join(ssh_keygen.last()?);
-    // A pipe with a name would let Doma wait for ever.
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-        .open(file)
-        .ok()?;
-    if !file.metadata().ok()?.is_file() {
+    if digest::digest(hash, text).as_ref() != sum {
         return None;
     }
-    let mut text = Vec::new();
-    file.take(LONGEST).read_to_end(&mut text).ok()?;
-    if digest::digest(hash, &text).as_ref() != sum {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&text);
+    let text = String::from_utf8_lossy(text);
     let (head, message) = text.split_once("\n\n")?;
     let field = |name: &str| {
-        head.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+        let mut lines = head.lines();
+        lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
     };
     let person = |line: &str| {
-        line.split_once(" <")
-            .map_or(line, |(name, _)| name)
-            .to_owned()
+        let name = line.split_once(" <").map_or(line, |(name, _)| name);
+        name.to_owned()
     };
     let first = message.lines().next().unwrap_or_default().to_owned();
     if field("tree").is_some() {
@@ -258,37 +335,132 @@ pub fn signed(ssh_keygen: &[String], folder: &Path, hash: &str, sum: &[u8]) -> O
 mod tests {
     use super::*;
 
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(str::to_owned).collect()
+    }
+
+    fn read(line: &str) -> Option<(String, Work)> {
+        ssh(&words(line)).map(|told| (told.host, told.work))
+    }
+
     #[test]
     fn the_words_of_ssh_say_where_and_what() {
-        let read = |words: &str| {
-            let words: Vec<String> = words.split(' ').map(str::to_owned).collect();
-            ssh(&words).map(|(host, command)| (host, work(&command, None)))
-        };
-        let get = Work::Get {
-            repository: "sam/shop".into(),
-        };
-        let github = Some(("github.com".into(), get));
-        assert_eq!(
-            read("ssh -o SendEnv=GIT_PROTOCOL git@github.com git-upload-pack 'sam/shop.git'"),
-            github
-        );
-        assert_eq!(
-            read("ssh -oA=b -vT -p22 git@github.com git-upload-pack '/sam/shop.git'"),
-            github
-        );
+        let github = Some(("github.com".to_owned(), Work::Get("sam/shop".into())));
+        for line in [
+            "ssh -o SendEnv=GIT_PROTOCOL git@github.com git-upload-pack 'sam/shop.git'",
+            "ssh -oA=b -vT -p22 git@github.com git-upload-pack '/sam/shop.git'",
+            "ssh ssh://git@github.com git-upload-pack 'sam/shop'",
+        ] {
+            assert_eq!(read(line), github, "{line}");
+        }
+        let at = |host: &str, work| Some((host.to_owned(), work));
+        let command = |text: &str| Work::Command(text.into());
         assert_eq!(
             read("ssh -p 2222 sam@10.0.0.4"),
-            Some(("[10.0.0.4]:2222".into(), Work::Shell))
+            at("10.0.0.4", Work::Shell)
         );
         assert_eq!(
             read("ssh server -v -p 7 uptime"),
-            Some(("[server]:7".into(), Work::Command("uptime".into())))
+            at("server", command("uptime"))
         );
         assert_eq!(
             read("ssh -v -- server ls -l"),
-            Some(("server".into(), Work::Command("ls -l".into())))
+            at("server", command("ls -l"))
         );
         assert_eq!(read("ssh"), None);
         assert_eq!(read("ssh -p"), None);
+        let told = ssh(&words("ssh -F x -p 7 sam@server -v git-receive-pack 'a'")).unwrap();
+        assert_eq!((told.until, told.work), (7, Work::Push("a".into())));
+    }
+
+    /// The shell on the server runs the whole line.
+    #[test]
+    fn only_what_git_sends_is_gits() {
+        for line in [
+            "git-upload-pack 'x'; rm -rf .",
+            "git-upload-pack 'x' ; 'y'",
+            "git-upload-pack x",
+            "git-upload-pack 'x",
+            "git-upload-pack 'a'$(reboot)'b'",
+            r"git-upload-pack 'a'\;reboot'b'",
+            "git-receive-pack 'x' …",
+            "git-lfs-authenticate sam/shop upload",
+        ] {
+            assert_eq!(work(line), Work::Command(line.into()));
+        }
+        assert_eq!(
+            work(r"git-receive-pack 'it'\''s here'\!'.git'"),
+            Work::Push("it's here!".into())
+        );
+    }
+
+    #[test]
+    fn a_push_says_what_goes_where() {
+        let read = |line: &str| {
+            let words = words(line);
+            let called = called(&words).unwrap();
+            assert_eq!(called.what, "push");
+            pushes(called.rest)
+        };
+        let what = |from: &str, to: &str| (from.to_owned(), to.to_owned());
+        let push = read("git -C shop -c a=b push -u origin main:refs/heads/next v1");
+        assert_eq!(push.remote.as_deref(), Some("origin"));
+        assert_eq!(push.what, [what("main", "next"), what("v1", "v1")]);
+        assert!(!push.is_forced && !push.everything);
+        assert_eq!(read("git push"), Pushes::default());
+        for forced in ["-f o a", "o +a", "--force-with-lease o a", "--mirror o"] {
+            assert!(read(&format!("git push {forced}")).is_forced, "{forced}");
+        }
+        for gone in ["o :old", "-d o old"] {
+            let push = read(&format!("git push {gone}"));
+            assert!(push.is_forced);
+            assert_eq!(push.what, [what("", "old")], "{gone}");
+        }
+        assert!(read("git push --all").everything);
+        assert!(called(&words("git --version")).is_none());
+        assert_eq!(
+            called(&words("git -C a --git-dir=b status")).unwrap().place,
+            ["-C", "a", "--git-dir=b"]
+        );
+        assert_eq!(fetches(&words("--depth 1 -b x up stable")), Some("up"));
+        assert_eq!(fetches(&words("--all")), None);
+    }
+
+    #[test]
+    fn an_address_leads_over_ssh_or_not() {
+        let read = |text: &str| address(text).map(|words| words.join(" "));
+        assert_eq!(
+            read("git@github.com:sam/shop.git").unwrap(),
+            "git@github.com"
+        );
+        assert_eq!(
+            read("ssh://git@10.0.0.4:2222/srv/shop").unwrap(),
+            "-p 2222 git@10.0.0.4"
+        );
+        assert_eq!(read("ssh://[::1]:7/x").unwrap(), "-p 7 ::1");
+        assert_eq!(read("work:shop").unwrap(), "work");
+        for other in [
+            "https://github.com/sam/shop",
+            "/srv/shop",
+            "./a:b",
+            "-oProxyCommand=x:y",
+            "ssh://-oProxyCommand=x/y",
+            "ssh://a:x/y",
+        ] {
+            assert_eq!(read(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_text_counts_only_with_its_checksum() {
+        let commit = b"tree 4b82\nauthor Sam <sam@example.org> 1 +0000\n\nFix the tray\n\nMore.\n";
+        let sum = digest::digest(&digest::SHA512, commit);
+        let read = signed(commit, "sha512", sum.as_ref()).unwrap();
+        assert_eq!(
+            (read.what, read.title.as_str(), read.author.as_str()),
+            ("commit", "Fix the tray", "Sam")
+        );
+        assert_eq!(signed(commit, "sha256", sum.as_ref()), None);
+        assert_eq!(signed(&commit[1..], "sha512", sum.as_ref()), None);
     }
 }

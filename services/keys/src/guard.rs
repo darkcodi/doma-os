@@ -5,6 +5,7 @@
 
 use doma_guard::{Answer, Entry, Grant, Guard, Kind, Question, Verdict, Who};
 use std::os::fd::OwnedFd;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -20,6 +21,8 @@ const ASKED: Duration = Duration::from_secs(6 * 60);
 pub struct Asks {
     runtime: Handle,
     guard: Mutex<Option<Guard>>,
+    /// The last time that somebody asked, it wasn't there.
+    is_away: AtomicBool,
 }
 
 impl Asks {
@@ -27,6 +30,7 @@ impl Asks {
         Asks {
             runtime,
             guard: Mutex::default(),
+            is_away: AtomicBool::new(false),
         }
     }
 
@@ -35,6 +39,7 @@ impl Asks {
         Asks {
             runtime,
             guard: Mutex::new(Some(guard)),
+            is_away: AtomicBool::new(false),
         }
     }
 
@@ -71,7 +76,7 @@ impl Asks {
         let all = async {
             loop {
                 match once().await {
-                    Err(_) if begun.elapsed() < COMES_BACK && self.is_away().await => {
+                    Err(_) if begun.elapsed() < COMES_BACK && self.has_no_name().await => {
                         tokio::time::sleep(Duration::from_millis(200)).await;
                     }
                     answer => return answer,
@@ -84,8 +89,13 @@ impl Asks {
         done.unwrap_or_else(|_| Err("The guard doesn't answer.".into()))
     }
 
-    /// Nobody has its name on the bus right now.
-    async fn is_away(&self) -> bool {
+    /// Without it, nobody is anybody, and nobody can be asked.
+    pub fn is_away(&self) -> bool {
+        self.is_away.load(Ordering::Relaxed)
+    }
+
+    /// Nobody has it on the bus right now.
+    async fn has_no_name(&self) -> bool {
         let Ok(guard) = self.guard().await else {
             return true;
         };
@@ -102,9 +112,17 @@ impl Asks {
 
     /// `None` if it has ended, or nobody can tell.
     pub fn who(&self, process: &Arc<OwnedFd>) -> Option<Who> {
-        let who = self.ask_it(PATIENCE, async |guard| guard.who(process.as_ref()).await);
-        who.inspect_err(|e| tracing::info!("Nobody knows who that is: {e}"))
+        let who = self.ask_it(PATIENCE, async |guard| {
+            match guard.who(process.as_ref()).await {
+                // It has ended. That says nothing about the guard.
+                Err(doma_bus::Error::NotFound(_)) => Ok(None),
+                who => who.map(Some),
+            }
+        });
+        self.is_away.store(who.is_err(), Ordering::Relaxed);
+        who.inspect_err(|e| tracing::warn!("Nobody knows who that is: {e}"))
             .ok()
+            .flatten()
     }
 
     pub fn look(&self, process: &Arc<OwnedFd>) -> Option<String> {
