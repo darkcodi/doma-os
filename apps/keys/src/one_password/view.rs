@@ -305,7 +305,7 @@ fn password(same: &SameAs, state: &OnePassword) -> View {
 fn begins(same: &SameAs) -> View {
     let now = same.state.as_ref().map(|state| &state.now);
     let megabytes = |bytes: u64| bytes.div_ceil(1 << 20);
-    let share = |done: f64, all: f64| (all > 0.0).then(|| done / all);
+    let share = |done: f64, all: f64| (all > 0.0).then_some(done / all);
     let (words, done) = match now {
         Some(Now::Fetches { done, all }) => (
             format!(

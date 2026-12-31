@@ -457,3 +457,26 @@ fn above_a_field_what_comes_first_stays_the_lowest() {
     list.go(&offer, 1);
     assert_eq!(list.at, Some(2));
 }
+
+#[test]
+fn only_1password_that_waits_for_the_owner_asks_what_is_in_front() {
+    let mut trial = trial();
+    let status = |one_password| {
+        Keys::Status(doma_keys::Status {
+            state: doma_keys::State::Open,
+            one_password,
+            ..doma_keys::Status::default()
+        })
+    };
+    // Whoever has the window open sees it there, and it is said only once.
+    let mut own = front(1);
+    own.window.as_mut().unwrap().app = "keys".into();
+    for standing in [Standing::Same, Standing::WantsYou, Standing::Looks] {
+        trial.says(status(standing));
+    }
+    let done = Done::new(IS_LOOKING, Ok(&own));
+    trial.desk.from_desktop(&ToProgram::Done(done));
+    trial.says(status(Standing::WantsYou));
+    trial.desk.pass(ANSWERS + FIRST);
+    assert!(!trial.has_list());
+}

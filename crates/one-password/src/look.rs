@@ -452,6 +452,8 @@ fn vaults(list: &List, left_out: &BTreeSet<String>) -> Vec<Vault> {
             items: 0,
             is_own: list.own.iter().any(|own| own == line.key.vault()),
             is_left_out: left_out.contains(line.key.vault()),
+            // The number of an account is that of its own vault, which gets what is new.
+            takes_new: line.key.vault() == list.account,
         });
         vault.items += 1;
     }

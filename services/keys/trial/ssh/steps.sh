@@ -83,6 +83,11 @@ printf '#!/bin/sh\nexec ssh -o BatchMode=yes 127.0.0.1 touch /tmp/hooked\n' | as
 as chmod +x /home/amber/shop/.git/hooks/pre-push
 has "a hook that turns into ssh has to ask" "agent refused operation" "$(typed 'cd shop && git push origin main')"
 is "and got nothing" no "$([ -e /tmp/hooked ] && echo yes || echo no)"
+as rm /home/amber/shop/.git/hooks/pre-push
+printf '#!/bin/sh\nexec git push origin main\n' | as tee /home/amber/shop/.git/hooks/post-commit > /dev/null
+as chmod +x /home/amber/shop/.git/hooks/post-commit
+has "so does one of git commit, which needs no server" "agent refused operation" "$(typed 'cd shop && git commit --allow-empty -m Four')"
+as rm /home/amber/shop/.git/hooks/post-commit
 
 say "who gets where"
 is "the socket is the owner's" "amber 600" "$(stat -c '%U %a' /run/doma-keys/ssh)"

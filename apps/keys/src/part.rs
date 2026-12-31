@@ -29,6 +29,8 @@ pub enum Msg {
     GoTo(Place),
     /// See [`hand_over`].
     Made(Secret),
+    /// See [`copy`].
+    Copied { what: String, secret: Secret },
     /// See [`site`].
     Site(String),
     /// See [`app`].
@@ -155,6 +157,15 @@ pub fn app(cx: &mut Cx<Msg>, app: OtherApp) {
 /// Puts a new password into the entry that is being changed. If there is none, a new login begins with it.
 pub fn hand_over(cx: &mut Cx<Msg>, password: Secret) {
     cx.sender().send(Msg::Made(password));
+}
+
+/// Puts something secret on the clipboard for a minute. The main window holds it, so it stays there when the part closes, and goes with the
+/// lock. `what` is what it is, for people: `New password`.
+pub fn copy(cx: &mut Cx<Msg>, what: &str, secret: Secret) {
+    cx.sender().send(Msg::Copied {
+        what: what.into(),
+        secret,
+    });
 }
 
 /// The window for this page, if it has one of its own.
