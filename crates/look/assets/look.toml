@@ -1157,7 +1157,7 @@ about = 132                 # how high the text about the chosen one is
 
 [size.keys]                 # Doma Keys
 window = [752, 498]
-least = [640, 380]
+least = [640, 373]
 side = 158                  # the tree at the left
 side-apps = 168             # and with the passwords of apps
 side-range = [100, 300]
