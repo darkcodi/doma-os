@@ -12,20 +12,24 @@ use doma_key_programs::git::{self, Told, Work};
 use doma_key_programs::keys::{Key, checksum, public_of, tidy};
 use doma_key_programs::look::{Look, Place};
 use doma_key_programs::{hosts, look};
-use doma_keys::door::{Heard, Peer};
+use doma_keys::door::{self, Heard, Peer};
 use doma_keys::{Asker, Core, Event, Id, Kind, NewEntry, Row, Secret, Server, Use, field, host};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::{Arc, Weak};
-use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-/// So many programs at the same time. After that, the one that came first has to go: one that is asked about never waits that long.
+/// So many programs at the same time. After that, the one that came first and wants nothing right now has to go.
 const MOST: usize = 128;
+/// So many lines about other computers come into the log for one `ssh -A`, and so many are remembered.
+const MOST_LINES: usize = 8;
+const MOST_REFUSED: usize = 256;
 /// Somebody has just typed the password.
 const OPENS: Duration = Duration::from_secs(5);
 /// Where Git finds which key signs, for everybody to read.
@@ -35,37 +39,70 @@ pub const FOR_GIT: &str = "/run/doma-keys-git";
 pub fn serve(listener: UnixListener, core: Arc<dyn Core>) -> io::Result<()> {
     // Here the program speaks first. Each connection has this from its listener, so the kernel says of its very first message who has sent it.
     rustix::net::sockopt::set_socket_passcred(&listener, true)?;
-    let mut open: VecDeque<Weak<UnixStream>> = VecDeque::new();
-    for stream in listener.incoming() {
-        let stream = match stream {
-            Err(error) if error.kind() == io::ErrorKind::ConnectionAborted => continue,
-            stream => Arc::new(stream?),
-        };
-        open.retain(|stream| stream.strong_count() > 0);
-        if open.len() >= MOST
-            && let Some(first) = open.pop_front().and_then(|first| first.upgrade())
-        {
-            let _ = first.shutdown(std::net::Shutdown::Both);
+    let mut open: VecDeque<(Weak<UnixStream>, Arc<AtomicBool>)> = VecDeque::new();
+    let refused = Arc::new(Refused::default());
+    loop {
+        let stream = Arc::new(door::next(&listener)?);
+        open.retain(|(stream, _)| stream.strong_count() > 0);
+        if open.len() >= MOST {
+            let idle = open
+                .iter()
+                .position(|(_, busy)| !busy.load(Ordering::Relaxed));
+            // The guard lets far fewer questions wait, so this is somebody who only wants to be in the way.
+            let Some(idle) = idle.and_then(|at| open.remove(at)) else {
+                continue;
+            };
+            if let Some(idle) = idle.0.upgrade() {
+                let _ = idle.shutdown(std::net::Shutdown::Both);
+            }
         }
-        open.push_back(Arc::downgrade(&stream));
-        let core = core.clone();
-        thread::Builder::new().name("ssh".into()).spawn(move || {
+        let is_busy = Arc::new(AtomicBool::new(false));
+        open.push_back((Arc::downgrade(&stream), is_busy.clone()));
+        let (core, refused) = (core.clone(), refused.clone());
+        door::begin("ssh", move || {
             let Ok(peer) = Peer::of(&stream) else { return };
             let program = Program {
                 core: &*core,
                 peer: &peer,
+                refused: &refused,
+                is_busy: &is_busy,
+                said_no: RefCell::default(),
             };
             // Whoever hangs up has heard enough, and whoever sends nonsense gets no answer.
             let _ = Talk::default().run(Heard::new(&stream, &peer), &program);
-        })?;
+        });
     }
-    Ok(())
 }
 
 /// Whoever is at the other end.
 struct Program<'a> {
     core: &'a dyn Core,
     peer: &'a Peer,
+    refused: &'a Refused,
+    is_busy: &'a AtomicBool,
+    /// The servers at which this `ssh` has heard a no.
+    said_no: RefCell<Vec<Option<Vec<u8>>>>,
+}
+
+/// What other computers wanted over `ssh -A`: the `ssh` here, and the line. They can ask as often as they want and in any number of ways, and
+/// the log only has room for so much. Its older lines have to stay.
+#[derive(Default)]
+struct Refused(Mutex<VecDeque<((i32, u64), Use)>>);
+
+impl Refused {
+    fn is_new(&self, by: &Asker, what: &Use) -> bool {
+        let run = by.run().unwrap_or_default();
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let own = all.iter().filter(|(other, _)| *other == run);
+        if own.clone().any(|(_, other)| other == what) || own.count() >= MOST_LINES {
+            return false;
+        }
+        all.push_back((run, what.clone()));
+        if all.len() > MOST_REFUSED {
+            all.pop_front();
+        }
+        true
+    }
 }
 
 /// The names under which [`Core::takes`] keeps where an entry was used. A server alone is its checksum.
@@ -149,6 +186,7 @@ impl Program<'_> {
         let is_new = self.core.takes(&used_at(user, &server, &row.id)).is_none();
         Server {
             is_proven: name.is_some(),
+            is_another: name.is_none() && hosts::is_built_in(said),
             is_new,
             // A key that somebody else may have put there asks once at each server, also if the owner has typed it.
             is_meant: is_meant && !(is_new && !row.shared.is_empty()),
@@ -195,8 +233,11 @@ impl Program<'_> {
     }
 
     fn signature(&self, seen: &Seen, purpose: &str, hash: &str, sum: &[u8], id: &Id) -> Use {
-        let signed = (purpose == "git").then(|| git::signed(&seen.look.text(), hash, sum));
-        let signed = signed.flatten();
+        if purpose != "git" {
+            let purpose = purpose.into();
+            return Use::SignOther { purpose };
+        }
+        let signed = git::signed(&seen.look.text(), hash, sum);
         // Where this key has pushed for this project. A permission to push there covers this.
         let server = seen.look.meant.iter().find_map(|place| {
             let keys = hosts::keys(&place.host, &place.keys);
@@ -239,7 +280,102 @@ impl Program<'_> {
             user,
             from: from.unwrap_or_else(|| "another computer".into()),
         };
-        self.core.refuse(by, id, &what);
+        if self.refused.is_new(by, &what) {
+            self.core.refuse(by, id, &what);
+        }
+    }
+
+    fn decide(&self, asked: &Asked) -> Option<Key> {
+        let (by, seen) = self.who()?;
+        let mut rows = self.rows().into_iter();
+        let is_it = |row: &Row| public_of(&row.public_key).as_deref() == Some(asked.key);
+        let row = rows.find(is_it)?;
+        if !asked.through.is_empty() {
+            self.refuse(&by, &seen, asked, &row.id);
+            return None;
+        }
+        let what = match asked.what {
+            agent::Use::SignIn { user, server } => {
+                if self.said_no.borrow().contains(server) {
+                    return None;
+                }
+                self.sign_in(&by, &seen, server.as_deref(), user, &row)
+            }
+            agent::Use::Signature { purpose, hash, sum } => {
+                self.signature(&seen, purpose, hash, sum, &row.id)
+            }
+        };
+        let used = self.core.use_it(&by, &row.id, &what, &[field::PRIVATE_KEY]);
+        // After a no, `ssh` goes on with the next key that fits there. That would be the same question once more.
+        if let (Err(_), agent::Use::SignIn { server, .. }) = (&used, asked.what)
+            && by.who.programs.first().is_some_and(|one| one.name == "ssh")
+        {
+            self.said_no.borrow_mut().push(server.clone());
+        }
+        let values = used.ok()?;
+        let (_, private) = values.first()?;
+        let key = Key::from_file(private.reveal()).filter(|key| key.public == asked.key);
+        let Some(key) = key else {
+            tracing::warn!("The SSH key {} can't be used: it is damaged.", row.id);
+            return None;
+        };
+        if let Use::Push { server, user, .. }
+        | Use::Fetch { server, user, .. }
+        | Use::SignIn { server, user, .. } = &what
+            && server.is_proven
+        {
+            // `ssh` only asks for this once the server has said that it takes the key.
+            self.core.took(&server.key, &row.id);
+            self.core
+                .took(&used_at(user, &server.key, &row.id), &row.id);
+            if let Use::Push { .. } = what {
+                self.core
+                    .took(&pushed_to(user, &server.key, &row.id), &row.id);
+            }
+        }
+        Some(key)
+    }
+
+    fn put_in(&self, key: Key) -> bool {
+        // Whoever has the key may also know that it is there.
+        let is_here = |row: Row| public_of(&row.public_key).as_ref() == Some(&key.public);
+        if self.rows().into_iter().any(is_here) {
+            return true;
+        }
+        let Some((by, _)) = self.who() else {
+            return false;
+        };
+        // With `AddKeysToAgent yes`, every `ssh` brings the key that it has just used. Nobody would know why a window asks then.
+        let first = by.who.programs.first();
+        if first.is_none_or(|first| first.name != "ssh-add") {
+            return false;
+        }
+        let name = key.comment.rsplit('/').next().unwrap_or_default();
+        let name = doma_guard::clean(name, 60);
+        let title = if name.trim().is_empty() {
+            "SSH key"
+        } else {
+            name.trim()
+        };
+        let Some(file) = key.file() else { return false };
+        let mut entry = NewEntry::ssh_key(title, Secret::new(file.as_str()));
+        if tidy(&mut entry).is_err() {
+            return false;
+        }
+        let what = Use::Keep {
+            fields: vec![field::PRIVATE_KEY.into()],
+            changes: false,
+        };
+        let row = Row::of_new(&entry);
+        self.core.keep(&by, entry, false, &what, Some(&row)).is_ok()
+    }
+
+    /// While this runs, nobody closes the connection to make room for others.
+    fn busy<T>(&self, work: impl FnOnce() -> T) -> T {
+        self.is_busy.store(true, Ordering::Relaxed);
+        let done = work();
+        self.is_busy.store(false, Ordering::Relaxed);
+        done
     }
 }
 
@@ -285,82 +421,12 @@ impl Store for Program<'_> {
     }
 
     fn allow(&self, asked: &Asked) -> Option<Key> {
-        let (by, seen) = self.who()?;
-        let mut rows = self.rows().into_iter();
-        let is_it = |row: &Row| public_of(&row.public_key).as_deref() == Some(asked.key);
-        let row = rows.find(is_it)?;
-        if !asked.through.is_empty() {
-            self.refuse(&by, &seen, asked, &row.id);
-            return None;
-        }
-        let what = match asked.what {
-            agent::Use::SignIn { user, server } => {
-                self.sign_in(&by, &seen, server.as_deref(), user, &row)
-            }
-            agent::Use::Signature { purpose, hash, sum } => {
-                self.signature(&seen, purpose, hash, sum, &row.id)
-            }
-        };
-        let values = self
-            .core
-            .use_it(&by, &row.id, &what, &[field::PRIVATE_KEY])
-            .ok()?;
-        let (_, private) = values.first()?;
-        let key = Key::from_file(private.reveal()).filter(|key| key.public == asked.key);
-        let Some(key) = key else {
-            tracing::warn!("The SSH key {} can't be used: it is damaged.", row.id);
-            return None;
-        };
-        if let Use::Push { server, user, .. }
-        | Use::Fetch { server, user, .. }
-        | Use::SignIn { server, user, .. } = &what
-            && server.is_proven
-        {
-            // `ssh` only asks for this once the server has said that it takes the key.
-            self.core.took(&server.key, &row.id);
-            self.core
-                .took(&used_at(user, &server.key, &row.id), &row.id);
-            if let Use::Push { .. } = what {
-                self.core
-                    .took(&pushed_to(user, &server.key, &row.id), &row.id);
-            }
-        }
-        Some(key)
+        self.busy(|| self.decide(asked))
     }
 
     /// `ssh-add FILE`. The file stays where it is, because only the window can know that the key works from here.
     fn keep(&self, key: Key) -> bool {
-        // Whoever has the key may also know that it is there.
-        let is_here = |row: Row| public_of(&row.public_key).as_ref() == Some(&key.public);
-        if self.rows().into_iter().any(is_here) {
-            return true;
-        }
-        let Some((by, _)) = self.who() else {
-            return false;
-        };
-        // With `AddKeysToAgent yes`, every `ssh` brings the key that it has just used. Nobody would know why a window asks then.
-        let first = by.who.programs.first();
-        if first.is_none_or(|first| first.name != "ssh-add") {
-            return false;
-        }
-        let name = key.comment.rsplit('/').next().unwrap_or_default();
-        let name = doma_guard::clean(name, 60);
-        let title = if name.trim().is_empty() {
-            "SSH key"
-        } else {
-            name.trim()
-        };
-        let Some(file) = key.file() else { return false };
-        let mut entry = NewEntry::ssh_key(title, Secret::new(file.as_str()));
-        if tidy(&mut entry).is_err() {
-            return false;
-        }
-        let what = Use::Keep {
-            fields: vec![field::PRIVATE_KEY.into()],
-            changes: false,
-        };
-        let row = Row::of_new(&entry);
-        self.core.keep(&by, entry, false, &what, Some(&row)).is_ok()
+        self.busy(|| self.put_in(key))
     }
 }
 
@@ -394,7 +460,7 @@ pub fn settings(core: Arc<dyn Core>, folder: &Path) {
     }
 }
 
-/// `config` and `signers`. Git can sign with one key, which is the one that was chosen last.
+/// `config` and `signers`. Git can sign with one key. If the box of several is on, it is the one that has changed last.
 fn for_git(rows: &[Row], folder: &Path) -> Option<(String, String)> {
     let mut signing: Vec<&Row> = rows
         .iter()

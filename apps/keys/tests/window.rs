@@ -183,6 +183,28 @@ fn what_is_copied_leaves_the_clipboard_after_a_minute() {
     app.wait_until("the code is copied", |app| app.clipboard().len() == 6);
 }
 
+/// Somebody makes a password, copies it, closes the generator and goes to the page.
+#[test]
+fn a_new_password_stays_on_the_clipboard_without_its_window() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    app.invoke(MAIN, "keys.generator", "click", None).unwrap();
+    app.click("generator.copy");
+    let new = app.node("generator.password").name.clone();
+    app.wait_until("it is copied", |app| *app.clipboard() == new);
+    app.click("generator.close");
+    assert!(!app.has("generator.copy"));
+    assert_eq!(*app.clipboard(), new);
+    assert_eq!(
+        app.node("keys.status").name,
+        "New password is on the clipboard for one minute"
+    );
+    app.from_desktop(&ToProgram::Lock {
+        state: LockState::Covered,
+    });
+    assert_eq!(app.clipboard(), "");
+}
+
 #[test]
 fn nothing_is_left_once_it_is_locked() {
     for by_the_screen in [false, true] {

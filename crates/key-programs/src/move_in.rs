@@ -7,7 +7,7 @@
 
 use crate::agent::{Asked, Server, Store, Talk};
 use crate::hosts;
-use crate::keys::{Key, kind_of, public_of, tidy};
+use crate::keys::{Key, checksum, kind_of, public_of, tidy};
 use crate::wire::Reader;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use doma_keys::{Client, Id, NewEntry, Refusal, Secret, Status, field};
@@ -291,6 +291,35 @@ impl Resolved {
         Some(value.as_str()).filter(|value| *value != "none")
     }
 
+    /// Why `ssh` doesn't find a key in Doma Keys here. 1Password, for example, has people write its own agent into these settings.
+    fn asks_elsewhere(&self, own: Option<&Path>) -> Option<String> {
+        const VARIABLE: &str = "SSH_AUTH_SOCK";
+        let mut lines = self.lines.iter();
+        let named = lines.find(|(name, _)| name == "identityagent");
+        let named = named
+            .map(|(_, agent)| agent.as_str())
+            .filter(|agent| ![VARIABLE, "$SSH_AUTH_SOCK"].contains(agent));
+        let of_the_session = std::env::var(VARIABLE).unwrap_or_default();
+        let agent = named.unwrap_or(&of_the_session);
+        if own.is_some_and(|own| own == Path::new(agent)) {
+            return None;
+        }
+        Some(match (named, agent) {
+            (Some(agent), _) => format!(
+                "Your settings in ~/.ssh/config send ssh to another agent: IdentityAgent {}. Take that line out, and move the key in again.",
+                doma_guard::clean(agent, 120)
+            ),
+            (None, "") => {
+                "ssh finds Doma Keys once you sign in again. Move the key in again after that."
+                    .into()
+            }
+            (None, agent) => format!(
+                "ssh asks another agent on this computer, {}, and that one doesn't have the key.",
+                doma_guard::clean(agent, 120)
+            ),
+        })
+    }
+
     /// Without the owner's settings, or `ssh` would also try the files that they name.
     fn options(&self) -> Vec<String> {
         let mut options = vec!["-F".to_owned(), "/dev/null".into()];
@@ -346,10 +375,17 @@ pub fn move_in(
     if found.needs_passphrase && passphrase.is_none() {
         return Err("This key has a passphrase. Type it once, and never again after that.".into());
     }
+    let before = key_in(&found.file);
     let key = read(&found.file, passphrase)?;
     let own = fs::read_to_string(home.join(format!("{OWN}.pub"))).unwrap_or_default();
     if found.file == home.join(OWN) || public_of(&own).as_ref() == Some(&key.public) {
         return Err("This is Doma's own key for your profile. It always stays in its file.".into());
+    }
+    let file = short(home, &found.file);
+    if !is_free_for(&key, &public_half(&found.file)) {
+        return Err(format!(
+            "{file}.pub belongs to another key. ssh finds this one by that file once it is in Doma Keys, so give that file another name first."
+        ));
     }
     let places: Vec<(String, Resolved)> = found
         .servers
@@ -380,9 +416,16 @@ pub fn move_in(
         waits_for_words: false,
         said: String::new(),
     };
-    let file = short(home, &found.file);
     let mut results = Vec::new();
     let agent = doma_keys::door::folder().map(|folder| folder.join("ssh"));
+    // `any.invalid` never exists. It has what the owner's settings say for all servers.
+    let general = || Some(("any.invalid".to_owned(), Resolved::of("any.invalid")?));
+    let general = if places.is_empty() { general() } else { None };
+    let mut asked = places.iter().chain(&general);
+    if let Some(why) = asked.find_map(|(_, place)| place.asks_elsewhere(agent.as_deref())) {
+        moved.said = format!("The key is in Doma Keys, and {file} stays, too. {why}");
+        return Ok(moved);
+    }
     for (name, place) in &places {
         let tried = match &agent {
             Some(agent) => at_server(agent, name, place, &key),
@@ -425,6 +468,13 @@ pub fn move_in(
         };
         return Ok(moved);
     }
+    // Trying it took a while. What is in the file now could be another key, and nobody else would have that one.
+    if key_in(&found.file).as_ref() != before.as_ref() {
+        moved.said = format!(
+            "The key is in Doma Keys. {file} has changed meanwhile, so it stays. Look at what is in it now."
+        );
+        return Ok(moved);
+    }
     fs::remove_file(&found.file).map_err(|error| {
         format!("The key is in Doma Keys, but {file} can't be removed: {error}.")
     })?;
@@ -437,14 +487,35 @@ fn sentence(refusal: Refusal) -> String {
     refusal.to_string()
 }
 
-/// `ssh` finds a key that isn't in a file any more by its public half.
+/// What is in this file, by its checksum.
+fn key_in(file: &Path) -> Option<String> {
+    let text = zeroize::Zeroizing::new(fs::read(file).ok()?);
+    Some(checksum(&text))
+}
+
+/// Whether the public half of this key is there, or can be.
+fn is_free_for(key: &Key, path: &Path) -> bool {
+    match fs::read_to_string(path) {
+        Ok(text) => text.trim().is_empty() || public_of(&text).as_ref() == Some(&key.public),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// `ssh` finds a key that isn't in a file any more by its public half. So that half is on the disk before the other one goes.
 fn leave_public_half(file: &Path, key: &Key, name: &str) -> io::Result<()> {
     let path = public_half(file);
     let there = fs::read_to_string(&path).unwrap_or_default();
     if public_of(&there).as_ref() == Some(&key.public) {
         return Ok(());
     }
-    fs::write(&path, format!("{} {name}\n", key.line()))
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let mut draft = tempfile::NamedTempFile::new_in(folder)?;
+    writeln!(draft, "{} {name}", key.line())?;
+    let draft_file = draft.as_file();
+    draft_file.set_permissions(fs::Permissions::from_mode(0o644))?;
+    draft_file.sync_all()?;
+    draft.persist(&path)?;
+    File::open(folder)?.sync_all()
 }
 
 /// Signs in with nothing but this key, and only out of Doma Keys.

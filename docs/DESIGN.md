@@ -189,6 +189,18 @@ When a `git push` or **Push** in [Your changes](#your-changes) would take [a key
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the list, and the ordinary window after **Show the line**)
 
+### A login in Firefox
+
+A click in a field to sign in with opens a list right below it, in the look of a drop-down. It is a window of Doma, so no page can cover or change it. How it works is in [Doma Keys](DOMA_KEYS.md#firefox).
+
+- **The first line says for which site it is:** *For shop.example*, in soft letters. Compare it with what is in front of you. Below are your logins with a key, passkeys with a fingerprint, and after a line **New password…** and **Open Doma Keys**. A login of a site above has that in brackets: *sam (example.org)*.
+- **The first row is marked,** and Enter takes it. The arrows go through the list, and the pointer marks what is below it. The field keeps the keyboard: whoever types on doesn't have to close anything.
+- **Without room below the field,** the list is above it. With the key in the toolbar, it opens at the pointer.
+- **In a field for a new password,** the list opens also if you have no login there.
+- **While Doma Keys is locked,** it has one row: **Unlock Doma Keys…**
+
+**After a sign-in,** a balloon asks *Save this login?*, with **Save** and **Not for this site**: *sam at npmjs.com, in Doma Keys. Firefox fills it in next time.* If another password is there, it asks *Change this login?*, and **Replace…** opens a list at the pointer with one row, *Replace the password of sam*.
+
 ### Keys with a picture
 
 Keys do what their picture shows, on a laptop as on any other keyboard. They work in an app that fills the screen and while a menu is open.

@@ -74,6 +74,8 @@ struct Done {
     changed: usize,
     same: usize,
     deleted: usize,
+    /// Entries of an encrypted copy that don't open.
+    unread: usize,
     left_out: usize,
     /// How many entries say **File in 1Password**.
     with_files: usize,
@@ -255,6 +257,7 @@ impl Import {
             changed: 0,
             same: 0,
             deleted: 0,
+            unread: 0,
             left_out: comes.left_out.len(),
             with_files: with_files.count(),
         });
@@ -272,6 +275,7 @@ impl Import {
                 changed,
                 same,
                 deleted,
+                unread,
             }) => {
                 let done = self.done.take();
                 let done = done.unwrap_or(Done {
@@ -280,6 +284,7 @@ impl Import {
                     changed,
                     same,
                     deleted,
+                    unread,
                     left_out: 0,
                     with_files: 0,
                 });
@@ -288,6 +293,7 @@ impl Import {
                     changed,
                     same,
                     deleted,
+                    unread,
                     ..done
                 });
                 self.copy = None;

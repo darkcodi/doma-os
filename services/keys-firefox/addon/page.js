@@ -6,6 +6,8 @@ const TYPES = ["text", "email", "tel", "password", "url", "number"];
 // The last field that somebody used: `field`, the `fields` around it, and the number of the two.
 let now = null;
 let forms = 0;
+// Tells this page from the next one in the same tab.
+const own = crypto.randomUUID();
 
 const say = (message) => browser.runtime.sendMessage(message).catch(() => {});
 const inner = (element) => element?.openOrClosedShadowRoot;
@@ -36,19 +38,25 @@ function shows(field) {
   return box.width >= 20 && box.height >= 8 && field.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 }
 
-// Whether somebody can see it, and nothing is over its middle.
+// Whether somebody can see it, and nothing is over its middle. Or it is further up or down on the page, where they get by scrolling.
 function seen(field) {
   if (!shows(field)) return false;
   const box = field.getBoundingClientRect();
-  return field.contains(field.getRootNode().elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const isAside = y < 0 || y >= innerHeight;
+  if (isAside && x >= 0 && x < innerWidth) return y + scrollY >= 0 && y + scrollY < document.scrollingElement?.scrollHeight;
+  return field.contains(field.getRootNode().elementFromPoint(x, y));
 }
+
+// Half a letter at the end would make the whole message unreadable for the service.
+const short = (text) => text.slice(0, 80).toWellFormed();
 
 const about = (field) => ({
   type: field.type,
-  autocomplete: field.autocomplete,
-  name: field.name.slice(0, 80),
-  id: field.id.slice(0, 80),
-  label: (field.labels?.[0]?.innerText ?? field.ariaLabel ?? field.placeholder ?? "").slice(0, 80),
+  autocomplete: short(field.autocomplete),
+  name: short(field.name),
+  id: short(field.id),
+  label: short(field.labels?.[0]?.innerText ?? field.ariaLabel ?? field.placeholder ?? ""),
   filled: field.value !== "",
   seen: seen(field),
 });
@@ -121,7 +129,7 @@ browser.runtime.onMessage.addListener((message) => {
   } else if (message.do === "watch" && now?.form === message.form) {
     watch(now.field);
   } else if (message.do === "look") {
-    return Promise.resolve({ origin: location.origin, password: asksForPassword() });
+    return Promise.resolve({ own, origin: location.origin, password: asksForPassword() });
   } else if (message.do === "ask" && isInUse()) {
     const field = innermost(document.activeElement) ?? [...inputs(document)].find((one) => one.type === "password" && seen(one));
     if (!field) return;
@@ -160,8 +168,10 @@ function sent(root) {
   if (!fields.some((one) => one.value)) return;
   signing.at = performance.now();
   const form = ++forms;
-  say({ ask: "sent", form, fields: fields.map(about), values: fields.map((one) => pack(one.value.slice(0, 1000))) });
-  if (!fields.some((one) => one.type === "password" && one.value)) return;
+  // Without a password, it is only the name, and the next page asks for the rest.
+  const follows = fields.some((one) => one.type === "password" && one.value);
+  say({ ask: "sent", form, own, follows, fields: fields.map(about), values: fields.map((one) => pack(one.value.slice(0, 1000))) });
+  if (!follows) return;
   // Whether the site takes it: no field for a password is there any more, and none comes back. Another page is up to `background.js`.
   let taken = false;
   for (const seconds of [1, 2, 4, 8, 16, 30]) setTimeout(() => {

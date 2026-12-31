@@ -36,7 +36,7 @@ use std::time::Duration;
 /// What opens it.
 pub const PASSWORD: &str = "amber";
 
-/// What an encrypted copy of this one is.
+/// What an encrypted copy of this one is. Each letter behind it is an entry that doesn't open.
 const SEALED_COPY: &[u8] = b"DOMA KEYS COPY 1\nmade-up";
 
 /// One value, since when, and from which computer. `None` if the field was taken away.
@@ -190,7 +190,12 @@ struct World {
     own_key: Option<String>,
     /// The time that a picture or a virtual screen has. `None`: the real one.
     clock: Option<Timestamp>,
+    /// So many values are left until the minute is over.
+    gives: Option<usize>,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
+    /// Every password that was in the list, also if its line was ignored.
+    leaks: Vec<Hint>,
+    ignored: Vec<Hint>,
     revealed: Vec<String>,
     last: u128,
 }
@@ -386,6 +391,11 @@ impl Fake {
 
     pub fn logged(&self) -> Vec<Line> {
         self.world().log.clone()
+    }
+
+    /// So many values, and then [`Refusal::TooOften`], as the service does it for a minute. `None`: as many as somebody wants.
+    pub fn gives_only(&self, values: Option<usize>) {
+        self.world().gives = values;
     }
 
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
@@ -863,6 +873,11 @@ impl Core for Fake {
     fn click(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        match &mut world.gives {
+            Some(0) => return Err(Refusal::TooOften),
+            Some(left) => *left -= 1,
+            None => {}
+        }
         let row = world.item(id)?.row();
         world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         world.values(id, fields, by)
@@ -1192,7 +1207,11 @@ impl Core for Fake {
                 return Ok(Reply::Files(Files(files.collect())));
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
-            Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
+            Request::FoundLeaks => return Ok(Reply::Hints(world.leaks.clone())),
+            Request::Ignore { hints } => {
+                world.hints.retain(|other| !hints.contains(other));
+                world.ignored.extend(hints);
+            }
             Request::KeepDraft { draft } => {
                 world.draft = draft;
                 world.drafts += 1;
@@ -1207,10 +1226,15 @@ impl Core for Fake {
                     .find(|item| item.plain(field::TITLE) == "Library");
                 let id = library.map(|item| item.id.clone());
                 if id.is_some() && !answer.is_empty() {
-                    world.hints.push(Hint {
+                    let leak = Hint {
                         id,
                         about: About::Leaked(3),
-                    });
+                    };
+                    // As the service does it: a new look doesn't show again what the owner has ignored.
+                    if !world.ignored.contains(&leak) {
+                        world.hints.push(leak.clone());
+                    }
+                    world.leaks = vec![leak];
                 }
             }
             Request::Import { entries } => {
@@ -1255,22 +1279,24 @@ impl Core for Fake {
                     changed,
                     same,
                     deleted,
+                    unread: 0,
                 });
             }
             Request::BringCopy { file, words } => {
                 if words.reveal().split_whitespace().count() != 24 {
                     return Err(Refusal::WrongWords);
                 }
-                if file.0 != SEALED_COPY {
+                let Some(damage) = file.0.strip_prefix(SEALED_COPY) else {
                     let why = "This isn't an encrypted copy of Doma Keys.";
                     return Err(Refusal::Other(why.into()));
-                }
+                };
                 let same = world.items.len();
                 return Ok(Reply::Imported {
                     new: 0,
                     changed: 0,
                     same,
                     deleted: 0,
+                    unread: damage.len(),
                 });
             }
             Request::Export { how } => {

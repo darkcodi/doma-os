@@ -15,6 +15,9 @@ use zbus::Variant;
 const ICON: &str = "key";
 /// The names of the buttons on the bus begin with this, before their number.
 const BUTTON: &str = "row-";
+const NAME: &str = "org.freedesktop.Notifications";
+/// Why one has closed: somebody has clicked its x, or one of its buttons.
+const BY_SOMEBODY: u32 = 2;
 
 /// One that shows. It closes when this is dropped.
 pub struct Balloon {
@@ -41,10 +44,6 @@ trait Notifications {
         time: i32,
     ) -> zbus::Result<u32>;
     fn close_notification(&self, id: u32) -> zbus::Result<()>;
-    #[zbus(signal)]
-    fn action_invoked(&self, id: u32, action: String) -> zbus::Result<()>;
-    #[zbus(signal)]
-    fn notification_closed(&self, id: u32, reason: u32) -> zbus::Result<()>;
 }
 
 /// The title and the text. Names come from a website and from whoever has typed them.
@@ -125,9 +124,13 @@ async fn clicked(
 ) -> zbus::Result<Option<usize>> {
     let bus = zbus::Connection::session().await?;
     let balloons = NotificationsProxy::new(&bus).await?;
-    // Before it shows, so that no click gets lost.
-    let mut clicks = balloons.receive_action_invoked().await?;
-    let mut ends = balloons.receive_notification_closed().await?;
+    // Before it shows, so that no click gets lost. All of it in one stream: a balloon also closes after a click on its button, and that comes
+    // second.
+    let theirs = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(NAME)
+        .build()?;
+    let mut news = zbus::MessageStream::for_match_rule(theirs, &bus, None).await?;
     let shown = offer.choices.iter().enumerate();
     let buttons: Vec<String> = shown
         .filter_map(|(at, choice)| Some([format!("{BUTTON}{at}"), choice.words()?]))
@@ -139,32 +142,42 @@ async fn clicked(
     let hints = HashMap::from([("desktop-entry", Variant::from("keys"))]);
     let shows = balloons.notify("Doma Keys", 0, ICON, &title, &text, &buttons, hints, -1);
     let id = shows.await?;
+    let names = zbus::fdo::DBusProxy::new(&bus).await?;
+    let owner = names.get_name_owner(NAME.try_into()?).await?;
     let mut closed = closed;
     loop {
-        tokio::select! {
-            click = clicks.next() => {
-                let Some(click) = click else { return Ok(None) };
-                let click = click.args()?;
-                if click.id == id {
-                    let _ = balloons.close_notification(id).await;
-                    let row = click.action.strip_prefix(BUTTON);
-                    return Ok(row.and_then(|row| row.parse().ok()));
-                }
-            }
-            end = ends.next() => {
-                let Some(end) = end else { return Ok(None) };
-                // It waits in the list of the taskbar until the service gives up. Only somebody who has closed it means no.
-                const BY_SOMEBODY: u32 = 2;
-                let end = end.args()?;
-                if end.id == id && end.reason == BY_SOMEBODY {
-                    return Ok(None);
-                }
-            }
+        let message = tokio::select! {
+            message = news.next() => message,
             // The service doesn't wait any more.
             _ = &mut closed => {
                 balloons.close_notification(id).await?;
                 return Ok(None);
             }
+        };
+        let Some(message) = message else {
+            return Ok(None);
+        };
+        let message = message?;
+        let (header, body) = (message.header(), message.body());
+        if header.sender().is_none_or(|sender| *sender != *owner) {
+            continue;
+        }
+        match header.member().map(|member| member.as_str()) {
+            Some("ActionInvoked") => {
+                let (clicked, action): (u32, String) = body.deserialize()?;
+                if clicked == id {
+                    let _ = balloons.close_notification(id).await;
+                    let row = action.strip_prefix(BUTTON);
+                    return Ok(row.and_then(|row| row.parse().ok()));
+                }
+            }
+            // It waits in the list of the taskbar until the service gives up. Only somebody who has closed it means no.
+            Some("NotificationClosed")
+                if body.deserialize::<(u32, u32)>()? == (id, BY_SOMEBODY) =>
+            {
+                return Ok(None);
+            }
+            _ => {}
         }
     }
 }

@@ -161,13 +161,20 @@ pub fn open(path: &Path) -> Result<(File, Same), String> {
     Ok((file, same))
 }
 
-/// Deletes what was read, if it is still that. It doesn't go into the Trash, because it would lie around there.
+/// Deletes what was read, if it is still that. It doesn't go into the Trash, because it would lie around there. Behind a link, the file itself
+/// goes as well.
 pub fn delete(path: &Path, was: Same) -> Result<(), String> {
     let (_, same) = open(path)?;
     if same != was {
         return Err("Another file has this name now, so it stays.".into());
     }
-    std::fs::remove_file(path).map_err(|_| "This file can't be deleted.".into())
+    let failed = |_| "This file can't be deleted.".to_owned();
+    let real = path.canonicalize().map_err(failed)?;
+    std::fs::remove_file(&real).map_err(failed)?;
+    if path.is_symlink() {
+        std::fs::remove_file(path).map_err(failed)?;
+    }
+    Ok(())
 }
 
 /// Writes a file that only the owner can read, beside its place first. With `is_new`, one that is there already stays.
@@ -195,7 +202,7 @@ pub fn write(path: &Path, content: &[u8], is_new: bool) -> Result<(), String> {
         file.write_all(content)?;
         file.sync_all()?;
         match is_new {
-            true => std::fs::hard_link(&beside, path)?,
+            true => rename_to_new(&beside, path)?,
             false => std::fs::rename(&beside, path)?,
         }
         File::open(folder)?.sync_all()
@@ -205,6 +212,16 @@ pub fn write(path: &Path, content: &[u8], is_new: bool) -> Result<(), String> {
         let _ = std::fs::remove_file(&beside);
     }
     done
+}
+
+/// Never over a file that is there. A drive with FAT knows no second name for a file, and a few network drives don't know this kind of
+/// renaming. All of them know one of both.
+fn rename_to_new(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+        Err(rustix::io::Errno::INVAL) => std::fs::hard_link(from, to),
+        done => Ok(done?),
+    }
 }
 
 #[cfg(test)]
@@ -228,6 +245,13 @@ mod tests {
         let (_, was) = open(&file).unwrap();
         write(&file, b"two", false).unwrap();
         assert!(delete(&file, was).is_err());
+        let (_, was) = open(&file).unwrap();
+        delete(&file, was).unwrap();
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+        // The passwords are behind the link, and not in it.
+        let real = folder.path().join("real.csv");
+        write(&real, b"three", true).unwrap();
+        std::os::unix::fs::symlink(&real, &file).unwrap();
         let (_, was) = open(&file).unwrap();
         delete(&file, was).unwrap();
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);

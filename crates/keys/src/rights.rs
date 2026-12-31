@@ -301,6 +301,7 @@ pub fn may(role: Role, request: &Request) -> May {
         | Request::OldFiles
         | Request::LeakQuestions
         | Request::Leaked { .. }
+        | Request::FoundLeaks
         | Request::KeepDraft { .. }
         | Request::Draft
         | Request::Computers
