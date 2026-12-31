@@ -94,12 +94,18 @@ pub enum From {
     Added,
 }
 
-impl Computer {
-    pub fn new() -> Computer {
+impl Default for Computer {
+    fn default() -> Computer {
         Computer {
             folder: tempfile::tempdir().unwrap(),
             nix: Made::default(),
         }
+    }
+}
+
+impl Computer {
+    pub fn new() -> Computer {
+        Computer::default()
     }
 
     pub fn name(short: &str) -> String {
