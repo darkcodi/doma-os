@@ -29,15 +29,21 @@ pub struct AsRoot {
     pub columns: Columns,
 }
 
-/// Asks the guard. A virtual screen shows made-up entries, as it does with the journal.
+/// A virtual screen shows made-up entries, as it does with the journal. But its guard is the real one and knows what was refused there.
+fn is_made_up(journal: Journal, kind: Kind) -> bool {
+    let is_on_a_screen = || std::env::var_os("DOMA_SCREEN").is_some_and(|name| !name.is_empty());
+    matches!(journal, Journal::Pretended) && !(kind == Kind::File && is_on_a_screen())
+}
+
+/// Asks the guard.
 pub async fn read(journal: Journal, kind: Kind, now: ZonedDateTime) -> Result<Said, String> {
-    if let Journal::Pretended = journal {
+    if is_made_up(journal, kind) {
         return Ok(match kind {
             Kind::File => pretended_files(&now),
             _ => pretended(&now),
         });
     }
-    let said = |error: doma_bus::Error| error.to_string();
+    let said = |error: doma_bus::Error| error.sentence();
     let guard = Guard::system().await.map_err(said)?;
     Ok(Said {
         entries: guard.log(Some(kind)).await.map_err(said)?,
@@ -45,14 +51,14 @@ pub async fn read(journal: Journal, kind: Kind, now: ZonedDateTime) -> Result<Sa
     })
 }
 
-pub async fn take_back(journal: Journal, id: u64) -> Result<(), String> {
-    if let Journal::Pretended = journal {
+pub async fn take_back(journal: Journal, kind: Kind, id: u64) -> Result<(), String> {
+    if is_made_up(journal, kind) {
         return Ok(());
     }
     let taken = async { Guard::system().await?.take_back(id).await };
     taken
         .await
-        .map_err(|error: doma_bus::Error| error.to_string())
+        .map_err(|error: doma_bus::Error| error.sentence())
 }
 
 pub fn columns(kind: Kind) -> Columns {

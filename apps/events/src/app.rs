@@ -861,10 +861,10 @@ impl App for Viewer {
                     let grant = id
                         .strip_prefix(view::TAKE_BACK)
                         .and_then(|id| id.parse().ok());
-                    if let Some(grant) = grant {
-                        let journal = self.journal;
+                    if let (Some(grant), Some(root)) = (grant, &self.root) {
+                        let (journal, kind) = (self.journal, root.kind);
                         cx.spawn(async move {
-                            Msg::TakenBack(as_root::take_back(journal, grant).await)
+                            Msg::TakenBack(as_root::take_back(journal, kind, grant).await)
                         });
                     }
                 }

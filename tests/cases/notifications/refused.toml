@@ -12,6 +12,7 @@ echo secret > ~/.ssh/id_ed25519
 cp "$(command -v doma-fake)" ~/shop/target/debug/build/shop-0123456789abcdef/build-script-build
 cp "$(command -v bash)" ~/bin/claude
 cp "$(command -v bash)" ~/bin/cargo
+doma-fake guard-wish wait ssh-keys
 cd ~/shop
 ~/bin/claude -c '~/bin/cargo -c "target/debug/build/*/build-script-build guard-wish open ~/.ssh/id_ed25519; true"; true'
 ''']
@@ -37,5 +38,5 @@ timeout-ms = 20000
 
 [[expect]]
 do = "wait"
-target = { window = "events", id = "events.allowed" }
+target = { window = "events", id = "events.line.0" }
 timeout-ms = 20000

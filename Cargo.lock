@@ -1631,6 +1631,7 @@ dependencies = [
  "doma-activation-helper",
  "doma-boot-menu",
  "doma-bus",
+ "doma-guard",
  "doma-look",
  "doma-printing",
  "doma-profile",

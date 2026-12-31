@@ -5,7 +5,13 @@ fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["bash", "-c", "mkdir -p ~/.ssh && echo secret > ~/.ssh/id_ed25519"]
+command = ["bash", "-c", "mkdir -p ~/.ssh && echo secret > ~/.ssh/id_ed25519 && doma-fake guard-wish wait ssh-keys && touch ~/ready"]
+
+[[step]]
+do = "file"
+path = "~/ready"
+exists = true
+timeout-ms = 20000
 
 [[step]]
 do = "run"

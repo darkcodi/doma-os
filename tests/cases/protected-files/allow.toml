@@ -11,11 +11,15 @@ echo secret > ~/.ssh/id_ed25519
 cp "$(command -v doma-fake)" ~/bin/backup
 cp "$(command -v bash)" ~/bin/claude
 mkfifo ~/again
+doma-fake guard-wish wait ssh-keys
 exec ~/bin/claude -c '
 ~/bin/backup guard-wish open ~/.ssh/id_ed25519 > ~/first
 read -r line < ~/again
 ~/bin/backup guard-wish open ~/.ssh/id_ed25519 > ~/second.new
 mv ~/second.new ~/second
+read -r line < ~/again
+~/bin/backup guard-wish open ~/.ssh/id_ed25519
+echo "ended with $?" > ~/third
 read -r line < ~/again
 '
 ''']
@@ -63,14 +67,35 @@ echo > ~/again
 echo "ended with $?" > ~/stranger
 ''']
 
-[[expect]]
+[[step]]
 do = "file"
 path = "~/second"
 contains = "secret"
 timeout-ms = 20000
 
-[[expect]]
+[[step]]
 do = "file"
 path = "~/stranger"
+contains = "ended with 1"
+timeout-ms = 20000
+
+# Take back is in Event Viewer, too, and counts at once.
+[[step]]
+do = "click"
+target = { window = "events", name = "Take back" }
+
+[[step]]
+do = "wait"
+target = { window = "events", name = "Take back" }
+until = { gone = true }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "echo > ~/again"]
+
+[[expect]]
+do = "file"
+path = "~/third"
 contains = "ended with 1"
 timeout-ms = 20000
