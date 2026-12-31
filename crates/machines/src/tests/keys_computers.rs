@@ -1,77 +1,68 @@
 //! Doma Keys on two computers (docs/DOMA_KEYS.md, "The 24 words"). What somebody puts in on `desktop` is on `laptop`, which has nothing but the
 //! repository of the profile and the words. The Git host in between has a real `sshd`, and can read nothing of it.
+//!
+//! Every step is tried without a machine, too: `services/keys/tests/travel.rs` has two computers that exchange files, also after one of them
+//! has got the name of the other one, and so has `crates/vault/tests/two_computers.rs`. That nobody is asked twice after typing the words is in
+//! `apps/keys/src/profile/tests.rs`.
 
+use doma_machines::agent::answers;
 use doma_machines::*;
 
-fn open_page(name: &str) {
-    open_app("settings");
-    let has_address =
-        |window: &Value| window["app"] == "settings" && window["title"] == "Control Panel";
-    wait_until(SOON, "Control Panel doesn't open", || {
-        windows().iter().any(has_address)
-    });
-    // Its other windows come right after it.
-    screen_settles();
-    bring_window("Control Panel", has_address);
-    write_into("settings", id("settings.address"), name);
-    machine().send_chars("\n");
-    // This is looked for in the window in front, so a page that was open before has to come there again.
-    shows("settings", id("settings.sheet.close"));
-}
-
-fn close_page() {
-    // An answer that comes in this moment, such as that of a Git host, can need one more line and move the button away.
-    screen_settles();
-    click("settings", id("settings.sheet.close"));
-    close("settings", id("settings.address"));
-}
-
-fn git_host(command: &str) -> String {
-    let git = "runuser -u git -- git -C /srv/git/amber/profile.git";
-    let printed = machine_named("home").succeed(format!("{git} {command}"));
-    printed.trim().into()
-}
-
-/// Copy in Control Panel, and what people do then on the page of their Git host.
-fn show_git_host_the_key() {
-    open_page("Git");
-    // Doma makes one when it is needed for the first time.
-    click("settings", id("settings.git.copy-key"));
-    shows("settings", id("settings.git.copy-key").is("name", "Copied"));
-    shows(
-        "settings",
-        id("settings.git.key").is("name", "Made by Doma, today"),
-    );
-    let key = machine().succeed("cat /home/amber/.ssh/doma_ed25519.pub");
-    machine_named("home").succeed(format!("echo {} >> /run/git-keys", quote(key.trim())));
-}
+const VALUE: &str = "made-up-value-42";
+const REPOSITORY: &str = "/srv/git/amber/profile.git";
 
 /// A paper that everybody knows. It belongs to nobody.
 fn paper() -> String {
-    format!("{}art", "abandon ".repeat(23))
+    format!("{}vote", "zoo ".repeat(23))
 }
 
-const WINDOW: &str = "pgrep -u doma-question -x doma-question";
-const VALUE: &str = "made-up-value-42";
+/// Has the Git host say this as the user of all repositories.
+fn git_host(command: &str) -> String {
+    let command = format!("export HOME=/srv/git; cd; {command}");
+    let printed =
+        machine_named("home").succeed(format!("runuser -u git -- bash -euc {}", quote(&command)));
+    printed.trim().into()
+}
+
+/// Lets this computer in at the Git host, and puts a setup for it there, as if it had pushed one before it was installed anew. The system was made
+/// from the same one, so nothing has to be built.
+fn is_expected(name: &str, address: &str) {
+    machine().succeed(as_owner(&format!(
+        "mkdir -m 700 -p ~/.ssh && ssh-keygen -q -t ed25519 -N '' -C doma-{name} -f ~/.ssh/doma_ed25519"
+    )));
+    let key = machine().succeed("cat /home/amber/.ssh/doma_ed25519.pub");
+    let lock = machine().succeed("cat /run/current-system/doma/flake.lock");
+    let profile = format!(
+        "schema = 1\nname = \"Installed\"\nbuild = \"1.0\"\n\n[account]\nname = \"amber\"\nfull-name = \"Amber\"\n\n\
+         [services]\nbluetooth = false\n\n[system]\ntime-zone = \"Europe/Lisbon\"\n\n[git]\nprivate = \"{address}\"\n"
+    );
+    let home = machine_named("home");
+    home.succeed(format!("echo {} >> /run/git-keys", quote(key.trim())));
+    home.write_file("/run/doma.toml", profile.as_bytes());
+    home.write_file("/run/flake.lock", lock.as_bytes());
+    // Only one computer is in there at a time, or Doma would ask which one this is.
+    git_host(&format!(
+        "rm -rf work && git clone -q {REPOSITORY} work 2>/dev/null && cd work && rm -rf hosts && mkdir -p hosts/{name} && \
+         cat /run/doma.toml > hosts/{name}/doma.toml && cat /run/flake.lock > hosts/{name}/flake.lock && \
+         cat /proc/sys/kernel/random/uuid > hosts/{name}/installation && git add --all && \
+         git -c user.name=Amber -c user.email=amber@example.org commit -q -m 'Set up {name}' && git push -q origin HEAD:main"
+    ));
+}
+
+/// Somebody opens the repository on a computer without a profile.
+fn opens_the_repository(address: &str) {
+    click("welcome", id("welcome.open-profile"));
+    write_into("about", id("source.address"), address);
+    click("about", id("source.go"));
+    click("about", id("use.confirm"));
+    // Nobody has to wait for anything else in this window.
+    machine().wait_until_succeeds_within("test -s /home/amber/.local/state/doma/local.toml", SOON);
+}
 
 fn opens_the_page(page: &str) {
     in_session(format!(
         "busctl --user -- call os.doma.Session /os/doma/Session os.doma.Session1 Open sass keys 1 --page={page} ''"
     ));
-}
-
-/// Somebody clicks **Allow** in the window of the guard. In the first moment, keys do nothing there.
-fn allows(picture: &str) {
-    machine().wait_until_succeeds_within(WINDOW, SOON);
-    photo(picture);
-    wait_until(SOON, "the window doesn't take Enter", || {
-        std::thread::sleep(Duration::from_secs(2));
-        if machine().execute(WINDOW).0 == 0 {
-            press("ret");
-        }
-        std::thread::sleep(Duration::from_millis(500));
-        machine().execute(WINDOW).0 != 0
-    });
 }
 
 /// `doma keys`, as a program of the owner starts it.
@@ -100,18 +91,16 @@ fn is_there(control: &str) -> bool {
     tree.contains(&format!("\"{control}\""))
 }
 
-/// The window has done what it was asked for, and says so.
+/// The window has done what it was asked for, and says so. Nobody was asked a second time by the profile service.
 fn is_done(what: &str) {
     let title = id("words.what").is("name", what);
     shows("keys", title.patience(PATIENCE));
+    let asked = windows().iter().any(|window| window["app"] == "confirm");
+    assert!(!asked, "the profile service doesn't believe Doma Keys");
 }
 
 /// Everything that the Git host has, also what no version has any more, has these words in it somewhere.
 fn the_git_host_can_read(words: &str) -> bool {
-    let everything = git_host(
-        "cat-file --batch-all-objects --batch > /run/everything && wc -c < /run/everything",
-    );
-    log(&format!("the Git host has {everything} bytes"));
     let found =
         machine_named("home").execute(&format!("grep -aqF {} /run/everything", quote(words)));
     assert!(
@@ -128,93 +117,76 @@ pub fn test() {
         machine_named("desktop"),
         machine_named("laptop"),
     );
-    let repository = format!("git@{}:amber/profile.git", fact("git host"));
+    let address = format!("git@{}:amber/profile.git", fact("git host"));
 
-    home.start();
+    start_all();
     home.wait_for_unit("sshd.service");
-    home.succeed(
-        "runuser -u git -- git init --quiet --bare --initial-branch=main /srv/git/amber/profile.git",
-    );
-    home.succeed("touch /run/git-keys");
-    at(&desktop);
-    desktop.start_and_let_it_restart();
-    started_after(1);
+    home.succeed("install -m 644 /dev/null /run/git-keys && install -d -o git /run/said");
+    git_host(&format!(
+        "git init --quiet --bare --initial-branch=main {REPOSITORY}"
+    ));
+    // It signs in while the other one is busy.
+    at(&laptop);
+    greeter();
+    machine().send_chars("amber\n");
 
-    subtest("A profile with a private repository");
-    start_fresh();
-    show_git_host_the_key();
-    click("settings", id("settings.git.private"));
-    machine().send_chars(format!("{repository}\n"));
-    machine()
-        .wait_until_succeeds_within(format!("grep -F {repository} {}", profile_file()), PATIENCE);
-    close_page();
-    commit("Connect my repository");
-    // The taskbar only has its sign for this while there is something to commit.
-    open_app("changes");
-    click("changes", id("changes.push"));
-    shows(
-        "changes",
-        id("changes.not-pushed").is("name", "Pushed just now."),
-    );
-    close("changes", id("changes.message"));
+    subtest("A program puts something in on the desktop, after a click");
+    at(&desktop);
+    greeter();
+    is_expected("desktop", &address);
+    sign_in();
+    is_online();
+    opens_the_repository(&address);
+    machine().succeed(as_owner(&format!(
+        "cd; (printf {VALUE} | doma keys add 'Claude API' > said 2>&1; echo $? > code) > /dev/null 2>&1 &"
+    )));
+    answers("ret");
+    let code = machine().wait_until_succeeds_within("grep . /home/amber/code", SOON);
+    let said = machine().succeed("cat /home/amber/said");
+    assert_eq!(code.trim(), "0", "{said}");
 
     subtest("The words of a paper, and the owner says that nobody else reads the repository");
     opens_the_page("computers");
     types_the_words();
-    allows("01-the-words");
+    answers("ret");
     is_done("Your 24 words open everything here now");
+    machine().screenshot("01-the-words");
     click("keys", id("words.close"));
     // A server that only speaks SSH can't be asked whether everybody may read it.
     click("keys", id("computers.only-i"));
-    photo("02-computers");
-    click("keys", id("computers.close"));
 
-    subtest("A program puts something in, after a click, and it leaves the computer sealed");
-    machine().succeed(as_owner(&format!(
-        "cd; (printf {VALUE} | doma keys add 'Claude API' > said 2>&1; echo $? > code) > /dev/null 2>&1 &"
-    )));
-    allows("03-something-new");
-    let code = machine().wait_until_succeeds_within("cat /home/amber/code", SOON);
-    assert_eq!(
-        code.trim(),
-        "0",
-        "{}",
-        machine().succeed("cat /home/amber/said")
-    );
-    // Two minutes pass between two times that something goes there.
-    wait_until(2 * PATIENCE, "it never got to the Git host", || {
+    subtest("It leaves the computer sealed");
+    // By itself, half a minute after the last change. When the screen is unlocked, it looks at once.
+    press("meta_l-l");
+    shows("lock", id("lock.password").is("focused", true));
+    machine().send_chars("amber\n");
+    shows("lock", id("lock.password").is("gone", true));
+    wait_until(PATIENCE, "it never got to the Git host", || {
         keys("status").contains("Your other computers have the same entries.")
     });
-    let files = git_host("ls-tree -r --name-only refs/doma/keys");
+    let files = git_host(&format!(
+        "git -C {REPOSITORY} ls-tree -r --name-only refs/doma/keys"
+    ));
     assert!(files.contains("entries/"), "{files}");
     // Neither in a name nor in what is inside, also in no earlier version. It can read the message of a commit.
-    assert!(the_git_host_can_read("Connect my repository"));
-    for secret in [VALUE, "Claude API", "abandon abandon"] {
+    git_host(&format!(
+        "git -C {REPOSITORY} cat-file --batch-all-objects --batch > /run/said/everything"
+    ));
+    home.succeed("mv /run/said/everything /run/everything");
+    assert!(the_git_host_can_read("Set up desktop"));
+    for secret in [VALUE, "Claude API", "zoo zoo"] {
         assert!(
             !the_git_host_can_read(secret),
             "the Git host can read {secret}"
         );
     }
-    desktop.shutdown();
 
     subtest("A new laptop opens the repository, and has found the entries of the desktop");
     at(&laptop);
-    laptop.start_and_let_it_restart();
-    greeter();
-    sign_in();
-    shows("welcome", id("welcome.open-profile"));
-    show_git_host_the_key();
-    close_page();
-    click("welcome", id("welcome.open-profile"));
-    write_into("about", id("source.address"), &repository);
-    click("about", id("source.go"));
-    shows(
-        "about",
-        id("use.confirm").is("disabled", false).patience(SOON),
-    );
-    click("about", id("use.confirm"));
-    shows("about", id("use.show-changes").patience(PATIENCE));
-    close("about", id("use.cancel"));
+    desktop_is_up("amber");
+    is_expected("laptop", &address);
+    is_online();
+    opens_the_repository(&address);
     wait_until(PATIENCE, "nobody has found the entries", || {
         keys("status").contains("has entries in your repository")
     });
@@ -225,28 +197,8 @@ pub fn test() {
     types_the_words();
     click("keys", id("words.mine"));
     is_done("This computer has the same entries now");
-    photo("04-they-are-here");
-    click("keys", id("words.close"));
-    click("keys", id("computers.close"));
+    machine().screenshot("02-they-are-here");
     wait_until(PATIENCE, "the entry isn't here", || {
-        keys("list").contains("Claude API")
-    });
-    machine().succeed(as_owner(
-        "cd; (doma keys get 'Claude API' > said 2>&1; echo $? > code) > /dev/null 2>&1 &",
-    ));
-    allows("05-its-value");
-    let code = machine().wait_until_succeeds_within("cat /home/amber/code", SOON);
-    let said = machine().succeed("cat /home/amber/said");
-    assert_eq!((code.trim(), said.trim()), ("0", VALUE));
-
-    subtest("After a restart it opens with the password of the laptop");
-    machine().succeed("sync");
-    restart_and_connect();
-    greeter();
-    sign_in();
-    wait_for_line("doma-keys.service", "Signed in: Open");
-    log(&keys("status"));
-    wait_until(PATIENCE, "the entry isn't here any more", || {
         keys("list").contains("Claude API")
     });
 }

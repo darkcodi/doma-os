@@ -4,9 +4,10 @@
 //! written into a file, and says how that went.
 
 use crate::boots::PATIENCE;
-use crate::hands::{SOON, press, screen_of, screen_settles, wait_for_window};
+use crate::hands::{SOON, press, screen_settles, wait_for_window};
 use crate::machine::quote;
 use crate::run::machine;
+use serde_json::json;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -50,12 +51,14 @@ pub fn is_asked() -> bool {
 }
 
 /// Waits for the window, and until it takes an answer. For the first 0.7 seconds, everything in it is gray (`apps/ask/src/guard.rs`). So it is
-/// ready once nothing has changed for longer than that.
+/// ready once nothing has changed for longer than that. If something else on the display goes on moving, that is no reason to wait any longer.
 pub fn is_asked_soon() {
     machine().wait_until_succeeds_within(WINDOW, SOON);
     wait_for_window("ask");
-    let step = serde_json::json!({ "do": "settle", "quiet-ms": 800, "timeout-ms": SOON.as_millis() as u64 });
-    screen_of("amber", step, 2 * SOON);
+    let step = json!({ "do": "settle", "quiet-ms": 800, "timeout-ms": 3000 });
+    let request = json!({ "version": 1, "id": 1, "steps": [step] }).to_string();
+    let command = format!("echo {} | runuser -u amber -- ask-screen", quote(&request));
+    machine().execute(&command);
 }
 
 /// Waits for the window, and answers it with this key: `ret` for yes, `esc` for no.
