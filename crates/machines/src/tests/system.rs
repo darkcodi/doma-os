@@ -70,7 +70,9 @@ pub fn test() {
     subtest("The greeter keeps no passwords of apps");
     let greeter = "systemctl --user --machine=greeter@.host is-active";
     machine().wait_until_succeeds(format!("{greeter} default.target"));
-    machine().fail(format!("{greeter} oo7-daemon.service"));
+    for unit in ["oo7-daemon", "doma-keys-apps"] {
+        machine().fail(format!("{greeter} {unit}.service"));
+    }
 
     subtest("The owner signs in with the password from persistent storage");
     answer("login:", "amber");

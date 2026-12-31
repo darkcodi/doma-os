@@ -1146,6 +1146,31 @@ let
           true
         ];
       };
+    # A switch stops services of the owner that the new system doesn't have, and in the session in which Doma Keys arrives, oo7 has the
+    # passwords of all apps. So its unit is there, and nothing starts it.
+    apps-keep-their-passwords-while-oo7-leaves = {
+      expr =
+        let
+          user = plain.systemd.user;
+          starts = unit: unit.wantedBy ++ unit.requiredBy;
+        in
+        [
+          (starts user.services.oo7-daemon)
+          user.services.oo7-daemon.restartIfChanged
+          (lib.any (lib.hasInfix "oo7-server") (map toString plain.systemd.packages))
+          plain.security.pam.services.login.oo7.enable
+          (starts user.services.doma-keys-apps)
+          user.services.doma-keys-apps.unitConfig.ConditionUser
+        ];
+      expected = [
+        [ ]
+        false
+        true
+        false
+        [ ]
+        "amber"
+      ];
+    };
     a-profile-without-an-account = {
       expr =
         refused

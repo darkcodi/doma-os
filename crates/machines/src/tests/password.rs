@@ -24,31 +24,7 @@ fn as_amber(command: &str) -> String {
     )
 }
 
-/// Where Control Panel looks whether the passwords of apps have followed, as `apps/lock/src/saved.rs` finds it.
-fn looked_for_in() -> String {
-    let settings = wait_for_window("settings");
-    let environment =
-        machine().succeed(format!(r"tr '\0' '\n' < /proc/{}/environ", settings["pid"]));
-    let named = |name: &str| environment.lines().find_map(|line| line.strip_prefix(name));
-    let data = named("XDG_DATA_HOME=").map(String::from);
-    let data = data.or_else(|| Some(format!("{}/.local/share", named("HOME=")?)));
-    data.expect("Control Panel has no home folder") + "/keyrings/v1/"
-}
-
-/// Every file that oo7 has, wherever it is: its path, which file it is and when it was written, and what is in it.
-fn keyrings() -> Vec<[String; 3]> {
-    let found = machine().succeed(
-        r#"find /home/amber -name '*.keyring' | while read -r file; do
-             echo "$file|$(stat -c '%i %y' "$file")|$(sha256sum < "$file")"; done"#,
-    );
-    let parts = |line: &str| {
-        let mut parts = line.splitn(3, '|').map(String::from);
-        [(); 3].map(|()| parts.next().unwrap_or_default())
-    };
-    found.lines().map(parts).collect()
-}
-
-/// Waits until oo7 hands out what an app has saved. It opens its files with the password of the sign-in.
+/// Waits until Doma Keys hands out what an app has saved. The password of the sign-in opens it.
 fn has_saved(account: &str, password: &str) {
     let look_up = as_amber(&format!("secret-tool lookup account {account}"));
     machine().wait_until_succeeds_within(format!(r#"test "$({look_up})" = {password}"#), SOON);
@@ -104,11 +80,6 @@ pub fn test() {
 
     subtest("The second time, it is stored before the window says so");
     open_page("Users and Passwords");
-    let (folder, before) = (looked_for_in(), keyrings());
-    assert!(
-        !before.is_empty() && before.iter().all(|[path, ..]| path.starts_with(&folder)),
-        "Control Panel looks in {folder}, and oo7 has {before:?}"
-    );
     change("amber", NEW);
     shows(
         "settings",
@@ -125,15 +96,6 @@ pub fn test() {
         id("settings.users.ended.more").is("name", "It is stored for the next start, too."),
     );
     photo("03-done");
-    let after = keyrings();
-    for [path, written, inside] in &before {
-        let now = after.iter().find(|[now, ..]| now == path);
-        let [_, written_now, inside_now] = now.unwrap_or_else(|| panic!("{path} is gone"));
-        assert!(
-            written != written_now && inside != inside_now,
-            "{path} hasn't followed: {before:?}, {after:?}"
-        );
-    }
     // Nothing else may have to happen after these words.
     machine().crash();
     machine().start();

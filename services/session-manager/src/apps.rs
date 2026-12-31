@@ -102,6 +102,13 @@ impl Places {
         self.build.as_ref().is_some_and(in_build) || doma_beside::in_build(program).is_some()
     }
 
+    /// What an app in Electron needs to keep its passwords in Doma Keys. One that gets a room has another way, and `doma-room` knows it.
+    fn for_passwords(&self, program: &Path, room: &Option<InRoom>) -> Option<OsString> {
+        let needs =
+            room.is_none() && !self.is_domas(program) && doma_who::electron::runs_in(program);
+        needs.then(|| doma_who::electron::KEEPS_PASSWORDS.into())
+    }
+
     /// Expands `~/`, which is how Doma's programs write paths in the home folder.
     pub fn expand(&self, file: &str) -> OsString {
         match file.strip_prefix("~/") {
@@ -266,9 +273,10 @@ pub fn find(app: &str, files: &[String], places: &Places) -> Result<Vec<Launch>,
                     files: paths(&files),
                     ..InRoom::default()
                 });
+                let more = places.for_passwords(&program, &room);
                 vec![Launch {
                     program,
-                    arguments: files,
+                    arguments: more.into_iter().chain(files).collect(),
                     folder: None,
                     id: None,
                     room,
@@ -586,9 +594,13 @@ impl Entry {
                     root: self.root.clone(),
                     app_dir: self.app_dir.clone(),
                 });
+                let more = match self.terminal {
+                    true => None,
+                    false => places.for_passwords(&program, &room),
+                };
                 let mut launch = Launch {
                     program,
-                    arguments: words.collect(),
+                    arguments: more.into_iter().chain(words).collect(),
                     folder: self.folder.clone().filter(|folder| folder.is_dir()),
                     id: Some(id.to_owned()),
                     room,
@@ -1212,6 +1224,31 @@ mod tests {
         for app in ["two", "three"] {
             assert_eq!(room_of(&installed, app, &[]), None, "{app}");
         }
+    }
+
+    /// Electron doesn't know Doma, and would keep passwords in a file that every program can read.
+    #[test]
+    fn an_app_in_electron_hears_where_its_passwords_go() {
+        let installed = install(
+            &["electron", "signal", "gimp"],
+            &[
+                ("own/applications/signal.desktop", &entry("signal %U")),
+                ("own/applications/gimp.desktop", &entry("gimp %U")),
+            ],
+        );
+        let root = installed.folder.path();
+        let electron = root.join("bin/electron");
+        let starts = format!("#!/bin/sh\nexec \"{}\" app \"$@\"\n", electron.display());
+        std::fs::write(root.join("bin/signal"), starts).unwrap();
+        let find = |app: &str| {
+            let found = find(app, &["/a.png".into()], &installed.places).unwrap();
+            found[0].arguments.clone()
+        };
+        let first = OsString::from(doma_who::electron::KEEPS_PASSWORDS);
+        assert_eq!(find("signal"), [first, "/a.png".into()]);
+        assert_eq!(find("gimp"), ["/a.png"]);
+        std::fs::remove_file(root.join("own/applications/signal.desktop")).unwrap();
+        assert_eq!(find("signal").len(), 2, "without a desktop file, too");
     }
 
     #[test]
