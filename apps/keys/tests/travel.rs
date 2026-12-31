@@ -530,6 +530,6 @@ fn everything_goes_back_to_where_it_was() {
     let mut again = self::stage(stage.keys.clone(), None, back::open);
     again.click("back.begin");
     let said = again.all_words("back");
-    assert_eq!(said.matches("Was there already").count(), 3, "{said}");
+    assert_eq!(said.matches("Already there").count(), 3, "{said}");
     again.picture("back", "f-7-back-again");
 }

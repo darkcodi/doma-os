@@ -5,7 +5,9 @@
 
 use crate::{env, files};
 use doma_keys::{Client, Find, Refusal, Values, Wants};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::fstat;
+use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use std::fs::File;
 use std::io::{self, IsTerminal, PipeReader, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -227,7 +229,8 @@ pub fn run(mut command: Command, values: &Values) -> io::Result<i32> {
     signals.not_for(&mut command);
     let mut child = command.spawn()?;
     drop(command);
-    signals.pass_on(child.id());
+    let process = Pid::from_child(&child);
+    signals.pass_on(pidfd_open(process, PidfdFlags::empty())?);
     let status = thread::scope(|scope| {
         for (mut from, to) in pipes {
             scope.spawn(move || {
@@ -282,17 +285,26 @@ impl Signals {
         }
     }
 
-    fn pass_on(self, to: u32) {
+    fn pass_on(self, to: OwnedFd) {
         thread::spawn(move || {
             loop {
-                // SAFETY: the kernel fills it before anybody reads it, and the number is that of a child that nobody has waited for.
-                unsafe {
+                // SAFETY: the kernel fills it before anybody reads it.
+                let (signal, about) = unsafe {
                     let mut about: libc::siginfo_t = std::mem::zeroed();
-                    let signal = libc::sigwaitinfo(&self.0, &mut about);
-                    // Ctrl+C in a terminal gets to the command without help.
-                    if signal > 0 && about.si_code != libc::SI_KERNEL {
-                        libc::kill(to as libc::pid_t, signal);
-                    }
+                    (libc::sigwaitinfo(&self.0, &mut about), about)
+                };
+                let Some(named) = Signal::from_named_raw(signal) else {
+                    continue;
+                };
+                let now = Timespec::default();
+                let has_ended = poll(&mut [PollFd::new(&to, PollFlags::IN)], Some(&now));
+                if has_ended.is_ok_and(|ended| ended > 0) {
+                    // What it has left in the background still writes, and nobody waits for that any more.
+                    std::process::exit(128 + signal);
+                }
+                // Ctrl+C in a terminal gets to the command without help.
+                if about.si_code != libc::SI_KERNEL {
+                    let _ = pidfd_send_signal(&to, named);
                 }
             }
         });

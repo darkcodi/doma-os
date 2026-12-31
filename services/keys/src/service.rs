@@ -13,7 +13,7 @@ use crate::saved::Saved;
 use crate::shelf::Shelf;
 use crate::slots::{Halves, Key, Slots, Stretched, Unusable, random, seal, unseal};
 use crate::travel;
-use doma_keys::{Event, Feed, Refusal, Secret, State, Status, Travel};
+use doma_keys::{Event, Feed, Refusal, Runs, Secret, State, Status, Travel};
 use doma_vault::{Drawer, RecoveryKey, Set, Vault, VaultKey};
 use jiff::Timestamp;
 use rustix::fs::FileType;
@@ -128,8 +128,8 @@ pub(crate) struct Inside {
     is_newer: bool,
     /// The account has this password, and nothing here opens with it yet.
     typed: Option<Stretched>,
-    /// Of the last sign-in.
-    password: Option<Secret>,
+    /// Of the last sign-in, for the files of oo7. Whoever tries it takes it.
+    pub(crate) password: Option<Secret>,
     pub(crate) people: Option<People>,
     pub(crate) saved: Option<Saved>,
     pub(crate) away: Away,
@@ -138,9 +138,9 @@ pub(crate) struct Inside {
     /// Somebody has locked the screen while a password was being tried.
     locks_soon: bool,
     turn: u64,
-    /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
+    /// What somebody has typed is worth one sign-in.
     pub(crate) spent: VecDeque<(i32, u64)>,
-    pub(crate) runs: VecDeque<(i32, u64)>,
+    pub(crate) runs: Runs,
     /// What the window got to see in the last minute.
     pub(crate) shown: VecDeque<(Instant, doma_keys::Id)>,
     /// When a program has locked it last.
@@ -288,7 +288,7 @@ impl Service {
                 locks_soon: false,
                 turn: 0,
                 spent: VecDeque::new(),
-                runs: VecDeque::new(),
+                runs: Runs::default(),
                 shown: VecDeque::new(),
                 locked_by_program: None,
             }),
@@ -404,16 +404,7 @@ impl Service {
         if !self.desk.is_there() {
             self.desk.next_session();
         }
-        if let Ok(text) = std::str::from_utf8(password) {
-            self.inside().password = Some(Secret::new(text));
-            let service = self.me();
-            let patience = self.setup.times.password;
-            // It is for the files of oo7, which come with the desk.
-            std::thread::spawn(move || {
-                std::thread::sleep(patience);
-                service.inside().password = None;
-            });
-        }
+        self.keep_for_old_files(password);
         let state = self.attempt(password, true);
         match state {
             State::Open => self.arrives(password),
@@ -424,6 +415,31 @@ impl Service {
         drop(trying);
         self.has_tried(state);
         state
+    }
+
+    /// The files of oo7 open with the password of the sign-in, and come with the desk.
+    fn keep_for_old_files(&self, password: &[u8]) {
+        let Ok(text) = std::str::from_utf8(password) else {
+            return;
+        };
+        self.inside().password = Some(Secret::new(text));
+        let service = self.me();
+        let patience = self.setup.times.password;
+        std::thread::spawn(move || {
+            std::thread::sleep(patience);
+            service.inside().password = None;
+        });
+    }
+
+    /// They came at a moment when no password was at hand, such as after an update.
+    fn open_old_files(&self, password: &[u8]) {
+        let mut inside = self.inside();
+        if let Some(saved) = inside.saved.as_mut().filter(|saved| saved.old.waits())
+            && let Ok(text) = std::str::from_utf8(password)
+            && let Err(e) = saved.take_old(Vec::new(), Some(&Secret::new(text)))
+        {
+            tracing::warn!("What oo7 has can't be taken over: {e}");
+        }
     }
 
     /// The setup of this computer has left something for the first sign-in, because the owner has typed the 24 words there.
@@ -478,7 +494,14 @@ impl Service {
             std::thread::sleep(self.setup.times.wrong * times.min(Times::LONGEST_WAIT));
             self.inside().opening += 1;
         }
+        let is_first = self.inside().saved.is_none();
         let state = self.attempt(password, typer == Typer::Screen);
+        if state == State::Open {
+            if is_first {
+                self.keep_for_old_files(password);
+            }
+            self.open_old_files(password);
+        }
         if let Some(wrong) = &mut wrong {
             **wrong = match state {
                 State::Open => 0,
@@ -1105,11 +1128,6 @@ impl Service {
     }
 
     // ---- For the Secret Service ----
-
-    /// The password of the last sign-in, for the files of oo7. Only once.
-    pub(crate) fn password(&self) -> Option<Secret> {
-        self.inside().password.take()
-    }
 
     /// Waits while somebody signs in. With `apps`, also until somebody does.
     pub fn wait_open(&self, apps: bool, patience: Duration) -> bool {

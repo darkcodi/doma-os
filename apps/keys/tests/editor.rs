@@ -271,7 +271,7 @@ fn a_token_says_what_it_is_for() {
     write(&mut app, "keys.editor.ends", "2027-01-31");
     save(&mut app);
     // One forgotten password would lose it, so the first entry leads to the 24 words.
-    assert_eq!(app.active_window(), "words");
+    app.wait_until("they are asked for", |app| app.active_window() == "words");
     app.close("words");
     app.activate_window(MAIN);
     let id = world.id("crates.io");

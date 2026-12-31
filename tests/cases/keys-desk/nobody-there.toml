@@ -16,3 +16,18 @@ command = ["bash", "-c", "until doma-fake keys-wish unanswered; do :; done"]
 do = "wait"
 target = { name = "Nobody answered" }
 timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { name = "Allow" }
+until = { gone = true }
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Close" }
+
+[[step]]
+do = "wait"
+target = { name = "Nobody answered" }
+until = { gone = true }
+timeout-ms = 5000

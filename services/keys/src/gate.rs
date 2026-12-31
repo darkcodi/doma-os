@@ -6,6 +6,7 @@
 
 use crate::LONGEST;
 use crate::service::Service;
+use doma_keys::door;
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
@@ -98,15 +99,12 @@ fn answer(service: &Arc<Service>, stream: &UnixStream) -> io::Result<()> {
 
 /// Answers on this socket until the service ends.
 pub fn serve(listener: UnixListener, service: Arc<Service>) -> io::Result<()> {
-    for stream in listener.incoming() {
-        let (stream, service) = (stream?, service.clone());
-        std::thread::Builder::new()
-            .name("sign-in".into())
-            .spawn(move || {
-                if let Err(e) = answer(&service, &stream) {
-                    tracing::warn!("Somebody at the socket of root: {e}");
-                }
-            })?;
+    loop {
+        let (stream, service) = (door::next(&listener)?, service.clone());
+        door::begin("sign-in", move || {
+            if let Err(e) = answer(&service, &stream) {
+                tracing::warn!("Somebody at the socket of root: {e}");
+            }
+        });
     }
-    Ok(())
 }

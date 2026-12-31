@@ -65,7 +65,8 @@ fn a_key_leaves_its_file_only_when_nothing_is_lost_by_it() {
     // `ssh` finds the settings of whoever runs it without asking `HOME`.
     let real = find("ssh");
     let words = format!(
-        "#!/bin/sh\nexec {} -F {} \"$@\"\n",
+        "#!/bin/sh\ncase \"$*\" in *BatchMode=yes*) [ ! -e {0} ] || . {0} ;; esac\nexec {1} -F {2} \"$@\"\n",
+        tools.join("meanwhile").display(),
         real.display(),
         own.join("config").display()
     );
@@ -75,6 +76,8 @@ fn a_key_leaves_its_file_only_when_nothing_is_lost_by_it() {
         ("PATH", format!("{}:{path}", tools.display())),
         ("HOME", home.display().to_string()),
         ("DOMA_KEYS", sockets.display().to_string()),
+        // As in the session.
+        ("SSH_AUTH_SOCK", sockets.join("ssh").display().to_string()),
         ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere".into()),
         ("XDG_RUNTIME_DIR", folder.path().display().to_string()),
     ] {
@@ -236,6 +239,65 @@ fn a_key_leaves_its_file_only_when_nothing_is_lost_by_it() {
         stays.said.contains("couldn't be tried at nowhere"),
         "{stays:?}"
     );
+
+    // Somebody makes a new key in the same place while the server is asked about the one before.
+    let late = keygen(&own, "late", "ed25519", "");
+    let_in(&late);
+    let other = keygen(folder.path(), "another", "ed25519", "");
+    let another = fs::read_to_string(&other).unwrap();
+    let more = server_named("late", "IdentityFile ~/.ssh/late\n  IdentitiesOnly yes");
+    write(&own.join("config.d/late.conf"), &more, 0o644);
+    let meanwhile = format!("mv {} {}\n", other.display(), late.display());
+    write(&tools.join("meanwhile"), &meanwhile, 0o644);
+    let all = found(&home);
+    let stays = moves(named(&all, "late"), None).unwrap();
+    fs::remove_file(tools.join("meanwhile")).unwrap();
+    assert!(!stays.file_is_gone, "{stays:?}");
+    assert!(stays.said.contains("has changed meanwhile"), "{stays:?}");
+    assert_eq!(fs::read_to_string(&late).unwrap(), another);
+    fs::remove_file(&late).unwrap();
+
+    // The public half of another key is beside it. That one could be the only copy.
+    let public = own.join("late.pub");
+    let late = keygen(&own, "later", "ed25519", "");
+    let beside = own.join("later.pub");
+    fs::copy(&public, &beside).unwrap();
+    let all = found(&home);
+    let error = moves(named(&all, "later"), None).unwrap_err();
+    assert!(
+        error.contains("later.pub belongs to another key"),
+        "{error}"
+    );
+    assert_eq!(
+        fs::read_to_string(&beside).unwrap(),
+        fs::read_to_string(&public).unwrap()
+    );
+    assert!(late.exists());
+
+    // `ssh` asks somebody else for the keys, such as the agent of 1Password. Without its file, this one would be gone for it.
+    let elsewhere = keygen(&own, "elsewhere", "ed25519", "");
+    let_in(&elsewhere);
+    let more = server_named(
+        "elsewhere",
+        "IdentityFile ~/.ssh/elsewhere\n  IdentityAgent ~/.1password/agent.sock",
+    );
+    write(&own.join("config.d/elsewhere.conf"), &more, 0o644);
+    let all = found(&home);
+    let stays = moves(named(&all, "elsewhere"), None).unwrap();
+    assert!(!stays.file_is_gone && elsewhere.exists(), "{stays:?}");
+    assert!(stays.said.contains("IdentityAgent"), "{stays:?}");
+    // Before the first sign-in with Doma Keys, nobody knows the way.
+    fs::remove_file(own.join("config.d/elsewhere.conf")).unwrap();
+    // SAFETY: nothing else reads or changes it right now.
+    unsafe { std::env::remove_var("SSH_AUTH_SOCK") };
+    let all = found(&home);
+    let stays = moves(named(&all, "elsewhere"), None).unwrap();
+    assert!(!stays.file_is_gone && elsewhere.exists(), "{stays:?}");
+    assert!(stays.said.contains("sign in again"), "{stays:?}");
+    // SAFETY: as above.
+    unsafe { std::env::set_var("SSH_AUTH_SOCK", sockets.join("ssh")) };
+    let gone = moves(named(&all, "elsewhere"), None).unwrap();
+    assert!(gone.file_is_gone && !elsewhere.exists(), "{gone:?}");
 
     // While it is locked, and Doma's own.
     keys.set_state(State::Locked);

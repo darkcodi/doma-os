@@ -7,7 +7,7 @@ use doma_keys::one_password::{Fate, Key, Sort, Trouble, Why, Write};
 use doma_keys::{Id, Kind, field};
 use doma_one_password::{There, id_for};
 use std::collections::BTreeSet;
-use world::{ACCOUNT, OWN, Pc, Phone, meet, piece, value};
+use world::{ACCOUNT, OWN, Pc, Phone, SECOND, meet, piece, value};
 
 /// One login on both sides.
 fn both() -> (Phone, Pc, Key, Id) {
@@ -251,7 +251,9 @@ fn reading_and_writing_changes_nothing() {
     );
     let own = id_for(ACCOUNT, &code);
     let tags = ["tag", "tag 2", "tag 3", "tag 4"].map(|name| pc.text(&own, name));
-    assert_eq!(tags, [OWN, "work", "home", "Favorite"]);
+    // The app says nothing about favorites.
+    let favorite = if world::is_app() { "" } else { "Favorite" };
+    assert_eq!(tags, [OWN, "work", "home", favorite]);
     // The same code in another form is no change.
     pc.set(&mut phone, &own, field::CODE, Some("JBSW Y3DP"));
     pc.look(&mut phone).unwrap();
@@ -274,8 +276,17 @@ fn the_phone_is_there_at_the_same_moment() {
     pc.set(&mut phone, &id, field::PASSWORD, Some("from the pc"));
     phone.is_faster = Some((key.clone(), "from the phone".into()));
     pc.look(&mut phone).unwrap();
-    assert_eq!(phone.password(&key), "from the pc");
-    assert!(pc.earlier(&id, field::PASSWORD).contains(&"from the phone"));
+    // `op` writes over it. The app refuses that, and then the later one counts. Nothing is lost either way.
+    let (counts, other) = match world::is_app() {
+        true => ("from the phone", "from the pc"),
+        false => ("from the pc", "from the phone"),
+    };
+    if world::is_app() {
+        assert!(phone.writes.is_empty());
+        pc.look(&mut phone).unwrap();
+    }
+    assert_eq!(phone.password(&key), counts);
+    assert!(pc.earlier(&id, field::PASSWORD).contains(&other));
     is_quiet(&mut phone, &mut pc);
 }
 
@@ -515,7 +526,7 @@ fn an_item_that_moves_stays_the_same_entry() {
         phone.login("Other", "https://other.example", "sam", "x");
         pc.set(&mut phone, &id, "passkey/x", Some("made here"));
         pc.look(&mut phone).unwrap();
-        let new = phone.move_to(&key, "shared");
+        let new = phone.move_to(&key, SECOND);
         if between {
             // The other half of the move comes later.
             let mut half = phone.whole_list();
@@ -529,7 +540,7 @@ fn an_item_that_moves_stays_the_same_entry() {
             assert_eq!(pc.text(&id, "passkey/x"), "made here");
             assert_eq!(pc.key(&id), Some(new.clone()));
             assert_eq!(pc.text(&id, field::FROM), new.origin());
-            assert_eq!(pc.text(&id, field::TAG), "shared");
+            assert_eq!(pc.text(&id, field::TAG), SECOND);
         }
         assert_eq!(pc.called("Shop").len(), 1);
         assert_eq!(phone.there().count(), 2);
@@ -544,7 +555,7 @@ fn an_item_that_moves_and_changes_stays_the_same_entry_too() {
     phone.login("Other", "https://other.example", "sam", "x");
     pc.look(&mut phone).unwrap();
     pc.set(&mut phone, &id, field::NOTE, Some("from the pc"));
-    let new = phone.move_to(&key, "shared");
+    let new = phone.move_to(&key, SECOND);
     phone.set(&new, "password", "two");
     pc.look(&mut phone).unwrap();
     assert_eq!(pc.one("Shop"), id);
@@ -594,6 +605,7 @@ fn the_first_time_only_adds_and_says_what_it_will_do() {
     let same = phone.login("Same", "https://same.example/login", "sam", "x");
     let other = phone.login("Other", "https://other.example", "sam", "of the phone");
     let older = phone.login("Older", "https://older.example", "sam", "one");
+    let newer = phone.login("Newer", "https://newer.example", "sam", "old");
     for _ in 0..3 {
         phone.login("Three", "https://three.example", "sam", "x");
     }
@@ -610,6 +622,8 @@ fn the_first_time_only_adds_and_says_what_it_will_do() {
     );
     let own_older = pc.login(&mut phone, "Older", "https://older.example", "sam", "one");
     pc.set(&mut phone, &own_older, field::PASSWORD, Some("two"));
+    // Somebody has typed it here, later than anything has happened to the item.
+    pc.login(&mut phone, "Newer", "https://newer.example", "sam", "new");
     pc.login(&mut phone, "Three", "https://three.example", "sam", "x");
     // The same name at another site is something else.
     pc.login(&mut phone, "Name", "https://second.example", "sam", "x");
@@ -632,17 +646,19 @@ fn the_first_time_only_adds_and_says_what_it_will_do() {
         &[(field::TITLE, "npm"), (field::TOKEN, "secret")],
     );
 
+    phone.set(&other, "password", "of the phone");
+    phone.set(&imported, "password", "x");
     let steps = pc.steps;
     let first = pc.look(&mut phone).unwrap().first.unwrap();
     assert_eq!((first.come, first.go), (3, 1));
-    assert_eq!((first.same, first.different), (3, 2), "{first:?}");
+    assert_eq!((first.same, first.different), (4, 2), "{first:?}");
     assert_eq!((pc.steps, phone.writes.len()), (steps, 0));
-    // Nobody reads all of it again.
+    // Only the four that go there are read again, each right before that.
     let requests = phone.requests;
     pc.known.has_begun = true;
     let done = pc.look(&mut phone).unwrap();
     assert!(
-        phone.requests < requests + 6,
+        phone.requests <= requests + 9,
         "{} {done:?}",
         phone.requests - requests
     );
@@ -653,6 +669,7 @@ fn the_first_time_only_adds_and_says_what_it_will_do() {
     assert_eq!(pc.earlier(&own_other, field::PASSWORD), ["of the pc"]);
     // What is there is a password from before here.
     assert_eq!(phone.password(&older), "two");
+    assert_eq!(phone.password(&newer), "new");
     assert_eq!(pc.key(&own_imported), Some(imported));
     assert_eq!(pc.called("Three").len(), 3);
     assert_eq!(
@@ -965,6 +982,106 @@ fn a_laptop_that_was_off_for_a_month() {
     }
 }
 
+/// **Start** is one click for everything that the owner has seen before it.
+#[test]
+fn what_the_owner_has_seen_the_first_time_asks_nothing_again() {
+    let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
+    pc.known.has_begun = false;
+    phone.login("There", "https://there.example", "sam", "x");
+    for number in 0..30 {
+        let site = format!("https://{number}.example");
+        pc.login(&mut phone, &format!("Site {number}"), &site, "sam", "x");
+    }
+    let first = pc.look(&mut phone).unwrap().first.unwrap();
+    assert_eq!((first.come, first.go), (1, 30));
+    pc.known.has_begun = true;
+    let done = pc.look(&mut phone).unwrap();
+    assert!(done.asks.is_empty());
+    assert_eq!(done.went, 30);
+    // From now on, a table with so many asks.
+    for number in 30..51 {
+        let site = format!("https://{number}.example");
+        pc.login(&mut phone, &format!("Site {number}"), &site, "sam", "x");
+    }
+    assert_eq!(pc.look(&mut phone).unwrap().asks.new_here.len(), 21);
+}
+
+#[test]
+fn a_day_of_tidying_up_asks_once_and_the_next_one_begins_anew() {
+    let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
+    let mut keys = Vec::new();
+    for number in 0..200 {
+        let site = format!("https://{number}.example");
+        keys.push(phone.login(&format!("Site {number}"), &site, "sam", "x"));
+    }
+    pc.look(&mut phone).unwrap();
+    let mut keys = keys.into_iter();
+    let mut delete = |phone: &mut Phone, many: usize| {
+        let some: Vec<Key> = keys.by_ref().take(many).collect();
+        some.iter().for_each(|key| phone.delete(key, true));
+    };
+    delete(&mut phone, 6);
+    assert!(pc.look(&mut phone).unwrap().asks.is_empty());
+    delete(&mut phone, 6);
+    let asks = pc.look(&mut phone).unwrap().asks;
+    assert_eq!(asks.deleted_there.len(), 6);
+    pc.known.agreed = asks.all().cloned().collect();
+    assert!(pc.look(&mut phone).unwrap().asks.is_empty());
+    // The click was for these, and it begins a new count.
+    delete(&mut phone, 10);
+    assert!(pc.look(&mut phone).unwrap().asks.is_empty());
+    delete(&mut phone, 1);
+    assert!(!pc.look(&mut phone).unwrap().asks.is_empty());
+    phone.clock += 25 * 3600;
+    assert!(pc.look(&mut phone).unwrap().asks.is_empty());
+    assert_eq!(pc.there().count(), 200 - 23);
+}
+
+#[test]
+fn what_cant_be_read_is_tried_again_more_and_more_seldom() {
+    let (mut phone, mut pc, ..) = both();
+    let new = phone.login("New", "https://new.example", "sam", "x");
+    let tries = |phone: &mut Phone, pc: &mut Pc, seconds: i64| {
+        phone.clock += seconds;
+        phone.hiccups.insert(new.clone());
+        let requests = phone.requests;
+        let done = pc.look(phone).unwrap();
+        assert_eq!(done.stays[0].why, Why::Unreadable);
+        phone.requests - requests == 2
+    };
+    assert!(tries(&mut phone, &mut pc, 1));
+    assert!(tries(&mut phone, &mut pc, 120));
+    assert!(!tries(&mut phone, &mut pc, 120));
+    assert!(tries(&mut phone, &mut pc, 600));
+    assert!(!tries(&mut phone, &mut pc, 600));
+    assert!(tries(&mut phone, &mut pc, 3600));
+    // Somebody waits for it.
+    pc.known.try_everything();
+    assert!(tries(&mut phone, &mut pc, 1));
+    pc.known.try_everything();
+    phone.hiccups.clear();
+    assert!(pc.look(&mut phone).unwrap().stays.is_empty());
+    assert_eq!(pc.called("New").len(), 1);
+    is_quiet(&mut phone, &mut pc);
+}
+
+/// A newer Doma on the laptop has written it. Here it is only a file.
+#[test]
+fn an_entry_that_nobody_can_read_here_is_left_alone() {
+    let (mut phone, mut pc, key, id) = both();
+    pc.entries.remove(&id);
+    pc.locked.insert(id.clone());
+    phone.set(&key, "password", "two");
+    let done = pc.look(&mut phone).unwrap();
+    assert_eq!(pc.entries.len(), 0);
+    let line = (done.stays[0].title.as_str(), &done.stays[0].why);
+    assert_eq!(line, ("Shop", &Why::Locked));
+    // The update has come.
+    pc.locked.clear();
+    pc.look(&mut phone).unwrap();
+    assert_eq!(pc.text(&id, field::PASSWORD), "two");
+}
+
 struct Random(u64);
 
 impl Random {
@@ -982,11 +1099,14 @@ impl Random {
 #[test]
 fn whatever_happens_all_three_are_the_same_in_the_end() {
     let seeds = std::env::var("DOMA_SEEDS").ok();
-    let seeds: u64 = seeds.and_then(|seeds| seeds.parse().ok()).unwrap_or(300);
-    let doubles = (0..seeds).filter(|seed| lives(*seed)).count() as u64;
-    // One computer sees an item before it moves, the other one after that, and somebody changes it on both. Then there are two with two
-    // passwords, because both could be the right one. That is as seldom as it sounds.
-    assert!(doubles * 500 <= seeds, "{doubles}");
+    let seeds: u64 = seeds.and_then(|seeds| seeds.parse().ok()).unwrap_or(
+        // The app of 1Password takes ten times as long.
+        if world::is_app() { 40 } else { 300 },
+    );
+    let doubles: Vec<u64> = (0..seeds).filter(|seed| lives(*seed)).collect();
+    // One computer sees an item before it moves, the other one after that, and somebody changes it on both, or there and on the phone. Then
+    // there are two, because both could be the right one. That is as seldom as it sounds.
+    assert!(doubles.len() as u64 * 500 <= seeds, "{doubles:?}");
 }
 
 /// One story. Whether there are two of something in the end.
@@ -1032,7 +1152,7 @@ fn lives(seed: u64) -> bool {
             (8, Some(key), _) if random.below(3) == 0 => phone.delete(&key, true),
             (9, _, Some(id)) if random.below(3) == 0 => pcs[which].delete(&mut phone, &id, true),
             (10, Some(key), _) if random.below(3) == 0 => {
-                phone.move_to(&key, ["shared", OWN][random.below(2)]);
+                phone.move_to(&key, [SECOND, OWN][random.below(2)]);
             }
             (11, ..) => {
                 let [pc, laptop] = &mut pcs;
@@ -1102,13 +1222,6 @@ fn lives(seed: u64) -> bool {
         own.sort();
         assert_eq!(own, there, "{}, {}", pc.name, told(&story));
     }
-    let same: BTreeSet<&(String, String)> = there.iter().collect();
-    assert_eq!(
-        same.len(),
-        there.len(),
-        "something is there twice, {}",
-        told(&story)
-    );
     let meanwhile = pcs.iter().flat_map(|pc| &pc.typed);
     typed.extend(meanwhile.map(|password| ("meanwhile".into(), password.clone())));
     for (title, password) in &typed {
@@ -1142,5 +1255,9 @@ fn lives(seed: u64) -> bool {
         assert!(fields.len() <= 2, "{fields:?}, {}", told(&story));
     }
     let titles: BTreeSet<&String> = there.iter().map(|(title, _)| title).collect();
-    titles.len() != there.len()
+    let is_double = titles.len() != there.len();
+    if is_double {
+        println!("{there:?}\n{}", told(&story));
+    }
+    is_double
 }

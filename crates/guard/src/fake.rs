@@ -85,9 +85,17 @@ impl Fake {
                 .allowed
                 .iter()
                 .any(|grant| (grant.kind, &grant.item) == (question.kind, &question.item));
+            if question.again && is_allowed && question.minutes > 0 {
+                let answer = Answer::Until;
+                return crate::client::json(&Verdict {
+                    answer,
+                    until: None,
+                });
+            }
             let answer = match (question.quiet, is_allowed) {
                 (true, true) => Answer::Until,
                 (true, false) => Answer::NotAllowed,
+                (_, true) if question.minutes > 0 && world.answers.is_empty() => Answer::Until,
                 _ => world.answers.pop_front().unwrap_or(Answer::Once),
             };
             let now = Timestamp::now();
@@ -100,7 +108,7 @@ impl Fake {
                 line: "claude › bash".into(),
                 is_owner: false,
             };
-            if let Some(until) = until.filter(|_| !question.quiet) {
+            if let Some(until) = until.filter(|_| !question.quiet && !is_allowed) {
                 let id = world.allowed.len() as u64 + 1;
                 world.allowed.push(Grant {
                     id,
@@ -128,7 +136,9 @@ impl Fake {
                 private: question.private,
                 ..Entry::default()
             });
-            world.asked.push(question);
+            if !is_allowed || answer != Answer::Until {
+                world.asked.push(question);
+            }
             Verdict { answer, until }
         };
         let _ = Fake::guard_changed(&emitter).await;

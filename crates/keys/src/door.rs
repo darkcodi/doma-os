@@ -26,6 +26,7 @@ use crate::{Asker, Hint, May, Role, Row, Secret, State, Status, Travel, Use, may
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::Errno;
 use rustix::net::{
     RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
     SendAncillaryMessage, SendFlags,
@@ -351,10 +352,29 @@ pub fn greet(stream: &UnixStream, peer: &Peer) -> io::Result<Greeting> {
         })
 }
 
+/// The user who has made this socket. In a room, its process has no number, so rustix would only see an error.
+fn listener(stream: &UnixStream) -> io::Result<u32> {
+    // SAFETY: three numbers, and 0 is one of each.
+    let mut who: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+    let into = std::ptr::from_mut(&mut who).cast();
+    let (socket, level, what) = (stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED);
+    // SAFETY: the kernel writes these three numbers, and is told how much room they have.
+    if unsafe { libc::getsockopt(socket, level, what, into, &mut size) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(who.uid)
+}
+
+/// Root, or in a room somebody whom it doesn't know: there is only the owner in there, so it can't be one of the owner's programs.
+fn may_listen(user: u32, own: u32) -> bool {
+    const NOBODY: u32 = 65534;
+    user == 0 || user == NOBODY && own != NOBODY || IS_A_TRIAL && user == own
+}
+
 /// The other side. **Checks who listens before anything is said:** systemd has made the real socket, and nobody but root could.
 pub fn greet_back(stream: &UnixStream, is_driven: bool) -> io::Result<()> {
-    let listens = rustix::net::sockopt::socket_peercred(stream)?.uid;
-    if !(listens.is_root() || IS_A_TRIAL && listens == rustix::process::getuid()) {
+    if !may_listen(listener(stream)?, rustix::process::getuid().as_raw()) {
         return Err(ErrorKind::PermissionDenied.into());
     }
     let greeting = receive::<Greeting>(stream, 1024)?;
@@ -373,6 +393,22 @@ fn reach(socket: &Path) -> Result<UnixStream, Refusal> {
     let stream = UnixStream::connect(socket).map_err(|_| Refusal::NotThere)?;
     greet_back(&stream, false).map_err(|_| Refusal::NotThere)?;
     Ok(stream)
+}
+
+/// Waits until something is new in the folder of this socket, or in the one around it. For a program that is there before Doma Keys is. The
+/// kernel says it, so nobody asks again and again.
+pub fn wait_for(socket: &Path) -> io::Result<()> {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    let news = inotify::init(CreateFlags::CLOEXEC)?;
+    let what = WatchFlags::CREATE | WatchFlags::MOVED_TO | WatchFlags::ATTRIB | WatchFlags::ONLYDIR;
+    let folders = socket.ancestors().skip(1).take(2);
+    let watched = folders.filter(|folder| inotify::add_watch(&news, *folder, what).is_ok());
+    if watched.count() == 0 {
+        return Err(ErrorKind::NotFound.into());
+    }
+    let mut space = [MaybeUninit::uninit(); 4096];
+    inotify::Reader::new(&news, &mut space).next()?;
+    Ok(())
 }
 
 /// One question after the other, for a program. It waits for each answer, also while the owner thinks about it.
@@ -489,6 +525,14 @@ impl Client {
         expect!(self.ask(&Request::LeakQuestions), Leaks)
     }
 
+    /// Those that were in the list, also the ignored ones. An older service only says what isn't ignored.
+    pub fn found_leaks(&mut self) -> Result<Vec<Hint>, Refusal> {
+        match self.ask(&Request::FoundLeaks) {
+            Err(Refusal::NotKnown) => self.hints(),
+            answer => expect!(answer, Hints),
+        }
+    }
+
     /// The key of an app in a room, as bytes. Only for the portal.
     pub fn room_key(&mut self, app: &str) -> Result<Zeroizing<Vec<u8>>, Refusal> {
         let key: Result<Secret, Refusal> =
@@ -505,6 +549,12 @@ impl Client {
     /// For the part on the desktop: `files` are the open connection to the session bus and the files of oo7.
     pub fn be_the_desk(self, files: &[BorrowedFd<'_>]) -> Result<Events, Refusal> {
         self.listen(&Request::Desk, files)
+    }
+
+    /// For `doma-keys-link`: from now on, [`crate::link::serve`] answers the service on this connection.
+    pub fn be_the_link(mut self) -> Result<UnixStream, Refusal> {
+        self.ask(&Request::Link)?;
+        Ok(self.stream)
     }
 
     fn listen(mut self, request: &Request, files: &[BorrowedFd<'_>]) -> Result<Events, Refusal> {
@@ -548,13 +598,13 @@ pub fn serve(
 ) -> io::Result<()> {
     let who = Arc::new(who);
     let (all, programs) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    for stream in listener.incoming() {
-        let (stream, core, who) = (stream?, core.clone(), who.clone());
+    loop {
+        let (stream, core, who) = (next(&listener)?, core.clone(), who.clone());
         let Some(place) = Taken::one_of(&all, EVERYBODY) else {
             continue;
         };
         let programs = programs.clone();
-        thread::Builder::new().name("owner".into()).spawn(move || {
+        begin("owner", move || {
             let _place = place;
             let Ok(peer) = Peer::of(&stream) else { return };
             let Some(by) = who(&peer) else { return };
@@ -569,9 +619,32 @@ pub fn serve(
                 // Whoever hangs up has heard enough, and whoever sends nonsense gets no answer.
                 let _ = talk(&stream, &*core, &by, Some(&peer));
             }
-        })?;
+        });
     }
-    Ok(())
+}
+
+/// Whoever connects next. **Nobody can end this from outside,** because the service ends with each of its front ends: if a program has so many
+/// connections open that there is no number left for another file, this waits until some of them are gone.
+pub fn next(listener: &UnixListener) -> io::Result<UnixStream> {
+    loop {
+        let error = match listener.accept() {
+            Ok((stream, _)) => return Ok(stream),
+            Err(error) => error,
+        };
+        match Errno::from_io_error(&error) {
+            Some(Errno::CONNABORTED | Errno::INTR) => {}
+            Some(Errno::MFILE | Errno::NFILE | Errno::NOBUFS | Errno::NOMEM) => {
+                // Asking again at once would keep a processor busy.
+                thread::sleep(Duration::from_millis(200));
+            }
+            _ => return Err(error),
+        }
+    }
+}
+
+/// A thread for one connection. Without room for one, it hangs up.
+pub fn begin(name: &str, work: impl FnOnce() + Send + 'static) {
+    let _ = thread::Builder::new().name(name.into()).spawn(work);
 }
 
 /// A place at the socket, until it is dropped.
@@ -616,6 +689,12 @@ pub fn talk(
             (_, May::No) => None,
             (Request::Watch, _) => Some(core.watch()),
             (Request::Desk, _) => Some(core.desk(files)),
+            (Request::Link, _) => {
+                send(stream, &Ok::<_, Refusal>(Reply::Done), &[])?;
+                core.link(crate::link::Link::new(stream.try_clone()?, peer.cloned()));
+                // The other way round from here on.
+                return Ok(());
+            }
             // The process of `gh` is the one that asks. Without it, nobody could say who that is.
             (Request::GitHubToken { .. }, _) => {
                 let gh = files.into_iter().next().map(Arc::new);
@@ -668,6 +747,7 @@ fn works_now(core: &dyn Core, request: &Request) -> bool {
         | Request::Watch
         | Request::Desk
         | Request::Chosen { .. }
+        | Request::Link
         | Request::Look
         // Something can be ready for the repository.
         | Request::Exchange { .. }
@@ -761,8 +841,12 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
                 let why = "Doma Keys can't tell what this would do at GitHub, so it doesn't let it through.";
                 return Err(Refusal::Other(why.into()));
             }
-            let row = found(core, &Find::From(github::TOKEN.into()))?;
             let what = Use::GitHub { command, does };
+            let row = found(core, &Find::From(github::TOKEN.into()));
+            if let Err(Refusal::Locked) = row {
+                core.is_locked_for(by, None, &what);
+            }
+            let row = row?;
             let mut values = core.use_it(by, &row.id, &what, &[field::TOKEN])?;
             let (_, token) = values.pop().ok_or(Refusal::NoSuchEntry)?;
             Ok(Reply::Secret(token))
@@ -1007,5 +1091,21 @@ pub fn found(core: &dyn Core, find: &Find) -> Result<Row, Refusal> {
         (Some(_), false) => Err(Refusal::Several),
         (None, _) if !core.status().is_open() => Err(Refusal::Locked),
         (None, _) => Err(Refusal::NoSuchEntry),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A room knows only the owner, and the kernel says 65534 there about everybody else, also about root.
+    #[test]
+    fn only_root_makes_the_socket() {
+        assert!(may_listen(0, 1000) && may_listen(65534, 1000));
+        assert!(!may_listen(1001, 1000));
+        // Only in a build for tests.
+        assert_eq!(may_listen(1000, 1000), IS_A_TRIAL);
+        let (one, _other) = UnixStream::pair().unwrap();
+        assert_eq!(listener(&one).unwrap(), rustix::process::getuid().as_raw());
     }
 }

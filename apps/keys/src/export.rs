@@ -64,8 +64,12 @@ pub fn open() -> Option<Box<dyn Window>> {
     }))
 }
 
-/// `Ok` is what the window says afterwards.
-struct Written(Result<String, String>);
+struct Written {
+    /// `Ok` is what the window says afterwards.
+    said: Result<String, String>,
+    /// These keys are files by now.
+    keys: Vec<Id>,
+}
 
 /// A name for a file out of a title, which can have anything in it.
 fn name_of(title: &str) -> String {
@@ -84,7 +88,7 @@ fn name_of(title: &str) -> String {
 /// Fetches one key after the other and writes it. None of them is in the memory of the window for longer than that.
 fn write_keys(socket: Option<PathBuf>, folder: &Path, keys: Vec<(Id, String, String)>) -> Written {
     let mut names = BTreeSet::new();
-    let mut done = 0;
+    let mut done = Vec::new();
     let all = keys.len();
     let write = || -> Result<(), String> {
         for (id, title, public) in keys {
@@ -97,7 +101,7 @@ fn write_keys(socket: Option<PathBuf>, folder: &Path, keys: Vec<(Id, String, Str
                 name = format!("{own}-{number}");
             }
             let request = Request::Show {
-                id,
+                id: id.clone(),
                 field: field::PRIVATE_KEY.into(),
                 since: None,
                 why: Reason::File,
@@ -107,7 +111,10 @@ fn write_keys(socket: Option<PathBuf>, folder: &Path, keys: Vec<(Id, String, Str
                 Ok(Reply::Secret(secret)) => secret,
                 Ok(_) => return Err("Doma Keys gave an odd answer.".into()),
                 Err(Refusal::TooOften) => {
-                    return Err("Doma Keys gives at most 20 at once. Go on in a minute.".into());
+                    return Err(
+                        "Doma Keys gives at most 20 in a minute. Save the others after that."
+                            .into(),
+                    );
                 }
                 Err(why) => return Err(why.to_string()),
             };
@@ -116,7 +123,7 @@ fn write_keys(socket: Option<PathBuf>, folder: &Path, keys: Vec<(Id, String, Str
                 let line = format!("{public}\n");
                 files::write(&folder.join(format!("{name}.pub")), line.as_bytes(), true)?;
             }
-            done += 1;
+            done.push(id);
         }
         Ok(())
     };
@@ -125,14 +132,15 @@ fn write_keys(socket: Option<PathBuf>, folder: &Path, keys: Vec<(Id, String, Str
         1 => "The key is".to_owned(),
         all => format!("{all} keys are"),
     };
-    Written(match result {
+    let said = match result {
         Ok(()) => Ok(format!(
             "{count} in {}. They have no passphrase, so keep the files to yourself.",
             clean(&files::shown(folder), 80)
         )),
-        Err(why) if done > 0 => Err(format!("{done} of {all} are written. {why}")),
+        Err(why) if !done.is_empty() => Err(format!("{} of {all} are written. {why}", done.len())),
         Err(why) => Err(why),
-    })
+    };
+    Written { said, keys: done }
 }
 
 fn write_all(path: &Path, file: Exported, left_out: usize) -> Written {
@@ -153,7 +161,10 @@ fn write_all(path: &Path, file: Exported, left_out: usize) -> Written {
             (files::write(path, text.reveal().as_bytes(), false), said)
         }
     };
-    Written(written.map(|()| said))
+    Written {
+        said: written.map(|()| said),
+        keys: Vec::new(),
+    }
 }
 
 impl Export {
@@ -321,8 +332,8 @@ impl Export {
                     "export.table",
                     Way::Table,
                     "A table for another password manager",
-                    "It has your logins with their passwords, and everybody who gets it can read them. SSH keys, tokens, projects, \
-                     notes and passkeys have no place in it."
+                    "It has the name, website, user name, password, one-time code and note of each login, and everybody who gets it can \
+                     read them. Everything else has no place in it, such as SSH keys, tokens and passkeys."
                         .into(),
                 ),
                 way("export.keys", Way::Keys, "SSH keys as files", keys.into()),
@@ -420,9 +431,14 @@ impl Window for Export {
                 WRITTEN => {
                     self.busy = "";
                     if let Ok(written) = done.downcast::<Written>() {
-                        match written.0 {
+                        match written.said {
                             Ok(said) => self.said = said,
-                            Err(why) => self.trouble = why,
+                            Err(why) => {
+                                self.trouble = why;
+                                // The next **Save…** has only the others. It would stop at the first file that is there.
+                                let there = |key: &Own| written.keys.contains(&key.id);
+                                self.keys.iter_mut().for_each(|key| key.on &= !there(key));
+                            }
                         }
                     }
                 }

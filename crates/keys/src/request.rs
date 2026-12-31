@@ -140,6 +140,9 @@ pub enum Request {
         question: String,
         answer: String,
     },
+    /// Every password that was in one of the lists when somebody has looked last, **also one whose line the owner has ignored:** whoever asks
+    /// anew wants to know. [`Reply::Hints`]
+    FoundLeaks,
     /// What somebody has half typed, when [`Event::Closing`] comes. It is sealed, and the window has it again after unlocking. `None` takes
     /// it away.
     KeepDraft {
@@ -254,6 +257,10 @@ pub enum Request {
         #[serde(default)]
         row: Option<usize>,
     },
+
+    // ---- For the part that reaches the app of 1Password ----
+    /// From now on, the service asks and this program answers, see [`crate::link`].
+    Link,
 
     // ---- For the part that talks to GitHub ----
     /// With the process of `gh` as the first file. That one is asked about. **Once** counts until it ends. [`Reply::Secret`]
@@ -401,6 +408,9 @@ pub enum Reply {
         /// The owner has deleted them here, so they stay deleted.
         #[serde(default)]
         deleted: usize,
+        /// So many entries of an encrypted copy don't open. They are damaged, or from a newer Doma.
+        #[serde(default)]
+        unread: usize,
     },
     Leaks(Vec<String>),
     Exported {

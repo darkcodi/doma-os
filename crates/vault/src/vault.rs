@@ -4,7 +4,7 @@
 //! it shows to nobody: its own key, whom it trusts, the key of the vault, and what it has seen last. They are in a [`Drawer`], and whoever
 //! makes that one seals them.
 
-use crate::disk::{io, json, make_folder, read, write, write_all};
+use crate::disk::{finish, io, json, make_folder, read, write, write_all};
 use crate::entry::{Entry, Stamp};
 use crate::keys::{Current, OwnKeys, Removing, SIGNED_AS, Written};
 use crate::seal::{is_newer, random};
@@ -140,6 +140,8 @@ impl Vault {
 
     /// The vault as it is on the disk. Finishes what a power cut has interrupted.
     pub fn open(folder: &Path, own: Arc<dyn Drawer>, computer: &str) -> Result<Vault> {
+        // Whatever is wrong with the disk, what is there still opens.
+        let _ = finish(folder, ENTRIES, is_entry);
         let keys = own.read(OWN_KEYS).map_err(own_failed)?;
         let keys = keys.ok_or(Error::Damaged)?;
         let keys: OwnKeys = serde_json::from_slice(&keys).map_err(|_| Error::Damaged)?;
@@ -179,6 +181,7 @@ impl Vault {
         recovery: &RecoveryKey,
         now: u64,
     ) -> Result<Vault> {
+        let _ = finish(folder, ENTRIES, is_entry);
         let mut files = Files::new();
         for path in [crate::set::KEYS, KEY] {
             files.insert(path.into(), read(&folder.join(path))?);
@@ -473,9 +476,26 @@ impl Vault {
             if !is_entry(&path) {
                 return Err(Error::Other("This isn't the name of an entry.".into()));
             }
+            self.can_change(&path)?;
             new.push(self.kept(path, entry)?);
         }
         self.put_kept(new)
+    }
+
+    /// What this Doma can't read, it can't change either without losing something.
+    pub fn can_change(&self, name: &str) -> Result<()> {
+        if self.newer.contains_key(name) {
+            return Err(Error::Other(
+                "A newer Doma has changed this entry on another computer. Update this one first."
+                    .into(),
+            ));
+        }
+        if self.unreadable.contains(name) {
+            return Err(Error::Other(
+                "This entry can't be read here. Your other computer or an encrypted copy brings it back.".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Changes an entry. The closure gets the time that this change has.
@@ -485,6 +505,7 @@ impl Vault {
         now: u64,
         change: impl FnOnce(&mut Entry, Stamp),
     ) -> Result<()> {
+        self.can_change(name)?;
         let mut entry = self.get(name).ok_or(Error::Gone)?.clone();
         let at = entry.next(now, &self.computer);
         change(&mut entry, at);

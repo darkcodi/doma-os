@@ -91,8 +91,57 @@ fn an_ssh_key_is_known_by_itself_and_never_leaves() {
         author: "Sam".into(),
         server: None,
     };
-    let used = core(&service).use_it(&who(Role::Program), &kept.id, &sign, &[field::PRIVATE_KEY]);
-    assert_eq!(used, Err(Refusal::Locked));
+    // What the owner types says it in the terminal. For everybody else, a balloon tells the owner later.
+    let desk = core(&service).desk(Vec::new());
+    let typed = Asker {
+        process: who(Role::Program).process,
+        ..chain(&[("ssh-keygen", false), ("git", true), ("bash", false)])
+    };
+    for by in [&typed, &who(Role::Program)] {
+        let used = core(&service).use_it(by, &kept.id, &sign, &[field::PRIVATE_KEY]);
+        assert_eq!(used, Err(Refusal::Locked));
+        let line = computer.guard.logged().pop().unwrap();
+        assert_eq!(
+            (line.program.as_str(), line.answer),
+            ("Sign a commit", Answer::NotAllowed)
+        );
+    }
+    let told = waits_for(&desk, |event| matches!(event, Event::Unanswered { .. }));
+    let said = "Claude Code in shop wanted to sign a commit.".to_owned();
+    assert_eq!(told, Event::Unanswered { said });
+    // The log knows its name also now.
+    let forwarded = Use::Forwarded {
+        server: String::new(),
+        user: String::new(),
+        from: "10.0.0.4".into(),
+    };
+    core(&service).refuse(&who(Role::Program), &kept.id, &forwarded);
+    let line = computer.guard.logged().pop().unwrap();
+    assert_eq!((line.used.as_str(), line.private), ("PC", false));
+}
+
+/// The token of `gh` isn't even found then, and the owner still hears of it.
+#[test]
+fn what_gh_wanted_behind_a_locked_screen_is_told_later() {
+    let (computer, service) = signed_in();
+    put_in(&service, token("gh", github::TOKEN, SECRET));
+    service.lock();
+    let desk = core(&service).desk(Vec::new());
+    let request = Request::GitHubToken {
+        command: "gh pr list".into(),
+        method: "GET".into(),
+        path: "/repos/sam/shop/pulls".into(),
+        query: None,
+    };
+    assert_eq!(ask(&service, Role::GitHub, request), Err(Refusal::Locked));
+    let line = computer.guard.logged().pop().unwrap();
+    assert_eq!(
+        (line.program.as_str(), line.answer),
+        ("gh pr list", Answer::NotAllowed)
+    );
+    let told = waits_for(&desk, |event| matches!(event, Event::Unanswered { .. }));
+    let said = "Terminal in shop wanted to run gh pr list.".to_owned();
+    assert_eq!(told, Event::Unanswered { said });
 }
 
 /// Everything that a program of the owner could ask for, with an owner who says no.
@@ -218,6 +267,61 @@ fn a_yes_gives_one_value_and_is_in_the_log() {
     // A hook below it that turns into `ssh`. Nobody holds a process here, so nobody can be asked either.
     let second = core(&service).use_it(&typed, &id, &push("SHA256:a"), &fields);
     assert_eq!(second, Err(Refusal::No));
+}
+
+/// One `gh pr create` makes several requests, and one `gh run watch` a request every three seconds.
+#[test]
+fn one_gh_is_one_question_and_what_was_allowed_can_be_taken_back() {
+    let (computer, service) = signed_in();
+    let id = put_in(&service, token("gh", github::TOKEN, SECRET));
+    let process = who(Role::Program).process;
+    let gh = |pid: i32, typed: bool| {
+        let mut one = chain(&[("gh", typed), ("bash", false)]);
+        one.who.programs[0].pid = pid;
+        one.process = process.clone();
+        one
+    };
+    let uses = |by: &Asker, does: github::Does| {
+        let command = "gh pr create".into();
+        let what = Use::GitHub { command, does };
+        let used = core(&service).use_it(by, &id, &what, &[field::TOKEN]);
+        used.map(|_| ())
+    };
+    let logged = |from: usize| {
+        let lines = computer.guard.logged().split_off(from);
+        let lines = lines.into_iter().map(|line| (line.what, line.answer));
+        lines.collect::<Vec<_>>()
+    };
+    let (reads, works) = (github::Does::Reads, github::Does::Works);
+    let line = |rest: &str, answer| (format!("gh pr create, which {rest}"), answer);
+
+    // The log says that it has changed something, and it says each of the two only once.
+    for (pid, typed, answer) in [(1, false, Answer::Once), (2, true, Answer::Typed)] {
+        let (asked, before) = (computer.guard.asked().len(), computer.guard.logged().len());
+        for does in [&reads, &reads, &works, &works, &reads] {
+            uses(&gh(pid, typed), does.clone()).unwrap();
+        }
+        assert_eq!(computer.guard.asked().len() - asked, usize::from(!typed));
+        assert_eq!(
+            logged(before),
+            [
+                line("only reads", answer),
+                line("changes something", answer)
+            ]
+        );
+    }
+
+    // **Everything it starts** and then **Take back**, while it still runs.
+    computer.guard.will_say(Answer::Until);
+    let (asked, before) = (computer.guard.asked().len(), computer.guard.logged().len());
+    for _ in 0..3 {
+        uses(&gh(3, false), reads.clone()).unwrap();
+    }
+    assert_eq!(computer.guard.asked().len() - asked, 1);
+    assert_eq!(logged(before), [line("only reads", Answer::Until)]);
+    computer.takes_back(1);
+    computer.guard.will_say(Answer::No);
+    assert_eq!(uses(&gh(3, false), reads), Err(Refusal::No));
 }
 
 #[test]

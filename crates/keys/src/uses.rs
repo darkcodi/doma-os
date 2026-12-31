@@ -24,6 +24,8 @@ pub struct Server {
     pub name: String,
     /// It has proven that it has this key, and this computer knows it by this name.
     pub is_proven: bool,
+    /// It isn't the one that it says: Doma knows the keys of that one, and this is none of them.
+    pub is_another: bool,
     /// The entry was never used at a server with this key.
     pub is_new: bool,
     /// The command that the owner has typed leads here: `ssh sam@10.0.0.4`, or the address of the project below a `git push`.
@@ -44,6 +46,15 @@ impl Server {
             key: key.into(),
             is_proven: true,
             ..Server::said(name)
+        }
+    }
+
+    /// What there is to say about one that hasn't proven itself.
+    fn doubt(&self) -> String {
+        match name(&self.name).as_str() {
+            "" => "It doesn't say which one".into(),
+            said if self.is_another => format!("It says {said}, but {said} has another key"),
+            said => format!("It says {said}. Nobody has checked that"),
         }
     }
 }
@@ -91,6 +102,12 @@ pub enum Use {
         /// Where the project pushes to, and as whom. **Only a server that this key has pushed to before and that was proven then.** A
         /// permission to push there covers this, too, so that one piece of work is one window.
         server: Option<(String, Server)>,
+    },
+    /// `ssh-keygen -Y sign` for something else than Git, such as a file that others trust because of its signature. The checksum is all that
+    /// anybody knows of it. No permission to push and none for commits covers this.
+    SignOther {
+        /// `file`, as the program says. It is a part of what gets signed, so the signature is worth nothing for anything else.
+        purpose: String,
     },
     /// `gh`, whose token stays here.
     GitHub {
@@ -253,6 +270,7 @@ impl Use {
         }
         let sort = match self {
             Use::Sign { .. } => "sign",
+            Use::SignOther { purpose } => return format!("{id}#sign:{}", clean(purpose, 60)),
             Use::GitHub { .. } => "gh",
             Use::Publish { .. } => "publish",
             Use::Start { .. } => "start",
@@ -288,7 +306,11 @@ impl Use {
             {
                 0
             }
-            Use::Push { .. } | Use::Fetch { .. } | Use::SignIn { .. } | Use::Sign { .. } => MINUTES,
+            Use::Push { .. }
+            | Use::Fetch { .. }
+            | Use::SignIn { .. }
+            | Use::Sign { .. }
+            | Use::SignOther { .. } => MINUTES,
             // The yes counts for good, so a time would say something wrong.
             Use::AppPassword { stays: true, .. } => 0,
             Use::Start { .. } | Use::Read { .. } | Use::AppPassword { .. } => MINUTES,
@@ -302,16 +324,21 @@ impl Use {
 
     /// The column **What** of the log: `Push to github.com`. [`sentence`] reads it again.
     pub fn short(&self) -> String {
+        // A name that nobody has checked would be a lie here, because nothing beside it says so.
+        let at = |server: &Server| match server.is_proven {
+            true => name(&server.name),
+            false => "a server".into(),
+        };
         match self {
-            Use::Push { server, .. } => format!("Push to {}", name(&server.name)),
-            Use::Fetch { server, .. } => format!("Fetch from {}", name(&server.name)),
-            Use::SignIn { server, .. } => format!("Sign in at {}", name(&server.name)),
+            Use::Push { server, .. } => format!("Push to {}", at(server)),
+            Use::Fetch { server, .. } => format!("Fetch from {}", at(server)),
+            Use::SignIn { server, .. } => format!("Sign in at {}", at(server)),
             Use::Forwarded { server, .. } if !server.is_empty() => {
                 format!("Sign in at {}", name(server))
             }
             Use::Forwarded { .. } => "Sign something".into(),
             Use::Sign { what, title, .. } if !title.is_empty() => format!("Sign a {}", name(what)),
-            Use::Sign { .. } => "Sign something".into(),
+            Use::Sign { .. } | Use::SignOther { .. } => "Sign something".into(),
             Use::GitHub { command, .. } => clean(command, 80),
             Use::Publish { what, package, .. } => {
                 let does = match what.as_str() {
@@ -387,10 +414,11 @@ impl Use {
                 format!("“{}” by {}", clean(title, 80), name(author))
             }
             Use::Sign { .. } => "Doma can't find out what it is".into(),
+            Use::SignOther { purpose } => format!("Something for “{}”", name(purpose)),
             Use::GitHub { command, does } => match does {
                 Does::Reads => format!("{}, which only reads", clean(command, 200)),
                 Does::Changes(what) => format!("{}, to {}", clean(command, 200), clean(what, 160)),
-                _ => clean(command, 200),
+                _ => format!("{}, which changes something", clean(command, 200)),
             },
             Use::Publish {
                 package, registry, ..
@@ -412,6 +440,16 @@ impl Use {
         }
     }
 
+    /// The same for the log, where no other line says which server it was.
+    fn noted(&self) -> String {
+        match self.at() {
+            Some((_, server)) if !server.is_proven && !server.name.is_empty() => {
+                format!("{}. {}", self.exact(), server.doubt())
+            }
+            _ => self.exact(),
+        }
+    }
+
     /// `push to GitHub`, after the name of the program. **Nothing in here is only said by the program.**
     fn wants(&self, title: &str) -> String {
         let at = |server: &Server| match server.is_proven {
@@ -423,7 +461,7 @@ impl Use {
             Use::Fetch { server, .. } => format!("fetch from {}", at(server)),
             Use::SignIn { server, .. } => format!("sign in at {}", at(server)),
             Use::Sign { what, title, .. } if !title.is_empty() => format!("sign a {}", name(what)),
-            Use::Sign { .. } => "sign something".into(),
+            Use::Sign { .. } | Use::SignOther { .. } => "sign something".into(),
             // From the request itself.
             Use::GitHub {
                 does: Does::Changes(what),
@@ -476,6 +514,14 @@ impl Use {
                 fact("Values", listed(values));
             }
             Use::Publish { .. } => fact("It says", self.short()),
+            Use::GitHub { command, does } => {
+                fact("It says", clean(command, 200));
+                // The first request of a command often only reads, and a yes is good for the others, too.
+                if matches!(does, Does::Reads | Does::Works) {
+                    let covers = "Read, and work on issues, pull requests and releases";
+                    fact("What", covers.into());
+                }
+            }
             Use::Keep { changes, .. } => {
                 if !changes {
                     fact("It says", title.clone());
@@ -499,13 +545,7 @@ impl Use {
         }
         if let Some(server) = server {
             if !server.is_proven {
-                fact(
-                    "Server",
-                    match name(&server.name).as_str() {
-                        "" => "It doesn't say which one".into(),
-                        said => format!("It says {said}. Nobody has checked that"),
-                    },
-                );
+                fact("Server", server.doubt());
             } else if server.is_new {
                 fact("New", "This key wasn't used there before".into());
             }
@@ -545,7 +585,7 @@ impl Use {
         Question {
             kind: Kind::Key,
             title: match self {
-                Use::Sign { .. } => "Signature".into(),
+                Use::Sign { .. } | Use::SignOther { .. } => "Signature".into(),
                 Use::AppPassword { .. } => "Passwords of an app".into(),
                 _ if !is_about_a_key => "Doma Keys".into(),
                 _ => format!("Key for {on}"),
@@ -560,7 +600,7 @@ impl Use {
                 _ => 0,
             },
             program: self.short(),
-            what: self.exact(),
+            what: self.noted(),
             used: title,
             seen: self.is_seen(),
             private: is_private(row),
@@ -574,7 +614,7 @@ impl Use {
         Entry {
             kind: Kind::Key,
             program: self.short(),
-            what: self.exact(),
+            what: self.noted(),
             by: by.clone(),
             answer,
             item: row.map(|row| self.item(&row.id)).unwrap_or_default(),
@@ -808,6 +848,34 @@ mod tests {
             "It says github.com. Nobody has checked that"
         );
         assert_eq!(server(""), "It doesn't say which one");
+        // The same goes for the log and for the balloon, where nothing else says that.
+        let line = |said: &str| {
+            let fetch = fetch(Server::said(said), "git");
+            let question = fetch.question(Some(&row("PC")), "");
+            let line = fetch.line(Some(&row("PC")), &By::default(), Answer::Once);
+            assert_eq!(
+                (&question.program, &question.what),
+                (&line.program, &line.what)
+            );
+            (sentence(&line), line.what)
+        };
+        let (sentence, what) = line("github.com");
+        assert!(sentence.ends_with(" fetched from a server."), "{sentence}");
+        assert_eq!(
+            what,
+            "What is new in sam/shop. It says github.com. Nobody has checked that"
+        );
+        let another = Server {
+            is_another: true,
+            ..Server::said("github.com")
+        };
+        let question = fetch(another, "git").question(Some(&row("PC")), "");
+        let mut facts = question.facts.into_iter();
+        assert_eq!(
+            facts.find(|(name, _)| name == "Server").unwrap().1,
+            "It says github.com, but github.com has another key"
+        );
+        assert_eq!(line("").1, "What is new in sam/shop");
     }
 
     #[test]
@@ -857,6 +925,12 @@ mod tests {
         let sorts = [
             fetch(github(), "git"),
             sign(None),
+            Use::SignOther {
+                purpose: "git".into(),
+            },
+            Use::SignOther {
+                purpose: "file".into(),
+            },
             gh(Does::Reads),
             publish(),
             start("x"),
@@ -1040,7 +1114,7 @@ mod tests {
             assert!(!text.contains(['\n', '\u{202e}']), "{text:?}");
         }
         assert!(question.facts.iter().any(|(name, _)| name == "Server"));
-        assert!(question.what.ends_with("replaces what is there"));
+        assert!(question.what.contains(", replaces what is there"));
     }
 
     #[test]

@@ -602,7 +602,8 @@ impl Row {
 /// `github.com`, from `https://sam@github.com/login`. A port stays, because another one is another site.
 pub fn host(address: &str) -> &str {
     let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    // What opens an address takes a backslash for a slash.
+    let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
     let rest = &rest[..end];
     rest.rsplit_once('@').map_or(rest, |(_, host)| host)
 }
@@ -727,6 +728,8 @@ mod tests {
         assert!(row.is_for("https://GHCR.io") && !row.is_for("localhost") && !row.is_for(""));
         assert_eq!(host("https://sam:x@a.example:8443/b@c?d"), "a.example:8443");
         assert_eq!(host("10.0.0.4"), "10.0.0.4");
+        // Browsers, `curl` and Cargo take this sign for a slash.
+        assert_eq!(host("https://evil.example\\@a.example/"), "evil.example");
         let one = [("PORT".to_owned(), Secret::new("1"))];
         assert_eq!(
             Row::of_new(&NewEntry::project("a", "/a", one)).about,

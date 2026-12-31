@@ -97,6 +97,9 @@ pub trait Core: Send + Sync {
     /// Writes down that somebody wanted this and that nobody was asked, because a rule says no: [`Use::Forwarded`].
     fn refuse(&self, _by: &Asker, _id: &Id, _what: &Use) {}
 
+    /// It is locked, and no permission covers what somebody wants. This writes it down and tells the owner later. `id`, if its name is known.
+    fn is_locked_for(&self, _by: &Asker, _id: Option<&Id>, _what: &Use) {}
+
     /// Asks about something that isn't about one entry, such as [`Use::Export`], and writes it down.
     fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal>;
 
@@ -160,6 +163,11 @@ pub trait Core: Send + Sync {
     /// The part on the desktop has come, with the session bus and the files of oo7. It gets the lists. If it goes and no new one comes within
     /// 10 seconds, everything is locked: nobody would say any more that the screen is.
     fn desk(&self, files: Vec<OwnedFd>) -> Arc<Feed>;
+
+    /// The program that can reach the app of 1Password has come. It takes the place of the one before.
+    fn link(&self, link: crate::link::Link) {
+        drop(link);
+    }
 
     /// For the Secret Service: waits for the next desk, and gives the files that it has brought, the open session bus first. `None` once the
     /// service ends.

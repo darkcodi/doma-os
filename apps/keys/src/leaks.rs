@@ -129,10 +129,10 @@ fn look(
     found(socket).map_err(|why| why.to_string())
 }
 
-/// The names of those that were in the list, as **To look at** has them.
+/// The names of those that were in the list. Also the ignored ones, or it would say that there are none.
 fn found(socket: Option<PathBuf>) -> Result<Vec<Found>, Refusal> {
     part::with_client(socket, |keys| {
-        let (hints, rows) = (keys.hints()?, keys.rows()?);
+        let (hints, rows) = (keys.found_leaks()?, keys.rows()?);
         let leaked = hints.into_iter().filter_map(|hint| match hint.about {
             About::Leaked(times) => Some((hint.id?, times)),
             _ => None,
@@ -301,8 +301,8 @@ impl Leaks {
                 label("leaks.result", words).wrapped(),
                 list.margins(8.0, 0.0, 8.0, 0.0),
                 self.says(match found.len() {
-                    1 => "It stays in To look at until you have changed it.",
-                    _ => "They stay in To look at until you have changed them.",
+                    1 => "It stays in To look at until you have changed or ignored it.",
+                    _ => "They stay in To look at until you have changed or ignored them.",
                 }),
             ],
             [close],
