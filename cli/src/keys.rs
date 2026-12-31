@@ -172,9 +172,12 @@ fn status() -> Result<Said> {
     let mut text = words(&status);
     if let Some(places) = Places::of_the_owner() {
         let (gh, cargo) = (moving::gh_is(&places), moving::cargo_is(&places));
+        // The profile has turned it off, and somebody hasn't put the token back before.
+        let is_off = gh == moving::Uses::DomaKeys && !places.socket.exists();
         for (name, program, uses) in [("gh", "gh", gh), ("cargo", "Cargo", cargo)] {
             json[name] = match uses {
                 moving::Uses::Nothing => continue,
+                moving::Uses::DomaKeys if name == "gh" && is_off => "is-turned-off",
                 moving::Uses::DomaKeys => "asks-doma-keys",
                 moving::Uses::AFile(_) => "has-a-token-in-a-file",
             }
@@ -183,6 +186,10 @@ fn status() -> Result<Said> {
                 moving::Uses::AFile(file) => format!(
                     "\n{program} has a token in {file}, where every program can read it. “doma keys move {name}” moves it here."
                 ),
+                _ if name == "gh" && is_off => {
+                    "\ngh asks Doma Keys for its token, and that is turned off in your profile. “doma keys move gh --back” puts the token back."
+                        .into()
+                }
                 _ => format!("\n{program} gets its token from here."),
             };
         }
