@@ -22,7 +22,7 @@ use crate::bookmarks::{
     Folder, Item, Keyword, Mark, Root, Tree, address_of_mark, may_be_in_profile,
 };
 use crate::check::Why;
-use crate::file::{Broken, Note, parsed};
+use crate::file::{Broken, Note, begun, parsed, without_comments};
 use crate::limits;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use toml_edit::{Array, DocumentMut, InlineTable, Item as Line, Table, TableLike, Value};
@@ -40,6 +40,8 @@ pub struct ReadBookmarks {
     pub tree: Tree,
     /// What doesn't count.
     pub notes: Vec<Note>,
+    /// Each line in it counts, and none is from a newer Doma. For [`FileNow`](crate::look::FileNow).
+    pub is_whole: bool,
 }
 
 /// One line of a list.
@@ -226,9 +228,11 @@ pub fn read(text: &str) -> Result<ReadBookmarks, Broken> {
     if tree.marks().len() > most || lists.lists.len() > most {
         return Err(Broken::TooLong);
     }
+    let notes = lists.notes();
     Ok(ReadBookmarks {
         tree,
-        notes: lists.notes(),
+        is_whole: notes.is_empty() && file.iter().all(|(table, _)| table == FOLDERS),
+        notes,
     })
 }
 
@@ -415,7 +419,7 @@ fn filled(old: Option<&Array>, wanted: &[Entry]) -> Array {
 /// The text with this tree. It has to be [tidy](Tree::tidy) and [for the profile](Tree::for_profile). An empty text begins a file, and an
 /// empty tree in an empty text stays empty.
 pub fn write(text: &str, tree: &Tree) -> Result<String, Broken> {
-    let mut file = parsed(text, limits::BOOKMARKS_FILE)?;
+    let mut file = parsed(without_comments(text), limits::BOOKMARKS_FILE)?;
     let old = Lists::of(&file);
     let wanted = wanted(tree, &old);
     let known: BTreeSet<String> = old.lists.keys().cloned().collect();
@@ -423,7 +427,6 @@ pub fn write(text: &str, tree: &Tree) -> Result<String, Broken> {
     if known.is_empty() && tree.is_empty() {
         return Ok(text.into());
     }
-    let is_new = known.is_empty();
     let is_as_it_was = |path: &str, entries: &[Entry]| {
         let had = old.lists.get(path)?;
         let had = had.iter().filter_map(|(_, entry)| entry.as_ref().ok());
@@ -463,8 +466,8 @@ pub fn write(text: &str, tree: &Tree) -> Result<String, Broken> {
         }
     }
     let mut new = file.to_string();
-    if is_new && crate::is_blank(text) && !text.contains(ABOUT.trim()) {
-        new = format!("{text}{ABOUT}\n{}", new[text.len()..].trim_start());
+    if crate::is_blank(text) {
+        new = begun(text, &new, ABOUT);
     }
     parsed(&new, limits::BOOKMARKS_FILE).map(|_| new)
 }
@@ -512,6 +515,17 @@ other = []
             empty.contains("toolbar = []") && !empty.contains("Work"),
             "{empty}"
         );
+    }
+
+    #[test]
+    fn comments_stay_in_front_of_the_first_list() {
+        let tree = Tree {
+            menu: vec![mark("A", "https://a.example/")],
+            ..Tree::default()
+        };
+        let new = write("\n# Mine\n", &tree).unwrap();
+        assert!(new.starts_with(&format!("\n# Mine\n{ABOUT}\n[folders]\n")));
+        assert_eq!(read(&new).unwrap().tree, tree);
     }
 
     #[test]

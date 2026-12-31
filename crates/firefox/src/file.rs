@@ -49,6 +49,8 @@ pub struct Read {
     pub known: Known,
     /// What doesn't count, for **Your changes**.
     pub notes: Vec<Note>,
+    /// Each line in it counts, and none is from a newer Doma. For [`FileNow`](crate::look::FileNow).
+    pub is_whole: bool,
 }
 
 /// A line that doesn't count.
@@ -197,6 +199,7 @@ pub fn read(text: &str) -> Result<Read, Broken> {
     let mut read = Read::default();
     let mut settings = Settings::new();
     let mut places: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut is_newer = false;
     for (group, item) in file.iter() {
         // A table of a newer Doma stays, and nobody needs to hear of it.
         let is_known = [
@@ -211,6 +214,7 @@ pub fn read(text: &str) -> Result<Read, Broken> {
             LINK,
         ];
         if !is_known.contains(&group) {
+            is_newer = true;
             continue;
         }
         let Some(table) = item.as_table_like() else {
@@ -367,6 +371,7 @@ pub fn read(text: &str) -> Result<Read, Broken> {
     let unknown = &read.known.unknown;
     settings.retain(|key, _| !unknown.has(key));
     read.known.settings = settings;
+    read.is_whole = !is_newer && read.notes.is_empty();
     Ok(read)
 }
 
@@ -558,7 +563,7 @@ fn places(order: &[u32]) -> BTreeMap<u32, usize> {
 
 /// The text with these changes and no others. An empty text begins a file. If nothing is left, the text is empty, and then there is no file.
 pub fn write(text: &str, changes: &Changes) -> Result<String, Broken> {
-    let mut file = parsed(text, limits::SETTINGS_FILE)?;
+    let mut file = parsed(without_comments(text), limits::SETTINGS_FILE)?;
     let mut later = read(text)?.known.settings;
     apply(&mut later, changes);
     for (key, value) in changes {
@@ -579,14 +584,34 @@ pub fn write(text: &str, changes: &Changes) -> Result<String, Broken> {
         }
     }
     let mut new = file.to_string();
+    if is_blank(text) {
+        new = begun(text, &new, ABOUT);
+    }
     if is_blank(&new) && new.trim() == ABOUT.trim() {
         return Ok(String::new());
     }
-    if is_blank(text) && !is_blank(&new) && !text.contains(ABOUT.trim()) {
-        new = format!("{}{ABOUT}\n{}", text, new[text.len()..].trim_start());
-    }
     // Somebody else may have to read it, too.
     parsed(&new, limits::SETTINGS_FILE).map(|_| new)
+}
+
+/// A text with nothing but comments in it as an empty one. Otherwise, `toml_edit` puts the first table in front of them.
+pub(crate) fn without_comments(text: &str) -> &str {
+    if is_blank(text) { "" } else { text }
+}
+
+/// The first tables of a file, behind what it is about and behind the comments that were there.
+pub(crate) fn begun(comments: &str, tables: &str, about: &str) -> String {
+    if is_blank(tables) {
+        return comments.into();
+    }
+    let mut new = String::new();
+    if !comments.trim().is_empty() {
+        new = format!("{}\n", comments.trim_end());
+    }
+    if !comments.contains(about.trim()) {
+        new.push_str(about);
+    }
+    format!("{new}\n{}", tables.trim_start())
 }
 
 /// The old text with what the new one says about some keys. For committing a part of the changes.
@@ -1123,6 +1148,20 @@ later = { y = 1 }
         );
         let new = write(&text, &Changes::from([(page, None)])).unwrap();
         assert_eq!(new, format!("{ABOUT}\n[firefox-window]\nzoom = 125\n"));
+    }
+
+    #[test]
+    fn a_file_with_nothing_but_comments_gets_its_first_table_behind_them() {
+        let zoom = Changes::from([(Key::Zoom, Some(Value::Number(125)))]);
+        let table = "[firefox-window]\nzoom = 125\n";
+        for text in ["# Mine\n", "\n\n# Mine", "# Mine\n\n\n"] {
+            let new = write(text, &zoom).unwrap();
+            let mine = text.trim_end();
+            assert_eq!(new, format!("{mine}\n{ABOUT}\n{table}"));
+            let nothing = Changes::from([(Key::Zoom, None)]);
+            assert_eq!(write(text, &nothing).unwrap(), text);
+        }
+        assert_eq!(write(ABOUT, &zoom), write("", &zoom));
     }
 
     #[test]
