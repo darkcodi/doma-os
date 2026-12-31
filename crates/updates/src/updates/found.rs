@@ -86,12 +86,19 @@ const SOURCE: u64 = 7_000_000;
 const PACKAGES: u64 = 61_000_000;
 
 impl Download {
-    pub(super) fn of(programs: BTreeMap<String, u64>, all: bool) -> Download {
-        Download {
-            doma: programs.values().sum(),
+    pub(super) fn of(
+        programs: BTreeMap<String, u64>,
+        archives: u64,
+        all: bool,
+    ) -> Option<Download> {
+        let doma = programs
+            .values()
+            .try_fold(archives, |sum, size| sum.checked_add(*size))?;
+        (doma > 0).then_some(Download {
+            doma,
             all,
             programs,
-        }
+        })
     }
 
     /// What isn't on the disk yet. Programs that have arrived stay there when a download is stopped.
@@ -290,7 +297,8 @@ impl Found {
                 .and_then(|next| next.doma.as_ref())
                 .map_or(0, |_| SOURCE);
             let others = next.map_or(0, |_| PACKAGES);
-            shown.at_least = Some(left.unwrap_or(0) + source + others).filter(|least| *least > 0);
+            shown.at_least =
+                Some(left.unwrap_or(0).saturating_add(source + others)).filter(|least| *least > 0);
         }
         let known = self.download.as_ref().zip(left);
         shown.kept = known
