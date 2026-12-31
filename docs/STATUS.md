@@ -53,7 +53,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | Clocks from Flathub, from the search in Software to **Remove**, and to the newest version and back | By hand, with the real Flathub. The tests of the profile service have a stand-in for `flatpak` |
 | LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
 
-**`vm-rooms` passes with the finished package,** since 29 December 2026: `nix build .#checks.x86_64-linux.vm-rooms`. It begins with the released 0.2.5 and the very programs that people have, and updates to this source while an app is open. It also forgets the answers of an app in its properties. `vm-third-party` with rooms in place passed only by hand, with programs from Cargo laid over those of the machine.
+**`vm-rooms` passes with the finished package,** since 29 December 2026: `nix build .#checks.x86_64-linux.vm-rooms`. It begins with the released 0.2.5 and the very programs that people have, and updates to this source while an app is open. It also forgets the answers of an app in its properties.
 
 **On a real system, these haven't been tried,** only on virtual screens or in the tests of the parts: file dialogs out of a room, the camera, the microphone, the screen, apps from Flathub and from files, **Open in VM**, and Firefox in a room.
 
@@ -100,7 +100,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 **Nobody has tried** a day of work with it. What is missing for each piece is [below](#what-nobody-has-tried-on-a-real-computer).
 
-**Not run with them:** `vm-third-party` and `vm-keys-computers`, which wait for the owner's permission. `vm-commits`, `vm-drivers`, `vm-switch`, `vm-updates`, `vm-going-back` and `vm-story` look for the profile at its old place and probably stop there.
+**`vm-third-party` passes with them,** since 31 December 2026: a file dialog, notifications and a shared window, also with the portal that has to prove itself. **`vm-keys-computers` hasn't passed yet.** Its first run looked for the profile at its old place and stopped before Doma Keys. `vm-commits`, `vm-drivers`, `vm-switch`, `vm-updates`, `vm-going-back` and `vm-story` look there, too, and nobody has run them.
 
 ## What works
 
