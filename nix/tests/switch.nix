@@ -12,7 +12,6 @@
     imports = [
       (import ./lib/installed.nix {
         inherit inputs pkgs desktop;
-        builds = false;
         apps = [ "foot" ];
         versions.second.services.tailscale = true;
       })

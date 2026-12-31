@@ -227,14 +227,6 @@ thread_local! {
     static STARTS: RefCell<Starts> = RefCell::default();
 }
 
-/// For another computer, which hasn't been started yet.
-pub fn forget_starts() {
-    STARTS.with_borrow_mut(|starts| {
-        starts.witness.clear();
-        starts.previous.clear();
-    });
-}
-
 fn old_roots() -> BTreeMap<String, String> {
     let lines = machine().succeed(format!(
         "cd {OLD_ROOTS} && for root in *; do [ -d \"$root\" ] || continue; \

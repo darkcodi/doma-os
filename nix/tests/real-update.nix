@@ -25,7 +25,6 @@ in
     imports = [
       (import ./lib/installed.nix {
         inherit inputs pkgs desktop;
-        builds = false;
         installedApps = [ "foot" ];
         build = {
           flake = release;

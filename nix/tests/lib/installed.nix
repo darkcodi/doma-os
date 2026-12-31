@@ -1,6 +1,5 @@
-# A computer as the installer leaves it: a system that was made from a profile, on a disk of its own with a boot menu, and
-# able to make its next version by itself and without a network. A test that only goes to versions that are finished says so with
-# `builds = false`, and takes much less.
+# A computer as the installer leaves it: a system that was made from a profile, on a disk of its own with a boot menu.
+# It builds no system itself: whatever version a test goes to is finished, and on the disk already (`versions` and `next`).
 #
 # Returns the module for the machine that runs it. `computer` is its name, in the profile and in the network. `apps` are the
 # ones that can be installed there. Real ones come from the package cache, and a test has no network, so they are on the
@@ -10,8 +9,6 @@
   pkgs,
   desktop,
   apps ? [ ],
-  # Whether it can make its next version. Sets of apps don't need that: every system brings the tools for those.
-  builds ? true,
   # Versions that are on the disk and finished, by name: what is different in the profile of each. A test finds their systems in
   # `system.build.versions`.
   versions ? { },
@@ -20,8 +17,6 @@
   installedApps ? [ ],
   # What else is different in the profile, such as a service.
   settings ? { },
-  # Only for the version it starts with.
-  more ? { },
   # For all versions: modules that a test adds.
   modules ? [ ],
   # The Doma that it starts with: its flake, what a test adds to its modules, the lock file of a system that is made with it,
@@ -29,9 +24,6 @@
   build ? null,
   # Another Doma that the test leads to, like `build`. Its version is finished, too, and is called `next`.
   next ? null,
-  # The name of another computer whose place this one takes: with a setup from a repository, it gets that name, too. Its start
-  # and whatever else has the name in it are on the disk already, because they take more tools than any other change.
-  takesThePlaceOf ? null,
 }:
 let
   inherit (inputs.nixpkgs) lib;
@@ -108,69 +100,23 @@ let
       ]
       ++ modules
       # NixOS can't switch while the services of the greeter end. They would stay for ten seconds after somebody has signed in.
-      ++ lib.optional (!builds) { services.logind.settings.Login.UserStopDelaySec = "1s"; };
+      ++ [ { services.logind.settings.Login.UserStopDelaySec = "1s"; } ];
     }).config;
-
-  # Putting a version together takes tools that no running system has. They are taken from the plan of another version, with
-  # another app and another service, so nothing that the test builds is there already.
-  other =
-    build:
-    systemWith build {
-      software.apps = [ "hello" ];
-      services.bluetooth = true;
-    } { };
-  toolsOf =
-    other:
-    map (thing: thing.inputDerivation) (
-      [
-        other.system.build.toplevel
-        other.system.build.etc
-        other.system.path
-      ]
-      ++ lib.filter (source: source ? inputDerivation) (
-        map (file: file.source) (lib.attrValues other.environment.etc)
-      )
-    )
-    # Its plan hides what the packages are put together from. That includes their manuals, although no system shows them.
-    ++ lib.concatMap (
-      package: map (output: package.${output}) (package.meta.outputsToInstall or [ "out" ])
-    ) (other.environment.systemPackages ++ aroundCups other);
-
-  # The same for the folder that CUPS has its programs in. Every driver for a printer leads to a new one.
-  aroundCups =
-    other:
-    lib.optionals other.services.printing.enable (
-      with pkgs;
-      [
-        libcupsfilters
-        cups-filters
-        ghostscript
-      ]
-    );
 
   finished = lib.mapAttrs (_: version: version.system.build.toplevel) (
     lib.mapAttrs (_: changes: systemWith own changes { }) versions
     // lib.optionalAttrs (next != null) { next = systemWith next { } { }; }
   );
 
-  inItsPlace = systemWith own { } { doma.computer = lib.mkForce takesThePlaceOf; };
-
   installed = systemWith own { } {
-    imports = [ more ];
-    system.extraDependencies =
-      lib.optionals builds (toolsOf (other own))
-      ++ lib.attrValues finished
-      ++ lib.optionals (takesThePlaceOf != null) (
-        toolsOf inItsPlace ++ [ inItsPlace.system.build.toplevel ]
-      )
-      ++ lib.concatMap (name: pkgs.${name}.all) apps;
+    system.extraDependencies = lib.attrValues finished ++ lib.concatMap (name: pkgs.${name}.all) apps;
     doma.virtual.size = "24G";
   };
 in
 {
   imports = [ ./whole-disk.nix ];
   virtualisation = {
-    # Working out a version takes nearly 1 GiB.
+    # Working out a set of apps takes nearly 1 GiB.
     memorySize = lib.mkForce 3072;
     # The system of this module never runs. It is the one on the disk that does, and NixOS insists on this for both.
     fileSystems = lib.mkOverride 40 {

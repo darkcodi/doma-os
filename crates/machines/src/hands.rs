@@ -4,7 +4,7 @@
 //! ```text
 //! shows("lock", id("lock.password").is("focused", true));
 //! click("explorer", role("folder").name("Sample"));
-//! shows("changes", id("changes.activate").is("disabled", false).patience(BUILD));
+//! shows("changes", id("changes.activate").is("disabled", false).patience(SOON));
 //! ```
 
 use crate::boots::{PATIENCE, json, list, text};
@@ -256,15 +256,6 @@ pub fn click(window: &str, target: Target) {
     ));
     point(place(window, target));
     button("left");
-}
-
-pub fn right_click(window: &str, target: Target) {
-    machine().log(&format!(
-        "clicks {window} {} with the right button",
-        Value::from(target.find.clone())
-    ));
-    point(place(window, target));
-    button("right");
 }
 
 /// Keys at the same time, by QEMU's names, such as `meta_l-q`.

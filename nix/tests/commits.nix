@@ -12,7 +12,6 @@
     imports = [
       (import ./lib/installed.nix {
         inherit inputs pkgs desktop;
-        builds = false;
         installedApps = [ "hello" ];
         # Its set of apps comes along with it.
         versions.second = {

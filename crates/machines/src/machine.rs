@@ -364,10 +364,6 @@ impl Machine {
         self.must(command.as_ref(), None, false)
     }
 
-    pub fn fail_within(&self, command: impl AsRef<str>, patience: Duration) -> String {
-        self.must(command.as_ref(), Some(patience), false)
-    }
-
     fn must(&self, command: &str, patience: Option<Duration>, succeed: bool) -> String {
         let how = if succeed { "must succeed" } else { "must fail" };
         self.log(&format!("{how}: {command}"));
@@ -399,10 +395,6 @@ impl Machine {
         patience: Duration,
     ) -> String {
         self.wait_until(command.as_ref(), patience, true)
-    }
-
-    pub fn wait_until_fails(&self, command: impl AsRef<str>) -> String {
-        self.wait_until_fails_within(command, LONG)
     }
 
     pub fn wait_until_fails_within(&self, command: impl AsRef<str>, patience: Duration) -> String {
