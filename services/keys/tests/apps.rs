@@ -286,8 +286,8 @@ async fn an_app_finds_what_it_has_saved_and_nobody_is_asked() {
     assert_eq!(same.unwrap(), item);
     assert_eq!(app.read(&item).await.unwrap(), b"open");
     assert!(world.keys.asked().is_empty());
-    // Mail reads its password every few minutes, and that isn't in the log.
-    assert_eq!(world.log(), ["Put it in", "Changed"]);
+    // Mail reads its password every few minutes, and others save a new one as often. That isn't in the log.
+    assert!(world.log().is_empty());
 
     // Another name, as libsecret sets it, and only for its own.
     let stranger = world.app(program("curl")).await;
@@ -386,7 +386,8 @@ async fn several_passwords_of_one_app_are_one_question() {
     let stranger = world.app(program("curl")).await;
     world.keys.will_say(Answer::Until);
     world.keys.will_say(Answer::No);
-    let (dismissed, unlocked) = stranger.unlock(&[&one, &two, &three]).await;
+    let again_and_again = [&*one, &two, &three].repeat(3);
+    let (dismissed, unlocked) = stranger.unlock(&again_and_again).await;
     assert_eq!((dismissed, unlocked.len()), (false, 2));
     assert_eq!(
         world.asked(),
@@ -596,8 +597,16 @@ async fn a_new_desk_goes_on_where_the_old_one_was() {
     let old = tempfile::Builder::new().suffix(".keyring").tempfile();
     let old = old.unwrap();
     std::fs::write(old.path(), "made-up").unwrap();
+    let name = old.path().file_name().unwrap().to_str().unwrap();
+    let name = name.to_owned();
+    let large = tempfile::Builder::new().suffix(".keyring").tempfile();
+    let large = large.unwrap().into_file();
+    large.set_len(doma_keys::old::LONGEST + 1).unwrap();
+    let old_file = old.reopen().unwrap();
+    // oo7 writes a new one, and this one is gone.
+    old.close().unwrap();
     keys.desk(vec![world.desk()]);
-    keys.desk(vec![world.desk(), old.reopen().unwrap().into()]);
+    keys.desk(vec![world.desk(), large.into(), old_file.into()]);
     let core = Arc::new(keys.clone());
     std::thread::spawn(move || serve_with(core, DEADLINE));
     let comes = async {
@@ -610,8 +619,8 @@ async fn a_new_desk_goes_on_where_the_old_one_was() {
     let app = world.app(program("chromium")).await;
     app.save("x", &COOKIES, b"sesame").await.unwrap();
     let old_files = keys.old();
+    assert_eq!(old_files.len(), 1, "the other one is too large");
     assert_eq!(old_files[0].bytes, b"made-up");
-    let name = old.path().file_name().unwrap().to_str().unwrap();
     assert_eq!(old_files[0].name, name);
 }
 
@@ -676,4 +685,65 @@ async fn no_password_is_in_the_log_or_in_a_question() {
     assert_eq!(format!("{:?}", Secret::new("sesame")), "(secret)");
     // Every program sees these lines only through the guard, which keeps them for Doma.
     assert!(world.keys.logged().iter().all(|line| line.private));
+}
+
+/// A crash is the end of all keys, not only of those of apps: SSH, Firefox and the window are the same service.
+#[tokio::test]
+async fn a_program_that_seals_nonsense_hears_an_error_and_everybody_else_goes_on() {
+    let world = World::new();
+    let app = world.app(program("chromium")).await;
+    let item = app.save("x", &COOKIES, b"sesame").await.unwrap();
+    let stranger = world.app(program("curl")).await;
+    let seals = "dh-ietf1024-sha256-aes128-cbc-pkcs7";
+    // A number of megabytes would be worked with for minutes, and everybody else would wait.
+    for odd in [vec![0xff; 129], vec![0xff; 4 << 20], Vec::new()] {
+        let begins = (seals, Variant::from(odd));
+        let session: Said<(OwnedVariant, OwnedObjectPath)> =
+            stranger.service("OpenSession", &begins).await;
+        assert_eq!(session.map(drop), Err("NoSession".into()));
+    }
+    let begins = (seals, Variant::from(vec![7_u8; 128]));
+    let (_, session): (OwnedVariant, OwnedObjectPath) =
+        stranger.service("OpenSession", &begins).await.unwrap();
+    for (start, value) in [(3, 16), (0, 16), (17, 16), (16, 0), (16, 15), (16, 16)] {
+        let secret = (&session, vec![7_u8; start], vec![7_u8; value], "text/plain");
+        let none = HashMap::<&str, Variant<'_>>::new();
+        let made: Said<(OwnedObjectPath, OwnedObjectPath)> = stranger
+            .call(LOGIN, "Collection", "CreateItem", &(none, secret, true))
+            .await;
+        assert_eq!(made.map(drop), Err("NoSession".into()), "{start} {value}");
+    }
+    assert_eq!(app.read(&item).await.unwrap(), b"sesame");
+}
+
+#[tokio::test]
+async fn an_app_gets_its_password_also_if_nobody_can_write_down_whose_it_is() {
+    let world = World::new();
+    from_oo7(&world.keys, "chromium", "sesame");
+    world.keys.has_a_full_disk(true);
+    let app = world.app(program("chromium")).await;
+    let item = app.search(&COOKIES).await.unwrap().0[0].to_string();
+    assert_eq!(app.read(&item).await.unwrap(), b"sesame");
+    assert_eq!(world.keys.apps().unwrap()[0].row.about, "");
+    world.keys.has_a_full_disk(false);
+    assert_eq!(app.read(&item).await.unwrap(), b"sesame");
+    assert_eq!(world.keys.apps().unwrap()[0].row.about, "chromium");
+}
+
+#[tokio::test]
+async fn after_a_no_there_is_no_window_about_the_next_app() {
+    let world = World::new();
+    let mut items = Vec::new();
+    for name in ["gh", "git", "mutt"] {
+        let app = world.app(program(name)).await;
+        items.push(app.save(name, &[("service", name)], b"1").await.unwrap());
+    }
+    let stranger = world.app(program("curl")).await;
+    let items: Vec<&str> = items.iter().map(String::as_str).collect();
+    for answer in [Answer::Once, Answer::No, Answer::Once] {
+        world.keys.will_say(answer);
+    }
+    let (dismissed, unlocked) = stranger.unlock(&items).await;
+    assert_eq!((dismissed, unlocked.len()), (false, 1));
+    assert_eq!(world.asked().len(), 2);
 }

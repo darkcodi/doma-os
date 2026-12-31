@@ -168,6 +168,7 @@ struct World {
     /// Files of oo7, and whether one of them is still closed.
     old: Vec<OldFile>,
     old_waits: bool,
+    disk_is_full: bool,
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
     seen: Option<String>,
@@ -454,6 +455,11 @@ impl Fake {
         world.changed();
     }
 
+    /// Apps can still read, and nothing that they save is kept.
+    pub fn has_a_full_disk(&self, is_full: bool) {
+        self.world().disk_is_full = is_full;
+    }
+
     pub fn set_travel(&self, travel: Travel) {
         let mut world = self.world();
         world.status.travel = travel;
@@ -667,6 +673,15 @@ impl World {
         }
     }
 
+    fn has_room(&self) -> Result<(), Refusal> {
+        match self.disk_is_full {
+            true => Err(Refusal::Other(
+                "The disk is full, so nothing new can be saved.".into(),
+            )),
+            false => Ok(()),
+        }
+    }
+
     /// Something that the repository doesn't have.
     fn is_different(&mut self) {
         self.changed();
@@ -864,6 +879,7 @@ impl Core for Fake {
     fn give_to_app(&self, id: &Id, app: &str) -> Result<(), Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        world.has_room()?;
         let app = Some(Secret::new(app));
         let item = world.item_mut(id)?;
         item.set(field::APP, app, Timestamp::now(), "pc");
@@ -898,6 +914,7 @@ impl Core for Fake {
             self.agrees(what.question(asks, ""), by)?;
         }
         let mut world = self.world();
+        world.has_room()?;
         let compared = world.compare(&entry);
         if !compared.other.is_empty() && !replaces {
             return Err(Refusal::OtherValue(compared.other));
@@ -920,7 +937,7 @@ impl Core for Fake {
         let item = world.item(&id)?;
         let public = Some(item.plain(field::PUBLIC_KEY)).filter(|key| !key.is_empty());
         let row = item.row();
-        if asks.is_none() {
+        if asks.is_none() && !by.role.is_own_app(&row) {
             world.log.push(what.line(Some(&row), &by.by, Answer::Click));
         }
         Ok(Kept {
@@ -943,6 +960,7 @@ impl Core for Fake {
     ) -> Result<(), Refusal> {
         let mut world = self.world();
         world.is_open_for(id)?;
+        world.has_room()?;
         let now = world.now();
         let item = world.item_mut(id)?;
         for (name, value) in fields {
@@ -955,7 +973,9 @@ impl Core for Fake {
                 .allowed
                 .retain(|(_, item)| !item.starts_with(id.as_str()));
         }
-        world.log.push(what.line(Some(&row), &by.by, Answer::Click));
+        if !by.role.is_own_app(&row) {
+            world.log.push(what.line(Some(&row), &by.by, Answer::Click));
+        }
         world.is_different();
         Ok(())
     }
@@ -970,9 +990,10 @@ impl Core for Fake {
             let item = world.item_mut(id)?;
             item.deleted = Some(now);
             let row = item.row();
-            world
-                .log
-                .push(Use::Delete.line(Some(&row), &by.by, Answer::Click));
+            if !by.role.is_own_app(&row) {
+                let line = Use::Delete.line(Some(&row), &by.by, Answer::Click);
+                world.log.push(line);
+            }
         }
         world.is_different();
         Ok(())

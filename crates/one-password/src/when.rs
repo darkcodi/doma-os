@@ -7,6 +7,7 @@
 //! | The same, and something fits | At once, if the last look is more than 30 seconds ago |
 //! | Doma Keys has opened, its window has opened, the computer was asleep, the network is back, somebody is there again | At once, if the last look is more than 30 seconds ago |
 //! | Something has changed here | After 5 seconds, so that somebody who types has finished |
+//! | The entries of the other computers have come, and something was waiting for that ([`crate::Outcome::holds`]) | At once |
 //! | In between, while somebody is there | Every 2 minutes. With a service account every 15, because a whole account has only 1,000 requests a day |
 //!
 //! This is the only thing in Doma that repeats, because the owner wants it the same all the time. **It stops when nobody is there:** with a
@@ -38,8 +39,17 @@ pub enum Reason {
     Network,
     /// Something is another one than before, and it wasn't 1Password.
     Changed,
+    /// The set of the other computers is here, and items were waiting for it.
+    Others,
     /// **Look now**, or the owner has just answered a question about 1Password.
     Asked,
+}
+
+impl Reason {
+    /// Somebody sits there and waits for something new. The service calls [`crate::Known::try_everything`] before such a look.
+    pub fn is_eager(self) -> bool {
+        matches!(self, Reason::Asked | Reason::Field { .. })
+    }
 }
 
 /// It only counts. Whoever has it sleeps for [`When::next`], and wakes up early for a [`Reason`].
@@ -75,7 +85,7 @@ impl When {
     pub fn wants(&mut self, reason: Reason, now: Instant) {
         let after_last = |least: Duration| self.last.map_or(now, |last| (last + least).max(now));
         let due = match reason {
-            Reason::Asked => now,
+            Reason::Asked | Reason::Others => now,
             Reason::Field { fits: false } => after_last(LEAST),
             Reason::Network => {
                 self.has_no_network = false;

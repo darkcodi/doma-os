@@ -3,6 +3,7 @@
 //!
 //! It knows nothing about who asks. `apps.rs` decides that, and `core.rs` asks the owner.
 
+use crate::disk::write;
 use crate::old::Old;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -10,13 +11,18 @@ use doma_keys::{About, Details, Earlier, Field, Hint, Id, Kind, NewEntry, Row, S
 use doma_vault::{Entry, Stamp, VaultKey};
 use jiff::Timestamp;
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
 
 /// More than anybody has. Without a limit, one program could fill the disk with them, and every app would have to wait for that.
 const MOST: usize = 4096;
+/// Of all together, with their earlier values. **They lie in memory,** and the unit gives the service only so much. Whoever fills that would end
+/// it, and all other keys with it, and the next start would end in the same way.
+const MOST_BYTES: usize = 32 << 20;
+/// Most of them are smaller than this, with their earlier values. These always get in, also if one program has taken all the room.
+const SMALL: usize = 8 << 10;
 /// What a field keeps of its earlier values. Some apps save a new token every few minutes, and for a login that would be right for 30 days.
 const MOST_EARLIER: usize = 10;
 /// Of one password, with everything around it. Real ones have less than a hundredth of it.
@@ -27,6 +33,9 @@ pub struct Saved {
     key: VaultKey,
     computer: String,
     apps: BTreeMap<Id, Entry>,
+    /// How large each of them is, and all together may get.
+    sizes: BTreeMap<Id, usize>,
+    most: usize,
     /// So many files don't open.
     unreadable: u32,
     pub(crate) old: Old,
@@ -61,26 +70,6 @@ fn millis(at: Timestamp) -> u64 {
     u64::try_from(at.as_millisecond()).unwrap_or(0)
 }
 
-/// Beside it, and then in its place, with everything on the disk before anybody hears of it.
-pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let folder = path.parent().unwrap_or(Path::new("/"));
-    let beside = path.with_extension("new");
-    let written = || {
-        let mut options = OpenOptions::new();
-        let options = options.write(true).create(true).truncate(true).mode(0o600);
-        let mut file = options.open(&beside)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&beside, path)
-    };
-    if let Err(error) = written() {
-        // With a full disk, half a file would only be in the way.
-        let _ = fs::remove_file(&beside);
-        return Err(error);
-    }
-    File::open(folder)?.sync_all()
-}
-
 pub(crate) fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
@@ -99,6 +88,8 @@ impl Saved {
             key,
             computer: computer.into(),
             apps: BTreeMap::new(),
+            sizes: BTreeMap::new(),
+            most: MOST_BYTES,
             unreadable: 0,
             old,
         };
@@ -108,7 +99,8 @@ impl Saved {
                 continue;
             };
             match saved.read(&id) {
-                Ok(entry) => {
+                Ok((entry, size)) => {
+                    saved.sizes.insert(id.clone(), size);
                     saved.apps.insert(id, entry);
                 }
                 Err(why) => {
@@ -125,21 +117,54 @@ impl Saved {
         self.folder.join(name(id))
     }
 
-    fn read(&self, id: &Id) -> io::Result<Entry> {
+    fn read(&self, id: &Id) -> io::Result<(Entry, usize)> {
         let file = fs::read(self.path(id))?;
         let opened = self.key.open(&name(id), &file);
         let opened = opened.map_err(|why| io::Error::other(format!("{why:?}")))?;
         // The usual error repeats what it couldn't read.
-        serde_json::from_slice(&opened).map_err(|_| io::Error::other("it isn't an entry"))
+        let entry = serde_json::from_slice(&opened);
+        let entry = entry.map_err(|_| io::Error::other("it isn't an entry"))?;
+        Ok((entry, opened.len()))
     }
 
     pub(crate) fn write(&mut self, id: Id, entry: Entry) -> io::Result<()> {
-        let entry = short(entry);
-        let text = zeroize::Zeroizing::new(serde_json::to_vec(&entry)?);
+        let mut entry = short(entry, MOST_EARLIER);
+        let mut text = Zeroizing::new(serde_json::to_vec(&entry)?);
+        if text.len() > SMALL && !self.has_room(&id, text.len())? {
+            entry = short(entry, 0);
+            text = Zeroizing::new(serde_json::to_vec(&entry)?);
+            let before = self.sizes.get(&id).copied().unwrap_or(0);
+            if text.len() > before.max(SMALL) && !self.has_room(&id, text.len())? {
+                return Err(full());
+            }
+        }
         let sealed = self.key.seal(&name(&id), &text).map_err(from_vault)?;
         write(&self.path(&id), &sealed)?;
+        self.sizes.insert(id.clone(), text.len());
         self.apps.insert(id, entry);
         Ok(())
+    }
+
+    /// Whether this one can have such a size. What was deleted goes for it, the oldest first.
+    fn has_room(&mut self, id: &Id, size: usize) -> io::Result<bool> {
+        loop {
+            let others = self.sizes.iter().filter(|(other, _)| *other != id);
+            let others: usize = others.map(|(_, size)| size).sum();
+            if others + size <= self.most {
+                return Ok(true);
+            }
+            if !self.erase_a_deleted_one(id)? {
+                return Ok(false);
+            }
+        }
+    }
+
+    fn erase_a_deleted_one(&mut self, but: &Id) -> io::Result<bool> {
+        let others = self.apps.iter().filter(|(id, _)| *id != but);
+        let deleted = others.filter_map(|(id, entry)| Some((entry.deleted()?.time, id)));
+        let oldest = deleted.min().map(|(_, id)| id.clone());
+        oldest.as_ref().map_or(Ok(()), |id| self.erase(id))?;
+        Ok(oldest.is_some())
     }
 
     /// What was deleted 30 days ago goes.
@@ -206,14 +231,11 @@ impl Saved {
     }
 
     pub(crate) fn add_entry(&mut self, entry: Entry) -> io::Result<Id> {
-        if self.apps.len() >= MOST {
-            // An app that makes a new one every minute has thousands of deleted ones.
-            let deleted = self.apps.iter();
-            let deleted = deleted.filter_map(|(id, entry)| Some((entry.deleted()?.time, id)));
-            let oldest = deleted.min().map(|(_, id)| id.clone()).ok_or_else(full)?;
-            self.erase(&oldest)?;
-        }
         let id = Id::parse(&hex::encode(crate::slots::random::<16>())).ok_or_else(gone)?;
+        // An app that makes a new one every minute has thousands of deleted ones.
+        if self.apps.len() >= MOST && !self.erase_a_deleted_one(&id)? {
+            return Err(full());
+        }
         self.write(id.clone(), entry)?;
         Ok(id)
     }
@@ -251,6 +273,7 @@ impl Saved {
     pub fn erase(&mut self, id: &Id) -> io::Result<()> {
         remove(&self.path(id))?;
         self.apps.remove(id);
+        self.sizes.remove(id);
         Ok(())
     }
 
@@ -287,20 +310,17 @@ fn name(id: &Id) -> String {
     format!("apps/{id}")
 }
 
-/// An app that saves often would have thousands of earlier values.
-fn short(entry: Entry) -> Entry {
+/// An app that saves often would have thousands of earlier values. `most` is how many of them stay.
+fn short(entry: Entry, most: usize) -> Entry {
     let names: Vec<String> = entry.names().map(Into::into).collect();
-    if names
-        .iter()
-        .all(|name| entry.earlier(name).len() <= MOST_EARLIER)
-    {
+    if names.iter().all(|name| entry.earlier(name).len() <= most) {
         return entry;
     }
     let mut short = Entry::new(&entry.kind, entry.made.clone());
     for name in &names {
         let now = entry.since(name).zip(entry.get(name));
         let now = now.map(|(at, text)| (at.clone(), Some(text)));
-        let earlier = entry.earlier(name).iter().take(MOST_EARLIER);
+        let earlier = entry.earlier(name).iter().take(most);
         let earlier = earlier.map(|value| (value.at.clone(), value.text.as_deref()));
         for (at, text) in now.into_iter().chain(earlier) {
             short.put(name, text, at);
@@ -351,10 +371,10 @@ pub fn to_text(bytes: &[u8]) -> Secret {
     Secret::new(text)
 }
 
-pub fn to_bytes(text: &Secret) -> Option<zeroize::Zeroizing<Vec<u8>>> {
+pub fn to_bytes(text: &Secret) -> Option<Zeroizing<Vec<u8>>> {
     let text = text.reveal();
     // As large as it can get, so that it never moves and leaves a copy behind.
-    let mut bytes = zeroize::Zeroizing::new(vec![0; text.len().div_ceil(4) * 3]);
+    let mut bytes = Zeroizing::new(vec![0; text.len().div_ceil(4) * 3]);
     let length = BASE64_STANDARD.decode_slice(text, &mut bytes).ok()?;
     bytes.truncate(length);
     Some(bytes)
@@ -461,5 +481,47 @@ pub(crate) mod tests {
         assert_eq!(fs::read_dir(folder.path().join("apps")).unwrap().count(), 0);
         let login = NewEntry::login("x", "x", "x", Secret::new("x"));
         assert!(saved.add(login).is_err());
+    }
+
+    /// All of them lie in memory. Whoever fills that ends the service, and it would end again each time that it starts.
+    #[test]
+    fn no_program_can_save_more_than_fits_and_everybody_else_still_changes_theirs() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut saved = Saved::open(folder.path(), key(), "pc").unwrap();
+        saved.most = 1 << 20;
+        let mail = saved.add(mail("one")).unwrap();
+        let gone = saved.add(self::mail("gone")).unwrap();
+        saved.delete(&gone).unwrap();
+        let large = || {
+            NewEntry::new(Kind::App, "large")
+                .with(field::APP, "evil")
+                .with_secret(field::SAVED, to_text(&[7; 1 << 16]))
+        };
+        let mut added = Vec::new();
+        let refused = loop {
+            match saved.add(large()) {
+                Ok(id) => added.push(id),
+                Err(why) => break why,
+            }
+            assert!(added.len() < 100, "there is no end to it");
+        };
+        assert_eq!(refused.kind(), ErrorKind::QuotaExceeded);
+        assert!(saved.one(&gone).is_none(), "what was deleted goes first");
+        // A new value for the same thing, again and again.
+        for _ in 0..20 {
+            let value = to_text(&[8; 1 << 16]);
+            let changed = saved.change(&added[0], &[(field::SAVED.into(), Some(value))]);
+            changed.unwrap();
+        }
+        let new = |text: &str| [(field::SAVED.to_owned(), Some(to_text(text.as_bytes())))];
+        saved.change(&mail, &new("two")).unwrap();
+        let saved = Saved::open(folder.path(), key(), "pc").unwrap();
+        let value = saved.value(&mail, field::SAVED).unwrap();
+        assert_eq!(**to_bytes(&value).unwrap(), *b"two");
+        let on_disk = fs::read_dir(folder.path().join("apps")).unwrap();
+        let on_disk: u64 = on_disk
+            .map(|file| file.unwrap().metadata().unwrap().len())
+            .sum();
+        assert!(on_disk < (1 << 20) + (1 << 17), "{on_disk}");
     }
 }

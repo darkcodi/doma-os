@@ -18,7 +18,7 @@
 //! it comes from the one who was looked at,** and not from another program that holds the same connection.
 
 use crate::one_password::Wish;
-use crate::{Request, Use};
+use crate::{Kind, Request, Row, Use};
 use doma_guard::{Answer, By, Who};
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
@@ -97,6 +97,12 @@ impl Role {
             "doma" => Role::Typed,
             _ => Role::Program,
         }
+    }
+
+    /// An app has saved, changed or deleted something of its own. That isn't in the log: some do it every few minutes, and the log would soon have
+    /// no room for anything else.
+    pub fn is_own_app(self, row: &Row) -> bool {
+        row.kind == Kind::App && !self.is_ours()
     }
 
     /// A part of Doma. For these, a place at the socket is always free.
