@@ -77,7 +77,7 @@ async fn is_protected(thing: &str) -> Result<(), String> {
         let bus = bus.build().await?;
         // A message to a guard that isn't there yet has the bus start it.
         let known = zbus::fdo::DBusProxy::new(&bus).await?;
-        let name = GUARD.bus.try_into().map_err(zbus::Error::from)?;
+        let name = GUARD.bus.try_into()?;
         let started = known.start_service_by_name(name, 0).await;
         started.map_err(zbus::Error::from)?;
         let files = Files::on(&bus).await?;

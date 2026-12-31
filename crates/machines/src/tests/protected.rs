@@ -39,6 +39,14 @@ fn refused(line: &str) {
     assert!(!is_good && said.contains("not permitted"), "{line}: {said}");
 }
 
+/// A click takes a moment to count. That the file isn't there any more is something else.
+fn is_refused_soon(line: &str) {
+    wait_until(SOON, line, || {
+        let (is_good, said) = owner(line);
+        !is_good && said.contains("not permitted")
+    });
+}
+
 /// Has the agent in Terminal run something, and returns what it printed.
 fn agent(line: &str) -> String {
     machine().succeed(format!("rm -f {HOME}/agent-code"));
@@ -156,7 +164,7 @@ pub fn test() {
     machine().wait_until_succeeds_within(as_owner(&format!("cat {HOME}/.ssh/work")), SOON);
     photo("05-off");
     click("settings", id("settings.protected-files.on"));
-    machine().wait_until_fails(as_owner(&format!("cat {HOME}/.ssh/work")));
+    is_refused_soon("cat .ssh/work");
     close("settings", id("settings.protected-files.list"));
 
     subtest("A folder is protected in its properties, and Explorer goes on in there");
@@ -168,7 +176,7 @@ pub fn test() {
     click("explorer", id("properties.protect"));
     photo("06-properties");
     click("explorer", id("properties.ok"));
-    machine().wait_until_fails(as_owner(&format!("cat {HOME}/Taxes/sum.txt")));
+    is_refused_soon("cat Taxes/sum.txt");
     machine().wait_until_succeeds_within(
         format!("grep -F Taxes {HOME}/.config/doma/hosts/*/protected-files.toml"),
         SOON,
@@ -176,7 +184,7 @@ pub fn test() {
     right_click("explorer", id("explorer.item.Taxes"));
     click("explorer", id("explorer.move-to-trash"));
     machine().wait_until_succeeds_within(format!("test ! -e {HOME}/Taxes"), SOON);
-    refused("cat .local/share/Trash/files/Taxes/sum.txt");
+    is_refused_soon("cat .local/share/Trash/files/Taxes/sum.txt");
 
     subtest("The token of gh");
     works(
@@ -276,9 +284,9 @@ pub fn test() {
 
 /// Waits for the balloon with this sentence, and returns the app of its window, which has its number: `notifications.3`.
 fn balloon_with(sentence: &str) -> String {
-    let wait = object!({
+    let wait = json!({
         "do": "wait",
-        "target": object!({"name": sentence}),
+        "target": json!({"name": sentence}),
         "timeout-ms": PATIENT.as_millis() as u64,
     });
     screen_of("amber", wait, PATIENT + SOON);
