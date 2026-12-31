@@ -3,9 +3,10 @@
 
 use super::Here;
 use super::calls::local_build;
-use crate::places::Places;
+use crate::places::{Places, write_whole};
 use crate::{Failure, Result};
 use doma_bus::types::{Opened, Unchecked};
+use doma_history::Root;
 use doma_profile::{Activation, Difference, Profile, Setup, differences, is_official_build};
 use doma_snapshot::{
     Build, Computer, Frozen, Manifest, Options, Snapshot, Source, parse_source, pinned_commit,
@@ -14,7 +15,7 @@ use doma_snapshot::{
 use doma_updates::updates::{Quiet, Watch, World, is_released, lock_of_release};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 const LOCK: &str = "flake.lock";
@@ -274,7 +275,7 @@ impl Opener {
         {
             // Keep following a selected branch or the releases of a fork. The choice
             // and its resolved commit must both survive the review and activation.
-            let present = lock_in(&here.places.active())?.unwrap_or_default();
+            let present = own_lock(here.places)?.unwrap_or_default();
             let lock = doma_updates::updates::lock_for(build, &present, world, &Quiet)?;
             return Ok(Some(lock));
         }
@@ -364,7 +365,7 @@ fn own_versions(here: Here, version: &str) -> Option<Vec<u8>> {
     // A build in a folder brings its source. What the lock file next to it says about a build has never counted, and
     // nobody has looked at it.
     let in_profile = here.setup.build == version && local_build(places).is_none();
-    let own = in_profile.then(|| std::fs::read(places.active().join(LOCK)).ok());
+    let own = in_profile.then(|| own_lock(places).ok().flatten());
     own.flatten().or_else(|| {
         let is_running = match recorded("snapshot.json") {
             Some(manifest) => {
@@ -380,14 +381,20 @@ fn own_versions(here: Here, version: &str) -> Option<Vec<u8>> {
     })
 }
 
-/// The lock file in the folder of a snapshot or profile.
+/// The lock file in the folder of a snapshot.
 pub(super) fn lock_in(folder: &Path) -> Result<Option<Vec<u8>>> {
-    let path = folder.join(LOCK);
-    match std::fs::read(&path) {
-        Ok(lock) => Ok(Some(lock)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(Failure::io(&path)(error)),
-    }
+    Ok(Root::open(folder)?.read(LOCK)?)
+}
+
+/// The lock file of the owner's profile. Every program can put a link there, and what it holds goes into a snapshot, so it has to be in the
+/// profile itself.
+fn own_lock(places: &Places) -> Result<Option<Vec<u8>>> {
+    let active = places.active();
+    let (root, inside) = match active.strip_prefix(&places.profile) {
+        Ok(inside) => (&places.profile, inside),
+        Err(_) => (&active, Path::new("")),
+    };
+    Ok(Root::open(root)?.read_linked(inside.join(LOCK))?)
 }
 
 /// `None` for any other build, and without a lock file.
@@ -403,18 +410,22 @@ fn release(snapshot: &Snapshot) -> Result<Option<Release>> {
 
 /// The lock files that say they are a release and turned out to be other code, one hash in each line. Once such a build
 /// runs, nobody has opened its profile any more, and it still isn't official.
-fn other_code(places: &Places) -> PathBuf {
-    places.state.join("other-code")
+const OTHER_CODE: &str = "other-code";
+
+/// Only what is in the file itself: a link there would lead anywhere.
+fn other_code(places: &Places) -> String {
+    let known = Root::open(&places.state).and_then(|state| state.read(OTHER_CODE));
+    let known = known.ok().flatten().unwrap_or_default();
+    String::from_utf8(known).unwrap_or_default()
 }
 
 fn remember_other_code(places: &Places, lock: &str) -> Result<()> {
-    let path = other_code(places);
-    let known = std::fs::read_to_string(&path).unwrap_or_default();
+    let known = other_code(places);
     if known.lines().any(|line| line == lock) {
         return Ok(());
     }
-    std::fs::create_dir_all(&places.state).map_err(Failure::io(&places.state))?;
-    std::fs::write(&path, format!("{known}{lock}\n")).map_err(Failure::io(&path))
+    let path = places.state.join(OTHER_CODE);
+    write_whole(&path, format!("{known}{lock}\n").as_bytes())
 }
 
 /// Whether a check has found out that the release in this snapshot isn't one.
@@ -424,8 +435,7 @@ pub(super) fn is_other_code(places: &Places, manifest: &Manifest) -> bool {
     else {
         return false;
     };
-    let known = std::fs::read_to_string(other_code(places)).unwrap_or_default();
-    known.lines().any(|line| line == sha256)
+    other_code(places).lines().any(|line| line == sha256)
 }
 
 /// A build that is called like an official release and isn't one, or may not be one. It comes first, like any other
@@ -500,9 +510,8 @@ fn other_versions(
     official: bool,
     unchecked: Option<Unchecked>,
 ) -> Option<Difference> {
-    let lock = |folder: &Path| std::fs::read(folder.join(LOCK)).ok();
-    let there = lock(&snapshot.folder);
-    let own = lock(&here.places.active());
+    let there = lock_in(&snapshot.folder).ok().flatten();
+    let own = own_lock(here.places).ok().flatten();
     if there == own || (there.is_none() && theirs.build == here.setup.build) {
         return None;
     }
