@@ -34,6 +34,8 @@ impl ConnectError {
 }
 
 /// What [`Client::dispatch`] found.
+// Nearly every event is a line, so making the others smaller would save nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientEvent {
     /// Never [`ToProgram::Unknown`]. If the line is a question, the program has to answer it, also when it can't do that:
