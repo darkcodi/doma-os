@@ -9,6 +9,7 @@
 use super::list::Thing;
 use super::rules::{Rules, is_folder};
 use rustix::fs::{AtFlags, CWD, FileType, Stat, fstat, readlink, statat};
+use rustix::time::{ClockId, clock_gettime};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -16,7 +17,7 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, PoisonError};
 
 /// A drive with a link in a circle, or more folders in each other than anybody has.
 const DEEPEST: usize = 64;
@@ -40,9 +41,13 @@ type FileId = (u64, u64);
 #[derive(Debug, Default)]
 pub struct Closed {
     places: Vec<Place>,
-    /// Files in there that have another name somewhere. Only looked for once a file with two names turns up.
-    other_names: OnceLock<HashMap<FileId, usize>>,
+    /// Files in there that have another name somewhere, and when somebody has begun to look for them. That is only once a file with two names turns
+    /// up, and again for each one that has got a name since.
+    other_names: Mutex<Option<(Moment, HashMap<FileId, usize>)>>,
 }
+
+/// Seconds and nanoseconds, as a file system writes them down.
+type Moment = (i64, i64);
 
 /// One protected folder or file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +135,7 @@ impl Closed {
         places.extend(elsewhere.map(|one| place(&one.thing, &one.path, one.in_trash)));
         Closed {
             places,
-            other_names: OnceLock::new(),
+            other_names: Mutex::new(None),
         }
     }
 
@@ -180,14 +185,22 @@ impl Closed {
         if FileType::from_raw_mode(about.st_mode) != FileType::RegularFile || about.st_nlink < 2 {
             return None;
         }
-        let known = self.other_names.get_or_init(|| {
+        let mut known = self
+            .other_names
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        // A new name changes this time, so what was found before that says nothing about this file.
+        let changed = (about.st_ctime as i64, about.st_ctime_nsec as i64);
+        if known.as_ref().is_none_or(|(since, _)| changed >= *since) {
+            let now = clock_gettime(ClockId::RealtimeCoarse);
             let mut found = HashMap::new();
             for (at, place) in self.places.iter().enumerate() {
                 place.find_other_names(&place.real, 0, at, &mut found);
             }
-            found
-        });
-        known.get(&id_of(about)).map(|at| &self.places[*at])
+            *known = Some(((now.tv_sec, now.tv_nsec), found));
+        }
+        let (_, found) = known.as_ref()?;
+        found.get(&id_of(about)).map(|at| &self.places[*at])
     }
 }
 
@@ -196,9 +209,7 @@ impl Place {
         match (self.id, id) {
             (Some(own), Some(id)) if own == id => true,
             // On some drives, `.SSH` would be the same. While neither of them is there, nobody can say.
-            (None, None) => path
-                .as_os_str()
-                .eq_ignore_ascii_case(self.real.as_os_str()),
+            (None, None) => path.as_os_str().eq_ignore_ascii_case(self.real.as_os_str()),
             _ => path == self.real || path == self.whole,
         }
     }
@@ -350,7 +361,12 @@ mod tests {
     fn links_and_second_names_lead_nobody_around_it() {
         let tried = Tried::new(
             &["~/Documents"],
-            &["dotfiles/ssh/id", "dotfiles/ssh/config", "Documents/a", "x/y"],
+            &[
+                "dotfiles/ssh/id",
+                "dotfiles/ssh/config",
+                "Documents/a",
+                "x/y",
+            ],
         );
         symlink("dotfiles/ssh", tried.at(".ssh")).unwrap();
         symlink("../Documents", tried.at("x/there")).unwrap();
@@ -379,6 +395,25 @@ mod tests {
         assert!(closed.opened(&through).unwrap().is_some());
         let folder = fs::File::open(tried.at("x/there")).unwrap();
         assert!(closed.below(&folder, OsStr::new("new")).unwrap().is_some());
+    }
+
+    /// One look at all files of the owner can take a while.
+    #[test]
+    fn a_second_name_that_comes_meanwhile_is_found() {
+        let tried = Tried::new(&[], &[".ssh/id", ".ssh/new", "x/y"]);
+        fs::hard_link(tried.at("x/y"), tried.at("x/z")).unwrap();
+        let closed = tried.closed();
+        assert!(
+            closed.at(&tried.at("x/z")).is_none(),
+            "it has looked by now"
+        );
+        for (from, to) in [(".ssh/id", "x/second"), (".ssh/new", "x/third")] {
+            fs::hard_link(tried.at(from), tried.at(to)).unwrap();
+            assert!(closed.at(&tried.at(to)).is_some(), "{to}");
+            let file = fs::File::open(tried.at(to)).unwrap();
+            assert!(closed.opened(&file).unwrap().is_some(), "{to}");
+        }
+        assert!(closed.at(&tried.at("x/z")).is_none());
     }
 
     #[test]

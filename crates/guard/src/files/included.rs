@@ -28,11 +28,11 @@ pub struct Included {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", tag = "include")]
 pub enum Include {
-    /// What the repository has for this computer when it comes here. What was expected before isn't any more.
+    /// The first look, with what the repository has. **It counts once:** whoever says it again has missed something.
     Begin { expected: BTreeMap<String, String> },
     /// The owner has included this file, or everything in this folder.
     Click { path: String },
-    /// Not any more. The same for everything in it.
+    /// This click counts no more. What is in the folder can have one of its own.
     TakeBack { path: String },
     /// It has another name now, and with it everything in it.
     Moved { from: String, to: String },
@@ -53,7 +53,19 @@ fn is_in(path: &str, folder: &str) -> bool {
 impl Included {
     /// Whether the owner has included this file, or a folder that it is in.
     pub fn has(&self, path: &str) -> bool {
-        self.clicked.iter().any(|clicked| is_in(path, clicked))
+        self.around(path).next().is_some()
+    }
+
+    /// The clicks on this file and on the folders that it is in. One on `~/.config` says nothing about a protected folder in there.
+    pub fn around(&self, path: &str) -> impl Iterator<Item = &str> {
+        let all = self.clicked.iter().map(String::as_str);
+        all.filter(move |clicked| is_in(path, clicked))
+    }
+
+    /// Those on this file and on what is in this folder.
+    pub fn inside(&self, path: &str) -> impl Iterator<Item = &str> {
+        let all = self.clicked.iter().map(String::as_str);
+        all.filter(move |clicked| is_in(clicked, path))
     }
 
     /// Whether a file with this hash may be written there.
@@ -65,15 +77,17 @@ impl Included {
     pub fn apply(&mut self, include: &Include) -> bool {
         let before = self.clone();
         match include {
-            Include::Begin { expected } => {
+            Include::Begin { expected } if !self.has_begun => {
                 self.has_begun = true;
                 let some = expected.iter().take(MOST_EXPECTED);
-                self.expected = some.map(|(path, hash)| (path.clone(), hash.clone())).collect();
+                self.expected = some
+                    .map(|(path, hash)| (path.clone(), hash.clone()))
+                    .collect();
             }
             Include::Click { path } if self.clicked.len() < MOST_CLICKED => {
                 self.clicked.insert(path.clone());
             }
-            Include::TakeBack { path } => self.clicked.retain(|clicked| !is_in(clicked, path)),
+            Include::TakeBack { path } => _ = self.clicked.remove(path),
             Include::Moved { from, to } => {
                 let moved = |clicked: &String| match clicked.strip_prefix(from.as_str()) {
                     Some(rest) if is_in(clicked, from) => format!("{to}{rest}"),
@@ -120,7 +134,7 @@ mod tests {
         };
         assert!(all.apply(&moved) && all.has("~/Keys/work/id") && !all.has("~/.ssh/work"));
         let back = Include::TakeBack {
-            path: "~/Keys".into(),
+            path: "~/Keys/work".into(),
         };
         assert!(all.apply(&back) && all.clicked.is_empty());
         assert!(!all.apply(&Include::Other) && !all.has_begun);
@@ -133,6 +147,10 @@ mod tests {
         assert!(all.apply(&Include::Begin { expected }) && all.has_begun);
         assert!(all.expects("~/.ssh/id", "one"));
         assert!(!all.expects("~/.ssh/id", "two") && !all.expects("~/.ssh/other", "one"));
+        // There is one first look, whoever asks for another one.
+        let expected = BTreeMap::from([("~/.ssh/other".into(), "one".into())]);
+        assert!(!all.apply(&Include::Begin { expected }));
+        assert!(!all.expects("~/.ssh/other", "one") && all.expects("~/.ssh/id", "one"));
         let hash = "two".into();
         let path: String = "~/.ssh/id".into();
         assert!(all.apply(&Include::Expect {
