@@ -233,7 +233,8 @@ fn the_words_of_one_window_open_everything_in_the_other() {
     );
     let mut app = window(&pc, &service);
     app.wait_until("it is there", |app| app.has("keys.title"));
-    app.click("keys.no-words");
+    app.click("keys.words");
+    app.activate_window("words");
     app.wait_until("the words begin", |app| app.has("words.make"));
     app.click("words.make");
     app.wait_until("there is a sheet", |app| app.has("words.written"));
@@ -275,7 +276,13 @@ fn the_words_of_one_window_open_everything_in_the_other() {
     carries(&other, &mut there);
     let mut app = window(&laptop, &other);
     app.wait_until("it has found them", |app| app.has("keys.found"));
-    app.click("keys.found");
+    app.click("keys.computers");
+    app.activate_window("computers");
+    app.wait_until("it offers the words", |app| {
+        app.has("computers.words") && !app.node("computers.words").disabled
+    });
+    app.click("computers.words");
+    app.activate_window("words");
     app.wait_until("the words are asked for", |app| app.has("words.field"));
     app.click("words.field");
     app.type_text(&words);
@@ -291,8 +298,10 @@ fn the_words_of_one_window_open_everything_in_the_other() {
         all_of(app, "words").contains("same entries now")
     });
     app.click("words.close");
-    app.wait_until("it is in the list", |app| app.has("keys.title"));
-    assert_eq!(app.node("keys.title").name, "Shop");
+    app.close("computers");
+    app.activate_window(MAIN);
+    app.wait();
+    assert!(all_of(&app, MAIN).contains("shop.example"), "{}", all_of(&app, MAIN));
     carries(&other, &mut there);
     assert!(is_there(Core::status(&*other).travel));
     for computer in [&pc, &laptop] {
