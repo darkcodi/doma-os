@@ -205,7 +205,7 @@ The server runs one locked Cargo build of the Linux programs, including helpers 
 
 An edit to Calculator, Mail or another app follows the same steps as a change to a service. Cargo decides what needs to compile. The packer compares each executable with the previous pin. Identical bytes keep the entire previous entry, including its GitHub location. The first complete list needs every program. Later lists include every program too, so computers can skip versions, but only changed archives go into the upload directory.
 
-For a change only to documentation or other [metadata](../tools/programs/metadata.txt), keep the current version and list. Skip preparation and upload when `nix/programs.sh --check` passes. A new release number still needs a new list. Never rebuild or upload a Nix package cache for a new version. To check the permanent copies of an existing legacy tag, use `nix/programs.sh --check --commit v0.2.6`.
+For a change only to documentation or other [metadata](../tools/programs/metadata.txt), keep the current version and list. Skip preparation and upload when `nix/programs.sh --check` passes. A new release number still needs a new list. Never rebuild or upload a Nix package cache for a new version. To check the permanent copies of a release from 0.3.0 on, use `nix/programs.sh --check --commit v0.3.0`. Older ones [have none](ARCHITECTURE.md#older-sources).
 
 ### Preparing the programs
 
@@ -264,7 +264,7 @@ Run the [offline assembly check](TESTING.md#testing-an-app-archive) with all ref
 
 ### Uploading the programs
 
-Publish the programs before pushing a changed `main`. For a release candidate, wait for [the owner's request and the required checks](#publishing-a-release). Use `gh` authenticated to the official repository. The commands below are for the recorded commit and files. Keep the old `programs-main` and `programs-releases` caches untouched.
+Publish the programs before pushing a changed `main`. For a release candidate, wait for [the owner's request and the required checks](#publishing-a-release). Use `gh` authenticated to the official repository. The commands below are for the recorded commit and files. `programs` is the only entry of this kind on the releases page. The two package caches from before, `programs-releases` and `programs-main`, go once 0.3.0 is out.
 
 New archives start in `programs`. If the additions would bring that entry above 1,000 assets, choose `programs-2`, then `programs-3` and so on **during preparation**. If this requires changing a pin, prepare and check the new commit again. Leave earlier files in their original entries.
 
