@@ -579,7 +579,7 @@ fn known_change(one: &Pending, known: &[String]) -> bool {
         || known.contains(key)
 }
 
-/// System Properties records the Folder choice before it starts preparing
+/// A source switch records the Folder choice before it starts preparing
 /// it. Install can arrive during that preparation. Wait without holding the
 /// profile writer, and never turn a failure or cancellation into a retry.
 async fn joined_switch(
@@ -588,7 +588,7 @@ async fn joined_switch(
     id: &str,
     wanted: &builds::Wanted,
 ) -> Result<Value> {
-    handle.wait("Waiting for System Properties to finish changing Doma");
+    handle.wait("Waiting for Doma to finish switching sources");
     handle
         .unless_cancelled(async {
             service.jobs.until(|jobs| !jobs.goes_on(id)).await;

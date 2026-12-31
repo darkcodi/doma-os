@@ -16,7 +16,7 @@ fn a_doma_folder(computer: &Computer) {
     );
 }
 
-/// System Properties restores the review window when a switch replaces the profile service.
+/// A review can be restored when a switch replaces the profile service.
 #[tokio::test]
 async fn a_folder_review_survives_the_service_and_an_identical_checkout() {
     let mut computer = Computer::with(MINE).await;
@@ -58,7 +58,7 @@ async fn a_folder_review_survives_the_service_and_an_identical_checkout() {
     }
 }
 
-/// **Change…** beside "Doma build" in System Properties, with a folder.
+/// The original one-step use_here call still accepts a folder.
 #[tokio::test]
 async fn a_build_from_a_folder_is_built_and_activated() {
     let computer = Computer::with(MINE).await;

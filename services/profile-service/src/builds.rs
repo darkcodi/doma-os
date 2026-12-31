@@ -1021,7 +1021,7 @@ pub(crate) fn split(text: &str) -> (String, Option<String>) {
 
 /// Makes the system of a frozen profile ready.
 pub async fn build_now(service: &Arc<Service>, job: &Handle, wanted: &Wanted) -> Result<Prepared> {
-    // Selecting a folder in System Properties and rebuilding that profile
+    // Selecting a folder in Doma Update and rebuilding that profile
     // need the same guarded programs and initial apps as Update. A disabled
     // server may still reuse an identical, locally installed set of inputs.
     let snapshot = &wanted.snapshot;
