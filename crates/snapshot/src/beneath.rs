@@ -20,6 +20,15 @@ pub fn never_copy(is_closed: impl Fn(&File) -> bool + Send + Sync + 'static) {
     let _ = CLOSED.set(Box::new(is_closed));
 }
 
+/// Copies an ordinary file with its mode, unless it [may not be copied](never_copy). An error for a link.
+pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
+    let folder = Root::open(from.parent().unwrap_or(Path::new("/")))?;
+    let mut file = folder.file(from.file_name().unwrap_or_default(), Links::Never)?;
+    let mut new = File::create(to)?;
+    io::copy(&mut file, &mut new)?;
+    new.set_permissions(file.metadata()?.permissions())
+}
+
 /// A folder that nothing gets out of.
 #[derive(Debug)]
 pub(crate) struct Root {
