@@ -292,6 +292,7 @@ const OWN: &[(&str, &str)] = &[
     ("tasks", "Task Manager"),
     ("explorer", "Explorer"),
     ("history", "History"),
+    ("keys", "Doma Keys"),
     ("known-holes", "Known holes"),
     ("minesweeper", "Minesweeper"),
     ("notepad", "Notepad"),

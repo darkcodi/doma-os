@@ -172,6 +172,10 @@ program = "doma-lookout"
 socket = "shell"
 
 [[app]]
+name = "keys"
+program = "doma-keys"
+
+[[app]]
 name = "known-holes"
 program = "doma-known-holes"
 
