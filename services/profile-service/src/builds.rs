@@ -990,7 +990,9 @@ pub async fn build_now(service: &Arc<Service>, job: &Handle, wanted: &Wanted) ->
         snapshot.build_folder.is_some(),
         &snapshot.folder,
         snapshot.setup.build_server.as_ref(),
-    ) {
+    )
+    .await?
+    {
         return Ok(install_folder(service, job, wanted).await?.0);
     }
     build_without_server(service, job, wanted).await

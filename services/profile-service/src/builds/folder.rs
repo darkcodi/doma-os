@@ -18,23 +18,25 @@ use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-fn cargo_folder(snapshot: &std::path::Path) -> bool {
-    snapshot
+async fn cargo_folder(snapshot: &std::path::Path) -> Result<bool> {
+    let marker = snapshot
         .join(DOMA_SOURCE)
-        .join("nix/archives/artifacts.nix")
-        .is_file()
+        .join("nix/archives/artifacts.nix");
+    tokio::fs::try_exists(&marker)
+        .await
+        .map_err(Failure::io(&marker))
 }
 
 // A repository can contain the same file. Only a folder explicitly chosen
 // on this computer can send its frozen sources to the selected server.
-pub(super) fn uses_server(
+pub(super) async fn uses_server(
     chosen_here: bool,
     snapshot: &std::path::Path,
     host: Option<&BuildServerSettings>,
-) -> bool {
-    chosen_here
+) -> Result<bool> {
+    Ok(chosen_here
         && host.is_some_and(|s| s.enabled && s.mode != BuildMode::Normal)
-        && cargo_folder(snapshot)
+        && cargo_folder(snapshot).await?)
 }
 
 fn failed(why: impl std::fmt::Display) -> Failure {
@@ -78,7 +80,7 @@ pub(crate) async fn install_folder(
         })
     };
     let Some(builder) = route().await? else {
-        if cargo_folder(&wanted.snapshot.folder) {
+        if cargo_folder(&wanted.snapshot.folder).await? {
             return Err(Failure::new(
                 "build-failed",
                 "To install edits from this folder, enable Build server in Control Panel and select this computer or a paired computer. Then try again.",
@@ -172,8 +174,8 @@ pub(super) async fn prepare(
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_explicit_local_folders_use_the_selected_cargo_server_for_profile_builds() {
+    #[tokio::test]
+    async fn only_explicit_local_folders_use_the_selected_cargo_server_for_profile_builds() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let mut settings = BuildServerSettings {
@@ -181,20 +183,20 @@ mod tests {
             mode: BuildMode::Local,
             ..Default::default()
         };
-        assert!(!uses_server(true, root, Some(&settings)));
+        assert!(!uses_server(true, root, Some(&settings)).await.unwrap());
         let marker = root.join(DOMA_SOURCE).join("nix/archives/artifacts.nix");
         std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
         std::fs::write(marker, b"").unwrap();
-        assert!(!uses_server(false, root, Some(&settings)));
-        assert!(!uses_server(true, root, None));
-        assert!(uses_server(true, root, Some(&settings)));
+        assert!(!uses_server(false, root, Some(&settings)).await.unwrap());
+        assert!(!uses_server(true, root, None).await.unwrap());
+        assert!(uses_server(true, root, Some(&settings)).await.unwrap());
         settings.mode = BuildMode::Remote;
-        assert!(uses_server(true, root, Some(&settings)));
+        assert!(uses_server(true, root, Some(&settings)).await.unwrap());
         settings.enabled = false;
-        assert!(!uses_server(true, root, Some(&settings)));
+        assert!(!uses_server(true, root, Some(&settings)).await.unwrap());
         settings.enabled = true;
         settings.mode = BuildMode::Normal;
-        assert!(!uses_server(true, root, Some(&settings)));
+        assert!(!uses_server(true, root, Some(&settings)).await.unwrap());
     }
 
     #[test]
