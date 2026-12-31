@@ -1,0 +1,718 @@
+//! Doma Keys and 1Password, always the same. What the owner gets from it and why it is built like this is in `docs/DOMA_KEYS.md`.
+//!
+//! ```text
+//! phone ─ 1Password ─ op ─ doma-keys-1password ─ /run/doma-keys/1password ─ service ─ the window
+//!                          (a user of its own,     (Job and Said)           (Request::OnePassword)
+//!                           the only network)
+//! ```
+//!
+//! **The service asks and decides, and the program with the network only does what it is told.** It never hears of an entry that isn't at
+//! 1Password or on its way there. `crates/one-password` has how two sides become one.
+//!
+//! The service connects when Doma Keys opens and hangs up when it closes. systemd starts the program for that, and when the connection
+//! ends, everything of it ends: `op`, what `op` has started, and the folder with the sign-in.
+
+use crate::newer::or_newer;
+use crate::{Id, Secret};
+use jiff::Timestamp;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::fmt;
+
+/// In [`crate::door::folder`]. Only the service may connect. systemd makes it, so nobody can take its place.
+pub const SOCKET: &str = "1password";
+/// So many items in one [`Job::Get`], so that a stop in the middle loses little.
+pub const AT_ONCE: usize = 50;
+/// The tag that an import gives to an item from the archive of 1Password. See [`crate::Row::is_put_away`].
+pub const ARCHIVED: &str = "Archived";
+/// The tag of a favorite.
+pub const FAVORITE: &str = "Favorite";
+/// The computer that a value from there has in **Earlier values**, and in [`crate::Field::on`].
+pub const BY: &str = "1password";
+/// The field of an item that Doma has made, with the number of the entry. So it is found again if nobody has heard that it arrived.
+pub const MARK: &str = "doma";
+
+// ---- What is there ----
+
+/// Which item it is. A number counts only in its vault, and **an item that moves to another vault gets a new one.**
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Key {
+    vault: String,
+    item: String,
+}
+
+impl Key {
+    /// Letters and digits, and nothing else: they become arguments of a command.
+    pub fn new(vault: &str, item: &str) -> Option<Key> {
+        let fits = |text: &str| {
+            (1..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric())
+        };
+        (fits(vault) && fits(item)).then(|| Key {
+            vault: vault.into(),
+            item: item.into(),
+        })
+    }
+
+    /// Reads `<vault>/<item>`.
+    pub fn parse(text: &str) -> Option<Key> {
+        let (vault, item) = text.split_once('/')?;
+        Key::new(vault, item)
+    }
+
+    /// From [`crate::field::FROM`], as an import and the sync write it.
+    pub fn of_origin(from: &str) -> Option<Key> {
+        Key::parse(from.strip_prefix("1password:")?)
+    }
+
+    pub fn origin(&self) -> String {
+        format!("1password:{self}")
+    }
+
+    pub fn vault(&self) -> &str {
+        &self.vault
+    }
+
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+}
+
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.vault, self.item)
+    }
+}
+
+impl Serialize for Key {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Key, D::Error> {
+        let text = String::deserialize(from)?;
+        Key::parse(&text)
+            .ok_or_else(|| serde::de::Error::custom("that is no number of an item of 1Password"))
+    }
+}
+
+/// Everything that is there, without a secret. **Nobody is told what is new:** another [`Line::version`] is.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct List {
+    /// The number of the account. In another one, the same item has another number.
+    pub account: String,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Line {
+    pub key: Key,
+    /// Goes up with every change.
+    pub version: u64,
+    /// The name of the vault.
+    pub vault: String,
+    pub title: String,
+    #[serde(default)]
+    pub is_archived: bool,
+}
+
+/// An item with its values, as `op item get` shows it. **It never says that there is a passkey.**
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Item {
+    pub key: Key,
+    pub version: u64,
+    pub made: Timestamp,
+    /// Of the whole item. Nobody says when a single field has changed.
+    pub changed: Timestamp,
+    #[serde(default)]
+    pub is_archived: bool,
+    #[serde(default)]
+    pub is_favorite: bool,
+    /// The name of the vault.
+    pub vault: String,
+    /// `LOGIN`, `API_CREDENTIAL`, as `op` writes it.
+    pub category: String,
+    #[serde(default)]
+    pub title: String,
+    /// The main one first.
+    #[serde(default)]
+    pub websites: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub pieces: Vec<Piece>,
+    /// Earlier passwords, the newest first. Nobody says when they counted.
+    #[serde(default)]
+    pub earlier: Vec<Secret>,
+    /// The names of attached files, which stay there.
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+/// A field of an item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Piece {
+    /// `password`, `TOTP_…`. Empty for what stood in an old form, and such a one can't be changed.
+    #[serde(default)]
+    pub id: String,
+    /// The name of its section, if it has one.
+    #[serde(default)]
+    pub section: String,
+    #[serde(default)]
+    pub label: String,
+    pub sort: Sort,
+    /// In the form of Doma Keys: a day as `2027-01-11`, a month as `12/2029`, a private key as a file of OpenSSH. **`None`: `op` says that
+    /// something is there and not what.** That is no empty field.
+    #[serde(default)]
+    pub value: Option<Secret>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Sort {
+    /// The one that 1Password fills in as the user name.
+    User,
+    /// The one that it fills in as the password.
+    Password,
+    /// The note of the item.
+    Note,
+    Code,
+    /// A text that everybody may see.
+    Text,
+    Hidden,
+    Day,
+    Month,
+    /// One line for people, which nobody can turn back.
+    Address,
+    /// An SSH key. Nothing of it can be changed from here.
+    PrivateKey,
+    PublicKey,
+    /// `op` doesn't know it, or Doma doesn't. It refuses to change such an item.
+    #[serde(other)]
+    Other,
+}
+
+// ---- Between the service and the program with the network ----
+
+/// What the service wants. **One after the other,** and each has one answer. A connection that ends means: stop, whatever it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
+pub enum Job {
+    /// Comes after [`Said::WantsSignIn`], or first when somebody has typed it. [`Said::SignedIn`], [`Said::WantsCode`]
+    SignIn(SignIn),
+    /// The second factor, within a minute. [`Said::SignedIn`]
+    Code { code: Secret },
+    /// [`Said::List`], with what is archived.
+    List,
+    /// At most [`AT_ONCE`]. [`Said::Items`] in the same order.
+    Get { keys: Vec<Key> },
+    /// These aren't in the list any more. What has become of each? [`Said::Fates`] in the same order.
+    Check { keys: Vec<Key> },
+    /// [`Said::Items`] with the item as it is afterwards.
+    Write(Write),
+    /// There was no network. [`Said::Network`] once there is another one. The next job ends the waiting, and then no answer comes.
+    WaitForNetwork,
+}
+
+/// The answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
+pub enum Said {
+    /// The answer to any job: the session is over, or there was none. The service sends [`Job::SignIn`] and then the same job again.
+    WantsSignIn,
+    /// This computer is new for the account, which has a second factor.
+    WantsCode,
+    SignedIn {
+        /// The number of the account.
+        account: String,
+        /// What 1Password knows this computer by: the settings of `op`, with the Secret Key in them. The service seals it and brings it next
+        /// time, or each sign-in would look like a new computer and ask for the second factor.
+        device: Secret,
+    },
+    /// The program of 1Password comes from their server: so many of so many bytes. The answer itself follows.
+    Fetches {
+        done: u64,
+        all: u64,
+    },
+    List(List),
+    Items(Vec<Got>),
+    Fates(Vec<Fate>),
+    Network,
+    Trouble(Trouble),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Got {
+    Item(Box<Item>),
+    /// This one can't be read, and the others can. **That isn't gone.**
+    Not(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Fate {
+    /// 1Password has said that there is no such item, and its vault is still there.
+    Gone,
+    /// It is there after all.
+    There,
+    /// Its vault isn't there any more, or isn't shared with this account any more. Then nothing here is deleted.
+    NoVault,
+    /// Nobody can say.
+    #[serde(other)]
+    Unknown,
+}
+
+/// What opens the account. **Only the service keeps it,** sealed for this computer. It is never in an argument, a log or the repository, and
+/// the program forgets it once it is used.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct SignIn {
+    /// `my.1password.com`
+    pub address: String,
+    pub email: String,
+    /// `A3-…`
+    pub secret_key: Secret,
+    pub password: Secret,
+    /// See [`Said::SignedIn`]. `None` the first time.
+    pub device: Option<Secret>,
+    /// A service account, in place of all of the above.
+    pub token: Option<Secret>,
+}
+
+/// A change at 1Password. **Nothing is ever deleted for good.**
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
+pub enum Write {
+    /// These fields and nothing else. **Never with JSON:** that would take away a passkey that nobody here can see.
+    Change {
+        key: Key,
+        fields: Vec<Put>,
+    },
+    /// `mark` goes along as [`MARK`]. The vault is the one that 1Password takes by itself, which is nobody else's.
+    New {
+        mark: Id,
+        item: Draft,
+    },
+    Archive {
+        key: Key,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Put {
+    pub at: At,
+    pub sort: Sort,
+    /// `None` takes it away. In the form of [`Piece::value`].
+    pub value: Option<Secret>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum At {
+    Title,
+    /// The main one. The others stay.
+    Website,
+    /// All of them, one in each line.
+    Tags,
+    /// The one with this [`Piece::id`].
+    Piece(String),
+    /// A new field with this name.
+    New(String),
+}
+
+/// A login that goes there for the first time.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Draft {
+    pub title: String,
+    pub websites: Vec<String>,
+    pub tags: Vec<String>,
+    /// [`Piece::id`] is empty.
+    pub pieces: Vec<Piece>,
+}
+
+/// Why nothing came of it. [`fmt::Display`] is the sentence for people.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", remote = "Self")]
+pub enum Trouble {
+    /// No network, or the server doesn't answer.
+    NoNetwork,
+    /// Address, email, Secret Key or password. 1Password doesn't say which.
+    WrongSignIn,
+    WrongCode,
+    /// The account belongs to a company that signs in in another way.
+    OtherSignIn,
+    /// Too many requests. Asking again makes it worse.
+    TooMany,
+    /// The program of 1Password couldn't be fetched, or isn't the one that was meant.
+    NoProgram,
+    /// It is another account than before. Everything has other numbers there.
+    AnotherAccount,
+    /// Nothing at all is there, though there was something before.
+    Empty,
+    /// This one can't be changed: it is only shared for reading, or has something that `op` can't write.
+    NotAllowed,
+    /// After a change, something else was different, too. **Nothing is written any more** until the owner says so.
+    ChangedMore,
+    /// Doma Keys was locked, or somebody has turned it off.
+    Stopped,
+    /// A sentence of `op`, without a secret in it.
+    Other(String),
+}
+or_newer!(
+    Trouble,
+    Trouble::Other("1Password can’t be reached for a reason that this Doma doesn’t know.".into())
+);
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Trouble::NoNetwork => "1Password can’t be reached.",
+            Trouble::WrongSignIn => {
+                "1Password doesn’t know this email address, Secret Key and password."
+            }
+            Trouble::WrongCode => "This isn’t the code of this moment.",
+            Trouble::OtherSignIn => "This account signs in over a company, and Doma can’t do that.",
+            Trouble::TooMany => "1Password was asked too often and wants a break.",
+            Trouble::NoProgram => "The program of 1Password can’t be downloaded.",
+            Trouble::AnotherAccount => "This is another account of 1Password than before.",
+            Trouble::Empty => "1Password says that it is empty. Doma has changed nothing here.",
+            Trouble::NotAllowed => "1Password doesn’t let Doma change this one.",
+            Trouble::ChangedMore => {
+                "1Password has changed more than Doma wanted. So Doma sends nothing there for now."
+            }
+            Trouble::Stopped => "Doma Keys was locked.",
+            Trouble::Other(why) => why,
+        })
+    }
+}
+
+impl std::error::Error for Trouble {}
+
+// ---- Between the window and the service ----
+
+/// What the window asks for. All of it is [`crate::Request::OnePassword`], and only for the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
+pub enum Wish {
+    /// How things are. Every wish has the same answer, [`crate::Reply::OnePassword`].
+    State,
+    /// Once. Fetches the program of 1Password, signs in, and looks what there is. **Nothing is changed on either side** before
+    /// [`Wish::Begin`].
+    SignIn {
+        sign_in: SignIn,
+        /// Doma Keys keeps the password, so nobody has to type it again. Without it, Doma asks after half an hour without a look.
+        keeps: bool,
+    },
+    /// The second factor.
+    Code { code: Secret },
+    /// The password again: it was changed, or isn't kept.
+    Password { password: Secret },
+    /// The owner has seen [`Preview`]. **The guard asks for this one,** because from now on every login leaves this computer.
+    Begin,
+    /// These vaults stay away. What has come from them stays here and isn't touched any more.
+    LeaveOut { vaults: Vec<String> },
+    /// The owner has seen [`Many`], and it is right. That counts for these only.
+    GoOn,
+    /// The button **Look now**.
+    Look,
+    /// Forgets the sign-in. All entries stay here, and nothing changes at 1Password.
+    SignOut,
+}
+
+/// How things are with 1Password.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct OnePassword {
+    pub now: Now,
+    pub address: String,
+    pub email: String,
+    pub keeps_password: bool,
+    pub vaults: Vec<Vault>,
+    /// The last look that found out everything.
+    pub last: Option<Timestamp>,
+    /// So many changes here aren't there yet.
+    pub waits: usize,
+    /// So many entries are the same on both sides.
+    pub same: usize,
+    pub stays: Vec<Stay>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(
+    rename_all = "kebab-case",
+    rename_all_fields = "kebab-case",
+    remote = "Self"
+)]
+pub enum Now {
+    /// Nobody has signed in.
+    #[default]
+    Off,
+    /// The program of 1Password is on its way.
+    Fetches {
+        done: u64,
+        all: u64,
+    },
+    /// It is signing in, or reading everything for the first time.
+    Begins {
+        done: usize,
+        all: usize,
+    },
+    WantsCode,
+    /// It isn't kept, or 1Password doesn't take it any more.
+    WantsPassword,
+    /// Waits for [`Wish::Begin`].
+    First(Preview),
+    Same,
+    Looks,
+    /// Too much at once. Waits for [`Wish::GoOn`], and everything else goes on.
+    Asks(Many),
+    /// The next look comes by itself, except for [`Trouble::ChangedMore`] and [`Trouble::AnotherAccount`].
+    Trouble(Trouble),
+    /// From a newer Doma.
+    Other,
+}
+or_newer!(Now, Now::Other);
+
+impl Now {
+    /// One word for everybody, see [`crate::Status::one_password`].
+    pub fn standing(&self) -> Standing {
+        match self {
+            Now::Off | Now::Other => Standing::Off,
+            Now::Same => Standing::Same,
+            Now::Looks | Now::Fetches { .. } | Now::Begins { .. } => Standing::Looks,
+            Now::Trouble(Trouble::NoNetwork | Trouble::TooMany | Trouble::Stopped) => {
+                Standing::Waits
+            }
+            _ => Standing::WantsYou,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Standing {
+    #[default]
+    Off,
+    Same,
+    Looks,
+    /// It goes on by itself, such as with a network.
+    Waits,
+    /// Only the owner can say how it goes on.
+    WantsYou,
+    /// From a newer Doma.
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Vault {
+    pub id: String,
+    pub name: String,
+    pub items: usize,
+    /// See [`Wish::LeaveOut`].
+    #[serde(default)]
+    pub is_left_out: bool,
+}
+
+/// What the first time will do. Nothing of it has happened yet.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Preview {
+    /// Only at 1Password.
+    pub come: usize,
+    /// Only here, and they are logins.
+    pub go: usize,
+    /// On both sides with the same values.
+    pub same: usize,
+    /// On both sides, and something is different. 1Password's counts, and what is here goes into **Earlier values**.
+    pub different: usize,
+    /// Deleted here some time ago, and still at 1Password. They go into its archive.
+    pub put_away: usize,
+}
+
+/// More at once than anybody does by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Many {
+    /// Deleted at 1Password, still here.
+    pub deleted_there: Vec<Id>,
+    /// Another password at 1Password.
+    pub passwords_there: Vec<Id>,
+    /// Deleted here, still at 1Password.
+    pub deleted_here: Vec<Id>,
+    /// Another password here.
+    pub passwords_here: Vec<Id>,
+}
+
+impl Many {
+    pub fn is_empty(&self) -> bool {
+        self.all().next().is_none()
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &Id> {
+        let there = self.deleted_there.iter().chain(&self.passwords_there);
+        there.chain(&self.deleted_here).chain(&self.passwords_here)
+    }
+}
+
+/// Something isn't the same on both sides, and Doma can't make it so.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Stay {
+    /// `None` for an item that hasn't got here.
+    #[serde(default)]
+    pub id: Option<Id>,
+    pub title: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", remote = "Self")]
+pub enum Why {
+    /// A login without a password. **There may be a passkey, and nobody says so.** Then it works on the phone.
+    NoPassword,
+    /// An attached file, by its name.
+    File(String),
+    /// It was changed here, and 1Password doesn't take changes of such a field, by its name.
+    Field(String),
+    /// Changed here, and SSH keys can only be changed in 1Password.
+    SshKey,
+    /// Changed here, and the vault is only for reading, or it has something that nobody but 1Password can write.
+    NotAllowed,
+    /// Brought back here, and 1Password lets nobody take it out of its archive but its own apps.
+    Archived,
+    /// The item can't be read.
+    Unreadable,
+    /// From a newer Doma.
+    Other,
+}
+or_newer!(Why, Why::Other);
+
+impl Why {
+    /// A sentence for the window.
+    pub fn words(&self) -> String {
+        match self {
+            Why::NoPassword => {
+                "It has no password at 1Password. If it has a passkey there, sign in with your phone.".into()
+            }
+            Why::File(name) => {
+                format!("The file {} stays at 1Password.", doma_guard::clean(name, 60))
+            }
+            Why::Field(name) => format!(
+                "You changed {} here. Change it in 1Password, too.",
+                doma_guard::clean(crate::label(name), 60)
+            ),
+            Why::SshKey => "You changed this SSH key here. 1Password takes no changes of SSH keys from Doma.".into(),
+            Why::NotAllowed => "You changed it here, and 1Password doesn’t let Doma change it there.".into(),
+            Why::Archived => "It is in the archive of 1Password. Take it out of there, too.".into(),
+            Why::Unreadable => "Doma can’t read it.".into(),
+            Why::Other => "It isn’t the same at 1Password.".into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_number_can_be_nothing_but_letters_and_digits() {
+        let key = Key::parse("vault1/item2").unwrap();
+        assert_eq!(key.to_string(), "vault1/item2");
+        assert_eq!(Key::of_origin(&key.origin()), Some(key));
+        for odd in [
+            "",
+            "a",
+            "a/",
+            "/b",
+            "a/b/c",
+            "a/--vault",
+            "a/b=c",
+            "../b",
+            "a/ü",
+        ] {
+            assert_eq!(Key::parse(odd), None, "{odd}");
+        }
+        let long = "x".repeat(65);
+        assert!(Key::new(&long, "a").is_none());
+        // What an import of an older file wrote, without a vault.
+        assert_eq!(Key::of_origin("1password:item"), None);
+        assert!(serde_json::from_value::<Key>(json!("a/$(x)")).is_err());
+    }
+
+    #[test]
+    fn nothing_that_opens_the_account_shows_itself() {
+        let sign_in = SignIn {
+            address: "my.1password.com".into(),
+            email: "sam@example.org".into(),
+            secret_key: Secret::new("A3-HUNTER"),
+            password: Secret::new("hunter2"),
+            device: Some(Secret::new("hunter3")),
+            token: Some(Secret::new("ops_hunter")),
+        };
+        let wish = crate::Request::OnePassword(Wish::SignIn {
+            sign_in: sign_in.clone(),
+            keeps: true,
+        });
+        let said = Said::SignedIn {
+            account: "A".into(),
+            device: Secret::new("hunter4"),
+        };
+        for text in [
+            format!("{wish:?}"),
+            format!("{:?}", Job::SignIn(sign_in.clone())),
+            format!("{said:?}"),
+        ] {
+            assert!(!text.to_lowercase().contains("hunter"), "{text}");
+        }
+        let text = serde_json::to_string(&Job::SignIn(sign_in.clone())).unwrap();
+        assert!(!text.contains("hunter2"));
+        assert_eq!(
+            serde_json::from_str::<Job>(&text).unwrap(),
+            Job::SignIn(sign_in)
+        );
+    }
+
+    #[test]
+    fn a_newer_word_leaves_the_rest_readable() {
+        let state = json!({
+            "now": { "dances": { "with": 3 } }, "email": "sam@example.org",
+            "stays": [{ "title": "A", "why": { "haunted": 1 } }, { "title": "B", "why": "no-password" }],
+        });
+        let state: OnePassword = serde_json::from_value(state).unwrap();
+        assert_eq!(
+            (state.now, state.email.as_str()),
+            (Now::Other, "sam@example.org")
+        );
+        let why: Vec<Why> = state.stays.into_iter().map(|stay| stay.why).collect();
+        assert_eq!(why, [Why::Other, Why::NoPassword]);
+        let sort: Sort = serde_json::from_value(json!("hologram")).unwrap();
+        assert_eq!(sort, Sort::Other);
+        let trouble: Trouble = serde_json::from_value(json!("on-the-moon")).unwrap();
+        assert!(matches!(trouble, Trouble::Other(_)));
+    }
+
+    #[test]
+    fn whoever_only_looks_at_the_status_hears_when_somebody_is_needed() {
+        for (now, standing) in [
+            (Now::Off, Standing::Off),
+            (Now::Same, Standing::Same),
+            (Now::Looks, Standing::Looks),
+            (Now::Trouble(Trouble::NoNetwork), Standing::Waits),
+            (Now::Trouble(Trouble::ChangedMore), Standing::WantsYou),
+            (Now::WantsPassword, Standing::WantsYou),
+            (Now::First(Preview::default()), Standing::WantsYou),
+        ] {
+            assert_eq!(now.standing(), standing, "{now:?}");
+        }
+    }
+}

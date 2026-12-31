@@ -8,6 +8,7 @@
 //! | [`screenshot`] | Screenshot |
 //! | [`screencast`] | ScreenCast |
 //! | [`inhibit`] | Inhibit: an app keeps the computer awake |
+//! | [`secret`] | Secret: a key for an app in a room, for its passwords |
 //! | [`sharing`] | Doma's own: who sees something right now, for the taskbar |
 //! | [`request`] | Request and Session, the objects for a question that is open and for a screen that is shared |
 //! | [`options`] | Reads what apps send along |
@@ -22,6 +23,7 @@ pub mod options;
 pub mod request;
 pub mod screencast;
 pub mod screenshot;
+pub mod secret;
 pub mod settings;
 pub mod sharing;
 
@@ -94,6 +96,8 @@ pub struct Portal {
     pub(crate) places: Places,
     /// Knows the apps in rooms.
     pub(crate) rooms: Finder,
+    /// Has a key for each of them.
+    pub(crate) keys: secret::Keys,
     /// How often apps in rooms have asked about the screen in vain. Only one of those questions is open at a time.
     about_screen: Arc<tokio::sync::Mutex<doma_permissions::Patience>>,
     /// Counts what is going on. The program ends a while after it was 0 for the last time.
@@ -116,6 +120,7 @@ impl Portal {
             owner: Arc::new(owner),
             places,
             rooms: rooms::finder(),
+            keys: secret::keys(),
             about_screen: Arc::default(),
             busy: Arc::new(watch::Sender::new(0)),
         }
@@ -124,6 +129,12 @@ impl Portal {
     /// Another way to find out which app a process belongs to, for tests.
     pub fn with_rooms(mut self, rooms: Finder) -> Portal {
         self.rooms = rooms;
+        self
+    }
+
+    /// Other keys than those of Doma Keys, for tests.
+    pub fn with_keys(mut self, keys: secret::Keys) -> Portal {
+        self.keys = keys;
         self
     }
 
@@ -170,6 +181,7 @@ impl Portal {
         server.at(PATH, chooser::FileChooser(self.clone())).await?;
         server.at(PATH, access::Access(self.clone())).await?;
         server.at(PATH, inhibit::Inhibit(self.clone())).await?;
+        server.at(PATH, secret::Secret(self.clone())).await?;
         server
             .at(PATH, screenshot::Screenshot(self.clone()))
             .await?;

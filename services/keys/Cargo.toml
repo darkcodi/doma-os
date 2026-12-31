@@ -11,15 +11,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64 = "0.23"
 doma-bus.workspace = true
 doma-guard.workspace = true
 doma-key-programs.workspace = true
 doma-keys.workspace = true
+doma-keys-firefox = { path = "../keys-firefox" }
 doma-log.workspace = true
 doma-secrets.workspace = true
 doma-vault.workspace = true
 doma-who.workspace = true
-base64 = "0.23"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff.workspace = true
 rustix = { workspace = true, features = ["fs", "net", "process", "rand"] }
@@ -48,4 +49,6 @@ rustix = { workspace = true, features = ["pty", "stdio"] }
 doma-guard = { workspace = true, features = ["fake"] }
 doma-key-import.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }
+doma-keys-firefox = { path = "../keys-firefox", features = ["fake"] }
+doma-who.workspace = true
 tempfile.workspace = true

@@ -59,6 +59,12 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Draft.** A text in Notepad that isn't saved yet, kept in Doma's own state. It is there again after a crash or a restart.
 
+**Doma Keys.** Keeps [everything secret](DOMA_KEYS.md): logins, passkeys, SSH keys, tokens, values of projects and notes. Its window is the program `doma-keys`, and only its service `doma-keys-service` ever opens an entry.
+
+**Earlier value.** What a field of an entry in Doma Keys had before. The last ten stay.
+
+**Entry.** One thing in Doma Keys, such as a login or an SSH key, with its fields. Doma says "item" on screen where it counts them.
+
 **Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.
 
 **Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
@@ -83,6 +89,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
+**Keys in your files.** The list of [keys that lie around](SECURITY.md#keys-that-lie-around) in plain files, and the window that shows it. Its program is `doma-loose-keys`.
+
 **Known hole.** A mistake in a published package that somebody can use against you, and that is on a public list. [Known holes](SECURITY.md#known-holes-in-packages) says how Doma finds them.
 
 **Link to your apps.** It says which app set counts.
@@ -98,6 +106,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 **Note.** What the profile service writes down about a version: its number, and the system and the app set that it had here. The menu before the start has a line for each.
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
+
+**Permission for a while.** What you allow a program with **Everything it starts, for 4 hours**. **Allowed now** in Doma Keys lists those for its entries, and takes them back.
 
 **Permission service.** Keeps [what each app may do](APP_ISOLATION.md) and has you asked. Its program is `doma-permission-service`, and the windows with the questions are `doma-ask`.
 

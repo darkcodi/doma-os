@@ -201,7 +201,7 @@ The key `Office` stays the same even if the name on screen changes. Restoring th
 
 ### Mail and Rust builds
 
-**Mail** keeps the account addresses in order, the selected address and the divider under `[mail]`. `mail.logos` lists the receiving accounts that look up sender logos automatically. The default is an empty list. The logo cache stays on this computer. Under `[mail.pictures]`, each receiving account has a list of sender addresses for automatic picture downloads. An older `[mail.render]` list only concerned offline formatting. It never grants a download. Anyone who can read the profile repository can see those addresses, including earlier choices in Git history. The keyring keeps sign-ins. On a new computer, sign in again. Messages, picture URLs, attachments and drafts never go into the profile.
+**Mail** keeps the account addresses in order, the selected address and the divider under `[mail]`. `mail.logos` lists the receiving accounts that look up sender logos automatically. The default is an empty list. The logo cache stays on this computer. Under `[mail.pictures]`, each receiving account has a list of sender addresses for automatic picture downloads. An older `[mail.render]` list only concerned offline formatting. It never grants a download. Anyone who can read the profile repository can see those addresses, including earlier choices in Git history. [Doma Keys](DOMA_KEYS.md) keeps sign-ins, and only on this computer. On a new one, sign in again. Messages, picture URLs, attachments and drafts never go into the profile.
 
 **Build Monitor** keeps the pane divider and log wrapping in `[build-monitor]`. History uses `columns` for its widths and sort order. The list of current jobs uses `live-columns`. Measurements and build records stay on the computer. **Build server** keeps its mode, incoming switch, remote destination, limits and project permissions in `[build-server]`. The compiler and linker choices for the computer, its projects and their packages are in `[build-tools]`. The repository contains no connection keys. On a restored computer, pair again with the saved address. Until then a command aimed at that computer stops.
 
@@ -233,6 +233,17 @@ known-holes = false
 
 It counts at once. **Look once a day** in the window [Known holes](DESIGN.md#known-holes) writes the same line. What was said and what you ignore isn't in the profile. It stays on the computer, in `~/.local/state/doma/lookout`.
 
+### Looking for keys in your files
+
+Once a day, Doma looks for [keys that every program can read](SECURITY.md#keys-that-lie-around). This turns it off:
+
+```toml
+[security]
+keys-in-files = false
+```
+
+It counts at once. **Look once a day** in the menu of the window [Keys in your files](DESIGN.md#keys-in-your-files) writes the same line. The list and what you don't want to be warned about aren't in the profile. They stay on the computer.
+
 ### Keys in a push
 
 ```toml
@@ -263,6 +274,23 @@ ask-for-root = true
 ```
 
 - **`ask-for-root`** has [a window](DESIGN.md#a-program-that-wants-root) ask before a program becomes root. It is on, also if the line is missing. Off, every program that runs as you can become root at once, as up to version 0.2.7. It needs a build and an activation, and it is one of the [sensitive settings](SECURITY.md#sensitive-settings).
+
+### Doma Keys
+
+```toml
+[security]
+doma-keys = true
+
+[keys]
+firefox = true
+close-with-screen = true
+```
+
+All three are on, also if the lines are missing, and each needs a build and an activation. [Doma Keys](DOMA_KEYS.md) says what it does.
+
+- **`security.doma-keys`** gives Firefox, `ssh`, Git and `gh` their passwords and keys from Doma Keys. Off, they work as on any other Linux. The window and the passwords of apps stay, because apps have no other place for them. It is one of the [sensitive settings](SECURITY.md#sensitive-settings).
+- **`firefox`** is only the add-on in Firefox.
+- **`close-with-screen`** closes Doma Keys when the screen locks. Off, it stays open until you sign out, and whoever takes over the computer meanwhile gets everything out of its memory. It is one of the sensitive settings, too.
 
 ### What each app may do
 

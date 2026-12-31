@@ -197,17 +197,27 @@ impl App {
         Ok(secret.2)
     }
 
+    async fn rename(&self, item: &str, label: &str) -> zbus::fdo::Result<()> {
+        let all = self.properties(item).await;
+        let interface = "org.freedesktop.Secret.Item".try_into().unwrap();
+        all.set(interface, "Label", &Variant::from(label)).await
+    }
+
     async fn is_locked(&self, item: &str) -> bool {
-        let all = zbus::fdo::PropertiesProxy::builder(&self.bus)
-            .destination(NAME)
-            .path(item.to_owned())
-            .build()
-            .await
-            .unwrap();
+        let all = self.properties(item).await;
         let item = zbus::names::InterfaceName::try_from("org.freedesktop.Secret.Item").unwrap();
         // As libsecret does it.
         let all = all.get_all(item).await.unwrap();
         bool::try_from(all["Locked"].try_clone().unwrap()).unwrap()
+    }
+
+    async fn properties(&self, item: &str) -> zbus::fdo::PropertiesProxy<'static> {
+        zbus::fdo::PropertiesProxy::builder(&self.bus)
+            .destination(NAME)
+            .path(item.to_owned())
+            .build()
+            .await
+            .unwrap()
     }
 
     /// Wants these unlocked, and says whether it was dismissed and what came.
@@ -278,6 +288,13 @@ async fn an_app_finds_what_it_has_saved_and_nobody_is_asked() {
     assert!(world.keys.asked().is_empty());
     // Mail reads its password every few minutes, and that isn't in the log.
     assert_eq!(world.log(), ["Put it in", "Changed"]);
+
+    // Another name, as libsecret sets it, and only for its own.
+    let stranger = world.app(program("curl")).await;
+    assert!(stranger.rename(&item, "Mine").await.is_err());
+    world.keys.everybody_is(program("chromium"));
+    app.rename(&item, "Cookies").await.unwrap();
+    assert_eq!(world.keys.apps().unwrap()[0].row.title, "Cookies");
 
     let deleted: OwnedObjectPath = app.call(&item, "Item", "Delete", &()).await.unwrap();
     assert_eq!(deleted.as_str(), "/");
@@ -596,6 +613,52 @@ async fn a_new_desk_goes_on_where_the_old_one_was() {
     assert_eq!(old_files[0].bytes, b"made-up");
     let name = old.path().file_name().unwrap().to_str().unwrap();
     assert_eq!(old_files[0].name, name);
+}
+
+#[tokio::test]
+async fn oo7_keeps_its_name_until_it_ends() {
+    use zbus::fdo::{DBusProxy, RequestNameFlags};
+    let folder = ends::Temporary::new();
+    let config = folder.path().join("bus.conf");
+    let text = CONFIG.replace("FOLDER", &folder.path().to_string_lossy());
+    std::fs::write(&config, text).unwrap();
+    let bus = ends::Bus::start(&config, |_| {});
+    let world = World {
+        keys: Fake::new(),
+        bus,
+        _folder: folder,
+    };
+    let connect = || zbus::connection::Builder::address(world.bus.address.as_str()).build();
+    let oo7 = connect().await.unwrap();
+    // It would even let somebody take it.
+    let flags = RequestNameFlags::ALLOW_REPLACEMENT;
+    oo7.request_name_with_flags(NAME, flags).await.unwrap();
+    world.keys.desk(vec![world.desk()]);
+    let core = Arc::new(world.keys.clone());
+    std::thread::spawn(move || serve_with(core, DEADLINE));
+    let other = connect().await.unwrap();
+    let driver = DBusProxy::new(&other).await.unwrap();
+    let in_line = async {
+        while driver
+            .list_queued_owners(NAME.try_into().unwrap())
+            .await
+            .unwrap()
+            .len()
+            < 2
+        {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(DEADLINE, in_line).await.unwrap();
+    let owner = driver
+        .get_name_owner(NAME.try_into().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(owner.as_str(), oo7.unique_name().unwrap().as_str());
+    // The session ends, or oo7 does.
+    drop(oo7);
+    let app = world.app(program("chromium")).await;
+    app.save("x", &COOKIES, b"sesame").await.unwrap();
 }
 
 #[tokio::test]

@@ -98,9 +98,9 @@ pub enum Use {
         command: String,
         does: Does,
     },
-    /// `cargo publish`, or `yank`. Nobody can undo it, so it asks each time.
+    /// `cargo publish`, `yank` and `owner`. Nobody can undo the first one, so it asks each time.
     Publish {
-        /// `publish`, `yank`
+        /// `publish`, `yank`, `unyank`, `owner`, as the program says. The token does all of that, whatever it says.
         what: String,
         /// `parser 1.2.0`, as the program says.
         package: String,
@@ -148,6 +148,13 @@ pub enum Use {
     },
     /// Whoever has these 24 words can open everything from now on.
     SetWords,
+    /// Every login goes to 1Password, too, now and from now on.
+    ToOnePassword {
+        /// The email address of the account.
+        account: String,
+        /// So many go there right away.
+        logins: usize,
+    },
     /// Puts aside what nobody can open, and begins with nothing.
     StartAnew,
 
@@ -282,6 +289,8 @@ impl Use {
                 0
             }
             Use::Push { .. } | Use::Fetch { .. } | Use::SignIn { .. } | Use::Sign { .. } => MINUTES,
+            // The yes counts for good, so a time would say something wrong.
+            Use::AppPassword { stays: true, .. } => 0,
             Use::Start { .. } | Use::Read { .. } | Use::AppPassword { .. } => MINUTES,
             Use::GitHub {
                 does: Does::Reads | Does::Works,
@@ -304,10 +313,15 @@ impl Use {
             Use::Sign { what, title, .. } if !title.is_empty() => format!("Sign a {}", name(what)),
             Use::Sign { .. } => "Sign something".into(),
             Use::GitHub { command, .. } => clean(command, 80),
-            Use::Publish { what, package, .. } if what == "yank" => {
-                format!("Yank {}", name(package))
+            Use::Publish { what, package, .. } => {
+                let does = match what.as_str() {
+                    "yank" => "Yank",
+                    "unyank" => "Bring back",
+                    "owner" => "Change the owners of",
+                    _ => "Publish",
+                };
+                format!("{does} {}", name(package))
             }
-            Use::Publish { package, .. } => format!("Publish {}", name(package)),
             Use::Start { values, .. } => format!("Start with {}", plural(values.len(), "value")),
             Use::Read { server } => format!("Read {}", name(server)),
             Use::Print => "Print it".into(),
@@ -320,6 +334,7 @@ impl Use {
             Use::Export { .. } => "Export everything".into(),
             Use::LetIn { name: computer, .. } => format!("Let in {}", name(computer)),
             Use::SetWords => "Set the 24 words".into(),
+            Use::ToOnePassword { .. } => "Keep 1Password the same".into(),
             Use::StartAnew => "Start anew".into(),
             Use::Fill { site } => format!("Filled in at {}", name(site)),
             Use::Passkey { site } => format!("Passkey for {}", name(site)),
@@ -392,6 +407,7 @@ impl Use {
             Use::Export { is_open: true } => "As a table that everybody can read".into(),
             Use::Export { .. } => "As a file that only the 24 words open".into(),
             Use::LetIn { code, .. } => clean(code, 40),
+            Use::ToOnePassword { account, .. } => format!("The account {}", name(account)),
             _ => String::new(),
         }
     }
@@ -414,9 +430,6 @@ impl Use {
                 ..
             } => clean(what, 160),
             Use::GitHub { .. } => "use GitHub".into(),
-            Use::Publish { what, registry, .. } if what == "yank" => {
-                format!("take back a version at {}", name(registry))
-            }
             Use::Publish { registry, .. } => format!("publish at {}", name(registry)),
             Use::Start { .. } => format!("start with the values of {title}"),
             Use::Read { server } => format!("have the key for {}", name(server)),
@@ -435,6 +448,9 @@ impl Use {
             Use::Export { .. } => "save everything as an encrypted file".into(),
             Use::LetIn { .. } => "let in another computer, which gets everything".into(),
             Use::SetWords => "set the 24 words that open everything".into(),
+            Use::ToOnePassword { .. } => {
+                "send your logins to 1Password, now and from now on".into()
+            }
             Use::StartAnew => "put aside what nobody can open, and start anew".into(),
             _ => clean(&self.short(), 100),
         }
@@ -459,7 +475,7 @@ impl Use {
                 fact("It says", clean(command, 200));
                 fact("Values", listed(values));
             }
-            Use::Publish { package, .. } => fact("It says", name(package)),
+            Use::Publish { .. } => fact("It says", self.short()),
             Use::Keep { changes, .. } => {
                 if !changes {
                     fact("It says", title.clone());
@@ -472,6 +488,10 @@ impl Use {
             } => {
                 fact("Computer", name(computer));
                 fact("Code", clean(code, 40));
+            }
+            Use::ToOnePassword { account, logins } => {
+                fact("Account", name(account));
+                fact("Right away", plural(*logins, "login"));
             }
             // It stands behind *Password*.
             Use::Export { .. } | Use::AppPassword { .. } => {}
@@ -597,11 +617,22 @@ pub fn sentence(line: &Entry) -> String {
         ("Sign ", "signed ", "sign "),
         ("Publish ", "published ", "publish "),
         ("Yank ", "took back ", "take back "),
+        ("Bring back ", "brought back ", "bring back "),
+        (
+            "Change the owners of ",
+            "changed the owners of ",
+            "change the owners of ",
+        ),
         ("Start with ", "started with ", "start with "),
         ("Read ", "read ", "read "),
         ("Export ", "exported ", "export "),
         ("Let in ", "let in ", "let in "),
         ("Set ", "set ", "set "),
+        (
+            "Keep 1Password the same",
+            "began to keep 1Password the same",
+            "keep 1Password the same",
+        ),
         ("Start anew", "started anew", "start anew"),
         ("Print it", "printed it", "print it"),
         ("Change it", "changed it", "change it"),
@@ -868,6 +899,7 @@ mod tests {
         assert_eq!(question.wants, "have a password that an app has saved");
         assert_eq!(question.item, format!("{}#app", row.id));
         assert_eq!(question.facts[1].0, "Afterwards");
+        assert_eq!(question.minutes, 0);
     }
 
     #[test]
@@ -876,6 +908,17 @@ mod tests {
         assert_eq!(question.wants, "publish at crates.io");
         assert_eq!(question.facts[1].1, "“crates.io”, which cargo gets to see");
         assert_eq!((question.minutes, question.seen), (0, true));
+        // What the program says about it is no part of the sentence, because the token does all of it.
+        let owner = Use::Publish {
+            what: "owner".into(),
+            package: "parser".into(),
+            registry: "crates.io".into(),
+        };
+        let question = owner.question(Some(&row("crates.io")), "cargo");
+        assert_eq!(question.wants, "publish at crates.io");
+        assert_eq!(question.facts[0].1, "Change the owners of parser");
+        let line = owner.line(Some(&row("crates.io")), &By::default(), Answer::Once);
+        assert!(sentence(&line).ends_with(" changed the owners of parser."));
         let delete = gh(Does::Changes("delete the repository sam/shop".into()));
         let question = delete.question(Some(&row("gh")), "");
         assert_eq!(question.wants, "delete the repository sam/shop");

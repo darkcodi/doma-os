@@ -8,6 +8,7 @@
 //! | `take_in.rs` | What comes from the other computers and what goes there, and the same thing twice |
 //! | `set.rs` | The files that travel, and looking into them with nothing but the words |
 //! | `keys.rs`, `seal.rs` | The key of the vault, and closing a file for everybody without it |
+//! | `arrive.rs` | From the setup of a new computer to its first sign-in |
 //! | `import.rs` | Takes in many entries at once. `doma-key-import` reads them out of files |
 //! | `export.rs` | The whole set in one file, and a table that everybody can read |
 //! | `cuts.rs` | Tests with a power cut after each file |
@@ -23,6 +24,7 @@
 //!   hears of it, and the next exchange puts it back.
 //! - **A computer that has just come in can't know better.** It sees who has written the set last, and when.
 
+mod arrive;
 mod circle;
 #[cfg(test)]
 mod cuts;
@@ -37,7 +39,7 @@ mod take_in;
 mod vault;
 
 pub use circle::{Asked, HostKey, Paper, Removed};
-pub use entry::{Elsewhere, Entry, ITEM, Stamp, Value};
+pub use entry::{COMMON, Elsewhere, Entry, ITEM, Stamp, Value};
 pub use export::table;
 pub use import::Imported;
 pub use seal::{Closed, VaultKey};

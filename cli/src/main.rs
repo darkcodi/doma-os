@@ -5,6 +5,7 @@ mod dev;
 mod error;
 mod files;
 mod holes;
+mod keys;
 mod mcp;
 mod nix;
 mod output;
@@ -60,6 +61,8 @@ enum Command {
     Exclude(files::Exclude),
     /// Say which packages in your projects are on the public list of known holes
     Holes(holes::Args),
+    /// Keys and passwords: whether they are open, their names, and commands that need them
+    Keys(keys::Args),
     /// Open a virtual screen, read it and act on it. Always prints JSON
     Screen(screen::Args),
     /// Run cases with a profile and a Doma build. Always prints JSON
@@ -93,7 +96,9 @@ fn main() -> ExitCode {
         Command::Include(args) => files::include(args),
         Command::Exclude(args) => files::exclude(args),
         Command::Holes(args) => holes::run(&args),
+        Command::Keys(args) => keys::run(args),
         Command::Screen(args) => screen::run(args),
+
         Command::Test(args) => testing::test(&args),
         Command::Replay(args) => testing::replay(&args),
         Command::Dev(args) => dev::run(args, json),

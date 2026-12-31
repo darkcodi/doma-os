@@ -14,7 +14,7 @@ use crate::shelf::Shelf;
 use crate::slots::{Halves, Key, Slots, Stretched, Unusable, random, seal, unseal};
 use crate::travel;
 use doma_keys::{Event, Feed, Refusal, Secret, State, Status, Travel};
-use doma_vault::{Drawer, RecoveryKey, Vault, VaultKey};
+use doma_vault::{Drawer, RecoveryKey, Set, Vault, VaultKey};
 use jiff::Timestamp;
 use rustix::fs::FileType;
 use std::collections::VecDeque;
@@ -42,6 +42,9 @@ const NAMES: &str = "names";
 const TYPED: &str = "typed";
 
 const NEWER: &str = "A newer Doma has changed what opens Doma Keys, and this one can't read that.";
+
+const NO_GUARD: &str =
+    "The part of Doma that asks you isn't there, so nobody gets anything from Doma Keys.";
 
 /// How it was set up.
 #[derive(Debug, Clone)]
@@ -124,6 +127,8 @@ pub(crate) struct Inside {
     pub(crate) away: Away,
     /// It is being closed, and this is the number of that.
     closing: Option<u64>,
+    /// Somebody has locked the screen while a password was being tried.
+    locks_soon: bool,
     turn: u64,
     /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
     pub(crate) spent: VecDeque<(i32, u64)>,
@@ -269,6 +274,7 @@ impl Service {
                 saved: None,
                 away: Away::default(),
                 closing: None,
+                locks_soon: false,
                 turn: 0,
                 spent: VecDeque::new(),
                 runs: VecDeque::new(),
@@ -314,7 +320,7 @@ impl Service {
                 OPEN | OPEN_WITH_DESK => {
                     had_desk = name == OPEN_WITH_DESK;
                     match key(&bytes).filter(|main| self.is_main(main)) {
-                        Some(main) => self.open_all(&mut inside, main),
+                        Some(main) => self.open_all(&mut inside, main, None),
                         // Somebody has put something else into the folder meanwhile.
                         None => self.shelf.take_away(&name),
                     }
@@ -357,15 +363,18 @@ impl Service {
     }
 
     pub(crate) fn tell_state(&self) {
-        let status = self.inside().status(&self.setup.computer);
-        self.tell(&Event::Status(status));
+        self.tell(&Event::Status(self.status()));
         self.tell(&Event::Changed);
         self.rings.notify_all();
         self.news.notify_one();
     }
 
     pub fn status(&self) -> Status {
-        self.inside().status(&self.setup.computer)
+        let mut status = self.inside().status(&self.setup.computer);
+        if status.problem.is_empty() && self.guard.is_away() {
+            status.problem = NO_GUARD.into();
+        }
+        status
     }
 
     // ---- Opening ----
@@ -427,8 +436,27 @@ impl Service {
         state
     }
 
+    /// The same for the lock screen, and it goes on in another thread. Whoever wants an entry waits from now on.
+    pub fn screen_is_unlocked(&self, password: Secret) {
+        let trying = self.begins();
+        let service = self.me();
+        std::thread::spawn(move || {
+            let begun = Instant::now();
+            let state = service.unlock(Typer::Screen, password.reveal().as_bytes());
+            drop(trying);
+            tracing::info!(
+                "The screen is unlocked: {state:?}, after {} ms",
+                begun.elapsed().as_millis()
+            );
+        });
+    }
+
     fn has_tried(&self, state: State) {
         self.tell_state();
+        if std::mem::take(&mut self.inside().locks_soon) {
+            self.lock();
+            return;
+        }
         match state {
             // The other computers may have done something meanwhile.
             State::Open => {
@@ -485,7 +513,10 @@ impl Service {
             };
         };
         let mut new = slots.clone();
-        if is_earlier {
+        if slots.is_empty() {
+            // The file is gone or broken, and the last good one takes its place.
+            new = last;
+        } else if is_earlier && is_certain {
             new.take_over(&last, at);
             at = 0;
         }
@@ -515,7 +546,7 @@ impl Service {
         }
         inside.closing = None;
         if inside.people.is_none() {
-            self.open_all(&mut inside, key);
+            self.open_all(&mut inside, key, None);
         }
         inside.state_after()
     }
@@ -590,13 +621,15 @@ impl Service {
         if self.disk.write(LAST_SLOTS, &last).is_ok() {
             inside.last = inside.slots.clone();
         }
-        self.open_all(&mut inside, main);
+        self.open_all(&mut inside, main, None);
         tracing::info!("Doma Keys is new here.");
         inside.state_after()
     }
 
     /// Opens both halves. What doesn't open is in the state afterwards.
-    fn open_all(&self, inside: &mut Inside, main: Key) {
+    ///
+    /// With the 24 words, the entries open also if their key is lost.
+    fn open_all(&self, inside: &mut Inside, main: Key, words: Option<&RecoveryKey>) {
         let halves = Halves::of(&main);
         if !self.is_main(&main)
             && let Err(e) = self.disk.write(CHECK, &seal(&main, CHECK.as_bytes(), b""))
@@ -607,7 +640,7 @@ impl Service {
             self.open_apps(inside, &halves.apps);
         }
         let own = Arc::new(Own::new(self.disk.clone(), &halves.people));
-        match self.open_people(&own) {
+        match self.open_people(&own, words) {
             Ok(mut open) => {
                 let away = std::mem::take(&mut inside.away);
                 open.comes_back(away);
@@ -652,14 +685,13 @@ impl Service {
         }
     }
 
-    fn open_people(&self, own: &Arc<Own>) -> Result<Open, String> {
+    fn open_people(&self, own: &Arc<Own>, words: Option<&RecoveryKey>) -> Result<Open, String> {
         let set = self.disk.path(SET);
-        let drawer: Arc<dyn Drawer> = own.clone();
-        // A power cut right after `slots.json` leaves nothing else, and then the rest is made now.
-        let is_there = own.is_there().map_err(|e| disk::why(&e))? || set.join("entries").exists();
-        let vault = match is_there {
-            true => Vault::open(&set, drawer, &self.setup.computer),
-            false => Vault::new(&set, drawer, &self.setup.computer),
+        let (drawer, computer): (Arc<dyn Drawer>, _) = (own.clone(), &self.setup.computer);
+        // A power cut right after `slots.json` leaves nothing else, and then this makes the rest now.
+        let vault = match (Vault::begin(&set, drawer.clone(), computer), words) {
+            (Err(_), Some(words)) => Vault::again(&set, drawer, computer, words, now()),
+            (vault, _) => vault,
         };
         let vault = vault.map_err(from_vault)?;
         let here = own.read(HERE).unwrap_or_else(|e| {
@@ -667,11 +699,13 @@ impl Service {
             tracing::warn!("What only this computer knows is lost: {e}");
             None
         });
-        let here = here.and_then(|text| serde_json::from_slice(&text).ok());
-        Ok(Open {
+        let here: Option<Here> = here.and_then(|text| serde_json::from_slice(&text).ok());
+        let mut open = Open {
             vault,
-            here: here.unwrap_or_else(Here::default),
-        })
+            here: here.unwrap_or_default(),
+        };
+        travel::tidy(&mut open, now());
+        Ok(open)
     }
 
     /// The account has another password. Only root says that.
@@ -710,6 +744,8 @@ impl Service {
         let turn = {
             let mut inside = self.inside();
             if inside.people.is_none() || inside.closing.is_some() {
+                // Somebody has just signed in and locks the screen at once. It isn't open yet, and it mustn't stay open afterwards.
+                inside.locks_soon = inside.people.is_none() && inside.opening > 0;
                 return;
             }
             inside.turn += 1;
@@ -877,34 +913,72 @@ impl Service {
 
     // ---- What no password opens any more ----
 
-    /// The 24 words open the main key, too, in a file that never leaves this computer.
+    /// The 24 words open the main key, too, in a file that never leaves this computer. If that one is gone as well, they still open the set for
+    /// the repository, and only the passwords of apps are lost.
     pub(crate) fn repair(&self, words: &Secret) -> Result<(), Refusal> {
         let _one = self.trying.lock().unwrap_or_else(PoisonError::into_inner);
-        let words = RecoveryKey::parse(words.reveal()).map_err(|_| Refusal::WrongWords)?;
+        // It says which word is wrong, and never what somebody has typed.
+        let words = RecoveryKey::parse(words.reveal());
+        let words = words.map_err(|e| Refusal::Other(e.to_string()))?;
         let sealed = self.disk.read(FOR_THE_WORDS);
         let sealed = sealed.map_err(|e| Refusal::Other(disk::why(&e)))?;
-        let main = match sealed {
-            Some(sealed) => {
-                let opened = words.open(&sealed).map_err(|_| Refusal::WrongWords)?;
-                let main: Result<[u8; 32], _> = opened.as_slice().try_into();
-                Key::new(main.map_err(|_| Refusal::WrongWords)?)
-            }
-            None => {
-                let why =
-                    "The 24 words were never typed on this computer, so they open nothing here.";
-                return Err(Refusal::Other(why.into()));
-            }
-        };
+        let main = sealed.as_ref().and_then(|sealed| {
+            let opened = words.open(sealed).ok()?;
+            let main: [u8; 32] = opened.as_slice().try_into().ok()?;
+            Some(Key::new(main))
+        });
         let mut inside = self.inside();
+        let main = match main {
+            Some(main) => main,
+            None => self.begin_with_the_set(&mut inside, &words, sealed.is_some())?,
+        };
         inside.problem.clear();
-        self.open_all(&mut inside, main.clone());
+        self.open_all(&mut inside, main.clone(), Some(&words));
         if let Some(typed) = inside.typed.clone() {
             self.keep_new(&mut inside, typed, &main);
         }
+        self.keep_for_the_words(&mut inside);
         match inside.people.is_some() {
             true => Ok(()),
             false => Err(Refusal::Other(inside.problem.clone())),
         }
+    }
+
+    /// A new main key around the set that is here. Everything else is put aside, because the new key opens none of it.
+    fn begin_with_the_set(
+        &self,
+        inside: &mut Inside,
+        words: &RecoveryKey,
+        were_typed: bool,
+    ) -> Result<Key, Refusal> {
+        let odd = |e: std::io::Error| Refusal::Other(disk::why(&e));
+        let files = disk::files(&self.disk.path(SET)).map_err(odd)?;
+        // Before anything is changed.
+        match Set::open(&files, words) {
+            Ok(_) => {}
+            Err(doma_vault::Error::NothingThere) if !were_typed => {
+                let why =
+                    "The 24 words were never typed on this computer, so they open nothing here.";
+                return Err(Refusal::Other(why.into()));
+            }
+            Err(_) => return Err(Refusal::WrongWords),
+        }
+        let aside = self.disk.put_aside(Timestamp::now().as_second());
+        let aside = aside.map_err(odd)?;
+        tracing::info!("What no key opens any more is in {}", aside.display());
+        for (path, file) in &files {
+            let path = self.disk.path(SET).join(path);
+            let folder = path.parent().unwrap_or(self.disk.folder());
+            std::fs::create_dir_all(folder).map_err(odd)?;
+            disk::write(&path, file).map_err(odd)?;
+        }
+        inside.saved = None;
+        inside.slots = Slots::default();
+        inside.last = Slots::default();
+        inside.is_whole = false;
+        inside.is_newer = false;
+        // Until a password of the account has a slot, only the words open it.
+        Ok(Key::new(random()))
     }
 
     /// Puts everything aside and begins with nothing.
@@ -1021,6 +1095,7 @@ impl Inside {
             computer: computer.into(),
             travel: self.travel.clone(),
             problem: self.problem.clone(),
+            ..Status::default()
         }
     }
 }

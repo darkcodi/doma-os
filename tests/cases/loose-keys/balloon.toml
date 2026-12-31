@@ -1,0 +1,30 @@
+# docs/DESIGN.md, "Keys in your files": the daily look says in one balloon what it has found, and "Show" opens the window.
+schema = 1
+title = "The daily look finds two keys, and its balloon opens the window"
+fixture = "loose-keys"
+
+[[step]]
+do = "run"
+command = ["doma-lookout", "keys", "--now"]
+
+[[step]]
+do = "wait"
+target = { name = "2 keys lie in your files" }
+timeout-ms = 60000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Show" }
+
+[[expect]]
+do = "wait"
+target = { id = "keys.sum" }
+until = { name = "Doma found 2 keys that every program can read." }
+timeout-ms = 30000
+
+# Neither has a key in it, only where it is and a checksum.
+[[expect]]
+do = "file"
+path = "~/.local/state/doma/loose-keys/list.json"
+contains = "Projects/shop/.env"
+timeout-ms = 10000

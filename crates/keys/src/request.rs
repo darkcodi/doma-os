@@ -214,6 +214,10 @@ pub enum Request {
     /// The window has opened: go and see what the other computers have done.
     Look,
 
+    // ---- For the window about 1Password ----
+    /// Everything about 1Password. [`Reply::OnePassword`] says how things are afterwards.
+    OnePassword(crate::one_password::Wish),
+
     // ---- For whoever carries the entries to the repository ----
     /// The set as it is there. [`Reply::Exchange`] says what it should be instead.
     Exchange {
@@ -294,9 +298,17 @@ pub enum Find {
 pub enum Wants {
     /// `doma keys run -- cargo run`
     Start { command: String },
-    /// Only for a token of a registry, and such a token is for nothing else. The registry comes from the entry.
-    Publish { what: String, package: String },
-    /// For Docker, AWS, or Git over https. If the entry belongs somewhere else, the answer is [`Refusal::OtherServer`].
+    /// Only for a token of a registry. The registry comes from the entry.
+    Publish {
+        what: String,
+        package: String,
+        /// Where the token goes. If the entry belongs somewhere else, the answer is [`Refusal::OtherServer`]. A project can bring a registry
+        /// of its own under a name that the owner uses.
+        #[serde(default)]
+        server: Option<String>,
+    },
+    /// For Docker, AWS, Git over https, or to read from a registry that isn't public. If the entry belongs somewhere else, the answer is
+    /// [`Refusal::OtherServer`].
     Server { name: String },
     /// `doma keys get`
     Print,
@@ -403,6 +415,7 @@ pub enum Reply {
         asking: Vec<Asking>,
     },
     Text(String),
+    OnePassword(Box<crate::one_password::OnePassword>),
     /// `None` if there is no set of another computer.
     Inside(Option<Inside>),
     AtHost(AtHost),
@@ -482,6 +495,9 @@ pub struct Name {
     pub values: Vec<String>,
     #[serde(default)]
     pub ends: Option<jiff::civil::Date>,
+    /// See [`field::FROM`](crate::field::FROM). A helper looks here whether there is anything for it, before it asks for a value.
+    #[serde(default)]
+    pub from: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -553,6 +569,11 @@ pub enum Event {
     // For the part on the desktop.
     /// Shows this list, in place of another one of the [same sort](crate::firefox::Place::is_balloon). A list never closes a balloon.
     Offer(Offer),
+    /// More rows for the list that is open, at its end.
+    Rows {
+        offer: u64,
+        more: Vec<crate::firefox::Choice>,
+    },
     Gone {
         offer: u64,
     },

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Doma Keys",
   "description": "Fills in what Doma Keys has for a website, after your click.",
-  "version": "0.0.1",
+  "version": "1.0",
   "browser_specific_settings": {
     "gecko": {
       "id": "keys@doma.os",
@@ -16,7 +16,7 @@
   "background": { "scripts": ["background.js"] },
   "content_scripts": [
     {
-      "matches": ["https://*/*", "http://localhost/*"],
+      "matches": ["https://*/*", "http://localhost/*", "http://*.localhost/*", "http://127.0.0.1/*", "http://[::1]/*"],
       "js": ["page.js", "passkeys.js"],
       "all_frames": true,
       "match_origin_as_fallback": true,

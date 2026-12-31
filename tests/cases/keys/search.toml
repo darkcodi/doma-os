@@ -1,0 +1,46 @@
+# docs/DESIGN.md, "Search": it finds an entry of Doma Keys by its name, and the window opens there.
+schema = 1
+title = "Search opens an entry of Doma Keys"
+fixture = "keys"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish together; do :; done"]
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "taskbar.start" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Super"
+
+[[step]]
+do = "wait"
+target = { id = "menu.search" }
+timeout-ms = 20000
+
+[[step]]
+do = "type"
+text = "hetz"
+
+[[step]]
+do = "wait"
+target = { window = "search", id = "search.result.0" }
+until = { value = "entry" }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[expect]]
+do = "wait"
+target = { window = "keys", id = "keys.title" }
+until = { name = "Hetzner" }
+timeout-ms = 20000

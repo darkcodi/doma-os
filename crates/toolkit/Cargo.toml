@@ -13,7 +13,7 @@ workspace = true
 [features]
 default = ["shell"]
 # Everything that touches Wayland. Without it, the text and drawing code still works, for example for window tabs.
-shell = ["dep:rustix", "dep:smithay-client-toolkit", "dep:calloop", "dep:wayland-client", "dep:wayland-protocols", "dep:calloop-wayland-source", "dep:xkbcommon", "dep:zbus", "dep:doma-bus"]
+shell = ["dep:rustix", "dep:smithay-client-toolkit", "dep:calloop", "dep:wayland-client", "dep:wayland-protocols", "dep:calloop-wayland-source", "dep:xkbcommon", "dep:zbus", "dep:doma-bus", "dep:doma-who"]
 
 [dependencies]
 doma-bus = { workspace = true, optional = true }
@@ -22,6 +22,7 @@ doma-log.workspace = true
 doma-look.workspace = true
 doma-pictures.workspace = true
 doma-screens.workspace = true
+doma-who = { workspace = true, optional = true }
 
 accesskit = "0.25.2"
 bytemuck = "1.25"
@@ -42,7 +43,7 @@ vello_cpu = { version = "0.5", default-features = false, features = ["png", "std
 
 calloop = { version = "0.14.5", features = ["signals"], optional = true }
 calloop-wayland-source = { version = "0.4.2", optional = true }
-rustix = { workspace = true, features = ["event", "mm", "pipe"], optional = true }
+rustix = { workspace = true, features = ["event", "mm", "net", "pipe", "process"], optional = true }
 smithay-client-toolkit = { version = "0.21.1", optional = true }
 wayland-client = { workspace = true, optional = true }
 wayland-protocols = { workspace = true, optional = true }
