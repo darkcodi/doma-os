@@ -1,6 +1,8 @@
 //! Both sides in memory: a 1Password with a phone, and computers with real entries. Everything that can break in between breaks when a test says
 //! so. **[`Pc`] is how the service has to do it, too.**
 
+mod through;
+
 use doma_keys::one_password::{
     At, Fate, Got, Item, Key, Line, List, MARK, Piece, Sort, Trouble, Write,
 };
@@ -12,6 +14,13 @@ use doma_vault::Stamp;
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// `app_look.rs` runs the same tests with the app of 1Password between a look and the phone.
+pub fn is_app() -> bool {
+    let own = std::env::current_exe().unwrap();
+    let name = own.file_name().unwrap().to_string_lossy().into_owned();
+    name.starts_with("app_")
+}
 
 pub const ACCOUNT: &str = "SAM";
 /// The vault for new ones.
@@ -25,9 +34,6 @@ pub fn time(second: i64) -> Timestamp {
     Timestamp::from_second(1_800_000_000 + second).unwrap()
 }
 
-/// What somebody does in the middle of something else.
-pub type Once<T> = Box<dyn FnOnce(&mut T) + Send>;
-
 /// An item as 1Password itself has it.
 #[derive(Debug, Clone)]
 pub struct Thing {
@@ -39,8 +45,20 @@ pub struct Thing {
     pub history: Vec<Item>,
 }
 
+/// Something that happens in the middle of something else.
+pub type Then<T> = Box<dyn FnOnce(&mut T) + Send>;
+
+/// Something between a look and the phone, with a number for each request. `tests/app_look.rs` puts the app of 1Password there.
+pub trait Between {
+    fn list(&mut self, phone: &mut Phone) -> Result<List, Trouble>;
+    fn get(&mut self, phone: &mut Phone, keys: &[Key]) -> Result<Vec<Got>, Trouble>;
+    fn check(&mut self, phone: &mut Phone, keys: &[Key]) -> Result<Vec<Fate>, Trouble>;
+    fn write(&mut self, phone: &mut Phone, write: &Write) -> Result<Item, Trouble>;
+}
+
 #[derive(Default)]
 pub struct Phone {
+    pub between: Option<Box<dyn Between + Send>>,
     pub things: BTreeMap<Key, Thing>,
     pub vaults: Vec<String>,
     /// Those that nobody else can write to.
@@ -48,7 +66,7 @@ pub struct Phone {
     pub read_only: Vec<String>,
     pub account: String,
     pub clock: i64,
-    last: u32,
+    pub last: u32,
     pub requests: usize,
     pub writes: Vec<Write>,
     /// After so many more requests, this happens once.
@@ -68,7 +86,7 @@ pub struct Phone {
     /// These can't be read, once.
     pub hiccups: std::collections::BTreeSet<Key>,
     /// Somebody uses the phone right before the next write.
-    pub before_write: Option<Once<Phone>>,
+    pub before_write: Option<Then<Phone>>,
 }
 
 pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
@@ -84,6 +102,7 @@ pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
 impl Phone {
     pub fn new() -> Phone {
         Phone {
+            between: is_app().then(through::between),
             vaults: vec![OWN.into(), SECOND.into(), SHARED.into()],
             own: vec![OWN.into(), SECOND.into()],
             account: ACCOUNT.into(),
@@ -102,6 +121,7 @@ impl Phone {
             changed: time(self.clock),
             is_archived: false,
             is_favorite: false,
+            is_from_app: false,
             vault: vault.into(),
             category: category.into(),
             title: title.into(),
@@ -208,7 +228,14 @@ impl Phone {
         self.vaults.iter().any(|vault| vault == key.vault())
     }
 
-    fn asks(&mut self) -> Result<(), Trouble> {
+    fn through<T>(&mut self, how: impl FnOnce(&mut dyn Between, &mut Phone) -> T) -> Option<T> {
+        let mut between = self.between.take()?;
+        let done = how(&mut *between, self);
+        self.between = Some(between);
+        Some(done)
+    }
+
+    pub fn asks(&mut self) -> Result<(), Trouble> {
         self.requests += 1;
         match &mut self.fails {
             Some((0, _)) => Err(self.fails.take().unwrap().1),
@@ -238,8 +265,11 @@ impl Phone {
                     vault: thing.item.vault.clone(),
                     title: thing.item.title.clone(),
                     is_archived: thing.item.is_archived,
+                    changed: None,
+                    is_unsure: false,
                 })
                 .collect(),
+            unread: Vec::new(),
         }
     }
 }
@@ -261,12 +291,24 @@ fn set(item: &mut Item, id: &str, text: &str) {
 impl There for Phone {
     fn list(&mut self) -> Result<List, Trouble> {
         self.asks()?;
+        if let Some(done) = self.through(|between, phone| between.list(phone)) {
+            return done;
+        }
         Ok(self.old_list.take().unwrap_or_else(|| self.whole_list()))
     }
 
     fn get(&mut self, keys: &[Key]) -> Result<Vec<Got>, Trouble> {
         self.asks()?;
         let hiccups = std::mem::take(&mut self.hiccups);
+        if let Some(done) = self.through(|between, phone| between.get(phone, keys)) {
+            let mut got = done?;
+            for (key, got) in keys.iter().zip(&mut got) {
+                if hiccups.contains(key) {
+                    *got = Got::Not("try again".into());
+                }
+            }
+            return Ok(got);
+        }
         let get = |key: &Key| match self.things.get(key) {
             _ if hiccups.contains(key) => Got::Not("try again".into()),
             Some(thing) if !thing.is_deleted && self.has_vault(key) => {
@@ -279,6 +321,9 @@ impl There for Phone {
 
     fn check(&mut self, keys: &[Key]) -> Result<Vec<Fate>, Trouble> {
         self.asks()?;
+        if let Some(done) = self.through(|between, phone| between.check(phone, keys)) {
+            return done;
+        }
         let fate = |key: &Key| match self.things.get(key) {
             _ if !self.has_vault(key) => Fate::NoVault,
             Some(thing) if !thing.is_deleted => Fate::There,
@@ -291,6 +336,9 @@ impl There for Phone {
         self.asks()?;
         if let Some(then) = self.before_write.take() {
             then(self);
+        }
+        if let Some(done) = self.through(|between, phone| between.write(phone, write)) {
+            return done;
         }
         if let Some((key, password)) = self.is_faster.take() {
             self.set(&key, "password", &password);
@@ -395,7 +443,7 @@ pub struct Pc {
     /// So many steps have changed something.
     pub steps: usize,
     /// Somebody does this right before so many more steps.
-    pub then: Option<(usize, Once<Pc>)>,
+    pub then: Option<(usize, Then<Pc>)>,
     /// It belongs to other computers and hasn't heard of them, until it [meets](meet) one.
     pub is_behind: bool,
     /// It can't read these.

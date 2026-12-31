@@ -467,9 +467,11 @@ pub(crate) fn is_own_tag(tag: &str, item: &Item, had: &Common, vaults: &BTreeSet
 
 /// The tags of the entry for these tags of the item, in the order that an import gives them. **The archive isn't one of them,** only a note
 /// ([`State`]): a new tag would bring an entry back that was deleted on the other computer, because that is a change.
-pub(crate) fn with_own_tags(item: &Item, tags: &str) -> Vec<String> {
+pub(crate) fn with_own_tags(item: &Item, tags: &str, was_favorite: bool) -> Vec<String> {
     let first = std::iter::once(item.vault.as_str());
-    let last = item.is_favorite.then_some(FAVORITE);
+    // The app says nothing about it. Then it stays as it is.
+    let is_favorite = item.is_favorite || item.is_from_app && was_favorite;
+    let last = is_favorite.then_some(FAVORITE);
     let all = first.chain(tags.lines()).chain(last);
     let all = joined(all.map(str::to_owned));
     all.reveal().lines().map(str::to_owned).collect()

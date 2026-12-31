@@ -83,7 +83,8 @@ impl Look<'_> {
         }
         let of = of.into_iter().map(|(key, (_, id))| (key, id.clone()));
         let of: BTreeMap<Key, Id> = of.collect();
-        let gone = of.iter().filter(|(key, _)| !lines.contains_key(*key));
+        let is_gone = |key: &Key| !lines.contains_key(key) && !self.unread.contains(key.vault());
+        let gone = of.iter().filter(|(key, _)| is_gone(key));
         let gone = gone.map(|(key, id)| (key.clone(), id.clone())).collect();
         Links { of, gone }
     }
@@ -263,8 +264,9 @@ impl Look<'_> {
         let mut missing = links.gone.clone();
         missing.extend(entries.iter().filter_map(|entry| {
             let key = self.key_of(entry, lines)?;
-            let is_missing =
-                self.known.left_out.contains(key.vault()) && !self.away.contains_key(key);
+            let is_missing = self.known.left_out.contains(key.vault())
+                && !self.away.contains_key(key)
+                && !self.unread.contains(key.vault());
             (is_missing && !entry.is_deleted).then(|| (key.clone(), entry.id.clone()))
         }));
         for is_sure in [true, false] {

@@ -685,6 +685,13 @@ fn d06_the_same_moment_says_so() {
     settle(&mut phone, &mut [&mut pc]);
     let done = pc.look(&mut phone).unwrap();
     let why: Vec<&Why> = done.stays.iter().map(|stay| &stay.why).collect();
+    if world::is_app() {
+        // The app can say it, so both are here and nobody has to look anywhere.
+        let mut all = pc.earlier(&id, field::NOTE);
+        all.push(pc.text(&id, field::NOTE));
+        assert!(all.contains(&"from the phone") && all.contains(&"from the pc"));
+        return assert!(why.is_empty(), "{why:?}");
+    }
     assert_eq!(why, [&Why::SameMoment]);
     assert_eq!(done.stays[0].id, Some(id));
 }
@@ -1096,4 +1103,22 @@ fn g03_what_the_other_computer_has_brought_back_isnt_there_twice() {
     settle(&mut phone, &mut [&mut pc, &mut laptop]);
     assert_eq!((pc.one("Shop"), laptop.one("Shop")), (id.clone(), id));
     assert_eq!(titled(&phone, "Shop"), 1);
+}
+
+/// A login from a file, and right now nobody can list its vault. So nobody can say that it was deleted there.
+#[test]
+fn b05_what_nobody_can_list_isnt_deleted() {
+    let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
+    phone.login("Other", "https://other.example", "sam", "x");
+    let old = Key::new(SECOND, "olditem").unwrap();
+    let id = pc.login(&mut phone, "Old", "https://old.example", "sam", "x");
+    pc.set(&mut phone, &id, field::FROM, Some(&old.origin()));
+    let mut list = phone.whole_list();
+    list.unread = vec![SECOND.into()];
+    let keys = list.lines.iter().map(|line| line.key.clone()).collect();
+    let (mut known, mut kept) = (pc.known.clone(), Kept::new());
+    let now = time(phone.clock);
+    let mut there = Late(&mut phone, list, keys);
+    let done = look(&mut pc, &mut there, &mut known, &mut kept, now).unwrap();
+    assert_eq!((done.went, done.stays), (0, Vec::new()));
 }

@@ -251,7 +251,9 @@ fn reading_and_writing_changes_nothing() {
     );
     let own = id_for(ACCOUNT, &code);
     let tags = ["tag", "tag 2", "tag 3", "tag 4"].map(|name| pc.text(&own, name));
-    assert_eq!(tags, [OWN, "work", "home", "Favorite"]);
+    // The app says nothing about favorites.
+    let favorite = if world::is_app() { "" } else { "Favorite" };
+    assert_eq!(tags, [OWN, "work", "home", favorite]);
     // The same code in another form is no change.
     pc.set(&mut phone, &own, field::CODE, Some("JBSW Y3DP"));
     pc.look(&mut phone).unwrap();
@@ -274,8 +276,17 @@ fn the_phone_is_there_at_the_same_moment() {
     pc.set(&mut phone, &id, field::PASSWORD, Some("from the pc"));
     phone.is_faster = Some((key.clone(), "from the phone".into()));
     pc.look(&mut phone).unwrap();
-    assert_eq!(phone.password(&key), "from the pc");
-    assert!(pc.earlier(&id, field::PASSWORD).contains(&"from the phone"));
+    // `op` writes over it. The app refuses that, and then the later one counts. Nothing is lost either way.
+    let (counts, other) = match world::is_app() {
+        true => ("from the phone", "from the pc"),
+        false => ("from the pc", "from the phone"),
+    };
+    if world::is_app() {
+        assert!(phone.writes.is_empty());
+        pc.look(&mut phone).unwrap();
+    }
+    assert_eq!(phone.password(&key), counts);
+    assert!(pc.earlier(&id, field::PASSWORD).contains(&other));
     is_quiet(&mut phone, &mut pc);
 }
 
@@ -1088,7 +1099,10 @@ impl Random {
 #[test]
 fn whatever_happens_all_three_are_the_same_in_the_end() {
     let seeds = std::env::var("DOMA_SEEDS").ok();
-    let seeds: u64 = seeds.and_then(|seeds| seeds.parse().ok()).unwrap_or(300);
+    let seeds: u64 = seeds.and_then(|seeds| seeds.parse().ok()).unwrap_or(
+        // The app of 1Password takes ten times as long.
+        if world::is_app() { 40 } else { 300 },
+    );
     let doubles: Vec<u64> = (0..seeds).filter(|seed| lives(*seed)).collect();
     // One computer sees an item before it moves, the other one after that, and somebody changes it on both, or there and on the phone. Then
     // there are two, because both could be the right one. That is as seldom as it sounds.

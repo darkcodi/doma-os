@@ -233,4 +233,20 @@ fn a_vault_of_which_nobody_knows_anything_is_a_shared_one() {
     assert_eq!(pc.text(&id, "shared"), SHARED);
     assert_eq!(pc.called("Mine").len(), 2);
     assert_ne!(pc.key(&own), Some(mine));
+
+    // What came meanwhile gets its mark as soon as somebody knows it, though nothing has happened to the item.
+    let radio = phone.add(SHARED, "LOGIN", "Radio", Vec::new());
+    pc.look(&mut phone).unwrap();
+    let radio = pc
+        .entries
+        .keys()
+        .find(|id| pc.key(id) == Some(radio.clone()));
+    let radio = radio.unwrap().clone();
+    assert_eq!(pc.text(&radio, "shared"), "");
+    phone.own = vec![OWN.into(), SECOND.into()];
+    pc.look(&mut phone).unwrap();
+    assert_eq!(pc.text(&radio, "shared"), SHARED);
+    let requests = phone.requests;
+    pc.look(&mut phone).unwrap();
+    assert_eq!(phone.requests, requests + 1);
 }

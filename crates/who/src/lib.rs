@@ -539,7 +539,7 @@ pub fn is_installed(build: &Path) -> bool {
 
 /// The programs in each system that root has installed: the one that runs now, the one that has started, and all that are in the menu
 /// before the start. The session can still be of an earlier one after an update.
-fn of_systems() -> Vec<PathBuf> {
+pub fn of_systems() -> Vec<PathBuf> {
     let installed = fs::read_dir("/nix/var/nix/profiles").into_iter().flatten();
     let installed = installed.flatten().filter(|entry| {
         let name = entry.file_name();

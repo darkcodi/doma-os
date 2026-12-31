@@ -108,19 +108,32 @@ pub struct List {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub own: Vec<String>,
     pub lines: Vec<Line>,
+    /// The numbers of vaults that nobody could list right now. What was in there is neither gone nor here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Line {
     pub key: Key,
-    /// Goes up with every change.
+    /// Goes up with every change. 0: the app of 1Password doesn't say it, and [`Line::changed`] counts.
     pub version: u64,
     /// The name of the vault.
     pub vault: String,
     pub title: String,
     #[serde(default)]
     pub is_archived: bool,
+    /// Only from the app of 1Password, in whole seconds. **Another one is a change, also an earlier one:** nobody knows whose clock it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Timestamp>,
+    /// It could have changed once more in the same second. So it has to be read, whatever [`Line::changed`] says.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_unsure: bool,
+}
+
+fn is_false(yes: &bool) -> bool {
+    !yes
 }
 
 /// An item with its values, as `op item get` shows it. **It never says that there is a passkey.**
@@ -136,6 +149,9 @@ pub struct Item {
     pub is_archived: bool,
     #[serde(default)]
     pub is_favorite: bool,
+    /// It comes from the app of 1Password, which says nothing about favorites.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_from_app: bool,
     /// The name of the vault.
     pub vault: String,
     /// `LOGIN`, `API_CREDENTIAL`, as `op` writes it.
@@ -219,6 +235,8 @@ pub enum Job {
     Check { keys: Vec<Key> },
     /// [`Said::Items`] with the item as it is afterwards.
     Write(Write),
+    /// The answer to [`Said::WantsApp`]: a connection to the app of 1Password comes along as a file, or there is none, and why.
+    App { why_not: Option<Trouble> },
     /// There was no network. [`Said::Network`] once there is another one. The next job ends the waiting, and then no answer comes.
     WaitForNetwork,
 }
@@ -243,6 +261,10 @@ pub enum Said {
         done: u64,
         all: u64,
     },
+    /// In the middle of a job: it needs a new connection to the app of 1Password, which only a program of the owner can make. [`Job::App`]
+    WantsApp,
+    /// In the middle of a sign-in: 1Password asks the owner, and nobody has clicked yet. The answer itself follows.
+    WaitsForClick,
     List(List),
     Items(Vec<Got>),
     Fates(Vec<Fate>),
@@ -287,6 +309,8 @@ pub struct SignIn {
     pub device: Option<Secret>,
     /// A service account, in place of all of the above.
     pub token: Option<Secret>,
+    /// The app of 1Password on this computer, in place of all of the above. **Then nothing secret is kept.**
+    pub app: Option<ByApp>,
 }
 
 /// A change at 1Password. **Nothing is ever deleted for good.**
@@ -363,6 +387,12 @@ pub enum Trouble {
     Empty,
     /// This one can't be changed: it is only shared for reading, or has something that `op` can't write.
     NotAllowed,
+    /// It has to be changed in 1Password itself, because nobody knows whether something would get lost. See [`Changes`].
+    ChangeThere,
+    /// Somebody has changed it at the same moment. Nothing was written, and whoever asked looks at it again.
+    Faster,
+    /// Something about the app of 1Password on this computer.
+    App(AtApp),
     /// After a change, something else was different, too. **Nothing is written any more** until the owner says so.
     ChangedMore,
     /// Doma Keys was locked, or somebody has turned it off.
@@ -389,6 +419,9 @@ impl fmt::Display for Trouble {
             Trouble::AnotherAccount => "This is another account of 1Password than before.",
             Trouble::Empty => "1Password says that it is empty. Doma has changed nothing here.",
             Trouble::NotAllowed => "1Password doesn’t let Doma change this one.",
+            Trouble::ChangeThere => "This one has to be changed in 1Password.",
+            Trouble::Faster => "It was changed in 1Password at the same moment.",
+            Trouble::App(at) => return at.fmt(f),
             Trouble::ChangedMore => {
                 "1Password has changed more than Doma wanted. So Doma sends nothing there for now."
             }
@@ -399,6 +432,129 @@ impl fmt::Display for Trouble {
 }
 
 impl std::error::Error for Trouble {}
+
+// ---- The app of 1Password ----
+
+/// The app of 1Password on this computer has the account open, and asks the owner whether Doma may look. `crates/one-password/src/app` talks to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct ByApp {
+    /// The name of the account as it stands in 1Password, at the top left. Its address is none.
+    pub account: String,
+    pub changes: Changes,
+}
+
+/// Which changes of logins that are there already go to the app of 1Password. New logins always do, and so does the archive.
+///
+/// The app takes a whole item, and doesn't say what it couldn't show in there, such as a passkey. **1Password promises that such items can be
+/// changed, and not that nothing gets lost.** So the owner tries it with one that nobody needs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Changes {
+    All,
+    /// Only those of logins whose name begins with [`TRIAL`]. Also what a newer Doma says here.
+    #[default]
+    #[serde(other)]
+    Trial,
+}
+
+/// The name of a login that nobody needs.
+pub const TRIAL: &str = "Doma test";
+
+/// What is between Doma and the app of 1Password. [`fmt::Display`] is the sentence for people, and [`AtApp::button`] what helps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AtApp {
+    /// The session has only just begun, and the part of Doma that reaches the app isn't there yet. It goes on when that comes.
+    NotYet,
+    NotInstalled,
+    /// It is installed and not open.
+    NotOpen,
+    /// It is open and lets no program in. Its switch is off, or it is too old to have one.
+    SwitchedOff,
+    /// It asks the owner right now.
+    WaitsForClick,
+    SaidNo,
+    /// 1Password was locked, or nobody has looked for ten minutes. **Nothing asks again by itself.**
+    RanOut,
+    /// It has taken the question, and nothing came for a long time.
+    Silent,
+    /// It has hung up in the middle.
+    HungUp,
+    NoSuchAccount,
+    /// It runs in a room or comes from Flathub, where no other program can reach it.
+    InARoom,
+    /// Somebody else listens in its place. The name of that program, cleaned.
+    Stranger(String),
+    /// It says something that this Doma doesn't understand, such as after an update.
+    NotUnderstood,
+}
+
+/// The one button beside the sentence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    /// **Open 1Password**
+    Open,
+    /// **Ask again**, which is [`Wish::Look`].
+    AskAgain,
+    /// **Get 1Password…**, in Software.
+    Get,
+    /// **Another name…**
+    Name,
+}
+
+impl AtApp {
+    pub fn button(&self) -> Option<Button> {
+        match self {
+            AtApp::NotInstalled | AtApp::InARoom => Some(Button::Get),
+            AtApp::NotOpen | AtApp::SwitchedOff | AtApp::WaitsForClick => Some(Button::Open),
+            AtApp::Silent | AtApp::HungUp | AtApp::NotUnderstood => Some(Button::Open),
+            AtApp::SaidNo | AtApp::RanOut => Some(Button::AskAgain),
+            AtApp::NoSuchAccount => Some(Button::Name),
+            AtApp::NotYet | AtApp::Stranger(_) => None,
+        }
+    }
+
+    /// A quiet line, and no balloon. Only what nobody would guess is worth one.
+    pub fn standing(&self) -> Standing {
+        match self {
+            AtApp::NoSuchAccount | AtApp::InARoom | AtApp::Stranger(_) => Standing::WantsYou,
+            _ => Standing::Waits,
+        }
+    }
+}
+
+impl fmt::Display for AtApp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            AtApp::NotYet => "The desktop is still starting.",
+            AtApp::NotInstalled => "1Password isn’t installed on this computer.",
+            AtApp::NotOpen => "1Password isn’t open.",
+            AtApp::SwitchedOff => {
+                "1Password lets no other program in. In its settings, under Developer, turn on Integrate with 1Password SDKs."
+            }
+            AtApp::WaitsForClick => "1Password asks whether Doma Keys may look. Say yes there.",
+            AtApp::SaidNo => "You said no in 1Password. Doma asks again when you want it to.",
+            AtApp::RanOut => "1Password was locked, or nobody was here for ten minutes.",
+            AtApp::Silent => "1Password doesn’t answer. Close it and open it again.",
+            AtApp::HungUp => "1Password has hung up. If it is open, Doma goes on by itself.",
+            AtApp::NoSuchAccount => "1Password has no account with this name.",
+            AtApp::InARoom => {
+                "No other program can reach a 1Password from Flathub. The one in Software works."
+            }
+            AtApp::Stranger(name) => {
+                return write!(
+                    f,
+                    "{} answers in place of 1Password. Doma has told it nothing.",
+                    doma_guard::clean(name, 60)
+                );
+            }
+            AtApp::NotUnderstood => {
+                "1Password says something that Doma doesn’t understand. One of the two needs an update."
+            }
+        })
+    }
+}
 
 // ---- Between the window and the service ----
 
@@ -494,6 +650,7 @@ impl Now {
             Now::Off | Now::Other => Standing::Off,
             Now::Same => Standing::Same,
             Now::Looks | Now::Fetches { .. } | Now::Begins { .. } => Standing::Looks,
+            Now::Trouble(Trouble::App(at)) => at.standing(),
             Now::Trouble(Trouble::NoNetwork | Trouble::TooMany | Trouble::Stopped) => {
                 Standing::Waits
             }
@@ -603,10 +760,14 @@ pub enum Why {
     SshKey,
     /// Changed here, and the vault is only for reading, or it has something that nobody but 1Password can write.
     NotAllowed,
+    /// Changed here, and it has to be changed there by hand, too. See [`Changes`].
+    ChangeThere,
     /// Brought back here, and 1Password lets nobody take it out of its archive but its own apps.
     Archived,
     /// The item can't be read.
     Unreadable,
+    /// It was in the archive before it ever got here. The app of 1Password lets nobody read what is in there.
+    OnlyInArchive,
     /// Its item was deleted, and **something in it was never at 1Password,** such as a passkey. So it isn't deleted here.
     OnlyHere,
     /// 1Password doesn't have it any more, and it doesn't go there again by itself.
@@ -642,8 +803,10 @@ impl Why {
             ),
             Why::SshKey => "You changed this SSH key here. 1Password takes no changes of SSH keys from Doma.".into(),
             Why::NotAllowed => "You changed it here, and 1Password doesn’t let Doma change it there.".into(),
+            Why::ChangeThere => "You changed it here. Change it in 1Password, too.".into(),
             Why::Archived => "It is in the archive of 1Password. Take it out of there, too.".into(),
             Why::Unreadable => "Doma can’t read it.".into(),
+            Why::OnlyInArchive => "It is in the archive of 1Password, and only 1Password can read that.".into(),
             Why::OnlyHere => "It was deleted in 1Password. It stays here, because something in it is nowhere else, such as a passkey.".into(),
             Why::NotThere => "It isn’t in 1Password any more. Here it stays.".into(),
             Why::NoVault => "Doma doesn’t see its vault at 1Password any more. What you change here stays here.".into(),
@@ -700,6 +863,7 @@ mod tests {
             password: Secret::new("hunter2"),
             device: Some(Secret::new("hunter3")),
             token: Some(Secret::new("ops_hunter")),
+            app: None,
         };
         let wish = crate::Request::OnePassword(Wish::SignIn {
             sign_in: sign_in.clone(),
@@ -722,6 +886,43 @@ mod tests {
             serde_json::from_str::<Job>(&text).unwrap(),
             Job::SignIn(sign_in)
         );
+    }
+
+    #[test]
+    fn every_state_of_the_app_has_a_sentence_and_what_helps() {
+        let all = [
+            (AtApp::NotYet, Standing::Waits, None),
+            (AtApp::NotInstalled, Standing::Waits, Some(Button::Get)),
+            (AtApp::NotOpen, Standing::Waits, Some(Button::Open)),
+            (AtApp::SwitchedOff, Standing::Waits, Some(Button::Open)),
+            (AtApp::WaitsForClick, Standing::Waits, Some(Button::Open)),
+            (AtApp::SaidNo, Standing::Waits, Some(Button::AskAgain)),
+            (AtApp::RanOut, Standing::Waits, Some(Button::AskAgain)),
+            (AtApp::Silent, Standing::Waits, Some(Button::Open)),
+            (AtApp::HungUp, Standing::Waits, Some(Button::Open)),
+            (AtApp::NoSuchAccount, Standing::WantsYou, Some(Button::Name)),
+            (AtApp::InARoom, Standing::WantsYou, Some(Button::Get)),
+            (AtApp::Stranger("evil\n".into()), Standing::WantsYou, None),
+            (AtApp::NotUnderstood, Standing::Waits, Some(Button::Open)),
+        ];
+        for (at, standing, button) in all {
+            let trouble = Trouble::App(at.clone());
+            let text = trouble.to_string();
+            assert!(text.ends_with('.') && !text.contains('\n'), "{text}");
+            assert_eq!(at.button(), button, "{text}");
+            let now = Now::Trouble(trouble);
+            assert_eq!(now.standing(), standing, "{text}");
+            let json = serde_json::to_string(&now).unwrap();
+            assert_eq!(serde_json::from_str::<Now>(&json).unwrap(), now);
+        }
+        // One of a newer Doma.
+        let newer: Trouble = serde_json::from_value(json!({ "app": "on-the-moon" })).unwrap();
+        assert!(matches!(newer, Trouble::Other(_)));
+        let app: SignIn =
+            serde_json::from_value(json!({ "app": { "account": "Sam", "changes": "some" } }))
+                .unwrap();
+        assert_eq!(app.app.unwrap().changes, Changes::Trial);
+        assert_eq!(serde_json::from_str::<SignIn>("{}").unwrap().app, None);
     }
 
     #[test]

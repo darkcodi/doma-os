@@ -14,12 +14,6 @@ use tokio::time::Instant;
 use zbus::OwnedObjectPath;
 use zbus::{Connection, MatchRule, MessageStream, message};
 
-/// Somebody has opened it, and no session has come. PAM has said yes and the session couldn't start, or a test has done it.
-const NO_SESSION: Duration = Duration::from_secs(120);
-/// After the last session. PAM hands over the password before logind knows of the session that belongs to it, and the one from before can end
-/// just then.
-const ENDED: Duration = Duration::from_secs(3);
-
 #[zbus::proxy(
     interface = "org.freedesktop.login1.Manager",
     default_service = "org.freedesktop.login1",
@@ -128,7 +122,11 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
         // As long as something is open, somebody has to be there.
         until = match service.has_something_open() && own.is_empty() {
             true => until.or_else(|| {
-                let left = if had_session { ENDED } else { NO_SESSION };
+                let times = &service.setup.times;
+                let left = match had_session {
+                    true => times.ended,
+                    false => times.no_session,
+                };
                 Some(Instant::now() + left)
             }),
             false => None,

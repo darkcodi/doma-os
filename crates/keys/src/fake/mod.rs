@@ -164,6 +164,8 @@ struct World {
     feeds: Vec<Arc<Feed>>,
     desk: Option<Arc<Feed>>,
     buses: VecDeque<Vec<OwnedFd>>,
+    /// The way to the app of 1Password, if somebody has brought it.
+    link: Option<crate::link::Link>,
     /// Files of oo7, and whether one of them is still closed.
     old: Vec<OldFile>,
     old_waits: bool,
@@ -269,6 +271,16 @@ impl Fake {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Which program of the owner has brought the way to the app of 1Password. Nobody asks it for anything here.
+    pub fn has_link(&self) -> bool {
+        self.world().link.is_some()
+    }
+
+    /// Hangs up, as a service that is replaced.
+    pub fn drops_link(&self) {
+        self.world().link = None;
+    }
+
     /// Answers on this socket until the program ends, and takes everybody there for this role.
     pub fn serve(&self, socket: &Path, role: Role) -> std::io::Result<()> {
         self.serve_to(socket, move |_| role)
@@ -285,11 +297,18 @@ impl Fake {
             });
             let program = program.unwrap_or_default();
             let name = program.file_name().unwrap_or_default().to_string_lossy();
+            // The window and the desk let nobody but root look into them. Their short name still says something, which is enough here.
+            let short = std::fs::read_to_string(format!("/proc/{process}/comm"));
+            let name = match name.is_empty() {
+                true => short.unwrap_or_default().trim_end().to_owned(),
+                false => name.into_owned(),
+            };
             match name.trim_start_matches('.').trim_end_matches("-wrapped") {
                 "doma-keys" => Role::Window,
                 "doma-keys-desk" => Role::Desk,
                 "doma-search" => Role::Search,
                 "doma-loose-keys" => Role::Finder,
+                crate::link::PROGRAM => Role::Link,
                 "doma-profile-service" => Role::Carrier,
                 _ => Role::Program,
             }
@@ -570,6 +589,7 @@ pub fn asker(role: Role) -> Asker {
         Role::Desk => ("doma-keys-desk", ""),
         Role::Search => ("doma-search", ""),
         Role::Finder => ("doma-loose-keys", ""),
+        Role::Link => (crate::link::PROGRAM, ""),
         Role::Typed => ("", "doma"),
         Role::Carrier | Role::Portal | Role::Lock | Role::GitHub | Role::Program => ("", ""),
     };
@@ -1044,6 +1064,10 @@ impl Core for Fake {
 
     fn old_waits(&self) -> bool {
         self.world().old_waits
+    }
+
+    fn link(&self, link: crate::link::Link) {
+        self.world().link = Some(link);
     }
 
     fn desk(&self, files: Vec<OwnedFd>) -> Arc<Feed> {
