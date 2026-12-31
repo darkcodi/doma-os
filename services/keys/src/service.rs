@@ -398,9 +398,43 @@ impl Service {
             });
         }
         let state = self.attempt(password, true);
+        if state == State::Open {
+            self.arrives(password);
+        }
         drop(trying);
         self.has_tried(state);
         state
+    }
+
+    /// The setup of this computer has left something for the first sign-in, because the owner has typed the 24 words there.
+    fn arrives(&self, password: &[u8]) {
+        let file = match self.disk.read(disk::ARRIVE) {
+            Ok(Some(file)) => file,
+            Ok(None) => return,
+            Err(e) => {
+                tracing::warn!("What the setup has left can't be read: {e}");
+                return;
+            }
+        };
+        let mut inside = self.inside();
+        let Some(people) = &mut inside.people else {
+            return;
+        };
+        match travel::arrive(&mut people.open, &file, password) {
+            Ok(()) => {
+                self.keep_for_the_words(&mut inside);
+                inside.has_changed();
+                if let Err(e) = self.disk.remove(disk::ARRIVE) {
+                    tracing::warn!("What the setup has left stays: {e}");
+                }
+                tracing::info!("The entries of the other computers have arrived.");
+            }
+            // The file stays, and the owner can type the words here.
+            Err(e) => {
+                tracing::warn!("What the setup has left doesn't open: {e}");
+                inside.problem = e.to_string();
+            }
+        }
     }
 
     /// Somebody has typed it to unlock this. Wrong ones take longer and longer.
@@ -1095,6 +1129,7 @@ impl Inside {
             computer: computer.into(),
             travel: self.travel.clone(),
             problem: self.problem.clone(),
+            ..Status::default()
         }
     }
 }

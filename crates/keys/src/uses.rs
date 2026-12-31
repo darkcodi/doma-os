@@ -148,6 +148,13 @@ pub enum Use {
     },
     /// Whoever has these 24 words can open everything from now on.
     SetWords,
+    /// Every login goes to 1Password, too, now and from now on.
+    ToOnePassword {
+        /// The email address of the account.
+        account: String,
+        /// So many go there right away.
+        logins: usize,
+    },
     /// Puts aside what nobody can open, and begins with nothing.
     StartAnew,
 
@@ -327,6 +334,7 @@ impl Use {
             Use::Export { .. } => "Export everything".into(),
             Use::LetIn { name: computer, .. } => format!("Let in {}", name(computer)),
             Use::SetWords => "Set the 24 words".into(),
+            Use::ToOnePassword { .. } => "Keep 1Password the same".into(),
             Use::StartAnew => "Start anew".into(),
             Use::Fill { site } => format!("Filled in at {}", name(site)),
             Use::Passkey { site } => format!("Passkey for {}", name(site)),
@@ -399,6 +407,7 @@ impl Use {
             Use::Export { is_open: true } => "As a table that everybody can read".into(),
             Use::Export { .. } => "As a file that only the 24 words open".into(),
             Use::LetIn { code, .. } => clean(code, 40),
+            Use::ToOnePassword { account, .. } => format!("The account {}", name(account)),
             _ => String::new(),
         }
     }
@@ -439,6 +448,9 @@ impl Use {
             Use::Export { .. } => "save everything as an encrypted file".into(),
             Use::LetIn { .. } => "let in another computer, which gets everything".into(),
             Use::SetWords => "set the 24 words that open everything".into(),
+            Use::ToOnePassword { .. } => {
+                "send your logins to 1Password, now and from now on".into()
+            }
             Use::StartAnew => "put aside what nobody can open, and start anew".into(),
             _ => clean(&self.short(), 100),
         }
@@ -476,6 +488,10 @@ impl Use {
             } => {
                 fact("Computer", name(computer));
                 fact("Code", clean(code, 40));
+            }
+            Use::ToOnePassword { account, logins } => {
+                fact("Account", name(account));
+                fact("Right away", plural(*logins, "login"));
             }
             // It stands behind *Password*.
             Use::Export { .. } | Use::AppPassword { .. } => {}
@@ -612,6 +628,11 @@ pub fn sentence(line: &Entry) -> String {
         ("Export ", "exported ", "export "),
         ("Let in ", "let in ", "let in "),
         ("Set ", "set ", "set "),
+        (
+            "Keep 1Password the same",
+            "began to keep 1Password the same",
+            "keep 1Password the same",
+        ),
         ("Start anew", "started anew", "start anew"),
         ("Print it", "printed it", "print it"),
         ("Change it", "changed it", "change it"),

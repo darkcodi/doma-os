@@ -1994,6 +1994,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-keys-1password"
+version = "0.2.6"
+dependencies = [
+ "doma-keys",
+ "doma-one-password",
+]
+
+[[package]]
 name = "doma-keys-app"
 version = "0.2.6"
 dependencies = [
@@ -2451,6 +2459,26 @@ dependencies = [
  "num-integer",
  "num-rational",
  "num-traits",
+]
+
+[[package]]
+name = "doma-one-password"
+version = "0.2.6"
+dependencies = [
+ "base64 0.22.1",
+ "doma-keys",
+ "doma-one-password",
+ "doma-vault",
+ "hex",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "zeroize",
 ]
 
 [[package]]
