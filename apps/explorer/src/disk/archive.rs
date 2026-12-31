@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
@@ -50,6 +52,8 @@ impl Raw {
 enum Task {
     Unpack {
         archive: Raw,
+        /// The numbers of the file that Explorer has opened. Another one by that name isn't what somebody wanted.
+        is: (u64, u64),
         into: Raw,
         password: Option<String>,
         language: String,
@@ -118,6 +122,7 @@ pub fn help() -> ExitCode {
     let result = match task {
         Task::Unpack {
             archive,
+            is,
             into,
             password,
             language,
@@ -129,7 +134,12 @@ pub fn help() -> ExitCode {
                 language,
                 most: None,
             };
-            archives::unpack(&order, &mut tell)
+            let same = File::open(&order.archive).and_then(|file| match id(&file)? == is {
+                true => Ok(file),
+                false => Err(Errno::NOENT.into()),
+            });
+            same.map_err(Error::from)
+                .and_then(|file| archives::unpack_file(file, &order, &mut tell))
         }
         Task::Pack { items, out } => {
             let items: Vec<PathBuf> = items.into_iter().map(Raw::path).collect();
@@ -142,21 +152,32 @@ pub fn help() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn id(file: &File) -> std::io::Result<(u64, u64)> {
+    let about = file.metadata()?;
+    Ok((about.dev(), about.ino()))
+}
+
 /// Unpacks an archive into a new folder in `into`, which has its name. If it has just one thing at the top, that is all there
-/// is.
+/// is. `may` hears where the file really is that has opened under this name, and says why nothing may come out of it.
 pub fn unpack(
     archive: &Path,
     into: &Path,
     password: Option<&str>,
+    may: &dyn Fn(&Path) -> Result<(), String>,
     program: &Path,
     talk: &mut dyn Talk,
 ) -> Result<Made, Refused> {
+    // It stays open until the end, so no other file gets its numbers.
+    let file = File::open(archive).map_err(because)?;
+    let real = fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(because)?;
+    may(&real).map_err(Refused::Because)?;
     let hidden = into.join(format!("{UNFINISHED}{:016x}", unique()));
     fs::create_dir(&hidden).map_err(because)?;
     let mut language = ["LC_ALL", "LC_CTYPE", "LANG"].iter();
     let language = language.find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty()));
     let task = Task::Unpack {
         archive: Raw::of(archive),
+        is: id(&file).map_err(because)?,
         into: Raw::of(&hidden),
         password: password.map(String::from),
         language: language.unwrap_or_default(),

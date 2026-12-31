@@ -161,7 +161,11 @@ fn kind_of(head: &[u8]) -> Option<Kind> {
 
 /// Unpacks an archive into a new folder. The thread that calls this can do nothing else afterwards.
 pub fn unpack(order: &Order, tell: Tell) -> Result<Report, Error> {
-    let mut file = File::open(&order.archive)?;
+    unpack_file(File::open(&order.archive)?, order, tell)
+}
+
+/// The same for an archive that is open already. Its name in the order only says how what is in it is called.
+pub fn unpack_file(mut file: File, order: &Order, tell: Tell) -> Result<Report, Error> {
     let size = file.metadata()?.len();
     let mut place = place::Place::new(&order.into, order.most, tell)?;
     let zone = TimeZone::system();

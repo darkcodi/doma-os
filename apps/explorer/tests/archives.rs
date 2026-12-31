@@ -345,7 +345,7 @@ fn a_helper_that_lies_does_no_harm() {
         let done = sh.args(["-c", write, "sh", script]).arg(&helper).status();
         assert!(done.unwrap().success());
         let mut talk = Counting(0);
-        let made = archive::unpack(&archive, dir.path(), None, &helper, &mut talk);
+        let made = archive::unpack(&archive, dir.path(), None, &|_| Ok(()), &helper, &mut talk);
         assert_eq!(hidden(dir.path()), 0);
         let Err(Refused::Because(why)) = made else {
             panic!("{made:?}");
@@ -392,7 +392,8 @@ fn a_helper_that_ends_early_is_a_sentence() {
     let archive = dir.path().join("a.zip");
     fs::write(&archive, "").unwrap();
     let mut talk = Impatient { after: 1, seen: 0 };
-    let made = archive::unpack(&archive, dir.path(), None, Path::new("true"), &mut talk);
+    let helper = Path::new("true");
+    let made = archive::unpack(&archive, dir.path(), None, &|_| Ok(()), helper, &mut talk);
     assert!(matches!(made, Err(Refused::Because(why)) if why.contains("damaged")));
     assert_eq!(hidden(dir.path()), 0);
 }
