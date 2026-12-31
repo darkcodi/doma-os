@@ -12,14 +12,15 @@ For coding agents and people. This page says where each part of Doma is, how to 
 - **The page with the options has only open questions,** and what is decided leaves it. Each option is a heading, its picture, and right below that its text: what it is, what speaks for it and against it, and whether you would take it. Never all texts first and then all pictures.
 - **Small commits on `main`,** one for each finished piece of work. No branch is left over.
 - **Several fixes at once: an agent and a worktree for each.** Once a few of them are done, `main` is pushed together with the finished programs, so that the owner can try them soon.
-- **The agent that the owner talks to only manages.** It merges, pushes, makes releases, runs the release checks right before a release and talks to the owner. Every other piece of work goes to subagents.
-- **For every release, run `tests/queue.sh nix run .#check-release`.** It runs every check outside virtual machines and just two VM tests, one at a time. `vm-boot-menu` tests the boot menu and `vm-unlock` unlocks an encrypted disk. The other VM tests stay available on demand.
+- **No full test suite or VM testing without the owner’s explicit permission.** This applies to every agent on every computer, including before a merge, during preparation and before a release. A request to prepare or publish a release does not grant that permission. Run only named, relevant non-VM checks by default. Check what a script, hook or automated job starts before invoking it. Never start a full suite or even one VM test indirectly or through another agent without the same permission. This rule takes precedence over every test instruction and example below and in the docs.
+- **The agent that the owner talks to only manages.** It merges, pushes, makes releases, runs authorized release checks and talks to the owner. Every other piece of work goes to subagents.
+- **Release checks stay required.** Leave them pending until the owner explicitly permits the full suite and VM tests. Report what is pending and do not release until the checks pass on the exact commit. With permission, run `tests/queue.sh nix run .#check-release`. It runs every check outside virtual machines, then `vm-boot-menu` and `vm-unlock` one at a time. Other VM tests need permission too.
 - **Prepare a release on this PC only** until the owner asks for it. No tag, GitHub draft or release upload. Keep pushing `main` with its finished programs. A different version or commit needs fresh preparation and checks.
 - **From 0.2.7 on, only `x.y.0` gets a new installer.** For a patch, skip building, packing and uploading the ISO, checksum, script and both Try Doma packages, even during preparation. Link to the [0.2.6 installer](https://github.com/darkcodi/doma-os/releases/tag/v0.2.6#try-it) until 0.3.0. Every release still needs checked programs in `programs-releases` before the tag and a new `nix/released.nix` afterwards. Leave old pages and files alone.
 - **For a [patch to Calculator or Mail](docs/DEVELOPMENT.md#patching-an-app), reuse the warm Build server checkout.** Pack only changed apps. Keep the checked base and every earlier archive. A change to the system needs its own checked programs. The pilot changes no release check.
 - **The page of a release is for people:** *What's new* with screenshots of the biggest changes, then *...and many more!*, and everything technical folded away at the end. [Release pages](docs/DEVELOPMENT.md#release-pages) says how it is made.
 - **End only what you started,** by its PID or with the virtual screen that it runs in. Never `pkill`, `killall` or `kill $(pgrep …)`: the owner works on the same computer, and a pattern matches more than you think.
-- **The owner tries everything on a real laptop.** So run the cheap tests, push, and say plainly what nobody has tried. No rehearsal of a whole story in virtual machines unless it is asked for.
+- **The owner tries everything on a real laptop.** Run cheap, named non-VM tests, push and say plainly what nobody has tried.
 - **Go easy on the owner's laptop, a ThinkPad T460s, because it is slow.** Never run a whole test suite there, only the new tests for what you changed, by their names. This goes before everything on this page that asks for more. Say what you didn't run.
 - **While the owner is brainstorming, answer and change no file.** Write the docs once, when the owner says that it is settled.
 - **A safeguard is a default that the owner can change.** No separate step of trust, no confirmation asked twice and no password prompt.
@@ -58,7 +59,7 @@ For everything that does need Nix, `tests/nix.sh` takes its place: the same comm
 The owner works on this computer while you build. Put `tests/queue.sh` in front of every heavy command: `cargo` with `check`, `test`, `clippy`, `build` or `run`, `tests/stage.sh`, and `nix build`. `tests/head.sh` does that by itself.
 
 ```sh
-tests/queue.sh cargo test -p doma-explorer
+tests/queue.sh cargo test -p doma-build-server --lib -- --exact client::tests::queued_local_build_refreshes_the_whole_worktree
 ```
 
 - **All agents share one line.** Whoever comes first goes first. It fits the number of places to the computer, and all builds together get at most 90% of the processors and 60% of the memory. What the Nix daemon builds is outside of that limit.
@@ -67,18 +68,17 @@ tests/queue.sh cargo test -p doma-explorer
 - **Send related tests together.** In one worktree run one command at a time, even with different target folders. Put compatible full test names after `-- --exact`, for example `tests/queue.sh cargo test -p doma-build-server --lib -- --exact client::tests::queued_local_build_refreshes_the_whole_worktree client::tests::queued_remote_build_refreshes_the_whole_worktree`. Keep different features, environments, outputs or required order separate. Use independent worktrees in parallel and check that every requested name ran.
 - **Waiting is part of the command.** Start it in the background if your harness ends long commands, and don't start it a second time.
 - **Only commands that end by themselves,** because each one keeps its place until then. A session of `tests/run-screen.sh` stays outside.
-- **One part of several? Then no Nix from you.** Whoever works on one part tests that part: `cargo test` for its packages, clippy, its cases. `tests/nix.sh` and the tests of whole systems compile all of Doma from nothing and keep a place for 10 to 15 minutes. Whoever puts the parts together runs them once, for all.
+- **One part of several? Then no Nix from you.** Test that part with named non-VM tests, Clippy and relevant virtual screen cases. Whoever puts the parts together runs the permitted checks once for all.
 - **Several agents at once:** each sets a `CARGO_TARGET_DIR` of its own and deletes it at the end. In a shared one, Cargo lets only one of them build. These folders grow to many gigabytes.
 - **Several new worktrees with the same dependencies.** Start one needed build or named test early while the others edit. Keep the compiler, linker, features and flags alike where the checks allow it. After success, the other jobs can reuse finished libraries. Keep ready work moving, including warm or unrelated jobs. [How the first build helps](docs/DEVELOPMENT.md#building-rust-on-another-computer).
 
-## The same five commands for every part
+## Commands for each part
 
 Take the package from the tables below. Avoid `--workspace` while you work, because it compiles everything.
 
 ```sh
 tests/queue.sh cargo check -p doma-explorer                          # Does it compile?
-tests/queue.sh cargo test -p doma-explorer                           # All of its tests
-tests/queue.sh cargo test -p doma-explorer --test model              # One file in its tests/ folder
+tests/queue.sh cargo test -p doma-explorer --test model -- --exact NAME  # One named non-VM test
 tests/queue.sh cargo clippy -p doma-explorer --all-targets           # No warnings
 tests/queue.sh cargo fmt -p doma-explorer
 ```
@@ -119,7 +119,7 @@ tests/queue.sh cargo fmt -p doma-explorer
 | `crates/pointers` | `doma-pointers` | The pointers, pixel by pixel. The compositor shows them, Mouse Properties lists them, and its program makes a theme of them for other apps. Also the rings that show where the pointer is | Reads the theme as an app does |
 | `crates/splash` | `doma-splash` | Draws the screen for the passphrase of the disk and the boot menu of an image, and the pictures and letters for `crates/boot-menu`, while Doma is built. In no system. `nix/splash` has the script that puts the pictures together | Draws all of them |
 | `crates/tunes` | `doma-tunes` | The sounds of Doma, worked out from numbers while Doma is built: no recordings, and none of anybody else. `src/bells.rs` has what plays for each event. The files are beside the programs, and the session manager plays them | Length, loudness, clicks, whether chords fit, and whether a question can be told from a mistake. `tests/queue.sh cargo run -p doma-tunes -- measure` prints all of it, and `write FOLDER` writes files to listen to |
-| `crates/boot-menu` | `doma-boot-menu` | The [menu with the versions](docs/ARCHITECTURE.md#how-a-computer-starts) before the start. The firmware starts it, and it hands over to systemd-boot, whatever happens. `nix/boot-menu` compiles it for the firmware, and its `install.sh` puts it on the disk and takes it away. The names come from `services/activation-helper/src/names.rs` | What it decides and draws, without a firmware, and compared with `doma-splash`. `tests/queue.sh cargo test -p doma-fakes --test boot_menu` lets the power fail at every step of `install.sh`. `vm-boot-menu` starts it, with everything that can go wrong. **A change here needs that one:** a mistake is a laptop that doesn't start |
+| `crates/boot-menu` | `doma-boot-menu` | The [menu with the versions](docs/ARCHITECTURE.md#how-a-computer-starts) before the start. The firmware starts it, and it hands over to systemd-boot, whatever happens. `nix/boot-menu` compiles it for the firmware, and its `install.sh` puts it on the disk and takes it away. The names come from `services/activation-helper/src/names.rs` | What it decides and draws, without a firmware, and compared with `doma-splash`. `tests/queue.sh cargo test -p doma-fakes --test boot_menu` lets the power fail at every step of `install.sh`. `vm-boot-menu` starts it, with everything that can go wrong. A change here needs that test. Leave it pending until the owner explicitly permits it |
 | `crates/small-vm` | `doma-small-vm` | Runs the tests that need real drivers and services in a virtual machine with this computer's kernel, without Nix: `displays` for the compositor, `services` for `doma-platform`, `groups` for `doma-session-manager`, `doma-watcher` and `on_time` of the compositor, `passwords` for the way of a new password in `doma-lock`. `src/main.rs` says how | Those tests |
 | `crates/toolkit` | `doma-toolkit` | Controls, layout, text and windows for every app | Without a display. `crates/toolkit-tests` (`doma-toolkit-tests`) tries it in the real compositor |
 | `crates/switches` | `doma-switches` | The kernel's switches for radios, `/dev/rfkill`, and `fake::Kernel`, which stands in for them | None of its own. `doma-platform` and `doma-radio-keeper` test it |
@@ -137,7 +137,7 @@ tests/queue.sh cargo fmt -p doma-explorer
 | --- | --- | --- | --- |
 | `services/build-server` | `doma-build-server` | The server, its commands and the Cargo launcher `doma-cargo`. Sends missing files, brings results back and keeps the reports | [Two computers on loopback](docs/TESTING.md#remote-rust-builds), with separate homes, worktrees and target folders. `crates/dev/tests/remote.rs` tries a sandboxed task |
 | `services/build-worker` | `doma-build-worker` | Runs the tools inside a build's sandbox. The code is in `crates/build-engine` | Real Cargo builds, caching, cancellation, tests and measurements |
-| `services/profile-service` | `doma-profile-service` | The only program that writes a profile. It also gets [the apps](docs/ARCHITECTURE.md#the-app-layer): `src/sets.rs` is what is on the disk, `src/apps.rs` the jobs. `src/notes.rs` says which system and which apps each version had. `src/flathub.rs` and `src/downloads.rs` have the apps that aren't from nixpkgs. `src/start.rs` runs before anybody signs in, as `doma-profile-service arrive`. **A mistake there is a computer with the wrong apps or settings** | The real program on a bus of its own, with a stand-in for Nix in `tests/common/bin/nix`. `answers` has the real permission service beside it, and needs `cargo test` for the whole package. `real_sets` takes the real one, and is ignored without it |
+| `services/profile-service` | `doma-profile-service` | The only program that writes a profile. It also gets [the apps](docs/ARCHITECTURE.md#the-app-layer): `src/sets.rs` is what is on the disk, `src/apps.rs` the jobs. `src/notes.rs` says which system and which apps each version had. `src/flathub.rs` and `src/downloads.rs` have the apps that aren't from nixpkgs. `src/start.rs` runs before anybody signs in, as `doma-profile-service arrive`. **A mistake there is a computer with the wrong apps or settings** | The real program on a bus of its own, with a stand-in for Nix in `tests/common/bin/nix`. `answers` has the real permission service beside it, and needs a whole-package test run, which requires explicit permission. `real_sets` takes the real one, and is ignored without it |
 | `services/session-manager` | `doma-session-manager` | Starts the parts of a session and keeps them running. [HANDOVER.md](services/session-manager/HANDOVER.md) is its contract with the compositor. `src/power.rs` decides what the lid, the keys for power and an empty battery lead to, and `src/apps.rs` which app runs in a room | The real program with made-up parts, and a made-up logind, UPower and power-profiles-daemon |
 | `services/activation-helper` | `doma-activation-helper` | Root. Prepares and switches systems | Stand-ins for Nix, systemd and NixOS |
 | `services/folder-helper` | `doma-folder-helper` | Root. Keeps folders across restarts | Real mounts in a user namespace, and a stop at every step. Takes about three minutes |
@@ -226,24 +226,24 @@ tests/queue.sh cargo run -p doma-cli -- test --source . --screen --case explorer
 
 ## Which tests a change needs
 
-Test the package you changed, then the packages that use it: `cargo tree --workspace -i doma-profile --depth 1` lists them. What Cargo can't see is in [tests/map.toml](tests/map.toml): the look, messages between programs, the schema, session.toml, the scripts and the cases.
+Select named non-VM tests for the changed package and its users. `cargo tree --workspace -i doma-profile --depth 1` lists users. [tests/map.toml](tests/map.toml) covers dependencies Cargo cannot see. The table also lists checks that must stay pending without explicit permission.
 
 | Changed | Also do |
 | --- | --- |
 | A setting in `crates/profile/src/schema.rs` | `DOMA_WRITE_SCHEMA=1 cargo test -p doma-profile schema`, and the module in `nix/modules` that uses it |
 | A method in `crates/bus` | Add, never rename or remove: an older program may be running. The same for the lines in `crates/desktop` and `crates/screens/src/protocol.rs` |
-| What gets into a room, `services/room` or `nix/modules/rooms.nix` | `tests/queue.sh cargo test -p doma-room --test rooms`, and see that it wasn't skipped. Then `vm-rooms` |
+| What gets into a room, `services/room` or `nix/modules/rooms.nix` | `tests/queue.sh cargo test -p doma-room --test rooms`, and see that it wasn't skipped. Only with explicit permission, `vm-rooms` |
 | Who gets the clipboard, the screen or the keys, or the layer `ask` in the compositor | `tests/queue.sh cargo test -p doma-compositor --test rooms --test desktop` |
 | A new program | It is in the package by itself. `services/session-manager/session.toml` says when it starts. For a name on the bus, add it to `onDemand` in `nix/package.nix` and to `tests/stage.sh` |
 | A new crate | Put it into one of the folders above and add it here |
 | nixpkgs in `flake.lock`, or an app that needs a part of the system | `nix/catalog/update.sh`, see [Development](docs/DEVELOPMENT.md#when-nixpkgs-moves) |
-| How a set of apps is made, `nix/app-set` or `nix/modules/apps.nix` | The checks `app-set` and `settings`, then `vm-switch`. A set that comes out otherwise has to be made anew on every computer |
-| What happens between the menu before the start and the sign-in | `tests/queue.sh cargo test -p doma-profile-service --test arrive --test notes`, the check `units`, then `vm-commits` |
-| What happens to the Nix store after a power cut, `nix/modules/store.*` | The check `whole-store`, then `vm-apps` |
+| How a set of apps is made, `nix/app-set` or `nix/modules/apps.nix` | The checks `app-set` and `settings`, only with explicit permission `vm-switch`. A set that comes out otherwise has to be made anew on every computer |
+| What happens between the menu before the start and the sign-in | `tests/queue.sh cargo test -p doma-profile-service --test arrive --test notes`, the check `units`, only with explicit permission `vm-commits` |
+| What happens to the Nix store after a power cut, `nix/modules/store.*` | The check `whole-store`, only with explicit permission `vm-apps` |
 
 ## The system, in virtual machines
 
-These need Nix and KVM, and take minutes. Run one at a time. On a computer without Nix, write `tests/nix.sh` instead of `nix`. Only `nix run .#vm` doesn't work that way, because it opens a window.
+**Full suites and all VM tests below require explicit permission from the owner.** Run authorized VM tests one at a time. On a computer without Nix, write `tests/nix.sh` instead of `nix`. Only `nix run .#vm` does not work that way, because it opens a window.
 
 ```sh
 nix run .#check                                       # Everything: format, clippy, tests, modules and VMs. The last one only counts before a push
@@ -274,10 +274,10 @@ nix run .#vm                                          # A Doma computer to look 
 ## Several agents in one folder
 
 - **Commit with `tests/commit.sh`.** It takes exactly the files you name, even if others have staged something, and one commit at a time: `tests/commit.sh -m "Refuse import cycles" crates/profile/src/load.rs`. A file is committed whole, so look at its diff first if somebody else works on it too.
-- **Check the last commit with `tests/head.sh`** after a change that other crates use. It compiles what is committed, not what lies in the folder. A file you forgot is there for you, but for nobody who clones the repository.
+- **Before using `tests/head.sh`**, check which tests it would start. Leave a full suite or any VM testing pending without the owner’s explicit permission.
 
 ## Before you commit
 
-1. The tests of your package and of those that use it pass, and clippy has no warnings.
+1. Run the relevant named non-VM checks and Clippy. Report any pending checks.
 2. One commit for each piece of work. The message says what changed, as in *Refuse import cycles*.
 3. If you changed what a page of the docs says, change that page too.
