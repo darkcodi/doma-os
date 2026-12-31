@@ -1165,6 +1165,40 @@ let
         ];
       };
 
+    # `ssh` asks Doma Keys, in a session and in services. Whoever has an agent keeps it, and one switch turns it off.
+    ssh-asks-doma-keys =
+      let
+        all = config: [
+          (lib.hasInfix "SSH_AUTH_SOCK=\"/run/doma-keys/ssh\"" config.environment.extraInit)
+          (config.environment.etc."environment.d/60-doma-keys.conf".text or "")
+          (lib.hasInfix "path = \"/run/doma-keys-git/config\"" config.environment.etc.gitconfig.text)
+        ];
+      in
+      {
+        expr = map all [
+          plain
+          (configWith { more.programs.ssh.startAgent = true; })
+          (configWith { setup.security.doma-keys = false; })
+        ];
+        expected = [
+          [
+            true
+            "SSH_AUTH_SOCK=\${SSH_AUTH_SOCK:-/run/doma-keys/ssh}\n"
+            true
+          ]
+          [
+            false
+            ""
+            true
+          ]
+          [
+            false
+            ""
+            false
+          ]
+        ];
+      };
+
     disk = {
       expr = [
         plain.fileSystems."/".device

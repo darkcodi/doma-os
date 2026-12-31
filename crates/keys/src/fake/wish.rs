@@ -3,7 +3,7 @@
 use super::Fake;
 use crate::entry::NewEntry;
 use crate::firefox::{Choice, Offer, Place, What};
-
+use crate::request::Inside;
 use crate::status::{About, Hint, State, Travel, Why};
 use crate::{Core, Secret};
 use doma_guard::Answer;
@@ -12,11 +12,11 @@ use doma_guard::Answer;
 pub const WISHES: &str = "\
   lock, open, damaged, other-password    What it says about itself
   no-words, together, waits              Whether another computer has the same
-  found NAME                             Another computer was there first
+  found NAME                             Another computer was there first. The words are abandon (23 times) and art
   only-here REASON                       no-repository, not-private, nobody-knows, removed or may-not-send
   wants-in NAME                          Another computer asks to be let in
   answer ANSWER                          Of the owner to the next question: once, until, no or nobody
-  hint WHAT                              still-at-host, not-confirmed, went-back or old-passwords
+  hint WHAT                              still-at-host, not-confirmed, went-back, newer or old-passwords
   list                                   The list at a field of shop.example, at the pointer
   save                                   The balloon after a sign-in at npmjs.com
   passkey WHAT                           The window for a passkey: use, make, has or unlock
@@ -44,10 +44,13 @@ impl Fake {
                 last: None,
                 waits: true,
             }),
-            ("found", name) if !name.is_empty() => self.set_travel(Travel::Found {
-                at: None,
+            ("found", name) if !name.is_empty() => self.finds(Inside {
                 by: name.into(),
-                computers: vec![name.into()],
+                at: Some(self.world().now() - jiff::SignedDuration::from_hours(20)),
+                computers: vec![name.into(), "laptop".into()],
+                entries: 431,
+                is_vouched: true,
+                takes_a_place: false,
             }),
             ("only-here", why) => {
                 let why: Why = serde_json::from_value(why.into()).map_err(|_| odd())?;
@@ -62,6 +65,7 @@ impl Fake {
             ("hint", "still-at-host") => self.hint(About::StillAtHost("laptop".into())),
             ("hint", "not-confirmed") => self.hint(About::NotConfirmed),
             ("hint", "went-back") => self.hint(About::WentBack),
+            ("hint", "newer") => self.hint(About::Newer(3)),
             ("hint", "old-passwords") => self.hint(About::OldPasswords),
             ("list", _) => self.offers(
                 Place::Pointer,

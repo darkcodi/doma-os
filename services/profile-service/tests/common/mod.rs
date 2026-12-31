@@ -59,6 +59,8 @@ pub struct Computer {
     /// Where the stand-in for Nix waits.
     gates: Mutex<Vec<Arc<Gate>>>,
     service: Option<Child>,
+    /// The folder with the sockets of Doma Keys, for the next start of the service. Without it, there is none.
+    pub keys: Option<PathBuf>,
     /// The connection of the test. It is none of Doma's own programs, so the service asks before anything big.
     pub connection: zbus::Connection,
     /// The owner agrees to everything, as long as no other [`Prompt`] is there.
@@ -172,6 +174,7 @@ impl Computer {
             folder,
             gates: Mutex::default(),
             service: None,
+            keys: None,
             connection,
             agrees,
         };
@@ -484,6 +487,9 @@ impl Computer {
             .arg(self.folder.path().join("system"))
             .arg("--about")
             .arg(self.folder.path().join("system.json"));
+        if let Some(keys) = &self.keys {
+            command.env("DOMA_KEYS", keys);
+        }
         command
     }
 
