@@ -162,18 +162,25 @@ fn tidy(file: &mut DocumentMut) {
     }
 }
 
+fn look(places: &Places, name: &str) -> Option<(DocumentMut, Open)> {
+    let open = Open::at(places, &file(places, name)).ok()?;
+    Some((parse(places, &open).ok()?, open))
+}
+
+/// Whether Cargo's own file has a token for this registry.
+pub(crate) fn cargo_has_a_token(registry: &str) -> bool {
+    let file = Places::of_the_owner().and_then(|places| look(&places, "credentials"));
+    file.is_some_and(|(text, _)| registries(&text).iter().any(|own| own == registry))
+}
+
 /// For **Status**.
 pub fn cargo_is(places: &Places) -> Uses {
-    let read = |name: &str| {
-        let open = Open::at(places, &file(places, name)).ok()?;
-        Some((parse(places, &open).ok()?, open))
-    };
-    if let Some((text, open)) = read("credentials")
+    if let Some((text, open)) = look(places, "credentials")
         && !registries(&text).is_empty()
     {
         return Uses::AFile(places.short(&open.path));
     }
-    let settings = read("config").map(|(text, _)| text);
+    let settings = look(places, "config").map(|(text, _)| text);
     let list = settings
         .as_ref()
         .and_then(|text| text.get("registry")?.get(PROVIDERS)?.as_array());

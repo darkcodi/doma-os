@@ -119,6 +119,7 @@ All of these work with made-up devices or services.
 | Paint | A real mouse or touchpad, a real `Print`, and pasting a picture into Firefox |
 | Terminal | SSH to another computer, and an input method |
 | [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too |
+| [`gh`, Cargo and Git over https with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A real token at the real GitHub, `gh auth login` in a real browser, `cargo publish` at crates.io, and a proxy of a company. `gh`, Cargo and Git themselves are the real ones in the tests |
 | [SSH and Git with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A push to GitHub with your own key, your keys moving out of `~/.ssh`, signed commits on GitHub, and how often the window comes on a day with several agents |
 | [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |
 

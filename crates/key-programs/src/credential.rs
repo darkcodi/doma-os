@@ -3,7 +3,7 @@
 //!
 //! Git itself sends it, so it sees it. A server that everybody may read asks for none, and then nobody asks here.
 
-use doma_keys::{Client, Find, Refusal, Secret, Values, Wants, field, github};
+use doma_keys::{Client, Find, Name, Refusal, Secret, Values, Wants, field, github};
 use std::io::{Read, Write};
 use zeroize::Zeroizing;
 
@@ -40,7 +40,18 @@ pub fn answer(
     let (Some(protocol), Some(host)) = (of("protocol"), of("host")) else {
         return Ok(());
     };
-    let found = give(protocol, host, &connect);
+    let found = connect().and_then(|mut keys| {
+        let names = keys.names()?;
+        Ok((keys, names))
+    });
+    let found = match found {
+        // Another helper can have the password, or somebody types it. What worked before Doma Keys goes on working.
+        Err(why @ Refusal::Locked) => {
+            let host = doma_guard::clean(host, 100);
+            return Err(format!("{why} So Git gets no password for {host} from it."));
+        }
+        found => found.and_then(|(keys, names)| give(protocol, host, keys, &names)),
+    };
     let values = match found {
         Ok(values) => values,
         // Git asks the next helper then, or the owner.
@@ -94,30 +105,22 @@ fn basic(user: &str, token: &str) -> Zeroizing<String> {
     text
 }
 
-fn give(
-    protocol: &str,
-    host: &str,
-    connect: &dyn Fn() -> Result<Client, Refusal>,
-) -> Result<Values, Refusal> {
-    let mut keys = connect()?;
+fn give(protocol: &str, host: &str, mut keys: Client, names: &[Name]) -> Result<Values, Refusal> {
     let own = origin(&format!("{protocol}://{host}"));
-    let is_here = |keys: &mut Client, from: &str| {
-        let names = keys.names()?;
-        Ok::<_, Refusal>(names.iter().any(|name| name.from == from))
-    };
-    let from = match is_here(&mut keys, &own)? {
-        true => own,
-        // The token of `gh` works for Git, too. Whoever used it like that before goes on doing so.
-        false if (protocol, host) == ("https", "github.com") => github::TOKEN.into(),
-        false => return Err(Refusal::NoSuchEntry),
+    let is_here = |from: &str| names.iter().any(|name| name.from == from);
+    let (from, server) = match (is_here(&own), protocol, host) {
+        (true, ..) => (own, host),
+        // The token of `gh` works for Git, too. Whoever used it like that before goes on doing so, and `gh auth setup-git` is for both of these.
+        (_, "https", "github.com" | "gist.github.com") => (github::TOKEN.into(), "github.com"),
+        _ => return Err(Refusal::NoSuchEntry),
     };
     let find = || Find::From(from.clone());
-    let wants = || Wants::Server { name: host.into() };
+    let wants = || Wants::Server {
+        name: server.into(),
+    };
     // With the name, if the entry has one. Whether it has is seen before anybody is asked.
     match keys.give(find(), &[field::USER, field::TOKEN], wants()) {
-        Err(Refusal::NoSuchEntry) if is_here(&mut keys, &from)? => {
-            keys.give(find(), &[field::TOKEN], wants())
-        }
+        Err(Refusal::NoSuchEntry) if is_here(&from) => keys.give(find(), &[field::TOKEN], wants()),
         answer => answer,
     }
 }

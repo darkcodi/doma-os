@@ -150,6 +150,24 @@ fn a_look_alike_never_takes_over_from_one_that_is_gone() {
     assert!(pc.earlier(&new, field::PASSWORD).is_empty());
 }
 
+/// The same, and the owner has a new password that isn't there yet. The one that looks alike knows the old one, and never gets the next.
+#[test]
+fn a_look_alike_never_gets_the_next_password_of_one_that_is_gone() {
+    let (mut phone, mut pc) = (Phone::new(), Pc::new("pc"));
+    phone.login("Other", "https://other.example", "sam", "x");
+    let key = phone.login("Mine", "github.com", "sam", "mine");
+    let theirs = stranger(&mut phone, "github.com", "sam", "mine");
+    pc.look(&mut phone).unwrap();
+    let own = pc.one("Mine");
+    pc.set(&mut phone, &own, field::PASSWORD, Some("my next one"));
+    phone.delete(&key, true);
+    pc.look(&mut phone).unwrap();
+    pc.look(&mut phone).unwrap();
+    assert_eq!(phone.password(&theirs), "mine");
+    let new = pc.key(&pc.one("Mine")).unwrap();
+    assert_eq!((new.vault(), phone.password(&new)), (OWN, "my next one"));
+}
+
 /// The login of the family. A new password is for all of them, and a code that the owner puts in may be only for this computer.
 #[test]
 fn what_is_only_here_stays_out_of_a_shared_vault() {
@@ -215,4 +233,20 @@ fn a_vault_of_which_nobody_knows_anything_is_a_shared_one() {
     assert_eq!(pc.text(&id, "shared"), SHARED);
     assert_eq!(pc.called("Mine").len(), 2);
     assert_ne!(pc.key(&own), Some(mine));
+
+    // What came meanwhile gets its mark as soon as somebody knows it, though nothing has happened to the item.
+    let radio = phone.add(SHARED, "LOGIN", "Radio", Vec::new());
+    pc.look(&mut phone).unwrap();
+    let radio = pc
+        .entries
+        .keys()
+        .find(|id| pc.key(id) == Some(radio.clone()));
+    let radio = radio.unwrap().clone();
+    assert_eq!(pc.text(&radio, "shared"), "");
+    phone.own = vec![OWN.into(), SECOND.into()];
+    pc.look(&mut phone).unwrap();
+    assert_eq!(pc.text(&radio, "shared"), SHARED);
+    let requests = phone.requests;
+    pc.look(&mut phone).unwrap();
+    assert_eq!(phone.requests, requests + 1);
 }
