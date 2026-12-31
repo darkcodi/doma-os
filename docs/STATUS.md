@@ -10,10 +10,10 @@ Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-lay
 
 | What was seen | Repeated by |
 | --- | --- |
-| An app is installed with one click and opens. The system and the menu before the start stay as they were. It goes away again, and 19 come at once. A service still goes through a build | `vm-switch`, passes |
+| An app is installed with one click and opens. The system and the menu before the start stay as they were. It goes away again, and 19 come at once. A service still goes through a build | An older `vm-switch` passed. The one of today installs one app and goes to a finished version with a service. It hasn't run yet, and nothing builds the next version on a whole computer any more |
 | The README's example, up to a second computer with the very same set of apps | A longer `vm-story` passed. Now it only gets everything back from a commit, and the clicks before that are the case `story.animation-studio` on a virtual screen |
-| Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | `vm-commits`, passes |
-| The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | `vm-apps`, passes |
+| Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | An older `vm-commits` passed. The one of today has two commits with a system each, one choice and one **Return**, and hasn't run yet. Every other way is in `arrive.rs` and `notes.rs` of `doma-profile-service`, with stand-ins |
+| The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | An older `vm-apps` passed. The one of today cuts the power once, in the moment in which the app is there, and hasn't run yet |
 | After an installation from the offline image, apps come and go without a network | An older `vm-install` passed. Nothing repeats it: the one of today ends once the new computer has its app |
 
 **It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and later after 4.4. The budget is 3.
@@ -23,7 +23,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 **Nobody has tried:**
 
 - anything of it on the ThinkPad or the PC: the number of a version in the memory of a real firmware, a real download, a large app such as Blender, or a connection that costs
-- the update from 0.2.1. From 0.2.3, `vm-real-update` does it, with a made-up GitHub
+- the update from 0.2.1. From 0.2.3, an older `vm-real-update` did it, with a made-up GitHub
 - Steam, or another app that needs a part of the system, with the real Nix
 - the installer and both images, with their apps in a set
 - an update of nixpkgs that waits for a restart, with apps installed meanwhile
@@ -143,15 +143,15 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 11. Edit after passing | Passes | | |
 | 12. Fine alone, broken together | Passes | | |
 | 13. Only a color | In part | The color showed after 2.5 seconds, without compiling. For the schema, only the list of tests to run was checked | |
-| 14. Bad update | Passes | | `vm-bad-update`, `vm-updates` |
-| 15. Back past a kept folder | Passes | | `vm-bad-update` |
+| 14. Bad update | Passes | In a longer test, through all three attempts. The shorter one begins with the last attempt, and hasn't run yet | `vm-bad-update`. When a version gives way and when it stays: `boot_failed.rs` of `doma-fakes`. What the profile holds then: `arrive.rs` of `doma-profile-service` |
+| 15. Back past a kept folder | Passes | In a longer test. The shorter one hasn't run yet | `vm-bad-update` |
 | 16. Power cut | Passes | On a whole system at every step, until 31 December 2026. The shorter tests of today cut the power once each, at the worst step, and haven't run yet | `vm-power-cut`, `vm-root-reset`. At every step without a virtual machine: `crash.rs` of `doma-folder-helper` and `root_reset.rs` of `doma-fakes` |
 | 17. A display you can't see | In part | On a whole system, a layout that nobody confirmed went back. One without any display goes back in a test without a real display | `compositor/tests/trial.rs`, and with a real driver `drm.rs` beside it |
 | 19. Hostile repository | Passes | In the tests of the profile service. Nobody has looked at it on a screen since sharing went | |
 | 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |
-| 22. There and back | Passes | | `vm-going-back` |
-| 23. A new desktop under open windows | Passes | From the release 0.2.3, with the programs that people have, to the present source, back in History and forward again, and then a restart: Explorer, Notepad, Terminal with a running program, Paint, Foot and an X11 app stayed, one of them minimized, one maximized and one on half of the display. While locked, only between two copies of the same programs | `vm-real-update`, `vm-replace` |
+| 22. There and back | Passes | In a longer test of its own, with a kept folder that was there all the time. The shorter one gets to the first version in the menu before the start, and hasn't run yet | `vm-commits`, and the tests of `doma-profile-service` |
+| 23. A new desktop under open windows | Passes | From the release 0.2.3, with the programs that people have, to the present source, back in History and forward again, and then a restart: Explorer, Notepad, Terminal with a running program, Paint, Foot and an X11 app stayed, one of them minimized, one maximized and one on half of the display. While locked, only between two copies of the same programs. The shorter test begins with the last release, has four windows and no restart, and goes to a finished system. It hasn't run yet | `vm-real-update`, `vm-replace` |
 | 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
 | 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
 | 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
@@ -159,7 +159,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 29. A new installation takes the place of the computer in the setup | In part | With the real programs, on files instead of disks | The tests `restoring` of `doma-profile-service` and `moving` of `doma-installer` |
 | 30. Files that follow you | In part | The same | The same |
 | 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-apps`, and `vm-story` for a new installation |
-| 32. Each commit starts | Passes | In a virtual machine only | `vm-commits` |
+| 32. Each commit starts | Passes | In a virtual machine only, in a longer test. The shorter one hasn't run yet | `vm-commits`, and `arrive.rs` of `doma-profile-service` |
 | 33. Apps that ask | Passes | In a virtual machine only, with the finished package | `vm-rooms`, in part. The rest is in the tests of `services/room` and `services/permissions` |
 
 ## The milestones
@@ -185,7 +185,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 ## What is missing
 
-- **A real Git host.** Pushing and getting changes used local servers without a sign-in. Installing an update was only tried with a made-up internet, although with the real programs of 0.2.1 (`vm-real-update`).
+- **A real Git host.** Pushing and getting changes used local servers without a sign-in. Installing an update was only tried with a made-up internet, although with the real programs of 0.2.1. Nothing repeats that on a whole computer any more.
 - **[The speed of an app right after a start](#apps-without-a-build),** and the rest of the tests for the app layer.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **A VM that shows no window.** That was so in 2 of about 130 starts, on a busy disk, and nobody knows why.
@@ -203,7 +203,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 None of these is dangerous. They come before version 0.3.0:
 
-- **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
+- **An old set of apps stays on the disk too long.** At its end, an older `vm-apps` took the apps out that nobody needed any more, and one set was still there after two minutes. It costs only space, and nothing looks at it any more.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
 - **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
 - **These tests of whole systems have never run with the app layer:** `vm-replace`, `vm-from-linux` and `vm-power-cut`. The whole suite runs before version 0.3.0.
@@ -231,7 +231,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
 7. Test 1: work on the desktop while two agents run.
 8. Push to your own Git host, and install a computer from it.
-9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble (`vm-boot-menu`). Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu. Then commit an app and a wallpaper as two versions and choose the first one: after signing in, it is there with its own wallpaper, and **Return** leads back.
+9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble. That test took 13 minutes, and the ones of today haven't run yet: `vm-boot-menu`, `vm-boot-fallback` and `vm-boot-hang`. Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu. Then commit an app and a wallpaper as two versions and choose the first one: after signing in, it is there with its own wallpaper, and **Return** leads back.
 10. Install a large app, such as Blender, and take the time until it opens. Then install Steam, which needs a build.
 
 ## What the owner has to decide

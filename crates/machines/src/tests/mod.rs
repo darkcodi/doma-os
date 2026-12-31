@@ -1,4 +1,4 @@
-//! The tests, one file each. The machines of `retry.rs` are in `nix/tests/retry.nix`, which names it with `test = "retry"`. A new
+//! The tests, one file each. The machines of `kept.rs` are in `nix/tests/kept.nix`, which names it with `test = "kept"`. A new
 //! one also needs its two lines below.
 //!
 //! ```text
@@ -19,10 +19,11 @@
 
 mod apps;
 mod bad_update;
+mod boot_fallback;
+mod boot_hang;
 mod boot_menu;
 mod commits;
 mod from_linux;
-mod going_back;
 mod install;
 mod installer_disks;
 mod kept;
@@ -34,7 +35,6 @@ mod printing;
 mod radios;
 mod real_update;
 mod replace;
-mod retry;
 mod rooms;
 mod root_reset;
 mod sign_in;
@@ -44,7 +44,6 @@ mod system;
 mod tailscale;
 mod third_party;
 mod unlock;
-mod updates;
 
 macro_rules! tests {
     ($($name:ident)*) => {
@@ -56,10 +55,11 @@ macro_rules! tests {
 pub const ALL: &[(&str, fn())] = tests! {
     apps
     bad_update
+    boot_fallback
+    boot_hang
     boot_menu
     commits
     from_linux
-    going_back
     install
     installer_disks
     kept
@@ -71,7 +71,6 @@ pub const ALL: &[(&str, fn())] = tests! {
     radios
     real_update
     replace
-    retry
     rooms
     root_reset
     sign_in
@@ -81,5 +80,4 @@ pub const ALL: &[(&str, fn())] = tests! {
     tailscale
     third_party
     unlock
-    updates
 };

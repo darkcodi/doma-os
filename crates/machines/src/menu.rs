@@ -1,9 +1,10 @@
 //! Doma's menu with the versions, which shows before any system runs (`crates/boot-menu`). All that there is of it for a test is
 //! a picture, and the only thing that it hears is the keyboard.
 
-use crate::boots::PATIENCE;
+use crate::boots::{PATIENCE, started_after};
 use crate::picture::{Color, Picture};
-use crate::run::{machine, wait_until};
+use crate::run::{fact, machine, wait_until};
+use crate::updates::all_marked_good;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -101,6 +102,37 @@ pub fn settled_picture() -> Picture {
         rests
     });
     before
+}
+
+/// The first start of a computer whose menu goes wrong as `trouble` says (`crates/boot-menu/src/firmware.rs`). `install` is a fact
+/// from Nix. From the next start on, the firmware begins with that menu.
+pub fn has_a_menu_with(trouble: &str) {
+    machine().start_and_let_it_restart();
+    started_after(1);
+    all_marked_good();
+    // The disk was made without a firmware.
+    machine().succeed(format!(
+        "bootctl install && {} && echo {trouble} > /boot/EFI/doma/trouble",
+        fact("install")
+    ));
+}
+
+/// What the menu has written down about itself, such as `stuck 0 last nixos-….conf`.
+pub fn menu_state() -> String {
+    let state = machine().succeed("cat /boot/EFI/doma/state");
+    state.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What the firmware has on its list, in its order.
+pub fn firmware() -> Vec<String> {
+    let list = machine().succeed("efibootmgr");
+    let line = |begin: &str| list.lines().find_map(|line| line.strip_prefix(begin));
+    let order = line("BootOrder: ").unwrap_or_default();
+    order
+        .split(',')
+        .filter_map(|number| line(&format!("Boot{number}* ")))
+        .map(|entry| entry.split('\t').next().unwrap_or_default().into())
+        .collect()
 }
 
 /// The number of the commit that somebody has chosen in the menu before this start, for the system.

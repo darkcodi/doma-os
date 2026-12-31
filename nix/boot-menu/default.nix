@@ -88,7 +88,13 @@ let
         CARGO_TARGET_X86_64_UNKNOWN_UEFI_RUSTFLAGS = "--sysroot ${library}";
       };
       buildPhaseCargoCommand = ''
-        cargoWithProfile build --offline --package doma-boot-menu --target ${target} ${
+        ${
+          # A test can't wait half a minute until the firmware ends a menu that hangs. Only the program for tests is another one.
+          lib.optionalString (lib.elem "trouble" features) ''
+            substituteInPlace crates/boot-menu/src/firmware.rs \
+              --replace-fail 'const WATCHDOG: usize = 30;' 'const WATCHDOG: usize = 5;'
+          ''
+        }cargoWithProfile build --offline --package doma-boot-menu --target ${target} ${
           lib.optionalString (features != [ ]) "--features ${lib.concatStringsSep "," features}"
         }
       '';

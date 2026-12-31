@@ -300,6 +300,8 @@ in
         else
           lib.filter (name: !lib.hasPrefix "vm-" name) names
           ++ [
+            "vm-boot-fallback"
+            "vm-boot-hang"
             "vm-boot-menu"
             "vm-unlock"
           ];

@@ -1,4 +1,4 @@
-//! Runs the tests in `tests`, each in a build of its own: `nix build .#checks.x86_64-linux.vm-retry`.
+//! Runs the tests in `tests`, each in a build of its own: `nix build .#checks.x86_64-linux.vm-unlock`.
 
 mod tests;
 
