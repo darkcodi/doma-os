@@ -24,10 +24,11 @@ read -r line < ~/again
 '
 ''']
 
+# The balloon that says once what is protected may come first, for 20 seconds.
 [[step]]
 do = "wait"
 target = { role = "button", name = "Allow…" }
-timeout-ms = 20000
+timeout-ms = 60000
 
 [[step]]
 do = "file"
