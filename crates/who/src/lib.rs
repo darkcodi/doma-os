@@ -17,11 +17,15 @@ pub mod electron;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 mod kind;
+mod read;
+mod session;
 mod stat;
 
 pub use kind::Kind;
+pub use session::{is_own_desktop, other_end};
 pub use stat::Stat;
 
+use read::up_to as read_up_to;
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use std::fs;
 use std::net::IpAddr;
@@ -135,6 +139,8 @@ pub struct Chain {
     pub end: End,
     /// Its last process belongs to the systemd that runs the owner's services, and to no program that calls itself that.
     by_systemd: bool,
+    /// The same without its group of the kernel, because every program of its user can move it to another one and back.
+    below_systemd: bool,
 }
 
 /// How many bytes a program may have in message queues, unless somebody has said less. The kernel gives everybody that much.
@@ -328,7 +334,7 @@ impl Reader {
 
     fn chain(&self, first: Program) -> Option<Chain> {
         let mut programs = vec![first];
-        let mut by_systemd = false;
+        let (mut by_systemd, mut below_systemd) = (false, false);
         let end = loop {
             let last = &programs[programs.len() - 1];
             if programs.len() > DEEPEST {
@@ -353,7 +359,8 @@ impl Reader {
                 };
             }
             if let Some(end) = self.end(&programs, &parent) {
-                by_systemd = end == End::Background && self.is_the_owners_systemd(&parent);
+                below_systemd = end == End::Background;
+                by_systemd = below_systemd && self.is_the_owners_systemd(&parent);
                 break end;
             }
             programs.push(parent);
@@ -362,6 +369,7 @@ impl Reader {
             programs,
             end,
             by_systemd,
+            below_systemd,
         };
         chain.name_projects();
         Some(chain)
@@ -429,7 +437,7 @@ impl Reader {
 /// Not whom the folder belongs to: that is root for every program that doesn't want to be looked at. For a program that got the rights
 /// of root from its file, it counts who has started it.
 fn user(folder: &Path) -> Option<u32> {
-    let status = fs::read_to_string(folder.join("status")).ok()?;
+    let status = read::text(&folder.join("status")).ok()?;
     let line = status.lines().find_map(|line| line.strip_prefix("Uid:"))?;
     let users: Vec<u32> = line
         .split_whitespace()
@@ -479,9 +487,7 @@ pub enum Fellow {
 /// What this process is. With `named`, only a part or a service of this name counts.
 pub fn fellow(pid: i32, named: Option<&str>) -> Fellow {
     let reader = Reader::default();
-    let own = i32::try_from(std::process::id()).ok();
-    let own = own.and_then(|own| reader.of_pid(own));
-    if own.is_none_or(|own| own.part_of_doma().is_none() && own.service_of_doma().is_none()) {
+    if reader.knows_nobody() {
         return Fellow::Unknown;
     }
     let is_meant =
@@ -504,8 +510,7 @@ pub fn is_fellow_part(pid: i32, named: Option<&str>) -> bool {
 pub fn is_fellow_service(pid: i32, named: &str) -> bool {
     let reader = Reader::default();
     let is_it = |chain: Chain| chain.service_of_doma() == Some(named);
-    let own = || reader.of_pid(i32::try_from(std::process::id()).ok()?);
-    reader.of_pid(pid).is_some_and(is_it) || own().is_none_or(|own| !own.first().is_real)
+    reader.of_pid(pid).is_some_and(is_it) || reader.is_no_file_of_doma()
 }
 
 /// What a program may see of the screen, and of what somebody copies.
@@ -602,7 +607,9 @@ pub fn is_installed(build: &Path) -> bool {
 /// The programs in each system that root has installed: the one that runs now, the one that has started, and all that are in the menu
 /// before the start. The session can still be of an earlier one after an update.
 pub fn of_systems() -> Vec<PathBuf> {
-    let installed = fs::read_dir("/nix/var/nix/profiles").into_iter().flatten();
+    let installed = read::folder("/nix/var/nix/profiles".as_ref())
+        .into_iter()
+        .flatten();
     let installed = installed.flatten().filter(|entry| {
         let name = entry.file_name();
         let name = name.to_string_lossy();
@@ -614,15 +621,6 @@ pub fn of_systems() -> Vec<PathBuf> {
         .chain(installed.map(|entry| entry.path()))
         .map(|system| system.join("sw/bin"))
         .collect()
-}
-
-fn read_up_to(path: &Path, most: usize) -> Vec<u8> {
-    use std::io::Read;
-    let mut read = Vec::new();
-    if let Ok(file) = fs::File::open(path) {
-        let _ = file.take(most as u64).read_to_end(&mut read);
-    }
-    read
 }
 
 impl Chain {

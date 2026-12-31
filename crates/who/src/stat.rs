@@ -1,6 +1,6 @@
 //! What the kernel says about one process.
 
-use std::fs;
+use crate::read;
 use std::path::Path;
 
 /// `/proc/<pid>/stat`, as far as it matters here.
@@ -24,8 +24,7 @@ pub struct Stat {
 
 impl Stat {
     pub fn read(folder: &Path) -> Option<Stat> {
-        let text = fs::read(folder.join("stat")).ok()?;
-        Stat::parse(&String::from_utf8_lossy(&text))
+        Stat::parse(&read::text(&folder.join("stat")).ok()?)
     }
 
     /// The name stands in brackets, and can have any letters in it, also brackets.
