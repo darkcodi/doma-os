@@ -51,6 +51,7 @@ let
     ../nix/boot-menu/install.sh
     ../nix/modules/boot-menu.nix
     ../nix/modules/keep-password.sh
+    ../nix/modules/root-reset.sh
     ../nix/programs.sh
     ../tools/programs/metadata.txt
     ../nix/modules/wifi-secret.sh
