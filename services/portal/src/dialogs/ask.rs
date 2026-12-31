@@ -2,11 +2,15 @@
 //!
 //! `doma-portal dialog` reads one [`Request`] as a line of JSON, shows it, and writes one [`Answer`] as a line of JSON.
 //! Whoever asked can end the process at any time, which closes the window.
+//!
+//! **An answer opens protected files,** so it has to come from the owner. The window is the very program that asks, it opens only on the desktop of
+//! the session, which the toolkit makes sure of, and it answers over a pair of sockets that nobody else can write to.
 
 use super::{Answer, Request};
-use std::io::{BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::Stdio;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::Semaphore;
@@ -25,18 +29,19 @@ static OPEN: Semaphore = Semaphore::const_new(AT_ONCE);
 ///
 /// A window that crashed counts as an error and never as an answer. The text is for the log.
 pub async fn ask(request: &Request) -> Result<Answer, String> {
-    let program = doma_beside::program()
-        .map_err(|error| format!("This program can't find itself: {error}"))?;
-    ask_with(window(&program, &crate::screen::socket()), request).await
+    let lost = |error: io::Error| format!("This program can't find itself: {error}");
+    let program = std::env::current_exe().map_err(lost)?;
+    let called = doma_beside::program().map_err(lost)?;
+    ask_with(window(&program, &called, &crate::screen::socket()), request).await
 }
 
-/// This program once more, for one window.
+/// This program once more, for one window. `called` only tells it which build it belongs to: what is there can be something else by now.
 ///
 /// The bus gives every program the socket for third-party apps. A window that came through that one would be a stranger's:
 /// tests, agents and screen readers would learn nothing about its controls.
-fn window(program: &Path, socket: &Path) -> Command {
+fn window(program: &Path, called: &Path, socket: &Path) -> Command {
     let mut command = Command::new(program);
-    command.arg(DIALOG);
+    command.arg0(called).arg(DIALOG);
     if socket.exists() {
         command.env("WAYLAND_DISPLAY", socket);
     }
@@ -49,20 +54,25 @@ async fn ask_with(mut command: Command, request: &Request) -> Result<Answer, Str
         .map_err(|_| "There are too many open questions already".to_string())?;
     let mut line = serde_json::to_vec(request).map_err(|error| error.to_string())?;
     line.push(b'\n');
+    let failed = |error: io::Error| format!("The window didn't start: {error}");
+    // Sockets and no pipes, because nobody else can open one of these.
+    let (own, other) = UnixStream::pair().map_err(failed)?;
+    own.set_nonblocking(true).map_err(failed)?;
+    let mut own = tokio::net::UnixStream::from_std(own).map_err(failed)?;
+    let other = OwnedFd::from(other);
     let mut window = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdin(other.try_clone().map_err(failed)?)
+        .stdout(other)
         .kill_on_drop(true)
         .spawn()
-        .map_err(|error| format!("The window didn't start: {error}"))?;
-    let (Some(mut to), Some(from)) = (window.stdin.take(), window.stdout.take()) else {
-        return Err("The window has no way to answer".into());
-    };
+        .map_err(failed)?;
+    // It has the other end as well, and only the window may keep that.
+    drop(command);
     // A window that ends before it has read everything says so with its missing answer.
-    let _ = to.write_all(&line).await;
-    drop(to);
+    let _ = own.write_all(&line).await;
+    let _ = own.shutdown().await;
     let mut answer = Vec::new();
-    from.take(LONGEST)
+    own.take(LONGEST)
         .read_to_end(&mut answer)
         .await
         .map_err(|error| error.to_string())?;
@@ -126,10 +136,11 @@ mod tests {
             let found = all.find(|(name, _)| *name == "WAYLAND_DISPLAY");
             found.and_then(|(_, value)| value.map(ToOwned::to_owned))
         };
+        let program = Path::new("doma-portal");
         // Without a desktop of Doma around it, it goes where everybody goes.
-        assert_eq!(given(window(Path::new("doma-portal"), &socket)), None);
+        assert_eq!(given(window(program, program, &socket)), None);
         std::fs::write(&socket, "").unwrap();
-        let command = window(Path::new("doma-portal"), &socket);
+        let command = window(program, program, &socket);
         assert_eq!(given(command), Some(socket.into_os_string()));
     }
 

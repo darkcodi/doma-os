@@ -70,7 +70,7 @@ Doma has to be sure that it is the real `ssh`, and that nothing else runs in it.
 - **If a folder is a link,** as with settings in `~/dotfiles`, what it leads to is protected. If it leads somewhere else later, both are, and the line says so: any program can change a link. If that was you, take the line off the list and protect it again. A link into a folder that has a list of its own changes nothing there.
 - **A folder in a protected folder** can have a list of its own. Then only that one counts for it.
 
-**A file that you pick in Doma's file dialog is open to the app that asked,** until that app ends. So you can attach a PDF from a protected Documents in Firefox, although Firefox isn't on the list. To save a new file there, the app has to be on the list.
+**A file that you pick in Doma's file dialog is open to the app that asked,** until that app ends. So you can attach a PDF from a protected Documents in Firefox, although Firefox isn't on the list. It counts only if you have picked it yourself, in a dialog on your own desktop. To save a new file there, the app has to be on the list.
 
 **A double-click in Explorer doesn't allow the app.** If Documents is protected and LibreOffice isn't on its list, LibreOffice is refused there, and the balloon lets you add it once and for all. Any program can say that it is the one for such files, and any program can have Explorer open something.
 
@@ -112,6 +112,7 @@ allow = ["libreoffice:*", "restic:bin/restic"]
 - **A key with the name of something that stays open** in `~/.ssh`, such as `config-work` or one that ends in `sock`. Give it another name.
 - **Copies.** What you copy from Documents to a USB drive is open there.
 - **What was open before.** A program that has a file open keeps it until it closes it.
+- **A program that asks for a file as if it were another app.** The file dialog can only be sure who asks if that app is [isolated](APP_ISOLATION.md). What you pick is open to whoever has asked, until that program ends.
 - **What an allowed program moves away itself.** Whoever may open your Documents may also give the folder another name. After the next start of the computer, nobody finds it there. Only Explorer says where it is now.
 - **Another folder in front of one of your own.** A program can have a file system of its own shown in place of a folder of yours. The real one stays protected until the guard starts anew, and then nobody sees it. For the usual six, the old protection stays for as long as that lasts.
 - **Somebody who only wants to annoy you.** Any program can make `~/.ssh` a link to your projects, if you have no keys there. Then only `ssh` may open them, until you take the line off the list.
@@ -151,7 +152,7 @@ flowchart LR
 | `apps/settings`, `apps/explorer` | The window and the tab |
 | `apps/notifications`, `apps/question`, `apps/events` | The balloon, the question and the list of refusals |
 | `apps/taskbar` | Wakes the program with the balloons, which ends when nothing is on the screen. It only says that there is something new |
-| `services/portal` | Tells the guard which files were picked in the file dialog |
+| `services/portal` | Tells the guard which files were picked in the file dialog. `dialogs/ask.rs` says why an answer is the owner's |
 | `services/profile-service` | Keeps the profile and the guard at the same list |
 
 ## Which program it is
@@ -178,7 +179,7 @@ The guard looks for them when it starts, after each new system or set of apps, a
 
 A file or folder in a protected one can have a list of its own, and only the innermost counts. Two things use that, and the kernel needs nothing new for them:
 
-- **`picked`:** `doma-portal` says which files were picked, and for which process, before the app hears of them. For this file, the guard makes a list with the programs of the folder and this process, or `doma-room` if the app is in a room. It is gone when the process ends. Nobody else may call this. Explorer doesn't, because every program can have it open something (`org.freedesktop.FileManager1`).
+- **`picked`:** `doma-portal` says which files were picked, and for which process, before the app hears of them. For this file, the guard makes a list with the programs of the folder and this process, or `doma-room` if the app is in a room. It is gone when the process ends. The answer comes from a window of `doma-portal` itself, over a pair of sockets that nobody else can open, and that window opens only on the desktop of the session. Nobody else may call this. Explorer doesn't, because every program can have it open something (`org.freedesktop.FileManager1`).
 - **`trashed`:** Explorer says what it has just moved to the Trash, and which thing that was from. The guard writes down where it really is, so that it holds after a restart, too. It is over only when its Trash is there and it isn't.
 - **A file has one list in the kernel.** What two apps have picked belongs to both of them, and when one ends, the other one goes on. `told.rs` works out which list has a file, and gives it to the next one before the last one is forgotten.
 - **The folders above** what is on a list have a number of their own, which nobody is allowed. So whoever may open one thing can't rename a folder that another one is in, too. If several lists have something in there, the strictest counts.
