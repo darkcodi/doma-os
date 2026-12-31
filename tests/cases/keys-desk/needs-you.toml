@@ -9,15 +9,7 @@ command = ["doma-fake", "keys"]
 
 [[step]]
 do = "run"
-command = ["bash", "-c", "until doma-fake keys-wish together; do :; done"]
-
-[[step]]
-do = "run"
-command = ["doma-fake", "keys-wish", "1password same"]
-
-[[step]]
-do = "run"
-command = ["doma-fake", "keys-wish", "1password asks"]
+command = ["bash", "-c", "until doma-fake keys-wish '1password same'; do :; done; doma-fake keys-wish '1password asks'"]
 
 [[step]]
 do = "wait"
