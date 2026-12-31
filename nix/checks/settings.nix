@@ -1661,7 +1661,7 @@ let
         needs = map (program: {
           plan = builtins.unsafeDiscardStringContext program.drvPath;
           path = builtins.unsafeDiscardStringContext program.outPath;
-        }) ([ (listing { }).doma.package ] ++ builtins.tail finished);
+        }) (listing { }).doma.build.finished;
       };
     };
     # A fork without the file, or without programs for this platform.

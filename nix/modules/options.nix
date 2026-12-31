@@ -36,6 +36,12 @@ in
       '';
     };
 
+    artifacts = mkOption {
+      type = types.nullOr types.raw;
+      default = null;
+      description = "Fixed-output program downloads for this system, or null for an earlier build.";
+    };
+
     setup = mkOption {
       type = types.raw;
       description = ''

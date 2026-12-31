@@ -25,6 +25,21 @@ let
   withApp = manifest // {
     programs.doma-calculator = entry "doma-calculator";
   };
+  names = [
+    "doma-activation-helper"
+    "doma-boot-menu.efi"
+    "doma-splash"
+  ];
+  parseAll = import ../archives/manifest.nix { inherit lib names; };
+  complete =
+    removeAttrs manifest [
+      "base"
+      "baseNarHash"
+    ]
+    // {
+      format = 2;
+      programs = lib.genAttrs names entry;
+    };
   changed = fields: manifest // { programs.doma-calculator = entry "doma-calculator" // fields; };
   rejects = value: !(builtins.tryEval value).success;
   drv = outPath: { inherit outPath; };
@@ -79,6 +94,28 @@ let
   };
 in
 assert parse manifest == manifest && parse withApp == withApp;
+assert parseAll complete == complete;
+assert lib.all (value: rejects (parseAll value)) [
+  withApp
+  (complete // { programs = removeAttrs complete.programs [ "doma-splash" ]; })
+  (
+    complete
+    // {
+      programs = complete.programs // {
+        rogue = entry "rogue";
+      };
+    }
+  )
+  (complete // { base = manifest.base; })
+  (
+    complete
+    // {
+      programs = complete.programs // {
+        doma-splash = entry "doma-activation-helper";
+      };
+    }
+  )
+];
 assert (parse (manifest // { programs.doma-mail = entry "doma-mail"; })).programs ? doma-mail;
 assert lib.all (value: rejects (parse value)) [
   (manifest // { format = 2; })
@@ -156,5 +193,30 @@ pkgs.runCommandLocal "doma-program-archives" { base = original; } ''
   ln -sfn "$base/bin/$program" "bin/$program"
   pack "bin/$program"
   refused symlink
+  # Use a small ELF with only libc. Its previous loader and library paths
+  # must be gone and the libraries opened by name must survive shrinking.
+  export PATH=${lib.makeBinPath [ pkgs.patchelf ]}:$PATH
+  export interpreter=${pkgs.stdenv.cc.bintools.dynamicLinker}
+  export libraries=${lib.makeLibraryPath [ pkgs.glibc ]}
+  export graphics=${
+    lib.makeLibraryPath [
+      pkgs.libglvnd
+      pkgs.libgbm
+      pkgs.wayland
+    ]
+  }
+  export pam=${lib.getLib pkgs.pam}/lib
+  for program in doma-compositor doma-check-password; do
+    file=$PWD/$program
+    install -m600 ${pkgs.hello}/bin/hello "$file"
+    patchelf --set-rpath /server --set-interpreter /server/loader "$file"
+    (set -euo pipefail; source ${../archives/runtime.sh})
+    test -x "$file"
+    case "$program" in
+      doma-compositor) expected=$graphics ;;
+      doma-check-password) expected=$pam ;;
+    esac
+    test "$(patchelf --print-rpath "$file")" = "$libraries:$expected"
+  done
   touch "$out"
 ''

@@ -101,9 +101,10 @@ let
 
   # What the release would compile, for everything around it.
   current = import "${release}/nix/package.nix" { inherit pkgs crane; };
-  patched = manifestFile != null;
+  complete = manifestFile != null && (lib.importJSON manifestFile).format == 2;
+  patched = manifestFile != null && !complete;
   made =
-    if patched then
+    if manifestFile != null then
       import "${release}/nix/archives" {
         inherit
           current
@@ -115,23 +116,28 @@ let
       }
     else
       current;
-  build = made // {
-    # Use the very same archives and runtime checks as the installed release.
-    # Only the paths of its downloaded base have changed.
-    doma =
-      if patched then
-        assert builtins.unsafeDiscardStringContext made.doma.archiveBase.outPath == wholePath;
-        made.doma.override { base = moved.${whole}; }
-      else
-        moved.${whole};
-    dress = moved.doma-dress;
-    splash = made.splash.override { draw = moved."doma-splash-${cargoVersion}"; } // {
-      theme = moved.doma-splash;
-    };
-    bootMenu = made.bootMenu // {
-      program = moved."doma-boot-menu-${cargoVersion}";
-    };
-  };
+  build =
+    if complete then
+      made
+    else
+      made
+      // {
+        # Use the very same archives and runtime checks as the installed release.
+        # Only the paths of its downloaded base have changed.
+        doma =
+          if patched then
+            assert builtins.unsafeDiscardStringContext made.doma.archiveBase.outPath == wholePath;
+            made.doma.override { base = moved.${whole}; }
+          else
+            moved.${whole};
+        dress = moved.doma-dress;
+        splash = made.splash.override { draw = moved."doma-splash-${cargoVersion}"; } // {
+          theme = moved.doma-splash;
+        };
+        bootMenu = made.bootMenu // {
+          program = moved."doma-boot-menu-${cargoVersion}";
+        };
+      };
   # The hands of the test aren't a part of Doma, so they come from this source.
   inherit ((import ../../package.nix { inherit pkgs crane; }).doma-quick) inside;
   doma = build.doma // {
@@ -140,7 +146,7 @@ let
 in
 {
   inherit doma;
-  version = if patched then build.doma.version else cargoVersion;
+  version = if manifestFile != null then build.doma.version else cargoVersion;
 
   # For a computer in a test, like `in-a-test.nix`.
   modules = [

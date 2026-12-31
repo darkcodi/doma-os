@@ -10,7 +10,9 @@ let
   inherit (inputs.nixpkgs) lib;
   files = /. + directory;
   archives = files + "/programs.json";
-  manifest = import ../archives/manifest.nix { inherit lib; } (lib.importJSON archives);
+  pin = lib.importJSON archives;
+  complete = pin.format == 2;
+  manifest = if complete then pin else import ../archives/manifest.nix { inherit lib; } pin;
   original = builtins.getFlake "git+file://${toString ../..}?rev=${manifest.base}";
   # getFlake can leave this tree in the Git cache. Make the fixed-output source
   # that fetchTarball looks for available in the store before evaluating the patch.
@@ -51,18 +53,32 @@ let
   expected = builtins.unsafeDiscardStringContext package.archiveBase.outPath;
   stage = name: builtins.trace "Checking ${name}";
 in
-assert stage "the base commit" (original.narHash == manifest.baseNarHash);
-assert stage "the stored base source" (builtins.pathExists source);
-assert stage "the local archives" (builtins.deepSeq local true);
-assert stage "the checked package set" (baseline.version == package.archiveBase.version);
-assert stage "the release test" (patch.version == manifest.version);
-assert patch.doma.archiveBase.name == "doma-${baseline.version}";
-assert lib.attrNames patch.doma.replacements == lib.attrNames manifest.programs;
-assert stage "the update plan" (local == map (item: item.path) finished.archives);
-assert finished.needs != [ ] && (builtins.head finished.needs).path == expected;
-assert lib.all (need: finished.programs ? ${need.path}) finished.needs;
-assert package.outPath == candidate.packages.${manifest.system}.doma.outPath;
-assert stage "the installed system references" (
-  lib.elem expected kept && lib.elem (toString source) kept
-);
-package
+if complete then
+  assert stage "the local archives" (builtins.deepSeq local true);
+  assert stage "all Cargo binaries" (
+    lib.attrNames manifest.programs == lib.attrNames config.doma.build.artifacts.binaries
+  );
+  assert stage "the release version" (
+    package.version == manifest.version && patch.version == manifest.version
+  );
+  assert stage "the update plan" (
+    finished == null && lib.all (item: lib.elem item.path local) config.doma.artifacts
+  );
+  assert package.outPath == candidate.packages.${manifest.system}.doma.outPath;
+  package
+else
+  assert stage "the base commit" (original.narHash == manifest.baseNarHash);
+  assert stage "the stored base source" (builtins.pathExists source);
+  assert stage "the local archives" (builtins.deepSeq local true);
+  assert stage "the checked package set" (baseline.version == package.archiveBase.version);
+  assert stage "the release test" (patch.version == manifest.version);
+  assert patch.doma.archiveBase.name == "doma-${baseline.version}";
+  assert lib.attrNames patch.doma.replacements == lib.attrNames manifest.programs;
+  assert stage "the update plan" (local == map (item: item.path) finished.archives);
+  assert finished.needs != [ ] && (builtins.head finished.needs).path == expected;
+  assert lib.all (need: finished.programs ? ${need.path}) finished.needs;
+  assert package.outPath == candidate.packages.${manifest.system}.doma.outPath;
+  assert stage "the installed system references" (
+    lib.elem expected kept && lib.elem (toString source) kept
+  );
+  package

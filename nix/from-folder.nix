@@ -5,7 +5,8 @@
 #   hardware.json   the computer's name and hardware settings. Missing for images
 #   flake.lock      every version it uses. The system only passes it on, for the next one
 #   apps-apart      empty. Whoever builds the system makes the set of apps beside it (modules/apps.nix)
-#   folder-server   empty. Use the build server's program recipes for a Folder update
+#   folder-programs/…  Cargo binaries and the installed boot menu, only for a Folder snapshot
+#   boot-inputs     fingerprint of the installed boot menu's sources
 #   assets/…        files that the setup names, and secrets/ with encrypted passwords
 #
 # The folder is data. Nothing in it is ever run, and its own path never gets into a system: every new wallpaper would
@@ -102,7 +103,6 @@ in
   };
 
   localBuild = exists "snapshot.json" && (json "snapshot.json").build.from or null == "folder";
-  server = exists "folder-server";
 
   platform = if exists "hardware.json" then machine.hardware.platform else "x86_64-linux";
 }
