@@ -347,6 +347,8 @@ pub enum Kind {
     App,
     Window,
     Setting,
+    /// An entry of Doma Keys: only its name.
+    Entry,
     Folder,
     File,
     Command,
@@ -359,6 +361,7 @@ impl Kind {
             Kind::App => 900,
             Kind::Window => 800,
             Kind::Setting => 700,
+            Kind::Entry => 650,
             Kind::Folder | Kind::File => 600,
             Kind::Command => 500,
         }
@@ -371,6 +374,7 @@ impl Kind {
             Kind::App => "Apps",
             Kind::Window => "Open windows",
             Kind::Setting => "Control Panel",
+            Kind::Entry => "Doma Keys",
             Kind::Folder | Kind::File => "Folders and files",
             Kind::Command => "Commands",
         }
