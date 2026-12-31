@@ -1,4 +1,4 @@
-//! The set of files for the repository, the other computers, and the 24 words, on top of `doma-vault`. Package 7.
+//! The set of files for the repository, the other computers, and the 24 words, on top of `doma-vault`.
 //!
 //! Whoever carries the files is believed in nothing. The profile service brings the set as it is there ([`Request::Exchange`]) and hears what
 //! it should be instead. It says when it has sent that ([`Request::Sent`]) or why it can't ([`Request::Stays`]). **That something has
@@ -25,6 +25,8 @@ pub struct Carried {
     pub why: Option<Why>,
     /// The owner wants to be let in without the words.
     pub asks: bool,
+    /// They have said that both screens show this code.
+    pub compared: Option<String>,
     pub hints: Vec<Hint>,
 }
 
@@ -54,7 +56,7 @@ fn from_words(error: doma_vault::Error) -> Refusal {
     }
 }
 
-/// Answers `Exchange`, `Sent`, `Stays`, `OwnKey`, `Computers`, `LookInside`, `Words`, `NewWords`, `WasLost`, `AskToEnter`, `LetIn`,
+/// Answers `Exchange`, `Sent`, `Stays`, `OwnKey`, `Computers`, `LookInside`, `Words`, `NewWords`, `WasLost`, `AskToEnter`, `SameCode`, `LetIn`,
 /// `SendAway`, `RemoveComputer`, `GitKey`, `AtHost`, `IsAtHost`, `OnlyIReadIt` and `BringCopy`. `core.rs` tells everybody afterwards what has
 /// changed.
 pub fn more(open: &mut Open, request: Request) -> Result<Reply, Refusal> {
@@ -74,7 +76,11 @@ pub fn more(open: &mut Open, request: Request) -> Result<Reply, Refusal> {
         Request::OwnKey { line } => {
             let line = line.trim();
             let is_one = line.len() < 2_000 && !line.contains(['\n', '\r']);
-            if is_one && is_in(open) {
+            if !is_in(open) {
+                // The carrier says it again later, and not only at the next sign-in.
+                return Err(Refusal::Other("Nobody has typed the 24 words yet.".into()));
+            }
+            if is_one {
                 open.vault.note_own_key(line, now).map_err(refused)?;
             }
             Ok(Reply::Done)
@@ -92,11 +98,12 @@ pub fn more(open: &mut Open, request: Request) -> Result<Reply, Refusal> {
             Ok(Reply::Done)
         }
         Request::WasLost { name } => {
-            // Only if this computer has really taken a place. Everybody else is taken off the list.
-            if name != open.vault.computer() || open.vault.paper().is_none() {
+            // Everybody else is taken off the list.
+            if name != open.vault.computer() {
                 return Err(Refusal::NoSuchEntry);
             }
-            open.vault.note_removed(&name, now).map_err(refused)?;
+            // Only if this computer has really taken a place.
+            open.vault.was_lost(now).map_err(refused)?;
             Ok(Reply::Done)
         }
         Request::AskToEnter => {
@@ -104,12 +111,23 @@ pub fn more(open: &mut Open, request: Request) -> Result<Reply, Refusal> {
                 "Doma hasn't found your other computers yet. Your repository has nothing of them.";
             let there = open.vault.found();
             let there = there.ok_or_else(|| Refusal::Other(nobody.into()))?;
-            if !matches!(open.vault.access(), Ok(Access::Asking { .. })) {
-                open.vault.ask(&there).map_err(refused)?;
-            }
+            let code = match open.vault.access() {
+                Ok(Access::Asking { code, .. }) => code,
+                _ => {
+                    open.here.travel.compared = None;
+                    open.vault.ask(&there).map_err(refused)?.0.code
+                }
+            };
             open.here.travel.asks = true;
-            Ok(Reply::Text(open.vault.code()))
+            Ok(Reply::Text(code))
         }
+        Request::SameCode { code } => match open.vault.access() {
+            Ok(Access::Asking { code: own, .. }) if own == code => {
+                open.here.travel.compared = Some(code);
+                Ok(Reply::Done)
+            }
+            _ => Err(Refusal::Other(OTHER_CODE.into())),
+        },
         Request::LetIn { name, code } => {
             let asking = asking(open, &name, &code)?;
             open.vault.allow(&asking, now).map_err(refused)?;
@@ -181,14 +199,18 @@ fn is_in(open: &Open) -> bool {
 fn exchange(open: &mut Open, there: doma_vault::Files, now: u64) -> Result<Reply, Refusal> {
     let mut answer = None;
     if open.here.travel.asks {
-        match open.vault.asked(&there).map_err(refused)? {
+        let compared = open.here.travel.compared.clone();
+        let asked = open.vault.asked(&there, compared.as_deref());
+        match asked.map_err(refused)? {
             Asked::LetIn => {
                 let notices = open.vault.enter(None, &there, now).map_err(refused)?;
                 open.here.travel.asks = false;
+                open.here.travel.compared = None;
                 note(open, notices);
             }
             Asked::Send(files) => answer = Some(files),
-            Asked::Waits => return Ok(exchanged(open, None)),
+            // The owner hasn't said yet that both screens show the same, or somebody else has answered.
+            Asked::Waits | Asked::Compare(_) => return Ok(exchanged(open, None)),
             Asked::Declined | Asked::NobodyThere => open.here.travel.asks = false,
         }
     }
@@ -267,13 +289,14 @@ pub fn tidy(open: &mut Open, now: u64) {
     open.here.deleted = seen;
 }
 
+const OTHER_CODE: &str = "This computer doesn't ask any more, or its code is another one now.";
+
 fn asking(open: &Open, name: &str, code: &str) -> Result<doma_vault::Asking, Refusal> {
     let asking = open.vault.asking().map_err(refused)?;
-    let gone = "This computer doesn't ask any more, or its code is another one now.";
     let mut asking = asking.into_iter();
     asking
         .find(|asking| asking.computer == name && asking.code == code)
-        .ok_or_else(|| Refusal::Other(gone.into()))
+        .ok_or_else(|| Refusal::Other(OTHER_CODE.into()))
 }
 
 fn computers(open: &Open) -> Result<Reply, Refusal> {
@@ -438,6 +461,9 @@ pub fn hints(open: &Open) -> Vec<Hint> {
             id: Some(id),
             about: About::KnownTo(removed.name.clone()),
         }));
+    }
+    if open.vault.took_a_place() {
+        hints.push(about(About::TookAPlace(open.vault.computer().into())));
     }
     if open.vault.needs_words().unwrap_or_default() {
         hints.push(about(About::NoWords));

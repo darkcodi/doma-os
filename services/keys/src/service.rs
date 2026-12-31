@@ -14,7 +14,7 @@ use crate::shelf::Shelf;
 use crate::slots::{Halves, Key, Slots, Stretched, Unusable, random, seal, unseal};
 use crate::travel;
 use doma_keys::{Event, Feed, Refusal, Runs, Secret, State, Status, Travel};
-use doma_vault::{Drawer, RecoveryKey, Set, Vault, VaultKey};
+use doma_vault::{Access, Drawer, RecoveryKey, Set, Vault, VaultKey};
 use jiff::Timestamp;
 use rustix::fs::FileType;
 use std::collections::VecDeque;
@@ -481,10 +481,18 @@ impl Service {
                 }
                 tracing::info!("The entries of the other computers have arrived.");
             }
+            // Somebody has typed the words here meanwhile, so everything of it comes from the repository. Otherwise each sign-in would say
+            // again that it doesn't open.
+            Err(e) if matches!(people.open.vault.access(), Ok(Access::Allowed { .. })) => {
+                tracing::info!("What the setup has left isn't needed any more: {e}");
+                if let Err(e) = self.disk.remove(disk::ARRIVE) {
+                    tracing::warn!("What the setup has left stays: {e}");
+                }
+            }
             // The file stays, and the owner can type the words here.
             Err(e) => {
                 tracing::warn!("What the setup has left doesn't open: {e}");
-                inside.problem = e.to_string();
+                inside.problem = format!("{e} Type your 24 words under Tools › Computers….");
             }
         }
     }
@@ -1075,13 +1083,18 @@ impl Service {
         };
         inside.problem.clear();
         self.open_all(&mut inside, main.clone(), Some(&words));
+        // The password below can be written down all the same, and that is no answer to why the entries are closed.
+        let problem = inside.problem.clone();
         if let Some(typed) = inside.typed.clone() {
             self.keep_new(&mut inside, typed, &main);
         }
         self.keep_for_the_words(&mut inside);
         match inside.people.is_some() {
             true => Ok(()),
-            false => Err(Refusal::Other(inside.problem.clone())),
+            false => {
+                inside.problem = problem.clone();
+                Err(Refusal::Other(problem))
+            }
         }
     }
 
@@ -1093,7 +1106,9 @@ impl Service {
         were_typed: bool,
     ) -> Result<Key, Refusal> {
         let odd = |e: std::io::Error| Refusal::Other(disk::why(&e));
-        let files = disk::files(&self.disk.path(SET)).map_err(odd)?;
+        let mut files = disk::files(&self.disk.path(SET)).map_err(odd)?;
+        // The set of other computers as a whole can be larger than a file of a set may be.
+        files.remove("found");
         // Before anything is changed.
         match Set::open(&files, words) {
             Ok(_) => {}
@@ -1104,8 +1119,9 @@ impl Service {
             }
             Err(_) => return Err(Refusal::WrongWords),
         }
-        let now = Timestamp::now().as_second();
-        let aside = self.disk.put_aside(now, Some(SET)).map_err(odd)?;
+        // The set stays where it is. With an empty folder, a power cut now would look like a computer that never had anything.
+        let aside = self.disk.put_aside_but(SET, Timestamp::now().as_second());
+        let aside = aside.map_err(odd)?;
         tracing::info!("What no key opens any more is in {}", aside.display());
         inside.saved = None;
         inside.slots = Slots::default();
@@ -1129,7 +1145,7 @@ impl Service {
             }
             inside.saved = None;
             inside.away = Away::default();
-            let aside = self.disk.put_aside(Timestamp::now().as_second(), None);
+            let aside = self.disk.put_aside(Timestamp::now().as_second());
             let aside = aside.map_err(|e| Refusal::Other(disk::why(&e)))?;
             tracing::info!("What nobody could open is in {}", aside.display());
             inside.slots = Slots::default();

@@ -1391,6 +1391,10 @@ impl Core for Fake {
                     return Err(Refusal::WrongWords);
                 }
                 if let Some(inside) = world.inside.take() {
+                    if inside.takes_a_place {
+                        let about = About::TookAPlace(world.status.computer.clone());
+                        world.hints.push(Hint { id: None, about });
+                    }
                     let others = inside.computers.into_iter().map(|name| Computer {
                         name,
                         is_this: false,
@@ -1514,7 +1518,12 @@ impl Core for Fake {
                 }
                 HostKey::Computer(_) => {}
             },
-            Request::WasLost { name } => world.knew(&name),
+            Request::WasLost { name } => {
+                world.knew(&name);
+                world
+                    .hints
+                    .retain(|hint| hint.about != About::TookAPlace(name.clone()));
+            }
             Request::OwnKey { line } => world.own_key = Some(line),
             Request::OldPassword { .. } => {}
             Request::OnePassword(wish) => {
@@ -1527,6 +1536,14 @@ impl Core for Fake {
                     world.changed();
                 }
                 return Ok(Reply::OnePassword(Box::new(state)));
+            }
+            Request::SameCode { code } => {
+                let name = world.status.computer.clone();
+                if !world.asking.contains(&Asking { name, code }) {
+                    let why = "This computer doesn't ask any more, or its code is another one now.";
+                    return Err(Refusal::Other(why.into()));
+                }
+                feed(&mut world.feeds, &Event::Look);
             }
             // Everything else has a method of its own.
             _ => return Err(Refusal::NotForYou),

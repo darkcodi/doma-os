@@ -683,6 +683,31 @@ fn nobody_can_try_many_passwords_or_take_out_everything() {
     );
 }
 
+/// The password was another one in the setup, and the owner types the words here. What the setup has left isn't needed any more, and no
+/// sign-in complains about it.
+#[test]
+fn what_the_setup_has_left_goes_once_the_words_are_typed_here() {
+    let computer = Pc::new();
+    let words = doma_vault::RecoveryKey::generate();
+    let own = std::sync::Arc::new(doma_vault::InMemory::default());
+    let set = computer.folder.path().join("setup");
+    let mut vault = doma_vault::Vault::begin(&set, own.clone(), "pc").unwrap();
+    vault.set_words(&words, 2).unwrap();
+    let packed = vault.pack(&*own, b"amber", 2).unwrap();
+    fs::write(computer.path("arrive"), &packed).unwrap();
+    let service = computer.service();
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    let problem = service.status().problem;
+    assert!(problem.contains("Computers…"), "{problem}");
+    let words = Secret::from(words.words());
+    let typed = ask(&service, Role::Window, Request::Words { words });
+    assert_eq!(typed, Ok(Reply::Done));
+    service.lock();
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    assert_eq!(service.status().problem, "");
+    assert!(!computer.path("arrive").exists());
+}
+
 /// Whoever has closed the window about it knows it. It doesn't come back each time that the screen is unlocked.
 #[test]
 fn what_is_wrong_opens_the_window_once_and_again_only_for_something_new() {
@@ -828,10 +853,13 @@ fn what_is_open_again_isnt_put_aside() {
     assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
 }
 
-/// A full disk or a power cut in the middle must not leave an empty folder. The next sign-in would take that for a new computer, and the words
-/// would find nothing any more.
+/// A disk that gets full while the words repair it must not leave an empty folder. The next sign-in would take that for a new computer, and
+/// the words would find nothing any more.
 #[test]
 fn words_that_come_to_a_full_disk_open_it_once_there_is_room() {
+    if rustix::process::getuid().is_root() {
+        return;
+    }
     let mut computer = Pc::new();
     let service = computer.service();
     sign_in(&service, "amber");
@@ -845,20 +873,24 @@ fn words_that_come_to_a_full_disk_open_it_once_there_is_room() {
     for name in ["slots.json", "slots.last.json", "for-the-words"] {
         fs::remove_file(computer.path(name)).unwrap();
     }
-    // It can be moved and not written, as everything on a full disk: while it is written, its name is too long.
-    let odd = format!("set/entries/{}", "x".repeat(253));
-    fs::write(computer.path(&odd), "").unwrap();
     let service = computer.restarts();
     assert_eq!(sign_in(&service, "amber"), State::Damaged);
-    assert!(matches!(typed(&service), Err(Refusal::Other(_))));
-    assert_eq!(put_aside(&computer), Vec::<std::path::PathBuf>::new());
-
+    let set_takes = |mode| {
+        let mut folders = vec![computer.path("set")];
+        while let Some(folder) = folders.pop() {
+            fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+            let inside = fs::read_dir(folder).unwrap().flatten();
+            folders.extend(inside.map(|one| one.path()).filter(|path| path.is_dir()));
+        }
+    };
+    set_takes(0o500);
+    let full = typed(&service);
+    // With a sentence for the window.
+    assert!(matches!(&full, Err(Refusal::Other(why)) if !why.is_empty()));
+    assert!(!service.status().problem.is_empty());
+    set_takes(0o700);
     let service = computer.restarts();
     assert_eq!(sign_in(&service, "amber"), State::Damaged, "it isn't new");
-    fs::remove_file(computer.path(&odd)).unwrap();
     assert_eq!(typed(&service), Ok(Reply::Done));
     assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
-    // What was there is beside it all the same.
-    let aside = put_aside(&computer);
-    assert!(aside.len() == 1 && aside[0].join("set/entries").exists());
 }
