@@ -293,6 +293,7 @@ impl App for Desk {
                 }
             }
             Msg::Balloon(offer, row) => {
+                tracing::debug!("The balloon ends with {row:?}.");
                 if self
                     .balloon
                     .take_if(|balloon| balloon.offer == offer)
