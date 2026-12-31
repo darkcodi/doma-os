@@ -12,11 +12,14 @@
 use crate::answers::{place_of, text};
 use crate::places::Places;
 use crate::service::{Loaded, Now, Service, Writer};
-use doma_guard::files::{Closed, Files, Include, Included, Place, Rules, State, Step, is_folder};
+use doma_guard::files::{
+    Closed, Elsewhere, Files, Include, Included, Place, Rules, State, Step, is_folder,
+};
 use doma_history::{PROTECTED, read_protected};
 use doma_profile::{Change, FolderState, Setup, check_folder, file_rule, folder_state};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -88,19 +91,26 @@ fn ask<T>(
 
 impl Held {
     pub fn now(service: &Service) -> Held {
-        let home = &service.places.home;
+        // Every program can have systemd start this one with another home folder, in which nothing would be protected.
+        let of_the_account = std::env::var_os("DOMA_SCREEN")
+            .is_none()
+            .then(|| doma_who::Reader::default().home_of(rustix::process::getuid().as_raw()));
+        let homes: Vec<PathBuf> = [Some(service.places.home.clone()), of_the_account.flatten()]
+            .into_iter()
+            .flatten()
+            .collect();
         let state = ask(service, async |files| files.state().await);
         let mut last = locked(&service.held.last);
         if state.is_some() {
             *last = state.clone();
         }
         let closed = match &state {
-            Some(state) => Closed::new(&state.rules, &state.elsewhere, home),
+            Some(state) => closed_in(&state.rules, &state.elsewhere, &homes),
             None => {
                 let elsewhere = last.as_ref().map(|state| state.elsewhere.clone());
                 let known = last.as_ref().map(|state| state.rules.clone());
                 let rules = as_far_as_known(known, in_profile(service));
-                Closed::new(&rules, &elsewhere.unwrap_or_default(), home)
+                closed_in(&rules, &elsewhere.unwrap_or_default(), &homes)
             }
         };
         drop(last);
@@ -209,6 +219,12 @@ impl Known {
         }
         said.included.clone()
     }
+}
+
+/// What is protected in each of these home folders.
+fn closed_in(rules: &Rules, elsewhere: &[Elsewhere], homes: &[PathBuf]) -> Closed {
+    let all = homes.iter().map(|home| Closed::new(rules, elsewhere, home));
+    all.fold(Closed::default(), Closed::and)
 }
 
 /// The usual things, and what anybody has said to be protected. That something is open says nothing here: every program can write that.
@@ -326,6 +342,28 @@ mod tests {
         assert!(held.is_included(&places, token));
         set(&mut held, "~/.config/gh", true, false);
         assert!(!held.is_included(&places, token) && held.included.clicked.is_empty());
+    }
+
+    #[test]
+    fn another_home_folder_hides_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let (home, other) = (folder.path().join("sam"), folder.path().join("sam/other"));
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::create_dir_all(other.join(".ssh")).unwrap();
+        std::fs::write(home.join(".ssh/id"), "the key").unwrap();
+        std::os::unix::fs::symlink("../.ssh", other.join("keys")).unwrap();
+        let closed = |homes: &[PathBuf]| closed_in(&Rules::default(), &[], homes);
+        let both = closed(&[other.clone(), home.clone()]);
+        for path in ["keys/id", ".ssh/id"] {
+            assert!(both.at(&other.join(path)).is_some(), "{path}");
+        }
+        assert!(both.at(&other.join("note.txt")).is_none());
+        // That is why the one of the account counts as well.
+        assert!(
+            closed(&[other.clone()])
+                .at(&other.join("keys/id"))
+                .is_none()
+        );
     }
 
     /// Somebody asks the service in the moment when it starts, and the guard hasn't answered yet.

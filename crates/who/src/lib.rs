@@ -203,6 +203,17 @@ impl Reader {
             .is_some_and(|stat| stat.start == start && !stat.has_ended())
     }
 
+    /// The home folder of an account, from the list of users, which nobody but root can change. It is beside `proc`.
+    pub fn home_of(&self, user: u32) -> Option<PathBuf> {
+        let list = fs::read_to_string(self.proc.with_file_name("etc/passwd")).ok()?;
+        // `sam:x:1000:100:Sam:/home/sam:/bin/bash`
+        list.lines().find_map(|line| {
+            let words: Vec<&str> = line.split(':').collect();
+            let is_it = words.get(2)?.parse() == Ok(user);
+            words.get(5).filter(|_| is_it).map(PathBuf::from)
+        })
+    }
+
     /// The last part of its group of the kernel: `app-doma-firefox-4123.scope`, or `doma-notifications.service`.
     pub fn unit(&self, pid: i32) -> String {
         let group = fs::read_to_string(self.folder(pid).join("cgroup")).unwrap_or_default();
@@ -297,7 +308,8 @@ impl Reader {
         let mut lines = environment.split(|byte| *byte == 0);
         let is_changed = lines.clone().any(|line| line.starts_with(b"LD_"));
         let has_other_tools = lines.clone().any(|line| line.starts_with(b"DOMA_ROOM"));
-        let is_at_home = lines.all(|line| is_usual(line, program.user));
+        let home = self.home_of(program.user);
+        let is_at_home = lines.all(|line| is_usual(line, program.user, home.as_deref()));
         Program {
             unit: self.unit(program.pid),
             is_at_home,
@@ -441,8 +453,9 @@ fn user(folder: &Path) -> Option<u32> {
     Some(real.max(now))
 }
 
-/// Whether a line of an environment leads to nothing but the desktop, the bus and the folder of this user.
-fn is_usual(line: &[u8], user: u32) -> bool {
+/// Whether a line of an environment leads to nothing but the desktop, the bus and the folders of this user. With another home folder, a service
+/// would take the files there for the owner's, and the protected ones for something else.
+fn is_usual(line: &[u8], user: u32, home: Option<&Path>) -> bool {
     let line = String::from_utf8_lossy(line);
     let Some((name, value)) = line.split_once('=') else {
         return true;
@@ -459,7 +472,13 @@ fn is_usual(line: &[u8], user: u32) -> bool {
             let name = private.unwrap_or(value);
             name.starts_with("wayland-") && !name.contains('/')
         }
-        "WAYLAND_SOCKET" | "DBUS_SYSTEM_BUS_ADDRESS" | "DOMA_SCREEN" | "DOMA_FOREIGN" => false,
+        "HOME" => home == Some(Path::new(value)),
+        "WAYLAND_SOCKET"
+        | "DBUS_SYSTEM_BUS_ADDRESS"
+        | "DOMA_SCREEN"
+        | "DOMA_FOREIGN"
+        | "DOMA_PROFILE"
+        | "DOMA_STATE" => false,
         _ => true,
     }
 }

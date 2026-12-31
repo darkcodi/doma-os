@@ -139,6 +139,13 @@ impl Closed {
         }
     }
 
+    /// Both of them. For a program that works in another home folder than that of its account.
+    pub fn and(mut self, other: Closed) -> Closed {
+        self.places.extend(other.places);
+        self.other_names = Mutex::new(None);
+        self
+    }
+
     /// The place that a file or folder with this whole path belongs to, also if it isn't there yet. If it is a link, this is about the link.
     pub fn at(&self, path: &Path) -> Option<&Place> {
         if self.places.is_empty() {

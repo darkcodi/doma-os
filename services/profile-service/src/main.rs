@@ -75,12 +75,16 @@ fn leave_doma_keys_alone() {
 fn serve(line: Line) -> Result<()> {
     let here = Places::here()?;
     let on_a_screen = std::env::var_os("DOMA_SCREEN").and(here.home.parent());
-    let system = line
-        .system
-        .or(on_a_screen.map(|folder| folder.join("system")));
+    // For the owner's session, there is one system. Everybody can have systemd start this program with other words, and it copies from there.
+    let is_named = on_a_screen.is_some() || line.instead.is_some();
+    let system = line.system.filter(|_| is_named);
+    let system = system.or(on_a_screen.map(|folder| folder.join("system")));
     let places = Places {
         system: system.unwrap_or_else(|| here.system.clone()),
-        about: line.about,
+        about: match is_named {
+            true => line.about,
+            false => here.about.clone(),
+        },
         ..here
     };
     if let Some(Instead::Arrive { patience }) = line.instead {
