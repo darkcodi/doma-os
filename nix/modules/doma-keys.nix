@@ -160,7 +160,7 @@ in
           RestrictAddressFamilies = "AF_UNIX";
           RestrictNamespaces = true;
           RestrictRealtime = true;
-          RestrictSUIDSGID = true;
+          # Not `RestrictSUIDSGID`: it turns off `openat2`, with which `crates/secrets` opens its files. Nobody in here has rights to give away.
           SystemCallArchitectures = "native";
           SystemCallErrorNumber = "EPERM";
           SystemCallFilter = [

@@ -14,6 +14,7 @@
 //! ```
 
 pub mod content;
+pub mod one_password;
 mod wish;
 
 use crate::core::{Core, Feed, OldFile, Values};
@@ -88,6 +89,10 @@ impl Item {
             values.insert(0, (at, on.into(), value));
             values.truncate(11);
         }
+    }
+
+    pub(crate) fn is_called(&self, title: &str) -> bool {
+        self.plain(field::TITLE) == title
     }
 
     fn names(&self) -> impl Iterator<Item = &String> {
@@ -176,6 +181,7 @@ struct World {
     /// How often somebody has handed one over.
     drafts: usize,
     only_i_read_it: bool,
+    one_password: crate::one_password::OnePassword,
     /// The set of another computer, before this one belongs to it.
     inside: Option<Inside>,
     at_host: AtHost,
@@ -207,7 +213,7 @@ impl Fake {
             apps_open: true,
             computer: "pc".into(),
             travel: Travel::NoWords,
-            problem: String::new(),
+            ..Status::default()
         };
         fake
     }
@@ -1362,6 +1368,17 @@ impl Core for Fake {
             Request::WasLost { name } => world.knew(&name),
             Request::OwnKey { line } => world.own_key = Some(line),
             Request::OldPassword { .. } => {}
+            Request::OnePassword(wish) => {
+                let now = world.now();
+                let only_looks = wish == crate::one_password::Wish::State;
+                one_password::answer(&mut world.one_password, wish, now)?;
+                world.status.one_password = world.one_password.now.standing();
+                let state = world.one_password.clone();
+                if !only_looks {
+                    world.changed();
+                }
+                return Ok(Reply::OnePassword(Box::new(state)));
+            }
             // Everything else has a method of its own.
             _ => return Err(Refusal::NotForYou),
         }

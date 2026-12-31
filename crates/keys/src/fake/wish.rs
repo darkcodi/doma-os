@@ -21,6 +21,8 @@ pub const WISHES: &str = "\
   save                                   The balloon after a sign-in at npmjs.com
   passkey WHAT                           The window for a passkey: use, make, has or unlock
   unanswered                             Claude Code wanted to push, and nobody was there
+  1password STATE                        off, fetches, begins, code, password, first, same, looks, asks, no-network, too-many or
+                                         changed-more
   add TITLE                              An entry comes from the other computer";
 
 impl Fake {
@@ -110,6 +112,7 @@ impl Fake {
                 "sam",
                 vec![Choice::new(What::Save), Choice::new(What::NotForThisSite)],
             ),
+            ("1password", state) => self.one_password_wish(state).ok_or_else(odd)?,
             ("add", title) if !title.is_empty() => {
                 self.add(NewEntry::login(
                     title,

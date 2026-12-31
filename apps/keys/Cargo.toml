@@ -29,6 +29,7 @@ doma-key-programs.workspace = true
 doma-keys.workspace = true
 doma-portal = { path = "../../services/portal" }
 doma-profile.workspace = true
+doma-secrets.workspace = true
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
