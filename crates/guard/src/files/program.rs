@@ -34,12 +34,16 @@ pub struct InStore {
     pub file: String,
 }
 
+/// What stands before the name of each finished program of Doma, because Nix only puts it together (`nix/archives/artifacts.nix`).
+const FINISHED: &str = "doma-assemble-";
+
 impl InStore {
     pub fn of(path: &Path) -> Option<InStore> {
         let rest = path.to_str()?.strip_prefix("/nix/store/")?;
         let (item, file) = rest.split_once('/')?;
         let (hash, name) = item.split_at_checked(32)?;
         let name = name.strip_prefix('-')?;
+        let name = name.strip_prefix(FINISHED).unwrap_or(name);
         if !hash.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return None;
         }
@@ -402,6 +406,10 @@ mod tests {
             (
                 "doma-notepad-0.3.0/bin/doma-notepad",
                 "doma-notepad:bin/doma-notepad",
+            ),
+            (
+                "doma-assemble-doma-portal/bin/doma-portal",
+                "doma-portal:bin/doma-portal",
             ),
             ("tool/bin/tool", "tool:bin/tool"),
         ] {
