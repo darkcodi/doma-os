@@ -1709,9 +1709,7 @@ async fn only_the_locally_bound_setup_reaches_the_generated_flake() {
     assert!(doma_profile::local_profile(&checkout, &local).is_err());
 }
 
-#[tokio::test]
-async fn a_new_folder_without_installed_inputs_never_falls_back_to_nix_rust() {
-    let computer = Computer::started().await;
+fn folder_snapshots(computer: &Computer) -> (doma_snapshot::Snapshot, doma_snapshot::Snapshot) {
     let profile = doma_snapshot::Source::Folder {
         path: computer.path("profile"),
         entry: None,
@@ -1731,6 +1729,63 @@ async fn a_new_folder_without_installed_inputs_never_falls_back_to_nix_rust() {
     fs::write(build.join("nix/archives/artifacts.nix"), "{ }").unwrap();
     let modern = freeze();
     assert_ne!(old.id, modern.id);
+    (old, modern)
+}
+
+#[tokio::test]
+async fn activate_reuses_only_the_exact_guarded_folder_build() {
+    use doma_activation_helper::helper::folder_id;
+    use sha2::{Digest, Sha256};
+    let computer = Computer::started().await;
+    let (_, snapshot) = folder_snapshots(&computer);
+    // The first Folder build is ready, but the old release is still running.
+    let system = computer.path(&format!("store/{:032}-nixos-system-folder", 3));
+    fs::rename(computer.path("next"), &system).unwrap();
+    let doma = system.join("doma");
+    fs::create_dir_all(doma.join("folder-programs")).unwrap();
+    fs::copy(
+        snapshot.folder.join("snapshot.json"),
+        doma.join("snapshot.json"),
+    )
+    .unwrap();
+    let id = folder_id(&prepared_id(&snapshot.id, &machine()).unwrap());
+    let link = computer.path("state/prepared").join(&id);
+    symlink(&system, &link).unwrap();
+    let record = serde_json::json!({
+        "snapshot": snapshot.id,
+        "machine": hex::encode(Sha256::digest(machine().to_json().unwrap())),
+        "system": system,
+        "made": jiff::Timestamp::now(),
+    });
+    let save = |record: &serde_json::Value| {
+        fs::write(link.with_extension("json"), record.to_string()).unwrap();
+    };
+    save(&record);
+    assert!(computer.prepare(&snapshot).await.is_err());
+    fs::create_dir(doma.join("apps")).unwrap();
+    for key in ["snapshot", "machine", "passwords"] {
+        let mut stale = record.clone();
+        stale[key] = "different".into();
+        save(&stale);
+        assert!(computer.prepare(&snapshot).await.is_err(), "{key}");
+    }
+    save(&record);
+    let prepared = computer.prepare(&snapshot).await.unwrap();
+    assert_eq!(prepared.id, id);
+    assert_eq!(Path::new(&prepared.system), system);
+    assert!(
+        computer
+            .calls()
+            .iter()
+            .all(|call| !call.starts_with("nix "))
+    );
+    assert_eq!(computer.running(), "first");
+}
+
+#[tokio::test]
+async fn a_new_folder_without_installed_inputs_never_falls_back_to_nix_rust() {
+    let computer = Computer::started().await;
+    let (old, modern) = folder_snapshots(&computer);
     let (_, why) = error(computer.prepare(&modern).await);
     assert!(why.contains("enable Build server"), "{why}");
     assert!(computer.calls().is_empty());

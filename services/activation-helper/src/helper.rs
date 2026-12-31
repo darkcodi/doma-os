@@ -245,23 +245,32 @@ impl Helper {
             Ok((snapshot, claimed, machine, passwords))
         })
         .await?;
-        let mut id = prepared_id_with(&claimed, &machine, passwords.as_ref())?;
-        if exchange.is_some() {
-            id = folder_id(&id);
-        }
-        begin(&id);
-
+        let id = prepared_id_with(&claimed, &machine, passwords.as_ref())?;
         let turn = self.turn(&id).await;
         let _turn = turn.lock().await;
         let machine_hash = files::sha256(&machine.to_json()?);
         let passwords_hash = hash_of(passwords.as_ref())?;
-        let known = self.record(&id).filter(|record| {
+        let matches = |record: &Record| {
             record.snapshot == claimed
                 && record.machine == machine_hash
                 && record.passwords == passwords_hash
                 && record.system.exists()
-                && (exchange.is_none() || record.system.join("doma/apps").exists())
+        };
+        // Activate and History ask again without a server connection. Reuse the
+        // guarded result under its own ID, before looking at the running system.
+        // A server request can never use an ordinary build in the other direction.
+        let server_id = folder_id(&id);
+        let server = self.record(&server_id).filter(matches).filter(|record| {
+            let doma = record.system.join("doma");
+            doma.join("apps").exists() && doma.join(crate::folder::PROGRAM_DIR).is_dir()
         });
+        let (id, known) = if exchange.is_some() || server.is_some() {
+            (server_id, server)
+        } else {
+            let ordinary = self.record(&id).filter(matches);
+            (id, ordinary)
+        };
+        begin(&id);
         let system = match known {
             Some(record) => record.system,
             None => {
@@ -371,6 +380,8 @@ impl Helper {
     }
 
     async fn turn(&self, id: &str) -> Arc<Mutex<()>> {
+        // Both names can be consulted by one request, including while tidying.
+        let id = id.strip_suffix("-server").unwrap_or(id);
         let mut turns = self.turns.lock().await;
         turns.retain(|_, turn| turn.strong_count() > 0);
         if let Some(turn) = turns.get(id).and_then(Weak::upgrade) {
