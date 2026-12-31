@@ -294,18 +294,22 @@ in
     system:
     let
       names = lib.remove "finished-programs" (lib.attrNames inputs.self.checks.${system});
+      # VM tests run only for an x.y.0 (docs/DEVELOPMENT.md, "Preparing a release locally"). A patch has its version only
+      # in the list of programs.
+      inherit (buildFor.${system}) artifacts;
+      isPatch = !lib.hasSuffix ".0" artifacts.version;
+      sorted = lib.partition (lib.hasPrefix "vm-") names;
       release =
-        if buildFor.${system}.artifacts == null || builtins.pathExists ./programs.json then
+        if artifacts == null || builtins.pathExists ./programs.json then
           null
         else
-          lib.filter (name: !lib.hasPrefix "vm-" name) names
-          ++ [
-            "vm-boot-fallback"
-            "vm-boot-hang"
-            "vm-boot-menu"
-            "vm-unlock"
-          ];
-      runner = description: checks: {
+          sorted.wrong ++ lib.optionals (!isPatch) sorted.right;
+      releaseNote =
+        if isPatch then
+          "Doma ${artifacts.version} is a patch, so no VM test runs."
+        else
+          "Doma ${artifacts.version} is an x.y.0, so all ${toString (lib.length sorted.right)} VM tests run at the end, one at a time.";
+      runner = description: note: checks: {
         type = "app";
         meta = { inherit description; };
         program = lib.getExe (
@@ -318,7 +322,8 @@ in
                   exit 1
                 ''
               else
-                ''
+                lib.optionalString (note != null) "echo ${lib.escapeShellArg note}\n"
+                + ''
                   failed=()
                   for name in ${lib.escapeShellArgs (checks ++ [ "finished-programs" ])}; do
                     echo "== $name"
@@ -340,8 +345,8 @@ in
       };
     in
     {
-      check = runner "Runs every check of Doma" names;
-      check-release = runner "Runs the checks for a release of Doma" release;
+      check = runner "Runs every check of Doma" null names;
+      check-release = runner "Runs the checks for a release of Doma" releaseNote release;
     }
   );
 
