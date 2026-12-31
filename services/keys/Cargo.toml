@@ -16,6 +16,7 @@ doma-guard.workspace = true
 doma-key-programs.workspace = true
 doma-keys.workspace = true
 doma-log.workspace = true
+doma-secrets.workspace = true
 doma-vault.workspace = true
 doma-who.workspace = true
 base64 = "0.23"
@@ -47,5 +48,4 @@ rustix = { workspace = true, features = ["pty", "stdio"] }
 doma-guard = { workspace = true, features = ["fake"] }
 doma-key-import.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }
-doma-secrets.workspace = true
 tempfile.workspace = true

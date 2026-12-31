@@ -56,8 +56,8 @@ pub use entry::{
 };
 pub use generate::{Recipe, generate};
 pub use request::{
-    Bytes, Compared, Event, Exported, Files, Find, How, Kept, Name, Reason, Refusal, Reply,
-    Request, Wants,
+    AtHost, Bytes, COPY_START, Compared, Event, Exported, Files, Find, GoneComputer, HostKey, How,
+    Inside, Kept, Name, Paper, Reason, Refusal, Reply, Request, Wants, is_a_copy,
 };
 pub use rights::{Asker, Free, May, ROLES, Role, may};
 pub use secret::Secret;

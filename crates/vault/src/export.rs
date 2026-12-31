@@ -1,44 +1,60 @@
 //! Everything in one file, so that nobody is caught here.
 
 use crate::entry::Entry;
-use crate::{Error, Result, Vault};
+use crate::set::{Set, is_entry};
+use crate::{Error, Files, Imported, Result, Vault};
+use doma_keys::{Bytes, COPY_START};
 use doma_secrets::RecoveryKey;
-use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
-/// What an encrypted copy has, by the names of the entries.
-pub type Copied = BTreeMap<String, Entry>;
-
 impl Vault {
-    /// A copy that only the 24 words open, for a USB drive. Needs no password of its own. The program `age` opens it as
-    /// well, and then it is JSON.
-    pub fn sealed_copy(&self) -> Result<Vec<u8>> {
-        let all: BTreeMap<&str, &Entry> = self.entries().collect();
-        let text = Zeroizing::new(
-            serde_json::to_vec(&all)
-                .map_err(|e| Error::Other(format!("The copy can't be written: {e}.")))?,
-        );
-        Ok(self.secrets().encrypt_for_recovery(&text)?)
+    /// The whole set in one file, for a USB drive. Only the 24 words open it, and it needs no password of its own. Everything in it is
+    /// signed as in the repository, so nobody can swap it for one that sends a login somewhere else.
+    pub fn sealed_copy(&self, now: u64) -> Result<Vec<u8>> {
+        let files = self.set(now)?.ok_or_else(|| {
+            Error::Other(
+                "Type your 24 words first. Without them, nobody could open the copy.".into(),
+            )
+        })?;
+        Ok(copy_of(files))
     }
 
-    /// Opens a copy with the 24 words.
-    pub fn open_copy(file: &[u8], recovery: &RecoveryKey) -> Result<Copied> {
-        serde_json::from_slice(&recovery.open(file)?)
-            .map_err(|e| Error::Other(format!("This copy can't be read: {e}.")))
-    }
-
-    /// Takes in a copy. What is here already becomes one with it, so an old copy undoes nothing.
-    pub fn take_in_copy(&mut self, copy: Copied) -> Result<()> {
-        for (name, theirs) in copy {
-            let both = match self.get(&name) {
-                Some(mine) => mine.merge(&theirs),
-                None => theirs,
+    /// Takes in a copy with the 24 words that it was made with. What is here already becomes one with it, so an old copy undoes nothing, and
+    /// what was deleted here stays deleted.
+    pub fn take_in_copy(
+        &mut self,
+        file: &[u8],
+        recovery: &RecoveryKey,
+        now: u64,
+    ) -> Result<Imported> {
+        let set = Set::open(&files_of(file)?, recovery)?;
+        if !set.is_vouched {
+            return Err(Error::Other(
+                "None of your computers has made this copy. Doma leaves it alone.".into(),
+            ));
+        }
+        let mut done = Imported::default();
+        let mut new = Vec::new();
+        for (path, theirs) in set.entries {
+            let shows = crate::is_there(&theirs);
+            let mine = self.get(&path);
+            let both = mine.map_or_else(|| theirs.clone(), |mine| mine.merge(&theirs));
+            let count = match mine {
+                None => &mut done.new,
+                Some(mine) if mine.deleted().is_some() && both.deleted().is_some() => {
+                    &mut done.deleted
+                }
+                Some(mine) if *mine == both => &mut done.same,
+                Some(_) => &mut done.changed,
             };
-            if self.get(&name) != Some(&both) {
-                self.put(name, both)?;
+            *count += usize::from(shows);
+            if mine != Some(&both) {
+                new.push(self.kept(path, both)?);
             }
         }
-        Ok(())
+        self.put_kept(new)?;
+        self.settle(now)?;
+        Ok(done)
     }
 
     /// The logins as a table for other password managers, with the columns that 1Password, Bitwarden, KeePassXC and the
@@ -57,6 +73,28 @@ impl Vault {
         }
         (table(&entries), left_out)
     }
+}
+
+/// A set as one file.
+pub(crate) fn copy_of(files: Files) -> Vec<u8> {
+    let files = files.into_iter().map(|(path, file)| (path, Bytes(file)));
+    let files = doma_keys::Files(files.collect());
+    let mut copy = COPY_START.to_vec();
+    // It can only fail for what isn't in there, such as a map without texts for names.
+    copy.extend(serde_json::to_vec(&files).unwrap_or_default());
+    copy
+}
+
+pub(crate) fn files_of(copy: &[u8]) -> Result<Files> {
+    let wrong = || Error::Other("This isn't an encrypted copy of Doma Keys.".into());
+    let files = copy.strip_prefix(COPY_START).ok_or_else(wrong)?;
+    let damaged = |_| Error::Other("This copy is damaged.".into());
+    let files: doma_keys::Files = serde_json::from_slice(files).map_err(damaged)?;
+    let known = |path: &str| {
+        is_entry(path) || [crate::set::KEYS, crate::set::KEY, crate::set::MARK].contains(&path)
+    };
+    let files = files.0.into_iter().filter(|(path, _)| known(path));
+    Ok(files.map(|(path, file)| (path, file.0)).collect())
 }
 
 /// These entries as a table.

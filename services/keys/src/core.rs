@@ -5,7 +5,6 @@
 //! still.
 
 use crate::away::Away;
-use crate::later::{EntryLater, KeyLater};
 use crate::service::{Inside, Service, Typer, now, refused};
 use crate::{checks, disk, travel};
 use doma_guard::Answer;
@@ -59,6 +58,8 @@ pub struct Here {
     pub draft: Option<Secret>,
     /// The recovery key that opens the main key, by its name. Empty before the 24 words.
     pub for_the_words: String,
+    /// What this computer and the repository have to do with each other.
+    pub travel: travel::Carried,
 }
 
 /// `entries/0/123…`, the name of this entry in the vault.
@@ -77,11 +78,6 @@ fn time(at: &Stamp) -> Timestamp {
     let time = i64::try_from(at.time).ok();
     let time = time.and_then(|time| Timestamp::from_millisecond(time).ok());
     time.unwrap_or(Timestamp::MAX)
-}
-
-/// Those that only `doma-vault` itself reads, such as which computers were removed.
-fn is_for_people(entry: &Entry) -> bool {
-    entry.kind != "removed-computer"
 }
 
 impl Open {
@@ -104,11 +100,7 @@ impl Open {
     /// All of them, also deleted ones as long as they can come back.
     pub fn rows(&self) -> Vec<Row> {
         let entries = self.vault.entries();
-        let there = entries.filter(|(_, entry)| {
-            let is_gone =
-                entry.deleted().is_some() && entry.names().all(|name| name == field::FROM);
-            is_for_people(entry) && !is_gone
-        });
+        let there = entries.filter(|(_, entry)| !entry.is_erased());
         there.filter_map(|(path, _)| self.row(&id(path)?)).collect()
     }
 
@@ -425,19 +417,30 @@ impl Service {
         // These only look.
         let only_reads = matches!(
             request,
-            Request::Computers | Request::GitKey | Request::LeakQuestions | Request::Export { .. }
+            Request::Computers
+                | Request::GitKey
+                | Request::AtHost
+                | Request::LookInside { .. }
+                | Request::LeakQuestions
+                | Request::Export { .. }
         );
         let sends = matches!(
             request,
             Request::Import { .. }
                 | Request::BringCopy { .. }
-                | Request::LetIn { .. }
                 | Request::SendAway { .. }
                 | Request::RemoveComputer { .. }
+                | Request::NewWords { .. }
+                | Request::WasLost { .. }
+                | Request::IsAtHost { .. }
         );
         let looks = matches!(
             request,
-            Request::Words { .. } | Request::AskToEnter | Request::OnlyIReadIt { .. }
+            Request::Words { .. }
+                | Request::AskToEnter
+                | Request::OnlyIReadIt { .. }
+                // Somebody is waiting at the other screen.
+                | Request::LetIn { .. }
         );
         let reply = {
             let mut inside = self.inside();
@@ -988,11 +991,7 @@ impl Core for Service {
                         inside.row(id)?.deleted.ok_or(Refusal::NoSuchEntry)?;
                     }
                 }
-                self.each(
-                    &ids,
-                    |entry, at| entry.erase(at),
-                    |saved, id| saved.erase(id),
-                )?;
+                self.each(&ids, |entry, _| entry.erase(), |saved, id| saved.erase(id))?;
                 self.tell_change();
                 Ok(Reply::Done)
             }
@@ -1074,11 +1073,21 @@ impl Core for Service {
             | Request::Leaked { .. }
             | Request::Import { .. }
             | Request::Export { .. } => self.with_open(request, checks::more),
+            // What was sealed for the way before it was locked.
+            Request::Exchange { .. } | Request::Sent { .. } if self.inside().people.is_none() => {
+                self.inside().away.travel.answer(request)
+            }
             Request::Exchange { .. }
             | Request::Sent { .. }
             | Request::Stays { .. }
+            | Request::OwnKey { .. }
             | Request::Computers
+            | Request::LookInside { .. }
             | Request::Words { .. }
+            | Request::NewWords { .. }
+            | Request::WasLost { .. }
+            | Request::AtHost
+            | Request::IsAtHost { .. }
             | Request::AskToEnter
             | Request::LetIn { .. }
             | Request::SendAway { .. }

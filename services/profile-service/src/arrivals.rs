@@ -402,6 +402,7 @@ pub async fn follow(service: Arc<Service>) {
                     missed = look_quietly(&service).await;
                     apps::network_changed(&service).await;
                     service.automatic.retry();
+                    service.carrier.woke_up();
                 }
             }
             Some(Ok(message)) = networks.next() => {
@@ -412,6 +413,7 @@ pub async fn follow(service: Arc<Service>) {
                     }
                     apps::network_changed(&service).await;
                     service.automatic.retry();
+                    service.carrier.retry();
                 }
             }
             else => return,

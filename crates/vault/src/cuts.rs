@@ -1,0 +1,344 @@
+//! The power fails after each file that an operation writes, one after the other. Afterwards the computer starts again with what is on the
+//! disk, and nothing may be lost or closed.
+
+use crate::entry::{Entry, Stamp};
+use crate::{Access, Drawer, Files, InMemory, RecoveryKey, Vault};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+use zeroize::Zeroizing;
+
+const START: u64 = 1_800_000_000_000;
+
+/// What only one computer has. It can't write without power either.
+#[derive(Default)]
+struct OwnDisk(InMemory);
+
+impl Drawer for OwnDisk {
+    fn read(&self, name: &str) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+        self.0.read(name)
+    }
+
+    fn write(&self, name: &str, content: &[u8]) -> io::Result<()> {
+        doma_secrets::stops::step()?;
+        self.0.write(name, content)
+    }
+}
+
+const FILES: [&str; 4] = ["computer", "trusts", "vault-key", "seen"];
+
+struct Computer {
+    folder: PathBuf,
+    own: Arc<OwnDisk>,
+    name: &'static str,
+}
+
+impl Computer {
+    fn new(dir: &Path, name: &'static str) -> Computer {
+        let computer = Computer {
+            folder: dir.join(name),
+            own: Arc::default(),
+            name,
+        };
+        drop(computer.begin());
+        computer
+    }
+
+    fn begin(&self) -> Vault {
+        Vault::begin(&self.folder, self.own.clone(), self.name).unwrap()
+    }
+
+    /// The same disk once more.
+    fn copy(&self, to: &Path) -> Computer {
+        let own = OwnDisk::default();
+        for name in FILES {
+            if let Some(content) = self.own.read(name).unwrap() {
+                own.write(name, &content).unwrap();
+            }
+        }
+        let folder = to.join(self.name);
+        copy(&self.folder, &folder);
+        Computer {
+            folder,
+            own: Arc::new(own),
+            name: self.name,
+        }
+    }
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for file in std::fs::read_dir(from).unwrap().flatten() {
+        let to = to.join(file.file_name());
+        match file.file_type().unwrap().is_dir() {
+            true => copy(&file.path(), &to),
+            false => drop(std::fs::copy(file.path(), to).unwrap()),
+        }
+    }
+}
+
+fn add(vault: &mut Vault, title: &str) -> String {
+    let at = Stamp {
+        time: START,
+        by: vault.computer().into(),
+    };
+    let mut entry = Entry::new("login", at.clone());
+    entry.set("title", Some(title), at.clone());
+    entry.set("password", Some(title), at);
+    vault.add(entry).unwrap()
+}
+
+/// Both computers exchange until nothing is left to say, and then both have exactly these.
+fn comes_together(pc: &mut Vault, laptop: &mut Vault, mut there: Files, titles: &[&str]) {
+    for _ in 0..6 {
+        for vault in [&mut *pc, &mut *laptop] {
+            vault.take_in(&there, START + 9).unwrap();
+            if let Some(files) = vault.to_send(&there, START + 9).unwrap() {
+                vault.sent(&files).unwrap();
+                there = files;
+            }
+        }
+    }
+    for vault in [&*pc, &*laptop] {
+        let mut found: Vec<&str> = vault
+            .entries()
+            .filter_map(|(_, entry)| entry.get("title"))
+            .collect();
+        found.sort_unstable();
+        assert_eq!(found, titles, "{}", vault.computer());
+        assert_eq!(vault.unreadable(), 0);
+        assert!(vault.is_together().unwrap(), "{}", vault.computer());
+    }
+}
+
+/// Runs `act` on copies of this computer, with a cut after one file, after two and so on, until it gets through. `then` looks at what is
+/// there afterwards.
+fn cut_everywhere(
+    start: &Computer,
+    act: impl Fn(&mut Vault) -> crate::Result<()>,
+    then: impl Fn(&Computer, bool),
+) {
+    for files in 0.. {
+        assert!(files < 60, "it never ends");
+        let dir = tempfile::tempdir().unwrap();
+        let computer = start.copy(dir.path());
+        let mut vault = computer.begin();
+        doma_secrets::stops::after(Some(files));
+        let done = act(&mut vault);
+        doma_secrets::stops::after(None);
+        drop(vault);
+        then(&computer, done.is_ok());
+        if done.is_ok() {
+            assert!(files > 1, "it writes something");
+            return;
+        }
+    }
+}
+
+static WORDS: LazyLock<RecoveryKey> = LazyLock::new(RecoveryKey::generate);
+
+/// Two computers with one entry each and a set in the repository.
+fn two(dir: &Path) -> (Computer, Computer, Files) {
+    let (pc, laptop) = (Computer::new(dir, "pc"), Computer::new(dir, "laptop"));
+    let mut vault = pc.begin();
+    vault.set_words(&WORDS, START).unwrap();
+    add(&mut vault, "GitHub");
+    add(&mut vault, "Router");
+    let there = vault.to_send(&Files::new(), START).unwrap().unwrap();
+    vault.sent(&there).unwrap();
+    let mut other = laptop.begin();
+    other.enter(Some(&WORDS), &there, START).unwrap();
+    let there = other.to_send(&there, START).unwrap().unwrap();
+    other.sent(&there).unwrap();
+    vault.take_in(&there, START).unwrap();
+    (pc, laptop, there)
+}
+
+#[test]
+fn the_first_beginning() {
+    for files in 0..9 {
+        let dir = tempfile::tempdir().unwrap();
+        let (folder, own) = (dir.path().join("pc"), Arc::new(OwnDisk::default()));
+        doma_secrets::stops::after(Some(files));
+        let begun = Vault::begin(&folder, own.clone(), "pc").and_then(|mut vault| {
+            let at = Stamp {
+                time: START,
+                by: "pc".into(),
+            };
+            vault.add(Entry::new("login", at))
+        });
+        doma_secrets::stops::after(None);
+        // Whoever was told that it is saved finds it again.
+        let after = Vault::begin(&folder, own, "pc").unwrap();
+        assert_eq!(after.entries().count(), usize::from(begun.is_ok()));
+        assert_eq!(after.unreadable(), 0);
+        if begun.is_ok() {
+            return;
+        }
+    }
+    panic!("it never ends");
+}
+
+#[test]
+fn typing_the_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Computer::new(dir.path(), "pc");
+    add(&mut pc.begin(), "GitHub");
+    cut_everywhere(
+        &pc,
+        |vault| vault.set_words(&WORDS, START),
+        |computer, is_done| {
+            let mut vault = computer.begin();
+            assert_eq!(vault.entries().count(), 1);
+            if vault.access().unwrap() == Access::NotSetUp {
+                assert!(!is_done);
+                vault.set_words(&WORDS, START).unwrap();
+            } else if !is_done {
+                // Typed once more, they finish it.
+                vault.vouch(&WORDS, START).unwrap();
+            }
+            let there = vault.to_send(&Files::new(), START).unwrap().unwrap();
+            let set = crate::Set::open(&there, &WORDS).unwrap();
+            assert!(set.is_vouched && set.count() == 1);
+        },
+    );
+}
+
+#[test]
+fn coming_in_with_the_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, _, there) = two(dir.path());
+    let new = Computer::new(dir.path(), "new");
+    add(&mut new.begin(), "Own");
+    cut_everywhere(
+        &new,
+        |vault| vault.enter(Some(&WORDS), &there, START + 5).map(drop),
+        |computer, is_done| {
+            let mut vault = computer.begin();
+            // What it had before is there in any case.
+            let own = |(_, entry): (&str, &Entry)| entry.get("title") == Some("Own");
+            assert!(vault.entries().any(own));
+            if !is_done {
+                vault.enter(Some(&WORDS), &there, START + 6).unwrap();
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let pc = pc.copy(dir.path());
+            let titles = ["GitHub", "Own", "Router"];
+            comes_together(&mut pc.begin(), &mut vault, there.clone(), &titles);
+        },
+    );
+}
+
+#[test]
+fn removing_a_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    let third = Computer::new(dir.path(), "third");
+    let mut vault = third.begin();
+    vault.enter(Some(&WORDS), &there, START).unwrap();
+    let there = vault.to_send(&there, START).unwrap().unwrap();
+    vault.sent(&there).unwrap();
+    pc.begin().take_in(&there, START).unwrap();
+    for with_words in [false, true] {
+        let words = with_words.then_some(&*WORDS);
+        cut_everywhere(
+            &pc,
+            |vault| vault.remove_computer("laptop", words, START + 5),
+            |computer, is_done| {
+                let mut vault = computer.begin();
+                let is_gone = !vault.computers().unwrap().contains(&"laptop".to_owned());
+                assert!(is_gone || !is_done);
+                assert_eq!(vault.removed().len(), usize::from(is_gone));
+                if !is_gone {
+                    vault.remove_computer("laptop", None, START + 5).unwrap();
+                }
+                add(&mut vault, "New");
+                let dir = tempfile::tempdir().unwrap();
+                let (laptop, third) = (laptop.copy(dir.path()), third.copy(dir.path()));
+                let titles = ["GitHub", "New", "Router"];
+                comes_together(&mut vault, &mut third.begin(), there.clone(), &titles);
+                // The laptop gets nothing of it.
+                let now = vault.to_send(&Files::new(), START + 9).unwrap().unwrap();
+                let mut laptop = laptop.begin();
+                laptop.take_in(&now, START + 9).unwrap();
+                assert_eq!(laptop.entries().count(), 2);
+                assert_eq!(laptop.to_send(&now, START + 9).unwrap(), None);
+            },
+        );
+    }
+}
+
+/// The laptop hears that there is another key, and seals everything anew.
+#[test]
+fn hearing_of_another_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    let mut vault = pc.begin();
+    let other = RecoveryKey::generate();
+    vault.change_words(&other, START + 1).unwrap();
+    add(&mut vault, "New");
+    let there = vault.to_send(&there, START + 2).unwrap().unwrap();
+    vault.sent(&there).unwrap();
+    drop(vault);
+    add(&mut laptop.begin(), "Laptop");
+    cut_everywhere(
+        &laptop,
+        |vault| vault.take_in(&there, START + 3).map(drop),
+        |computer, _| {
+            let mut vault = computer.begin();
+            let titles: Vec<_> = vault
+                .entries()
+                .map(|(_, entry)| entry.get("title"))
+                .collect();
+            assert!(
+                titles.len() >= 3,
+                "{titles:?}, {} closed",
+                vault.unreadable()
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let pc = pc.copy(dir.path());
+            let titles = ["GitHub", "Laptop", "New", "Router"];
+            comes_together(&mut pc.begin(), &mut vault, there.clone(), &titles);
+        },
+    );
+}
+
+/// Two entries become one.
+#[test]
+fn becoming_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    let twice = |vault: &mut Vault, name: &str, time: u64| {
+        let at = Stamp {
+            time,
+            by: vault.computer().into(),
+        };
+        let mut entry = Entry::new("project", at.clone());
+        entry.set("title", Some("shop"), at.clone());
+        entry.set("from", Some("project:/home/sam/shop"), at.clone());
+        entry.set(&format!("env/{name}"), Some(name), at);
+        vault.add(entry).unwrap();
+    };
+    let mut vault = laptop.begin();
+    twice(&mut vault, "LAPTOP", START + 1);
+    let there = vault.to_send(&there, START + 1).unwrap().unwrap();
+    vault.sent(&there).unwrap();
+    drop(vault);
+    twice(&mut pc.begin(), "PC", START + 2);
+    cut_everywhere(
+        &pc,
+        |vault| vault.take_in(&there, START + 3).map(drop),
+        |computer, _| {
+            let mut vault = computer.begin();
+            let dir = tempfile::tempdir().unwrap();
+            let mut laptop = laptop.copy(dir.path()).begin();
+            let titles = ["GitHub", "Router", "shop"];
+            comes_together(&mut vault, &mut laptop, there.clone(), &titles);
+            for vault in [&vault, &laptop] {
+                let shop = |entry: &Entry| entry.get("title") == Some("shop");
+                let (_, shop) = vault.entries().find(|(_, entry)| shop(entry)).unwrap();
+                assert!(shop.get("env/PC").is_some() && shop.get("env/LAPTOP").is_some());
+            }
+        },
+    );
+}

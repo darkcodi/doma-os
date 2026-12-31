@@ -172,6 +172,10 @@ struct World {
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
     only_i_read_it: bool,
+    /// The set of another computer, before this one belongs to it.
+    inside: Option<Inside>,
+    at_host: AtHost,
+    own_key: Option<String>,
     /// The time that a picture or a virtual screen has. `None`: the real one.
     clock: Option<Timestamp>,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
@@ -241,6 +245,12 @@ impl Fake {
             last,
         };
         world.computers = vec![computer("pc", true), computer("laptop", false)];
+        world.at_host.paper = Some(Paper {
+            by: "pc".into(),
+            mark: "7C429B16D830".into(),
+            line: "ssh-ed25519 AAAAmadeup doma-recovery".into(),
+            is_at_host: Some(true),
+        });
         drop(world);
         fake
     }
@@ -393,6 +403,26 @@ impl Fake {
         self.world().old_waits = waits;
     }
 
+    /// The repository has the set of another computer, and this one knows nothing of it but that. The words are [`content::words`].
+    pub fn finds(&self, inside: Inside) {
+        let mut world = self.world();
+        world.status.travel = Travel::Found {
+            at: None,
+            by: String::new(),
+            computers: inside.computers.clone(),
+        };
+        world.computers.retain(|computer| computer.is_this);
+        world.at_host = AtHost::default();
+        world.inside = Some(inside);
+        world.changed();
+    }
+
+    /// What the Git host knows, and what the carrier has said its key is.
+    pub fn at_host(&self) -> (AtHost, Option<String>) {
+        let world = self.world();
+        (world.at_host.clone(), world.own_key.clone())
+    }
+
     /// Another computer wants to be let in.
     pub fn wants_in(&self, name: &str, code: &str) {
         let mut world = self.world();
@@ -518,6 +548,15 @@ pub fn asker(role: Role) -> Asker {
 }
 
 impl World {
+    fn knew(&mut self, name: &str) {
+        let ids: Vec<Id> = self.items.iter().map(|item| item.id.clone()).collect();
+        let known = ids.into_iter().map(|id| Hint {
+            id: Some(id),
+            about: About::KnownTo(name.into()),
+        });
+        self.hints.extend(known);
+    }
+
     /// So that what happens in a picture happens on its day, and a one-time code is the same each time. The clock stands still there, and
     /// goes on by so little that two changes still have two times.
     fn now(&mut self) -> Timestamp {
@@ -1140,13 +1179,39 @@ impl Core for Fake {
                 if words.reveal().split_whitespace().count() != 24 {
                     return Err(Refusal::WrongWords);
                 }
+                if let Some(inside) = world.inside.take() {
+                    let others = inside.computers.into_iter().map(|name| Computer {
+                        name,
+                        is_this: false,
+                        last: inside.at,
+                    });
+                    world.computers.extend(others);
+                }
+                world.asking.clear();
+                world.at_host.paper = Some(Paper {
+                    by: "pc".into(),
+                    mark: "7C429B16D830".into(),
+                    line: "ssh-ed25519 AAAAmadeup doma-recovery".into(),
+                    is_at_host: None,
+                });
                 world.status.travel = Travel::Together {
                     last: None,
                     waits: true,
                 };
                 feed(&mut world.feeds, &Event::Look);
             }
-            Request::AskToEnter => return Ok(Reply::Text("4821 0937 5512".into())),
+            Request::AskToEnter => {
+                let code = "4821 0937 5512";
+                let name = world.status.computer.clone();
+                // Its own question among those that wait, so that the window can show the code again.
+                if world.asking.iter().all(|asking| asking.name != name) {
+                    let code = code.into();
+                    world.asking.push(Asking { name, code });
+                }
+                feed(&mut world.feeds, &Event::Look);
+                world.changed();
+                return Ok(Reply::Text(code.into()));
+            }
             Request::LetIn { name, code } | Request::SendAway { name, code } => {
                 world
                     .asking
@@ -1156,12 +1221,13 @@ impl Core for Fake {
                 world
                     .computers
                     .retain(|one| one.name != name || one.is_this);
-                let logins: Vec<Id> = world.items.iter().map(|item| item.id.clone()).collect();
-                let known = logins.into_iter().map(|id| Hint {
-                    id: Some(id),
-                    about: About::KnownTo(name.clone()),
+                world.knew(&name);
+                let now = world.now();
+                world.at_host.removed.push(GoneComputer {
+                    name: name.clone(),
+                    at: Some(now),
+                    line: Some(format!("ssh-ed25519 AAAA{name}")),
                 });
-                world.hints.extend(known);
                 world.hints.push(Hint {
                     id: None,
                     about: About::StillAtHost(name),
@@ -1199,6 +1265,46 @@ impl Core for Fake {
                 world.only_i_read_it = yes;
                 feed(&mut world.feeds, &Event::Look);
             }
+            Request::LookInside { words } => {
+                let count = words.reveal().split_whitespace().count();
+                if count != 24 {
+                    let why = format!("A recovery key has 24 words. These are {count}.");
+                    return Err(Refusal::Other(why));
+                }
+                return match &world.inside {
+                    // `amber`, 24 times, are the words of the made-up one.
+                    Some(_) if words.reveal() != content::words() => Err(Refusal::WrongWords),
+                    inside => Ok(Reply::Inside(inside.clone())),
+                };
+            }
+            Request::NewWords { words } => {
+                if words.reveal().split_whitespace().count() != 24 {
+                    return Err(Refusal::WrongWords);
+                }
+                let paper = Paper {
+                    by: "pc".into(),
+                    mark: "9A7427119813".into(),
+                    line: "ssh-ed25519 AAAAnewer doma-recovery".into(),
+                    is_at_host: None,
+                };
+                world.at_host.paper = Some(paper);
+            }
+            Request::AtHost => return Ok(Reply::AtHost(world.at_host.clone())),
+            Request::IsAtHost { key, yes } => match key {
+                HostKey::Paper => {
+                    if let Some(paper) = &mut world.at_host.paper {
+                        paper.is_at_host = Some(yes);
+                    }
+                }
+                HostKey::Computer(name) if !yes => {
+                    world.at_host.removed.retain(|gone| gone.name != name);
+                    let about = About::StillAtHost(name);
+                    world.hints.retain(|hint| hint.about != about);
+                }
+                HostKey::Computer(_) => {}
+            },
+            Request::WasLost { name } => world.knew(&name),
+            Request::OwnKey { line } => world.own_key = Some(line),
             Request::OldPassword { .. } => {}
             // Everything else has a method of its own.
             _ => return Err(Refusal::NotForYou),
