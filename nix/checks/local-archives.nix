@@ -31,6 +31,11 @@ let
     )
   ) manifest.programs;
   candidate = import ../. { inherit inputs archives; };
+  baseline = import ../tests/lib/released.nix { release = original; };
+  patch = import ../tests/lib/released.nix {
+    release = tree;
+    manifestFile = archives;
+  };
   inherit ((candidate.lib.fromFolder ./folders/amber).nixosConfigurations.doma.config.doma)
     package
     finished
@@ -39,6 +44,10 @@ let
 in
 assert original.narHash == manifest.baseNarHash;
 assert builtins.pathExists source;
+assert baseline.version == package.archiveBase.version;
+assert patch.version == manifest.version;
+assert patch.doma.archiveBase.name == "doma-${baseline.version}";
+assert lib.attrNames patch.doma.replacements == lib.attrNames manifest.programs;
 assert map toString local == map (item: item.path) finished.archives;
 assert finished.needs != [ ] && (builtins.head finished.needs).path == expected;
 assert lib.all (need: finished.programs ? ${need.path}) finished.needs;

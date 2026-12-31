@@ -39,7 +39,7 @@ let
         allowSubstitutes = false;
         preferLocalBuild = true;
       };
-  doma = import ./assemble.nix {
+  doma = lib.makeOverridable (import ./assemble.nix) {
     inherit pkgs manifest manifestFile;
     base = checked.doma;
     archives = lib.mapAttrs fetch manifest.programs;
