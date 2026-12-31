@@ -373,3 +373,50 @@ fn another_account_begins_anew_and_a_service_account_needs_no_password() {
         1
     );
 }
+
+/// Out of 1Password, a key is as good as one that has moved in here, and `ssh` can sign in with it.
+#[test]
+fn an_ssh_key_comes_here_whole_and_never_goes_back() {
+    let own = computer();
+    let private = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIIGfKzSz7uHyXDUE6EsGXDIvzW4/tFm68+GlRbHlIeiu\n-----END PRIVATE KEY-----\n";
+    let public = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAkj5YN8OM3bxZj+cwq5/77gVc9LYVUtaBIBAtny537+";
+    let about = serde_json::json!({ "privateKey": private, "publicKey": public, "keyType": { "t": "ed25519", "c": 0 },
+        "fingerprint": "SHA256:rwqDlovhVm3/k5FJD6xg6npDkomxkYqSeiI2difxh30" });
+    let field = serde_json::json!({ "k": "sshKey", "n": "private_key", "t": "private key", "v": private,
+        "a": { "guarded": "yes", "sshKeyAttributes": about } });
+    let sections = serde_json::json!([{ "name": "", "title": "", "fields": [field] }]);
+    let details =
+        serde_json::json!({ "notesPlain": "", "passwordHistory": [], "sections": sections });
+    let overview = serde_json::json!({ "title": "PC" });
+    own.phone.add("114", overview, details).unwrap();
+    let (service, feed) = own.starts();
+    begins_with(&service, &feed, sam(PASSWORD), true);
+    let rows = Core::rows(&*service);
+    let [row] = &rows[..] else { panic!("{rows:?}") };
+    assert_eq!((row.kind.clone(), row.title.as_str()), (Kind::SshKey, "PC"));
+    assert!(row.public_key.starts_with(public), "{}", row.public_key);
+    let copy = Use::Copy {
+        field: field::PRIVATE_KEY.into(),
+    };
+    let by = who(Role::Desk);
+    let values = Core::click(&*service, &by, &row.id, &copy, &[field::PRIVATE_KEY]).unwrap();
+    let key = doma_key_programs::keys::Key::from_file(values[0].1.reveal());
+    assert!(key.is_some(), "the agent can't use it");
+    // The same key out of a file of the owner is no second one.
+    let file = Secret::new(values[0].1.reveal());
+    let compared = Core::compare(&*service, &NewEntry::ssh_key("~/.ssh/id_ed25519", file)).unwrap();
+    assert_eq!(compared.id.as_ref(), Some(&row.id));
+    let writes = |own: &Computer| {
+        let calls = own.phone.calls().unwrap().into_iter();
+        calls
+            .filter(|call| call.visible.join(" ").contains("item edit"))
+            .count()
+    };
+    let rename = Request::Change {
+        id: row.id.clone(),
+        fields: vec![(field::TITLE.into(), Some(Secret::new("Another name")))],
+    };
+    ask(&service, Role::Window, rename).unwrap();
+    let now = looks(&service, &feed);
+    assert_eq!((now.now, now.stays.len(), writes(&own)), (Now::Same, 1, 0));
+}

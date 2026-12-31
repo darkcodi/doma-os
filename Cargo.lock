@@ -2001,6 +2001,7 @@ dependencies = [
  "doma-download",
  "doma-guard",
  "doma-key-import",
+ "doma-key-programs",
  "doma-keys",
  "doma-keys-1password",
  "doma-keys-service",
