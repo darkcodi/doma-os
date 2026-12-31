@@ -514,6 +514,11 @@ impl Model {
             Act::Words(words) => {
                 self.words = words;
                 self.drop_load(out, |m| &mut m.keys);
+                if self.is_guessed {
+                    // Whatever they were, nobody has typed them for the secrets.
+                    self.recovery_key = Default::default();
+                    self.drop_load(out, |m| &mut m.secrets);
+                }
             }
             Act::Keys(bring) => self.without_keys = !bring,
             Act::CopyKey => out.extend(self.key.ready().cloned().map(Do::Copy)),

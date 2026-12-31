@@ -13,3 +13,9 @@ workspace = true
 [dependencies]
 doma-keys.workspace = true
 doma-one-password.workspace = true
+doma-log.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+doma-keys = { workspace = true, features = ["fake"] }
+tempfile.workspace = true

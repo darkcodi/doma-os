@@ -48,28 +48,49 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 ### The same as 1Password
 
-**Tools › 1Password…** keeps Doma Keys and 1Password the same, in both directions. It is off until you sign in there. **Nobody has seen this with a real account yet.**
+**Tools › 1Password…** keeps Doma Keys and 1Password the same, in both directions. It is off until you turn it on there. **Nobody has seen this with a real account yet.**
 
-**You sign in once:** address, email address, Secret Key and password, as on a new computer, and the code if your account asks for one. Doma then downloads 1Password's own program, `op`, from 1Password. Before anything changes on either side, you see the numbers: *296 come from 1Password, 3 go there, 12 are the same, 4 have another password here*. **Start** begins, and one window asks before your logins leave for the first time. After that you never type any of it again.
+**It goes through the app of 1Password on this computer,** so Doma keeps no password of it and downloads nothing. You need 1Password from Software, open and signed in. In its settings, under **Developer**, turn on **Integrate with 1Password SDKs**. In Doma you type the name of your account as it stands in 1Password at the top left. Then 1Password asks whether *Doma Keys* may look, and you say yes as you unlock it. It names the program `doma-keys-link`.
+
+**1Password asks once each time that you unlock the screen.** While you are there, Doma looks every 2 minutes, and that keeps the yes alive. If 1Password locks in between, one quiet line says so, with a button. Doma asks again when you come back or click, and never twice for the same thing. A no lasts until your next click.
+
+Before anything changes on either side, you see the numbers: *296 come from 1Password, 3 go there, 12 are the same, 4 have another password here*. **Start** begins, and one window asks before your logins leave for the first time.
 
 - **From your phone:** when you click into a field to sign in, the list shows at once what is here. If nothing fits, it says *Looking in 1Password...*, and what is new comes in below that within a few seconds. While you work, Doma also looks every 2 minutes, and right away after you unlock the screen, after sleep, and when the network comes back.
-- **From here:** a new login and a changed password go to 1Password after 5 seconds. New ones go into your own vault, never into a shared one. SSH keys, tokens, projects and notes that you put in here stay here.
+- **From here:** a new login goes to 1Password after 5 seconds, into your own vault and never into a shared one. **Another password for a login that is there already goes only once you have [tried it](#the-trial-with-a-login-that-nobody-needs).** Until then the window says *You changed it here. Change it in 1Password, too*. SSH keys, tokens, projects and notes that you put in here stay here.
 - **Nothing gets lost.** If you change the same password on both sides, the later one counts, and the other one is the first under **Earlier values**. What you delete there is in **Deleted** here for 30 days. What you delete here goes into the archive there, and never further.
 - **Many at once:** if more than 10 entries were deleted or more than 20 passwords have changed since the last look, those wait until you say that it is right. The rest goes on.
-- **What is in 1Password's archive** stays in the window here, and Firefox doesn't offer it.
+- **What is in 1Password's archive** stays in the window here, and Firefox doesn't offer it. What was in the archive before the first look doesn't come, because the app lets nobody read that.
 - **Leave a vault out** with a box, such as that of your work.
 - **Turn it off** with **Sign out…**. All entries stay on both sides.
 
 **What can't come or go.** The window names each such entry:
 
-- **Passkeys.** 1Password doesn't even say that there is one. So for a login without a password, the list in Firefox says *no password, maybe a passkey on your phone*. A passkey at 1Password survives when Doma changes the password beside it.
+- **Passkeys.** 1Password doesn't even say that there is one. So for a login without a password, the list in Firefox says *no password, maybe a passkey on your phone*.
 - **Attached files** stay at 1Password.
 - **SSH keys come here,** and changes to them don't go back.
-- **A few fields** can only be changed in 1Password: a second website, an address, and fields of a kind that `op` doesn't know.
+- **A few fields** can only be changed in 1Password: a website, an address, and fields of a kind that its app doesn't show to others.
+- **Earlier passwords and the star of a favorite:** the app says nothing about them.
 
-**Two computers:** it is enough if one of them is signed in, because the other one gets everything through your repository. The sign-in itself never travels, so each computer that should look by itself needs its own.
+**Two computers:** it is enough if one of them does this, because the other one gets everything through your repository.
 
-**What you should know before you turn it on:** Doma keeps the password and the Secret Key of 1Password, sealed on this computer, or it couldn't look without you. The [terms for 1Password's tools](https://1password.com/legal/api-sdk-terms-of-service) say that no program may keep them outside of 1Password. It is your account, so you decide. Without the box **Stay signed in**, Doma forgets the password, and asks for it again after half an hour without a look. There is also a way without the password: a [service account](https://www.1password.dev/service-accounts) for a vault of its own. Then your entries have to move into that vault once, your phone has to save new ones there, too, and Doma looks every 15 minutes.
+**1Password from Flathub can't do it.** 1Password says itself that [this one works with no other app](https://support.1password.com/install-linux/).
+
+#### The trial with a login that nobody needs
+
+1Password says that a program may change a login with a passkey, and doesn't promise that the passkey is still there afterwards. Nobody can see it from here either. So try it once:
+
+1. In 1Password on your phone, make a login named **Doma test** for `webauthn.io`, with a password, and add a passkey for it on that site.
+2. Wait until it is in Doma Keys, and change its password there. Doma sends changes of logins with this name in any case.
+3. Look at it in 1Password: the new password has to be there, and so has the passkey. Then sign in at `webauthn.io` with the passkey.
+4. If both work, turn on **Change passwords in 1Password, too** in **Tools › 1Password…**. If not, leave it off, and bring the login back with **View Item History** in 1Password.
+
+#### Without the app
+
+There are two other ways, in the same window. Doma then downloads 1Password's own program `op` from 1Password.
+
+- **Doma signs in by itself,** with address, email address, Secret Key and password, and the code if your account asks for one. Then it looks without any app and without a question. But Doma keeps the password and the Secret Key, sealed on this computer. The [terms for 1Password's tools](https://1password.com/legal/api-sdk-terms-of-service) say that no program may keep them outside of 1Password. It is your account, so you decide. Without the box **Stay signed in**, Doma forgets the password, and asks for it again after half an hour without a look.
+- **A [service account](https://www.1password.dev/service-accounts)** for a vault of its own needs no password. Your entries have to move into that vault once, your phone has to save new ones there, too, and Doma looks every 15 minutes.
 
 ### The 24 words
 
@@ -164,7 +185,8 @@ flowchart LR
     ssh["ssh, git"] <-->|"SSH agent"| service
     gh["gh"] <--> github["doma-keys-github,<br/>a user of its own"] <-->|"token for one request"| service
     github <--> internet["GitHub"]
-    service -->|"what to do"| onepassword["doma-keys-1password,<br/>a user of its own"] <--> op["op"] <--> phone["1Password,<br/>your phone"]
+    service -->|"what to do"| onepassword["doma-keys-1password,<br/>a user of its own"] <--> op["The app of 1Password,<br/>or op"] <--> phone["1Password,<br/>your phone"]
+    link["doma-keys-link"] -.->|"makes the connection to the app"| service
     profile["Profile service"] <-->|"sealed files"| service
     profile <--> repository["Your repository"]
 ```
@@ -175,7 +197,8 @@ flowchart LR
 | `doma-keys-sign-in` | root, started by PAM | Hands over the password of the sign-in and of `passwd`, and ends after 3 seconds at the latest |
 | `doma-check-password` | the owner, started by the lock screen | Has PAM check the password, and then hands it over in the same way |
 | `doma-keys-github` | `doma-keys-github` | Between `gh` and GitHub. It gets the token for one request, after the question |
-| `doma-keys-1password` | `doma-keys-1password` | Between the service and 1Password. Starts `op`, does what the service says, and ends when that hangs up. This one and the one before are the only parts with a network |
+| `doma-keys-1password` | `doma-keys-1password` | Between the service and 1Password. Talks to its app or starts `op`, does what the service says, and ends when that hangs up. This one and the one before are the only parts with a network |
+| `doma-keys-link` | the owner, as a part of the session | Makes the connection to the app of 1Password and hands it over. It never sees what goes through it |
 | `doma-keys-desk` | the owner, as a part of the session | Shows the list at a field, opens the window, and hands the service its connection to the session bus. It never gets a value |
 | `doma-keys` | the owner, started by the session | The window |
 | `doma-keys-firefox` | the owner, in Firefox's room | Carries messages from the add-on to the service. It decides nothing |
@@ -188,13 +211,13 @@ flowchart LR
 | `crates/keys` | **Read it first.** Entries, messages, who may ask for what (`rights.rs`), the words of each question (`uses.rs`), the client, and a made-up Doma Keys with the content of the pictures for every test and virtual screen |
 | `crates/vault` | Entries with earlier values, sealing, merging two computers. No window, no service |
 | `crates/key-import` | Reads files of 1Password, tables, `.env` files and SSH keys, in the program `doma-key-reader`. Knows nothing of the vault |
-| `crates/one-password` | [The same as 1Password](#inside-the-same-as-1password): how two sides become one (`look.rs`, `merge.rs`), when it looks, how `op` is started, and a made-up one for tests |
+| `crates/one-password` | [The same as 1Password](#inside-the-same-as-1password): how two sides become one (`look.rs`, `merge.rs`), when it looks, how its app is asked (`app/`), how `op` is started, and a made-up one of both for tests |
 | `crates/key-programs` | The SSH agent, what Git is about to do, `gh`, `cargo`, `doma keys run` |
 | `crates/addon-signing` | The tool that has Mozilla sign the add-on. It is in no system |
 | `services/keys` | The service: sign-in, lock, doors, questions, passwords of apps. `trial/` has a small NixOS to try it in |
 | `services/keys-firefox` | The add-on (`addon/`, the only JavaScript), the messenger, what fields are for, passkeys |
 | `services/keys-github` | The part between `gh` and GitHub |
-| `services/keys-1password` | The part between the service and `op` |
+| `services/keys-1password` | The part between the service and 1Password, and `doma-keys-link` |
 | `services/keys-commands` | `cargo-credential-doma`, `git-credential-doma` and `doma-key-look` |
 | `apps/keys`, `apps/keys-desk` | The window, and the part on the desktop |
 | `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, and `firefox.nix` the policy |
@@ -256,7 +279,7 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
-| `one-password.sealed` | The sign-in at 1Password, and which version of each item is here. Sealed with P, and it never leaves this computer |
+| `one-password.sealed` | Which way leads to 1Password, with the sign-in if there is one, and which version of each item is here. Sealed with P, and it never leaves this computer |
 | `check` | Nothing, sealed with M. It tells whether a key is the right one, such as the one that systemd has kept |
 | `before-<seconds>/` | What **Start anew** has put aside. Nothing in it is ever read again or deleted |
 | `old/` | The files of oo7, and a list of what oo7 had last. Sealed with A |
@@ -382,7 +405,7 @@ The token goes only to `api.github.com` and `uploads.github.com`. A request with
 
 ## Firefox
 
-- **A policy installs the add-on** from `/etc/firefox/doma/keys.xpi`. It is about 440 lines, a third of them for passkeys. It looks at a field only after a real click or Arrow Down, describes it, and fills it in. Rust decides what the field is for and which entries fit.
+- **A policy installs the add-on** from `/etc/firefox/doma/keys.xpi`. It is about 460 lines, more than a third of them for passkeys. It looks at a field only after a real click or Arrow Down, describes it, and fills it in. Rust decides what the field is for and which entries fit.
 - **Only for this site:** Firefox says the address, and the page can't. An entry fits a host and what is below it, never across names that many share, such as `co.uk`, and only with `https` or on this computer itself, where the port belongs to it. A frame gets what fits the frame.
 - **The list is a window of Doma,** so no page can cover or change it. It opens only if the window with the keyboard belongs to the Firefox that asks. Its first line says for which site it is, and a row whose entry belongs to another host names that. **The click in it is the consent.** While it is open, the compositor gives it the arrows, Enter and Escape from the real keyboard. Nothing that a program sends counts, and nothing in its first half second.
 - **It isn't in the way:** in a field where nothing fits, a click opens nothing. Arrow Down and the key in the toolbar always do. After Escape it stays away until the page is loaded again.
@@ -444,11 +467,28 @@ Each computer signs the set that it writes, because the key alone isn't enough: 
 
 ## Inside: the same as 1Password
 
-**1Password's own program `op` does all the talking,** signed in as the owner. It is the only way that reaches every vault in both directions without a click each time. It is unfree, so it is in no image and in no release of Doma: each computer fetches it from 1Password after the sign-in, in the version of Doma's nixpkgs, and checks it against the checksum there.
+**The service decides, and the program that talks to 1Password obeys.** `doma-keys-1password` hears one job at a time (`Job` in `crates/keys/src/one_password.rs`): sign in, list, get these, change this. It never hears of an SSH key, a token or a project that isn't at 1Password. The service connects when Doma Keys opens and hangs up when it closes. Then systemd ends everything of it.
 
-**The service decides, and the program with the network obeys.** `doma-keys-1password` hears one job at a time (`Job` in `crates/keys/src/one_password.rs`): sign in, list, get these, change this. It never hears of an SSH key, a token or a project that isn't at 1Password. The service connects when Doma Keys opens and hangs up when it closes. Then systemd ends everything of it: `op`, the daemon that `op` leaves behind for a day, and the folder in `/run` where `op` keeps the Secret Key as it is.
+### Through the app
 
-**One look** (`crates/one-password/src/look.rs`):
+The app of 1Password listens for programs on this computer (`crates/one-password/src/app`). 1Password has published how: [the pieces](https://github.com/1Password/onepassword-ipc-client), [what is in them](https://github.com/1Password/onepassword-sdk-go), and [what the app asks the owner](https://www.1password.dev/sdks/desktop-app-integrations). Nothing of 1Password is a part of Doma.
+
+- **The app looks up which program has connected,** and Linux tells it that only about programs of the same user. So `doma-keys-link` runs as the owner and connects. It hands the connection to the service as an open file, and the service hands it on to `doma-keys-1password`. So what the two say goes past every program of the owner, and also past `doma-keys-link` itself.
+- **The app lets one process in,** and not all of Doma. A second `doma-keys-link`, started by somebody else, is another process for 1Password, and it asks the owner. The service talks only to the one that the session has started.
+- **Every program can listen in place of the app,** because that place is no file. So before a word is said, the guard looks which file listens. It has to be the 1Password that root has installed, in this system or an earlier one. Otherwise the window names the program, and nothing goes there.
+- **A yes ends** after ten minutes without a request, and when 1Password locks. `Asking` says when Doma may bring up the question again.
+- **The list says when an item has changed and not in which version.** So `Known::seen` remembers both for each item. A quiet look is one request, for the vaults and how often each has changed.
+- **A change is written into the item as it was read,** with everything in it that Doma doesn't know, and its version goes along. If the phone was faster, the app refuses, and Doma begins with what is there now. So nobody's password is written over.
+- **What the app can't show, nobody can check,** such as a passkey. So a change of an item that is there goes only to a login named **Doma test**, until the owner says that it is right (`Changes`).
+- **Each answer has an end:** a limit for its length and its time, and what doesn't look as it should is an error. Only the word `itemNotFound` for this very item is a deletion.
+
+### With `op`
+
+**1Password's program for a terminal** needs no app and no click, and signs in as the owner. It is unfree, so it is in no image and in no release of Doma: each computer fetches it from 1Password after the sign-in, in the version of Doma's nixpkgs, and checks it against the checksum there. When the service hangs up, systemd also ends the daemon that `op` leaves behind for a day, and the folder in `/run` where `op` keeps the Secret Key as it is.
+
+### One look
+
+Both ways do the same (`crates/one-password/src/look.rs`):
 
 1. The list of all items with their versions. If nothing is new, that was all.
 2. The items with another version, and those whose entry has changed here.
@@ -466,7 +506,7 @@ It can stop after every step, because of the network, the lock or a power cut. *
 - **Deleted counts only if 1Password says so:** the list came whole, the vault is still there, and there is no such item. An error, an empty list, a vault that isn't shared any more, or another account never deletes anything.
 - **An item can only set what is at 1Password, too:** never where an entry was before, whether it asks or signs, or a passkey.
 
-**Never with JSON.** `op` can take a whole item as JSON, and would throw away what isn't in there, such as a passkey, without a word. So a change names only the fields that have changed (`password=…`). Every program of a computer can read such arguments, so `crates/one-password/src/hidden.rs` starts `op` in a way that nobody sees them. The first change of an account is one item, which is read again and compared before the next one follows. If anything else in it is different, nothing is written any more until the owner says so.
+**`op` never gets JSON for an item that is there.** It would throw away what isn't in there, such as a passkey, without a word. So a change names only the fields that have changed (`password=…`). Every program of a computer can read such arguments, so `crates/one-password/src/hidden.rs` starts `op` in a way that nobody sees them. The first change of an account is one item, which is read again and compared before the next one follows. If anything else in it is different, nothing is written any more until the owner says so.
 
 **When it looks** is in `crates/one-password/src/when.rs`. 1Password tells nobody that something is new, so this is the one thing in Doma that asks again and again, as the owner has wished. It stops while the screen is locked, while nobody is there, and without a network.
 
@@ -484,6 +524,8 @@ It can stop after every step, because of the network, the lock or a power cut. *
 | **Somebody who has taken over Firefox** | What you fill in, and passkey sign-ins that you click | The rest |
 | **`doma-keys-github`, taken over** | The token, once you allow a request | Everything else |
 | **`doma-keys-1password`, or `op`, taken over** | Your account at 1Password: everything in it, also to change it | What isn't at 1Password. A wrong password from there is in the window with the one before it |
+| **A program that listens in place of the app of 1Password** | Nothing. The window names it | Everything |
+| **A program that has got something into the real app,** such as by starting it itself | Your account at 1Password, which it has anyway, and each new login that you make. **It can also give a login another website,** and then that site is offered the password | What isn't at 1Password |
 | **Whoever has your account at 1Password** | The same. Deleting everything there waits here for your click | |
 | **Your Git host, or whoever copies the repository** | How many entries there are, when each changes, about how large it is, and the names of your computers. A copy stays forever | Contents. It can't make, change or swap an entry. An older or incomplete set is noticed |
 | **A stolen computer that is off** | Nothing with an encrypted disk. **Without one, a short sign-in password is found within hours or days.** Each try takes 64 MB and nearly half a second here, and about as much at the password file of the system, which would be the easier place | |
@@ -508,7 +550,7 @@ It can stop after every step, because of the network, the lock or a power cut. *
 
 ## At rest
 
-The service takes about 5 MB and never wakes up by itself, unless you have signed in to 1Password. Then it looks there every 2 minutes while you work, which takes a fifth of a second and two short requests. With a locked screen, and without you, nothing of that happens and nothing of it runs. The only timers run after something has happened: 30 seconds after a change, at the end of a permission, and a minute after **Copy**. While a password is tried, it takes 64 MB more for half a second.
+The service takes about 5 MB and never wakes up by itself, unless it keeps 1Password the same. Then it looks there every 2 minutes while you work, which is one short request to its app, or a fifth of a second of `op`. With a locked screen, and without you, nothing of that happens and nothing of it runs. The only timers run after something has happened: 30 seconds after a change, at the end of a permission, and a minute after **Copy**. While a password is tried, it takes 64 MB more for half a second.
 
 ## Building and testing
 

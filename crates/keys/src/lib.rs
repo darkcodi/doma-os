@@ -41,6 +41,7 @@ pub mod fake;
 pub mod firefox;
 mod generate;
 pub mod github;
+pub mod link;
 mod newer;
 pub mod old;
 pub mod one_password;
