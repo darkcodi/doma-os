@@ -120,6 +120,8 @@ All of these work with made-up devices or services.
 
 `nix run .#check` runs them all: format, clippy, more than 5,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. A complete run takes about an hour and a half on the owner's PC. The 195 cases on virtual screens are extra, with `doma test`.
 
+**Every test in a virtual machine is shorter since 31 December 2026,** so that each takes [less than a minute](TESTING.md#tests-in-virtual-machines). None of the shorter ones has run yet. What is written here as seen was seen in the longer ones.
+
 Two tests of the compositor fail now and then, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text`.
 
 ## The acceptance tests
@@ -204,7 +206,7 @@ None of these is dangerous. They come before version 0.3.0:
 - **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
 - **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
-- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-firefox`, `vm-stock`, `vm-from-linux`, `vm-power-cut` and `vm-desktop`. The whole suite runs before version 0.3.0.
+- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-firefox`, `vm-stock`, `vm-from-linux` and `vm-power-cut`. The whole suite runs before version 0.3.0.
 
 ### Found while 0.2.3 was tested
 

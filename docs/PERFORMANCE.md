@@ -159,7 +159,7 @@ The internet is as fast in there as outside. Nothing of the machine runs while n
 
 ## How it is measured
 
-- **Counts decide in the check.** Frames, wakeups and memory on a virtual screen hardly vary between runs. A change that raises them fails its check. On a virtual screen nobody else is there, though. So the test `vm-sign-in` also counts on a whole system, while others write into `/run`.
+- **Counts decide in the check.** Frames, wakeups and memory on a virtual screen hardly vary between runs. A change that raises them fails its check. On a virtual screen nobody else is there, though, and nothing counts on a whole system.
 - **Times decide on real hardware.** Frame times, input delay, start-up time and power depend on the computer. They are measured on both of the first ones before every release.
 - **Before and after.** A change that is meant to make something faster has both numbers in its commit message, for the same case.
 

@@ -69,7 +69,7 @@ It sees what the tests show, with every window at rest and every list at its beg
 ```sh
 doma test ./profiles/amber/doma.toml --source . --watch --screen --case explorer
 doma test ./profiles/amber --source . --vm --case reboot
-doma test https://example.org/amber/doma.toml --vm --case desktop
+doma test https://example.org/amber/doma.toml --vm --case sign-in
 ```
 
 - `--source .` takes the Doma build from this folder, including edits you haven't committed. Without it, the build named in the profile is used.

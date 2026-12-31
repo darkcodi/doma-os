@@ -1,4 +1,4 @@
-# From switching the computer on to a folder that is still there tomorrow, as its owner does it
+# From the greeter to the desktop, behind the lock screen and out again
 # (`crates/machines/src/tests/sign_in.rs`).
 {
   pkgs,
