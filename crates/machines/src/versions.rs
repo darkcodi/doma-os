@@ -1,4 +1,4 @@
-//! For tests that build versions and go from one to another, on a computer from `installed.nix`.
+//! For tests that go from one version to another, on a computer from `installed.nix`.
 
 use crate::boots::{PATIENCE, activation, amber, json, list, text, texts};
 use crate::hands::{
@@ -126,15 +126,6 @@ pub fn restart_and_connect() {
     machine().reconnect();
 }
 
-/// Waits until this version has shown its greeter, and will never have to prove itself again.
-pub fn marked_good(generation: u32) {
-    machine().wait_for_unit("boot-complete.target");
-    machine()
-        .wait_until_succeeds_within("systemctl is-active systemd-bless-boot.service", PATIENCE);
-    let counters = counters();
-    assert_eq!(counters[&generation], "", "{counters:?}");
-}
-
 // --- The profile, through its owner's session
 
 pub fn in_session(command: impl AsRef<str>) -> String {
@@ -145,6 +136,20 @@ pub fn in_session(command: impl AsRef<str>) -> String {
         format!("cd /home/amber && runuser -u amber -- env {bus} {command}"),
         PATIENCE,
     )
+}
+
+/// Waits until the services of the greeter have ended, a moment after somebody has signed in. NixOS can't switch in just that
+/// moment.
+pub fn greeter_is_over() {
+    machine().wait_until_succeeds_within(
+        "! systemctl is-active user@$(id -u greeter).service",
+        PATIENCE,
+    );
+}
+
+/// Waits for the network as the unit does that Tailscale waits for. A switch to a version with Tailscale fails without it.
+pub fn is_online() {
+    machine().succeed("nm-online --quiet --wait-for-startup --timeout=60");
 }
 
 /// The text that the profile service answers to a method without values.
@@ -336,18 +341,6 @@ pub fn close_page() {
     screen_settles();
     click("settings", id("settings.sheet.close"));
     close("settings", id("settings.address"));
-}
-
-/// Turns on a service that a switch of the profile brings, in the window Services. `unit` is systemd's name for it.
-pub fn turn_on(unit: &str) {
-    open_app("services");
-    click("services", id(format!("services.row.{unit}")));
-    press("ret");
-    click("services", id("service.starts.by-itself"));
-    click("services", id("service.ok"));
-    // Its properties have closed, and the list is in front again.
-    shows("services", id("services.pending"));
-    close("services", id("services.list"));
 }
 
 /// Your changes, with everything in it.

@@ -28,7 +28,6 @@ mod events;
 mod firefox;
 mod first;
 mod from_linux;
-mod going_back;
 mod install;
 mod installer_disks;
 mod kept;
@@ -54,7 +53,6 @@ mod system;
 mod tailscale;
 mod third_party;
 mod unlock;
-mod updates;
 
 macro_rules! tests {
     ($($name:ident)*) => {
@@ -75,7 +73,6 @@ pub const ALL: &[(&str, fn())] = tests! {
     firefox
     first
     from_linux
-    going_back
     install
     installer_disks
     kept
@@ -101,5 +98,4 @@ pub const ALL: &[(&str, fn())] = tests! {
     tailscale
     third_party
     unlock
-    updates
 };

@@ -280,25 +280,6 @@ pub fn write_into(window: &str, field: Target, text: &str) {
     shows(window, field.is("value", text));
 }
 
-/// Pulls with the left button from one place to another, in steps, as a hand does.
-pub fn drag(from: (f64, f64), to: (f64, f64)) {
-    machine().log(&format!("pulls from {from:?} to {to:?}"));
-    let left = |down: bool| {
-        machine().send_input(&[object!({"type": "btn", "data": {"button": "left", "down": down}})]);
-    };
-    point(from);
-    left(true);
-    for step in 1..=10 {
-        let part = f64::from(step) / 10.0;
-        point((
-            from.0 + (to.0 - from.0) * part,
-            from.1 + (to.1 - from.1) * part,
-        ));
-        sleep(Duration::from_millis(20));
-    }
-    left(false);
-}
-
 /// Has a window of one of these apps come to the front by its line in the taskbar, unless it is there.
 pub fn bring(apps: &[&str]) {
     bring_window(&format!("{apps:?}"), |window| {

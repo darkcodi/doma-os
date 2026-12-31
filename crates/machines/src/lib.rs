@@ -12,8 +12,8 @@
 //! | [`boots`] | Starting, kept folders and previous roots, and stopping Doma's helpers halfway |
 //! | [`hands`] | Sitting in front of it: what the desktop shows, the mouse and the keyboard |
 //! | [`film`] | What the display showed, and for how long |
-//! | [`versions`] | Building versions and going from one to another, on a computer from `installed.nix` |
-//! | [`updates`] | Versions that are on the disk already, on the computer in `updates.nix` |
+//! | [`versions`] | Going from one version to another, on a computer from `installed.nix` |
+//! | [`updates`] | Versions that are on the disk already, and what the boot menu knows about them |
 //! | [`menu`] | Doma's menu with the versions, before the start |
 //! | [`installer`] | Clicks through the installer |
 //!

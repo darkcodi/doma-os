@@ -1,5 +1,6 @@
 # A computer as the installer leaves it: a system that was made from a profile, on a disk of its own with a boot menu, and
-# able to make its next version by itself and without a network. For tests that build and switch.
+# able to make its next version by itself and without a network. A test that only goes to versions that are finished says so with
+# `builds = false`, and takes much less.
 #
 # Returns the module for the machine that runs it. `computer` is its name, in the profile and in the network. `apps` are the
 # ones that can be installed there. Real ones come from the package cache, and a test has no network, so they are on the
@@ -8,14 +9,17 @@
   inputs,
   pkgs,
   desktop,
-  apps,
+  apps ? [ ],
+  # Whether it can make its next version. Sets of apps don't need that: every system brings the tools for those.
+  builds ? true,
+  # Versions that are on the disk and finished, by name: what is different in the profile of each. A test finds their systems in
+  # `system.build.versions`.
+  versions ? { },
   computer ? "vm",
   # Those that are installed in the version it starts with.
   installedApps ? [ ],
   # What else is different in the profile, such as a service.
   settings ? { },
-  # The commit that the profile says its nixpkgs is from. The content stays the one of this repository.
-  revision ? null,
   # Only for the version it starts with.
   more ? { },
   # For all versions: modules that a test adds.
@@ -23,7 +27,7 @@
   # The Doma that it starts with: its flake, what a test adds to its modules, the lock file of a system that is made with it,
   # and what it is called in the profile. Without one, it is this source.
   build ? null,
-  # Another Doma that the test leads to. What its versions are put together from is on the disk, too.
+  # Another Doma that the test leads to, like `build`. Its version is finished, too, and is called `next`.
   next ? null,
   # The name of another computer whose place this one takes: with a setup from a repository, it gets that name, too. Its start
   # and whatever else has the name in it are on the disk already, because they take more tools than any other change.
@@ -95,18 +99,16 @@ let
               "hardware.json" = json "hardware.json" {
                 inherit computer hardware;
               };
-              "flake.lock" = json "flake.lock" (
-                lib.recursiveUpdate lock (
-                  lib.optionalAttrs (revision != null) { nodes.nixpkgs.locked.rev = revision; }
-                )
-              );
+              "flake.lock" = json "flake.lock" lock;
             };
           };
           system.stateVersion = "26.11";
         }
         more
       ]
-      ++ modules;
+      ++ modules
+      # NixOS can't switch while the services of the greeter end. They would stay for ten seconds after somebody has signed in.
+      ++ lib.optional (!builds) { services.logind.settings.Login.UserStopDelaySec = "1s"; };
     }).config;
 
   # Putting a version together takes tools that no running system has. They are taken from the plan of another version, with
@@ -146,19 +148,18 @@ let
       ]
     );
 
+  finished = lib.mapAttrs (_: version: version.system.build.toplevel) (
+    lib.mapAttrs (_: changes: systemWith own changes { }) versions
+    // lib.optionalAttrs (next != null) { next = systemWith next { } { }; }
+  );
+
   inItsPlace = systemWith own { } { doma.computer = lib.mkForce takesThePlaceOf; };
 
   installed = systemWith own { } {
     imports = [ more ];
     system.extraDependencies =
-      toolsOf (other own)
-      ++ lib.optionals (next != null) (
-        toolsOf (other next)
-        ++ [
-          # Most of it is the same in the version that the test makes.
-          (systemWith next { } { }).system.build.toplevel
-        ]
-      )
+      lib.optionals builds (toolsOf (other own))
+      ++ lib.attrValues finished
       ++ lib.optionals (takesThePlaceOf != null) (
         toolsOf inItsPlace ++ [ inItsPlace.system.build.toplevel ]
       )
@@ -183,5 +184,6 @@ in
     diskoImages = lib.mkForce installed.system.build.diskoImages;
     # The version it starts with.
     installed = installed.system.build.toplevel;
+    versions = finished;
   };
 }

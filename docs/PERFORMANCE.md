@@ -123,7 +123,7 @@ The whole way from the click was measured in a virtual machine with 2 processors
 - **The test is a part of these times.** Opening the Start menu and the app takes it about 1.6 seconds.
 - **19 apps at once,** from one edit by hand, took 57 to 68 seconds.
 
-`vm-switch` measures all of that again. Nobody has measured it on a real computer.
+`vm-switch` still says how long the first app takes. The other rows are from a longer test, which nothing repeats. Nobody has measured any of it on a real computer.
 
 ## What a room costs
 
