@@ -105,6 +105,7 @@ flowchart LR
 | `crates/keys` | **Read it first.** Entries, messages, who may ask for what (`rights.rs`), the words of each question (`uses.rs`), the client, and a made-up Doma Keys with the content of the pictures for every test and virtual screen |
 | `crates/vault` | Entries with earlier values, sealing, merging two computers. No window, no service |
 | `crates/key-import` | Reads files of 1Password, tables, `.env` files and SSH keys. Knows nothing of the vault |
+| `crates/one-password` | How `op`, the program of 1Password, is started, and a made-up one for tests |
 | `crates/key-programs` | The SSH agent, what Git is about to do, `gh`, `cargo`, `doma keys run` |
 | `crates/addon-signing` | The tool that has Mozilla sign the add-on. It is in no system |
 | `services/keys` | The service: sign-in, lock, doors, questions, passwords of apps. `trial/` has a small NixOS to try it in |

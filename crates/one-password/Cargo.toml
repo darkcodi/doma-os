@@ -1,0 +1,37 @@
+[package]
+name = "doma-one-password"
+description = "1Password's own program op: how Doma starts it, and a made-up one with an account in a folder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A made-up `op`, and its account in a folder. For tests only.
+fake = ["dep:base64", "dep:jiff", "dep:serde", "dep:serde_json", "dep:toml", "rustix/termios"]
+
+# For tests only. It is in no package and no image.
+[[bin]]
+name = "doma-fake-op"
+path = "src/bin/doma-fake-op.rs"
+required-features = ["fake"]
+
+[dependencies]
+base64 = { version = "0.22", optional = true }
+jiff = { workspace = true, optional = true }
+libc.workspace = true
+rustix.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
+
+[dev-dependencies]
+doma-one-password = { path = ".", features = ["fake"] }
+rustix = { workspace = true, features = ["pty"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile.workspace = true
