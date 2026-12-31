@@ -318,6 +318,12 @@ fn one(mut stream: TcpStream, seen: &Seen) {
             "",
         ),
         "GET /old" => ("200 OK", "", "four"),
+        "POST /event-subscriptions" => ("201 Created", "", r#"{"id":"s1"}"#),
+        "GET /event-subscriptions/s1/events" => (
+            "200 OK",
+            "X-Kind: stream\r\n",
+            "id: 1\nevent: message\ndata: {\"specversion\":\"1.0\",\"id\":\"1\",\"type\":\"com.github.pull_request.state.changed.v1\",\"data\":{}}\n\n",
+        ),
         _ if host == "uploads.github.com" => (
             "201 Created",
             "",
@@ -326,7 +332,11 @@ fn one(mut stream: TcpStream, seen: &Seen) {
         _ => ("200 OK", "", "{}"),
     };
     let head = format!(
-        "HTTP/1.1 {status}\r\n{more}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        "HTTP/1.1 {status}\r\n{more}Content-Type: {}\r\nContent-Length: {}\r\n\r\n",
+        match more.contains("stream") {
+            true => "text/event-stream",
+            false => "application/json",
+        },
         answer.len()
     );
     let _ = stream.write_all((head + answer).as_bytes());
@@ -379,6 +389,21 @@ fn gh_does_its_work_without_a_token_and_without_a_network() {
     works(&["api", "graphql", "-f", "query={ viewer { login } }"]);
     fs::write(home.join("issue.json"), r#"{"title":"A"}"#).unwrap();
     works(&["api", "repos/sam/shop/issues", "--input", "issue.json"]);
+
+    // What `gh pr create` proposes to an agent that waits for a review.
+    let listen = [
+        "event",
+        "listen",
+        "--resource",
+        "https://github.com/sam/shop/pull/8",
+        "--event",
+        "com.github.pull_request.state.changed.v1",
+        "--timeout",
+        "5s",
+    ];
+    let before = asked();
+    assert!(works(&listen).contains("com.github.pull_request.state.changed.v1"));
+    assert_eq!(asked(), before + 1, "to wait is no change");
 
     // Deleting, inviting and publishing ask each time, whatever the owner has allowed for a while.
     world.keys.will_say(Answer::Until);
