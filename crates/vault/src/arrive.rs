@@ -28,8 +28,9 @@ struct Packed {
     sealed: Bytes,
 }
 
+/// What the password opens.
 #[derive(Serialize, Deserialize)]
-struct Inside {
+pub(crate) struct Inside {
     /// The key of this computer, and whom it trusts, as they are in a [`Drawer`].
     computer: Zeroizing<String>,
     trusts: Zeroizing<String>,
@@ -52,6 +53,19 @@ fn key_of(password: &[u8], memory: u32, rounds: u32, salt: &str) -> Result<Vault
 impl Vault {
     /// All of this vault in one file, for [`Vault::unpack`] on the new computer. `own` is where this one has its small files.
     pub fn pack(&self, own: &dyn Drawer, password: &[u8], now: u64) -> Result<Vec<u8>> {
+        let salt = hex::encode(random::<16>()?.as_slice());
+        let key = key_of(password, COST.0, COST.1, &salt)?;
+        let packed = Packed {
+            version: 1,
+            memory: COST.0,
+            rounds: COST.1,
+            salt,
+            sealed: Bytes(key.seal(NAME, &json(&self.leaves(own, now)?)?)?),
+        };
+        Ok(json(&packed)?.to_vec())
+    }
+
+    pub(crate) fn leaves(&self, own: &dyn Drawer, now: u64) -> Result<Inside> {
         let text = |name: &str| -> Result<Zeroizing<String>> {
             let content = own
                 .read(name)
@@ -61,21 +75,11 @@ impl Vault {
             Ok(Zeroizing::new(content.to_owned()))
         };
         let set = self.whole(now)?.ok_or(Error::NothingThere)?.into_iter();
-        let inside = Inside {
+        Ok(Inside {
             computer: text(COMPUTER)?,
             trusts: text(TRUSTS)?,
             set: doma_keys::Files(set.map(|(path, file)| (path, Bytes(file))).collect()),
-        };
-        let salt = hex::encode(random::<16>()?.as_slice());
-        let key = key_of(password, COST.0, COST.1, &salt)?;
-        let packed = Packed {
-            version: 1,
-            memory: COST.0,
-            rounds: COST.1,
-            salt,
-            sealed: Bytes(key.seal(NAME, &json(&inside)?)?),
-        };
-        Ok(json(&packed)?.to_vec())
+        })
     }
 
     /// Takes in what the setup has packed. This vault is a new one, and what is in it already stays.
@@ -92,6 +96,10 @@ impl Vault {
             Error::Other("Your password was another one in the setup, so it doesn't open what came from there.".into())
         })?;
         let inside: Inside = serde_json::from_slice(&inside).map_err(|_| damaged())?;
+        self.arrives(inside, now)
+    }
+
+    pub(crate) fn arrives(&mut self, inside: Inside, now: u64) -> Result<()> {
         let set = inside.set.0.into_iter();
         let set: Files = set.map(|(path, file)| (path, file.0)).collect();
         self.becomes_another(&inside.computer, &inside.trusts)?;

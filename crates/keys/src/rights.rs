@@ -306,6 +306,7 @@ pub fn may(role: Role, request: &Request) -> May {
         | Request::Draft
         | Request::Computers
         | Request::AskToEnter
+        | Request::SameCode { .. }
         | Request::SendAway { .. }
         | Request::RemoveComputer { .. }
         | Request::GitKey

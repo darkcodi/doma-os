@@ -442,6 +442,7 @@ impl Service {
             request,
             Request::Words { .. }
                 | Request::AskToEnter
+                | Request::SameCode { .. }
                 | Request::OnlyIReadIt { .. }
                 // Somebody is waiting at the other screen.
                 | Request::LetIn { .. }
@@ -1163,6 +1164,7 @@ impl Core for Service {
             | Request::AtHost
             | Request::IsAtHost { .. }
             | Request::AskToEnter
+            | Request::SameCode { .. }
             | Request::LetIn { .. }
             | Request::SendAway { .. }
             | Request::RemoveComputer { .. }

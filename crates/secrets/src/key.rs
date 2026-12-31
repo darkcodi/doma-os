@@ -194,23 +194,21 @@ impl Public {
     /// Whoever controls the Git host could try keys until one has the same code, and then swap it in. Twelve digits and
     /// a deliberately slow function put that out of reach: at 50 ms each, a trillion tries take over a thousand years.
     pub fn code(&self) -> String {
-        let mut out = [0; 16];
-        let done = scrypt::Params::new(15, 8, 1).is_ok_and(|params| {
-            let input = format!("{}\n{}", self.key, self.signer);
-            scrypt::scrypt(
-                input.as_bytes(),
-                b"os.doma secrets, code, 1",
-                &params,
-                &mut out,
-            )
-            .is_ok()
-        });
-        // A code that is the same for everyone would be worse than none.
-        assert!(done, "the parameters are fixed and valid");
-        let number = u128::from_be_bytes(out) % 1_000_000_000_000;
-        let digits = format!("{number:012}");
-        format!("{} {} {}", &digits[..4], &digits[4..8], &digits[8..])
+        let about = format!("{}\n{}", self.key, self.signer);
+        slow_digits(&about, b"os.doma secrets, code, 1")
     }
+}
+
+/// Twelve digits that say what this is, and take a noticeable moment.
+pub(crate) fn slow_digits(about: &str, for_what: &[u8]) -> String {
+    let mut out = [0; 16];
+    let done = scrypt::Params::new(15, 8, 1)
+        .is_ok_and(|params| scrypt::scrypt(about.as_bytes(), for_what, &params, &mut out).is_ok());
+    // A code that is the same for everyone would be worse than none.
+    assert!(done, "the parameters are fixed and valid");
+    let number = u128::from_be_bytes(out) % 1_000_000_000_000;
+    let digits = format!("{number:012}");
+    format!("{} {} {}", &digits[..4], &digits[4..8], &digits[8..])
 }
 
 /// Reads this computer's key, or makes one if there is none yet. `first` is done before there is a new key.

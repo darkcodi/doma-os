@@ -145,6 +145,9 @@ pub enum About {
     KnownTo(String),
     /// This computer was removed, and its key is still at the Git host.
     StillAtHost(String),
+    /// This computer has the name of one that was there before, and took its place. If that one was lost, there is something to change, see
+    /// [`crate::Request::WasLost`].
+    TookAPlace(String),
     /// See [`Travel::NoWords`].
     NoWords,
     /// See [`Travel::OnlyHere`].

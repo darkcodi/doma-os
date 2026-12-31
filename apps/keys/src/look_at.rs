@@ -29,6 +29,8 @@ pub enum Does {
     TookIt,
     DidNot,
     OldPassword,
+    /// The computer was lost whose place this one has taken.
+    WasLost,
     Ignore,
 }
 
@@ -44,11 +46,12 @@ impl Does {
             Does::TookIt => "took-it",
             Does::DidNot => "did-not",
             Does::OldPassword => "old-password",
+            Does::WasLost => "was-lost",
             Does::Ignore => "ignore",
         }
     }
 
-    pub const ALL: [Does; 9] = [
+    pub const ALL: [Does; 10] = [
         Does::ShowEntry,
         Does::Edit,
         Does::EarlierValues,
@@ -57,6 +60,7 @@ impl Does {
         Does::TookIt,
         Does::DidNot,
         Does::OldPassword,
+        Does::WasLost,
         Does::Ignore,
     ];
 }
@@ -66,6 +70,7 @@ fn place(about: &About) -> Option<(u8, &str)> {
     Some(match about {
         About::Unreadable(_) => (0, ""),
         About::StillAtHost(name) => (1, name),
+        About::TookAPlace(name) => (2, name),
         About::NoWords => (2, ""),
         About::OnlyHere(_) => (3, ""),
         About::NotConfirmed => (4, ""),
@@ -194,6 +199,9 @@ impl Line {
             About::StillAtHost(name) => {
                 format!("The key of {} is still at your Git host", clean(name, 40))
             }
+            About::TookAPlace(name) => {
+                format!("Your computers had another {} before", clean(name, 40))
+            }
             About::NoWords => "Your entries are only on this computer".into(),
             About::OnlyHere(why) => why_only_here(*why).into(),
             About::NotConfirmed if many => {
@@ -244,6 +252,9 @@ impl Line {
             }
             About::StillAtHost(_) => {
                 "That computer can still read and change your repository. Take its SSH key away in the settings of your account there, and then choose Ignore."
+            }
+            About::TookAPlace(_) => {
+                "This computer took its place, and it gets nothing new. If it was lost or stolen, say so, and Doma names the passwords to change. If it is this computer, installed again, choose Ignore."
             }
             About::NoWords => {
                 "If this computer is lost, or its password forgotten, they are gone. Type the 24 words of your recovery key once, and they bring everything back."
@@ -301,6 +312,7 @@ impl Line {
             About::NoWords => vec![Does::Words],
             About::StillAtHost(_) | About::OnlyHere(_) => vec![Does::Computers],
             About::OldPasswords => vec![Does::OldPassword],
+            About::TookAPlace(_) => vec![Does::WasLost],
             _ if self.hints.iter().any(|hint| hint.id.is_some()) => vec![Does::ShowEntry],
             _ => Vec::new(),
         };
@@ -326,6 +338,7 @@ impl Line {
             Does::TookIt => "Use it",
             Does::DidNot => "Throw it away",
             Does::OldPassword => "Type it...",
+            Does::WasLost => "It was lost",
             Does::Ignore => "Ignore",
         }
     }
@@ -403,6 +416,7 @@ mod tests {
             About::Ends(jiff::civil::date(2027, 1, 11)),
             About::KnownTo("laptop".into()),
             About::StillAtHost("laptop".into()),
+            About::TookAPlace("pc".into()),
             About::NoWords,
             About::OnlyHere(Why::NotPrivate),
             About::OnlyHere(Why::Other),

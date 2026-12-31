@@ -76,6 +76,12 @@ impl VaultKey {
         &self.key
     }
 
+    /// Whether a file was sealed with this key.
+    pub fn is_for(&self, file: &[u8]) -> bool {
+        let rest = file.strip_prefix(START);
+        rest.is_some_and(|rest| rest.starts_with(&self.id))
+    }
+
     fn cipher(&self) -> XChaCha20Poly1305 {
         XChaCha20Poly1305::new((&*self.key).into())
     }

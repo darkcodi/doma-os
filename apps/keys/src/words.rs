@@ -10,8 +10,8 @@ use crate::profile::{self, Own, Took};
 use crate::when;
 use doma_guard::clean;
 use doma_keys::{
-    AtHost, Event as Happened, HostKey, Inside, Paper, Refusal, Reply, Request, Secret, State,
-    Travel, github,
+    About, AtHost, Event as Happened, Hint, HostKey, Inside, Paper, Refusal, Reply, Request,
+    Secret, State, Travel, github,
 };
 use doma_secrets::RecoveryKey;
 use doma_toolkit::*;
@@ -45,6 +45,8 @@ enum For {
     Again,
     /// Another paper takes the place of the old one.
     New,
+    /// They are typed long ago, and should be able to read the repository now.
+    Paper,
 }
 
 enum Step {
@@ -106,6 +108,11 @@ pub fn open() -> Option<Box<dyn Window>> {
 
 pub(crate) fn begin() -> Words {
     with(Step::Waits, For::First)
+}
+
+/// Goes to **Let the paper find your repository** right away.
+pub(crate) fn for_the_paper() -> Words {
+    with(Step::Waits, For::Paper)
 }
 
 struct Made(Zeroizing<String>);
@@ -171,16 +178,20 @@ impl Words {
             // Whether there is a paper already, the profile knows.
             Travel::NoWords | Travel::Other => {
                 self.what_for = For::First;
-                cx.work({
-                    let profile = profile::profile();
-                    move || Words::done(PROFILE, Box::new(FromProfile(profile.read())))
-                });
+                Words::read_profile(cx);
             }
+            // And where the repository is.
+            _ if self.what_for == For::Paper => Words::read_profile(cx),
             _ => {
                 self.what_for = For::Again;
                 part::ask(cx, KEY, SAID, Request::ToLookAt);
             }
         }
+    }
+
+    fn read_profile(cx: &mut Cx<Msg>) {
+        let profile = profile::profile();
+        cx.work(move || Words::done(PROFILE, Box::new(FromProfile(profile.read()))));
     }
 
     fn send(&mut self, cx: &mut Cx<Msg>) {
@@ -213,7 +224,7 @@ impl Words {
             // The first time, somebody could choose words of their own and open everything with them later.
             For::First | For::New => "Doma asks you in a window of its own…",
             For::Enter => "Bringing both together…",
-            For::Again => "Signing with the words…",
+            For::Again | For::Paper => "Signing with the words…",
         };
         self.typed = words.clone();
         let request = match self.what_for {
@@ -225,9 +236,23 @@ impl Words {
 
     fn was_typed(&mut self, cx: &mut Cx<Msg>) {
         let words = std::mem::take(&mut self.typed);
-        if let Step::Look { was_lost: true, .. } = self.step {
+        if let Step::Look {
+            was_lost, inside, ..
+        } = &self.step
+            && inside.takes_a_place
+        {
             let name = self.computer.clone();
-            part::ask(cx, KEY, LOST, Request::WasLost { name });
+            let answer = match was_lost {
+                true => Request::WasLost { name },
+                // Otherwise To look at would ask that again.
+                false => {
+                    let about = About::TookAPlace(name);
+                    Request::Ignore {
+                        hints: vec![Hint { id: None, about }],
+                    }
+                }
+            };
+            part::ask(cx, KEY, LOST, answer);
         }
         if self.what_for == For::Again {
             self.turn(Step::Done, cx);
@@ -250,7 +275,7 @@ impl Words {
         };
         let is_open = paper.is_at_host != Some(true) && self.host().page_for_one().is_some();
         let next = match (self.what_for, is_open) {
-            (For::Again, _) => Step::Set(paper),
+            (For::Again, _) | (For::Paper, false) => Step::Set(paper),
             (_, true) => Step::Paper(paper),
             _ => Step::Done,
         };
@@ -719,8 +744,8 @@ impl Window for Words {
                     });
                 }
             }
-            ("words.added", What::Activate) if is_free => self.is_at_host(true, cx),
-            ("words.not-now", What::Activate) if is_free => self.is_at_host(false, cx),
+            ("words.added", What::Activate) if is_free => return self.is_at_host(true, cx),
+            ("words.not-now", What::Activate) if is_free => return self.is_at_host(false, cx),
             _ => {}
         }
         Stays::Open
@@ -738,10 +763,9 @@ impl Window for Words {
                 PROFILE => {
                     if let Ok(read) = done.downcast::<FromProfile>() {
                         self.own = read.0.unwrap_or_default();
-                        if self.took.is_some() {
+                        if self.took.is_some() || self.what_for == For::Paper {
                             part::ask(cx, KEY, AT_HOST, Request::AtHost);
-                        }
-                        if matches!(self.step, Step::Waits) {
+                        } else if matches!(self.step, Step::Waits) {
                             let next = match self.own.mark {
                                 Some(_) => Step::Type,
                                 None => Step::Start,
@@ -759,16 +783,13 @@ impl Window for Words {
                     if let Ok(took) = done.downcast::<FromTaking>() {
                         self.took = Some(took.0);
                         // Whose repository it is comes first, and then what the Git host there knows.
-                        let profile = profile::profile();
-                        cx.work(move || {
-                            Words::done(PROFILE, Box::new(FromProfile(profile.read())))
-                        });
+                        Words::read_profile(cx);
                     }
                 }
                 ADDED => {
                     if let Ok(added) = done.downcast::<Added>() {
                         match added.0 {
-                            Ok(()) => self.is_at_host(true, cx),
+                            Ok(()) => return self.is_at_host(true, cx),
                             Err(why) => {
                                 (self.busy, self.trouble) = ("", why);
                                 // The page is always there.
@@ -786,10 +807,15 @@ impl Window for Words {
 }
 
 impl Words {
-    fn is_at_host(&mut self, yes: bool, cx: &mut Cx<Msg>) {
+    fn is_at_host(&mut self, yes: bool, cx: &mut Cx<Msg>) -> Stays {
         let key = HostKey::Paper;
         part::ask(cx, KEY, SAID, Request::IsAtHost { key, yes });
+        if self.what_for == For::Paper {
+            // The window about the computers says how it is now.
+            return Stays::Closes;
+        }
         self.turn(Step::Done, cx);
+        Stays::Open
     }
 
     fn was_answered(
@@ -833,9 +859,7 @@ impl Words {
             (AT_HOST, Ok(Reply::AtHost(at))) => self.knows_the_host(at, cx),
             // Whether the words have to vouch for something. Otherwise they are only looked at.
             (SAID, Ok(Reply::Hints(hints))) => {
-                let is_needed = hints
-                    .iter()
-                    .any(|hint| hint.about == doma_keys::About::NoWords);
+                let is_needed = hints.iter().any(|hint| hint.about == About::NoWords);
                 match is_needed {
                     true => self.turn(Step::Type, cx),
                     false => part::ask(cx, KEY, AT_HOST, Request::AtHost),
@@ -848,7 +872,9 @@ impl Words {
                 );
                 return Stays::Closes;
             }
-            (LOST | SAID, _) | (_, Ok(_)) => self.busy = "",
+            // The profile still has to hear of the words.
+            (LOST, _) => {}
+            (SAID, _) | (_, Ok(_)) => self.busy = "",
             (_, Err(why)) => {
                 self.busy = "";
                 self.trouble = match why {

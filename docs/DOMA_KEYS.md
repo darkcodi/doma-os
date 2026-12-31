@@ -104,9 +104,9 @@ There are two other ways, in the same window. Doma then downloads 1Password's ow
 
 The first sign-in makes Doma Keys by itself, without a question. But until you have typed the 24 words, your entries are only on this computer, and one forgotten password would lose them. So the first key, import or login that you put in leads to the words. **Until they are typed, no file goes:** an SSH key that moves in also stays in its old file, and the window says so. **Tools › Computers…** takes the words of the paper that you have from your [recovery key](SECURITY.md#secrets), and makes new ones if you have none. **There is one paper for everything:** whichever words you type here also become the recovery key of your profile. Earlier versions in your repository still need the paper from before, and the window says so. A paper has a mark such as *7C42 9B16 D830*, so you can tell two of them apart.
 
-- **A second computer** needs the words, or a yes on the first one, where both show the same 12 digits.
+- **A second computer** needs the words, or a yes on both. Then both show the same 12 digits, and you say on each of them that they are the same. Otherwise somebody with your repository could answer for the first one and get everything that the second one has.
 - **A lost computer:** **Remove** makes a new key. The lost one can read nothing that comes after that. **To look at** first asks you to take its SSH key away at GitHub, which Doma can do itself if the token of `gh` is in Doma Keys, and then lists the passwords to change, the important ones first. It can't make the lost computer forget what it has. If its disk is encrypted and it was off, nobody can read them, and one click says so for all.
-- **A new computer** shows whose entries it has found, when they were written, and which computers are in there: *Are these all yours?* If it has the name of a computer in there, it takes the place of that one, and a box says that the other one was lost or stolen.
+- **A new computer** shows whose entries it has found, when they were written, and which computers are in there: *Are these all yours?* If it has the name of a computer in there, it takes the place of that one, and a box says that the other one was lost or stolen. After the setup of a new computer, **To look at** asks that.
 - **Both are lost:** a new computer needs the words and the address of your repository. After you have typed the words for the first time, **Let the paper find your repository** lets them read it at GitHub. The [setup](INSTALLER.md) has a field for them right below the address: they open the repository, the passwords of your profile and Doma Keys, all with one typing. **Whoever finds the paper with the address on it has everything.** You can leave the address out and remember it.
 - **The paper is lost, or somebody has seen it:** **Make new words…** in the same window. The old words then open nothing that comes afterwards.
 
@@ -285,7 +285,7 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `for-the-words` | M, encrypted for the recovery key. So the words also bring back the passwords of apps on this computer. If it is gone, too, the words still open `set/`: everything else is put aside, and a new M begins around it |
 | `arrive` | From the setup of a new computer, for the first sign-in: the entries of the other computers, sealed with the password of the account |
 | `computer`, `trusts`, `vault-key`, `seen` | The key of this computer from `crates/secrets`, whose keys it trusts, V with its generation, and which set it has seen last. All sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut in the middle of a removal closes nothing |
-| `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them |
+| `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them. `set/newer/` has what a newer Doma has written |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
 | `one-password.sealed` | Which way leads to 1Password, with the sign-in if there is one, and which version of each item is here. Sealed with P, and it never leaves this computer |
@@ -308,7 +308,7 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | 24 | A random number |
 | The rest | XChaCha20-Poly1305. Inside are four bytes with the length, highest first, the JSON, and zeros up to a multiple of 512 bytes (4096 for more than 4 KB) |
 
-What is signed along is `os.doma keys, file, 1`, a line break, and the path of the file. So nobody can give one entry the name of another. A file that says `DOMA KEYS 2` is from a newer Doma: it stays as it is, and the window says so.
+What is signed along is `os.doma keys, file, 1`, a line break, and the path of the file. So nobody can give one entry the name of another. A file that says `DOMA KEYS 2` is from a newer Doma: it stays as it is, and the window says so. It lies in `set/newer/`, beside the entry that is here, because that one can have a change that nobody has sent yet. It goes on to the other computers as it is, and after the update of this one, both become one.
 
 **An entry** is `{"kind", "made", "fields": {"password": [{"at": {"time", "by"}, "text"}, …]}, "deleted", "forgotten"}`, the newest value first. `forgotten` has, for each field, the time of the value that counted when the owner chose **Forget earlier values**. So a change that this computer hadn't seen yet stays. `crates/keys/src/entry.rs` has the names of all fields. A field that nobody knows counts as secret and is kept, because a newer Doma on the other computer may have made it.
 
@@ -448,6 +448,8 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 **It has arrived** once a later look at the repository brings back what this computer had sent. Before that, the window says that something waits.
 
 **An encrypted copy is the same set in one file,** with the same signatures. So nobody can swap it for one that sends a login somewhere else. It comes back through the same code as the repository.
+
+**Letting a computer in with the digits** is a yes on both sides. The digits come from the name and the keys of the computer that asks, the recovery key, and the keys of all computers that follow from it (scrypt, 50 ms). So whoever has the repository and answers with a set of their own, or a removed computer that shows the list from before, makes other digits. The new computer takes nothing in before the owner has clicked **Both show this number** there, and only from a list that gives the same digits again. Then it believes the recovery key on that list, and whoever follows from it (`crates/secrets/src/pair.rs`).
 
 **Removing a computer** needs no words. A new computer believes what the words have signed, and what a computer has signed that they have let in, or one that was let in by such a computer. **To look at** asks for the words only if that chain is broken: when the last computer is gone that they have let in themselves. Even then, nobody is locked out. A new computer opens the set with the words and says first that it can't tell whose it is.
 

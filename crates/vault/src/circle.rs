@@ -3,7 +3,7 @@
 use crate::disk::{read, write};
 use crate::entry::Entry;
 use crate::keys::{Removing, SIGNED_AS};
-use crate::set::{Files, KEY, KEYS, Set, digest_of_all, hash, text};
+use crate::set::{Files, KEY, KEYS, Set, check_size, digest_of_all, hash, text};
 use crate::vault::{Seen, Standing, path_of};
 use crate::{Error, Notice, Result, Vault};
 use doma_keys::field;
@@ -13,7 +13,11 @@ use std::collections::BTreeSet;
 /// What came of a question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
+    /// [`Vault::enter`] is next.
     LetIn,
+    /// Another computer has let this one in. Before that counts, the owner has to say here as well that both screens have shown this code.
+    /// Otherwise somebody with the repository could have answered.
+    Compare(String),
     /// The set with the question in it.
     Send(Files),
     /// The owner has to answer on another computer.
@@ -30,6 +34,8 @@ const FOUND: &str = "found";
 pub(crate) const REMOVED: &str = "removed-computer";
 const COMPUTER: &str = "computer";
 const PAPER: &str = "paper";
+/// This computer has taken the place of one with the same name. That one had this key at the Git host, or nothing is known of it.
+const BEFORE: &str = "before";
 /// `yes` or `no`: whether the Git host knows a key.
 const AT_HOST: &str = "at-host";
 
@@ -115,9 +121,15 @@ impl Vault {
         if self.recovery_id()?.as_deref() == Some(&recovery.id()) {
             return self.vouch(recovery, now);
         }
-        self.secrets.change_recovery_key(recovery)?;
-        self.note_paper(recovery, now, true)?;
+        // First, so that the next start goes on if the power fails. Otherwise this computer would show the mark of a paper that opens nothing
+        // in the repository.
         self.begin_removing("", now)?;
+        if let Err(error) = self.secrets.change_recovery_key(recovery) {
+            self.set_removing(None);
+            self.keep_keys()?;
+            return Err(error.into());
+        }
+        self.note_paper(recovery, now, true)?;
         self.finish_removing(Some(recovery))
     }
 
@@ -147,6 +159,11 @@ impl Vault {
         };
         let set = recovery.map(|words| Set::open(there, words)).transpose()?;
         let known = text(list);
+        if recovery.is_none() && !self.secrets.is_in(&known)? {
+            return Err(Error::Other(
+                "No other computer has let this one in yet.".into(),
+            ));
+        }
         // One with the same name was here before, such as this one before a new installation, or one that was stolen. It still has the key.
         let takes_a_place = is_another
             && names_on(&known).contains(&self.computer)
@@ -165,7 +182,7 @@ impl Vault {
         let written = self.written()?.ok_or_else(damaged)?;
         let theirs = written.current().ok_or_else(damaged)?;
         let is_trusted = written.is_trusted(&self.secrets);
-        if takes_a_place || is_strange {
+        if takes_a_place || is_strange || !is_trusted {
             self.begin_removing("", now)?;
         }
         let mut notices = Vec::new();
@@ -185,6 +202,18 @@ impl Vault {
             without.insert(path.into(), read(&self.folder.join(path))?);
         }
         notices.extend(self.take(&without, now)?);
+        if takes_a_place {
+            // Now, because the key of this one comes into the same entry.
+            let name = self.computer.clone();
+            self.note(COMPUTER, &name, now, |entry, at| {
+                // The second one after a power cut in the middle.
+                let line = entry.get(field::PUBLIC_KEY).or(entry.get(BEFORE));
+                let line = line.unwrap_or_default().to_owned();
+                entry.set(field::TITLE, Some(&name), at.clone());
+                entry.set(field::PUBLIC_KEY, None, at.clone());
+                entry.set(BEFORE, Some(&line), at);
+            })?;
+        }
         self.seen.there = digest_of_all(there);
         self.remember()?;
         self.note_found(None)?;
@@ -214,14 +243,23 @@ impl Vault {
     }
 
     /// This computer has asked to be let in. What has come of it, and what to send if the others can't see the question yet.
-    pub fn asked(&mut self, there: &Files) -> Result<Asked> {
+    ///
+    /// `compared` is the code of which the owner has said that both screens show it.
+    pub fn asked(&mut self, there: &Files, compared: Option<&str>) -> Result<Asked> {
+        check_size(there)?;
         let Some(list) = there.get(KEYS).map(|list| text(list)) else {
             return Ok(Asked::NobodyThere);
         };
-        let mine = text(&read(&self.folder.join(KEYS))?);
-        if self.is_let_in(there)? {
+        if let Some(code) = self.secrets.let_in_with(&list)? {
+            if compared != Some(code.as_str()) {
+                return Ok(Asked::Compare(code));
+            }
+            // Whom it believes first, as always.
+            self.secrets.believe(&list)?;
+            write(&self.folder.join(KEYS), list.as_bytes())?;
             return Ok(Asked::LetIn);
         }
+        let mine = text(&read(&self.folder.join(KEYS))?);
         // Its question isn't there yet, or it is and somebody has turned it away.
         let both = doma_secrets::add_keys(&list, &mine)?;
         write(&self.folder.join(KEYS), both.as_bytes())?;
@@ -249,15 +287,15 @@ impl Vault {
         Ok((asking, files))
     }
 
-    /// Whether another computer has let this one in. Only while it [asks](doma_secrets::Access::Asking).
-    pub fn is_let_in(&self, there: &Files) -> Result<bool> {
-        let list = there.get(KEYS).ok_or(Error::NothingThere)?;
-        write(&self.folder.join(KEYS), list)?;
-        self.is_allowed()
-    }
-
     /// Lets a computer in, after the owner has compared the code on both screens.
     pub fn allow(&mut self, asking: &Asking, now: u64) -> Result<()> {
+        let name = &asking.computer;
+        if !self.secrets.follows_without(name)? {
+            return Err(Error::Other(format!(
+                "Type your 24 words on {name} instead. It couldn't tell that this computer is yours, because those are gone that you have let in \
+                 with the words."
+            )));
+        }
         let takes_a_place = self.computers()?.contains(&asking.computer);
         self.secrets.allow(asking)?;
         self.write_key(None, self.proofs()?)?;
@@ -315,6 +353,8 @@ impl Vault {
             self.set_removing(None);
             return self.seal_all();
         }
+        // The list is behind what this computer believes if the power has failed in between.
+        self.secrets.refresh()?;
         if !removing.has_new_key {
             removing.has_new_key = true;
             self.set_removing(Some(removing.clone()));
@@ -331,10 +371,32 @@ impl Vault {
         self.seal_all()
     }
 
-    /// A computer was lost whose place this one has taken, so nobody can take it off the list any more.
-    pub fn note_removed(&mut self, computer: &str, at: u64) -> Result<()> {
+    /// Whether this computer has taken the place of one with the same name, and nobody has said yet that this one was lost.
+    pub fn took_a_place(&self) -> bool {
+        let entry = self.get(&own_path(COMPUTER, &self.computer));
+        entry.is_some_and(|entry| entry.get(BEFORE).is_some())
+    }
+
+    /// The computer was lost whose place this one has taken. Nobody can take it off the list any more, but there is something to change.
+    pub fn was_lost(&mut self, now: u64) -> Result<()> {
+        let name = self.computer.clone();
+        let before = self.get(&own_path(COMPUTER, &name));
+        let Some(line) = before.and_then(|entry| entry.get(BEFORE)) else {
+            return Err(Error::Gone);
+        };
+        let line = Some(line.to_owned()).filter(|line| !line.is_empty());
+        self.note_gone(&name, line, now)?;
+        self.note(COMPUTER, &name, now, |entry, at| {
+            entry.set(BEFORE, None, at)
+        })
+    }
+
+    fn note_removed(&mut self, computer: &str, at: u64) -> Result<()> {
+        self.note_gone(computer, self.key_of(computer), at)
+    }
+
+    fn note_gone(&mut self, computer: &str, line: Option<String>, at: u64) -> Result<()> {
         let path = own_path(REMOVED, &format!("{computer}\n{at}"));
-        let line = self.key_of(computer);
         let mut entry = Entry::new(REMOVED, self.stamp(at));
         entry.set(field::TITLE, Some(computer), self.stamp(at));
         entry.set(field::PUBLIC_KEY, line.as_deref(), self.stamp(at));
