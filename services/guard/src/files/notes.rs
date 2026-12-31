@@ -1,7 +1,7 @@
 //! From a note of the kernel to a line in the list, a line in the log, and a balloon.
 
 use super::refusals::{Case, QUIET, Then, above, people, wanted};
-use super::{Files, World};
+use super::{Files, World, nix};
 use doma_guard::files::{InStore, Refused, Thing, Wanted, Why};
 use doma_guard::{Answer, Entry, Kind, clean};
 use doma_protected::{Doubt, Hook, Refusal};
@@ -59,7 +59,7 @@ impl Files {
             return;
         };
         let is_unclear = case.refused.why == Why::BuiltHere;
-        if is_unclear && let Some(folder) = chain.as_ref().and_then(folder_of) {
+        if is_unclear && let Some(folder) = nix::name(case.program.as_ref()) {
             // It may only have just come. Nix says so in a moment.
             let files = self.clone();
             tokio::spawn(async move {
@@ -136,7 +136,6 @@ impl Files {
                     |file| file.to_string_lossy().into_owned(),
                 );
                 case.above = above(chain);
-                self.look_closer(&world, note, chain, &mut case, &mut refused);
                 if is_quiet(chain) {
                     case.is_loud = false;
                 }
@@ -149,8 +148,6 @@ impl Files {
                     .map(|one| clean(&one.name, 20))
                     .collect();
                 refused.who = names.first().cloned().unwrap_or_default();
-                case.program = refused.who.clone();
-                refused.why = why_of(note.doubt, false);
                 let rest = note.processes.iter().skip(1);
                 let still = rest
                     .filter_map(|one| self.guard.reader.of(one.id, one.since))
@@ -162,6 +159,20 @@ impl Files {
                     case.by = self.guard.by(chain);
                 }
             }
+        }
+        // Many programs have ended by now, and then only the kernel knows what they were.
+        let file = chain.and_then(|chain| chain.first().file.clone());
+        let file = file.or_else(|| Some(note.program.clone()).filter(|file| file.is_absolute()));
+        case.program = match &file {
+            Some(file) => file.to_string_lossy().into_owned(),
+            None => note.processes[0].name.clone(),
+        };
+        if ["coreutils", "busybox", "toybox"].contains(&refused.who.as_str()) {
+            // `cat` and `mv` are one file.
+            refused.who = clean(&note.processes[0].name, 20);
+        }
+        if let Some(file) = &file {
+            self.look_closer(&world, note, file, &mut case, &mut refused);
         }
         if refused.wanted == Wanted::Make && Thing::of(&refused.thing).is_some() {
             // Programs write beside keys and into the profile of Firefox now and then, and miss nothing without.
@@ -177,14 +188,12 @@ impl Files {
         &self,
         world: &World,
         note: &Refusal,
-        chain: &Chain,
+        file: &Path,
         case: &mut Case,
         refused: &mut Refused,
     ) {
-        let Some(file) = chain.first().file.as_deref() else {
-            return;
-        };
         let Some(found) = InStore::of(file) else {
+            refused.why = why_of(note.doubt, false);
             return;
         };
         let lines = world.kept.rules.programs(&refused.thing);
@@ -194,7 +203,7 @@ impl Files {
             .programs
             .values()
             .any(|files| files.contains(file))
-            || folder_of(chain).is_some_and(|name| self.store.is_proven(&name));
+            || nix::name(file).is_some_and(|name| self.store.is_proven(&name));
         refused.why = why_of(note.doubt, is_named);
         if refused.why == Why::ForeignCode {
             let from = world.foreign.get(&case.who).and_then(|all| all.first());
@@ -286,7 +295,7 @@ impl Files {
 
     /// A program on the list has loaded something that nobody knows. If that turns out to be real, it is as if nothing had been.
     fn has_foreign_code(self: &Arc<Self>, who: (i32, u64), file: PathBuf) {
-        let folder = super::nix::name(&file);
+        let folder = nix::name(&file);
         {
             let mut world = self.world();
             if world.foreign.len() >= MOST {
@@ -357,11 +366,6 @@ impl Files {
         let (_, thing) = trashed.find(|(item, _)| super::in_trash(item) == name)?;
         Some(thing.clone())
     }
-}
-
-/// The folder of its program in the store.
-fn folder_of(chain: &Chain) -> Option<String> {
-    super::nix::name(chain.first().file.as_deref()?)
 }
 
 fn why_of(doubt: Doubt, is_named: bool) -> Why {

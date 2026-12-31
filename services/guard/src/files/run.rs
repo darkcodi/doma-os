@@ -47,27 +47,42 @@ pub async fn begin(
     before: Before,
     end: Instant,
 ) {
-    let had_one = !before.is_empty();
     files.has_kernel(kernel, before);
     files.go_on();
-    find_rooms(files).await;
-    let whole = {
-        let files = files.clone();
-        tokio::spawn(async move { files.find_programs().await })
-    };
-    let is_whole = tokio::time::timeout_at(end - A_LAST_MOMENT, whole)
-        .await
-        .is_ok();
     // What was found the last time is enough for now. Without that, nothing is protected before it is known who may open it, or the owner
     // would be refused. An old protection goes on meanwhile.
-    let knows = is_whole || (!had_one && files.knows_programs());
-    if knows {
+    let own = files.clone();
+    let knows = tokio::task::spawn_blocking(move || own.knows_programs()).await;
+    let knows = knows.unwrap_or(false);
+    // Both go on if they take longer than somebody may have to wait.
+    let last = end - A_LAST_MOMENT;
+    let rooms = tokio::spawn(find_rooms(files.clone()));
+    let _ = tokio::time::timeout_at(last, rooms).await;
+    let own = files.clone();
+    let look = tokio::spawn(async move {
+        match knows {
+            true => own.find_programs().await,
+            false => own.find_first_programs().await,
+        }
+        own.wakes.programs.notify_one();
+    });
+    let is_done = tokio::time::timeout_at(last, look).await.is_ok();
+    if knows || is_done {
         let _ = tokio::time::timeout_at(end, files.refresh()).await;
     }
-    files.wakes.places.notify_one();
-    if !is_whole {
-        files.wakes.programs.notify_one();
+    {
+        let world = files.world();
+        let programs: usize = world.found.programs.values().map(BTreeSet::len).sum();
+        let folders = world.found.code.len();
+        tracing::info!(
+            is_done,
+            knows,
+            programs,
+            folders,
+            "protected files are looked after"
+        );
     }
+    files.wakes.places.notify_one();
     tokio::spawn(looks_for_programs(files.clone()));
     tokio::spawn(looks_at_places(files.clone()));
     tokio::spawn(hears_of_grants(files.clone()));
@@ -149,12 +164,14 @@ fn listen(files: &Arc<Files>, protection: &Protection) {
     match protection.changes().try_clone_to_owned() {
         Ok(fd) => each_time("folders that move", fd, Interest::READABLE, move |_| {
             let mut side = super::locked(&files.side);
-            if side
-                .kernel
-                .as_mut()
-                .is_some_and(|kernel| kernel.has_changed())
-            {
+            let changed = side.kernel.as_mut().map(|kernel| kernel.has_changed());
+            if let Some(changed) = changed.filter(|changed| changed.some) {
+                side.told.say_again(changed);
+                drop(side);
+                // It can be a program that somebody has cleared away.
+                files.world().all_anew = true;
                 files.wakes.places.notify_one();
+                files.wakes.programs.notify_one();
             }
         }),
         Err(error) => tracing::error!("Nobody notices folders that move: {error}"),
@@ -301,7 +318,7 @@ pub fn is_real(store: &Store, room: &InRoom) -> bool {
 
 /// Rooms that were open before this service knew of them, as after the update that brings it. What `doma-room` was started with says which
 /// app it is.
-async fn find_rooms(files: &Arc<Files>) {
+async fn find_rooms(files: Arc<Files>) {
     let own = files.clone();
     let found = tokio::task::spawn_blocking(move || {
         let known: BTreeSet<Key> = own

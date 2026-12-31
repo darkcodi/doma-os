@@ -22,6 +22,7 @@ pub struct World {
     pub apps: Vec<(String, Vec<String>)>,
     pub works_out: BTreeMap<String, BTreeSet<String>>,
     asked: usize,
+    own_apps: Option<PathBuf>,
     pub is_silent: bool,
 }
 
@@ -52,8 +53,18 @@ impl Nix for Made {
         self.0.lock().unwrap().systems.keys().cloned().collect()
     }
 
-    fn everything_in(&self, system: &Path) -> BTreeSet<String> {
-        self.0.lock().unwrap().systems[system].clone()
+    fn sources(&self) -> Vec<PathBuf> {
+        self.systems()
+    }
+
+    fn own_apps(&self) -> Option<PathBuf> {
+        self.0.lock().unwrap().own_apps.clone()
+    }
+
+    fn everything_in(&self, systems: &[PathBuf]) -> BTreeSet<String> {
+        let world = self.0.lock().unwrap();
+        let all = systems.iter().flat_map(|system| &world.systems[system]);
+        all.cloned().collect()
     }
 
     fn apps(&self) -> Vec<(String, Vec<String>)> {
@@ -400,4 +411,42 @@ fn what_is_new_in_the_store() {
         found(&[new]),
         ["openssh-10.6p2/bin/ssh", "openssh-10.7p1/bin/ssh"]
     );
+}
+
+/// Firefox loads the driver of the graphics card only once it runs, and it opens its profile meanwhile.
+#[test]
+fn what_a_program_can_load_later() {
+    let computer = Computer::new();
+    computer.has("firefox-162.0", From::Cache, &["lib/firefox/firefox"], &[]);
+    computer.has("mesa-26.2", From::Built, &["lib/dri.so"], &[]);
+    computer.has("fcitx-5.1", From::Cache, &["lib/qt.so"], &[]);
+    computer.has("my-library-1", From::Built, &["lib/mine.so"], &[]);
+    let system = computer.has("system-1", From::Built, &[], &["mesa-26.2"]);
+    let own = computer.has(
+        "doma-apps",
+        From::Built,
+        &[],
+        &["fcitx-5.1", "my-library-1"],
+    );
+    {
+        let mut nix = computer.nix.0.lock().unwrap();
+        let all = BTreeSet::from([system.clone(), Computer::name("mesa-26.2")]);
+        nix.systems
+            .insert(Path::new("/nix/store").join(system), all);
+        nix.own_apps = Some(Path::new("/nix/store").join(own));
+    }
+    let wanted = wanted(&["firefox*:lib/firefox*/firefox*"]);
+    let store = computer.store();
+    let first = store.search_first(&wanted);
+    assert_eq!(short(first.code), ["firefox-162.0"]);
+    let mut code = short(store.search(&wanted, None).code);
+    code.sort();
+    assert_eq!(
+        code,
+        ["fcitx-5.1", "firefox-162.0", "mesa-26.2", "system-1"]
+    );
+    let again = short(computer.store().search(&wanted, Some(&[])).code);
+    assert_eq!(again.len(), 4);
+    // What is new of these is nothing that a program of the list needs.
+    assert_eq!(store.packages(), BTreeSet::from(["firefox".into()]));
 }

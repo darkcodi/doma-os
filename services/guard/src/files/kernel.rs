@@ -1,6 +1,6 @@
 //! The programs in the kernel, behind a trait. So everything around them can be tried without root.
 
-use doma_protected::{Process, Protection, Reach, Thing};
+use doma_protected::{Changed, Process, Protection, Reach, Thing};
 use std::io;
 use std::os::fd::BorrowedFd;
 use std::path::Path;
@@ -33,8 +33,8 @@ pub trait Kernel: Send {
         Ok(())
     }
     /// Whether something protected has gone or has another name since the last time.
-    fn has_changed(&mut self) -> bool {
-        false
+    fn has_changed(&mut self) -> Changed {
+        Changed::default()
     }
 }
 
@@ -101,7 +101,7 @@ impl Kernel for Protection {
         super::systemd::change(before, self)
     }
 
-    fn has_changed(&mut self) -> bool {
+    fn has_changed(&mut self) -> Changed {
         self.changed()
     }
 }

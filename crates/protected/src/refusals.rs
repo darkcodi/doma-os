@@ -11,16 +11,18 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use crate::{Doubt, Hook, Thing};
 
 /// For more than a hundred of them. What doesn't fit is refused without a note.
-pub const ROOM: usize = 1 << 16;
+pub const ROOM: usize = 1 << 17;
 
-/// One note: the thing, the hook, why it was no clear case, then processes, each with its beginning, its number and its name, and then a file.
-pub const SIZE: usize = FILE + FILE_ROOM;
+/// One note: the thing, the hook, why it was no clear case, then processes, each with its beginning, its number
+/// and its name, then a file, and the program of the first process.
+pub const SIZE: usize = PROGRAM + FILE_ROOM;
 pub const DOUBT: usize = 16;
 pub const CHAIN: usize = 24;
 pub const PROCESS: usize = 32;
 pub const PROCESSES: usize = 10;
 pub const FILE: usize = CHAIN + PROCESS * PROCESSES;
 pub const FILE_ROOM: usize = 256;
+pub const PROGRAM: usize = FILE + FILE_ROOM;
 
 /// A note begins with its length. These two bits in it mean that it isn't finished, and that it doesn't count.
 const UNFINISHED: u32 = 1 << 31;
@@ -38,6 +40,9 @@ pub struct Refusal {
     /// The whole way to the file as that process sees it, or for some hooks only its name. It can be cut off, and it is text
     /// of a stranger.
     pub file: PathBuf,
+    /// The file that the first process runs, as that process sees it. So in a room of its own, it is what somebody wants it to be. Empty if
+    /// the kernel doesn't say it.
+    pub program: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -174,7 +179,8 @@ fn refusal(note: &[u8]) -> Option<Refusal> {
         what: *Hook::ALL.get(number(note, 8)? as usize)?,
         doubt: Doubt::of(number(note, DOUBT)?),
         processes,
-        file: OsStr::from_bytes(text(note.get(FILE..SIZE)?)).into(),
+        file: OsStr::from_bytes(text(note.get(FILE..PROGRAM)?)).into(),
+        program: OsStr::from_bytes(text(note.get(PROGRAM..SIZE)?)).into(),
     })
 }
 
@@ -194,6 +200,7 @@ fn a_note() {
         note[at + 16..at + 16 + name.len()].copy_from_slice(name.as_bytes());
     }
     note[FILE..FILE + 3].copy_from_slice(b"/id");
+    note[PROGRAM..PROGRAM + 4].copy_from_slice(b"/cat");
     let refusal = refusal(&note).unwrap();
     assert_eq!((refusal.thing, refusal.what), (7, Hook::Link));
     assert_eq!(refusal.doubt, Doubt::Code);
@@ -204,6 +211,9 @@ fn a_note() {
         .collect();
     assert_eq!(names, ["cargo", "claude", "systemd"]);
     assert_eq!(refusal.processes[0].since, 500);
-    assert_eq!(refusal.file, PathBuf::from("/id"));
+    assert_eq!(
+        (refusal.file, refusal.program),
+        ("/id".into(), "/cat".into())
+    );
     assert!(super::refusals::refusal(&note[..100]).is_none());
 }

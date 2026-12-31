@@ -55,8 +55,12 @@ pub trait Nix: Send + Sync {
     fn info(&self, folders: &[String], all: bool) -> io::Result<BTreeMap<String, Info>>;
     /// The systems that root has installed.
     fn systems(&self) -> Vec<PathBuf>;
-    /// Everything that is in one of them.
-    fn everything_in(&self, system: &Path) -> BTreeSet<String>;
+    /// What a proof can come from: the systems, and the set of the owner's apps. While this is the same, what couldn't be proven still can't.
+    fn sources(&self) -> Vec<PathBuf>;
+    /// The set of the owner's apps, wherever their own link leads.
+    fn own_apps(&self) -> Option<PathBuf>;
+    /// Everything that is in any of these.
+    fn everything_in(&self, systems: &[PathBuf]) -> BTreeSet<String>;
     /// The apps of the owner and where they are, **as the owner's own list says it.** That is only a hint.
     fn apps(&self) -> Vec<(String, Vec<String>)>;
     /// Where an app of this name is, worked out from the running system's own packages.
@@ -68,6 +72,14 @@ pub trait Nix: Send + Sync {
 pub struct Real {
     /// The owner's name.
     pub owner: String,
+}
+
+impl Real {
+    /// The set of the owner's apps.
+    fn set(&self) -> PathBuf {
+        let own = Path::new(PROFILES).join("per-user").join(&self.owner);
+        own.join("profile")
+    }
 }
 
 /// Runs a command to its end, or not for longer than [`PATIENCE`].
@@ -169,9 +181,21 @@ impl Nix for Real {
         found
     }
 
-    fn everything_in(&self, system: &Path) -> BTreeSet<String> {
+    fn sources(&self) -> Vec<PathBuf> {
+        let mut all = self.systems();
+        all.extend(self.own_apps());
+        all
+    }
+
+    fn own_apps(&self) -> Option<PathBuf> {
+        let set = self.set().canonicalize().ok()?;
+        // A folder of the store, and nothing in one.
+        (set.parent()? == Path::new("/nix/store")).then_some(set)
+    }
+
+    fn everything_in(&self, systems: &[PathBuf]) -> BTreeSet<String> {
         let mut command = Command::new("nix-store");
-        command.args(["--query", "--requisites"]).arg(system);
+        command.args(["--query", "--requisites"]).args(systems);
         let text = or_nothing("what is in a system", said(&mut command));
         let text = String::from_utf8_lossy(&text);
         text.lines()
@@ -193,11 +217,7 @@ impl Nix for Real {
             path: PathBuf,
         }
         // The link belongs to the owner. It leads into the store, or it counts for nothing.
-        let set = Path::new(PROFILES)
-            .join("per-user")
-            .join(&self.owner)
-            .join("profile");
-        let file = set.join("doma/parts.json").canonicalize().ok();
+        let file = self.set().join("doma/parts.json").canonicalize().ok();
         let file = file.filter(|file| file.starts_with("/nix/store") && file.is_file());
         let text = file.and_then(|file| std::fs::read(file).ok());
         let parts = text.and_then(|text| serde_json::from_slice::<Parts>(&text).ok());

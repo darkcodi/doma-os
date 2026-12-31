@@ -473,6 +473,7 @@ fn note(number: u32, pid: i32, file: &Path) -> Refusal {
             name: "cat".into(),
         }],
         file: file.into(),
+        program: PathBuf::new(),
     }
 }
 

@@ -32,9 +32,12 @@ struct Memory {
     real: BTreeMap<String, (u64, i64)>,
     /// What each folder with a program on a list needs.
     needs: BTreeMap<String, Vec<String>>,
-    /// Those that couldn't be proven. A new system can change that.
-    #[serde(skip)]
+    /// What else a program can load on this computer: a driver for the graphics card, or a part that shows letters of another language. By the
+    /// system or the set of apps that it is in.
+    around: BTreeMap<String, Vec<String>>,
+    /// Those that couldn't be proven with these systems.
     not: BTreeSet<String>,
+    sources: Vec<PathBuf>,
     #[serde(skip)]
     is_new: bool,
 }
@@ -145,11 +148,9 @@ impl Store {
             let is_real = known.get(&name).is_some_and(|info| info.is_from_a_cache());
             if is_real { &mut proven } else { &mut rest }.insert(name);
         }
-        for system in self.nix.systems() {
-            if rest.is_empty() {
-                break;
-            }
-            let all = self.nix.everything_in(&system);
+        if !rest.is_empty() {
+            // They have most of it in common, so all of them together take hardly longer than one.
+            let all = self.nix.everything_in(&self.nix.systems());
             let (inside, others) = rest.into_iter().partition(|name| all.contains(name));
             rest = others;
             proven.extend::<BTreeSet<String>>(inside);
@@ -165,6 +166,7 @@ impl Store {
                 real.insert(name);
             }
         }
+        memory.is_new |= !rest.is_empty();
         memory.not.extend(rest);
         real
     }
@@ -208,7 +210,25 @@ impl Store {
     /// Finds everything that is wanted. With `new`, only among these and what is known already, and with none of them, nobody asks Nix: that is
     /// for the start, when somebody waits. Without `new`, among all there are.
     pub fn search(&self, wanted: &Wanted, new: Option<&[String]>) -> Found {
+        self.look(wanted, new, true)
+    }
+
+    /// Only the programs and what they need themselves, for the first time on a computer. The rest can come later.
+    pub fn search_first(&self, wanted: &Wanted) -> Found {
+        self.look(wanted, None, false)
+    }
+
+    fn look(&self, wanted: &Wanted, new: Option<&[String]>, libraries: bool) -> Found {
         self.is_silent.store(false, Ordering::Relaxed);
+        if !new.is_some_and(<[String]>::is_empty) {
+            let sources = self.nix.sources();
+            let mut memory = self.memory();
+            if memory.sources != sources {
+                memory.not.clear();
+                memory.sources = sources;
+                memory.is_new = true;
+            }
+        }
         let names: BTreeSet<String> = match new {
             Some(new) => {
                 let memory = self.memory();
@@ -247,7 +267,7 @@ impl Store {
         }
         let folders = prove(&folders);
         let mut found = Found {
-            is_whole: new.is_none(),
+            is_whole: new.is_none() && libraries,
             ..Found::default()
         };
         let mut with_programs: BTreeSet<String> = BTreeSet::new();
@@ -281,6 +301,7 @@ impl Store {
             .collect();
         let others = packages
             .iter()
+            .filter(|_| libraries)
             .filter_map(|package| by_package.get(package));
         let others: BTreeSet<String> = others
             .flatten()
@@ -288,13 +309,68 @@ impl Store {
             .cloned()
             .collect();
         let others = prove(&others);
-        let all = needs.into_iter().chain(others);
+        let mut all: BTreeSet<String> = needs.into_iter().chain(others).collect();
+        if libraries {
+            all.extend(self.around(only_known));
+        }
+        let all = all.into_iter();
         found.code = all.take(MOST).map(|name| self.folder.join(name)).collect();
         found.is_unsure = self.is_silent.load(Ordering::Relaxed);
         if !only_known {
-            self.tidy_up(new.is_none());
+            self.tidy_up(new.is_none() && libraries);
         }
         found
+    }
+
+    /// Everything in the running systems, and what is proven of the owner's apps. A program on the list that loads something of these while it
+    /// runs would open nothing for a moment otherwise.
+    fn around(&self, only_known: bool) -> BTreeSet<String> {
+        let name = |path: PathBuf| path.file_name()?.to_str().map(String::from);
+        let sources = self.nix.sources();
+        let own = self.nix.own_apps();
+        let is_system = |one: &PathBuf| Some(one) != own.as_ref();
+        let systems: Vec<PathBuf> = sources.into_iter().filter(is_system).take(2).collect();
+        let roots: Vec<(String, bool)> = systems
+            .into_iter()
+            .map(|system| (system, true))
+            .chain(own.map(|own| (own, false)))
+            .filter_map(|(path, is_system)| Some((name(path)?, is_system)))
+            .collect();
+        let new: Vec<&(String, bool)> = {
+            let memory = self.memory();
+            let new = roots
+                .iter()
+                .filter(|(root, _)| !memory.around.contains_key(root));
+            new.collect()
+        };
+        for (root, is_system) in new.into_iter().filter(|_| !only_known) {
+            let all = self.info(std::slice::from_ref(root), true);
+            if all.is_empty() {
+                continue;
+            }
+            // Root has installed a system as a whole. Each app is proven by itself.
+            let real = all
+                .into_iter()
+                .filter(|(_, info)| *is_system || info.is_from_a_cache());
+            let real: Vec<String> = real.map(|(name, _)| name).collect();
+            let ids: Vec<(String, (u64, i64))> = real
+                .iter()
+                .filter_map(|name| Some((name.clone(), self.id(name)?)))
+                .collect();
+            let mut memory = self.memory();
+            memory.real.extend(ids);
+            memory.around.insert(root.clone(), real);
+            memory.is_new = true;
+        }
+        let mut memory = self.memory();
+        if !only_known {
+            let before = memory.around.len();
+            memory
+                .around
+                .retain(|root, _| roots.iter().any(|(one, _)| one == root));
+            memory.is_new |= memory.around.len() != before;
+        }
+        memory.around.values().flatten().cloned().collect()
     }
 
     fn known(&self, folders: &BTreeSet<String>) -> BTreeSet<String> {

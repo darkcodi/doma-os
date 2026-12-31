@@ -85,17 +85,23 @@ impl Protection {
         let tables = Tables::new()?;
         let watch = inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?;
         let mut ready = Vec::new();
-        let mut add = |name: &str, code: Vec<u8>| -> io::Result<()> {
+        let add = |name: &str, code: io::Result<Vec<u8>>| {
             let function = types.function(&format!("bpf_lsm_{name}"))?;
-            ready.push(load(name, &code, function)?);
-            Ok(())
+            load(name, &code?, function)
         };
         // Before the others: whatever is written down has to be forgotten in time.
         for hook in Silent::ALL {
-            add(hook.name(), programs::silent(hook, &types, &tables)?)?;
+            ready.push(add(hook.name(), programs::silent(hook, &types, &tables))?);
         }
         for hook in Hook::ALL {
-            add(hook.name(), programs::code(hook, &types, &tables)?)?;
+            let program = |says| add(hook.name(), programs::code(hook, says, &types, &tables));
+            let says = hook.may_say_program();
+            let done = program(says);
+            ready.push(if says {
+                done.or_else(|_| program(false))?
+            } else {
+                done?
+            });
         }
         Ok(Protection {
             hooks: ready.iter().map(attach).collect::<io::Result<_>>()?,
@@ -325,14 +331,16 @@ impl Protection {
         self.watch.as_fd()
     }
 
-    /// Whether something was there to read in [`Protection::changes`]. It is gone afterwards.
-    pub fn changed(&self) -> bool {
-        let mut some = false;
-        let mut words = [0_u8; 4096];
-        while rustix::io::read(&self.watch, &mut words[..]).is_ok_and(|length| length > 0) {
-            some = true;
+    /// What was there to read in [`Protection::changes`]. It is gone afterwards.
+    pub fn changed(&self) -> Changed {
+        let mut changed = Changed::default();
+        let mut words = [std::mem::MaybeUninit::uninit(); 4096];
+        let mut events = inotify::Reader::new(&self.watch, &mut words);
+        while let Ok(event) = events.next() {
+            changed.some = true;
+            changed.drive |= event.events().contains(inotify::ReadFlags::UNMOUNT);
         }
-        some
+        changed
     }
 
     /// How many files, folders above them, programs and folders with code the kernel knows, for tests.
@@ -353,6 +361,15 @@ impl Protection {
         let hooks = self.hooks.iter().map(|hook| ("hook", hook.as_fd()));
         hooks.chain([("watch", self.watch.as_fd())])
     }
+}
+
+/// What has happened to files and folders that the kernel was told about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Changed {
+    /// One of them is gone or has another name.
+    pub some: bool,
+    /// A drive with one of them was taken out. If it comes back, the same files are other ones for the kernel.
+    pub drive: bool,
 }
 
 /// Only its place, without opening it. A pipe would wait for somebody, and a link leads elsewhere.

@@ -677,6 +677,16 @@ impl Files {
 
     /// Finds the programs of the list. With everything that is new in the store, or everything there is if somebody has said so.
     pub async fn find_programs(self: &Arc<Self>) {
+        self.find(false).await;
+    }
+
+    /// Only the programs themselves, for the first time on this computer. Everything else is for the next look.
+    pub async fn find_first_programs(self: &Arc<Self>) {
+        self.find(true).await;
+        self.world().all_anew = true;
+    }
+
+    async fn find(self: &Arc<Self>, first: bool) {
         let (wanted, new) = {
             let mut world = self.world();
             let new = std::mem::take(&mut world.new)
@@ -693,7 +703,10 @@ impl Files {
         };
         let store = self.store.clone();
         let known = tokio::task::spawn_blocking(move || {
-            let found = store.search(&wanted, new.as_deref());
+            let found = match first {
+                true => store.search_first(&wanted),
+                false => store.search(&wanted, new.as_deref()),
+            };
             let names = look::names(&found, &wanted.programs);
             (found, names)
         });

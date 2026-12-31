@@ -23,7 +23,7 @@ use crate::Thing;
 use crate::code::Call::{self, *};
 use crate::code::{Code, If, Register};
 use crate::load::Table;
-use crate::refusals::{CHAIN, DOUBT, FILE, FILE_ROOM, PROCESS, PROCESSES, SIZE};
+use crate::refusals::{CHAIN, DOUBT, FILE, FILE_ROOM, PROCESS, PROCESSES, PROGRAM, SIZE};
 use crate::types::Types;
 
 /// So many folders above a file are looked at, because the kernel wants to see that a program ends. A file further down in
@@ -239,6 +239,11 @@ impl Hook {
         }
     }
 
+    /// Whether this kernel should let it ask for the path of the program. If it doesn't, a note has only the name.
+    pub fn may_say_program(self) -> bool {
+        self.is_about_a_file() && !matches!(self, Hook::Link | Hook::Connect)
+    }
+
     /// Whether it is about a file, and not about the code of a program.
     pub fn is_about_a_file(self) -> bool {
         !matches!(self, Hook::LoadCode | Hook::Control | Hook::StartControlled)
@@ -279,12 +284,17 @@ const SORT: i32 = libc::S_IFMT as i32;
 
 struct Writer<'a> {
     code: Code,
+    says_program: bool,
     types: &'a Types,
     tables: &'a Tables,
 }
 
-pub fn code(hook: Hook, types: &Types, tables: &Tables) -> io::Result<Vec<u8>> {
-    write(types, tables, |writer| writer.all(hook))
+/// With `says_program`, a note has the whole path of the program. The kernel lets only some hooks ask for that.
+pub fn code(hook: Hook, says_program: bool, types: &Types, tables: &Tables) -> io::Result<Vec<u8>> {
+    write(types, tables, |writer| {
+        writer.says_program = says_program;
+        writer.all(hook)
+    })
 }
 
 pub fn silent(hook: Silent, types: &Types, tables: &Tables) -> io::Result<Vec<u8>> {
@@ -298,6 +308,7 @@ fn write(
 ) -> io::Result<Vec<u8>> {
     let mut writer = Writer {
         code: Code::default(),
+        says_program: false,
         types,
         tables,
     };
@@ -726,7 +737,10 @@ impl Writer<'_> {
                     continue;
                 }
                 let other = format!("{next} {everything}");
-                self.code.load(1, 6, since).divide(1, TICK).store(10, -48, 1);
+                self.code
+                    .load(1, 6, since)
+                    .divide(1, TICK)
+                    .store(10, -48, 1);
                 self.code.load_half(1, 6, process).upper_half(1);
                 if everything {
                     self.code.or_number(1, EVERYTHING as i32);
@@ -848,7 +862,10 @@ impl Writer<'_> {
         self.code.load(1, 7, leader);
         for step in 0..PROCESSES {
             let place = (CHAIN + step * PROCESS) as i16;
-            self.code.load(2, 1, since).divide(2, TICK).store(6, place, 2);
+            self.code
+                .load(2, 1, since)
+                .divide(2, TICK)
+                .store(6, place, 2);
             self.code.load_half(2, 1, process).store(6, place + 8, 2);
             self.code.load(2, 1, name).store(6, place + 16, 2);
             self.code.load(2, 1, name + 8).store(6, place + 24, 2);
@@ -877,6 +894,21 @@ impl Writer<'_> {
                 self.code.set(2, FILE_ROOM as i32).call(ReadText);
             }
             _ => {}
+        }
+        self.code.store_number(6, PROGRAM as i16, 0);
+        if self.says_program {
+            let unknown = format!("no program {full}");
+            let way = [("task_struct", "mm"), ("mm_struct", "exe_file")];
+            self.follow(1, 7, &way, &unknown)?;
+            let place = self.types.field("file", "f_path")?;
+            self.code
+                .plus(1, place.into())
+                .copy(2, 6)
+                .plus(2, PROGRAM as i32);
+            self.code
+                .set(3, FILE_ROOM as i32)
+                .call(PathOf)
+                .here(&unknown);
         }
         self.code.copy(1, 6).set(2, 0).call(Submit).here(&full);
         Ok(())

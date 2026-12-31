@@ -190,7 +190,7 @@ fn a_deleted_folder_protects_nothing_else() {
             protection.keep_name(above.as_fd(), 7, true).unwrap();
             fs::remove_dir_all(&gone).unwrap();
         }
-        assert!(protection.changed());
+        assert!(protection.changed().some);
         // The kernel gives their places back a moment later.
         std::thread::sleep(Duration::from_secs(1));
         assert_eq!(protection.counts(), [0; 4]);
@@ -236,7 +236,7 @@ fn a_drive_can_be_taken_out() {
             drop(folder);
             assert!(shell("cat /run/usb/taxes/a").is_err());
             run("umount", &["/run/usb"]);
-            assert!(protection.changed());
+            assert!(protection.changed().drive);
             let end = Instant::now() + Duration::from_secs(5);
             while protection.counts()[0] != 0 {
                 assert!(Instant::now() < end, "it still counts");

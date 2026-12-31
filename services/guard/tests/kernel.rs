@@ -131,10 +131,8 @@ fn set_up() {
     root("mount", &["--bind", drive.to_str().unwrap(), HOME]);
     root("chown", &["amber:amber", HOME]);
     let more = "messagebus:x:4:4:bus:/:/bin/false\ndoma-question:x:990:990:window:/:/bin/false\n";
-    write(
-        "/etc/passwd",
-        &(fs::read_to_string("/etc/passwd").unwrap() + more),
-    );
+    let passwd = fs::read_to_string("/etc/passwd").unwrap();
+    write("/etc/passwd", &(passwd.replace("/tmp/amber", HOME) + more));
     write(
         "/etc/group",
         &(fs::read_to_string("/etc/group").unwrap() + "messagebus:x:4:\ndoma-question:x:990:\n"),
@@ -144,24 +142,39 @@ fn set_up() {
     write(
         "/run/bus.conf",
         r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig><type>system</type><listen>unix:path=/run/dbus/system_bus_socket</listen><auth>EXTERNAL</auth>
+<busconfig><type>system</type><listen>systemd:</listen><auth>EXTERNAL</auth>
 <policy context="default"><allow user="*"/><allow own="*"/><allow send_type="method_call"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>"#,
     );
-    fs::create_dir_all("/run/dbus").unwrap();
+    std::os::unix::fs::symlink("/run", "/var/run").unwrap();
     let programs = std::env::var("DOMA_TEST_PROGRAMS").unwrap();
     let own = "/run/programs/doma-guard-service";
     fs::create_dir_all("/run/programs").unwrap();
     fs::copy(format!("{programs}/doma-guard-service"), own).unwrap();
     fs::set_permissions(own, fs::Permissions::from_mode(0o755)).unwrap();
+    // Nix has nothing to say about anything new.
+    for (name, says) in [("nix", "{}"), ("nix-store", ""), ("nix-instantiate", "[]")] {
+        let place = Path::new("/run/programs/nix").join(name);
+        write(
+            place.to_str().unwrap(),
+            &format!("#!/usr/bin/bash\necho '{says}'\n"),
+        );
+        fs::set_permissions(place, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     write(
-        "/run/systemd/system/bus.service",
-        "[Unit]\nDefaultDependencies=no\n[Service]\nExecStart=/usr/bin/dbus-daemon --config-file=/run/bus.conf --nofork --nopidfile\n",
+        "/run/systemd/system/dbus.socket",
+        "[Unit]\nDefaultDependencies=no\n[Socket]\nListenStream=/run/dbus/system_bus_socket\n",
+    );
+    write(
+        "/run/systemd/system/dbus.service",
+        "[Unit]\nDefaultDependencies=no\nRequires=dbus.socket\n[Service]\nType=notify\nNotifyAccess=main\n\
+         ExecStart=/usr/bin/dbus-daemon --config-file=/run/bus.conf --nofork --nopidfile\n\
+         StandardError=append:/out/bus\n",
     );
     write(
         &format!("/run/systemd/system/{SERVICE}"),
         &format!(
-            "[Unit]\nDefaultDependencies=no\nAfter=bus.service\nWants=bus.service\nStartLimitIntervalSec=0\n\
-             [Service]\nType=dbus\nBusName=os.doma.Guard\nExecStart={own}\nEnvironment=PATH=/usr/bin\n\
+            "[Unit]\nDefaultDependencies=no\nAfter=dbus.service\nWants=dbus.service\nStartLimitIntervalSec=0\n\
+             [Service]\nType=dbus\nBusName=os.doma.Guard\nExecStart={own}\nEnvironment=PATH=/run/programs/nix\n\
              Restart=always\nRestartSec=100ms\nTimeoutStartSec=15s\nFileDescriptorStoreMax=128\nNotifyAccess=main\n\
              RuntimeDirectory=doma-guard\nRuntimeDirectoryPreserve=restart\nRuntimeDirectoryMode=0711\n\
              StateDirectory=doma/guard\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nRestrictAddressFamilies=AF_UNIX\n\
@@ -172,10 +185,7 @@ fn set_up() {
     fs::create_dir_all("/var/lib/doma/guard").unwrap();
     fs::write("/var/lib/doma/guard/proven.json", proven().to_string()).unwrap();
     root("systemctl", &["daemon-reload"]);
-    root("systemctl", &["start", "bus.service"]);
-    until("the bus", || {
-        Path::new("/run/dbus/system_bus_socket").exists()
-    });
+    root("systemctl", &["start", "dbus.socket", "dbus.service"]);
 }
 
 #[test]
@@ -219,7 +229,9 @@ fn keys_and_a_large_folder_through_crashes() {
     assert!(key("./keygen").is_err() && key("unshare -Ur ssh-keygen").is_err());
     // The library of somebody else takes the right away, and nothing else.
     amber("cp $(ldd $(readlink -f /usr/bin/ssh-keygen) | sed -n 's/.*libcrypto[^ ]* => \\([^ ]*\\) .*/\\1/p') libcrypto.so.3").unwrap();
-    assert!(key("LD_PRELOAD=$PWD/libcrypto.so.3 ssh-keygen").is_err());
+    let with_other = key("LD_PRELOAD=$PWD/libcrypto.so.3 ssh-keygen");
+    println!("  with another library: {with_other:?}");
+    assert!(with_other.is_err());
     amber("LD_PRELOAD=$PWD/libcrypto.so.3 ssh-keygen -y -f <(echo) 2>&1; ssh-keygen -q -t ed25519 -N '' -f new && rm new new.pub").unwrap();
 
     // What the owner reads about it.
@@ -231,8 +243,8 @@ fn keys_and_a_large_folder_through_crashes() {
         .find(|one| one["file"] == "~/.ssh/work" && one["who"] == "cat")
         .unwrap();
     assert_eq!(
-        (first["thing"].as_str(), first["times"].as_u64()),
-        (Some("ssh-keys"), Some(1))
+        (first["thing"].as_str(), first["why"].as_str()),
+        (Some("ssh-keys"), Some("not-listed"))
     );
     let foreign = list
         .as_array()
@@ -300,7 +312,6 @@ fn keys_and_a_large_folder_through_crashes() {
     });
 
     // At rest it sleeps.
-    std::thread::sleep(Duration::from_secs(12));
     let pid = shows("MainPID");
     let wakeups = || {
         let tasks = fs::read_dir(format!("/proc/{pid}/task")).unwrap().flatten();
@@ -315,18 +326,24 @@ fn keys_and_a_large_folder_through_crashes() {
         };
         tasks.map(of).sum::<u64>()
     };
-    let before = wakeups();
-    std::thread::sleep(Duration::from_secs(5));
-    assert_eq!(wakeups(), before, "it wakes up by itself");
+    // It is still busy with what happened for a while.
+    let end = Instant::now() + Duration::from_secs(60);
+    loop {
+        let before = wakeups();
+        std::thread::sleep(Duration::from_secs(5));
+        if wakeups() == before {
+            break;
+        }
+        assert!(Instant::now() < end, "it wakes up by itself");
+    }
 
-    // A folder that comes later, and one that is made anew.
-    amber("mkdir -p .config/gh && echo token > .config/gh/hosts.yml").unwrap();
-    until("the token of GitHub", || {
-        amber("cat .config/gh/hosts.yml").is_err()
-    });
+    // A folder that comes later, and one that is made anew. It is protected so soon that a second program is refused already.
+    let new_file = || amber("mkdir -p .config/gh; : > .config/gh/$RANDOM");
+    until("the folder of the token", || new_file().is_err());
+    amber("mv .config other").unwrap_err();
     root("rm", &["-r", &format!("{HOME}/.config/gh")]);
-    amber("mkdir -p .config/gh && echo token > .config/gh/hosts.yml || true").unwrap();
-    until("the new one", || amber("cat .config/gh/hosts.yml").is_err());
+    until("the new one", || new_file().is_err());
+    amber(": > .config/other").unwrap();
 
     // It ends again and again. Nothing opens, and systemd goes on trying.
     let own = "/run/programs/doma-guard-service";

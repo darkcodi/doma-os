@@ -5,7 +5,7 @@
 
 use super::kernel::{Kernel, Key};
 use super::places::{FileId, Place};
-use doma_protected::{EVERYTHING, Reach, Thing};
+use doma_protected::{Changed, EVERYTHING, Reach, Thing};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::os::fd::AsFd;
@@ -46,6 +46,8 @@ struct Known {
     above: BTreeSet<FileId>,
     open: BTreeSet<String>,
     programs: BTreeSet<PathBuf>,
+    /// Some of these can be gone.
+    again: bool,
     processes: Processes,
 }
 
@@ -65,7 +67,10 @@ struct Problems(Vec<String>);
 
 impl Problems {
     fn note(&mut self, about: impl std::fmt::Display, done: io::Result<()>) -> bool {
-        if let Err(error) = &done {
+        // What is gone meanwhile needs nothing.
+        if let Err(error) = &done
+            && error.kind() != io::ErrorKind::NotFound
+        {
             self.0.push(format!("{about}: {error}"));
         }
         done.is_ok()
@@ -95,6 +100,20 @@ impl Told {
     pub fn has_place(&self, name: &str, id: FileId) -> bool {
         let known = self.lists.get(name);
         known.is_some_and(|known| known.places.iter().any(|(one, _)| *one == id))
+    }
+
+    /// Something that the kernel knew is gone. If it comes back under the same name, it is another file for the kernel, so everything is told
+    /// once more the next time. That changes nothing for what is still there.
+    pub fn say_again(&mut self, changed: Changed) {
+        self.guarded.clear();
+        self.code.clear();
+        for known in self.lists.values_mut() {
+            known.again |= !known.programs.is_empty();
+            if changed.drive {
+                known.places.clear();
+                known.above.clear();
+            }
+        }
     }
 
     /// Tells the kernel what is new and takes back what is over. Who may open something comes first, and then what is protected. So nobody is
@@ -164,12 +183,13 @@ impl Told {
             }
         }
         for program in &want.programs {
-            if !known.programs.contains(program)
+            if (known.again || !known.programs.contains(program))
                 && problems.note(program.display(), kernel.allow(program, number))
             {
                 known.programs.insert(program.clone());
             }
         }
+        known.again = false;
         processes(
             kernel,
             number,
