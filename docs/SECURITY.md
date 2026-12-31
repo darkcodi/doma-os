@@ -272,6 +272,13 @@ Some files and passwords should be there again after a new installation and are 
 
 If a computer was lost or stolen, change the passwords as well, because it could already read them.
 
+**Everybody with access to the repository can also write into `secrets/keys.toml`.** It is public, and a line in it counts only if a computer that you trust, or your recovery key, has signed it. They can still damage the file or fill it with junk:
+
+- **Get changes** leaves out a list that is damaged or far too long, and says so. Your computer keeps its own. Commit and push to put that one there again. If the file is gone or shorter, bring back an earlier version. It opens everything again.
+- If they have called one of your computers removed, **Your changes** asks you about it again, because the list doesn't say who removed it.
+- They can write false questions to be let in. **Your changes** and Doma Keys show eight at a time: first those about computers that you know, then the others in an order that nobody else can work out. A lot of them can still hide a new computer. Your recovery key lets it in without a question.
+- If you type your recovery key on a new computer while the list in the repository is damaged, it opens nothing there until an earlier version is back.
+
 **Some things are better left out of the repository:**
 
 - **Sign-ins**, such as those of a browser. They change all the time and belong to one computer. They survive restarts there, and never leave it. On a new computer you sign in again.

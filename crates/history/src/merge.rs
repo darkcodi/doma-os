@@ -31,6 +31,11 @@ pub trait KeyHolder {
     /// Puts together who can read the secrets, the text of `secrets/keys.toml`. `None` if it can't be read.
     fn merge_keys(&self, base: &str, here: &str, there: &str) -> Option<String>;
 
+    /// Whether a computer could go on with this text of `secrets/keys.toml`.
+    fn is_usable(&self, _keys: &str) -> bool {
+        true
+    }
+
     /// What is in an encrypted file. `None` if this computer can't open it.
     fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>>;
 }
@@ -79,6 +84,8 @@ pub(crate) struct Merged {
     pub questions: Vec<Question>,
     /// What was decided, by place: a file, or a file and a key.
     pub decided: BTreeMap<String, Keep>,
+    /// Something the owner should know.
+    pub notes: Vec<String>,
 }
 
 pub(crate) struct Merge<'a> {
@@ -117,7 +124,18 @@ impl Merge<'_> {
                 self.there.get(name),
             );
             let stays = taken_out && own.as_ref().is_some_and(|own| name.is_in(own));
-            let entry = if here == there || there == base || stays {
+            let is_damaged = name.as_str() == Some(KEYS)
+                && here != there
+                && there != base
+                && self.only_theirs_is_damaged(here, there)?;
+            if is_damaged {
+                merged.notes.push(
+                    "The list of who can read your secrets is damaged in your repository. This computer keeps its \
+                     own. Commit and push to put that one there again."
+                        .into(),
+                );
+            }
+            let entry = if here == there || there == base || stays || is_damaged {
                 here.cloned()
             } else if here == base {
                 there.cloned()
@@ -141,6 +159,20 @@ impl Merge<'_> {
         self.turn
             .keep_named(self.store, &mut merged.tree, &[self.here, self.there])?;
         Ok(merged)
+    }
+
+    /// Whether the other side has a list of who can read the secrets that nobody could use, in place of a good one. With it, this computer would open
+    /// no secret any more.
+    fn only_theirs_is_damaged(&self, here: Option<&Entry>, there: Option<&Entry>) -> Result<bool> {
+        let (Some(here), Some(there)) = (here, there) else {
+            return Ok(false);
+        };
+        let texts = self.store.read(&[&here.id, &there.id])?;
+        let is_usable = |at: usize| {
+            let text = texts.get(at).map(|text| String::from_utf8_lossy(text));
+            text.is_some_and(|text| self.holder.is_usable(&text))
+        };
+        Ok(is_usable(0) && !is_usable(1))
     }
 
     /// One side changed a file from the home folder, and the other one encrypted or opened it, or gave this computer one

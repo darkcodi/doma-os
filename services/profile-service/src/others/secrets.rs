@@ -159,8 +159,7 @@ fn request(secrets: &Secrets, computer: &str, code: &str) -> Result<doma_secrets
             .filter(char::is_ascii_digit)
             .collect::<String>()
     };
-    let mut asking = secrets.asking().map_err(failure)?;
-    asking.retain(|asking| asking.computer == computer);
+    let asking = secrets.asking_as(computer).map_err(failure)?;
     if asking.is_empty() {
         return Err(Failure::not_found(format!(
             "{computer} doesn't ask to read your secrets any more."
@@ -331,6 +330,9 @@ pub fn key_holder(here: Here) -> Box<dyn KeyHolder + Send + Sync> {
         }
         fn merge_keys(&self, base: &str, here: &str, there: &str) -> Option<String> {
             doma_secrets::merge_keys(base, here, there).ok()
+        }
+        fn is_usable(&self, keys: &str) -> bool {
+            doma_secrets::is_usable(keys)
         }
         fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>> {
             // The path is only for a message that nobody sees.

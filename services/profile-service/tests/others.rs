@@ -528,6 +528,55 @@ fn letting_a_computer_in_needs_the_code_on_its_screen() {
 }
 
 #[test]
+fn whoever_can_write_to_the_repository_hides_no_question_and_closes_nothing() {
+    let desktop = mine();
+    let words = doma_secrets::RecoveryKey::generate().words();
+    secrets::set_recovery_key(desktop.here(), words.as_bytes()).unwrap();
+    let list =
+        || std::fs::read_to_string(desktop.places.profile.join("secrets/keys.toml")).unwrap();
+    let good = list();
+    let others = tempfile::tempdir().unwrap();
+    let ask = |name: &str| {
+        let key = others.path().join(name).join("key");
+        let mut one = doma_secrets::Secrets::open(&desktop.places.profile, &key).unwrap();
+        one.ask(name).unwrap().code
+    };
+    let codes: Vec<(String, String)> = (0..12)
+        .map(|at| format!("laptop-{at}"))
+        .map(|name| (name.clone(), ask(&name)))
+        .collect();
+    assert_eq!(secrets::asking(desktop.here()).unwrap().len(), 8);
+    // Eight are shown, and each of the others gets its answer by its name.
+    for (name, _) in &codes {
+        let wrong = secrets::allow(desktop.here(), name, "0000 0000 0000").unwrap_err();
+        assert_eq!(wrong.code, "changed", "{name}");
+    }
+    secrets::allow(desktop.here(), &codes[11].0, &codes[11].1).unwrap();
+
+    // Get changes asks this before it takes over a list.
+    let holder = secrets::key_holder(desktop.here());
+    assert!(holder.is_usable(&good) && holder.is_usable(&list()));
+    assert!(holder.is_usable("schema = 2\nnew = 1\n"), "of a newer Doma");
+    let removed = (0..6_000).map(|at| format!("\"{at:032x}\", "));
+    let far_too_many = good.replace(
+        "schema = 1",
+        &format!("schema = 1\nremoved = [{}]", removed.collect::<String>()),
+    );
+    let far_too_long = format!("{good}#{}\n", "x".repeat(1 << 20));
+    for junk in [
+        "<<<<<<< ours\nschema = 1\n",
+        "schema = ",
+        &far_too_many,
+        &far_too_long,
+    ] {
+        assert!(!holder.is_usable(junk));
+        assert_eq!(holder.merge_keys(&good, &good, junk), None);
+        // One that was there before stands in nobody's way.
+        assert_eq!(holder.merge_keys(junk, &good, &good).as_ref(), Some(&good));
+    }
+}
+
+#[test]
 fn a_key_for_the_git_host() {
     let me = mine();
     assert_eq!(git_host::state(&me.places).key, None, "looking makes none");
