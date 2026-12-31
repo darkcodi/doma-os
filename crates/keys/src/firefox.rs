@@ -43,11 +43,13 @@ pub const CHANGES_AFTER: Duration = Duration::from_secs(10 * 60);
 pub enum Ask {
     /// Somebody clicked a field, or pressed Arrow Down in it: `at`, `fields`, `place`, `by_key`.
     Field,
-    /// Somebody has sent a form: `fields`, `values`. The balloon waits for [`Ask::Gone`].
+    /// The field isn't where the list is any more: somebody scrolls, or works elsewhere.
+    Away,
+    /// Somebody has sent a form: `form`, `fields`, `values`. The balloon waits for [`Ask::Gone`].
     Sent,
-    /// The field of the form with this number is gone, or the tab has another document: the site took it.
+    /// No field for a password is there any more after this `form`, or the tab has another document: the site took it.
     Gone,
-    /// The same field is there again, so the site didn't take it.
+    /// There is one again, so the site didn't take it.
     Back,
     /// The key in Firefox's toolbar.
     Button,
@@ -76,6 +78,8 @@ pub struct FromPage {
     /// Of the add-on. An old one can stay in Firefox for a year.
     pub version: u32,
     pub page: Page,
+    /// The number that the page has given to these fields, or to what somebody has sent. It only counts together with its document.
+    pub form: u64,
     /// Which of the fields it is about.
     pub at: usize,
     pub fields: Vec<Field>,
@@ -83,6 +87,8 @@ pub struct FromPage {
     pub place: [f64; 4],
     /// Arrow Down, or the shortcut, and not a click. Then the list opens also if nothing fits.
     pub by_key: bool,
+    /// Somebody types there without a click before. No list opens, but what they send can be saved.
+    pub quiet: bool,
     /// One for each field.
     pub values: Vec<Secret>,
     /// A program controls this Firefox (`navigator.webdriver`). It gets nothing. The messenger looks at `MOZ_MARIONETTE` and
@@ -143,8 +149,12 @@ pub enum ToPage {
     /// [`crate::field::NEW_PASSWORD`].
     Fill {
         page: Page,
+        /// See [`FromPage::form`].
+        form: u64,
         values: Vec<(usize, Secret)>,
     },
+    /// Somebody signs in with these fields. **Only after this,** the page says what they send.
+    Watch { page: Page, form: u64 },
     /// Nothing is on its way if this was the last number, so the messenger can end.
     Rest { number: u64 },
     /// How many logins fit, at the key in the toolbar.
@@ -260,13 +270,17 @@ pub enum What {
     /// There is another password for this account.
     Replace,
     NotForThisSite,
+    /// In the list that comes after [`What::Replace`].
+    ReplaceIt,
+    /// Escape. No row for it shows. After that, the list stays away from this field until the page is loaded again.
+    NotNow,
     /// From a newer Doma. Nobody shows it.
     #[serde(other)]
     Other,
 }
 
 /// Whether a list opens at all. A click in a field where nothing fits opens nothing, or it would be in the way at every field for a name or a
-/// search. Arrow Down and the key in the toolbar always open it. `is_new` is a field for a new password.
+/// search. The key in the toolbar always opens it, and so does Arrow Down in a field to sign in with. `is_new` is a field for a new password.
 ///
 /// After Escape, it stays away in this field until the page is loaded again. The service remembers that by document and field.
 pub fn opens(choices: &[Choice], by_key: bool, is_new: bool) -> bool {
@@ -336,14 +350,16 @@ impl Choice {
             What::OnlyThere => format!("{name}: no password, maybe a passkey on your phone"),
             What::Replace => "Replace...".into(),
             What::NotForThisSite => "Not for this site".into(),
-            What::Other => return None,
+            What::ReplaceIt if name.is_empty() => "Replace the password".into(),
+            What::ReplaceIt => format!("Replace the password of {name}"),
+            What::NotNow | What::Other => return None,
         })
     }
 
     /// The picture in front.
     pub fn icon(&self) -> Option<&'static str> {
         match self.what {
-            What::Login | What::Code => Some("key"),
+            What::Login | What::Code | What::ReplaceIt => Some("key"),
             What::Passkey | What::NewPasskey | What::HasPasskey => Some("fingerprint"),
             What::Unlock => Some("lock"),
             What::OnlyThere => Some("fingerprint"),
@@ -392,6 +408,7 @@ mod tests {
         };
         let fill = ToPage::Fill {
             page,
+            form: 2,
             values: vec![(1, Secret::new("x"))],
         };
         let fill = serde_json::to_value(fill).unwrap();

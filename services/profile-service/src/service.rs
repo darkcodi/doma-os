@@ -106,6 +106,7 @@ pub struct Service {
     /// The last answer about what isn't committed, pushed or active.
     pub keeper: Keeper,
     pub automatic: crate::automatic::Automatic,
+    pub carrier: crate::carrier::Carrier,
     tell: Teller,
     /// Set once the service is on the bus.
     session: OnceLock<zbus::Connection>,
@@ -278,6 +279,7 @@ impl Service {
             known_systems: crate::visits::Known::default(),
             keeper: Keeper::default(),
             automatic: crate::automatic::Automatic::default(),
+            carrier: crate::carrier::Carrier::default(),
             tell,
             session: OnceLock::new(),
             system: OnceCell::new(),
@@ -661,6 +663,10 @@ impl Writer<'_> {
                 service.folders_changed.notify_one();
             }
             service.settings_changed.notify_one();
+            if let Now::Good(now) = &now {
+                let repository = now.setup.git.private.as_deref();
+                service.carrier.address_matters(repository);
+            }
             service.tell(News::Changed(keys));
         }
         if news {

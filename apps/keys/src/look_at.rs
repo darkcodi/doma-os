@@ -78,6 +78,7 @@ fn place(about: &About) -> Option<(u8, &str)> {
         About::WentBack => (11, ""),
         About::HadAnother => (12, ""),
         About::AnotherKey => (13, ""),
+        About::Newer(_) => (14, ""),
         About::Other => return None,
     })
 }
@@ -209,6 +210,8 @@ impl Line {
             About::WentBack => "Your repository had an older set".into(),
             About::Unreadable(1) => "One entry on this disk can't be read".into(),
             About::Unreadable(files) => format!("{files} entries on this disk can't be read"),
+            About::Newer(1) => "One entry is from a newer Doma".into(),
+            About::Newer(entries) => format!("{entries} entries are from a newer Doma"),
             About::Other => String::new(),
         }
     }
@@ -216,7 +219,7 @@ impl Line {
     pub fn icon(&self) -> &'static str {
         match self.about() {
             About::Unreadable(_) => "error",
-            About::WentBack | About::HadAnother | About::AnotherKey => "info",
+            About::WentBack | About::HadAnother | About::AnotherKey | About::Newer(_) => "info",
             _ => "warning",
         }
     }
@@ -278,6 +281,9 @@ impl Line {
             }
             About::Unreadable(_) => {
                 "They stay as they are. Your other computer brings them back by itself, and so does an encrypted copy, under Import."
+            }
+            About::Newer(_) => {
+                "Your other computer has made them, and this Doma can't read them. They stay as they are. Update this computer to see them."
             }
             About::Other => "",
         }

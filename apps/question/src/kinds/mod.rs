@@ -67,6 +67,16 @@ fn facts(shown: &Shown, folder: bool) -> Part {
     Part::Facts(facts)
 }
 
+/// Several agents can want something at once, and then one window follows the other.
+fn waiting(shown: &Shown) -> Option<Part> {
+    let text = match shown.waiting {
+        0 => return None,
+        1 => "1 more question is waiting.".to_owned(),
+        more => format!("{more} more questions are waiting."),
+    };
+    Some(Part::Text(text))
+}
+
 /// **Once**, and **Everything it starts** if the question offers that.
 fn choices(shown: &Shown) -> Vec<String> {
     let minutes = shown.question.minutes;

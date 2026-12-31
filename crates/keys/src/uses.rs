@@ -662,6 +662,17 @@ pub fn sentence(line: &Entry) -> String {
     }
 }
 
+/// For [`crate::Event::Unanswered`]: *Claude Code in shop wanted to push to github.com.*
+pub fn unanswered(question: &Question, by: &By) -> String {
+    sentence(&Entry {
+        program: question.program.clone(),
+        used: question.used.clone(),
+        by: by.clone(),
+        answer: Answer::Nobody,
+        ..Entry::default()
+    })
+}
+
 /// The line below that says what the program has now: *PC. The program never saw it.*
 pub fn what_it_saw(line: &Entry) -> String {
     match (line.answer.is_yes(), line.seen, line.used.as_str()) {

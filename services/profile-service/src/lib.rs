@@ -31,6 +31,7 @@ pub mod automatic;
 pub mod builds;
 pub mod bus;
 pub mod caller;
+pub mod carrier;
 pub mod changes;
 pub mod desktop;
 pub mod downloads;

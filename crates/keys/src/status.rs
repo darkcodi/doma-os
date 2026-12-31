@@ -162,6 +162,8 @@ pub enum About {
     WentBack,
     /// So many files on this disk don't open. They stay as they are, and the other computer or an encrypted copy brings them back.
     Unreadable(u32),
+    /// So many entries are from a newer Doma on another computer. This one hands them on as they are, and can't show them.
+    Newer(u32),
     /// From a newer Doma. A window leaves it out.
     Other,
 }

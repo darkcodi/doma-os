@@ -1225,6 +1225,23 @@ dependencies = [
 [[package]]
 name = "doma-addon-signing"
 version = "0.2.6"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "clap",
+ "doma-download",
+ "doma-keys",
+ "hex",
+ "hmac",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
+ "zip",
+]
 
 [[package]]
 name = "doma-app-proxy"
@@ -1895,7 +1912,7 @@ dependencies = [
 name = "doma-key-import"
 version = "0.2.6"
 dependencies = [
- "aes",
+ "aws-lc-rs",
  "base64 0.23.1",
  "bcrypt-pbkdf",
  "doma-beside",
@@ -1921,6 +1938,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "doma-bus",
+ "doma-changes",
  "doma-key-programs",
  "doma-keys",
  "doma-who",
@@ -1997,22 +2015,47 @@ name = "doma-keys-commands"
 version = "0.2.6"
 dependencies = [
  "doma-key-programs",
+ "doma-who",
  "rustix 1.1.7",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
 name = "doma-keys-desk"
 version = "0.2.6"
+dependencies = [
+ "doma-ask",
+ "doma-bus",
+ "doma-desktop",
+ "doma-guard",
+ "doma-keys",
+ "doma-screens",
+ "doma-toolkit",
+ "futures-util",
+ "jiff",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
 
 [[package]]
 name = "doma-keys-firefox"
 version = "0.2.6"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
- "doma-desktop",
- "doma-toolkit",
+ "base64 0.23.1",
+ "doma-addon-signing",
+ "doma-guard",
+ "doma-keys",
+ "doma-keys-service",
+ "doma-screens",
+ "doma-who",
+ "hmac",
+ "jiff",
  "p256",
  "psl",
  "rustix 1.1.7",
@@ -2020,7 +2063,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "zip",
+ "zeroize",
 ]
 
 [[package]]
@@ -2039,6 +2082,7 @@ dependencies = [
  "doma-key-import",
  "doma-key-programs",
  "doma-keys",
+ "doma-keys-firefox",
  "doma-log",
  "doma-secrets",
  "doma-vault",
@@ -2128,6 +2172,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-desktop",
+ "doma-keys",
  "doma-layouts",
  "doma-look",
  "doma-picture-reader",
@@ -2533,6 +2578,7 @@ dependencies = [
  "doma-compositor",
  "doma-desktop",
  "doma-explorer",
+ "doma-keys",
  "doma-log",
  "doma-look",
  "doma-permissions",
@@ -2554,6 +2600,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -2654,6 +2701,8 @@ dependencies = [
  "doma-guard",
  "doma-history",
  "doma-key-finder",
+ "doma-keys",
+ "doma-keys-service",
  "doma-log",
  "doma-permission-service",
  "doma-permissions",
@@ -2706,6 +2755,7 @@ version = "0.2.6"
 dependencies = [
  "doma-ask",
  "doma-guard",
+ "doma-keys",
  "doma-toolkit",
  "jiff",
  "rustix 1.1.7",
@@ -2737,10 +2787,12 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
+ "doma-keys",
  "doma-log",
  "doma-permissions",
  "doma-room-files",
  "doma-room-net",
+ "doma-who",
  "futures-util",
  "hex",
  "libc",
@@ -3146,6 +3198,7 @@ dependencies = [
  "doma-picture-reader",
  "doma-pictures",
  "doma-screens",
+ "doma-who",
  "image",
  "jiff",
  "memchr",

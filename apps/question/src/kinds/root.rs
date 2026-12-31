@@ -1,6 +1,6 @@
 //! A program wants to run something as root.
 
-use super::{allow_or_not, choices, facts, plain, said, sentence};
+use super::{allow_or_not, choices, facts, plain, said, sentence, waiting};
 use crate::sheet::{Kind, Part, Reply, Sheet};
 use doma_guard::{Answer, Shown};
 use serde_json::Value;
@@ -22,6 +22,7 @@ impl Kind for Root {
             body.push(Part::Exactly(command));
         }
         body.push(facts(&self.0, true));
+        body.extend(waiting(&self.0));
         Sheet {
             title: if question.title.is_empty() {
                 "Root".into()

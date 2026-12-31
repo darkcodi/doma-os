@@ -1,0 +1,49 @@
+# The list at a field in Firefox, with made-up keys and Notepad in the place of Firefox. `services/keys-firefox/examples/try.sh` has the real one.
+schema = 1
+title = "A list from Doma Keys goes away when somebody goes on typing"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish list; do :; done"]
+
+[[step]]
+do = "wait"
+target = { id = "keys-desk.site" }
+until = { name = "For shop.example" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "keys-desk.row.0" }
+until = { name = "sam@example.org" }
+
+# The arrow is for the list, and what somebody types for Notepad.
+[[step]]
+do = "press"
+keys = "Down"
+
+[[step]]
+do = "type"
+text = "a"
+
+[[step]]
+do = "wait"
+target = { id = "keys-desk.site" }
+until = { gone = true }
+timeout-ms = 5000
+
+[[step]]
+do = "wait"
+target = { window = "notepad", id = "notepad.text" }
+until = { value = "a" }
+timeout-ms = 5000

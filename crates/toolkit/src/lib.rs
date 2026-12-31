@@ -210,7 +210,7 @@ pub use memory::Keep;
 pub use paint::{Canvas, Painter};
 pub use review::{Finding, Flaw, Sight};
 #[cfg(feature = "shell")]
-pub use shell::{run, run_once, run_once_with};
+pub use shell::{only_in_the_session, run, run_once, run_once_with};
 pub use style::*;
 pub use text::*;
 pub use text_input::*;

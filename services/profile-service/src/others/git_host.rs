@@ -269,7 +269,7 @@ fn reach(here: Here, address: &str) -> Result<()> {
         .env(
             "GIT_SSH_COMMAND",
             format!(
-                "ssh -i '{quoted}' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+                "ssh -i '{quoted}' -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
                  -o ConnectTimeout=20 -o ForwardAgent=no -o PermitLocalCommand=no -o LogLevel=ERROR"
             ),
         )

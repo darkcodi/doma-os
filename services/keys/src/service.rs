@@ -8,7 +8,6 @@ use crate::core::{Here, Open};
 use crate::desk::Desk;
 use crate::disk::{self, Disk};
 use crate::guard::Asks;
-use crate::later::VaultLater;
 use crate::own::{HERE, Own};
 use crate::saved::Saved;
 use crate::shelf::Shelf;
@@ -43,6 +42,9 @@ const NAMES: &str = "names";
 const TYPED: &str = "typed";
 
 const NEWER: &str = "A newer Doma has changed what opens Doma Keys, and this one can't read that.";
+
+const NO_GUARD: &str =
+    "The part of Doma that asks you isn't there, so nobody gets anything from Doma Keys.";
 
 /// How it was set up.
 #[derive(Debug, Clone)]
@@ -358,15 +360,18 @@ impl Service {
     }
 
     pub(crate) fn tell_state(&self) {
-        let status = self.inside().status(&self.setup.computer);
-        self.tell(&Event::Status(status));
+        self.tell(&Event::Status(self.status()));
         self.tell(&Event::Changed);
         self.rings.notify_all();
         self.news.notify_one();
     }
 
     pub fn status(&self) -> Status {
-        self.inside().status(&self.setup.computer)
+        let mut status = self.inside().status(&self.setup.computer);
+        if status.problem.is_empty() && self.guard.is_away() {
+            status.problem = NO_GUARD.into();
+        }
+        status
     }
 
     // ---- Opening ----
@@ -426,6 +431,21 @@ impl Service {
         drop(trying);
         self.has_tried(state);
         state
+    }
+
+    /// The same for the lock screen, and it goes on in another thread. Whoever wants an entry waits from now on.
+    pub fn screen_is_unlocked(&self, password: Secret) {
+        let trying = self.begins();
+        let service = self.me();
+        std::thread::spawn(move || {
+            let begun = Instant::now();
+            let state = service.unlock(Typer::Screen, password.reveal().as_bytes());
+            drop(trying);
+            tracing::info!(
+                "The screen is unlocked: {state:?}, after {} ms",
+                begun.elapsed().as_millis()
+            );
+        });
     }
 
     fn has_tried(&self, state: State) {
@@ -739,8 +759,8 @@ impl Service {
             if let Some(typed) = inside.typed.clone() {
                 self.keep_new(&mut inside, typed, &people.main);
             }
-            travel::closing(&mut people.open);
             inside.away = Away::of(&people.open, &allowed);
+            inside.away.travel = travel::closing(&mut people.open);
             let halves = Halves::of(&people.main);
             if inside.saved.is_some() {
                 self.shelf.put(APPS, halves.apps.as_slice());
@@ -942,11 +962,15 @@ impl Service {
             return;
         };
         let recovery = match people.open.vault.recovery_id() {
-            Some(recovery) if people.open.here.for_the_words != recovery => recovery,
+            Ok(Some(recovery)) if people.open.here.for_the_words != recovery => recovery,
             _ => return,
         };
         let sealed = people.open.vault.for_recovery(people.main.as_slice());
-        let written = sealed.map_err(from_vault).and_then(|sealed| {
+        // `None` while this computer waits for a yes: these are the words of the others.
+        let Some(sealed) = sealed.map_err(from_vault).transpose() else {
+            return;
+        };
+        let written = sealed.and_then(|sealed| {
             let written = self.disk.write(FOR_THE_WORDS, &sealed);
             written.map_err(|e| disk::why(&e))
         });

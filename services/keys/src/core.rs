@@ -5,7 +5,6 @@
 //! still.
 
 use crate::away::Away;
-use crate::later::{EntryLater, KeyLater};
 use crate::service::{Inside, Service, Typer, now, refused};
 use crate::{checks, disk, one_password, travel};
 use doma_guard::Answer;
@@ -59,6 +58,8 @@ pub struct Here {
     pub draft: Option<Secret>,
     /// The recovery key that opens the main key, by its name. Empty before the 24 words.
     pub for_the_words: String,
+    /// What this computer and the repository have to do with each other.
+    pub travel: travel::Carried,
 }
 
 /// `entries/0/123…`, the name of this entry in the vault.
@@ -77,11 +78,6 @@ fn time(at: &Stamp) -> Timestamp {
     let time = i64::try_from(at.time).ok();
     let time = time.and_then(|time| Timestamp::from_millisecond(time).ok());
     time.unwrap_or(Timestamp::MAX)
-}
-
-/// Those that only `doma-vault` itself reads, such as which computers were removed.
-fn is_for_people(entry: &Entry) -> bool {
-    entry.kind != "removed-computer"
 }
 
 impl Open {
@@ -104,11 +100,7 @@ impl Open {
     /// All of them, also deleted ones as long as they can come back.
     pub fn rows(&self) -> Vec<Row> {
         let entries = self.vault.entries();
-        let there = entries.filter(|(_, entry)| {
-            let is_gone =
-                entry.deleted().is_some() && entry.names().all(|name| name == field::FROM);
-            is_for_people(entry) && !is_gone
-        });
+        let there = entries.filter(|(_, entry)| !entry.is_erased());
         there.filter_map(|(path, _)| self.row(&id(path)?)).collect()
     }
 
@@ -232,22 +224,8 @@ impl Open {
 
 /// The public half comes from the private one, and never from whoever brings both. The same key is the same entry, from wherever it comes.
 fn with_public_half(mut new: NewEntry) -> Result<NewEntry, Refusal> {
-    if new.kind != Kind::SshKey {
-        return Ok(new);
-    }
-    let private = new.get(field::PRIVATE_KEY);
-    let private = private.ok_or_else(|| Refusal::Other("There is no private key in it.".into()))?;
-    let key = SshKey::from_file(private.reveal()).ok_or_else(|| {
-        let why =
-            "Doma Keys can't read this SSH key. It needs a file of OpenSSH without a passphrase.";
-        Refusal::Other(why.into())
-    })?;
-    new.fields.retain(|(name, _)| name != field::PUBLIC_KEY);
-    let new = new.with(field::PUBLIC_KEY, &key.line());
-    Ok(match new.plain(field::FROM).is_empty() {
-        true => new.with(field::FROM, &key.origin()),
-        false => new,
-    })
+    doma_key_programs::keys::tidy(&mut new).map_err(Refusal::Other)?;
+    Ok(new)
 }
 
 fn remember(list: &mut VecDeque<(i32, u64)>, one: (i32, u64)) {
@@ -425,19 +403,30 @@ impl Service {
         // These only look.
         let only_reads = matches!(
             request,
-            Request::Computers | Request::GitKey | Request::LeakQuestions | Request::Export { .. }
+            Request::Computers
+                | Request::GitKey
+                | Request::AtHost
+                | Request::LookInside { .. }
+                | Request::LeakQuestions
+                | Request::Export { .. }
         );
         let sends = matches!(
             request,
             Request::Import { .. }
                 | Request::BringCopy { .. }
-                | Request::LetIn { .. }
                 | Request::SendAway { .. }
                 | Request::RemoveComputer { .. }
+                | Request::NewWords { .. }
+                | Request::WasLost { .. }
+                | Request::IsAtHost { .. }
         );
         let looks = matches!(
             request,
-            Request::Words { .. } | Request::AskToEnter | Request::OnlyIReadIt { .. }
+            Request::Words { .. }
+                | Request::AskToEnter
+                | Request::OnlyIReadIt { .. }
+                // Somebody is waiting at the other screen.
+                | Request::LetIn { .. }
         );
         let reply = {
             let mut inside = self.inside();
@@ -792,7 +781,7 @@ impl Core for Service {
             }
         };
         if row.asks_always {
-            self.take_back(id);
+            self.take_back(std::slice::from_ref(id));
         }
         self.log(by, Some(&row), what);
         match row.kind {
@@ -818,9 +807,9 @@ impl Core for Service {
             }
             inside.keep_here();
         }
+        // Whatever runs for them ends.
+        self.take_back(ids);
         for row in &rows {
-            // Whatever runs for it ends.
-            self.take_back(&row.id);
             self.log(by, Some(row), &Use::Delete);
         }
         self.tell_change();
@@ -878,7 +867,13 @@ impl Core for Service {
                     Role::Window => Typer::Window,
                     _ => Typer::Terminal,
                 };
-                self.unlock(typer, password.reveal().as_bytes());
+                match typer {
+                    // Nobody waits for Argon2 before they see their desktop.
+                    Typer::Screen => self.screen_is_unlocked(password),
+                    _ => {
+                        self.unlock(typer, password.reveal().as_bytes());
+                    }
+                }
                 Ok(Reply::Status(Service::status(self)))
             }
             Request::Lock => {
@@ -988,11 +983,7 @@ impl Core for Service {
                         inside.row(id)?.deleted.ok_or(Refusal::NoSuchEntry)?;
                     }
                 }
-                self.each(
-                    &ids,
-                    |entry, at| entry.erase(at),
-                    |saved, id| saved.erase(id),
-                )?;
+                self.each(&ids, |entry, _| entry.erase(), |saved, id| saved.erase(id))?;
                 self.tell_change();
                 Ok(Reply::Done)
             }
@@ -1078,11 +1069,21 @@ impl Core for Service {
             | Request::Leaked { .. }
             | Request::Import { .. }
             | Request::Export { .. } => self.with_open(request, checks::more),
+            // What was sealed for the way before it was locked.
+            Request::Exchange { .. } | Request::Sent { .. } if self.inside().people.is_none() => {
+                self.inside().away.travel.answer(request)
+            }
             Request::Exchange { .. }
             | Request::Sent { .. }
             | Request::Stays { .. }
+            | Request::OwnKey { .. }
             | Request::Computers
+            | Request::LookInside { .. }
             | Request::Words { .. }
+            | Request::NewWords { .. }
+            | Request::WasLost { .. }
+            | Request::AtHost
+            | Request::IsAtHost { .. }
             | Request::AskToEnter
             | Request::LetIn { .. }
             | Request::SendAway { .. }
@@ -1107,7 +1108,7 @@ fn with_changed_key(
         return Ok(fields);
     };
     let new = with_public_half(NewEntry::ssh_key("", private))?;
-    for name in [field::PUBLIC_KEY, field::FROM] {
+    for name in [field::PRIVATE_KEY, field::PUBLIC_KEY, field::FROM] {
         fields.retain(|(other, _)| other != name);
         fields.push((name.into(), new.get(name).cloned()));
     }
@@ -1115,11 +1116,12 @@ fn with_changed_key(
 }
 
 impl Service {
-    /// Ends every permission for this entry.
-    fn take_back(&self, id: &Id) {
+    /// Ends every permission for these entries.
+    fn take_back(&self, ids: &[Id]) {
         let allowed = self.guard.allowed().unwrap_or_default();
         for grant in allowed {
-            let is_it = doma_keys::entry_of(&grant.item).is_some_and(|(other, _)| other == *id);
+            let is_it =
+                doma_keys::entry_of(&grant.item).is_some_and(|(other, _)| ids.contains(&other));
             if is_it && let Err(e) = self.guard.take_back(grant.id) {
                 tracing::warn!("A permission goes on: {e}");
             }
