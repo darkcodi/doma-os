@@ -25,6 +25,13 @@ function* inputs(root) {
 
 const asField = (element) => (element?.localName === "input" && TYPES.includes(element.type) ? element : null);
 
+// Fields for a password. One stays that while the page shows what is in it, after a click on an eye or on "Show".
+const secret = new WeakSet();
+function isPassword(field) {
+  if (field.type === "password") secret.add(field);
+  return secret.has(field);
+}
+
 // The field itself, also in a closed shadow root, where an event only names the element around it.
 function innermost(element) {
   while (inner(element)?.activeElement) element = inner(element).activeElement;
@@ -52,11 +59,12 @@ function seen(field) {
 const short = (text) => text.slice(0, 80).toWellFormed();
 
 const about = (field) => ({
-  type: field.type,
+  type: isPassword(field) ? "password" : field.type,
   autocomplete: short(field.autocomplete),
   name: short(field.name),
   id: short(field.id),
   label: short(field.labels?.[0]?.innerText ?? field.ariaLabel ?? field.placeholder ?? ""),
+  most: field.maxLength,
   filled: field.value !== "",
   seen: seen(field),
 });
@@ -94,7 +102,7 @@ addEventListener("keydown", (event) => {
   if (event.key === "ArrowDown") ask(field, { "by-key": true });
   else if (event.key === "Enter") sent(field.getRootNode());
   // Somebody types without a click before. No list is in their way, but the login can be saved.
-  else if (field.type === "password" && !now?.fields.includes(field)) ask(field, { quiet: true });
+  else if (isPassword(field) && !now?.fields.includes(field)) ask(field, { quiet: true });
 }, true);
 
 // A list that is open belongs to a place that isn't there any more.
@@ -131,7 +139,7 @@ browser.runtime.onMessage.addListener((message) => {
   } else if (message.do === "look") {
     return Promise.resolve({ own, origin: location.origin, password: asksForPassword() });
   } else if (message.do === "ask" && isInUse()) {
-    const field = innermost(document.activeElement) ?? [...inputs(document)].find((one) => one.type === "password" && seen(one));
+    const field = innermost(document.activeElement) ?? [...inputs(document)].find((one) => isPassword(one) && seen(one));
     if (!field) return;
     ask(field, { ask: "button", place: [0, 0, 0, 0] });
     return Promise.resolve(true);
@@ -144,7 +152,7 @@ function isInUse() {
   return document.hasFocus() ? !isFurtherIn : window === top && !isFurtherIn;
 }
 
-const asksForPassword = () => [...inputs(document)].some((one) => one.type === "password" && shows(one));
+const asksForPassword = () => [...inputs(document)].some((one) => isPassword(one) && shows(one));
 
 // Where somebody signs in, by the document or shadow root.
 const watched = new WeakMap();
@@ -156,7 +164,7 @@ function watch(field) {
   root.addEventListener("submit", () => sent(root), true);
   // A page without a form has only a button and the Enter key.
   root.addEventListener("click", (event) => {
-    if (event.isTrusted && event.target.closest?.("button, input[type=submit], [role=button]")) sent(root);
+    if (event.isTrusted && event.target.closest?.("button, input[type=submit], input[type=button], [role=button]")) sent(root);
   }, true);
 }
 
@@ -169,7 +177,7 @@ function sent(root) {
   signing.at = performance.now();
   const form = ++forms;
   // Without a password, it is only the name, and the next page asks for the rest.
-  const follows = fields.some((one) => one.type === "password" && one.value);
+  const follows = fields.some((one) => isPassword(one) && one.value);
   say({ ask: "sent", form, own, follows, fields: fields.map(about), values: fields.map((one) => pack(one.value.slice(0, 1000))) });
   if (!follows) return;
   // Whether the site takes it: no field for a password is there any more, and none comes back. Another page is up to `background.js`.

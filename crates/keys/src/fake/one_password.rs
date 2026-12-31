@@ -108,7 +108,7 @@ pub(super) fn answer(state: &mut OnePassword, wish: Wish, now: Timestamp) -> Res
             state.now = Now::Same;
         }
         Wish::Begin | Wish::GoOn | Wish::Look if is_on => {
-            state.now = Now::Same;
+            (state.now, state.has_begun) = (Now::Same, true);
             (state.same, state.waits, state.last) = (315, 0, Some(now));
         }
         Wish::LeaveOut { vaults } => {
@@ -234,6 +234,7 @@ impl Fake {
         }
         let there = if is_app { by_app(now) } else { of_sam(now) };
         self.set_one_password(OnePassword {
+            has_begun: is_known,
             last,
             same: if is_known { 315 } else { 0 },
             waits: usize::from(word == "no-network"),

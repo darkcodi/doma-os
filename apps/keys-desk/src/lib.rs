@@ -240,6 +240,7 @@ impl Desk {
                 self.link.open(id.map(Goes::entry).unwrap_or_default(), cx);
             }
             Event::Unanswered { said } => balloon::unanswered(said, cx),
+            Event::NotSaved { said } => balloon::not_saved(said, cx),
             Event::Status(status) if !status.is_open() => {
                 // One that leads to unlocking stays.
                 let leads = |shown: &Shown| {

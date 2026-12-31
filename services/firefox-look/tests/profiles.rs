@@ -306,3 +306,43 @@ fn the_folder_of_a_profile_may_come_after_the_list() {
     assert!(program.wait().unwrap().success());
     home.is_dressed(&format!("{NEW}/first"));
 }
+
+/// Firefox looks for the messenger of Doma Keys in its home folder. In a room, that is one for each app.
+#[test]
+fn every_home_with_a_profile_leads_to_doma_keys() {
+    const FILE: &str = "/etc/firefox/doma/keys.json";
+    let home = Home::new();
+    let room = |app: &str| format!(".local/share/doma/rooms/{app}/home");
+    let link = |home_of: &str| {
+        let place = ".mozilla/native-messaging-hosts/os.doma.keys.json";
+        fs::read_link(home.at(home_of).join(place)).ok()
+    };
+    let homes = [
+        String::new(),
+        room("firefox"),
+        room("firefox-esr"),
+        room("firefox-devedition"),
+    ];
+    for own in &homes {
+        let place = PathBuf::from(own).join(NEW);
+        home.profiles(place.to_str().unwrap(), &["abcdefgh.default-release"]);
+    }
+    // No Firefox has ever been here.
+    fs::create_dir_all(home.at(&room("chromium"))).unwrap();
+    home.run();
+    assert_eq!(link(""), None, "Doma Keys is turned off");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_doma-firefox-look"));
+    command.args(["--sheets", "/etc/firefox/doma", "--keys", FILE]);
+    command.args(["--quiet", "1", "--first", "1"]);
+    command.env("HOME", home.0.path());
+    command.env_remove("XDG_CONFIG_HOME").env_remove("RUST_LOG");
+    assert!(command.stderr(Stdio::null()).status().unwrap().success());
+    for own in &homes {
+        assert_eq!(link(own), Some(FILE.into()), "{own}");
+        let profile = PathBuf::from(own)
+            .join(NEW)
+            .join("abcdefgh.default-release");
+        home.is_dressed(profile.to_str().unwrap());
+    }
+    assert_eq!(fs::read_dir(home.at(&room("chromium"))).unwrap().count(), 0);
+}

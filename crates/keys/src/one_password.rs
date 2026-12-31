@@ -594,13 +594,16 @@ pub enum Wish {
 #[serde(rename_all = "kebab-case", default)]
 pub struct OnePassword {
     pub now: Now,
+    /// The owner has said **Start** once, so logins come and go. Before that, a window says that nothing has changed yet, and **Cancel** forgets
+    /// the sign-in.
+    pub has_begun: bool,
     /// It goes through the app of 1Password. `None` for the other two ways, and then a service account has no email address either.
     pub app: Option<ByApp>,
     pub address: String,
     pub email: String,
     pub keeps_password: bool,
     pub vaults: Vec<Vault>,
-    /// The last look that found out everything.
+    /// The last look that found out everything. `None` also after a restart, until the first one is over.
     pub last: Option<Timestamp>,
     /// So many changes here aren't there yet.
     pub waits: usize,
@@ -884,9 +887,10 @@ pub fn hints(state: &OnePassword, now: Timestamp) -> Vec<Hint> {
     let mut hints = Vec::new();
     match &state.now {
         Now::Trouble(trouble) => {
-            let is_long_ago = state
-                .last
-                .is_none_or(|last| now.duration_since(last) > LONG_AGO);
+            let is_long_ago = match state.last {
+                Some(last) => now.duration_since(last) > LONG_AGO,
+                None => !state.has_begun,
+            };
             let is_worth_it = match trouble {
                 Trouble::Stopped | Trouble::Faster => false,
                 Trouble::App(AtApp::NotYet | AtApp::WaitsForClick) => false,

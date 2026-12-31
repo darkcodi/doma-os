@@ -1,5 +1,5 @@
 //! `doma-keys-firefox MANIFEST ADD-ON`, as Firefox starts it. It carries whole messages between Firefox and the service, in both
-//! directions, and ends with either of them. It holds no key and decides nothing. Each message that is too long ends it.
+//! directions, and ends with either of them. It holds no key and decides nothing. Nobody hears a message that is too long.
 
 use anyhow::{Context, Result, bail};
 use doma_keys::door;
@@ -36,8 +36,13 @@ fn main() -> Result<()> {
         process::exit(0);
     });
     let mut firefox = io::stdin().lock();
-    while let Some(message) = frames::read(&mut firefox)? {
-        frames::write(&mut to, &message)?;
+    loop {
+        match frames::read(&mut firefox) {
+            Ok(Some(message)) => frames::write(&mut to, &message)?,
+            Ok(None) => return Ok(()),
+            // One page has made it, and the others still wait for their answers.
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
+            Err(error) => return Err(error.into()),
+        }
     }
-    Ok(())
 }
