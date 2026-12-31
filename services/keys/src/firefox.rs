@@ -12,13 +12,14 @@
 
 use crate::passkeys;
 use doma_guard::{By, Program};
-use doma_keys::door::{Peer, greet, receive_text, send};
+use doma_keys::door::{self, Peer, greet, receive_text, send};
 use doma_keys::firefox::{
     Ask, CHANGES_AFTER, Choice, FromPage, LONGEST, Offer, Place, SAVES, ToPage, What, opens,
 };
 use doma_keys::one_password::Standing;
 use doma_keys::{
-    Asker, Code, Core, Event, Feed, Id, Kind, NewEntry, Recipe, Row, Secret, Use, field, generate,
+    Asker, Code, Core, Event, Feed, Id, Kind, NewEntry, Recipe, Refusal, Row, Secret, Use, field,
+    generate,
 };
 use doma_keys_firefox::fields::{For, sort};
 use doma_keys_firefox::sites::{Fits, Site};
@@ -60,35 +61,28 @@ const OPENS: Duration = Duration::from_secs(3);
 const NAMES: Duration = Duration::from_secs(10 * 60);
 /// What a list can bring from 1Password comes within this time, or nobody waits for it any more.
 const ELSEWHERE: Duration = Duration::from_secs(8);
+/// The add-on looks for half a minute what became of a form. After that, nobody says anything about it.
+const LATE: Duration = Duration::from_secs(60);
+/// The add-on cuts what is longer than so many letters, and half a password is none.
+const CUT: usize = 1000;
 
 /// Answers on this socket until the service ends.
 pub fn serve(listener: UnixListener, core: Arc<dyn Core>) -> io::Result<()> {
     let known = Arc::new(Known::default());
     let visits = Arc::new(());
-    for stream in listener.incoming() {
-        let stream = match stream {
-            Ok(stream) => stream,
-            Err(error) => {
-                tracing::warn!("Firefox can't get here: {error}");
-                // Too many open files, for example. Asking again at once would keep the processor busy.
-                thread::sleep(Duration::from_secs(1));
-                continue;
-            }
-        };
+    loop {
+        let stream = door::next(&listener)?;
         if Arc::strong_count(&visits) > VISITS {
             continue;
         }
         let (core, known, visit) = (core.clone(), known.clone(), visits.clone());
-        thread::Builder::new()
-            .name("firefox".into())
-            .spawn(move || {
-                let _visit = visit;
-                if let Err(why) = visit_of(stream, core, known) {
-                    tracing::debug!("A messenger of Firefox is gone: {why}");
-                }
-            })?;
+        door::begin("firefox", move || {
+            let _visit = visit;
+            if let Err(why) = visit_of(stream, core, known) {
+                tracing::debug!("A messenger of Firefox is gone: {why}");
+            }
+        });
     }
-    Ok(())
 }
 
 // ---- Who is heard ----
@@ -245,10 +239,12 @@ impl Known {
 
 /// What somebody has sent, until it is clear whether the site took it.
 struct Pending {
+    tab: i64,
     site: Site,
     origin: String,
     user: String,
     password: Secret,
+    since: Instant,
     /// The balloon.
     offer: Option<u64>,
 }
@@ -344,6 +340,7 @@ impl Visit {
                 if self.waiting.load(Ordering::SeqCst) == 0
                     && let Some(number) = last.take()
                 {
+                    self.here().pending.clear();
                     self.send(&ToPage::Rest { number });
                 }
                 continue;
@@ -403,6 +400,7 @@ impl Visit {
     fn hear(self: Arc<Self>, asked: FromPage) {
         // Without what is in it.
         tracing::debug!("Firefox says {:?}, form {}.", asked.ask, asked.form);
+        self.forgets();
         match asked.ask {
             Ask::Field | Ask::Button => self.later(asked, Visit::at_field),
             Ask::Away => self.close_list(&asked),
@@ -477,7 +475,12 @@ impl Visit {
 
     fn at_field(&self, asked: &FromPage) {
         let is_button = asked.ask == Ask::Button;
-        let Some(site) = Site::of(&asked.page.origin) else {
+        // Without a field that somebody works in, the add-on only knows the address of the tab, which is from Firefox, too.
+        let origin = match is_button && asked.page.origin.is_empty() {
+            true => &asked.page.top,
+            false => &asked.page.origin,
+        };
+        let Some(site) = Site::of(origin) else {
             // A page that isn't encrypted gets nothing. The key in the toolbar still leads to the window.
             if is_button {
                 let name = doma_keys::host(&asked.page.top);
@@ -595,7 +598,7 @@ impl Visit {
         });
         let (ends, ended) = std::sync::mpsc::channel::<()>();
         let chosen = thread::scope(|scope| {
-            scope.spawn(|| {
+            begin_in(scope, || {
                 while let Some(event) = news.next() {
                     match event {
                         Event::Changed => self.brings(asks, &list),
@@ -609,7 +612,7 @@ impl Visit {
             });
             if looks {
                 let list = &list;
-                scope.spawn(move || {
+                begin_in(scope, move || {
                     if ended.recv_timeout(ELSEWHERE) == Err(RecvTimeoutError::Timeout) {
                         self.has_looked(asks, list);
                     }
@@ -753,6 +756,10 @@ impl Visit {
         if !is_code && asks.kinds.iter().any(has_password) {
             rows.push(Line::new(Does::NewPassword));
         }
+        // Only for whoever asks for the list, or it would open at each click there.
+        if (is_button || asks.asked.by_key) && self.core.never_saves(&asks.site.short_name()) {
+            rows.push(Line::new(Does::SaveAgain));
+        }
         rows.push(Line::new(Does::Open));
         if !is_button {
             rows.push(Line::new(Does::NotNow));
@@ -788,6 +795,7 @@ impl Visit {
                 self.send(&passkeys::chosen(&*self.core, &self.by, asks.asked, wanted));
             }
             Does::NewPassword => self.fills_new(asks),
+            Does::SaveAgain => self.core.save_again(&asks.site.short_name()),
             Does::Show(id) => self.core.open(Some(id.clone())),
             Does::Open | Does::Unlock => self.core.open(None),
             Does::NotNow => {
@@ -803,9 +811,19 @@ impl Visit {
     /// Sends the page a value for each of its fields that somebody can see.
     fn fill(&self, asks: &Asks<'_>, value: impl Fn(For) -> Option<Secret>) {
         let fields = asks.kinds.iter().zip(&asks.asked.fields).enumerate();
+        let mut boxes = 0;
         let values = fields
             .filter(|(_, (_, field))| field.seen)
-            .filter_map(|(at, (kind, _))| Some((at, value(*kind)?)))
+            .filter_map(|(at, (kind, field))| {
+                let value = value(*kind)?;
+                // One digit for each, from left to right.
+                if *kind == For::Code && field.most == 1 {
+                    boxes += 1;
+                    let digit = value.reveal().get(boxes - 1..boxes)?;
+                    return Some((at, digit.into()));
+                }
+                Some((at, value))
+            })
             .collect();
         self.send(&ToPage::Fill {
             page: asks.asked.page.clone(),
@@ -860,7 +878,18 @@ impl Visit {
 
     /// **It is on the disk before the page gets it.** Otherwise somebody could have an account with a password that nobody knows.
     fn fills_new(&self, asks: &Asks<'_>) {
-        let password = match generate(&Recipe::default()) {
+        let into = match asks.kinds.contains(&For::NewPassword) {
+            true => For::NewPassword,
+            false => For::Password,
+        };
+        // A page can cut what is longer and say nothing.
+        let fields = asks.kinds.iter().zip(&asks.asked.fields);
+        let new = fields.filter(|(kind, _)| **kind == into);
+        let mut recipe = Recipe::default();
+        for (_, field) in new.filter(|(_, field)| field.most > 0) {
+            recipe.length = recipe.length.min(field.most as usize);
+        }
+        let password = match generate(&recipe) {
             Ok(password) => password,
             Err(why) => return tracing::warn!("There is no new password: {why}"),
         };
@@ -897,15 +926,13 @@ impl Visit {
             Ok(id) if !is_change => self.known.has_name(tab, "", Some(id)),
             Ok(_) => {}
             Err(why) => {
-                return tracing::warn!(
-                    "The new password can't be saved, so the page doesn't get it: {why}"
+                let what = format!("The new password for {}", asks.site.name());
+                return self.not_saved(
+                    &format!("{what} isn't in Doma Keys, so the page didn't get it."),
+                    &why,
                 );
             }
         }
-        let into = match asks.kinds.contains(&For::NewPassword) {
-            true => For::NewPassword,
-            false => For::Password,
-        };
         self.fill(asks, |kind| (kind == into).then(|| password.clone()));
     }
 
@@ -921,6 +948,12 @@ impl Visit {
                 && has(field::NEW_PASSWORD)
                 && !has(field::PASSWORD)
         })
+    }
+
+    /// They have clicked it, so they would rely on it.
+    fn not_saved(&self, what: &str, why: &Refusal) {
+        tracing::warn!("Something from Firefox can't be saved: {why}");
+        self.core.not_saved(&format!("{what} {why}"));
     }
 
     // ---- What somebody has typed ----
@@ -960,22 +993,38 @@ impl Visit {
                 .map(|(name, _)| name)
                 .unwrap_or_default(),
         };
-        let Some(password) = value(For::NewPassword).or_else(|| value(For::Password)) else {
+        let password = value(For::NewPassword).or_else(|| value(For::Password));
+        let is_whole = |password: &Secret| password.reveal().encode_utf16().count() < CUT;
+        let Some(password) = password.filter(is_whole) else {
             return;
         };
         let pending = Pending {
+            tab: asked.page.tab,
             site,
             origin: asked.page.origin.clone(),
             user: name,
             password,
+            since: Instant::now(),
             offer: None,
         };
         let mut here = self.here();
+        // Whoever has mistyped it sends it again. Only the last one counts, although the add-on still says for a while what becomes of the others.
+        let is_same = |other: &Pending| other.tab == pending.tab && other.site == pending.site;
+        let before = here.pending.extract_if(|_, other| is_same(other));
+        let balloons: Vec<u64> = before.filter_map(|(_, other)| other.offer).collect();
         if here.pending.len() >= WAITING {
             here.pending.clear();
         }
-        here.pending
-            .insert((number_of(&asked), asked.form), pending);
+        let form = (number_of(&asked), asked.form);
+        here.pending.insert(form, pending);
+        drop(here);
+        balloons.into_iter().for_each(|one| self.core.close(one));
+    }
+
+    /// What the page has said nothing about doesn't stay in memory.
+    fn forgets(&self) {
+        let is_late = |one: &Pending| one.offer.is_none() && one.since.elapsed() >= LATE;
+        self.here().pending.retain(|_, one| !is_late(one));
     }
 
     /// The field has come back, so the site didn't take it.
@@ -999,11 +1048,32 @@ impl Visit {
         else {
             return;
         };
-        let mut offer = Offer::new(Place::Balloon, self.firefox, &one.site.name(), Vec::new());
-        one.offer = Some(offer.number);
+        let offer = Offer::new(Place::Balloon, self.firefox, &one.site.name(), Vec::new());
+        let number = offer.number;
+        one.offer = Some(number);
         let (site, origin) = (one.site.clone(), one.origin.clone());
         let (user, password) = (one.user.clone(), one.password.clone());
         drop(here);
+        self.offers_to_save(offer, site, origin, user, password);
+        // Nobody needs it any more, unless the field has come back meanwhile.
+        let mut here = self.here();
+        if here
+            .pending
+            .get(&form)
+            .is_some_and(|one| one.offer == Some(number))
+        {
+            here.pending.remove(&form);
+        }
+    }
+
+    fn offers_to_save(
+        &self,
+        mut offer: Offer,
+        site: Site,
+        origin: String,
+        user: String,
+        password: Secret,
+    ) {
         let short = site.short_name();
         if !self.core.wait_open(false, OPENS) || !self.known.may_look(&short) {
             return;
@@ -1029,6 +1099,7 @@ impl Visit {
             return;
         }
         let what = Use::Save { site: site.name() };
+        let is_new = matches!(news, News::New);
         let done = match news {
             News::New => {
                 let new = NewEntry::login(&short, &origin, &user, password);
@@ -1053,16 +1124,27 @@ impl Visit {
                     Choice::new(What::NotNow),
                 ];
                 let list = Offer::new(Place::Pointer, self.firefox, &site.name(), choices);
-                if self.core.offer(list) != Some(0) || !self.known.may_change(&row.id) {
+                if self.core.offer(list) != Some(0) {
                     return;
                 }
                 let fields = vec![(field::PASSWORD.to_owned(), Some(password))];
-                self.core.change(&self.by, &row.id, fields, &what)
+                match self.known.may_change(&row.id) {
+                    true => self.core.change(&self.by, &row.id, fields, &what),
+                    false => Err(Refusal::TooOften),
+                }
             }
-            News::Made(_) => return tracing::warn!("This login was changed a moment ago already."),
+            News::Made(_) => Err(Refusal::TooOften),
         };
         if let Err(why) = done {
-            tracing::warn!("The login can't be saved: {why}");
+            let who = match asks_for.is_empty() {
+                true => site.name(),
+                false => format!("{asks_for} at {}", site.name()),
+            };
+            let what = match is_new {
+                true => "isn't in Doma Keys.",
+                false => "isn't changed in Doma Keys.",
+            };
+            self.not_saved(&format!("{who} {what}"), &why);
         }
     }
 
@@ -1094,6 +1176,13 @@ impl Visit {
     }
 }
 
+/// Without room for one more thread, what it would have done is left out. A panic would end the whole service.
+fn begin_in<'a>(scope: &'a thread::Scope<'a, '_>, work: impl FnOnce() + Send + 'a) {
+    if let Err(why) = thread::Builder::new().spawn_scoped(scope, work) {
+        tracing::warn!("What comes later isn't in the list for Firefox: {why}");
+    }
+}
+
 fn code_now(code: &Code) -> Secret {
     let now = jiff::Timestamp::now().as_second();
     code.at(now.try_into().unwrap_or_default()).digits
@@ -1122,6 +1211,8 @@ enum Does {
     Code(Id),
     Passkey(passkeys::Wanted),
     NewPassword,
+    /// Takes *Not for this site* back.
+    SaveAgain,
     /// Opens the window at this entry.
     Show(Id),
     Open,
@@ -1168,6 +1259,7 @@ impl Line {
     fn new(does: Does) -> Line {
         let what = match does {
             Does::NewPassword => What::NewPassword,
+            Does::SaveAgain => What::SaveAgain,
             Does::Unlock => What::Unlock,
             Does::NotNow => What::NotNow,
             Does::Nothing => What::Looks,
