@@ -22,7 +22,7 @@ mod session;
 mod stat;
 
 pub use kind::Kind;
-pub use session::{is_own_desktop, other_end};
+pub use session::{is_own_desktop, other_end, settle};
 pub use stat::Stat;
 
 use read::up_to as read_up_to;
@@ -96,6 +96,9 @@ pub struct Program {
     has_other_tools: bool,
     /// Its limit, by which the session manager marks what it starts, see [`MARK`]. 0 if nobody knows. Only for parts of Doma and terminals.
     mark: u64,
+    /// For a program of Doma: it is being looked into, or somebody can answer its calls in place of the kernel. Whoever starts a program can
+    /// arrange that, and it stays with `exec`. No service of Doma has such a filter of its own.
+    is_watched: bool,
     /// It has a user namespace of its own, as a sandbox does. In there, a program can be root for itself, and change even the file that
     /// the kernel names for it.
     is_elsewhere: bool,
@@ -113,6 +116,11 @@ impl Program {
 
     fn is_root(&self) -> bool {
         self.user == 0
+    }
+
+    /// For a service: it hasn't started anywhere else, and nobody is known to stand between it and the kernel.
+    fn is_untouched(&self) -> bool {
+        self.mark >= UNMARKED && !self.is_watched
     }
 }
 
@@ -153,6 +161,9 @@ pub const MARK: u64 = UNMARKED - 1;
 
 /// The same for an app that another program has opened. A terminal like that runs what stands in `~/.bashrc`, and nobody has typed that.
 pub const UNASKED: u64 = MARK - 1;
+
+/// A program of Doma gives this limit to itself if it has started outside of the session, see [`session`].
+const OUTSIDE: u64 = UNASKED - 1;
 
 pub struct Reader {
     proc: PathBuf,
@@ -290,6 +301,7 @@ impl Reader {
             is_at_home: false,
             has_other_tools: false,
             mark: 0,
+            is_watched: false,
             // Nobody may know that about a program of somebody else, but root.
             is_elsewhere: fs::read_link(folder.join("ns/user"))
                 .is_ok_and(|other| self.here.as_ref().is_some_and(|here| *here != other)),
@@ -321,6 +333,7 @@ impl Reader {
             is_at_home,
             has_other_tools,
             mark: self.mark(folder),
+            is_watched: is_watched(folder),
             is_real: !is_changed
                 && !program.is_elsewhere
                 && self.is_own(&program.name, &folder.join("exe")),
@@ -444,6 +457,16 @@ impl Reader {
         // Any program here can sign in to this computer, if the owner's key allows that.
         (!from.to_canonical().is_loopback() && from != to).then_some(from)
     }
+}
+
+/// See [`Program::is_watched`].
+fn is_watched(folder: &Path) -> bool {
+    let status = read::text(&folder.join("status")).unwrap_or_default();
+    status.lines().any(|line| {
+        let number = line.strip_prefix("Seccomp:");
+        let number = number.or_else(|| line.strip_prefix("TracerPid:"));
+        number.is_some_and(|number| number.trim() != "0")
+    })
 }
 
 /// Not whom the folder belongs to: that is root for every program that doesn't want to be looked at. For a program that got the rights
@@ -794,6 +817,9 @@ impl Chain {
     /// The name of the first process, if it is a program of Doma that systemd has started under its own name, such as
     /// `doma-profile-service`, with the owner's own desktop around it.
     ///
+    /// Its parent alone doesn't say that, because systemd also gets what others have started, once these have ended. Such a program has marked
+    /// itself before, see [`settle`].
+    ///
     /// **This alone is no proof.** Everybody can have systemd start a program that turns into this one later, and that has left a connection to
     /// somebody else. So the program has to say itself which connection is its own, see `doma_guard::prove`.
     pub fn service_of_doma(&self) -> Option<&str> {
@@ -802,6 +828,7 @@ impl Chain {
         };
         let is_service = self.by_systemd
             && program.is_real
+            && program.is_untouched()
             && program.is_at_home
             && program.unit == format!("{}.service", program.name)
             && !does_what_others_say(&program.name);
@@ -833,6 +860,7 @@ impl Chain {
             let asked = one.words.iter().skip(1).map(String::as_str);
             one.name == "doma-portal"
                 && one.is_real
+                && one.is_untouched()
                 && one.is_at_home
                 && asked.eq(words.iter().copied())
         };
