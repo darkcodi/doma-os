@@ -151,6 +151,11 @@ pub async fn agrees(
 /// then. So call this before each request that only Doma may make, because a guard that has started again has forgotten it. Without the
 /// guard, nothing happens.
 pub async fn prove(connection: &zbus::Connection, bus: Bus) {
+    prove_at(Path::new(SOCKET), connection, bus).await;
+}
+
+/// The same with the socket of another guard, in a test.
+pub async fn prove_at(socket: &Path, connection: &zbus::Connection, bus: Bus) {
     let Some(name) = connection.unique_name() else {
         return;
     };
@@ -159,7 +164,8 @@ pub async fn prove(connection: &zbus::Connection, bus: Bus) {
         name: name.to_string(),
     };
     // It answers at once, or never. Nothing else of this program waits for that.
-    let said = tokio::task::spawn_blocking(move || say(Path::new(SOCKET), &own)).await;
+    let socket = socket.to_owned();
+    let said = tokio::task::spawn_blocking(move || say(&socket, &own)).await;
     tracing::debug!("Whether the guard believes that {name} is ours: {said:?}");
 }
 
