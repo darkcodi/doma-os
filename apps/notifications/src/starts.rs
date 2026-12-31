@@ -7,6 +7,7 @@
 use crate::model::Asked;
 use doma_bus::types::StartsNews;
 use doma_bus::{Error, STARTS, StartsProxy};
+use doma_guard::proof::Bus;
 use doma_taskbar::model::apps::Icon;
 use doma_taskbar::model::tray::Picture;
 use std::time::Duration;
@@ -50,15 +51,23 @@ fn asked(news: &StartsNews) -> Asked {
     }
 }
 
+/// A connection of which that service knows that it belongs to this program. systemd has started it, and everybody can have that start a
+/// program under this name.
+async fn own() -> Result<Connection, Error> {
+    let bus = Connection::system().await?;
+    doma_guard::prove(&bus, Bus::System).await;
+    Ok(bus)
+}
+
 /// The owner has seen it.
 pub async fn told(ids: Vec<String>) -> Result<(), Error> {
-    let proxy = StartsProxy::new(&Connection::system().await?).await?;
+    let proxy = StartsProxy::new(&own().await?).await?;
     Ok(proxy.told(ids).await?)
 }
 
 /// After the click.
 pub async fn allow(ids: Vec<String>) -> Result<(), Error> {
-    let proxy = StartsProxy::new(&Connection::system().await?).await?;
+    let proxy = StartsProxy::new(&own().await?).await?;
     Ok(proxy.allow(ids).await?)
 }
 
