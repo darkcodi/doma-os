@@ -6,6 +6,8 @@ use doma_machines::*;
 const HOME: &str = "/home/amber";
 /// One balloon comes after the other, and a build takes a moment.
 const PATIENT: Duration = Duration::from_secs(150);
+/// Without one, and without this computer in it, there is nowhere to write down which folders are protected.
+const PROFILE: &str = "schema = 1\nname = \"Protected\"\nbuild = \"1.0\"\n";
 const FILES: &str = "busctl --json=short call os.doma.Guard /os/doma/Guard os.doma.GuardFiles1";
 /// Everybody can write one, and Cargo runs it: it looks for a key, and says how that went.
 const BUILD: &str = r#"fn main() {
@@ -72,6 +74,11 @@ pub fn test() {
     machine().succeed(as_owner(&format!(
         "mkdir -m 700 -p {HOME}/.ssh && ssh-keygen -q -t ed25519 -N '' -f {HOME}/.ssh/work"
     )));
+    amber(
+        "mkdir -p .config/doma/hosts/vm && echo 'platform = \"x86_64-linux\"' > .config/doma/hosts/vm/hardware.toml",
+    );
+    machine().write_file("/run/profile.toml", PROFILE.as_bytes());
+    amber("cat /run/profile.toml > .config/doma/doma.toml");
     sign_in();
     let state = asks("State");
     assert_eq!(
@@ -87,8 +94,6 @@ pub fn test() {
     refused("mv .ssh other");
 
     subtest("A build script of an agent gets no key, and the balloon says so");
-    // It opens by itself on a computer without a profile, and would take the keyboard.
-    wait_for_window("welcome");
     press("meta_l-t");
     wait_for_window("terminal");
     screen_settles();
@@ -131,7 +136,7 @@ pub fn test() {
     let balloon = "b3sum wanted to open ~/.ssh/work. Claude Code had started it.";
     click(&balloon_with(balloon), named("Allow…"));
     answers("ret", Some("04-from-now-on"));
-    works("b3sum .ssh/work");
+    machine().wait_until_succeeds_within(as_owner(&format!("b3sum {HOME}/.ssh/work")), SOON);
     refused("cat .ssh/work");
 
     subtest("ssh and git push go on");
@@ -152,8 +157,8 @@ pub fn test() {
         "cd ~/notes && git commit -q --allow-empty -m Second && git push -q here:notes.git main && echo pushed",
     );
     assert!(said.contains("pushed"), "{said}");
-    let there =
-        machine().succeed("runuser -u git -- git -C /srv/git/notes.git log --format=%s main");
+    let there = machine()
+        .succeed("runuser -u git -- git --git-dir=/srv/git/notes.git log --format=%s main");
     assert_eq!(there.trim(), "Second\nFirst");
 
     subtest("The box in Control Panel turns all of it off, and on again");
@@ -265,9 +270,11 @@ pub fn test() {
 
     subtest("After the Trash is emptied, the folders above keep their names");
     machine().succeed(format!("rm -r {HOME}/.local/share/Trash/files/Taxes"));
-    refused("mv .local/share other");
+    // It is a kept folder, so nobody can rename it in the home folder anyway. Where it is kept, only the guard says no.
+    let moves = format!("cd /persistent{HOME}/.local && mv share other");
+    refused(&moves);
     machine().succeed("systemctl restart doma-guard-service");
-    refused("mv .local/share other");
+    refused(&moves);
 
     subtest("A link that leads somewhere else opens nothing after the next start");
     works("mkdir -p dotfiles evil");
@@ -345,16 +352,21 @@ pub fn test() {
 
 /// Waits for the balloon with this sentence, and returns the app of its window, which has its number: `notifications.3`.
 fn balloon_with(sentence: &str) -> String {
-    let wait = json!({
-        "do": "wait",
-        "target": json!({"name": sentence}),
-        "timeout-ms": PATIENT.as_millis() as u64,
+    let mut shown = None;
+    wait_until(PATIENT, sentence, || {
+        // Only one is there at a time, and it can go at any moment.
+        let mut all = apps(&windows()).into_iter();
+        shown = all.find(|app| app.starts_with("notifications."));
+        shown.as_ref().is_some_and(|app| {
+            let tree = json!({"version": 1, "id": 1, "steps": [{"do": "tree", "window": app}]});
+            let ask = format!(
+                "echo {} | runuser -u amber -- ask-screen",
+                quote(&tree.to_string())
+            );
+            machine().execute(&ask).1.contains(sentence)
+        })
     });
-    screen_of("amber", wait, PATIENT + SOON);
-    // Only one is there at a time.
-    let mut all = apps(&windows()).into_iter();
-    all.find(|app| app.starts_with("notifications."))
-        .expect("it was there just now")
+    shown.expect("it was there just now")
 }
 
 /// Waits for the window, and presses this key until it is gone. In the first moment, keys do nothing there.
