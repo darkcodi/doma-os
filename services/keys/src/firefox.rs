@@ -63,6 +63,8 @@ const NAMES: Duration = Duration::from_secs(10 * 60);
 const ELSEWHERE: Duration = Duration::from_secs(8);
 /// The add-on looks for half a minute what became of a form. After that, nobody says anything about it.
 const LATE: Duration = Duration::from_secs(60);
+/// Nobody reads a list and closes it in so short a time.
+const SEEN: Duration = Duration::from_millis(500);
 /// The add-on cuts what is longer than so many letters, and half a password is none.
 const CUT: usize = 1000;
 
@@ -1133,13 +1135,18 @@ impl Visit {
                     Choice::new(What::NotNow),
                 ];
                 let list = Offer::new(Place::Pointer, self.firefox, &site.name(), choices);
-                if self.core.offer(list) != Some(0) {
-                    return;
-                }
                 let fields = vec![(field::PASSWORD.to_owned(), Some(password))];
-                match self.known.may_change(&row.id) {
-                    true => self.core.change(&self.by, &row.id, fields, &what),
-                    false => Err(Refusal::TooOften),
+                let asked = Instant::now();
+                match self.core.offer(list) {
+                    Some(0) if self.known.may_change(&row.id) => {
+                        self.core.change(&self.by, &row.id, fields, &what)
+                    }
+                    Some(0) => Err(Refusal::TooOften),
+                    // It never opened: somebody has clicked in the balloon while they were in another window.
+                    None if asked.elapsed() < SEEN => Err(Refusal::Other(
+                        "Firefox has to be in front for that.".into(),
+                    )),
+                    _ => return,
                 }
             }
             News::Made(_) => Err(Refusal::TooOften),

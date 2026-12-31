@@ -648,6 +648,12 @@ fn a_changed_password_needs_a_click_that_no_program_can_make() {
         "Replace the password of sam@example.org"
     );
     assert!(is(old.reveal()));
+    // The list only opens in front of Firefox, and somebody can click the balloon later, from another window.
+    firefox.until(|| firefox.keys.said_not_saved().len() == 1);
+    assert_eq!(
+        firefox.keys.said_not_saved()[0],
+        "sam@example.org at shop.example isn't changed in Doma Keys. Firefox has to be in front for that."
+    );
     for _ in 0..2 {
         firefox.keys.will_click(Some(0));
     }
