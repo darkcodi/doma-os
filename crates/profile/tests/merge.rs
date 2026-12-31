@@ -422,7 +422,108 @@ name = "Blocker"
 "#;
 
     fn merge(ours: &str, theirs: &str) -> (String, Vec<Conflict>) {
-        merge_toml(FILE, FIREFOX, ours, theirs).unwrap_or_else(|e| panic!("{e}"))
+        merge_firefox(FILE, FIREFOX, ours, theirs).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// The question about this place, and the text with each of the two answers.
+    fn asked(base: &str, ours: &str, theirs: &str, key: &str) -> [Json; 2] {
+        let (text, conflicts) = merge_firefox(FILE, base, ours, theirs).unwrap();
+        let keys: Vec<&str> = conflicts.iter().map(|one| one.key.as_str()).collect();
+        assert_eq!(keys, [key], "{text}");
+        let answered = take_theirs_in_firefox(&text, &conflicts[0]).unwrap();
+        [value(&text), value(&answered)]
+    }
+
+    /// Otherwise the answer would leave a color without a container.
+    #[test]
+    fn what_one_side_has_taken_out_comes_back_as_a_whole_or_not_at_all() {
+        for (key, entry, from, to) in [
+            (
+                "extension.\"a@a.example\"",
+                "name = \"A\"\nshortcuts = { go = \"Ctrl+Alt+U\" }\n",
+                "Ctrl+Alt+U",
+                "Ctrl+Alt+X",
+            ),
+            (
+                "search-engine.ac5a02f3-7d0e-4a3b-9a58-0d4b9b1c2d3e",
+                "name = \"Docs\"\nurl = \"https://docs.example/?q={searchTerms}\"\n",
+                "docs.example",
+                "find.example",
+            ),
+            (
+                "container.6",
+                "name = \"Shop\"\ncolor = \"blue\"\nicon = \"cart\"\n",
+                "blue",
+                "red",
+            ),
+            (
+                "open-file.\"application/pdf\"",
+                "do = \"app\"\napp = \"one.desktop\"\n",
+                "one.desktop",
+                "two.desktop",
+            ),
+            (
+                "open-link.mailto",
+                "do = \"app\"\napp = \"one.desktop\"\n",
+                "one.desktop",
+                "two.desktop",
+            ),
+        ] {
+            let base = format!("{FIREFOX}\n[{key}]\n{entry}");
+            let changed = base.replace(from, to);
+            assert_eq!(
+                asked(&base, FIREFOX, &changed, key),
+                [value(FIREFOX), value(&changed)]
+            );
+            assert_eq!(
+                asked(&base, &changed, FIREFOX, key),
+                [value(&changed), value(FIREFOX)]
+            );
+            // If the other side has left it alone, it goes, and nobody has to say anything.
+            let other = base.replace("= 3", "= 1");
+            for (ours, theirs) in [(FIREFOX, other.as_str()), (&other, FIREFOX)] {
+                let (text, conflicts) = merge_firefox(FILE, &base, ours, theirs).unwrap();
+                assert_eq!(conflicts, []);
+                assert_eq!(value(&text), value(&FIREFOX.replace("= 3", "= 1")));
+            }
+        }
+    }
+
+    #[test]
+    fn two_choices_about_one_file_are_no_third_one() {
+        let pdf = |does: &str| format!("{FIREFOX}\n[open-file.\"application/pdf\"]\n{does}\n");
+        let base = pdf("do = \"app\"\napp = \"one.desktop\"");
+        let (ours, theirs) = (
+            pdf("do = \"ask\""),
+            pdf("do = \"app\"\napp = \"two.desktop\""),
+        );
+        assert_eq!(
+            asked(&base, &ours, &theirs, "open-file.\"application/pdf\""),
+            [value(&ours), value(&theirs)]
+        );
+        // One of the four that Firefox comes with has no line until somebody touches it.
+        let shop = |what: &str| format!("{FIREFOX}\n[container.4]\n{what}\n");
+        let gone = shop("gone = true");
+        let named = shop("name = \"Shops\"\ncolor = \"red\"\nicon = \"cart\"");
+        assert_eq!(
+            asked(FIREFOX, &gone, &named, "container.4"),
+            [value(&gone), value(&named)]
+        );
+    }
+
+    /// A file of the owner's own with the same name, which another one imports, is a list of settings like all others.
+    #[test]
+    fn a_name_alone_makes_no_file_of_firefox() {
+        let apps = |more: &str| format!("[software]\napps = [\"firefox\"{more}]\n");
+        for file in ["firefox.toml", "modules/firefox.toml"] {
+            let (ours, theirs) = (apps(", \"blender\""), apps(", \"krita\""));
+            let (text, conflicts) = merge_toml(file, &apps(""), &ours, &theirs).unwrap();
+            assert_eq!(conflicts, []);
+            assert_eq!(
+                value(&text)["software"]["apps"],
+                json!(["firefox", "blender", "krita"])
+            );
+        }
     }
 
     #[test]
@@ -455,7 +556,7 @@ name = "Blocker"
         assert_eq!(text, ours);
         assert_eq!(conflicts.len(), 1);
         assert_eq!(conflicts[0].key, "firefox-window.toolbar");
-        let answered = value(&take_theirs(&text, &conflicts[0]).unwrap());
+        let answered = value(&take_theirs_in_firefox(&text, &conflicts[0]).unwrap());
         assert_eq!(answered, value(&theirs));
         // The order alone counts, too.
         let turned = FIREFOX.replace(
@@ -474,7 +575,7 @@ name = "Blocker"
     fn a_name_of_domas_own_means_nothing_there() {
         let ours = "[files]\na = [\"x\", \"y\"]\n";
         let theirs = "[files]\na = [\"y\", \"x\"]\n";
-        let (text, conflicts) = merge_toml(FILE, "", ours, theirs).unwrap();
+        let (text, conflicts) = merge_firefox(FILE, "", ours, theirs).unwrap();
         assert_eq!((text.as_str(), conflicts.len()), (ours, 1));
     }
 }

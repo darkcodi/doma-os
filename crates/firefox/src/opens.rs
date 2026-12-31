@@ -6,7 +6,7 @@ use crate::key::{Key, Part};
 use crate::list;
 use crate::value::{Changes, Does, Engine, Extension, ExtensionKind, Rule, Settings, Value};
 use crate::words::{self, Names};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Whether this step opens something. `None`: as Firefox comes with Doma.
 pub fn opens(key: &Key, old: Option<&Value>, new: Option<&Value>) -> bool {
@@ -95,25 +95,30 @@ pub fn openings(from: &Settings, changes: &Changes, names: Names<'_>) -> Vec<Ope
     crate::apply(&mut to, changes);
     let mut found = Vec::new();
     for part in Part::SETTINGS {
-        let gone = much_is_gone(from, changes, part);
-        if let Some(keys) = &gone {
-            let of = from.keys().filter(|key| key.part() == part).count();
-            let line = words::goes(part, keys.len(), of);
-            found.push(Opening {
-                keys: keys.clone(),
-                lines: vec![line],
-            });
-        }
-        for (key, new) in changes.iter().filter(|(key, _)| key.part() == part) {
-            let is_said = gone.as_ref().is_some_and(|keys| keys.contains(key));
-            let old = from.get(key);
-            if !is_said && opens(key, old, new.as_ref()) {
-                found.push(Opening {
-                    keys: BTreeSet::from([key.clone()]),
-                    lines: words::questions(key, from, &to, names),
-                });
+        let of_part = changes.iter().filter(|(key, _)| key.part() == part);
+        let alone = of_part.filter(|(key, new)| opens(key, from.get(key), new.as_ref()));
+        let mut alone: Vec<Opening> = alone
+            .map(|(key, _)| Opening {
+                keys: BTreeSet::from([key.clone()]),
+                lines: words::questions(key, from, &to, names),
+            })
+            .collect();
+        if let Some(gone) = Gone::of(from, changes, part) {
+            let line = words::goes(part, gone.things, gone.of);
+            // What protects somebody has a line of its own, also if it goes together with many others.
+            let mut keys = gone.keys;
+            for key in alone.iter().flat_map(|one| &one.keys) {
+                keys.remove(key);
+            }
+            match alone.first_mut().filter(|_| keys.is_empty()) {
+                Some(first) => first.lines.insert(0, line),
+                None => found.push(Opening {
+                    keys,
+                    lines: vec![line],
+                }),
             }
         }
+        found.extend(alone);
     }
     found
 }
@@ -121,12 +126,38 @@ pub fn openings(from: &Settings, changes: &Changes, names: Names<'_>) -> Vec<Ope
 /// More than half and more than five entries of one part go at once. Nobody does that by mistake with one click, and a program or a damaged
 /// file does. The same number is the brake for clicks.
 pub fn much_is_gone(from: &Settings, changes: &Changes, part: Part) -> Option<BTreeSet<Key>> {
-    let before = from.keys().filter(|key| key.part() == part).count();
-    let gone = changes
-        .iter()
-        .filter(|(key, new)| new.is_none() && key.part() == part && from.contains_key(key));
-    let gone: BTreeSet<Key> = gone.map(|(key, _)| key.clone()).collect();
-    (gone.len() > 5 && gone.len() * 2 > before).then_some(gone)
+    Gone::of(from, changes, part).map(|gone| gone.keys)
+}
+
+struct Gone {
+    keys: BTreeSet<Key>,
+    /// As [a person counts](words::thing) them.
+    things: usize,
+    of: usize,
+}
+
+impl Gone {
+    fn of(from: &Settings, changes: &Changes, part: Part) -> Option<Gone> {
+        let mut things: BTreeMap<words::Thing<'_>, Vec<&Key>> = BTreeMap::new();
+        for key in from.keys().filter(|key| key.part() == part) {
+            if let Some(thing) = words::thing(key) {
+                things.entry(thing).or_default().push(key);
+            }
+        }
+        let of = things.len();
+        // A website is only gone if nothing is left that it may or may not do.
+        things.retain(|_, keys| keys.iter().all(|key| changes.get(key) == Some(&None)));
+        for (key, _) in changes.iter().filter(|(_, new)| new.is_some()) {
+            if let Some(thing) = words::thing(key) {
+                things.remove(&thing);
+            }
+        }
+        (things.len() > 5 && things.len() * 2 > of).then(|| Gone {
+            things: things.len(),
+            of,
+            keys: things.into_values().flatten().cloned().collect(),
+        })
+    }
 }
 
 /// The same for bookmarks: more than half and more than twenty.
@@ -254,6 +285,73 @@ mod tests {
         let found = openings(&from, &gone(6), &|_| None);
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].keys.len(), found[0].lines.len()), (6, 1));
+    }
+
+    #[test]
+    fn a_website_counts_once_and_an_order_never() {
+        let site = |at: usize, what| Key::Site(format!("https://a{at}.example"), what);
+        let both = [Permission::Camera, Permission::Microphone];
+        let from = |many: usize| -> Settings {
+            let all = (0..many).flat_map(|at| both.map(|what| site(at, what)));
+            all.map(|key| (key, Value::Site(Rule::Block))).collect()
+        };
+        let all = |from: &Settings| -> Changes {
+            let keys = from.keys().cloned();
+            keys.map(|key| (key, None)).collect()
+        };
+        assert_eq!(much_is_gone(&from(5), &all(&from(5)), Part::Sites), None);
+        let six = from(6);
+        assert_eq!(
+            much_is_gone(&six, &all(&six), Part::Sites).map(|keys| keys.len()),
+            Some(12)
+        );
+        let lines = |changes: &Changes| -> Vec<String> {
+            let all = openings(&six, changes, &|_| None);
+            all.into_iter().flat_map(|one| one.lines).collect()
+        };
+        assert_eq!(lines(&all(&six)), ["Firefox: 6 of 6 websites removed"]);
+        // The camera of each goes, and the microphone stays.
+        let mut half = all(&six);
+        half.retain(|key, _| matches!(key, Key::Site(_, Permission::Camera)));
+        assert_eq!(much_is_gone(&six, &half, Part::Sites), None);
+        let toolbar = "[firefox-window.toolbar]\nversion = 28\ntabs = [\"tabbrowser-tabs\"]\nbookmarks = []\nmenu-bar = [\"menubar-items\", \"a\"]\noverflow = [\"b\"]\nextensions = [\"c\"]\nknown = [\"d\"]\n";
+        let toolbar = crate::read(toolbar).unwrap().known.settings;
+        assert_eq!(toolbar.len(), 7);
+        assert_eq!(openings(&toolbar, &all(&toolbar), &|_| None), []);
+    }
+
+    #[test]
+    fn what_protects_somebody_has_a_line_also_among_many() {
+        let known = |text: &str| crate::read(text).unwrap().known.settings;
+        let strict = "[firefox-settings]\n\"browser.contentblocking.category\" = \"strict\"\n";
+        let page = "\"browser.startup.page\" = 3\n";
+        let harmless = "\"browser.uidensity\" = 2\n\"general.autoScroll\" = true\n\"browser.tabs.warnOnClose\" = true\n\"sidebar.verticalTabs\" = true\n\"accessibility.typeaheadfind\" = true\n";
+        let from = known(&[strict, page, harmless].concat());
+        let to = known(&format!("[firefox-settings]\n{page}"));
+        let found = openings(&from, &crate::changes(&from, &to), &|_| None);
+        let lines: Vec<&str> = found
+            .iter()
+            .flat_map(|one| one.lines.iter().map(String::as_str))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "Firefox: 6 of 7 settings removed",
+                "Firefox: Enhanced Tracking Protection: Standard",
+            ]
+        );
+        let sizes: Vec<usize> = found.iter().map(|one| one.keys.len()).collect();
+        assert_eq!(sizes, [5, 1]);
+        // All of them protect somebody, so nothing is left for the number.
+        let blockers: String = (0..7)
+            .map(|at| format!("[extension.\"a{at}@b\"]\nname = \"A\"\n"))
+            .collect();
+        let from = known(&blockers);
+        let all = crate::changes(&from, &Settings::new());
+        let found = openings(&from, &all, &|_| None);
+        assert_eq!(found.len(), 7);
+        assert_eq!(found[0].lines[0], "Firefox: 7 of 7 extensions removed");
+        assert!(found.iter().all(|one| one.keys.len() == 1));
     }
 
     #[test]

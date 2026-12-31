@@ -2,13 +2,17 @@
 //! the same, the owner decides.
 
 use crate::error::{Error, Result};
-use crate::layers::{self, KEYS, LOCK, home_path};
+use crate::firefox;
+use crate::layers::{self, KEYS, LOCK, Layers, home_path};
 use crate::parts::{self, Address};
 use crate::repository::Turn;
 use crate::tree::{Entry, Kind, Name, Store, Tree, file_and_folder};
 use crate::visit::{Direction, compare_locks};
 use doma_bus::types::{Answer, Question};
-use doma_profile::{SoundEvent, app_title, files_called, merge_toml, take_theirs};
+use doma_profile::{
+    SoundEvent, app_title, files_called, merge_firefox, merge_toml, take_theirs,
+    take_theirs_in_firefox,
+};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -116,6 +120,13 @@ impl Merge<'_> {
             .iter()
             .flat_map(|tree| tree.keys())
             .collect();
+        // Settings files that are only called like one of Firefox.
+        let mut settings = BTreeSet::new();
+        if names.iter().any(|name| layers::is_firefox(name)) {
+            for tree in [self.base, self.here, self.there] {
+                settings.extend(Layers::of(self.store, tree)?.own);
+            }
+        }
         let mut lock = false;
         for name in names {
             let (base, here, there) = (
@@ -145,7 +156,8 @@ impl Merge<'_> {
             } else if self.went_elsewhere(name, base, here, there) {
                 None
             } else {
-                self.both_changed(&mut merged, name, base, here, there)?
+                let is_firefox = layers::is_firefox(name) && !settings.contains(name);
+                self.both_changed(&mut merged, name, is_firefox, [base, here, there])?
             };
             if let Some(entry) = entry {
                 merged.tree.insert(name.clone(), entry);
@@ -238,9 +250,8 @@ impl Merge<'_> {
         &self,
         merged: &mut Merged,
         name: &Name,
-        base: Option<&Entry>,
-        here: Option<&Entry>,
-        there: Option<&Entry>,
+        is_firefox: bool,
+        [base, here, there]: [Option<&Entry>; 3],
     ) -> Result<Option<Entry>> {
         let bytes = |entry: Option<&Entry>| -> Result<Option<Vec<u8>>> {
             match entry {
@@ -282,10 +293,17 @@ impl Merge<'_> {
                 Some(entry) if entry.kind != Kind::Link => self.store.text(name, entry),
                 _ => Ok(String::new()),
             };
-            let texts = (text(base)?, text(Some(here))?, text(Some(there))?);
-            let text = match layers::is_bookmarks(name) {
-                true => crate::firefox::merge_bookmarks(&texts.0, &texts.1, &texts.2),
-                false => self.settings(merged, name, &texts.0, &texts.1, &texts.2)?,
+            let texts = [text(base)?, text(Some(here))?, text(Some(there))?];
+            let [base, ours, theirs] = &texts;
+            let text = match () {
+                () if is_firefox && layers::is_bookmarks(name) => {
+                    firefox::merge_bookmarks(base, ours, theirs)
+                }
+                () if is_firefox => match firefox::only_one_says(base, ours, theirs) {
+                    Some(text) => Some(text),
+                    None => self.settings(merged, name, true, [base, ours, theirs])?,
+                },
+                () => self.settings(merged, name, false, [base, ours, theirs])?,
             };
             if let Some(text) = text {
                 return Ok(Some(Entry {
@@ -328,15 +346,9 @@ impl Merge<'_> {
         &self,
         merged: &mut Merged,
         name: &Name,
-        base: &str,
-        here: &str,
-        there: &str,
+        is_firefox: bool,
+        [base, here, there]: [&str; 3],
     ) -> Result<Option<String>> {
-        if layers::is_firefox(name)
-            && let Some(only) = crate::firefox::only_one_says(here, there)
-        {
-            return Ok(Some(only.into()));
-        }
         let (Some(ours), Some(theirs)) = (parts::parts(here), parts::parts(there)) else {
             return Ok(None);
         };
@@ -346,10 +358,24 @@ impl Merge<'_> {
             ""
         };
         let shown = name.to_string();
-        let Ok((mut text, conflicts)) = merge_toml(&shown, base, here, there) else {
+        let together = match is_firefox {
+            true => merge_firefox(&shown, base, here, there),
+            false => merge_toml(&shown, base, here, there),
+        };
+        let Ok((mut text, conflicts)) = together else {
             return Ok(None);
         };
+        let in_firefox = is_firefox && !conflicts.is_empty();
+        let in_firefox = in_firefox.then(|| firefox::Sides::of(here, there));
         for mut conflict in conflicts {
+            // Nobody has to choose between two spellings of the same. The other version has the one of the folder.
+            if matches!(self.judge, Judge::Owner(_))
+                && in_firefox
+                    .as_ref()
+                    .is_some_and(|sides| sides.agree(&conflict.key))
+            {
+                continue;
+            }
             // The setting as a part of the file, whichever side has it.
             let address = ours
                 .keys()
@@ -360,14 +386,13 @@ impl Merge<'_> {
                 item: None,
             });
             let from = (self.from)(name);
-            let is_firefox = layers::is_firefox(name);
-            let said = |value: &Json, whole: String| match value {
+            let sides = in_firefox.as_ref().map(|sides| sides.say(&conflict.key));
+            let [here_says, there_says] = sides.unwrap_or_default();
+            let said = |value: &Json, says: Option<String>, whole: String| match (says, value) {
+                (Some(says), _) => says,
                 // A toolbar has too much in it for a line.
-                Json::Object(_) if is_firefox => whole,
-                value => is_firefox
-                    .then(|| crate::firefox::answer(&conflict.key, value))
-                    .flatten()
-                    .unwrap_or_else(|| words(&address, value)),
+                (None, Json::Object(_)) if is_firefox => whole,
+                (None, value) => words(&address, value),
             };
             let question = Question {
                 id: question_id(&[
@@ -381,12 +406,11 @@ impl Merge<'_> {
                     () if layers::is_protected(name) => {
                         Some(crate::protected::label(&conflict.key))
                     }
-                    () if is_firefox => Some(doma_firefox::words::label(&conflict.key)),
-                    () => None,
+                    () => in_firefox.as_ref().map(|sides| sides.label(&conflict.key)),
                 }
                 .unwrap_or_else(|| label(&address)),
-                here: said(&conflict.ours, "The one on this computer".into()),
-                there: said(&conflict.theirs, format!("The one from {from}")),
+                here: said(&conflict.ours, here_says, "The one on this computer".into()),
+                there: said(&conflict.theirs, there_says, format!("The one from {from}")),
                 from,
             };
             let place = format!("{}#{}", name.escaped(), conflict.key);
@@ -409,12 +433,15 @@ impl Merge<'_> {
                     }
                 },
             }
-            text =
-                take_theirs(&text, &conflict).map_err(|problem| Error::Broken(problem.into()))?;
+            let taken = match is_firefox {
+                true => take_theirs_in_firefox(&text, &conflict),
+                false => take_theirs(&text, &conflict),
+            };
+            text = taken.map_err(|problem| Error::Broken(problem.into()))?;
         }
         // Only Doma writes this file. If the folder says the same in another way, nobody would know what is still different about it.
         if let Judge::Again(_, done) = &self.judge
-            && layers::is_firefox(name)
+            && is_firefox
             && let Some(entry) = done.get(name)
         {
             let there = self.store.text(name, entry)?;
@@ -565,8 +592,6 @@ pub(crate) fn label(address: &Address) -> String {
         "security.doma-keys" => "Use Doma Keys in Firefox, SSH, Git and gh",
         "keys.firefox" => "Fill in passwords in Firefox from Doma Keys",
         "keys.close-with-screen" => "Close Doma Keys when the screen locks",
-        "firefox.settings" => "Firefox settings in your profile",
-        "firefox.bookmarks" => "Firefox bookmarks in your profile",
         "away.picture" => "When the screen saver comes",
         "away-on-battery.picture" => "When the screen saver comes on battery",
         "away.password" => "When the password is needed",

@@ -2,12 +2,12 @@
 
 use crate::error::{Result, at};
 use crate::home::Rules;
-use crate::layers::{LOCK, is_firefox};
+use crate::layers::{LOCK, Layers, is_firefox};
 use crate::repository::Turn;
 use crate::tree::{Entry, Id, Kind, Name, Store, Tree};
 use doma_profile::{Problems, Profile, Setups};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +27,8 @@ pub(crate) struct Loaded {
 pub(crate) struct Known {
     /// By the settings files.
     settings: HashMap<[u8; 32], Result<Arc<Loaded>, Problems>>,
+    /// Settings files, none of which imports [another one with a name of Firefox](Layers::own).
+    usual: HashSet<[u8; 32]>,
     /// By the commit.
     versions: HashMap<Id, Seen>,
 }
@@ -43,9 +45,10 @@ pub(crate) struct Seen {
 const MOST_KNOWN: usize = 5000;
 
 /// Whether a file can make a difference to the settings. Those from the home folder can't, and there can be many. Neither can what somebody has
-/// chosen in Firefox, and it changes with each click there. It is private, too, so it stays out of what a system is built from.
-fn counts(name: &Name) -> bool {
-    if is_firefox(name) {
+/// chosen in Firefox, and it changes with each click there. It is private, too, so it stays out of what a system is built from. `own` are
+/// files with such a name that [are settings](Layers::own).
+fn counts(name: &Name, own: &BTreeSet<Name>) -> bool {
+    if is_firefox(name) && !own.contains(name) {
         return false;
     }
     match name
@@ -67,17 +70,32 @@ impl Turn<'_> {
     /// Reads and checks the settings in a tree. The inner error is about the profile, the outer one about everything
     /// else.
     pub(crate) fn load(&self, store: &Store, tree: &Tree) -> Result<Result<Arc<Loaded>, Problems>> {
-        let files: Vec<(&Name, &Entry)> = tree.iter().filter(|(name, _)| counts(name)).collect();
-        let mut hash = Sha256::new();
-        for (name, entry) in &files {
-            hash.update(format!(
-                "{:?} {} {}\n",
-                entry.kind,
-                entry.id,
-                name.escaped()
-            ));
+        let hash = |files: &[(&Name, &Entry)]| -> [u8; 32] {
+            let mut hash = Sha256::new();
+            for (name, entry) in files {
+                hash.update(format!(
+                    "{:?} {} {}\n",
+                    entry.kind,
+                    entry.id,
+                    name.escaped()
+                ));
+            }
+            hash.finalize().into()
+        };
+        let with = |own: &BTreeSet<Name>| -> Vec<(&Name, &Entry)> {
+            tree.iter().filter(|(name, _)| counts(name, own)).collect()
+        };
+        let mut files = with(&BTreeSet::new());
+        let mut key = hash(&files);
+        if !self.known().usual.contains(&key) {
+            let own = Layers::of(store, tree)?.own;
+            if own.is_empty() {
+                self.known().usual.insert(key);
+            } else {
+                files = with(&own);
+                key = hash(&files);
+            }
         }
-        let key: [u8; 32] = hash.finalize().into();
         if let Some(known) = self.known().settings.get(&key) {
             return Ok(known.clone());
         }
@@ -100,6 +118,7 @@ impl Turn<'_> {
         let mut known = self.known();
         if known.settings.len() >= MOST_KNOWN {
             known.settings.clear();
+            known.usual.clear();
         }
         known.settings.insert(key, loaded.clone());
         Ok(loaded)
@@ -165,7 +184,8 @@ fn lay_out(store: &Store, files: &[(&Name, &Entry)], folder: &Path) -> Result<()
 /// Writes everything that a system can be built from. Files from the home folder aren't part of one.
 pub(crate) fn write_out(store: &Store, tree: &Tree, folder: &Path) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(at(folder))?;
-    let files = tree.iter().filter(|(name, _)| counts(name)).collect();
+    let own = Layers::of(store, tree)?.own;
+    let files = tree.iter().filter(|(name, _)| counts(name, &own)).collect();
     write_files(store, files, folder)
 }
 

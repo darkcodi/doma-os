@@ -23,7 +23,8 @@
 //! - It [learns](Memory::learn) a text before it puts it in its place, if the owner has clicked in a window of Doma: **Get changes**, **Discard**, or
 //!   an earlier version. For anybody else, it learns nothing. **It never learns today's text at the end of a visit,** because something in there can
 //!   still wait for an answer. Whatever counted before is known anyway.
-//! - **Discard** of a file that no version has yet takes the file away and turns its switch off. A missing file alone would say nothing.
+//! - **Discard** of a file that no version has yet takes the file away and turns its switch off. A missing file alone would say nothing. Both are one
+//!   step in `crates/history`, so no look can come in between.
 //! - A switch that the owner turns on in a window of Doma goes into [`Memory::switches`], too. Otherwise a look asks about it.
 //! - Right before the first file gets to its place, under Firefox's lock, it looks once more. If the plan is another one, somebody has clicked since,
 //!   and the step begins again.
@@ -123,7 +124,7 @@ impl Memory {
     }
 }
 
-/// `firefox.settings` and `firefox.bookmarks` in `doma.toml`.
+/// Both [switches](crate::Switch) below `[firefox]` in `firefox.toml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Switches {
@@ -321,7 +322,8 @@ pub struct Sight {
 /// A file of the profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileNow<T> {
-    /// There is none, or [nothing in it](crate::is_blank). **It says nothing.**
+    /// There is none, or nothing in it: [`is_silent`](crate::is_silent) for `firefox.toml`, and [`is_blank`](crate::is_blank) for the bookmarks.
+    /// **It says nothing.**
     Silent,
     /// It can't be read. It stays as it is, and nothing moves.
     Broken,
@@ -411,7 +413,7 @@ pub struct Question {
     pub settings: Changes,
     /// `W` for bookmarks.
     pub bookmarks: Option<Tree>,
-    /// A switch in `doma.toml` that is on now and was off. It puts private things into an open file, so nothing happens before a yes.
+    /// A switch in `firefox.toml` that is on now and was off. It puts private things into an open file, so nothing happens before a yes.
     pub turns_on: Which,
     /// Those whose names the service has to get from addons.mozilla.org before anybody is asked, by their IDs.
     pub extensions: BTreeSet<String>,

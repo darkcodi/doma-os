@@ -136,11 +136,11 @@ places.history.enabled	choice	true	flag	to false	-	Remember browsing and downloa
 browser.formfill.enable	choice	true	flag	to false	-	Remember search and form history	Privacy and security > History
 browser.privatebrowsing.autostart	choice	false	flag	to true	-	Always use private browsing mode	Privacy and security > History
 privacy.sanitize.sanitizeOnShutdown	choice	false	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Clear history when Firefox closes	Privacy and security > History
-privacy.clearOnShutdown_v2.browsingHistoryAndDownloads	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Browsing and downloads history (when Firefox closes)	Privacy and security > History
-privacy.clearOnShutdown_v2.cookiesAndStorage	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Cookies and site data (when Firefox closes)	Privacy and security > History
-privacy.clearOnShutdown_v2.cache	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Temporary files (when Firefox closes)	Privacy and security > History
-privacy.clearOnShutdown_v2.formdata	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Saved form info (when Firefox closes)	Privacy and security > History
-privacy.clearOnShutdown_v2.siteSettings	choice	false	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Site settings (when Firefox closes)	Privacy and security > History
+privacy.clearOnShutdown_v2.browsingHistoryAndDownloads	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Clear browsing and downloads history when Firefox closes	Privacy and security > History
+privacy.clearOnShutdown_v2.cookiesAndStorage	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Clear cookies and site data when Firefox closes	Privacy and security > History
+privacy.clearOnShutdown_v2.cache	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Clear temporary files when Firefox closes	Privacy and security > History
+privacy.clearOnShutdown_v2.formdata	choice	true	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Clear saved form info when Firefox closes	Privacy and security > History
+privacy.clearOnShutdown_v2.siteSettings	choice	false	flag	to true	privacy.sanitize.clearOnShutdown.hasMigratedToNewPrefs3=true	Clear site settings when Firefox closes	Privacy and security > History
 browser.search.suggest.enabled	choice	true	flag	no	-	Show search suggestions	Search > Search engine suggestions
 browser.urlbar.suggest.searches	choice	true	flag	no	-	Show search suggestions in address bar results	Search > Search engine suggestions
 browser.search.suggest.enabled.private	choice	false	flag	no	-	Search suggestions in private windows	Search > Search engine suggestions

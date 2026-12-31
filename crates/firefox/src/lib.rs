@@ -12,6 +12,7 @@
 //! | Which preferences does Doma take along, and what goes with them? | [`list`] |
 //! | Are two sets the same? | [`changes()`], and [`steps`] for bookmarks. Never `==` |
 //! | What does the file say, and what will it say? | [`read`], [`write()`], [`read_bookmarks`], [`write_bookmarks`] |
+//! | Does the owner want this at all? | [`Switch`], [`turn`] |
 //! | Has the owner to be asked? | [`opens()`], [`openings`] |
 //! | What does a person read? | [`words`] |
 //! | What does Doma remember, and what does one look decide? | [`look`] |
@@ -35,7 +36,9 @@ pub use bookmarks_file::{
     BOOKMARKS, ReadBookmarks, read as read_bookmarks, write as write_bookmarks,
 };
 pub use check::{COLORS, ICONS, Why, address, check, extension_id, is_uuid, no_key, origin};
-pub use file::{Broken, Note, Read, SETTINGS, is_blank, key_of, read, take, write};
+pub use file::{
+    Broken, Note, Read, SETTINGS, Switch, is_blank, is_silent, key_of, read, take, turn, write,
+};
 pub use key::{DOMA_KEYS, DOMA_KEYS_BUTTON, Key, NoKey, Part, Permission, Row};
 pub use merge::{merge as merge_bookmarks, with_dates};
 pub use opens::{Opening, many_bookmarks_are_gone, much_is_gone, openings, opens};

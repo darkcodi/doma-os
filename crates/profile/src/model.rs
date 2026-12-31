@@ -92,9 +92,6 @@ pub struct Setup {
     /// The same.
     #[serde(default, skip_serializing_if = "Keys::is_default")]
     pub keys: Keys,
-    /// The same.
-    #[serde(default, skip_serializing_if = "Firefox::is_default")]
-    pub firefox: Firefox,
     /// Only the choices explicitly present in [preferences.<app>]. The schema
     /// checks every field. An app supplies its own defaults for missing ones.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -788,31 +785,6 @@ impl Default for Keys {
 impl Keys {
     fn is_default(&self) -> bool {
         *self == Keys::default()
-    }
-}
-
-/// What Doma takes along from Firefox. What somebody has chosen there is in two files beside `doma.toml`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case", default)]
-pub struct Firefox {
-    /// `firefox.toml`
-    pub settings: bool,
-    /// `firefox-bookmarks.toml`
-    pub bookmarks: bool,
-}
-
-impl Default for Firefox {
-    fn default() -> Self {
-        Firefox {
-            settings: true,
-            bookmarks: true,
-        }
-    }
-}
-
-impl Firefox {
-    fn is_default(&self) -> bool {
-        *self == Firefox::default()
     }
 }
 

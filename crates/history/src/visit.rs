@@ -17,7 +17,7 @@ use crate::versions::{UNCOMMITTED, may_be_missing};
 use doma_bus::types::{Reach, Visit};
 use doma_profile::{Activation, Difference, Scope, Setup, differences, setting_for};
 use serde_json::Value as Json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Whether a setting goes along in time.
@@ -37,15 +37,13 @@ pub(crate) fn travels(key: &str) -> bool {
 }
 
 /// Whether a file goes along. Hardware settings, secrets, files from the home folder, the photo beside the name, what apps may do, which
-/// files are protected, bookmarks and everything about other computers don't. The other choices in Firefox do.
-fn file_travels(name: &Name, computer: Option<&str>) -> bool {
+/// files are protected, bookmarks and everything about other computers don't. The other choices in Firefox do. `own` are
+/// [settings files with a name of Firefox](Layers::own).
+fn file_travels(name: &Name, computer: Option<&str>, own: &BTreeSet<Name>) -> bool {
     if matches!(name.as_str(), Some("installation" | "hardware.toml")) {
         return false;
     }
-    let is_of_owner = layers::is_photo(name)
-        || layers::is_answers(name)
-        || layers::is_protected(name)
-        || layers::is_bookmarks(name);
+    let is_of_owner = is_beside(name) && !own.contains(name);
     if is_of_owner || layers::is_file_of_owner(name) || layers::is_secret(name) {
         return false;
     }
@@ -53,6 +51,14 @@ fn file_travels(name: &Name, computer: Option<&str>) -> bool {
         Some(of) => Some(of.as_str()) == computer && *name != Layer::Hardware(of).entry(),
         None => true,
     }
+}
+
+/// What Doma itself writes about the owner beside `doma.toml`. An older Doma doesn't know all of these.
+fn is_beside(name: &Name) -> bool {
+    layers::is_photo(name)
+        || layers::is_answers(name)
+        || layers::is_protected(name)
+        || layers::is_bookmarks(name)
 }
 
 /// Where the folder is after a visit began or ended.
@@ -81,14 +87,21 @@ impl Turn<'_> {
         last: &Tree,
     ) -> Result<Tree> {
         let computer = self.computer();
+        let (there, here) = (Layers::of(store, version)?, Layers::of(store, now)?);
+        let own: BTreeSet<Name> = there.own.union(&here.own).cloned().collect();
+        let travels = |name: &Name| file_travels(name, computer, &own);
         let mut tree: Tree = version
             .iter()
-            .filter(|(name, _)| file_travels(name, computer))
-            .chain(now.iter().filter(|(name, _)| !file_travels(name, computer)))
+            .filter(|(name, _)| travels(name))
+            .chain(now.iter().filter(|(name, _)| !travels(name)))
             .map(|(name, entry)| (name.clone(), entry.clone()))
             .collect();
+        for name in version.keys().chain(now.keys()) {
+            if layers::is_firefox(name) && travels(name) && !own.contains(name) {
+                self.switches_of_today(store, &mut tree, name, now)?;
+            }
+        }
 
-        let (there, here) = (Layers::of(store, version)?, Layers::of(store, now)?);
         let last = if here.unreadable.is_empty() {
             Layers::default()
         } else {
@@ -120,6 +133,32 @@ impl Turn<'_> {
         Ok(tree)
     }
 
+    /// Whether Doma takes something along from Firefox at all is no part of the setup that travels.
+    fn switches_of_today(
+        &self,
+        store: &Store,
+        tree: &mut Tree,
+        name: &Name,
+        now: &Tree,
+    ) -> Result<()> {
+        let text = |entry: Option<&Entry>| match entry {
+            Some(entry) if entry.kind != Kind::Link => store.text(name, entry),
+            _ => Ok(String::new()),
+        };
+        let there = tree.get(name);
+        let Some(text) = firefox::with_switches_of(&text(now.get(name))?, &text(there)?) else {
+            return Ok(());
+        };
+        let kind = there.map_or(Kind::File, |entry| entry.kind);
+        if text.is_empty() {
+            tree.remove(name);
+        } else if kind != Kind::Link {
+            let id = store.write(text.as_bytes())?;
+            tree.insert(name.clone(), Entry { kind, id });
+        }
+        Ok(())
+    }
+
     /// The files as they are, with all their contents in `store`, and what the folder is compared with.
     pub(crate) fn whole_disk(&self, store: &Store) -> Result<(Tree, Disk)> {
         let base = self.base(store)?;
@@ -137,6 +176,25 @@ impl Turn<'_> {
         store: &Store,
         from: &Tree,
         to: &Tree,
+    ) -> Result<Vec<Difference>> {
+        self.changes_on(store, from, to, &|name| {
+            firefox::between(store, name, from, to)
+        })
+    }
+
+    /// The same for a visit, or the way back from one. Firefox keeps more then.
+    fn on_the_visit(&self, store: &Store, from: &Tree, to: &Tree) -> Result<Vec<Difference>> {
+        self.changes_on(store, from, to, &|name| {
+            firefox::on_a_visit(store, name, from, to)
+        })
+    }
+
+    fn changes_on(
+        &self,
+        store: &Store,
+        from: &Tree,
+        to: &Tree,
+        in_firefox: &dyn Fn(&Name) -> Vec<Difference>,
     ) -> Result<Vec<Difference>> {
         let (Ok(before), Ok(after)) = (self.load(store, from)?, self.load(store, to)?) else {
             return Ok(Vec::new());
@@ -160,7 +218,10 @@ impl Turn<'_> {
                     found.extend(answers::differences(store, name, from, to));
                 }
                 () if layers::is_firefox(name) => {
-                    found.extend(firefox::between(store, name, from, to));
+                    let (from, to) = (Layers::of(store, from)?, Layers::of(store, to)?);
+                    if !from.own.contains(name) && !to.own.contains(name) {
+                        found.extend(in_firefox(name));
+                    }
                 }
                 () => {}
             }
@@ -181,13 +242,6 @@ impl Turn<'_> {
                 computers: Vec::new(),
             });
         }
-        Ok(found)
-    }
-
-    /// The same for a visit, or the way back from one.
-    fn on_the_visit(&self, store: &Store, from: &Tree, to: &Tree) -> Result<Vec<Difference>> {
-        let mut found = self.on_the_way(store, from, to)?;
-        found.retain(|one| !firefox::stays_on_a_visit(one));
         Ok(found)
     }
 }
@@ -416,7 +470,13 @@ impl Repository {
             there.clone()
         } else {
             // Kept folders, secrets and files from the home folder may have changed since. Those changes stay.
-            let target = turn.place(&store, &there, &disk.tree, &base)?;
+            let mut target = turn.place(&store, &there, &disk.tree, &base)?;
+            // An older Doma has begun this visit, and it has taken a file along that it doesn't know. Nobody has deleted it.
+            for (name, entry) in there.iter().filter(|(name, _)| is_beside(name)) {
+                if !base.contains_key(name) && !disk.tree.contains_key(name) {
+                    target.insert(name.clone(), entry.clone());
+                }
+            }
             if turn.place(&store, &base, &disk.tree, &base)? != disk.tree {
                 let (id, save) =
                     turn.save_local(&store, &disk.tree, Some(&visited), UNCOMMITTED)?;
@@ -531,7 +591,8 @@ mod tests {
 
     #[test]
     fn files_travel_as_far_as_they_concern_this_computer() {
-        let travels = |name: &str| file_travels(&Name::from(name), Some("thinkpad"));
+        let own = BTreeSet::new();
+        let travels = |name: &str| file_travels(&Name::from(name), Some("thinkpad"), &own);
         for name in [
             "doma.toml",
             "flake.lock",
