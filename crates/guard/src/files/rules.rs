@@ -533,6 +533,10 @@ mod tests {
         ] {
             assert!(rules.apply(&back));
         }
+        // As **Allow a program…** writes it: the same as a usual one, so the window says it once.
+        assert!(!rules.apply(&allow("ssh-keys", "openssh:bin/ssh")));
+        assert!(rules.apply(&refuse("ssh-keys", "openssh*:bin/ssh")));
+        assert!(rules.apply(&allow("ssh-keys", "openssh:bin/ssh")));
         assert_eq!(rules, Rules::default());
         // Nobody is on a list for good who does what others say.
         assert!(!rules.apply(&allow("ssh-keys", "bash:bin/bash")));

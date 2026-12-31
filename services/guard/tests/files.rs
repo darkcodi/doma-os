@@ -221,3 +221,53 @@ async fn a_click_lets_one_program_through_and_a_new_service_knows_it() {
     };
     soon("the end of it", is_over).await;
 }
+
+/// What Explorer sends after somebody has deleted a folder with a protected one in it, and a protected file beside it.
+#[tokio::test]
+async fn what_explorer_deletes_stays_protected() {
+    let (computer, files) = computer().await;
+    let home = computer.home.clone().unwrap();
+    let trash = home.join(".local/share/Trash/files");
+    for folder in ["Work/Plans", ".local/share/Trash/files"] {
+        std::fs::create_dir_all(home.join(folder)).unwrap();
+    }
+    std::fs::write(home.join(".ssh/old"), "").unwrap();
+    files.change(&add("~/Work/Plans")).await.unwrap();
+    std::fs::rename(home.join("Work"), trash.join("Work")).unwrap();
+    std::fs::rename(home.join(".ssh/old"), trash.join("old")).unwrap();
+    let all = [
+        ("~/Work/Plans".to_owned(), trash.join("Work/Plans")),
+        // This one is no reason to leave the next one open.
+        ("ssh-keys".to_owned(), home.join("Documents")),
+        ("ssh-keys".to_owned(), trash.join("old")),
+    ];
+    let problems = files.all_trashed(&all).await;
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].1.sentence().contains("Trash"));
+    let kept = std::fs::read_to_string(computer.path("files.json")).unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    let kept = kept["in-trash"].as_object().unwrap();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+}
+
+/// More than fit into one call, such as the photos of a holiday.
+#[tokio::test]
+async fn many_files_are_picked_at_once() {
+    let (computer, files) = computer().await;
+    let home = computer.home.clone().unwrap();
+    files.change(&add("~/Documents")).await.unwrap();
+    let all: Vec<_> = (0..450)
+        .map(|number| home.join(format!("Documents/{number}.jpg")))
+        .collect();
+    for file in &all {
+        std::fs::write(file, "").unwrap();
+    }
+    let me = || doma_who::hold(std::process::id() as i32).unwrap();
+    files.picked(&all, me()).await.unwrap();
+    // It says so in its own notes, which the next one reads.
+    let running = std::fs::read_to_string(home.join("files.json")).unwrap();
+    let running: serde_json::Value = serde_json::from_str(&running).unwrap();
+    let picked = running["picked"].as_array().unwrap();
+    assert_eq!(picked.len(), 1);
+    assert_eq!(picked[0]["files"].as_array().unwrap().len(), all.len());
+}

@@ -54,6 +54,8 @@ use told::{Above, List, Processes, Rank, Told, Want};
 
 /// So long somebody else's drive can hold up a look at a folder.
 const DRIVE: Duration = Duration::from_secs(3);
+/// So long the last protection waits for a search for files with a second name.
+const SEARCH: Duration = Duration::from_secs(60);
 /// So many things that strangers ask for can be under way.
 const AT_ONCE: usize = 8;
 /// After so many times without an answer of Nix, only something new in the store is a reason to ask again.
@@ -126,6 +128,8 @@ struct Side {
     told: Told,
     /// What the service before this one has left, until this one knows everything.
     before: Option<Before>,
+    /// So many times somebody looks for files with a second name. Until then, only the old one has them.
+    searching: usize,
 }
 
 #[derive(Default)]
@@ -1008,9 +1012,9 @@ impl Files {
                 round.linked.push(whole);
                 round.troubles.insert(asked.list, why);
             }
-            (_, Some(Place::Hidden)) => {
+            (_, Some(Place::Hidden(why))) => {
                 round.is_hidden |= Thing::of(&asked.list).is_some();
-                round.troubles.insert(asked.list, places::SLOW.into());
+                round.troubles.insert(asked.list, why);
             }
             (_, None) => {
                 round.is_hidden |= Thing::of(&asked.list).is_some();
@@ -1059,9 +1063,22 @@ impl Files {
         if !searches.is_empty() {
             let files = self.clone();
             // This can take a while in a large folder, and nobody waits for it.
-            tokio::task::spawn_blocking(move || {
-                for search in searches {
-                    files.protect_other_names(&search);
+            tokio::spawn(async move {
+                let own = files.clone();
+                let search = tokio::task::spawn_blocking(move || {
+                    for search in searches {
+                        own.protect_other_names(&search);
+                    }
+                });
+                // A drive can hang meanwhile, and the old protection doesn't know what is new.
+                let _ = tokio::time::timeout(SEARCH, search).await;
+                let is_waited_for = {
+                    let mut side = locked(&files.side);
+                    side.searching -= 1;
+                    side.before.is_some()
+                };
+                if is_waited_for {
+                    files.wakes.places.notify_one();
                 }
             });
         }
@@ -1160,16 +1177,22 @@ impl Files {
             kernel,
             told,
             before,
+            searching,
         } = &mut *side;
-        let mut look_again = false;
+        let mut searches: Vec<Search> = Vec::new();
         if let Some(kernel) = kernel {
             for problem in told.bring(want, kernel.as_mut()) {
                 tracing::error!("The kernel wasn't told everything: {problem}");
             }
-            look_again = told.looks_again();
+            let look_again = told.looks_again();
+            let folders = folders.into_values();
+            let folders = folders.filter(|(_, is_new)| *is_new || look_again);
+            searches.extend(folders.map(|(search, _)| search));
+            *searching += usize::from(!searches.is_empty());
             // Only now the old one may go. What it refused, this one refuses as well. If something is hidden from this one, the old one still
             // knows it: whoever hides a folder of keys for a moment would open it otherwise.
-            let may_go = |old: &Before| !is_hidden || old.is_empty();
+            let knows_all = !is_hidden && *searching == 0 && told.is_whole();
+            let may_go = |old: &Before| knows_all || old.is_empty();
             if is_ready
                 && before.as_ref().is_some_and(may_go)
                 && let Some(before) = before.take()
@@ -1187,9 +1210,7 @@ impl Files {
         if is_kept_new {
             self.write_kept();
         }
-        let folders = folders.into_values();
-        let searches = folders.filter(|(_, is_new)| *is_new || look_again);
-        (searches.map(|(search, _)| search).collect(), is_new)
+        (searches, is_new)
     }
 
     /// Where the lists of others are: they have their own programs, and files with a second name in there are theirs.

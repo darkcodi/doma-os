@@ -429,6 +429,14 @@ mod tests {
         let id = "flathub.org.mozilla.firefox";
         let flathub = room(id, Some("firefox-162.0.2"), "firefox-162.0.2/bin/firefox");
         assert!(is(&flathub, &format!("app:{id}")) && !is(&flathub, "firefox*:*"));
+        // Outside of its room, only the program that its script starts can be known.
+        let chromium = room(
+            "chromium",
+            Some("chromium-150.0"),
+            "chromium-150.0/bin/chromium",
+        );
+        assert!(is(&chromium, "chromium-unwrapped:*") && is(&chromium, "chromium:*"));
+        assert!(!is(&chromium, "chrome-unwrapped:*") && !is(&obsidian, "chromium-unwrapped:*"));
         let shell = room("bash", None, "bash-5.3/bin/bash");
         assert!(shell.listed().does_what_others_say() && !is(&shell, "bash*:*"));
     }

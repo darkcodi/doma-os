@@ -405,6 +405,7 @@ async fn an_inner_folder_keeps_its_own_list() {
 #[tokio::test]
 async fn the_old_protection_stays_while_something_is_hidden() {
     let tried = Tried::new(&[".ssh"]).await;
+    until("nobody searches", || locked(&tried.files.side).searching == 0).await;
     locked(&tried.files.side).before = Some(Before::made_up());
     let looks = |found: Option<Place>, place: &str| {
         let asked = Asked {
@@ -418,11 +419,39 @@ async fn the_old_protection_stays_while_something_is_hidden() {
         tried.files.tell(round);
         locked(&tried.files.side).before.is_some()
     };
-    assert!(looks(Some(Place::Hidden), "ssh-keys"));
+    let hidden = || Some(Place::Hidden("Another program shows it.".into()));
+    assert!(looks(hidden(), "ssh-keys"));
     assert!(!tried.trouble("ssh-keys").is_empty());
     assert!(looks(None, "ssh-keys"));
     // Many people have a drive that a program shows, and the list for `ssh` has to be the new one.
-    assert!(!looks(Some(Place::Hidden), "~/Drive"));
+    assert!(!looks(hidden(), "~/Drive"));
+}
+
+/// The next service lets go of the last one's protection only once it has told everything itself.
+#[tokio::test]
+async fn the_old_protection_stays_until_the_new_one_is_whole() {
+    let tried = Tried::new(&[".ssh", "Documents"]).await;
+    let is_there = || locked(&tried.files.side).before.is_some();
+    until("nobody searches", || {
+        locked(&tried.files.side).searching == 0
+    })
+    .await;
+    // The kernel doesn't take the keys the first time.
+    let changed = doma_protected::Changed {
+        some: true,
+        drive: true,
+    };
+    {
+        let mut side = locked(&tried.files.side);
+        side.before = Some(Before::made_up());
+        side.told.say_again(changed);
+    }
+    tried.seen().fails = true;
+    tried.files.refresh().await;
+    assert!(is_there());
+    // Now it does, and then somebody has looked for second names, too.
+    tried.files.refresh().await;
+    until("the old one goes", || !is_there()).await;
 }
 
 /// Claude Code's `cat`, and two runs of one build script.

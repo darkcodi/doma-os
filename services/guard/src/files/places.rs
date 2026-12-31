@@ -50,8 +50,9 @@ pub enum Found {
     Missing,
     /// It can't be protected, as a sentence.
     Not(String),
-    /// Another program shows something in its place. What is on the drive can still be behind that.
-    Hidden,
+    /// Nobody can say whether it is there, as a sentence: another program shows something in its place, or it can't be opened. **The real one
+    /// can still be behind that.**
+    Hidden(String),
 }
 
 /// The owner's home folder.
@@ -104,7 +105,7 @@ impl Home {
 
 const NOT_A_FOLDER: &str = "This isn't a folder.";
 const FOREIGN: &str = "This folder leads to a place that can't be protected.";
-pub const SLOW: &str = "Another program shows this folder, so Doma can't protect it.";
+const SLOW: &str = "Another program shows this folder, so Doma can't protect it.";
 
 /// Looks for a folder of a list. A usual one has to be where it belongs, or in another folder that could be protected.
 pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
@@ -113,13 +114,13 @@ pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
         Ok(held) => held,
         Err(Errno::NOENT | Errno::NOTDIR) => return Found::Missing,
         Err(Errno::LOOP) => return Found::Not(FOREIGN.into()),
-        Err(error) => return Found::Not(format!("This folder can't be opened: {error}.")),
+        Err(error) => return Found::Hidden(format!("This folder can't be opened: {error}.")),
     };
     let Some(path) = path_of(held.as_fd()) else {
         return Found::Missing;
     };
     if is_shown_by_a_program(&path) {
-        return Found::Hidden;
+        return Found::Hidden(SLOW.into());
     }
     if path != wanted || !is_usual {
         // A link can lead to a folder that every program needs, and then nothing would start any more.
@@ -127,13 +128,10 @@ pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
             return Found::Not(if path == wanted { why } else { FOREIGN.into() });
         }
     }
-    let Some(place) = place(home, held, path) else {
-        return Found::Missing;
-    };
-    if !place.is_folder {
-        return Found::Not(NOT_A_FOLDER.into());
+    match place(home, held, path) {
+        Found::Here(place) if !place.is_folder => Found::Not(NOT_A_FOLDER.into()),
+        found => found,
     }
-    Found::Here(place)
 }
 
 /// Where something is that is held. `None` if it is gone.
@@ -143,11 +141,14 @@ pub fn path_of(held: BorrowedFd) -> Option<PathBuf> {
     (path.is_absolute() && !is_gone).then_some(path)
 }
 
-/// `None` if it belongs to somebody else, or is gone.
-fn place(home: &Home, held: OwnedFd, path: PathBuf) -> Option<Place> {
-    let about = rustix::fs::fstat(&held).ok()?;
+/// What is held is this file or folder of the owner's.
+fn place(home: &Home, held: OwnedFd, path: PathBuf) -> Found {
+    let unknown = || Found::Hidden("Nobody can say which folder this is.".into());
+    let (Ok(about), Some(id)) = (rustix::fs::fstat(&held), FileId::of(held.as_fd())) else {
+        return unknown();
+    };
     if about.st_uid != home.user {
-        return None;
+        return Found::Not("This folder belongs to somebody else.".into());
     }
     let mut above = Vec::new();
     if let Some(root) = home.root_of(&path) {
@@ -162,8 +163,8 @@ fn place(home: &Home, held: OwnedFd, path: PathBuf) -> Option<Place> {
             }
         }
     }
-    Some(Place {
-        id: FileId::of(held.as_fd())?,
+    Found::Here(Place {
+        id,
         is_folder: FileType::from_raw_mode(about.st_mode) == FileType::Directory,
         held,
         path,
@@ -183,18 +184,18 @@ pub fn single(home: &Home, path: &Path, links: bool) -> Found {
     let held = match open(path, OFlags::PATH | OFlags::CLOEXEC | follow, Mode::empty()) {
         Ok(held) => held,
         Err(Errno::NOENT | Errno::NOTDIR) => return Found::Missing,
-        Err(error) => return Found::Not(format!("This can't be opened: {error}.")),
+        Err(error) => return Found::Hidden(format!("This can't be opened: {error}.")),
     };
     let Some(real) = path_of(held.as_fd()) else {
         return Found::Missing;
     };
     if is_shown_by_a_program(&real) {
-        return Found::Hidden;
+        return Found::Hidden(SLOW.into());
     }
     if !links && real != path {
         return Found::Not(FOREIGN.into());
     }
-    place(home, held, real).map_or(Found::Not(FOREIGN.into()), Found::Here)
+    place(home, held, real)
 }
 
 /// Something in the Trash. It is gone only if its Trash is there without it: a drive can be out, and a folder that is kept comes a moment
@@ -410,7 +411,7 @@ mod tests {
             Found::Here(place) => Ok(place.path),
             Found::Missing => Err("missing".into()),
             Found::Not(why) => Err(why),
-            Found::Hidden => Err(SLOW.into()),
+            Found::Hidden(why) => Err(why),
         }
     }
 

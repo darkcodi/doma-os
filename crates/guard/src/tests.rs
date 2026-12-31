@@ -126,6 +126,21 @@ fn names_and_commands_cant_pretend_to_be_something_else() {
         "A build script of shop"
     );
     assert_eq!(by("", "").words(), "A program");
+    // Until 17:40, everything that this tab of Terminal starts may open your SSH keys.
+    for (name, inside) in [
+        ("This tab of Terminal", "this tab of Terminal"),
+        ("A build script of shop", "a build script of shop"),
+        ("", "a program"),
+        ("Youtube Music", "Youtube Music"),
+        ("Claude Code", "Claude Code"),
+    ] {
+        assert_eq!(by(name, "").in_a_sentence(), inside);
+    }
+    let owner = By {
+        is_owner: true,
+        ..By::default()
+    };
+    assert_eq!(owner.in_a_sentence(), "you");
 }
 
 #[tokio::test]

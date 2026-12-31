@@ -94,6 +94,8 @@ pub struct Told {
     others: BTreeSet<FileId>,
     /// Such a file has lost its entry, because it had been picked or was in the Trash meanwhile.
     look_again: bool,
+    /// Something that Doma protects by itself couldn't be told the last time.
+    is_missing: bool,
     everything: Processes,
     guarded: BTreeSet<PathBuf>,
     code: BTreeSet<PathBuf>,
@@ -187,6 +189,11 @@ impl Told {
         known.is_some_and(|known| known.places.contains(&id))
     }
 
+    /// Whether it knows all that Doma protects by itself, as far as anybody has found it.
+    pub fn is_whole(&self) -> bool {
+        !self.is_missing
+    }
+
     /// Whether files with a second name have to be looked for once more, everywhere.
     pub fn looks_again(&mut self) -> bool {
         std::mem::take(&mut self.look_again)
@@ -234,34 +241,41 @@ impl Told {
         for (name, list) in &want.lists {
             self.list(name, list, kernel, &mut problems);
         }
+        self.is_missing = false;
+        let is_usual = |list: &str| {
+            let list = want.lists.get(list);
+            list.is_some_and(|list| list.above == Above::Root)
+        };
         let (places, above) = claims(&want.lists);
         for (id, claim) in above {
             let Some(known) = self.lists.get(claim.list) else {
                 continue;
             };
             let entry = (known.above, claim.by.0 == Above::Root);
-            if self.above.get(&id) != Some(&entry)
-                && problems.note(
-                    claim.about.path.display(),
-                    kernel.keep_name(claim.held.as_fd(), entry.0, entry.1),
-                )
-            {
+            if self.above.get(&id) == Some(&entry) {
+                continue;
+            }
+            let before = problems.0.len();
+            let done = kernel.keep_name(claim.held.as_fd(), entry.0, entry.1);
+            if problems.note(claim.about.path.display(), done) {
                 self.above.insert(id, entry);
             }
+            self.is_missing |= problems.0.len() > before && is_usual(claim.list);
         }
         for (id, claim) in places {
             let Some(known) = self.lists.get(claim.list) else {
                 continue;
             };
             let entry = (known.number, claim.about.sockets);
-            if self.places.get(&id) != Some(&entry)
-                && problems.note(
-                    claim.about.path.display(),
-                    kernel.protect(claim.held.as_fd(), entry.0, entry.1),
-                )
-            {
+            if self.places.get(&id) == Some(&entry) {
+                continue;
+            }
+            let before = problems.0.len();
+            let done = kernel.protect(claim.held.as_fd(), entry.0, entry.1);
+            if problems.note(claim.about.path.display(), done) {
                 self.places.insert(id, entry);
             }
+            self.is_missing |= problems.0.len() > before && is_usual(claim.list);
         }
         for (name, list) in &want.lists {
             let Some(known) = self.lists.get_mut(name) else {

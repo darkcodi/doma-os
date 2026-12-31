@@ -144,4 +144,16 @@ impl Files {
     pub async fn trashed(&self, thing: &str, item: &Path) -> Result<(), Error> {
         soon(self.proxy.trashed(thing, text(item)?)).await
     }
+
+    /// The same for all that went there at once. Goes on after a problem, because that is no reason to leave the others open, and returns which
+    /// ones it couldn't say.
+    pub async fn all_trashed(&self, all: &[(String, PathBuf)]) -> Vec<(PathBuf, Error)> {
+        let mut problems = Vec::new();
+        for (thing, item) in all {
+            if let Err(error) = self.trashed(thing, item).await {
+                problems.push((item.clone(), error));
+            }
+        }
+        problems
+    }
 }
