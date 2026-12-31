@@ -358,7 +358,7 @@ impl Theirs {
             if piece.value.as_ref().is_some_and(Secret::is_empty) {
                 continue;
             }
-            let own = name(piece).unwrap_or_else(|| theirs.name_for(piece, had));
+            let own = name(piece).unwrap_or_else(|| theirs.name_for(piece, had, &item.pieces));
             let spot = Spot {
                 at: At::Piece(piece.id.clone()),
                 sort: piece.sort,
@@ -370,10 +370,13 @@ impl Theirs {
     }
 
     /// The same as `read_field` in `crates/key-import/src/onepux.rs`.
-    fn name_for(&self, piece: &Piece, had: &Common) -> String {
+    fn name_for(&self, piece: &Piece, had: &Common, all: &[Piece]) -> String {
         let is_free = |name: &str| {
             let taken = had.fields.get(name);
-            let taken = taken.is_some_and(|had| !had.piece.is_empty() && had.piece != piece.id);
+            let is_there = |id: &str| all.iter().any(|one| one.id == id);
+            let taken = taken.is_some_and(|had| {
+                !had.piece.is_empty() && had.piece != piece.id && is_there(&had.piece)
+            });
             !self.fields.contains_key(name) && !taken
         };
         let known = match (piece.sort, piece.id.as_str()) {
