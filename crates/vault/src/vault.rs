@@ -185,8 +185,12 @@ impl Vault {
         if let Access::Allowed { computer: before } = vault.access()?
             && before != computer
         {
-            // This computer has another name by now. If another one is called like that already, the list keeps the name from before.
-            let _ = vault.secrets.rename_computer(&before, computer);
+            // This computer has another name by now. If another one is called like that already, such as the one whose setup has come here, this
+            // one goes on under the name that the list has for it, until the other one is off the list. **Otherwise it would take the other one for
+            // itself:** the owner could take off only this one, and never the one that is gone.
+            if vault.secrets.rename_computer(&before, computer).is_err() {
+                vault.computer = before;
+            }
         }
         // A full disk closes nothing. What is left to do comes before the next set ([`Vault::take_in`]).
         let _ = vault.go_on();

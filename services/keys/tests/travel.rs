@@ -478,6 +478,31 @@ fn a_new_laptop_takes_the_place_of_the_stolen_one() {
     assert_eq!(titles(&stolen), ["Shop"]);
 }
 
+/// The setup of the PC has come to the laptop, which had the entries already. So both computers are called `pc` after the next start.
+#[test]
+fn a_computer_with_the_name_of_another_one_can_take_that_one_off_the_list() {
+    let (_pc, service, mut there) = first();
+    let (mut laptop, before) = second();
+    exchange(&before, &there.files);
+    done(&before, Request::Words { words: words() });
+    carry(&before, &mut there);
+    drop(before);
+    laptop.name = "pc";
+    let after = laptop.service();
+    sign_in(&after, "coral");
+    assert_eq!(after.status().computer, "laptop");
+    let remove = |name: &str| Request::RemoveComputer {
+        name: name.into(),
+        words: None,
+    };
+    assert!(window(&after, remove("laptop")).is_err());
+    done(&after, remove("pc"));
+    carry(&after, &mut there);
+    exchange(&service, &there.files);
+    let is_off = Travel::OnlyHere { why: Why::Removed };
+    assert_eq!(service.status().travel, is_off);
+}
+
 /// Everything that a program can do that carries the files, or that has the repository.
 #[test]
 fn a_carrier_that_lies_changes_nothing() {
