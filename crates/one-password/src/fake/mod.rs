@@ -19,7 +19,8 @@
 //! | `calls.jsonl` | [`Call`]: every start, with the arguments **as every program could read them in `/proc`** |
 //!
 //! It does what the real one did in `tests/recordings`, and a test compares the two. **What isn't in there is a guess:** the sign-in after the
-//! password (a wrong one, and a second factor), and what a real server says when there were too many requests.
+//! password (a wrong one, and a second factor), what a real server says when there were too many requests, and the answers to `vault get`,
+//! `vault user list` and `vault group list`, which are like those in the documentation of 1Password.
 //!
 //! **A test of another package** has no `CARGO_BIN_EXE_doma-fake-op`. It takes this crate with the feature `fake` as a dev-dependency, and an example
 //! with the one line `fn main() -> std::process::ExitCode { doma_one_password::fake::main() }`. Cargo puts that into `examples`, beside the programs.
@@ -73,6 +74,12 @@ pub struct Vault {
     /// Somebody else shares it, and only for reading.
     #[serde(default)]
     pub read_only: bool,
+    /// `PERSONAL` for the built-in one, `USER_CREATED`, or `EVERYONE`.
+    #[serde(default)]
+    pub kind: String,
+    /// Who may do what in there, beside Sam: `user` or `group`, and the name of the right.
+    #[serde(default)]
+    pub others: Vec<(String, String)>,
 }
 
 /// An entry as 1Password itself keeps it. `op` makes something else of it, see `shown.rs`.
@@ -159,6 +166,16 @@ impl Account {
             name: name.into(),
             content_version: 1,
             read_only: false,
+            kind: if id == "p" {
+                "PERSONAL"
+            } else {
+                "USER_CREATED"
+            }
+            .into(),
+            others: match id {
+                "p" => Vec::new(),
+                _ => vec![("user".into(), "allow_editing".into())],
+            },
         };
         Account::with(
             folder,

@@ -211,6 +211,8 @@ impl Op {
             "signout" => self.sign_out(),
             "whoami" => self.who_am_i(out),
             "vault list" => self.vault_list(out),
+            "vault get" => self.vault_get(out),
+            "vault user" | "vault group" => self.vault_members(out),
             "item list" => self.item_list(out),
             "item get" => self.item_get(out),
             "item create" => self.item_create(out),
@@ -587,6 +589,47 @@ impl Op {
             Ok(vaults.collect::<Vec<_>>())
         })?;
         print(out, &json!(list));
+        Ok(())
+    }
+
+    /// The vault that a word means.
+    fn one_vault(&mut self, at: usize) -> Result<super::Vault, Refused> {
+        let wanted = self.told.words.get(at).cloned().unwrap_or_default();
+        self.with(|op, world, _| {
+            op.count(world, 1)?;
+            let vaults = world.vaults.iter();
+            let mut fits = vaults.filter(|vault| vault.id == wanted || vault.name == wanted);
+            fits.next().cloned().ok_or((
+                1,
+                format!(
+                    "{wanted:?} isn't a vault in this account. Specify the vault with its ID or name."
+                ),
+            ))
+        })
+    }
+
+    fn vault_get(&mut self, out: &mut String) -> Result<(), Refused> {
+        self.json()?;
+        let vault = self.one_vault(2)?;
+        let shown = json!({
+            "id": vault.id, "name": vault.name, "content_version": vault.content_version, "type": vault.kind,
+            "created_at": "2020-01-01T00:00:00Z", "updated_at": "2026-11-01T00:00:00Z",
+        });
+        print(out, &shown);
+        Ok(())
+    }
+
+    /// `op vault user list`, and the same for groups.
+    fn vault_members(&mut self, out: &mut String) -> Result<(), Refused> {
+        self.json()?;
+        let who = self.told.words[1].clone();
+        let vault = self.one_vault(3)?;
+        let one =
+            |right: &str| json!({ "id": "M".repeat(26), "name": who, "permissions": [right] });
+        let own = (who == "user").then(|| one("allow_managing"));
+        let others = vault.others.iter().filter(|(kind, _)| *kind == who);
+        let all = own.into_iter().chain(others.map(|(_, right)| one(right)));
+        print(out, &json!(all.collect::<Vec<_>>()));
         Ok(())
     }
 
