@@ -3,9 +3,11 @@
 
 use doma_bus::ProfileProxy;
 use doma_bus::types::{Access, Secrets};
+use doma_guard::proof::{Bus, SOCKET};
 use doma_secrets::RecoveryKey;
 use std::cell::RefCell;
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use zeroize::Zeroizing;
@@ -53,10 +55,25 @@ pub fn is(profile: Arc<dyn Profile>) {
 pub(crate) fn profile() -> Arc<dyn Profile> {
     OTHER
         .with_borrow(Clone::clone)
-        .unwrap_or_else(|| Arc::new(Here))
+        .unwrap_or_else(|| Arc::new(Here::default()))
 }
 
-struct Here;
+/// The real one, over the message bus of the session.
+struct Here {
+    /// Another bus, in a test.
+    bus: Option<String>,
+    /// Where the guard hears which connections are those of this window.
+    guard: PathBuf,
+}
+
+impl Default for Here {
+    fn default() -> Here {
+        Here {
+            bus: None,
+            guard: SOCKET.into(),
+        }
+    }
+}
 
 fn sentence(error: zbus::Error) -> String {
     match error {
@@ -77,24 +94,32 @@ fn aside(words: Zeroizing<String>) -> zbus::Result<zbus::OwnedFd> {
     Ok(std::os::fd::OwnedFd::from(reader).into())
 }
 
-fn on_the_bus<T, W>(work: impl FnOnce(ProfileProxy<'static>) -> W) -> Result<T, String>
-where
-    W: Future<Output = zbus::Result<T>>,
-{
-    let failed = |error: std::io::Error| error.to_string();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build();
-    runtime.map_err(failed)?.block_on(async {
-        let asked = async {
-            let bus = zbus::Connection::session().await?;
-            work(ProfileProxy::new(&bus).await?).await
-        };
-        match tokio::time::timeout(PATIENCE, asked).await {
-            Ok(done) => done.map_err(sentence),
-            Err(_) => Err("The part of Doma that has your profile doesn't answer.".into()),
-        }
-    })
+impl Here {
+    fn on_the_bus<T, W>(&self, work: impl FnOnce(ProfileProxy<'static>) -> W) -> Result<T, String>
+    where
+        W: Future<Output = zbus::Result<T>>,
+    {
+        let failed = |error: std::io::Error| error.to_string();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        runtime.map_err(failed)?.block_on(async {
+            let asked = async {
+                let bus = match &self.bus {
+                    None => zbus::Connection::session().await?,
+                    Some(address) => {
+                        let bus = zbus::connection::Builder::address(address.as_str());
+                        bus.build().await?
+                    }
+                };
+                work(ProfileProxy::new(&bus).await?).await
+            };
+            match tokio::time::timeout(PATIENCE, asked).await {
+                Ok(done) => done.map_err(sentence),
+                Err(_) => Err("The part of Doma that has your profile doesn't answer.".into()),
+            }
+        })
+    }
 }
 
 fn is_closed(access: &str) -> bool {
@@ -104,7 +129,7 @@ fn is_closed(access: &str) -> bool {
 
 impl Profile for Here {
     fn read(&self) -> Result<Own, String> {
-        let (access, secrets, setup) = on_the_bus(|profile| async move {
+        let (access, secrets, setup) = self.on_the_bus(|profile| async move {
             let (access, secrets) = (profile.access().await?, profile.secrets().await?);
             // A profile that is broken right now has no address, and the words count all the same.
             Ok((access, secrets, profile.setup().await.unwrap_or_default()))
@@ -130,7 +155,11 @@ impl Profile for Here {
             _ => Took::Another,
         };
         let words = Zeroizing::new(typed.words().to_string());
-        on_the_bus(|profile| async move {
+        self.on_the_bus(|profile| async move {
+            // This window can't be looked into, so only the guard can say to the profile service that it is Doma's own. Otherwise that would ask
+            // the owner about a program that nobody knows.
+            let bus = profile.inner().connection();
+            doma_guard::prove_at(&self.guard, bus, Bus::Session).await;
             match took {
                 Took::LetIn => profile.recover(aside(words)?.into()).await,
                 _ => profile.set_recovery_key(aside(words)?.into()).await,
@@ -139,3 +168,6 @@ impl Profile for Here {
         Ok(took)
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -93,10 +93,6 @@ fn has(app: bool, wallpaper: &str, service: bool) {
     );
 }
 
-fn profile() -> String {
-    amber(format!("cat {}/doma.toml", profile_folder()))
-}
-
 fn this_start() -> String {
     machine().succeed("cat /proc/sys/kernel/random/boot_id")
 }
@@ -133,7 +129,7 @@ pub fn test() {
     // And something that nobody commits. It is a line of its own.
     in_session("doma profile set night-light.on true");
     menu_offers(&[NOT_COMMITTED, "Second", "Start"]);
-    let before = profile();
+    let before = profile_text();
 
     subtest(
         "The first one starts from the menu, with its apps, its wallpaper and without the service",
@@ -165,7 +161,7 @@ pub fn test() {
     );
     has(true, HARBOR, true);
     assert_eq!((running(), this_start()), (second, start));
-    assert_eq!(profile(), before);
+    assert_eq!(profile_text(), before);
     let uncommitted = list(&doma_machines::status()["uncommitted"]);
     let keys: Vec<&str> = uncommitted
         .iter()

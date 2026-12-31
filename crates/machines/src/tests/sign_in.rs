@@ -80,7 +80,7 @@ pub fn test() {
     subtest("Start fresh makes a profile, and Explorer opens");
     click("welcome", id("welcome.start-fresh"));
     shows("explorer", id("explorer.list"));
-    amber(format!("test -s {}/doma.toml", profile_folder()));
+    amber(format!("test -s {}", profile_file()));
     photo("03-desktop");
 
     subtest("The desktop gets the processor before everything else");

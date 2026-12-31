@@ -37,7 +37,7 @@ pub fn test() {
     );
     assert_eq!(pending(), [""; 0]);
     assert_eq!(apps_there(), ["foot"]);
-    amber(format!("grep -F '\"foot\"' {}/doma.toml", profile_folder()));
+    amber(format!("grep -F '\"foot\"' {}", profile_file()));
     // Nix keeps it.
     let set = app_set();
     assert_ne!(set, empty);

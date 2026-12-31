@@ -1704,6 +1704,34 @@ fn a_computer_with_another_name_is_the_same_one() {
     assert_eq!(pc.exchange(&host, START + 2), [Notice::Removed]);
 }
 
+/// Somebody brings the setup of `pc` to `laptop`, which has the entries already. From the next version of the system on, both have that name.
+#[test]
+fn a_computer_that_gets_the_name_of_another_one_is_still_itself() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    laptop.name = "pc".into();
+    let mut laptop = laptop.reopened();
+    assert_eq!(laptop.vault().computers().unwrap(), ["laptop", "pc"]);
+    assert_eq!(laptop.vault().computer(), "laptop");
+    // It is the other one that can go, and not this one.
+    let itself = laptop.vault().remove_computer("laptop", None, START + 1);
+    assert!(itself.is_err());
+    laptop
+        .vault()
+        .remove_computer("pc", None, START + 1)
+        .unwrap();
+    laptop.set(&github, "password", "two", START + 1);
+    laptop.exchange(&host, START + 1);
+    assert_eq!(pc.exchange(&host, START + 1), [Notice::Removed]);
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+    // Then the name is free.
+    let mut laptop = laptop.reopened();
+    assert_eq!(laptop.vault().computers().unwrap(), ["pc"]);
+    assert_eq!(laptop.vault().computer(), "pc");
+}
+
 /// A carrier that says that an old set was sent.
 #[test]
 fn an_old_set_that_was_sent_changes_nothing() {

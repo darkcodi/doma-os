@@ -1287,10 +1287,15 @@ impl Inside {
     }
 
     pub(crate) fn status(&self, computer: &str) -> Status {
+        // As the others see it, which can be the name from before.
+        let listed = self
+            .people
+            .as_ref()
+            .map(|people| people.open.vault.computer());
         Status {
             state: self.state(),
             apps_open: self.saved.is_some(),
-            computer: computer.into(),
+            computer: listed.unwrap_or(computer).into(),
             travel: self.travel.clone(),
             problem: self.problem.clone(),
             ..Status::default()

@@ -100,7 +100,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 **Nobody has tried** a day of work with it. What is missing for each piece is [below](#what-nobody-has-tried-on-a-real-computer).
 
-**`vm-third-party` passed with them** on 31 December 2026, in its longer form: a file dialog, notifications and a shared window, also with the portal that has to prove itself. **`vm-keys-computers` hasn't passed yet.** Its first run looked for the profile at its old place and stopped before Doma Keys. `vm-commits`, `vm-switch` and `vm-story` know the new place now, and nobody has run them since.
+**`vm-third-party` passed with them** on 31 December 2026, in its longer form: a file dialog, notifications and a shared window, also with the portal that has to prove itself. **The long `vm-keys-computers` passed, too:** an entry got from one computer to a new one over a real `sshd`, opened there with the 24 words, and the Git host could read nothing of it. `vm-commits`, `vm-switch` and `vm-story` looked for the profile at its old place. They have the right one now, and nobody has run them since.
 
 ## What works
 

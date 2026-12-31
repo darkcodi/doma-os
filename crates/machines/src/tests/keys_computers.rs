@@ -56,7 +56,7 @@ const VALUE: &str = "made-up-value-42";
 
 fn opens_the_page(page: &str) {
     in_session(format!(
-        "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass keys 1 --page={page} ''"
+        "busctl --user -- call os.doma.Session /os/doma/Session os.doma.Session1 Open sass keys 1 --page={page} ''"
     ));
 }
 
@@ -81,22 +81,45 @@ fn keys(line: &str) -> String {
 
 fn types_the_words() {
     click("keys", id("computers.words"));
-    // A computer without a paper asks first whether there is one.
-    screen_settles();
-    let has_a_choice = windows_have("keys", "words.have");
-    if has_a_choice {
+    // A computer without a paper asks first whether there is one, and takes a moment to find that out.
+    let mut asks = false;
+    wait_until(SOON, "nobody wants the words", || {
+        asks = is_there("words.have");
+        asks || is_there("words.field")
+    });
+    if asks {
         click("keys", id("words.have"));
     }
-    shows("keys", id("words.field").is("focused", true));
-    machine().send_chars(paper());
+    write_into("keys", id("words.field"), &paper());
     click("keys", id("words.next"));
 }
 
 /// Whether a window shows this control right now.
-fn windows_have(window: &str, control: &str) -> bool {
-    let step = json!({ "do": "tree", "target": { "window": window } });
-    let tree = screen_of("amber", step, SOON).to_string();
+fn is_there(control: &str) -> bool {
+    let tree = screen(json!({ "do": "tree" })).to_string();
     tree.contains(&format!("\"{control}\""))
+}
+
+/// The window has done what it was asked for, and says so.
+fn is_done(what: &str) {
+    let title = id("words.what").is("name", what);
+    shows("keys", title.patience(PATIENCE));
+}
+
+/// Everything that the Git host has, also what no version has any more, has these words in it somewhere.
+fn the_git_host_can_read(words: &str) -> bool {
+    let everything = git_host(
+        "cat-file --batch-all-objects --batch > /run/everything && wc -c < /run/everything",
+    );
+    log(&format!("the Git host has {everything} bytes"));
+    let found =
+        machine_named("home").execute(&format!("grep -aqF {} /run/everything", quote(words)));
+    assert!(
+        found.0 < 2,
+        "nobody can look at what the Git host has: {}",
+        found.1
+    );
+    found.0 == 0
 }
 
 pub fn test() {
@@ -122,13 +145,12 @@ pub fn test() {
     show_git_host_the_key();
     click("settings", id("settings.git.private"));
     machine().send_chars(format!("{repository}\n"));
-    machine().wait_until_succeeds_within(
-        format!("grep -F {repository} /home/amber/.config/doma/doma.toml"),
-        PATIENCE,
-    );
+    machine()
+        .wait_until_succeeds_within(format!("grep -F {repository} {}", profile_file()), PATIENCE);
     close_page();
     commit("Connect my repository");
-    click("taskbar", id("taskbar.changes"));
+    // The taskbar only has its sign for this while there is something to commit.
+    open_app("changes");
     click("changes", id("changes.push"));
     shows(
         "changes",
@@ -140,10 +162,7 @@ pub fn test() {
     opens_the_page("computers");
     types_the_words();
     allows("01-the-words");
-    shows(
-        "keys",
-        id("words.what").is("name", "Your 24 words open everything here now"),
-    );
+    is_done("Your 24 words open everything here now");
     click("keys", id("words.close"));
     // A server that only speaks SSH can't be asked whether everybody may read it.
     click("keys", id("computers.only-i"));
@@ -162,18 +181,19 @@ pub fn test() {
         "{}",
         machine().succeed("cat /home/amber/said")
     );
-    wait_until(PATIENCE, "it never got to the Git host", || {
+    // Two minutes pass between two times that something goes there.
+    wait_until(2 * PATIENCE, "it never got to the Git host", || {
         keys("status").contains("Your other computers have the same entries.")
     });
     let files = git_host("ls-tree -r --name-only refs/doma/keys");
     assert!(files.contains("entries/"), "{files}");
-    // Neither in a name nor in what is inside, also in no earlier version.
-    for secret in [VALUE, "Claude API"] {
-        let found = machine_named("home").execute(&format!(
-            "cd /srv/git/amber/profile.git && git -c safe.directory='*' cat-file --batch-all-objects --batch | grep -aF {}",
-            quote(secret)
-        ));
-        assert_ne!(found.0, 0, "the Git host can read {secret}");
+    // Neither in a name nor in what is inside, also in no earlier version. It can read the message of a commit.
+    assert!(the_git_host_can_read("Connect my repository"));
+    for secret in [VALUE, "Claude API", "abandon abandon"] {
+        assert!(
+            !the_git_host_can_read(secret),
+            "the Git host can read {secret}"
+        );
     }
     desktop.shutdown();
 
@@ -204,7 +224,7 @@ pub fn test() {
     opens_the_page("computers");
     types_the_words();
     click("keys", id("words.mine"));
-    shows("keys", id("words.close").patience(PATIENCE));
+    is_done("This computer has the same entries now");
     photo("04-they-are-here");
     click("keys", id("words.close"));
     click("keys", id("computers.close"));
@@ -224,6 +244,8 @@ pub fn test() {
     restart_and_connect();
     greeter();
     sign_in();
+    wait_for_line("doma-keys.service", "Signed in: Open");
+    log(&keys("status"));
     wait_until(PATIENCE, "the entry isn't here any more", || {
         keys("list").contains("Claude API")
     });

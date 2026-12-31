@@ -164,6 +164,31 @@ pub fn status() -> Value {
     profile_service("Status")
 }
 
+/// The computer whose setup this one uses, as Doma has noted it down in `local.toml`.
+fn own_setup(local: &str) -> Option<&str> {
+    let mut lines = local.lines();
+    lines.find_map(|line| line.strip_prefix("computer = \"")?.strip_suffix('"'))
+}
+
+/// The folder with the setup of this computer. The repository can have those of other computers beside it (docs/PROFILES.md, "What is in the
+/// repository").
+pub fn profile_folder() -> String {
+    let local = amber("cat .local/state/doma/local.toml");
+    let name = own_setup(&local);
+    let name = name.unwrap_or_else(|| panic!("nobody has said whose setup this is: {local}"));
+    format!("/home/amber/.config/doma/hosts/{name}")
+}
+
+/// The file with the apps and settings of this computer.
+pub fn profile_file() -> String {
+    format!("{}/doma.toml", profile_folder())
+}
+
+/// What is in that file.
+pub fn profile_text() -> String {
+    amber(format!("cat {}", profile_file()))
+}
+
 /// What is in the profile and not in the running system yet, in Doma's words.
 pub fn pending() -> Vec<String> {
     let entries = list(&status()["pending"]);
@@ -271,21 +296,11 @@ pub fn app_is_installed(name: &str, patience: Duration) {
     shows("software", line.patience(patience));
 }
 
-/// Where the profile is, from the home folder. In a repository, each computer has a folder of its own. An older profile has its
-/// files at the top.
-pub fn profile_folder() -> String {
-    let found = amber(
-        "ls -d .config/doma/hosts/*/doma.toml .config/doma/doma.toml 2> /dev/null | head -n 1",
-    );
-    let folder = found.trim().strip_suffix("/doma.toml");
-    folder.expect("there is no profile").into()
-}
-
 /// Writes into the profile by hand which apps there should be, all at once. It is on the disk then.
 pub fn write_apps(apps: &[&str]) {
     let list = Regex::new(r"(?s)\napps = \[.*?\]").expect("a mistake");
     let folder = profile_folder();
-    let profile = amber(format!("cat {folder}/doma.toml"));
+    let profile = profile_text();
     assert_eq!(list.find_iter(&profile).count(), 1, "{profile}");
     let changed = list.replace(&profile, format!("\napps = {}", Value::from(apps)));
     machine().write_file("/tmp/doma.toml", changed.as_bytes());
@@ -321,3 +336,15 @@ pub fn commit(message: &str) {
 
 /// For an app whose files are on the disk already.
 pub const APP: Duration = Duration::from_secs(120);
+
+#[cfg(test)]
+mod tests {
+    use super::own_setup;
+
+    #[test]
+    fn the_setup_is_the_one_that_doma_has_noted() {
+        let local = "computer = \"desktop\"\ninstallation = \"computer = \"\n";
+        assert_eq!(own_setup(local), Some("desktop"));
+        assert_eq!(own_setup("installation = \"desktop\"\n"), None);
+    }
+}
