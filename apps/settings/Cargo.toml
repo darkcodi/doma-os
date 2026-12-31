@@ -19,6 +19,7 @@ doma-changes = { path = "../changes" }
 doma-desktop.workspace = true
 doma-devices = { path = "../devices" }
 doma-hardware = { workspace = true, features = ["fake"] }
+doma-keys.workspace = true
 doma-layouts.workspace = true
 doma-limits.workspace = true
 doma-lock = { path = "../lock" }
@@ -34,6 +35,7 @@ doma-secrets.workspace = true
 # Its library knows which apps are installed and how their pictures are read.
 doma-taskbar = { path = "../taskbar" }
 doma-toolkit.workspace = true
+doma-who.workspace = true
 image.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true

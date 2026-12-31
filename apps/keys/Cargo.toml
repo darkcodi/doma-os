@@ -31,6 +31,7 @@ doma-portal = { path = "../../services/portal" }
 doma-profile.workspace = true
 doma-secrets.workspace = true
 doma-toolkit.workspace = true
+doma-who.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jiff.workspace = true
 rustix.workspace = true
@@ -48,7 +49,6 @@ doma-keys = { workspace = true, features = ["fake"] }
 doma-keys-service = { path = "../../services/keys" }
 doma-one-password = { workspace = true, features = ["fake"] }
 doma-screens = { workspace = true, default-features = false }
-doma-who.workspace = true
 rustix = { workspace = true, features = ["net", "process"] }
 tempfile.workspace = true
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }

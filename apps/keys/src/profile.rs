@@ -68,10 +68,12 @@ fn sentence(error: zbus::Error) -> String {
     }
 }
 
-/// Through a pipe, so that nothing that listens on the bus hears them.
-fn hidden(words: &str) -> zbus::Result<zbus::OwnedFd> {
+/// Only where the profile service hears them goes over the bus. Every program that listens there gets a copy of each open file.
+fn aside(words: Zeroizing<String>) -> zbus::Result<zbus::OwnedFd> {
+    let is_it = |pid| doma_who::is_fellow_service(pid, "doma-profile-service");
+    let place = doma_keys::aside::offer(words, is_it)?;
     let (reader, mut writer) = std::io::pipe()?;
-    writer.write_all(words.as_bytes())?;
+    writer.write_all(place.as_bytes())?;
     Ok(std::os::fd::OwnedFd::from(reader).into())
 }
 
@@ -130,8 +132,8 @@ impl Profile for Here {
         let words = Zeroizing::new(typed.words().to_string());
         on_the_bus(|profile| async move {
             match took {
-                Took::LetIn => profile.recover(hidden(&words)?.into()).await,
-                _ => profile.set_recovery_key(hidden(&words)?.into()).await,
+                Took::LetIn => profile.recover(aside(words)?.into()).await,
+                _ => profile.set_recovery_key(aside(words)?.into()).await,
             }
         })?;
         Ok(took)
