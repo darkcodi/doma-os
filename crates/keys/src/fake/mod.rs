@@ -20,7 +20,6 @@ mod wish;
 use crate::core::{Core, Feed, OldFile, Values};
 use crate::entry::{Details, Earlier, Field, NewEntry, Row, Used, field, is_secret};
 use crate::firefox::Offer;
-use crate::github::Does;
 use crate::request::*;
 use crate::status::*;
 use crate::{Asker, Code, Id, Kind, Role, Secret, Use, door};
@@ -175,9 +174,9 @@ struct World {
     /// For a test with real processes.
     finds: Option<Arc<Finds>>,
     looks: Option<Arc<Looks>>,
-    /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
+    /// What somebody has typed is worth one sign-in.
     spent: BTreeSet<(i32, u64)>,
-    runs: BTreeSet<(i32, u64)>,
+    runs: crate::Runs,
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
     /// How often somebody has handed one over.
@@ -547,10 +546,10 @@ impl Fake {
         }
     }
 
-    fn agrees(&self, question: Question, by: &Asker) -> Result<(), Refusal> {
+    fn agrees(&self, question: Question, by: &Asker) -> Result<Answer, Refusal> {
         let said = crate::unanswered(&question, &by.by);
         match self.ask(question, by).answer {
-            answer if answer.is_yes() => Ok(()),
+            answer if answer.is_yes() => Ok(answer),
             Answer::Nobody => {
                 self.has_no_answer(&said);
                 Err(Refusal::Nobody)
@@ -808,18 +807,12 @@ impl Core for Fake {
             free.filter(|free| free.once_for.is_none_or(|typed| world.spent.insert(typed)))
         };
         // One command of `gh` makes several requests.
-        let is_run = matches!(
-            what,
-            Use::GitHub {
-                does: Does::Reads | Does::Works,
-                ..
-            }
-        );
-        let run = by.run().filter(|_| is_run);
+        let run = crate::Run::of(by, what);
+        let now = std::time::Instant::now();
         let is_covered = {
             let world = self.world();
             let allowed = (by.by.line.clone(), question.item.clone());
-            let runs = run.is_some_and(|run| world.runs.contains(&run));
+            let runs = run.is_some_and(|run| world.runs.covers(run, now));
             if world.open().is_err() && !(question.minutes > 0 && world.allowed.contains(&allowed))
             {
                 return Err(Refusal::Locked);
@@ -831,8 +824,10 @@ impl Core for Fake {
                 .log
                 .push(what.line(Some(&row), &by.by, free.answer));
         } else if !is_covered {
-            self.agrees(question, by)?;
-            self.world().runs.extend(run);
+            let answer = self.agrees(question, by)?;
+            if let Some(run) = run {
+                self.world().runs.did(run, Some(answer), now);
+            }
         }
         self.world().values(id, fields, by)
     }
@@ -884,7 +879,7 @@ impl Core for Fake {
     }
 
     fn consent(&self, by: &Asker, what: &Use) -> Result<(), Refusal> {
-        self.agrees(what.question(None, ""), by)
+        self.agrees(what.question(None, ""), by).map(drop)
     }
 
     fn keep(

@@ -15,6 +15,7 @@ mod cargo;
 mod env;
 mod gh;
 
+pub(crate) use cargo::cargo_has_a_token;
 pub use cargo::{cargo, cargo_asks_doma, cargo_back, cargo_is, cargo_origins};
 pub use env::{Which, env, env_back, env_origin};
 pub use gh::{gh, gh_asks_doma, gh_back, gh_is};
@@ -30,6 +31,8 @@ use zeroize::Zeroizing;
 #[derive(Debug, Clone)]
 pub struct Places {
     pub home: PathBuf,
+    /// `~/.config`
+    pub config: PathBuf,
     /// The folder of `gh`.
     pub gh: PathBuf,
     /// The folder of Cargo.
@@ -43,6 +46,7 @@ impl Places {
     pub fn below(home: &Path) -> Places {
         Places {
             home: home.into(),
+            config: home.join(".config"),
             gh: home.join(".config/gh"),
             cargo: home.join(".cargo"),
             socket: "/run/doma-keys/gh".into(),
@@ -56,9 +60,10 @@ impl Places {
             folder.is_absolute().then_some(folder)
         };
         let usual = Places::below(&named("HOME")?);
-        let gh = named("GH_CONFIG_DIR").or_else(|| Some(named("XDG_CONFIG_HOME")?.join("gh")));
+        let config = named("XDG_CONFIG_HOME").unwrap_or(usual.config);
         Some(Places {
-            gh: gh.unwrap_or(usual.gh),
+            gh: named("GH_CONFIG_DIR").unwrap_or_else(|| config.join("gh")),
+            config,
             cargo: named("CARGO_HOME").unwrap_or(usual.cargo),
             socket: doma_keys::door::folder().map_or(usual.socket, |folder| folder.join("gh")),
             home: usual.home,
@@ -90,6 +95,8 @@ pub enum Uses {
     DomaKeys,
     /// In this file, as people write it. `gh auth login` writes one there again.
     AFile(String),
+    /// Or it puts one there, if it finds one. It asks for it by itself, and sees it.
+    TheKeyring,
 }
 
 /// Why there is no plan, or why it stopped. Each is a sentence for people, and none has a value in it.
@@ -168,7 +175,7 @@ pub struct Plan {
     entries: Vec<NewEntry>,
     /// The settings first, and then the file that has the values.
     changes: Vec<Change>,
-    /// `gh` has its token in the keyring. It takes it out itself, before the last change: the program, and the account.
+    /// `gh` has its token in the keyring. It takes it out itself, once everything else is done: the program, and the account.
     signs_out: Option<(PathBuf, String)>,
     notes: Vec<String>,
 }
@@ -180,6 +187,8 @@ pub struct Moved {
     pub entries: Vec<String>,
     /// The values are in Doma Keys, and stay in their file too, until the owner has typed the 24 words. A button should lead there.
     pub waits_for_words: bool,
+    /// `gh` couldn't take its token out of the keyring, so a copy is still there.
+    pub stays_in_the_keyring: bool,
 }
 
 impl Plan {
@@ -247,12 +256,17 @@ impl Plan {
                 titles.push(title.to_owned());
             }
         }
+        let mut stays_in_the_keyring = false;
         if may_go {
             self.change_files(titles.first().map_or("", String::as_str), goes_on)?;
+            if let Some((program, account)) = &self.signs_out {
+                stays_in_the_keyring = !gh::sign_out(program, account, &self.changes);
+            }
         }
         Ok(Moved {
             entries: titles,
             waits_for_words: !may_go,
+            stays_in_the_keyring,
         })
     }
 
@@ -265,16 +279,11 @@ impl Plan {
     }
 
     fn change_files(&self, title: &str, goes_on: &mut dyn FnMut() -> bool) -> Result<(), Failed> {
-        for (number, change) in self.changes.iter().enumerate() {
+        for change in &self.changes {
             let failed = |error| Failed::File(change.path.display().to_string(), error);
             let before = change.before.as_ref();
             if !files::is_as_before(&change.path, before).map_err(failed)? {
                 return Err(Failed::Meanwhile(change.path.display().to_string()));
-            }
-            if let Some((program, account)) = &self.signs_out
-                && number + 1 == self.changes.len()
-            {
-                gh::sign_out(program, account);
             }
             let text = match &change.after {
                 After::Gone => None,
