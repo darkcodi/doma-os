@@ -124,6 +124,11 @@ impl Guard {
     /// Asks the owner, if nothing allows it yet, and writes the answer into the log. `who` is the first process of the chain. The window
     /// closes when that one ends, or the one that has started it.
     pub async fn ask(&self, question: &Question, chain: &Chain, who: OwnedFd) -> Verdict {
+        if question.again
+            && let Some(verdict) = self.allowed(question, chain)
+        {
+            return verdict;
+        }
         let verdict = self.decide(question, chain, who).await;
         let folder = chain.first().folder.as_deref();
         self.write(Entry {
@@ -216,23 +221,24 @@ impl Guard {
         self.patience.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// By what somebody has allowed for a while. What always asks isn't covered by that.
+    fn allowed(&self, question: &Question, chain: &Chain) -> Option<Verdict> {
+        if question.minutes == 0 {
+            return None;
+        }
+        let until = self.grants.covers(question.kind, &question.item, chain)?;
+        Some(Verdict {
+            answer: Answer::Until,
+            until: Some(until),
+        })
+    }
+
     async fn decide(&self, question: &Question, chain: &Chain, who: OwnedFd) -> Verdict {
         let only = |answer| Verdict {
             answer,
             until: None,
         };
-        let allowed = || {
-            // What always asks isn't covered by what somebody else has allowed for a while.
-            if question.minutes == 0 {
-                return None;
-            }
-            let until = self.grants.covers(question.kind, &question.item, chain)?;
-            Some(Verdict {
-                answer: Answer::Until,
-                until: Some(until),
-            })
-        };
-        if let Some(verdict) = allowed() {
+        if let Some(verdict) = self.allowed(question, chain) {
             return verdict;
         }
         if question.quiet {
@@ -248,7 +254,7 @@ impl Guard {
         let answer = async {
             let _turn = self.turn.lock().await;
             // The answer to the question before can be for this one, too.
-            if let Some(verdict) = allowed() {
+            if let Some(verdict) = self.allowed(question, chain) {
                 return verdict;
             }
             let shown = Shown {

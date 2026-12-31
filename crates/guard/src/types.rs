@@ -55,6 +55,8 @@ pub struct Question {
     pub private: bool,
     /// Nobody is asked: only what is allowed already counts. For the time while the screen is locked and nobody could answer.
     pub quiet: bool,
+    /// The log has a line about this already. So a yes that still runs isn't written down again.
+    pub again: bool,
 }
 
 /// What came of a question or of something that nobody had to be asked about.

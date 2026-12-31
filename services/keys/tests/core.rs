@@ -260,6 +260,61 @@ fn a_yes_gives_one_value_and_is_in_the_log() {
     assert_eq!(second, Err(Refusal::No));
 }
 
+/// One `gh pr create` makes several requests, and one `gh run watch` a request every three seconds.
+#[test]
+fn one_gh_is_one_question_and_what_was_allowed_can_be_taken_back() {
+    let (computer, service) = signed_in();
+    let id = put_in(&service, token("gh", github::TOKEN, SECRET));
+    let process = who(Role::Program).process;
+    let gh = |pid: i32, typed: bool| {
+        let mut one = chain(&[("gh", typed), ("bash", false)]);
+        one.who.programs[0].pid = pid;
+        one.process = process.clone();
+        one
+    };
+    let uses = |by: &Asker, does: github::Does| {
+        let command = "gh pr create".into();
+        let what = Use::GitHub { command, does };
+        let used = core(&service).use_it(by, &id, &what, &[field::TOKEN]);
+        used.map(|_| ())
+    };
+    let logged = |from: usize| {
+        let lines = computer.guard.logged().split_off(from);
+        let lines = lines.into_iter().map(|line| (line.what, line.answer));
+        lines.collect::<Vec<_>>()
+    };
+    let (reads, works) = (github::Does::Reads, github::Does::Works);
+    let line = |rest: &str, answer| (format!("gh pr create, which {rest}"), answer);
+
+    // The log says that it has changed something, and it says each of the two only once.
+    for (pid, typed, answer) in [(1, false, Answer::Once), (2, true, Answer::Typed)] {
+        let (asked, before) = (computer.guard.asked().len(), computer.guard.logged().len());
+        for does in [&reads, &reads, &works, &works, &reads] {
+            uses(&gh(pid, typed), does.clone()).unwrap();
+        }
+        assert_eq!(computer.guard.asked().len() - asked, usize::from(!typed));
+        assert_eq!(
+            logged(before),
+            [
+                line("only reads", answer),
+                line("changes something", answer)
+            ]
+        );
+    }
+
+    // **Everything it starts** and then **Take back**, while it still runs.
+    computer.guard.will_say(Answer::Until);
+    let (asked, before) = (computer.guard.asked().len(), computer.guard.logged().len());
+    for _ in 0..3 {
+        uses(&gh(3, false), reads.clone()).unwrap();
+    }
+    assert_eq!(computer.guard.asked().len() - asked, 1);
+    assert_eq!(logged(before), [line("only reads", Answer::Until)]);
+    computer.takes_back(1);
+    computer.guard.will_say(Answer::No);
+    assert_eq!(uses(&gh(3, false), reads), Err(Refusal::No));
+}
+
 #[test]
 fn what_is_changed_deleted_and_erased_can_be_followed() {
     let (computer, service) = signed_in();

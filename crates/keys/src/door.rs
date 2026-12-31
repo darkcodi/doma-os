@@ -376,6 +376,22 @@ fn reach(socket: &Path) -> Result<UnixStream, Refusal> {
     Ok(stream)
 }
 
+/// Waits until something is new in the folder of this socket, or in the one around it. For a program that is there before Doma Keys is. The
+/// kernel says it, so nobody asks again and again.
+pub fn wait_for(socket: &Path) -> io::Result<()> {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    let news = inotify::init(CreateFlags::CLOEXEC)?;
+    let what = WatchFlags::CREATE | WatchFlags::MOVED_TO | WatchFlags::ATTRIB | WatchFlags::ONLYDIR;
+    let folders = socket.ancestors().skip(1).take(2);
+    let watched = folders.filter(|folder| inotify::add_watch(&news, *folder, what).is_ok());
+    if watched.count() == 0 {
+        return Err(ErrorKind::NotFound.into());
+    }
+    let mut space = [MaybeUninit::uninit(); 4096];
+    inotify::Reader::new(&news, &mut space).next()?;
+    Ok(())
+}
+
 /// One question after the other, for a program. It waits for each answer, also while the owner thinks about it.
 #[derive(Debug)]
 pub struct Client {
@@ -506,6 +522,12 @@ impl Client {
     /// For the part on the desktop: `files` are the open connection to the session bus and the files of oo7.
     pub fn be_the_desk(self, files: &[BorrowedFd<'_>]) -> Result<Events, Refusal> {
         self.listen(&Request::Desk, files)
+    }
+
+    /// For `doma-keys-link`: from now on, [`crate::link::serve`] answers the service on this connection.
+    pub fn be_the_link(mut self) -> Result<UnixStream, Refusal> {
+        self.ask(&Request::Link)?;
+        Ok(self.stream)
     }
 
     fn listen(mut self, request: &Request, files: &[BorrowedFd<'_>]) -> Result<Events, Refusal> {
@@ -640,6 +662,12 @@ pub fn talk(
             (_, May::No) => None,
             (Request::Watch, _) => Some(core.watch()),
             (Request::Desk, _) => Some(core.desk(files)),
+            (Request::Link, _) => {
+                send(stream, &Ok::<_, Refusal>(Reply::Done), &[])?;
+                core.link(crate::link::Link::new(stream.try_clone()?, peer.cloned()));
+                // The other way round from here on.
+                return Ok(());
+            }
             // The process of `gh` is the one that asks. Without it, nobody could say who that is.
             (Request::GitHubToken { .. }, _) => {
                 let gh = files.into_iter().next().map(Arc::new);
@@ -692,6 +720,7 @@ fn works_now(core: &dyn Core, request: &Request) -> bool {
         | Request::Watch
         | Request::Desk
         | Request::Chosen { .. }
+        | Request::Link
         | Request::Look
         // Something can be ready for the repository.
         | Request::Exchange { .. }

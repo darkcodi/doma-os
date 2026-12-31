@@ -407,7 +407,7 @@ impl Use {
             Use::GitHub { command, does } => match does {
                 Does::Reads => format!("{}, which only reads", clean(command, 200)),
                 Does::Changes(what) => format!("{}, to {}", clean(command, 200), clean(what, 160)),
-                _ => clean(command, 200),
+                _ => format!("{}, which changes something", clean(command, 200)),
             },
             Use::Publish {
                 package, registry, ..
@@ -504,6 +504,14 @@ impl Use {
                 fact("Values", listed(values));
             }
             Use::Publish { .. } => fact("It says", self.short()),
+            Use::GitHub { command, does } => {
+                fact("It says", clean(command, 200));
+                // The first request of a command often only reads, and a yes is good for the others, too.
+                if matches!(does, Does::Reads | Does::Works) {
+                    let covers = "Read, and work on issues, pull requests and releases";
+                    fact("What", covers.into());
+                }
+            }
             Use::Keep { changes, .. } => {
                 if !changes {
                     fact("It says", title.clone());
