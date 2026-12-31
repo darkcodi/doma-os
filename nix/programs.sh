@@ -83,8 +83,7 @@ jq -e --rawfile names "$work/names" --arg tag "$tag" '
   ($tag == "" or .version == $tag) and
   (if .format == 2 then
     keys == ["format","programs","source","system","version"] and
-    (.programs | keys) == ($linux + ["doma-boot-menu.efi"] +
-      (if .version | endswith(".0") then ["doma-try"] else [] end) | sort)
+    (.programs | keys) == ($linux + ["doma-boot-menu.efi"] | sort)
   else .format == 1 and ((.programs | keys) - $linux == []) end) and
   all(.programs | to_entries[]; .key as $key | .value |
     keys == ["archive","binarySha256","bucket","fileSize","sha256","unpackedSize"] and

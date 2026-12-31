@@ -143,8 +143,7 @@ impl Computer {
         let names = recipe::PROGRAMS
             .iter()
             .copied()
-            .chain(["doma-boot-menu.efi"])
-            .chain(version.ends_with(".0").then_some("doma-try"));
+            .chain(["doma-boot-menu.efi"]);
         for (index, name) in names.enumerate() {
             let sha = format!("{index:064x}");
             let archive = format!("{name}-{sha}.tar.zst");
@@ -261,24 +260,27 @@ fn push_checks_each_archive_at_the_pushed_commit_without_nix() {
 }
 
 #[test]
-fn an_installer_pin_requires_try_and_a_patch_excludes_it() {
+fn a_pin_has_exactly_the_programs_of_the_system() {
     let pc = Computer::new();
     let pin = pc.prepare("1.3.0");
     pc.check("", true);
-    for field in ["doma-try", "doma-boot-menu.efi", "doma-activation-helper"] {
-        let mut missing = pin.clone();
-        missing["programs"].as_object_mut().unwrap().remove(field);
-        pc.write(PIN, &missing.to_string());
+    let refused = |pin: &Value| {
+        pc.write(PIN, &pin.to_string());
         pc.commit();
         pc.check("", false);
         assert!(pc.calls().is_empty());
+    };
+    for field in ["doma-boot-menu.efi", "doma-activation-helper"] {
+        let mut missing = pin.clone();
+        missing["programs"].as_object_mut().unwrap().remove(field);
+        refused(&missing);
     }
-    let mut patch = pin;
-    patch["version"] = json!("1.3.1");
-    pc.write(PIN, &patch.to_string());
-    pc.commit();
-    pc.check("", false);
-    assert!(pc.calls().is_empty());
+    let mut more = pin;
+    let mut program = more["programs"]["doma-mail"].clone();
+    let archive = program["archive"].as_str().unwrap();
+    program["archive"] = json!(archive.replace("doma-mail", "doma-try"));
+    more["programs"]["doma-try"] = program;
+    refused(&more);
 }
 
 #[test]
