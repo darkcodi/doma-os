@@ -179,6 +179,7 @@ pub fn run(tests: &[(&str, fn())]) -> ExitCode {
     let done = panic::catch_unwind(|| {
         prepare(Path::new(plan), Path::new(pictures));
         test();
+        all_machines().iter().for_each(Machine::count_restarts);
     });
     // Taking the pictures can go wrong, too.
     let problem = PROBLEM

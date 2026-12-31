@@ -16,8 +16,9 @@
   test,
   # What the test has to know from here, as texts by name: `fact("good")`. Or a function that gets the finished machines.
   facts ? { },
-  # After this many seconds, it has failed.
-  seconds ? 3600,
+  # After this many seconds, it has failed. On a PC with nothing else to do, a test takes less than a minute (docs/TESTING.md). A
+  # busy one can take ten times as long for a start.
+  seconds ? 300,
 }:
 let
   inherit (pkgs) lib;

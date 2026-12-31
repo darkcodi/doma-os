@@ -22,12 +22,14 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
-/// For everything that says nothing else. A whole test has an hour.
-const LONG: Duration = Duration::from_secs(15 * 60);
+/// For everything that says nothing else. A whole test has five minutes, and whoever waited too long should say for what.
+const LONG: Duration = Duration::from_secs(4 * 60);
 /// How long QEMU may take for an answer on a busy computer.
 const ANSWER: Duration = Duration::from_secs(60);
 /// What the shell of the machine says once it is there.
 const SHELL_IS_THERE: &str = "Spawning backdoor root shell...";
+/// How often a test may start each machine. That takes about ten seconds each time, and a whole test less than a minute.
+const MOST_STARTS: u32 = 3;
 /// Fits into the buffer between QEMU and this program, and into one word for the kernel.
 const PIECE: usize = 32 * 1024;
 
@@ -44,6 +46,8 @@ struct Inside {
     pictures: PathBuf,
     running: RefCell<Option<Running>>,
     connected: Cell<bool>,
+    /// How often it was switched on, or has restarted.
+    starts: Cell<u32>,
 }
 
 struct Running {
@@ -92,6 +96,7 @@ impl Machine {
             pictures: pictures.into(),
             running: RefCell::default(),
             connected: Cell::new(false),
+            starts: Cell::new(0),
         })))
     }
 
@@ -118,6 +123,7 @@ impl Machine {
             return;
         }
         self.log("is switched on");
+        self.count_starts(1);
         let folder = &self.0.folder;
         let listen = |name: &str| {
             let path = folder.join(name);
@@ -232,6 +238,7 @@ impl Machine {
                 patience.as_secs()
             );
         }
+        self.count_restarts();
         self.pull_the_plug();
         self.log("is off");
     }
@@ -264,6 +271,7 @@ impl Machine {
             .contains(SHELL_IS_THERE)
         {}
         self.0.connected.set(true);
+        self.count_restarts();
         self.log(&format!(
             "takes commands after {:.1} s",
             begin.elapsed().as_secs_f32()
@@ -274,6 +282,28 @@ impl Machine {
     pub fn reconnect(&self) {
         self.0.connected.set(false);
         self.connect();
+    }
+
+    /// Adds every time that its system has restarted by itself. QEMU says so, also when nobody has waited for that.
+    pub(crate) fn count_restarts(&self) {
+        let restarts = match &mut *self.0.running.borrow_mut() {
+            Some(Running { control, .. }) => {
+                while !control.is_closed() && ready(control.socket(), Some(Instant::now())) {
+                    control.listen();
+                }
+                restarts(&control.events.drain(..).collect::<Vec<_>>())
+            }
+            None => 0,
+        };
+        self.count_starts(restarts);
+    }
+
+    fn count_starts(&self, more: u32) {
+        let starts = self.0.starts.get() + more;
+        self.0.starts.set(starts);
+        if let Some(problem) = too_many(starts) {
+            panic!("{} {problem}", self.0.name);
+        }
     }
 
     fn running(&self) -> RefMut<'_, Running> {
@@ -535,6 +565,22 @@ impl Machine {
     }
 }
 
+/// What to say about a machine that a test has started so many times.
+fn too_many(starts: u32) -> Option<String> {
+    (starts > MOST_STARTS).then(|| {
+        format!(
+            "has started {starts} times. A test may start each machine {MOST_STARTS} times, so that it takes less than a minute \
+             (docs/TESTING.md). Leave something out, or make a second test of it."
+        )
+    })
+}
+
+/// How many of these events of QEMU are a restart that the system in it has asked for.
+fn restarts(events: &[Value]) -> u32 {
+    let is_one = |event: &&Value| event["event"] == "RESET" && event["data"]["guest"] == true;
+    events.iter().filter(is_one).count() as u32
+}
+
 /// The command in a shell of its own, which stops at the first mistake.
 fn strict(command: &str) -> String {
     format!(
@@ -683,6 +729,27 @@ mod tests {
                 .output();
             assert_eq!(String::from_utf8(echo.unwrap().stdout).unwrap(), word);
         }
+    }
+
+    #[test]
+    fn a_fourth_start_is_a_mistake() {
+        let folder =
+            std::env::temp_dir().join(format!("doma-machines-starts-{}", std::process::id()));
+        let machine = Machine::new("harbor", Path::new("/none"), &folder, &folder).unwrap();
+        machine.count_starts(1);
+        // Restarts say so themselves. What the test does to the machine from outside is counted where it happens.
+        let events = [
+            json!({"event": "RESET", "data": {"guest": true, "reason": "guest-reset"}}),
+            json!({"event": "RESET", "data": {"guest": false, "reason": "host-qmp-system-reset"}}),
+            json!({"event": "SHUTDOWN", "data": {"guest": true, "reason": "guest-shutdown"}}),
+            json!({"event": "RESET", "data": {"guest": true, "reason": "guest-reset"}}),
+        ];
+        machine.count_starts(restarts(&events));
+        assert_eq!(machine.0.starts.get(), 3);
+        assert_eq!(too_many(3), None);
+        let said = too_many(4).unwrap();
+        assert!(said.starts_with("has started 4 times."), "{said}");
+        fs::remove_dir_all(folder).unwrap();
     }
 
     /// As in a machine, in a shell of this computer.
