@@ -55,6 +55,7 @@ const OWN_APPS: &[&str] = &[
     "paint",
     "terminal",
     "devices",
+    "loose-keys",
     "minesweeper",
     "events",
     "known-holes",

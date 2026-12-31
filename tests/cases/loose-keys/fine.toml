@@ -1,0 +1,54 @@
+# docs/DESIGN.md, "Keys in your files": the first time, the window looks by itself. What the owner is fine with leaves the list.
+schema = 1
+title = "Keys in your files finds a password and a token, and one of them doesn't matter"
+fixture = "loose-keys"
+
+[[step]]
+do = "run"
+command = ["loose-keys", "doma:loose-keys/show"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "keys.sum" }
+until = { name = "Doma found 2 keys that every program can read." }
+timeout-ms = 60000
+
+[[step]]
+do = "click"
+target = { window = "loose-keys", name = "Password" }
+
+[[step]]
+do = "wait"
+target = { id = "keys.line" }
+until = { name = "It can't move, because curl needs it in this file. You can protect it." }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "keys.fine" }
+
+[[expect]]
+do = "wait"
+target = { id = "keys.sum" }
+until = { name = "Doma found a key that every program can read." }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { id = "keys.row.0" }
+until = { value = "~/Projects/shop/.env" }
+timeout-ms = 10000
+
+# Nothing looks again by itself.
+[[expect]]
+do = "settle"
+quiet-ms = 5000
+timeout-ms = 30000
+
+[[expect]]
+do = "stats"
+for-ms = 5000
+program = "loose-keys"
+frames = 0
+wakeups = 0

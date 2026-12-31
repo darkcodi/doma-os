@@ -25,6 +25,7 @@ pub const OWN_APPS: &[&str] = &[
     "terminal",
     "confirm",
     "devices",
+    "loose-keys",
     "events",
     "printers",
     "services",

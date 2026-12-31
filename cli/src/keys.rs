@@ -1,6 +1,8 @@
 //! `doma keys`: what programs and people at a terminal can ask of Doma Keys (docs/DOMA_KEYS.md). **It decides nothing.** The service finds out
 //! who has started this command, and asks the owner in a window of its own before a value comes out.
 
+mod lying;
+
 use crate::error::{Error, Result};
 use crate::output::Said;
 use clap::Subcommand;
@@ -36,6 +38,8 @@ enum Command {
     Run(Run),
     /// Move the token of gh, those of Cargo or the keys of a .env file into Doma Keys, or put them back
     Move(Move),
+    /// Say which keys lie around in your files, where every program can read them. Never prints a key
+    Lying(lying::Args),
     /// Open it with your password, such as over SSH
     Unlock,
     /// Close it now. It opens again with your password
@@ -115,6 +119,7 @@ pub fn run(args: Args) -> Result<Said> {
         Command::Get(args) => get(&args),
         Command::Run(args) => start(&args),
         Command::Move(args) => shift(&args),
+        Command::Lying(args) => lying::run(&args),
         Command::Unlock => unlock(),
         Command::Lock => {
             let mut keys = connect()?;

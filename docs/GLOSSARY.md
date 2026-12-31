@@ -83,6 +83,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
+**Keys in your files.** The list of [keys that lie around](SECURITY.md#keys-that-lie-around) in plain files, and the window that shows it. Its program is `doma-loose-keys`.
+
 **Known hole.** A mistake in a published package that somebody can use against you, and that is on a public list. [Known holes](SECURITY.md#known-holes-in-packages) says how Doma finds them.
 
 **Link to your apps.** It says which app set counts.

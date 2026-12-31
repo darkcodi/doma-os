@@ -51,7 +51,7 @@ sizes! {
         solitaire: SolitaireSize,
         mail: MailSize, builds: BuildsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, known_holes: KnownHolesSize, keys: KeysSize, graph: GraphSize, tasks: TasksSize,
+        system: SystemSize, devices: DevicesSize, loose_keys: LooseKeysSize, printers: PrintersSize, services: ServicesSize, known_holes: KnownHolesSize, keys: KeysSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
     }
     SharingSize { edge: f32, height: f32, width: f32, group_width: f32, stop: f32, group_stop: f32, side: f32 }
@@ -241,6 +241,10 @@ sizes! {
     /// Device Manager.
     DevicesSize {
         sum: f32, label: f32, fact: f32,
+    }
+    /// Keys in your files.
+    LooseKeysSize {
+        width: f32, list: f32, most: f32, what: f32, place: [f32; 2], since: f32,
     }
     /// Printers.
     PrintersSize {

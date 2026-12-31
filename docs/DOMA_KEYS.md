@@ -137,7 +137,6 @@ flowchart LR
 | `apps/keys`, `apps/keys-desk` | The window, and the part on the desktop |
 | `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, and `firefox.nix` the policy |
 
-
 ## Doors
 
 systemd makes the sockets in `/run/doma-keys`, where only root can put anything. So no program can take the place of the service, and a password waits there while the service still starts.
