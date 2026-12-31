@@ -38,6 +38,8 @@ impl Vault {
     /// Takes in what the owner's other computers have done. Whatever comes, nothing that this computer has is lost.
     pub fn take_in(&mut self, there: &Files, now: u64) -> Result<Vec<Notice>> {
         check_size(there)?;
+        // A computer that has to go never gets another set.
+        self.go_on()?;
         self.standing = Standing::Outside;
         let notice = match self.access()? {
             Access::Allowed { .. } => None,
@@ -412,7 +414,7 @@ impl Vault {
     /// The whole set for later, when nothing is open any more. It fits only as long as the repository has what was [there last](Vault::seen_there).
     pub fn whole(&self, now: u64) -> Result<Option<Files>> {
         match self.standing {
-            Standing::In => self.set(now),
+            Standing::In if self.removing().is_none() => self.set(now),
             _ => Ok(None),
         }
     }
