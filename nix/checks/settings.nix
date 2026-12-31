@@ -1172,7 +1172,7 @@ let
           (socket plain "gh")
           (socket plain "github")
           (runs plain).serviceConfig.User
-          (lib.elem "AF_INET" plain.systemd.services.doma-keys.serviceConfig.RestrictAddressFamilies or [ ])
+          (toString plain.systemd.services.doma-keys.serviceConfig.RestrictAddressFamilies)
           (runs proxy).environment.https_proxy
           (git plain)
           (off.systemd.services ? doma-keys-gh || off.systemd.sockets ? doma-keys-gh)
@@ -1184,7 +1184,7 @@ let
           "amber 0600 /run/doma-keys/gh"
           "doma-keys-github 0600 /run/doma-keys/github"
           "doma-keys-github"
-          false
+          "AF_UNIX"
           "http://proxy.example:3128"
           true
           false
