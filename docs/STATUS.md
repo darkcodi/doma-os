@@ -70,6 +70,22 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - the answers in the profile on a real system: with **Get changes**, after a new installation, and from a build without them and back
 - any of it on the ThinkPad
 
+## Twelve pieces of security
+
+[Ten of the twelve](SECURITY_OPTIONS.md) were built on 30 December 2026, for version 0.3.0. Protected files and Doma Keys are still missing. **No real computer has run any of it yet.** This is what tests, virtual screens and virtual machines have shown:
+
+| What was seen | Repeated by |
+| --- | --- |
+| After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | `vm-starts`, passes |
+| Going to a project from an archive asks before its hook starts with Claude Code. In the same Terminal, a push with a key in it asks and stops, and a paste from the internet asks in a tab that is root. All three have the settings of the real modules | By hand, on a virtual screen, with a made-up root and a folder in place of GitHub. The case `terminal.questions` has the two about Git |
+| Something that was put away, a known hole and keys in files speak in the same minute. One balloon follows the other, and each button does its work | The case `notifications.security` |
+| `cargo update` with the real crates.io takes no version from this week, and one exception lets in one version | By hand. `services/build-server/tests/young.rs` has a made-up crates.io |
+| With the real list, a copy of Doma's own `Cargo.lock` has two known holes in `zbus` 6.8.0 | By hand |
+| `doma hit arrayref@0.3.10` says no on the owner's PC, after a look at about 100 projects | By hand |
+| Real Claude Code starts nothing that a blocked project brings, and everything that is the owner's | By hand, in a sandbox |
+
+**Nobody has tried** a day of work with it. What is missing for each piece is [below](#what-nobody-has-tried-on-a-real-computer).
+
 ## What works
 
 - **The README's example.** Install an app, give it a shortcut, change the wallpaper, commit and push. A clean virtual machine made the same desktop from the commit. The app was a terminal, because Blender needs 4.8 GB.
