@@ -4,6 +4,7 @@ manifest:
 let
   matches = pattern: text: builtins.isString text && builtins.match pattern text != null;
   hash = matches "[0-9a-f]{64}";
+  revision = matches "[0-9a-f]{40}";
   size = n: builtins.isInt n && n > 0 && n <= 536870912;
   number = "(0|[1-9][0-9]*)";
   entry =
@@ -36,6 +37,7 @@ let
         "baseNarHash"
         "format"
         "programs"
+        "source"
         "system"
         "version"
       ]
@@ -43,7 +45,8 @@ let
     && manifest.format == 1
     && manifest.system == "x86_64-linux"
     && matches "${number}[.]${number}[.]${number}" manifest.version
-    && matches "[0-9a-f]{40}" manifest.base
+    && revision manifest.base
+    && revision manifest.source
     && matches "sha256-[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=" manifest.baseNarHash
     && builtins.isAttrs manifest.programs
     && lib.all lib.id (lib.mapAttrsToList entry manifest.programs);

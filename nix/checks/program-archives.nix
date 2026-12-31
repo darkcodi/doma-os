@@ -18,6 +18,7 @@ let
     version = "0.2.8";
     system = "x86_64-linux";
     base = lib.substring 0 40 sha256;
+    source = lib.concatStrings (lib.replicate 40 "b");
     baseNarHash = lib.fakeHash;
     programs = { };
   };
@@ -83,6 +84,8 @@ assert lib.all (value: rejects (parse value)) [
   (manifest // { format = 2; })
   (manifest // { system = "aarch64-linux"; })
   (manifest // { base = "HEAD"; })
+  (manifest // { source = "HEAD"; })
+  (removeAttrs manifest [ "source" ])
   (manifest // { baseNarHash = "sha256-bad"; })
   (manifest // { programs.doma-activation-helper = entry "doma-activation-helper"; })
   (changed { bucket = "../programs"; })
