@@ -511,6 +511,15 @@ impl Core for Service {
         inside.open()?.details(id).ok_or(Refusal::NoSuchEntry)
     }
 
+    fn has(&self, id: &Id, field: &str, value: &Secret) -> bool {
+        let mut inside = self.inside();
+        let Ok(open) = inside.open() else {
+            return false;
+        };
+        let own = open.vault.get(&path(id)).and_then(|entry| entry.get(field));
+        own.is_some_and(|own| Secret::new(own) == *value)
+    }
+
     fn takes(&self, server: &str) -> Option<Id> {
         let inside = self.inside();
         match &inside.people {
@@ -818,6 +827,10 @@ impl Core for Service {
 
     fn offer(&self, offer: Offer) -> Option<usize> {
         self.desk.offer(offer)
+    }
+
+    fn add_rows(&self, offer: u64, more: Vec<doma_keys::firefox::Choice>) {
+        self.desk.add_rows(offer, more);
     }
 
     fn close(&self, offer: u64) {
