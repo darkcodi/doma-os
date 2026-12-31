@@ -283,3 +283,74 @@ fn a_program_is_found_below_the_one_that_started_it() {
     assert!(list::is_below(own, own) && list::is_below(own, parent));
     assert!(!list::is_below(parent, own) && !list::is_below(-1, 5));
 }
+
+fn passkey(what: Row, site: &str) -> Offer {
+    let choices = vec![Choice::of(what, "sam"), Choice::new(Row::AnotherWay)];
+    Offer::new(Place::Window, FIREFOX, site, choices)
+}
+
+#[test]
+fn a_page_that_wants_a_passkey_gets_a_window_of_its_own() {
+    let mut trial = trial();
+    let hears = trial.shows(&passkey(Row::Passkey, "shop.example"));
+    assert_eq!(trial.desk.node("ask.text").name, "Sign in at shop.example?");
+    // Nothing counts at first, and no key for a list does anything here.
+    trial.desk.click("passkey.yes");
+    trial.key(ListKey::Enter);
+    trial.key(ListKey::Escape);
+    trial.desk.pass(Duration::from_secs(1));
+    assert!(trial.has_list());
+    trial.desk.pass(Duration::from_secs(2));
+    trial.desk.click("passkey.yes");
+    assert_eq!(heard(&hears), Some(0));
+    assert!(!trial.has_list());
+    // The page doesn't wait any more.
+    let offer = passkey(Row::NewPasskey, "shop.example");
+    let hears = trial.shows(&offer);
+    trial.keys.close(offer.number);
+    trial.says(Keys::Gone {
+        offer: offer.number,
+    });
+    assert!(!trial.has_list());
+    assert_eq!(heard(&hears), None);
+    // Nobody works in this Firefox.
+    let offer = passkey(Row::Passkey, "shop.example");
+    let hears = trial.offers(&offer);
+    trial.is_front(&offer, &front(1));
+    assert_eq!(heard(&hears), None);
+}
+
+#[test]
+fn whoever_unlocks_doma_keys_for_a_page_goes_on_there() {
+    let mut trial = trial();
+    let unlocks = |trial: &mut Trial| {
+        let hears = trial.shows(&passkey(Row::Unlock, "shop.example"));
+        // It leads to unlocking, so it stays while that is needed.
+        let locked = trial.keys.status();
+        trial.says(Keys::Status(doma_keys::Status {
+            state: doma_keys::State::Locked,
+            ..locked
+        }));
+        trial.desk.pass(Duration::from_secs(1));
+        trial.desk.click("passkey.yes");
+        assert_eq!(heard(&hears), Some(0));
+    };
+    unlocks(&mut trial);
+    // The window of Doma Keys is in front now, and not Firefox.
+    let offer = passkey(Row::Passkey, "shop.example");
+    let hears = trial.offers(&offer);
+    trial.is_front(&offer, &front(1));
+    trial.desk.pass(Duration::from_secs(1));
+    trial.desk.click("passkey.yes");
+    assert_eq!(heard(&hears), Some(0));
+    // Only once, and only for this page.
+    let offer = passkey(Row::Passkey, "shop.example");
+    let hears = trial.offers(&offer);
+    trial.is_front(&offer, &front(1));
+    assert_eq!(heard(&hears), None);
+    unlocks(&mut trial);
+    let other = passkey(Row::Passkey, "bank.example");
+    let hears = trial.offers(&other);
+    trial.is_front(&other, &front(1));
+    assert_eq!(heard(&hears), None);
+}

@@ -27,6 +27,7 @@ doma-log.workspace = true
 doma-permissions.workspace = true
 doma-room-files.workspace = true
 doma-room-net.workspace = true
+doma-who.workspace = true
 futures-util = "0.3"
 libc.workspace = true
 pipewire = "0.10"

@@ -4,10 +4,14 @@
 //! What the page doesn't say: passkeys aren't in it, an SSH key is in the field `sshKey`, and the numbers of the kinds.
 //! Bitwarden and KeePassXC read the same ones.
 
-use crate::found::{Found, Import};
+use crate::found::{Found, short};
 use crate::ssh::ssh_key;
+use crate::{Import, Source};
+use doma_keys::{Kind, field};
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 use zeroize::Zeroizing;
 
@@ -133,21 +137,29 @@ pub fn onepux(file: impl Read + Seek) -> Result<Import, String> {
     // The size above is only what the file says of itself.
     data.take(LARGEST + 1)
         .read_to_end(&mut text)
-        .map_err(|e| format!("This export is damaged: {e}."))?;
-    let export: Export =
-        serde_json::from_slice(&text).map_err(|e| format!("This export is damaged: {e}."))?;
-    let mut import = Import::default();
+        .map_err(damaged)?;
+    let export: Export = serde_json::from_slice(&text).map_err(damaged)?;
+    drop(text);
+    let mut import = Import {
+        source: Source::OnePassword,
+        ..Import::default()
+    };
+    let mut known = BTreeSet::new();
     for vault in export
         .accounts
         .into_iter()
         .flat_map(|account| account.vaults)
     {
-        let place = vault.attrs.get("name").and_then(Value::as_str);
+        let about = |name| vault.attrs.get(name).and_then(Value::as_str);
+        let place = Place {
+            name: about("name").unwrap_or_default(),
+            number: about("uuid").unwrap_or_default(),
+        };
         for item in vault.items {
             let title = item.pointer("/overview/title").and_then(Value::as_str);
             let title = short(title.unwrap_or("An entry"));
             match serde_json::from_value::<Item>(item) {
-                Ok(item) => read(&item, place, &title, &mut import),
+                Ok(item) => read(&item, &place, &title, &mut known, &mut import),
                 Err(_) => import.left_out.push(format!("{title} can't be read.")),
             }
         }
@@ -155,120 +167,158 @@ pub fn onepux(file: impl Read + Seek) -> Result<Import, String> {
     Ok(import)
 }
 
-/// A name from a file for the screen. Whoever shows it cleans it, too.
-pub(super) fn short(text: &str) -> String {
-    let clean = text.chars().filter(|c| !c.is_control());
-    clean.take(60).collect()
+/// Without the reason, because that repeats a part of the file, and it could be a password.
+fn damaged<E>(_: E) -> String {
+    "This export is damaged.".into()
 }
 
 /// Which kind of Doma Keys, and the name of the kind in 1Password if Doma has none of its own.
-fn kind(category: &str) -> (&'static str, &'static str) {
+fn kind(category: &str) -> (Kind, &'static str) {
     match category {
-        "001" => ("login", ""),
-        "005" => ("login", "Password"),
-        "102" => ("login", "Database"),
-        "109" => ("login", "Wireless router"),
-        "110" => ("login", "Server"),
-        "111" => ("login", "Email account"),
-        "112" => ("token", ""),
-        "114" => ("ssh-key", ""),
-        "003" => ("note", ""),
-        "002" => ("note", "Credit card"),
-        "004" => ("note", "Identity"),
-        "006" => ("note", "Document"),
-        "100" => ("note", "Software license"),
-        "101" => ("note", "Bank account"),
-        "103" => ("note", "Driver license"),
-        "104" => ("note", "Outdoor license"),
-        "105" => ("note", "Membership"),
-        "106" => ("note", "Passport"),
-        "107" => ("note", "Reward program"),
-        "108" => ("note", "Social security number"),
-        "113" => ("note", "Medical record"),
-        "115" => ("note", "Crypto wallet"),
-        _ => ("note", "Other"),
+        "001" => (Kind::Login, ""),
+        "005" => (Kind::Login, "Password"),
+        "102" => (Kind::Login, "Database"),
+        "109" => (Kind::Login, "Wireless router"),
+        "110" => (Kind::Login, "Server"),
+        "111" => (Kind::Login, "Email account"),
+        "112" => (Kind::Token, ""),
+        "114" => (Kind::SshKey, ""),
+        "003" => (Kind::Note, ""),
+        "002" => (Kind::Note, "Credit card"),
+        "004" => (Kind::Note, "Identity"),
+        "006" => (Kind::Note, "Document"),
+        "100" => (Kind::Note, "Software license"),
+        "101" => (Kind::Note, "Bank account"),
+        "103" => (Kind::Note, "Driver license"),
+        "104" => (Kind::Note, "Outdoor license"),
+        "105" => (Kind::Note, "Membership"),
+        "106" => (Kind::Note, "Passport"),
+        "107" => (Kind::Note, "Reward program"),
+        "108" => (Kind::Note, "Social security number"),
+        "113" => (Kind::Note, "Medical record"),
+        "115" => (Kind::Note, "Crypto wallet"),
+        _ => (Kind::Note, "Other"),
     }
 }
 
-fn read(item: &Item, place: Option<&str>, shown: &str, import: &mut Import) {
+/// A vault of 1Password.
+struct Place<'a> {
+    name: &'a str,
+    number: &'a str,
+}
+
+fn read(
+    item: &Item,
+    place: &Place,
+    shown: &str,
+    known: &mut BTreeSet<String>,
+    import: &mut Import,
+) {
     let (kind, was) = kind(&item.category_uuid);
-    let mut found = Found::new(kind, format!("1password:{}", item.uuid));
+    let is_token = kind == Kind::Token;
+    // 1Password promises that a number is there once in a vault, and says nothing about two of them.
+    let mut from = format!("1password:{}", item.uuid);
+    if !known.insert(from.clone()) {
+        from = format!("1password:{}/{}", place.number, item.uuid);
+    }
+    let mut found = Found::new(kind, from);
     (found.made, found.changed) = (item.created_at, item.updated_at);
     let (details, overview) = (&item.details, &item.overview);
-    found.add("title", overview.title.as_deref().unwrap_or_default());
-    found.add("was", was);
-    if let Some(place) = place {
-        found.add("tag", place);
-    }
+    let title = overview.title.as_deref().filter(|title| !title.is_empty());
+    found.add(field::TITLE, title.unwrap_or("Without a name"));
+    found.add(field::WAS, was);
+    found.add(field::TAG, place.name);
     for tag in overview.tags.iter().flatten() {
-        found.add("tag", tag);
+        found.add(field::TAG, tag);
     }
     if item.state.as_deref() == Some("archived") {
-        found.add("tag", "Archived");
+        found.add(field::TAG, "Archived");
     }
     if item.fav_index.is_some_and(|index| index > 0) {
-        found.add("tag", "Favorite");
+        found.add(field::TAG, "Favorite");
     }
     let more = overview.urls.iter().flatten().flatten();
     let mut sites: Vec<&str> = overview.url.as_deref().into_iter().collect();
     sites.extend(more.filter_map(|url| url.url.as_deref()));
-    let mut known = std::collections::BTreeSet::new();
+    let mut own = BTreeSet::new();
     for site in sites {
-        if known.insert(site) {
-            found.add("website", site);
+        if own.insert(site) {
+            found.add(field::WEBSITE, site);
         }
     }
 
     for field in details.login_fields.iter().flatten().flatten() {
         let value = field.value.as_deref().unwrap_or_default();
         match field.designation.as_deref() {
-            Some("username") => found.add("user", value),
-            Some("password") => found.add("password", value),
+            Some("username") => found.add(field::USER, value),
+            Some("password") => found.add(field::PASSWORD, value),
             _ => {
                 // What else stood on the page: a hidden number, a box that was ticked.
                 let name = field.name.as_deref().filter(|name| !name.is_empty());
                 let name = name.or(field.id.as_deref()).unwrap_or("Field");
                 match field.field_type.as_deref() {
-                    Some("P") => found.add(&format!("hidden/{name}"), value),
+                    Some("P") => found.add(&format!("{}{name}", field::HIDDEN), value),
                     Some("C" | "B" | "I") => {}
-                    _ => found.add(&format!("more/{name}"), value),
+                    _ => found.add(&format!("{}{name}", field::MORE), value),
                 }
             }
         }
     }
-    if !found.has("password") {
-        found.add("password", details.password.as_deref().unwrap_or_default());
+    if !found.has(field::PASSWORD) {
+        found.add(
+            field::PASSWORD,
+            details.password.as_deref().unwrap_or_default(),
+        );
     }
     for section in details.sections.iter().flatten().flatten() {
         for field in section.fields.iter().flatten().flatten() {
-            read_field(&mut found, section, field, shown, &mut import.left_out);
+            read_field(&mut found, section, field, shown, import);
         }
     }
     if let Some(document) = &details.document_attributes {
-        import.left_out.push(format!(
-            "{shown}: the file {} isn't taken over.",
-            short(&document.file_name)
-        ));
+        without_file(&mut found, &document.file_name, shown, &mut import.left_out);
     }
-    found.add("note", details.notes_plain.as_deref().unwrap_or_default());
+    found.add(
+        field::NOTE,
+        details.notes_plain.as_deref().unwrap_or_default(),
+    );
     for earlier in details.password_history.iter().flatten().flatten() {
         if let Some(value) = &earlier.value {
-            let field = if kind == "token" { "token" } else { "password" };
+            let field = match is_token {
+                true => field::TOKEN,
+                false => field::PASSWORD,
+            };
             found
                 .earlier
                 .push((field.into(), Zeroizing::new(value.clone()), earlier.time));
         }
     }
-    import.found.push(found);
+    import.entries.push(found.entry());
 }
+
+/// The sorts of values that 1Password shows without a click. Every other one stays hidden here, too.
+const OPEN: &[&str] = &[
+    "string",
+    "url",
+    "email",
+    "phone",
+    "address",
+    "date",
+    "monthYear",
+    "gender",
+    "menu",
+    "creditCardType",
+    "reference",
+];
 
 fn read_field(
     found: &mut Found,
     section: &Section,
     field: &Field,
     shown: &str,
-    left_out: &mut Vec<String>,
+    import: &mut Import,
 ) {
+    let left_out = &mut import.left_out;
     let Some((what, value)) = field.value.iter().next() else {
         return;
     };
@@ -287,30 +337,24 @@ fn read_field(
                 .or(key.get("privateKey"));
             let private = private.and_then(Value::as_str).unwrap_or_default();
             let public = key.pointer("/metadata/publicKey").and_then(Value::as_str);
-            match ssh_key(private) {
-                Some(read) => {
-                    if let (Some(ours), Some(theirs)) = (&read.public, public)
-                        && !theirs.starts_with(ours.as_str())
-                    {
+            match ssh_key(private, None) {
+                Ok(read) => {
+                    if public.is_some_and(|theirs| !theirs.starts_with(&read.public)) {
                         left_out.push(format!("{shown}: its two halves don't belong together."));
                         return;
                     }
-                    found.add("private-key", private);
-                    found.add(
-                        "public-key",
-                        read.public.as_deref().or(public).unwrap_or_default(),
-                    );
+                    // The same key is the same entry, wherever it comes from.
+                    found.from = read.origin();
+                    found.add(field::PRIVATE_KEY, read.file.reveal());
+                    found.add(field::PUBLIC_KEY, &read.public);
                 }
-                None => left_out.push(format!("{shown}: its key can't be read.")),
+                Err(why) => left_out.push(format!("{shown}: {why}")),
             }
             return;
         }
         ("file", file) => {
             let name = file.get("fileName").and_then(Value::as_str);
-            left_out.push(format!(
-                "{shown}: the file {} isn't taken over.",
-                short(name.unwrap_or_default())
-            ));
+            without_file(found, name.unwrap_or("without a name"), shown, left_out);
             return;
         }
         ("email", Value::Object(email)) => email
@@ -346,37 +390,39 @@ fn read_field(
         (_, other) => other.to_string(),
     };
     let text = Zeroizing::new(text);
+    if what == "totp" {
+        found.add_code(&text, shown, &mut import.remarks);
+        return;
+    }
     let known = match (what.as_str(), field.id.as_deref()) {
-        ("totp", _) => Some("code"),
-        (_, Some("username" | "pop_username")) => Some("user"),
-        (_, Some("password" | "wireless_password" | "pop_password")) => Some("password"),
-        (_, Some("credential")) => Some("token"),
-        (_, Some("hostname" | "url")) => Some("website"),
-        (_, Some("expires")) => Some("expires"),
+        (_, Some("username" | "pop_username")) => Some(field::USER),
+        (_, Some("password" | "wireless_password" | "pop_password")) => Some(field::PASSWORD),
+        (_, Some("credential")) => Some(field::TOKEN),
+        (_, Some("hostname" | "url")) => Some(field::WEBSITE),
+        ("date", Some("expires")) => Some(field::ENDS),
         _ => None,
     };
     match known {
         Some(known) if !found.has(known) => found.add(known, &text),
-        _ if matches!(what.as_str(), "concealed" | "creditCardNumber" | "totp") => {
-            found.add(&format!("hidden/{name}"), &text);
+        _ if OPEN.contains(&what.as_str()) => {
+            found.add(&format!("{}{name}", field::MORE), &text);
         }
-        _ => found.add(&format!("more/{name}"), &text),
+        _ => found.add(&format!("{}{name}", field::HIDDEN), &text),
     }
+}
+
+/// Doma Keys keeps no files. The entry at least says that there is one, so that somebody can go and get it.
+fn without_file(found: &mut Found, name: &str, shown: &str, left_out: &mut Vec<String>) {
+    let name = short(name);
+    found.add(&format!("{}File in 1Password", field::MORE), &name);
+    left_out.push(format!("{shown}: the file {name} isn't taken over."));
 }
 
 /// The day of a second since 1970, such as 2029-12-31.
 fn day(seconds: i64) -> String {
-    // Counted from March, so that the day that isn't always there comes last.
-    let days = seconds.div_euclid(86_400) + 719_468;
-    let era = days.div_euclid(146_097);
-    let of_era = days.rem_euclid(146_097);
-    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let of_year = of_era - (365 * year + year / 4 - year / 100);
-    let month = (5 * of_year + 2) / 153;
-    let day = of_year - (153 * month + 2) / 5 + 1;
-    let month = if month < 10 { month + 3 } else { month - 9 };
-    let year = year + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
+    let time = Timestamp::from_second(seconds).ok();
+    let day = time.map(|time| time.to_zoned_datetime(jiff::tz::TimeZone::UTC).date());
+    day.map(|day| day.to_string()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -393,12 +439,13 @@ mod tests {
             (951_782_400, "2000-02-29"),
             (1_798_675_200, "2026-12-31"),
             (-1, "1969-12-31"),
+            (i64::MAX, ""),
         ] {
             assert_eq!(day(seconds), shown);
         }
     }
 
-    pub(super) fn packed(items: &[Value]) -> Cursor<Vec<u8>> {
+    fn packed(items: &[Value]) -> Cursor<Vec<u8>> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
         zip.start_file("export.attributes", options).unwrap();
@@ -464,7 +511,7 @@ mod tests {
             {"label": "", "url": "https://gist.github.com"}]);
         login["overview"]["tags"] = json!(["work"]);
         let private = of_1password(&[9; 32]);
-        let public = ssh_key(&private).unwrap().public.unwrap();
+        let public = ssh_key(&private, None).unwrap().public;
         let ssh = json!({"sshKey": {"privateKey": private, "metadata": {"privateKey": private, "publicKey": public,
             "fingerprint": "SHA256:x", "keyType": "ed25519"}}});
         let mut archived = item(
@@ -657,13 +704,12 @@ mod tests {
     #[test]
     fn every_kind_comes_over() {
         let import = onepux(packed(&every_kind())).unwrap();
-        assert_eq!(import.found.len(), 23);
+        assert_eq!(import.entries.len(), 23);
         let get = |title: &str, field: &str| {
-            let found = import.found.iter().find(|f| f.get("title") == Some(title));
-            found
-                .unwrap_or_else(|| panic!("{title}"))
-                .get(field)
-                .map(str::to_owned)
+            let mut entries = import.entries.iter();
+            let entry = entries.find(|entry| entry.plain(super::field::TITLE) == title);
+            let entry = entry.unwrap_or_else(|| panic!("{title}"));
+            entry.get(field).map(|text| text.reveal().to_owned())
         };
         for (title, field, value) in [
             ("GitHub", "user", "sam"),
@@ -679,6 +725,8 @@ mod tests {
             ("GitHub", "note", "This is a *note*."),
             ("GitHub", "tag 2", "work"),
             ("GitHub", "tag 3", "Favorite"),
+            ("GitHub", "more/File in 1Password", "plan.pdf"),
+            ("Plan", "more/File in 1Password", "plan.pdf"),
             ("Visa", "hidden/number", "4111111111111111"),
             ("Visa", "more/expiry date", "12/2029"),
             ("Me", "more/address", "Main 1\n1010 Vienna\nat"),
@@ -692,9 +740,9 @@ mod tests {
             ("Router", "was", "Wireless router"),
             ("Post", "more/email", "s@e.org"),
             ("crates.io", "token", "cio123"),
-            ("crates.io", "expires", "2026-12-31"),
+            ("crates.io", "ends", "2026-12-31"),
             ("Wallet", "hidden/recovery phrase", "a b c"),
-            ("From the future", "more/x", "{\"a\":1}"),
+            ("From the future", "hidden/x", "{\"a\":1}"),
         ] {
             assert_eq!(
                 get(title, field).as_deref(),
@@ -707,7 +755,13 @@ mod tests {
                 .unwrap()
                 .starts_with("ssh-ed25519 AAAA")
         );
-        assert!(get("PC", "private-key").unwrap().contains("PRIVATE KEY"));
+        assert!(
+            get("PC", "private-key")
+                .unwrap()
+                .contains("OPENSSH PRIVATE KEY")
+        );
+        assert!(get("PC", "from").unwrap().starts_with("ssh:SHA256:"));
+        assert_eq!(get("Me", "from").as_deref(), Some("1password:uuid-004-Me"));
         assert_eq!(
             import.left_out,
             [
@@ -716,6 +770,18 @@ mod tests {
                 "Broken can't be read.",
             ]
         );
+    }
+
+    #[test]
+    fn the_same_number_twice_is_still_two_entries() {
+        let twice = [
+            item("001", "One", json!({"password": "a"})),
+            item("001", "One", json!({"password": "b"})),
+        ];
+        let import = onepux(packed(&twice)).unwrap();
+        let from = |at: usize| import.entries[at].plain(super::field::FROM).to_owned();
+        assert_eq!(from(0), "1password:uuid-001-One");
+        assert_eq!(from(1), "1password:rr3lr6c2opoggvrete23q72ahi/uuid-001-One");
     }
 
     #[test]

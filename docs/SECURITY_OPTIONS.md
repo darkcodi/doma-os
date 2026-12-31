@@ -177,7 +177,7 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 - **Order:** It needs [B](#b-a-window-for-sudo), because root can open everything. Keep 1Password until you trust it.
 - **The hours:** We expect about 22,000 lines. Mail was built at about 900 lines an hour, which makes 25 hours, and 10 more are for attacks and for joining the parts. One of us says 89. Five agents side by side need about 10 hours for it.
 - **Unless the owner says otherwise:** The entries travel encrypted through your profile repository, and only if it is private. SSH keys go on working while the screen is locked, as long as a permission runs, so agents can work at night. The add-on fills in only after your click.
-- **Instead of oo7:** Doma Keys also keeps the passwords of apps, which [oo7](https://github.com/linux-credentials/oo7) does today. It takes them over, and then oo7 leaves Doma. The owner decided it on 30 December 2026.
+- **Instead of oo7:** Doma Keys also keeps the passwords of apps, which [oo7](https://github.com/linux-credentials/oo7) did before. It [takes them over](DOMA_KEYS.md#sign-in-lock-sign-out) at the first sign-in. The owner decided it on 30 December 2026.
 - **With A:** [Protected files](#a-protected-files) stays standalone, as the owner decided on 30 December 2026. It protects more than keys and works also while Doma Keys is locked. The two share one log, the list **Allowed now** and the window that asks. Once Doma Keys is there, your SSH keys and the GitHub token move into it.
 - **The look:** The owner chooses the details of the windows before it gets built.
 
@@ -198,10 +198,11 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 <img src="images/security-options/keys-in-files.png" width="540" alt="The window Keys in your files: Doma found 4 keys that every program can read, a Cargo token, an AWS key, a Google key and an old SSH key, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close">
 
+- **Partly built.** The daily look, the window, the list and the moves are there. **Move into Doma Keys** and **Protect the file…** stay grey until [F](#f-doma-keys) and [A](#a-protected-files) are in Doma, too. [Security](SECURITY.md#keys-that-lie-around) says where it looks and what a move does, and [Design](DESIGN.md#keys-in-your-files) describes the window.
 - **What:** Doma looks for keys and tokens in your files and shows them. For each, you choose: move it into [Doma Keys](#f-doma-keys), or protect the file ([A](#a-protected-files)), so that only the programs you name can open it.
-- **You notice:** A window once, then only for new ones.
+- **You notice:** A balloon once, two days after the start or the update, then only for new ones. It opens the window.
 - **For:** It finds the ones you've forgotten, such as an old `.env`. That is the gap [A](#a-protected-files) leaves open. Protecting works for every kind of key, also when a program wants its key in a certain file.
-- **Against:** Moving takes most of the 5 hours, because each kind has to be moved in its own way. A protected `.env` is still open to everything that an allowed program starts.
+- **Against:** Moving takes most of the 5 hours, because each kind has to be moved in its own way. Some kinds can't move at all, such as those in `.netrc`, `~/.kube/config` and `gcloud`: their programs only read the file. For npm, PyPI, Hetzner and `.env`, you start the program with `doma keys run` afterwards. A protected `.env` is still open to everything that an allowed program starts.
 - **Order:** Finding and protecting comes first and needs only [A](#a-protected-files). Moving needs [F](#f-doma-keys).
 
 ## What stays open after both nights

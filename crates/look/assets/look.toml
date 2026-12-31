@@ -978,6 +978,14 @@ sum = 176                 # "1 device has a problem", at the bottom
 label = 76                # "Location:", before its value
 fact = 112                # the column with the names of facts
 
+[size.loose-keys]           # Keys in your files
+width = 532               # and the frame around it, which makes 540
+list = 112                # with room for four keys
+most = 12                 # so many rows it grows to
+what = 140                # its columns
+place = [240, 180]        # the least, once a bar needs room
+since = 110
+
 [size.settings]
 padding = [8, 8]          # above and below, left and right
 gap = 15                  # between two boxes
@@ -1155,6 +1163,63 @@ fixed = 62
 project = 104
 about = 132                 # how high the text about the chosen one is
 
+[size.keys]                 # Doma Keys
+window = [752, 498]
+least = [640, 380]
+side = 158                  # the tree at the left
+side-apps = 168             # and with the passwords of apps
+side-range = [100, 300]
+below = 221                 # the lower half for an entry
+below-log = 134             # for a line of the log
+below-look = 160            # and for something to look at
+below-range = [90, 460]
+around = 74                 # the menus, the tools and the status bar
+strip = 42                  # a line above the list that says something
+list-least = 66
+items = [158, 134, 118, 130]           # the columns: Name, For, Used last, By
+log = [62, 152, 154, 76, 100]          # Time, Program, What, Entry, Answer
+allowed = [140, 180, 84, 76, 80]       # Program, May, Entry, Since, Until
+look-at = [320, 120]                   # What, Entry
+earlier = [104, 100, 100, 70]          # What, From, Until, On
+button = 62                 # Show, Copy
+clock = 13                  # how much of the time of a code is left
+long-shown = 96             # a secret of several lines
+editor = 460
+label = 100                 # before each field of the editor
+note = 48
+long = 200                  # the text of a note
+lines = 330                 # the fields of the editor, if there are many
+unlock = 390
+words = 50                  # the field for the 24 words
+move-in-window = 520
+options = 400
+move-in = [212, 96, 150]               # Key, Sort, Where it is
+move-in-list = 148
+move-in-about = 62
+
+[size.keys-parts]           # the smaller windows of Doma Keys
+import = [500, 384]
+name = 180                  # the columns of its list: Name, Kind, For
+kind = 72
+about = 130
+left-out = 58               # how high the list of what is left out is
+export = 430
+indent = 20                 # the words below a choice
+keys = 76                   # how high the list of SSH keys is
+generator = 400
+password = 46               # two lines of a long one
+count = 20                  # the number behind the slider
+leaks = 440
+leaked = [128, 92, 116]     # the columns of what was published: Name, For, how often
+leaked-list = 108
+words = 504                 # The 24 Words. Four columns, and the longest word has 8 letters
+computers-window = 500      # Computers
+computers = 82              # how high its list is
+last-change = 130
+back-window = 540           # Put Everything Back
+back = [190, 104]           # Goes to, and what came of it
+back-list = 148
+
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer
 makers = 116                # the list of makers for a printer that needs a driver, and how high both lists are
@@ -1177,7 +1242,7 @@ explorer = [744, 413]
 properties = [404, 417]
 software = [722, 519]
 solitaire = [728, 560]
-control-panel = [772, 722] # six groups of large icons
+control-panel = [772, 736] # six groups of large icons
 history = [552, 403]
 changes = [440, 303]
 diff = [560, 420]

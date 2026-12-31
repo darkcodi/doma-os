@@ -144,7 +144,7 @@ fn finish(ways: &mut (impl Ways + ?Sized), complained: bool, tell: &impl Fn(Step
 }
 
 /// The programs of this computer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Programs {
     /// See [`crate::checker`].
     pub check: Program,

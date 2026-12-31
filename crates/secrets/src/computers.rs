@@ -709,6 +709,34 @@ impl Secrets {
         keys.computers.insert(name.to_owned(), entry);
     }
 
+    /// What another list adds to the one here, see [`add_keys`](crate::add_keys). If it has another key for a name, that one counts only if
+    /// somebody vouches for it whom this computer trusts: the computer was installed again, or another one has taken its place. Nobody
+    /// takes the place of this computer.
+    pub fn with_added(&self, theirs: &str) -> Result<String> {
+        let Book { keys: ours, belief } = self.book()?;
+        let mut both = Keys::parse(&crate::add_keys(&ours.text()?, theirs)?)?;
+        let memory = belief.memory();
+        for (name, entry) in Keys::parse(theirs)?.computers {
+            let (Some(old), Some(new)) = (
+                both.computers.get(&name).and_then(Entry::public),
+                entry.public(),
+            ) else {
+                continue;
+            };
+            if old == new || old == self.me.public || belief.is_removed(&new) {
+                continue;
+            }
+            let mut tried = both.clone();
+            tried.removed.insert(old.fingerprint());
+            tried.computers.insert(name.clone(), entry);
+            let believed = trust::judge(&tried, &memory, &self.me.public);
+            if believed.computers.get(&name) == Some(&new) {
+                both = tried;
+            }
+        }
+        both.text()
+    }
+
     /// Finishes a change to the list. Signs whatever a computer that trusts only this one couldn't check otherwise.
     fn change(&self, mut keys: Keys, belief: Belief, with: &[&Own]) -> Result<Renewed> {
         if belief.allowed {

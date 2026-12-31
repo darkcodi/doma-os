@@ -56,8 +56,9 @@ pub struct Asked<'a> {
 }
 
 pub trait Store {
-    /// The keys for whoever has just reached this server. A server refuses after about six wrong ones, so the right one goes first.
-    fn keys(&self, server: Option<&Server>) -> Vec<(Vec<u8>, String)>;
+    /// The keys for whoever has just reached this server, each with its name. A server refuses after about six wrong ones, and the first one
+    /// that fits decides the account, so the right one goes first. `through` as in [`Asked`].
+    fn keys(&self, server: Option<&Server>, through: &[Server]) -> Vec<(Vec<u8>, String)>;
     /// Asks the owner if needed, and comes back with the key after a yes.
     fn allow(&self, asked: &Asked) -> Option<Key>;
     /// `ssh-add` hands over a key.
@@ -94,7 +95,7 @@ impl Talk {
         let mut read = Reader::new(message);
         match read.byte()? {
             WHICH_KEYS => {
-                let keys = store.keys(self.servers.last());
+                let keys = store.keys(self.servers.last(), self.through());
                 let all = Writer::default().byte(KEYS).number(keys.len() as u32);
                 let add = |all: Writer, (key, comment): &(Vec<u8>, String)| {
                     all.string(key).string(comment.as_bytes())
@@ -104,15 +105,10 @@ impl Talk {
             SIGN => {
                 let (key, data, flags) = (read.string()?, read.string()?, read.number()?);
                 let what = self.what(key, data)?;
-                let forwards = self
-                    .servers
-                    .iter()
-                    .take_while(|server| server.forwards)
-                    .count();
                 let asked = Asked {
                     key,
                     what: &what,
-                    through: &self.servers[..forwards],
+                    through: self.through(),
                 };
                 let signature = store.allow(&asked)?.sign(data, flags)?;
                 Some(Writer::default().byte(SIGNED).string(&signature).0)
@@ -130,6 +126,13 @@ impl Talk {
             // Taking keys away, locking, and what comes in later versions.
             _ => None,
         }
+    }
+
+    /// The computers from which this comes, if it isn't this one.
+    fn through(&self) -> &[Server] {
+        let mut servers = self.servers.iter();
+        let count = servers.position(|server| !server.forwards);
+        &self.servers[..count.unwrap_or(self.servers.len())]
     }
 
     fn reached(&mut self, read: &mut Reader) -> Option<()> {

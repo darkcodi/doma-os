@@ -98,6 +98,7 @@ const OWN_APPS: &[(&str, &str)] = &[
     ("about", "System Properties"),
     ("builds", "Build Monitor"),
     ("mail", "Mail"),
+    ("keys", "Doma Keys"),
     ("calculator", "Calculator"),
     ("notepad", "Notepad"),
     ("paint", "Paint"),

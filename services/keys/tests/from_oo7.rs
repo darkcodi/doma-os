@@ -1,0 +1,151 @@
+//! What oo7 had, with the real service instead of the made-up one: the password of the sign-in opens it, the owner's window and the desk hear of
+//! it, and it goes back again. The files are from oo7's own library.
+
+mod common;
+use common::*;
+use doma_guard::Answer;
+use doma_keys::*;
+use doma_keys_service::saved::to_bytes;
+use oo7::file::UnlockedKeyring;
+use std::path::Path;
+
+fn ring(folder: &Path, password: &str, items: &[(&str, &str)]) -> Vec<OldFile> {
+    let path = folder.join("login.keyring");
+    let runtime = tokio::runtime::Builder::new_current_thread().build();
+    runtime.unwrap().block_on(async {
+        let password = Some(oo7::Secret::text(password));
+        let ring = UnlockedKeyring::load(&path, password).await.unwrap();
+        for (app, secret) in items {
+            let own = [("application", *app)];
+            let secret = oo7::Secret::text(secret);
+            ring.create_item(app, &own, secret, true).await.unwrap();
+        }
+        ring.write().await.unwrap();
+    });
+    vec![OldFile {
+        name: "login.keyring".into(),
+        bytes: std::fs::read(path).unwrap(),
+    }]
+}
+
+/// The password of this app, if it is there.
+fn of(service: &dyn Core, app: &str) -> Option<String> {
+    let all = service.apps().unwrap().into_iter();
+    let entry = all
+        .into_iter()
+        .find(|entry| apps::attributes(entry)["application"] == app)?;
+    let what = Use::AppPassword {
+        of: app.into(),
+        label: app.into(),
+        stays: false,
+    };
+    let values = service.click(&who(Role::Program), &entry.row.id, &what, &[field::SAVED]);
+    let (_, value) = values.unwrap().pop().unwrap();
+    Some(String::from_utf8(to_bytes(&value).unwrap().to_vec()).unwrap())
+}
+
+#[test]
+fn the_password_of_the_sign_in_opens_what_oo7_had() {
+    let home = tempfile::tempdir().unwrap();
+    let file = ring(
+        home.path(),
+        "amber",
+        &[("chromium", SECRET), ("doma-mail", "t")],
+    );
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    core(&service).take_old(file.clone());
+    assert_eq!(of(core(&service), "chromium").as_deref(), Some(SECRET));
+    assert!(!core(&service).old_waits());
+    computer.never_shows(SECRET);
+    computer.is_never_on_the_disk("chromium");
+    computer.is_never_on_the_disk("GnomeKeyring");
+
+    // The next day, without the file. The screen is locked, and Mail goes on.
+    let service = computer.restarts();
+    sign_in(&service, "amber");
+    core(&service).take_old(Vec::new());
+    service.lock();
+    assert_eq!(of(core(&service), "doma-mail").as_deref(), Some("t"));
+    assert_eq!(core(&service).apps().unwrap().len(), 2);
+    let closed = ask(&service, Role::Window, Request::OldFiles);
+    assert_eq!(closed, Err(Refusal::Locked));
+    sign_in(&service, "amber");
+    let back = ask(&service, Role::Window, Request::OldFiles).unwrap();
+    let Reply::Files(files) = back else {
+        panic!("{back:?}")
+    };
+    assert_eq!(files.0["login.keyring"].0, file[0].bytes);
+    for role in [Role::Program, Role::Typed, Role::Desk, Role::Finder] {
+        let refused = ask(&service, role, Request::OldFiles);
+        assert_eq!(refused, Err(Refusal::NotForYou), "{role:?}");
+    }
+}
+
+#[test]
+fn another_password_is_asked_for_in_to_look_at() {
+    let home = tempfile::tempdir().unwrap();
+    let file = ring(home.path(), "ember", &[("chromium", SECRET)]);
+    let computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    core(&service).take_old(file);
+    assert!(core(&service).old_waits() && of(core(&service), "chromium").is_none());
+    let hints = || {
+        let hints = ask(&service, Role::Window, Request::ToLookAt).unwrap();
+        let Reply::Hints(hints) = hints else {
+            panic!("{hints:?}")
+        };
+        hints.iter().any(|hint| hint.about == About::OldPasswords)
+    };
+    assert!(hints());
+    let old = |password: &str| Request::OldPassword {
+        password: password.into(),
+    };
+    assert!(ask(&service, Role::Window, old("amber")).is_err());
+    assert_eq!(
+        ask(&service, Role::Program, old("ember")),
+        Err(Refusal::NotForYou)
+    );
+    assert_eq!(ask(&service, Role::Window, old("ember")), Ok(Reply::Done));
+    assert!(!hints() && !core(&service).old_waits());
+    assert_eq!(of(core(&service), "chromium").as_deref(), Some(SECRET));
+    computer.never_shows("ember");
+}
+
+#[test]
+fn a_room_has_one_key_that_nobody_else_gets_and_a_program_asks_for_a_password() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    let room = || Request::RoomKey {
+        app: "org.signal.Signal".into(),
+    };
+    sign_in(&service, "amber");
+    let key = ask(&service, Role::Portal, room()).unwrap();
+    assert_eq!(ask(&service, Role::Portal, room()).unwrap(), key);
+    let service = computer.restarts();
+    sign_in(&service, "amber");
+    assert_eq!(ask(&service, Role::Portal, room()).unwrap(), key);
+    assert_eq!(
+        ask(&service, Role::Program, room()),
+        Err(Refusal::NotForYou)
+    );
+
+    // The window lists it, and another program would have to ask for it.
+    let entry = core(&service).apps().unwrap().remove(0);
+    let what = Use::AppPassword {
+        of: apps::of(&entry),
+        label: entry.row.title.clone(),
+        stays: false,
+    };
+    let ids = [entry.row.id.clone()];
+    for answer in [Answer::No, Answer::Once] {
+        computer.guard.will_say(answer);
+        let given = core(&service).use_apps(&who(Role::Program), &ids, &what);
+        assert_eq!(given.is_ok(), answer == Answer::Once, "{given:?}");
+    }
+    let asked = computer.guard.asked();
+    assert_eq!(asked[0].wants, "have the passwords of Signal");
+    assert_eq!(asked.len(), 2);
+}

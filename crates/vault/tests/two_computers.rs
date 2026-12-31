@@ -2,7 +2,7 @@
 
 use doma_history::{Cancel, Options, Repository, SealedSent};
 use doma_secrets::RecoveryKey;
-use doma_vault::{Access, Entry, Files, InMemory, Notice, Stamp, Vault};
+use doma_vault::{Access, Asked, Entry, Files, HostKey, ITEM, InMemory, Notice, Set, Stamp, Vault};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -80,14 +80,14 @@ impl Computer {
     /// The first sign-in, before anybody has typed the words.
     fn begun(name: &str) -> Computer {
         let mut computer = Computer::new(name);
-        let vault = Vault::new(&computer.folder(), computer.own.clone(), name).unwrap();
+        let vault = Vault::begin(&computer.folder(), computer.own.clone(), name).unwrap();
         computer.vault = Some(vault);
         computer
     }
 
     fn first(name: &str, recovery: &RecoveryKey) -> Computer {
         let mut computer = Computer::begun(name);
-        computer.vault().set_words(recovery).unwrap();
+        computer.vault().set_words(recovery, START).unwrap();
         computer
     }
 
@@ -131,7 +131,7 @@ impl Computer {
             };
             let sent = self
                 .repository
-                .send_sealed(&host.address(), &there, &files, &cancel);
+                .send_sealed(&host.address(), &there, &files, false, &cancel);
             if sent.unwrap() == SealedSent::Done {
                 self.vault().sent(&files).unwrap();
                 return notices;
@@ -210,7 +210,10 @@ fn both_computers_have_the_same_entries() {
         &["ls-tree", "-r", "--name-only", "refs/doma/keys"],
     );
     let mut names = names.lines();
-    assert!(names.next().unwrap().starts_with("entries/"));
+    // The other one is only for the vault: which line the Git host knows.
+    for _ in 0..2 {
+        assert!(names.next().unwrap().starts_with("entries/"));
+    }
     assert_eq!(
         names.collect::<Vec<_>>(),
         ["mark", "secrets/keys.toml", "secrets/vault.age"]
@@ -270,7 +273,7 @@ fn the_slower_one_takes_in_the_faster_one() {
     laptop.exchange(&host, START);
     let sent = pc
         .repository
-        .send_sealed(&host.address(), &there, &files, &cancel)
+        .send_sealed(&host.address(), &there, &files, false, &cancel)
         .unwrap();
     assert_eq!(sent, SealedSent::NeedsTheirs);
     pc.exchange(&host, START);
@@ -293,11 +296,16 @@ fn a_code_on_both_screens_lets_a_computer_in() {
         .unwrap();
     let own = third.login("Router", "r", START);
     let (asking, files) = third.vault().ask(&there.files).unwrap();
+    assert_eq!(asking.code, third.vault().code());
     let sent = third
         .repository
-        .send_sealed(&host.address(), &there, &files, &cancel);
+        .send_sealed(&host.address(), &there, &files, false, &cancel);
     assert_eq!(sent.unwrap(), SealedSent::Done);
-    assert!(!third.vault().is_let_in(&there.files).unwrap());
+    assert_eq!(
+        third.vault().asked(&there.files).unwrap(),
+        Asked::Send(files.clone())
+    );
+    assert_eq!(third.vault().asked(&files).unwrap(), Asked::Waits);
     assert!(third.enter(&files, None).is_err());
     // It goes on with what it has.
     third = third.reopened();
@@ -306,18 +314,41 @@ fn a_code_on_both_screens_lets_a_computer_in() {
     assert_eq!(pc.exchange(&host, START), []);
     let asks = pc.vault().asking().unwrap();
     assert_eq!((asks.len(), &asks[0].code), (1, &asking.code));
-    pc.vault().allow(&asks[0]).unwrap();
+    pc.vault().allow(&asks[0], START).unwrap();
     pc.exchange(&host, START);
 
     let there = third.get(&host);
-    assert!(third.vault().is_let_in(&there).unwrap());
+    assert_eq!(third.vault().asked(&there).unwrap(), Asked::LetIn);
     assert_eq!(third.enter(&there, None).unwrap(), []);
+    assert!(third.vault().found().is_none());
     assert_eq!(third.field(&github, "password").as_deref(), Some("one"));
     assert_eq!(third.field(&own, "password").as_deref(), Some("r"));
     third.set(&github, "password", "two", START + DAY);
     third.exchange(&host, START + DAY);
     assert_eq!(pc.exchange(&host, START + DAY), []);
     assert_eq!(pc.field(&github, "password").as_deref(), Some("two"));
+}
+
+#[test]
+fn a_computer_that_was_turned_away_can_ask_again() {
+    let (host, mut pc, _, _) = two();
+    let mut third = Computer::begun("third");
+    let there = third.get(&host);
+    assert_eq!(
+        third.vault().take_in(&there, START).unwrap(),
+        [Notice::NotIn]
+    );
+    assert_eq!(third.vault().found().as_ref(), Some(&there));
+    let (first, files) = third.vault().ask(&there).unwrap();
+    pc.vault().take_in(&files, START).unwrap();
+    let asks = pc.vault().asking().unwrap();
+    pc.vault().decline(&asks[0]).unwrap();
+    let there = pc.vault().to_send(&files, START).unwrap().unwrap();
+    assert_eq!(third.vault().asked(&there).unwrap(), Asked::Declined);
+    let (again, files) = third.vault().ask(&there).unwrap();
+    assert_ne!(first.code, again.code);
+    pc.vault().take_in(&files, START).unwrap();
+    assert_eq!(pc.vault().asking().unwrap()[0].code, again.code);
 }
 
 /// Whoever carries the files, or has the repository, can do all of this.
@@ -400,11 +431,8 @@ fn a_hostile_carrier_gets_nothing_and_takes_nothing() {
     // A vault of their own, for the public keys that everybody with the repository can read.
     let mut theirs = Computer::first("pc", &RecoveryKey::generate());
     theirs.login("GitHub", "of a stranger", START);
-    let mut fake = theirs
-        .vault()
-        .to_send(&Files::new(), START)
-        .unwrap()
-        .unwrap();
+    let fake = theirs.vault().to_send(&Files::new(), START);
+    let mut fake = fake.unwrap().unwrap();
     let mut new = Computer::begun("new");
     assert!(new.enter(&fake, Some(&recovery)).is_err());
     fake.insert(
@@ -441,15 +469,32 @@ fn a_lost_laptop_reads_nothing_new_and_writes_nothing() {
     pc.exchange(&host, START);
     laptop.exchange(&host, START);
     assert!(
-        pc.vault().remove_computer("laptop", START).is_err(),
+        pc.vault().remove_computer("laptop", None, START).is_err(),
         "not known yet"
     );
+    laptop
+        .vault()
+        .note_own_key("ssh-ed25519 AAAA laptop", START)
+        .unwrap();
+    laptop.exchange(&host, START);
     pc.exchange(&host, START);
 
-    pc.vault().remove_computer("laptop", START + DAY).unwrap();
-    assert_eq!(pc.vault().known_to_removed(), [github.as_str()]);
+    let removed = pc.vault().remove_computer("laptop", None, START + DAY);
+    removed.unwrap();
+    let lost = pc.vault().removed();
+    assert_eq!((lost.len(), lost[0].name.as_str()), (1, "laptop"));
+    assert_eq!(lost[0].knew, [github.as_str()]);
+    assert_eq!(lost[0].line.as_deref(), Some("ssh-ed25519 AAAA laptop"));
+    assert!(lost[0].is_at_host);
+    let taken_away = pc
+        .vault()
+        .note_at_host(HostKey::Computer("laptop"), false, START + DAY);
+    taken_away.unwrap();
+    assert!(!pc.vault().removed()[0].is_at_host);
     pc.set(&github, "password", "two", START + 2 * DAY);
-    assert!(pc.vault().known_to_removed().is_empty());
+    assert!(pc.vault().removed()[0].knew.is_empty());
+    // The words have let in the PC itself, so they aren't needed for that.
+    assert!(!pc.vault().needs_words().unwrap());
     pc.exchange(&host, START + 2 * DAY);
 
     // The thief has the laptop with its key, and the key for the Git host.
@@ -497,7 +542,7 @@ fn deleted_entries_go_after_30_days_on_both() {
 
     // A computer that was off all the time, and one that wasn't.
     let late = START + 40 * DAY;
-    let bring = |entry: &mut Entry, _| entry.tidy(late);
+    let bring = |entry: &mut Entry, _| entry.tidy(START + DAY, late);
     pc.vault().change(&old, late, bring).unwrap();
     pc.exchange(&host, late);
     laptop.exchange(&host, late);
@@ -515,7 +560,7 @@ fn two_separate_beginnings_become_one() {
     assert_eq!(pc.vault().access().unwrap(), Access::NotSetUp);
     assert_eq!(pc.exchange(&host, START), [Notice::NotIn]);
     pc = pc.reopened();
-    pc.vault().set_words(&recovery).unwrap();
+    pc.vault().set_words(&recovery, START).unwrap();
     pc = pc.reopened();
     assert_eq!(pc.exchange(&host, START), []);
 
@@ -646,15 +691,32 @@ fn a_copy_on_a_drive_opens_with_the_words() {
     let recovery = RecoveryKey::generate();
     let mut pc = Computer::first("pc", &recovery);
     let github = pc.login("GitHub", "a \"b\", c", START);
-    let copy = pc.vault().sealed_copy().unwrap();
-    assert!(Vault::open_copy(&copy, &RecoveryKey::generate()).is_err());
+    let old = pc.login("Old", "x", START);
+    let copy = pc.vault().sealed_copy(START).unwrap();
+    assert!(doma_keys::is_a_copy(&copy));
+    for name in ["GitHub", "password"] {
+        let mut parts = copy.windows(name.len());
+        assert!(!parts.any(|part| part == name.as_bytes()));
+    }
+    let stranger = RecoveryKey::generate();
+    assert!(pc.vault().take_in_copy(&copy, &stranger, START).is_err());
     pc.set(&github, "password", "newer", START + DAY);
-    let copied = Vault::open_copy(&copy, &recovery).unwrap();
-    pc.vault().take_in_copy(copied.clone()).unwrap();
+    let delete = |entry: &mut Entry, at| entry.delete(at);
+    pc.vault().change(&old, START + DAY, delete).unwrap();
+    let took = pc.vault().take_in_copy(&copy, &recovery, START + DAY);
+    let took = took.unwrap();
+    assert_eq!(
+        (took.new, took.changed, took.same, took.deleted),
+        (0, 0, 1, 1)
+    );
     assert_eq!(pc.field(&github, "password").as_deref(), Some("newer"));
+    assert!(pc.vault().get(&old).unwrap().deleted().is_some());
 
     let mut other = Computer::first("other", &RecoveryKey::generate());
-    other.vault().take_in_copy(copied).unwrap();
+    let took = other.vault().take_in_copy(&copy, &recovery, START).unwrap();
+    assert_eq!((took.new, took.changed), (2, 0));
+    let bring_back = |entry: &mut Entry, at| entry.delete(at);
+    other.vault().change(&old, START, bring_back).unwrap();
     assert_eq!(
         other.field(&github, "password").as_deref(),
         Some("a \"b\", c")
@@ -728,4 +790,427 @@ fn what_was_deleted_doesnt_come_back_with_the_file() {
         .unwrap();
     let again = pc.vault().import(&file.entries, START + 2).unwrap();
     assert_eq!((again.new, again.deleted), (0, 1));
+}
+
+/// Both have taken over `gh` and the project `shop` before they knew of each other.
+#[test]
+fn the_same_thing_twice_is_one_entry_on_both() {
+    for turned in [false, true] {
+        let (host, recovery) = (Host::new(), RecoveryKey::generate());
+        let mut pc = Computer::first("pc", &recovery);
+        let mut laptop = Computer::begun("laptop");
+        let token = |computer: &mut Computer, value: &str, now: u64| {
+            let at = Stamp {
+                time: now,
+                by: computer.name.clone(),
+            };
+            let mut entry = Entry::new("token", at.clone());
+            entry.set("from", Some("gh:github.com"), at.clone());
+            entry.set("token", Some(value), at);
+            computer.vault().add(entry).unwrap()
+        };
+        let one = token(&mut pc, "a", START + 1);
+        let two = token(&mut laptop, "b", START + 2);
+        let bank = |computer: &mut Computer| {
+            let name = computer.login("Bank", "same", START);
+            computer.set(&name, "website", "bank.example", START);
+            computer.set(&name, "user", "sam", START);
+            name
+        };
+        let _ = (bank(&mut pc), bank(&mut laptop));
+        pc.exchange(&host, START + 3);
+        let there = laptop.get(&host);
+        let mut notices = laptop.enter(&there, Some(&recovery)).unwrap();
+        notices.sort_by_key(|notice| format!("{notice:?}"));
+        let stays = one.clone().min(two.clone());
+        let is_one = |had_another| move |notice: &&Notice| matches!(notice, Notice::BecameOne { had_another: had, .. } if *had == had_another);
+        assert_eq!(notices.len(), 2, "{notices:?}");
+        assert_eq!(notices.iter().filter(is_one(true)).count(), 1);
+        if turned {
+            // The PC finds the same thing by itself before it hears of the laptop.
+            laptop.set(&stays, "note", "from the laptop", START + 5);
+        }
+        laptop.exchange(&host, START + 6);
+        assert_eq!(pc.exchange(&host, START + 7), []);
+        laptop.exchange(&host, START + 8);
+        assert!(same(&pc, &laptop));
+        for computer in [&mut pc, &mut laptop] {
+            assert_eq!(computer.vault().entries().count(), 2);
+            let entry = computer.vault().get(&stays).unwrap();
+            assert_eq!(entry.get("token"), Some("b"));
+            assert_eq!(entry.earlier("token")[0].text.as_deref(), Some("a"));
+        }
+        // Quiet from now on.
+        let sets = host.sets();
+        for _ in 0..2 {
+            assert_eq!(pc.exchange(&host, START + DAY), []);
+            assert_eq!(laptop.exchange(&host, START + DAY), []);
+        }
+        assert_eq!(host.sets(), sets);
+    }
+}
+
+/// Three that are equal, and each computer knows other two of them. One of them becomes the second on the laptop while the PC makes that
+/// one a part of the first.
+#[test]
+fn nothing_is_lost_if_an_entry_becomes_another_one_that_becomes_another_one() {
+    let (host, mut pc, mut laptop, _) = two();
+    let entry = |computer: &str, value: &str, time: u64| {
+        let at = Stamp {
+            time,
+            by: computer.into(),
+        };
+        let mut entry = Entry::new("project", at.clone());
+        entry.set("from", Some("project:/home/sam/shop"), at.clone());
+        entry.set(&format!("env/{value}"), Some(value), at);
+        entry
+    };
+    pc.exchange(&host, START);
+    // The numbers are random, so it is tried until they are in the order that hurts.
+    let names: Vec<String> = loop {
+        let one = pc.vault().add(entry("pc", "ONE", START + 1)).unwrap();
+        let two = pc.vault().add(entry("pc", "TWO", START + 1)).unwrap();
+        if one < two {
+            break vec![one, two];
+        }
+        for name in [one, two] {
+            let gone = |entry: &mut Entry, at| entry.delete(at);
+            pc.vault().change(&name, START + 1, gone).unwrap();
+        }
+    };
+    let there = pc
+        .vault()
+        .to_send(&Files::new(), START + 1)
+        .unwrap()
+        .unwrap();
+    // The laptop only ever saw the second one, and has a third.
+    let mut half = there.clone();
+    half.remove(&names[0]);
+    laptop.vault().take_in(&half, START + 2).unwrap();
+    laptop
+        .vault()
+        .add(entry("laptop", "THREE", START + 3))
+        .unwrap();
+    laptop.vault().take_in(&half, START + 4).unwrap();
+    // The PC makes one of its two meanwhile.
+    pc.vault().take_in(&there, START + 5).unwrap();
+    pc.exchange(&host, START + 6);
+    laptop.exchange(&host, START + 7);
+    pc.exchange(&host, START + 8);
+    laptop.exchange(&host, START + 9);
+    assert!(same(&pc, &laptop));
+    let shown: Vec<_> = pc.vault().entries().collect();
+    let live: Vec<_> = shown
+        .iter()
+        .filter(|(_, entry)| entry.deleted().is_none())
+        .collect();
+    assert_eq!(live.len(), 1);
+    for value in ["ONE", "TWO", "THREE"] {
+        assert_eq!(
+            live[0].1.get(&format!("env/{value}")),
+            Some(value),
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn two_items_of_1password_never_become_one() {
+    let (host, mut pc, mut laptop, _) = two();
+    let equal = |computer: &mut Computer, item: Option<&str>| {
+        let name = computer.login("Forum", "x", START);
+        let change = |entry: &mut Entry, at: Stamp| {
+            entry.set("website", Some("forum.example"), at.clone());
+            entry.set("user", Some("sam"), at);
+            if let Some(item) = item {
+                entry.note_elsewhere(ITEM, 1, item);
+            }
+        };
+        computer.vault().change(&name, START, change).unwrap();
+    };
+    equal(&mut pc, Some("1"));
+    equal(&mut pc, Some("2"));
+    equal(&mut laptop, None);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    for computer in [&mut pc, &mut laptop] {
+        let mut items: Vec<String> = computer
+            .vault()
+            .entries()
+            .filter_map(|(_, entry)| Some(entry.elsewhere(ITEM)?.text.clone()))
+            .collect();
+        items.sort();
+        assert_eq!(items, ["1", "2"]);
+        assert_eq!(computer.vault().entries().count(), 2);
+    }
+    assert!(same(&pc, &laptop));
+}
+
+/// Both have typed the same words before either has sent anything. Neither can open what the other one has sealed.
+#[test]
+fn the_same_words_on_two_computers_at_once_become_one_set_by_themselves() {
+    let (host, recovery) = (Host::new(), RecoveryKey::generate());
+    let mut pc = Computer::first("pc", &recovery);
+    let mut laptop = Computer::first("laptop", &recovery);
+    let github = pc.login("GitHub", "one", START);
+    let router = laptop.login("Router", "r", START);
+    pc.exchange(&host, START);
+    assert_eq!(laptop.exchange(&host, START + 1), [Notice::NotIn; 1]);
+    assert!(laptop.vault().waits_for_another());
+    assert_eq!(laptop.exchange(&host, START + 1), [Notice::NotIn; 1]);
+    assert_eq!(pc.exchange(&host, START + 2), []);
+    assert_eq!(laptop.exchange(&host, START + 3), []);
+    assert!(!laptop.vault().waits_for_another());
+    assert_eq!(pc.exchange(&host, START + 4), []);
+    laptop.exchange(&host, START + 5);
+    let sets = host.sets();
+    pc.exchange(&host, START + 6);
+    laptop.exchange(&host, START + 7);
+    assert_eq!(host.sets(), sets);
+    assert!(same(&pc, &laptop));
+    assert_eq!(laptop.field(&github, "password").as_deref(), Some("one"));
+    assert_eq!(pc.field(&router, "password").as_deref(), Some("r"));
+    assert_eq!(pc.vault().computers().unwrap(), ["laptop", "pc"]);
+    assert!(pc.vault().is_together().unwrap());
+    let (pc, laptop) = (pc.reopened(), laptop.reopened());
+    assert!(same(&pc, &laptop));
+}
+
+/// Two papers. The set that is there first stays as it is until the owner has decided.
+#[test]
+fn a_computer_with_other_words_changes_nothing_there() {
+    let (host, mut pc, _, recovery) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    let sets = host.sets();
+    let mut other = Computer::first("other", &RecoveryKey::generate());
+    let own = other.login("Router", "r", START);
+    assert_eq!(other.exchange(&host, START), [Notice::NotIn]);
+    assert_eq!(host.sets(), sets);
+    let there = other.get(&host);
+    assert_eq!(other.enter(&there, Some(&recovery)).unwrap(), []);
+    other.exchange(&host, START);
+    pc.exchange(&host, START);
+    assert_eq!(other.field(&github, "password").as_deref(), Some("one"));
+    assert_eq!(pc.field(&own, "password").as_deref(), Some("r"));
+}
+
+#[test]
+fn somebody_can_look_into_a_set_with_the_words_before_anything_is_taken() {
+    let (host, mut pc, mut laptop, recovery) = two();
+    pc.login("GitHub", "one", START);
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START + DAY);
+    let there = laptop.get(&host);
+    let set = Set::open(&there, &recovery).unwrap();
+    assert!(set.is_vouched);
+    assert_eq!(
+        (set.count(), &set.computers[..]),
+        (1, &["laptop".to_owned(), "pc".into()][..])
+    );
+    let written = set.written.unwrap();
+    assert_eq!((written.time, written.by.as_str()), (START + DAY, "pc"));
+    assert!(Set::open(&there, &RecoveryKey::generate()).is_err());
+    let mut paper = pc.vault().paper().unwrap();
+    assert_eq!((paper.by.as_str(), paper.at_host), ("pc", None));
+    assert_eq!(paper.line, recovery.git_key().public());
+    pc.vault()
+        .note_at_host(HostKey::Paper, true, START)
+        .unwrap();
+    paper = pc.vault().paper().unwrap();
+    assert_eq!(paper.at_host, Some(true));
+}
+
+/// The laptop was let in by the third computer and has let in the PC. Then both of the others are gone.
+#[test]
+fn the_words_are_asked_for_only_if_a_new_computer_needs_them() {
+    let (host, recovery) = (Host::new(), RecoveryKey::generate());
+    let mut first = Computer::first("first", &recovery);
+    first.exchange(&host, START);
+    let mut pc = Computer::begun("pc");
+    let there = pc.get(&host);
+    let (_, files) = pc.vault().ask(&there).unwrap();
+    first.vault().take_in(&files, START).unwrap();
+    let asks = first.vault().asking().unwrap();
+    first.vault().allow(&asks[0], START).unwrap();
+    first.exchange(&host, START);
+    let there = pc.get(&host);
+    assert!(pc.vault().is_let_in(&there).unwrap());
+    pc.enter(&there, None).unwrap();
+    pc.login("GitHub", "one", START);
+    assert!(!pc.vault().needs_words().unwrap());
+    pc.vault()
+        .remove_computer("first", None, START + DAY)
+        .unwrap();
+    assert!(pc.vault().needs_words().unwrap());
+    pc.exchange(&host, START + DAY);
+    // Nobody is locked out all the same. The new computer says that it can't tell whose set this is.
+    let there = pc.get(&host);
+    assert!(!Set::open(&there, &recovery).unwrap().is_vouched);
+    let (new, notices) = Computer::with_words("new", &host, &recovery);
+    assert!(notices.contains(&Notice::KeyFromStranger), "{notices:?}");
+    assert_eq!(new.vault.as_ref().unwrap().entries().count(), 1);
+
+    assert!(pc.vault().vouch(&RecoveryKey::generate(), START).is_err());
+    pc.vault().vouch(&recovery, START + 2 * DAY).unwrap();
+    assert!(!pc.vault().needs_words().unwrap());
+    pc.exchange(&host, START + 2 * DAY);
+    assert!(Set::open(&pc.get(&host), &recovery).unwrap().is_vouched);
+}
+
+/// A thief has the old `pc`. The new one has the same name, because the owner chose the same setup.
+#[test]
+fn a_new_computer_in_the_place_of_a_lost_one_has_another_key() {
+    let (host, mut pc, mut laptop, recovery) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    let (mut new, notices) = Computer::with_words("pc", &host, &recovery);
+    assert_eq!(notices, []);
+    new.vault().note_removed("pc", START + DAY).unwrap();
+    assert_eq!(new.vault().removed()[0].knew, [github.as_str()]);
+    new.set(&github, "password", "two", START + 2 * DAY);
+    new.exchange(&host, START + 2 * DAY);
+    assert_eq!(laptop.exchange(&host, START + 2 * DAY), []);
+    assert_eq!(laptop.field(&github, "password").as_deref(), Some("two"));
+    assert_eq!(pc.exchange(&host, START + 3 * DAY), [Notice::Removed]);
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+    assert!(same(&new, &laptop));
+}
+
+#[test]
+fn new_words_take_the_place_of_the_old_ones_on_both() {
+    let (host, mut pc, mut laptop, old) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    let new = RecoveryKey::generate();
+    pc.vault().change_words(&new, START + DAY).unwrap();
+    assert_eq!(pc.vault().recovery_id().unwrap(), Some(new.id()));
+    pc.exchange(&host, START + DAY);
+    assert_eq!(laptop.exchange(&host, START + DAY), []);
+    laptop.set(&github, "password", "two", START + 2 * DAY);
+    laptop.exchange(&host, START + 2 * DAY);
+    pc.exchange(&host, START + 2 * DAY);
+    assert_eq!(laptop.vault().recovery_id().unwrap(), Some(new.id()));
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("two"));
+    let there = pc.get(&host);
+    assert!(Set::open(&there, &old).is_err());
+    assert_eq!(Set::open(&there, &new).unwrap().count(), 1);
+    assert_eq!(laptop.vault().paper().unwrap().line, new.git_key().public());
+}
+
+/// The laptop has a newer Doma, which seals an entry in a way that this one doesn't know.
+#[test]
+fn what_a_newer_doma_has_written_stays_as_it_is() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    let mut there = laptop.get(&host);
+    let newer = b"DOMA KEYS 2\nwhatever".to_vec();
+    let other = "entries/0/000000000000000000000000000000a".to_owned();
+    let other = format!("{}a", &other[..other.len() - 1]);
+    let other = other[..41].to_owned();
+    for name in [&github, &other] {
+        there.insert(name.clone(), newer.clone());
+    }
+    pc.vault().take_in(&there, START + 1).unwrap();
+    assert_eq!(pc.vault().newer(), 2);
+    let sent = pc.vault().to_send(&there, START + 1).unwrap().unwrap();
+    assert_eq!((&sent[&github], &sent[&other]), (&newer, &newer));
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+    let (folder, own) = (pc.folder(), pc.own.clone());
+    drop(pc.vault.take());
+    let again = Vault::open(&folder, own, "pc").unwrap();
+    assert_eq!((again.newer(), again.unreadable()), (2, 0));
+}
+
+#[test]
+fn a_file_that_is_damaged_here_comes_back_from_the_other_computer() {
+    let (host, mut pc, _, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    let bank = pc.login("Bank", "two", START);
+    pc.exchange(&host, START);
+    std::fs::write(pc.folder().join(&github), b"half of i").unwrap();
+    pc.vault = Some(Vault::open(&pc.folder(), pc.own.clone(), "pc").unwrap());
+    assert_eq!(pc.vault().unreadable(), 1);
+    assert_eq!(pc.field(&github, "password"), None);
+    assert_eq!(pc.field(&bank, "password").as_deref(), Some("two"));
+    assert_eq!(pc.exchange(&host, START), []);
+    assert_eq!(pc.vault().unreadable(), 0);
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+}
+
+/// The small files are gone, such as with a damaged disk, and only the set is there.
+#[test]
+fn the_words_open_the_files_of_this_computer_again() {
+    let (host, mut pc, _, recovery) = two();
+    let github = pc.login("GitHub", "one", START);
+    let folder = pc.folder();
+    drop(pc.vault.take());
+    let empty = || Arc::<InMemory>::default();
+    // Never a new beginning on top of entries that are there.
+    let begun = Vault::begin(&folder, empty(), "pc").unwrap_err();
+    assert!(matches!(begun, doma_vault::Error::Damaged));
+    let other = RecoveryKey::generate();
+    assert!(Vault::again(&folder, empty(), "pc", &other, START).is_err());
+    pc.own = empty();
+    pc.vault = Some(Vault::again(&folder, pc.own.clone(), "pc", &recovery, START).unwrap());
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+    let mut pc = pc.reopened();
+    pc.exchange(&host, START);
+    let there = pc.get(&host);
+    assert_eq!(Set::open(&there, &recovery).unwrap().count(), 1);
+}
+
+/// A laptop that is on its way out still has the key at this moment.
+#[test]
+fn what_a_removed_computer_writes_in_the_last_moment_doesnt_count() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    pc.vault()
+        .remove_computer("laptop", None, START + DAY)
+        .unwrap();
+    // The PC hasn't told anybody yet.
+    laptop.set(&github, "password", "of the thief", START + 2 * DAY);
+    laptop.login("Bank", "of the thief", START + 2 * DAY);
+    laptop.exchange(&host, START + 2 * DAY);
+    pc.exchange(&host, START + 3 * DAY);
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
+    assert_eq!(pc.vault().entries().count(), 1);
+    assert_eq!(laptop.exchange(&host, START + 3 * DAY), [Notice::Removed]);
+    // It can come back with a yes, and then what it had counts.
+    let there = laptop.get(&host);
+    let (_, files) = laptop.vault().ask(&there).unwrap();
+    pc.vault().take_in(&files, START + 4 * DAY).unwrap();
+    let asks = pc.vault().asking().unwrap();
+    pc.vault().allow(&asks[0], START + 4 * DAY).unwrap();
+    pc.exchange(&host, START + 4 * DAY);
+    let there = laptop.get(&host);
+    assert!(laptop.vault().is_let_in(&there).unwrap());
+    laptop.enter(&there, None).unwrap();
+    laptop.exchange(&host, START + 4 * DAY);
+    pc.exchange(&host, START + 4 * DAY);
+    assert!(same(&pc, &laptop));
+    assert_eq!(pc.vault().entries().count(), 2);
+}
+
+/// The other computer would refuse the whole set because of one entry.
+#[test]
+fn an_entry_that_is_far_too_large_never_gets_in() {
+    let (host, mut pc, mut laptop, _) = two();
+    let name = pc.login("GitHub", "one", START);
+    let long = |entry: &mut Entry, at| entry.set("note", Some(&"x".repeat(2 << 20)), at);
+    let refused = pc.vault().change(&name, START, long).unwrap_err();
+    assert!(refused.to_string().contains("too large"), "{refused}");
+    assert_eq!(pc.field(&name, "note"), None);
+    pc.exchange(&host, START);
+    assert_eq!(laptop.exchange(&host, START), []);
+    assert_eq!(laptop.field(&name, "password").as_deref(), Some("one"));
 }

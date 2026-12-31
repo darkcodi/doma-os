@@ -140,6 +140,10 @@ name = "devices"
 program = "doma-devices"
 
 [[app]]
+name = "loose-keys"
+program = "doma-loose-keys"
+
+[[app]]
 name = "minesweeper"
 program = "doma-minesweeper"
 
@@ -176,6 +180,10 @@ program = "doma-installer"
 name = "lookout"
 program = "doma-lookout"
 socket = "shell"
+
+[[app]]
+name = "keys"
+program = "doma-keys"
 
 [[app]]
 name = "known-holes"

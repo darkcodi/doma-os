@@ -11,6 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# The frame of a question, and the wait before its first click.
+doma-ask = { path = "../ask" }
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-guard.workspace = true

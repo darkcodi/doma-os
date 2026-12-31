@@ -98,9 +98,9 @@ pub enum Use {
         command: String,
         does: Does,
     },
-    /// `cargo publish`, or `yank`. Nobody can undo it, so it asks each time.
+    /// `cargo publish`, `yank` and `owner`. Nobody can undo the first one, so it asks each time.
     Publish {
-        /// `publish`, `yank`
+        /// `publish`, `yank`, `unyank`, `owner`, as the program says. The token does all of that, whatever it says.
         what: String,
         /// `parser 1.2.0`, as the program says.
         package: String,
@@ -172,6 +172,8 @@ pub enum Use {
     Copy {
         field: String,
     },
+    /// Somebody has locked it before the screen does.
+    Lock,
     /// As a file in the owner's folder, such as an SSH key.
     ToFile {
         field: String,
@@ -280,6 +282,8 @@ impl Use {
                 0
             }
             Use::Push { .. } | Use::Fetch { .. } | Use::SignIn { .. } | Use::Sign { .. } => MINUTES,
+            // The yes counts for good, so a time would say something wrong.
+            Use::AppPassword { stays: true, .. } => 0,
             Use::Start { .. } | Use::Read { .. } | Use::AppPassword { .. } => MINUTES,
             Use::GitHub {
                 does: Does::Reads | Does::Works,
@@ -302,10 +306,15 @@ impl Use {
             Use::Sign { what, title, .. } if !title.is_empty() => format!("Sign a {}", name(what)),
             Use::Sign { .. } => "Sign something".into(),
             Use::GitHub { command, .. } => clean(command, 80),
-            Use::Publish { what, package, .. } if what == "yank" => {
-                format!("Yank {}", name(package))
+            Use::Publish { what, package, .. } => {
+                let does = match what.as_str() {
+                    "yank" => "Yank",
+                    "unyank" => "Bring back",
+                    "owner" => "Change the owners of",
+                    _ => "Publish",
+                };
+                format!("{does} {}", name(package))
             }
-            Use::Publish { package, .. } => format!("Publish {}", name(package)),
             Use::Start { values, .. } => format!("Start with {}", plural(values.len(), "value")),
             Use::Read { server } => format!("Read {}", name(server)),
             Use::Print => "Print it".into(),
@@ -328,6 +337,7 @@ impl Use {
             Use::ToFile { field } => format!("Saved as a file: {}", name(crate::label(field))),
             Use::Change { .. } => "Changed".into(),
             Use::Delete => "Deleted".into(),
+            Use::Lock => "Locked".into(),
         }
     }
 
@@ -411,9 +421,6 @@ impl Use {
                 ..
             } => clean(what, 160),
             Use::GitHub { .. } => "use GitHub".into(),
-            Use::Publish { what, registry, .. } if what == "yank" => {
-                format!("take back a version at {}", name(registry))
-            }
             Use::Publish { registry, .. } => format!("publish at {}", name(registry)),
             Use::Start { .. } => format!("start with the values of {title}"),
             Use::Read { server } => format!("have the key for {}", name(server)),
@@ -456,7 +463,7 @@ impl Use {
                 fact("It says", clean(command, 200));
                 fact("Values", listed(values));
             }
-            Use::Publish { package, .. } => fact("It says", name(package)),
+            Use::Publish { .. } => fact("It says", self.short()),
             Use::Keep { changes, .. } => {
                 if !changes {
                     fact("It says", title.clone());
@@ -476,8 +483,13 @@ impl Use {
         }
         if let Some(server) = server {
             if !server.is_proven {
-                let said = name(&server.name);
-                fact("Server", format!("It says {said}. Nobody has checked that"));
+                fact(
+                    "Server",
+                    match name(&server.name).as_str() {
+                        "" => "It doesn't say which one".into(),
+                        said => format!("It says {said}. Nobody has checked that"),
+                    },
+                );
             } else if server.is_new {
                 fact("New", "This key wasn't used there before".into());
             }
@@ -589,6 +601,12 @@ pub fn sentence(line: &Entry) -> String {
         ("Sign ", "signed ", "sign "),
         ("Publish ", "published ", "publish "),
         ("Yank ", "took back ", "take back "),
+        ("Bring back ", "brought back ", "bring back "),
+        (
+            "Change the owners of ",
+            "changed the owners of ",
+            "change the owners of ",
+        ),
         ("Start with ", "started with ", "start with "),
         ("Read ", "read ", "read "),
         ("Export ", "exported ", "export "),
@@ -615,6 +633,7 @@ pub fn sentence(line: &Entry) -> String {
         ("Saved as a file: ", "saved as a file: ", "save as a file: "),
         ("Changed", "changed it", "change it"),
         ("Deleted", "deleted it", "delete it"),
+        ("Locked", "locked it", "lock it"),
     ];
     let found = known.iter().find_map(|(start, did, wanted)| {
         let rest = short.strip_prefix(start)?;
@@ -630,6 +649,17 @@ pub fn sentence(line: &Entry) -> String {
         true => format!("{who} {did}{of}."),
         false => format!("{who} wanted to {wanted}{of}."),
     }
+}
+
+/// For [`crate::Event::Unanswered`]: *Claude Code in shop wanted to push to github.com.*
+pub fn unanswered(question: &Question, by: &By) -> String {
+    sentence(&Entry {
+        program: question.program.clone(),
+        used: question.used.clone(),
+        by: by.clone(),
+        answer: Answer::Nobody,
+        ..Entry::default()
+    })
 }
 
 /// The line below that says what the program has now: *PC. The program never saw it.*
@@ -721,6 +751,21 @@ mod tests {
         assert_eq!((question.used.as_str(), question.seen), ("PC", false));
         assert!(!question.private);
         assert!(Use::Print.question(Some(&row("Bank")), "").private);
+    }
+
+    #[test]
+    fn a_server_that_is_only_said_is_a_line_and_never_a_title() {
+        let server = |said: &str| {
+            let question = fetch(Server::said(said), "git").question(Some(&row("PC")), "");
+            assert_eq!(question.title, "Key for PC");
+            let mut facts = question.facts.into_iter();
+            facts.find(|(name, _)| name == "Server").unwrap().1
+        };
+        assert_eq!(
+            server("github.com"),
+            "It says github.com. Nobody has checked that"
+        );
+        assert_eq!(server(""), "It doesn't say which one");
     }
 
     #[test]
@@ -833,6 +878,7 @@ mod tests {
         assert_eq!(question.wants, "have a password that an app has saved");
         assert_eq!(question.item, format!("{}#app", row.id));
         assert_eq!(question.facts[1].0, "Afterwards");
+        assert_eq!(question.minutes, 0);
     }
 
     #[test]
@@ -841,6 +887,17 @@ mod tests {
         assert_eq!(question.wants, "publish at crates.io");
         assert_eq!(question.facts[1].1, "“crates.io”, which cargo gets to see");
         assert_eq!((question.minutes, question.seen), (0, true));
+        // What the program says about it is no part of the sentence, because the token does all of it.
+        let owner = Use::Publish {
+            what: "owner".into(),
+            package: "parser".into(),
+            registry: "crates.io".into(),
+        };
+        let question = owner.question(Some(&row("crates.io")), "cargo");
+        assert_eq!(question.wants, "publish at crates.io");
+        assert_eq!(question.facts[0].1, "Change the owners of parser");
+        let line = owner.line(Some(&row("crates.io")), &By::default(), Answer::Once);
+        assert!(sentence(&line).ends_with(" changed the owners of parser."));
         let delete = gh(Does::Changes("delete the repository sam/shop".into()));
         let question = delete.question(Some(&row("gh")), "");
         assert_eq!(question.wants, "delete the repository sam/shop");

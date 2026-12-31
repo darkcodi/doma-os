@@ -207,7 +207,11 @@ impl Saved {
 
     pub(crate) fn add_entry(&mut self, entry: Entry) -> io::Result<Id> {
         if self.apps.len() >= MOST {
-            return Err(full());
+            // An app that makes a new one every minute has thousands of deleted ones.
+            let deleted = self.apps.iter();
+            let deleted = deleted.filter_map(|(id, entry)| Some((entry.deleted()?.time, id)));
+            let oldest = deleted.min().map(|(_, id)| id.clone()).ok_or_else(full)?;
+            self.erase(&oldest)?;
         }
         let id = Id::parse(&hex::encode(crate::slots::random::<16>())).ok_or_else(gone)?;
         self.write(id.clone(), entry)?;

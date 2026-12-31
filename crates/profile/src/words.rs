@@ -291,7 +291,9 @@ const OWN: &[(&str, &str)] = &[
     ("services", "Services"),
     ("tasks", "Task Manager"),
     ("explorer", "Explorer"),
+    ("loose-keys", "Keys in your files"),
     ("history", "History"),
+    ("keys", "Doma Keys"),
     ("known-holes", "Known holes"),
     ("minesweeper", "Minesweeper"),
     ("notepad", "Notepad"),
@@ -1682,6 +1684,11 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         let said = Said::new("security.known-holes", rank::OWNER, title);
         out.push(said.then(": ", on_or_off(new.security.known_holes)));
     }
+    if old.security.keys_in_files != new.security.keys_in_files {
+        let title = "Look for keys in your files";
+        let said = Said::new("security.keys-in-files", rank::OWNER, title);
+        out.push(said.then(": ", on_or_off(new.security.keys_in_files)));
+    }
     if old.security.ask_for_root != new.security.ask_for_root {
         let title = "Ask before a program becomes root";
         let said = Said::new(
@@ -1699,6 +1706,23 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             title,
         );
         out.push(said.then(": ", on_or_off(new.security.keys_in_pushes)));
+    }
+    if old.security.doma_keys != new.security.doma_keys {
+        let title = "Use Doma Keys in Firefox, SSH, Git and gh";
+        let rank = asks(new.security.doma_keys);
+        let said = Said::new("security.doma-keys", rank, title);
+        out.push(said.then(": ", on_or_off(new.security.doma_keys)));
+    }
+    if old.keys.firefox != new.keys.firefox {
+        let title = "Fill in passwords in Firefox from Doma Keys";
+        let said = Said::new("keys.firefox", rank::OWNER, title);
+        out.push(said.then(": ", on_or_off(new.keys.firefox)));
+    }
+    if old.keys.close_with_screen != new.keys.close_with_screen {
+        let title = "Close Doma Keys when the screen locks";
+        let rank = asks(new.keys.close_with_screen);
+        let said = Said::new("keys.close-with-screen", rank, title);
+        out.push(said.then(": ", on_or_off(new.keys.close_with_screen)));
     }
 }
 

@@ -79,6 +79,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
 - Letting programs become root [without a question](#becoming-root)
+- Turning off [Doma Keys](DOMA_KEYS.md), or leaving it open while the screen is locked
 - Locking later when nobody is there, or never
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 - No longer asking before a [push with a key in it](#keys-in-a-push)
@@ -104,10 +105,10 @@ Thumbnails, the pane in Explorer, Picture Viewer, wallpapers, Control Panel and 
 
 ### Doma's own apps
 
-Notepad, Paint, Picture Viewer, Calculator, Minesweeper and Solitaire give up what they never need as soon as they open, and nothing gives it back:
+Notepad, Paint, Picture Viewer, Calculator, Keys in your files, Minesweeper and Solitaire give up what they never need as soon as they open, and nothing gives it back:
 
 - **The internet and devices at home.** The kernel refuses every connection but those to programs on this computer, and also refuses it to every program that the app starts. Printing still works, because the print service talks to the printer.
-- **Other programs.** Notepad, Paint and Picture Viewer can start the windows for files and for printing and the program that reads pictures. The other three start nothing at all.
+- **Other programs.** Notepad, Paint and Picture Viewer can start the windows for files and for printing and the program that reads pictures. The others start nothing at all.
 - **Looking into other programs** that run, or changing their memory.
 
 **It is a hurdle and no wall.** Your files stay open to them, because you open and save anywhere. They also still talk to the rest of the desktop, for example to open **System Properties**, and whoever has taken over an app could ask another program that way. The loader that starts the three windows starts other programs, too, if somebody asks it in the right way, and those have the same limits. So a file that has a hole in Paint for its target can't send anything away by itself, but it can still change your files.
@@ -242,6 +243,41 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 - **Only store secrets you can change.** Whoever copies an encrypted file today can keep it and try again in the future.
 - **An encrypted file isn't signed.** Someone who can write to your repository can replace one without knowing the old value. The diff therefore names every secret that changed.
 
+## Keys that lie around
+
+Many programs keep their keys in plain files, and every program you start can read those. Once a day, Doma looks for such keys, and the window [Keys in your files](DESIGN.md#keys-in-your-files) shows them. For each, you choose: move it into Doma Keys, or protect the file.
+
+**Where it looks.** First where programs are known to keep their keys, such as `~/.cargo/credentials.toml`, `~/.aws/credentials` and the history of a shell. Then `.env` files and other small texts in your home folder. The list of places is in `crates/loose-keys/src/places.rs`.
+
+**Where it doesn't look:**
+
+- **What Git has.** [A key in a push](#keys-in-a-push) is found there. Only a `.env` that Git has counts here, too.
+- **Browsers, password managers and apps in rooms,** which guard what is theirs.
+- **What agents have written down about their work,** in `~/.claude` and `~/.codex`. It changes all the time, and nothing in it could move. Their sign-in in there does count.
+- **Caches, folders with what builds made, other people's packages, and files over 256 KB.**
+- **Links, other computers and phones.** A drive that isn't there can't hold it up.
+- **Keys with a passphrase.** The file alone opens nothing.
+
+**It keeps no key.** The list in `~/.local/state/doma/loose-keys` has the place, the kind, the date and a short checksum with salt. The program that looks gives up the internet before it opens the first file, and so does the window. It reads files of strangers, so it follows no link, starts no program and waits for nothing. It asks Git nothing either: the settings of a project could have Git run something.
+
+**A move loses no key.** Doma Keys has the key and says that it is the same, before anything goes out of the file. After a power cut in the middle, it is in one of the two, or in both, and you can move it again. Doma makes no copy of the file, because the key would be in it.
+
+| Kind | What stays in the file | How its program gets the key |
+| --- | --- | --- |
+| Cargo, AWS, Docker, Podman, Git, `gh` | Everything else | It asks Doma Keys |
+| An SSH key | The public half beside it | From the agent of Doma Keys |
+| `.env` | A reference in place of each key | You start the program with `doma keys run` |
+| `.npmrc`, `.pypirc`, Hetzner | Everything else | The same |
+| The history of a shell, a note | Stars, or where the key is now | Nobody needs it there |
+| A service key of Google | A note beside it. The file goes | You take it out when you need it |
+| `.netrc`, `~/.kube/config`, `gcloud`, Claude Code, Codex and others | All of it | It can't move, because the program only reads this file. Protect it |
+
+**What it can't do:**
+
+- **It doesn't find every key.** A password that you thought of yourself looks like any other word, and only counts in a file such as `.env`.
+- **What was in a file may still be on the disk,** in a backup or in Git's history. If somebody may have read a key, make a new one. For a `.env` that Git has, the window says so.
+- **A bad program can read the files before you act,** and it can change the list. The list is a help and no wall.
+
 ## Keys in a push
 
 **Before a push leaves this computer, Doma looks for keys and passwords in it.** If there is one, the push waits, and [a window](DESIGN.md#a-key-in-a-push) says in which file and line, and whether everybody can read the repository it goes to. This works for every `git push`, by you or by an agent, and for **Push** in [Your changes](DESIGN.md#your-changes).
@@ -286,11 +322,11 @@ The sign-in stays with Tailscale in `/var/lib/tailscale`, which only root can re
 
 ## Mail
 
-[Mail](DESIGN.md#mail) checks the TLS certificate when it connects to Gmail. The app password or Google refresh token goes in the keyring that opens at sign-in. Removing an account deletes its local credentials. To revoke an app password at Google, remove it from [App passwords](https://myaccount.google.com/apppasswords) too.
+[Mail](DESIGN.md#mail) checks the TLS certificate when it connects to Gmail. The app password or Google refresh token goes into [Doma Keys](DOMA_KEYS.md), which opens at sign-in and gives it only to Mail. Removing an account deletes its local credentials. To revoke an app password at Google, remove it from [App passwords](https://myaccount.google.com/apppasswords) too.
 
 **Browser sign-in** is optional. An app password works without it. For browser sign-in Mail needs a [Google OAuth client ID for a desktop app](https://developers.google.com/identity/protocols/oauth2/native-app). This is a registration and a settings file. There is no separate program to run. Doma ships no Google client ID. For a project allowed to use Gmail with your account, download the **Desktop app** client settings. Create `~/.local/state/doma/mail` (or `$XDG_STATE_HOME/doma/mail` if set) if it doesn't exist yet. Save the file there as `google.json`, keep it private and reopen Mail. The browser returns to a temporary address on this computer. Google requires [full mail access](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol) for IMAP and SMTP. Only grant it to a client you know.
 
-The [profile repository](PROFILES.md#mail-and-rust-builds) records the ordered account addresses, the selected address, the divider position and which senders may load pictures automatically in each account. Anyone who can read the repository can see these addresses. Loading another profile leaves credentials and unfinished work on this computer. On a new computer, choose **Sign in again** for an account whose password isn't in the keyring.
+The [profile repository](PROFILES.md#mail-and-rust-builds) records the ordered account addresses, the selected address, the divider position and which senders may load pictures automatically in each account. Anyone who can read the repository can see these addresses. Loading another profile leaves credentials and unfinished work on this computer. On a new computer, choose **Sign in again** for an account whose password isn't in Doma Keys there.
 
 The private Mail folder holds the last inbox lists, unfinished replies, the text of messages available offline and the search index for each account. These files stay outside the profile repository. Programs running as you can read them. **Remove account** deletes the local copies along with the credentials. Switching accounts or profiles leaves them on this computer.
 

@@ -10,7 +10,8 @@
 //!
 //! **The click in here is the consent.** So:
 //!
-//! - It only shows something for the window that somebody works in, if that belongs to the Firefox that asks.
+//! - It only shows something for the window that somebody works in, if that belongs to the Firefox that asks. There is one exception: whoever has
+//!   unlocked Doma Keys for a page that wants a passkey still sees the window of Doma Keys, and gets the passkeys for that page.
 //! - Nothing counts in the first half second, or somebody who is typing or clicking could hit something that they haven't seen yet.
 //! - The keys come from the compositor and only from a real keyboard (`compositor/src/desktop/list.rs`), and the clicks as in every window.
 
@@ -19,11 +20,13 @@ pub mod link;
 pub mod list;
 pub mod passkey;
 
+use doma_ask::guard::Wait;
 use doma_desktop::{Front, ListKey, ToCompositor, ToProgram};
 use doma_keys::firefox::{Offer, Place, What as Row};
 use doma_toolkit::{App, AppInfo, Cx, Event, View, ViewCx, What, WindowSpec};
 use link::Link;
 use list::List;
+use passkey::Passkey;
 use std::time::Duration;
 
 pub const APP: AppInfo = AppInfo {
@@ -50,6 +53,8 @@ pub enum Msg {
     Seen(u64),
     /// Somebody has clicked in the balloon, or closed it.
     Balloon(u64, Option<usize>),
+    /// The window about a passkey has been there for a moment.
+    Looked(Wait),
     /// The service knows what was clicked.
     Said,
 }
@@ -59,7 +64,12 @@ struct Shown {
     offer: Offer,
     /// Somebody has had the time to see it.
     is_seen: bool,
-    list: Option<List>,
+    how: How,
+}
+
+enum How {
+    List(List),
+    Passkey(Passkey),
 }
 
 pub struct Desk {
@@ -67,6 +77,8 @@ pub struct Desk {
     /// What the next answer of the desktop is about.
     waits: Option<Offer>,
     shown: Option<Shown>,
+    /// Somebody unlocks Doma Keys for a passkey at this site, in this Firefox.
+    unlocks: Option<(i32, String)>,
     balloon: Option<balloon::Balloon>,
 }
 
@@ -83,6 +95,7 @@ impl Desk {
             link,
             waits: None,
             shown: None,
+            unlocks: None,
             balloon: None,
         }
     }
@@ -180,13 +193,21 @@ impl Desk {
         // `doma-fake keys-wish` has no Firefox.
         let is_wish = IS_A_TRIAL && offer.firefox == 0;
         let is_theirs = window.is_some_and(|pid| list::is_below(pid as i32, offer.firefox));
-        if !is_theirs && !is_wish {
+        let unlocked = self.unlocks.take();
+        let goes_on = offer.place == Place::Window
+            && unlocked
+                .is_some_and(|(firefox, site)| firefox == offer.firefox && site == offer.site);
+        if !is_theirs && !is_wish && !goes_on {
             tracing::warn!("A Firefox that nobody works in wanted to show a list.");
             return self.says(offer.number, None, cx);
         }
         let number = offer.number;
+        let how = match List::at(&offer, front) {
+            Some(list) => How::List(list),
+            None => How::Passkey(Passkey::new(offer.clone(), cx, Msg::Looked)),
+        };
         self.shown = Some(Shown {
-            list: List::at(&offer, front),
+            how,
             is_seen: false,
             offer,
         });
@@ -199,18 +220,18 @@ impl App for Desk {
 
     fn windows(&self) -> Vec<WindowSpec> {
         let shown = self.shown.iter();
-        let window = shown.map(|shown| match &shown.list {
-            Some(list) => list.window(),
-            None => passkey::window(&shown.offer),
+        let window = shown.map(|shown| match &shown.how {
+            How::List(list) => list.window(),
+            How::Passkey(window) => window.window(),
         });
         window.collect()
     }
 
     fn view(&self, _: &str, cx: &ViewCx) -> View {
         match &self.shown {
-            Some(shown) => match &shown.list {
-                Some(list) => list.view(&shown.offer),
-                None => passkey::view(&shown.offer, cx),
+            Some(shown) => match &shown.how {
+                How::List(list) => list.view(&shown.offer),
+                How::Passkey(window) => window.view(cx),
             },
             None => View::new(),
         }
@@ -218,11 +239,19 @@ impl App for Desk {
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let Some(shown) = &mut self.shown else { return };
-        let Some(list) = &mut shown.list else {
-            if let Some(row) = passkey::chosen(&event, &shown.offer) {
-                self.choose(row, cx);
+        let list = match &mut shown.how {
+            How::List(list) => list,
+            // It waits before the first click by itself, because it takes the keyboard.
+            How::Passkey(window) => {
+                if let Some(row) = window.event(&event, cx, Msg::Looked) {
+                    let offer = &shown.offer;
+                    let choice = row.and_then(|row| offer.choices.get(row));
+                    let unlocks = choice.is_some_and(|choice| choice.what == Row::Unlock);
+                    self.unlocks = unlocks.then(|| (offer.firefox, offer.site.clone()));
+                    self.close(row, cx);
+                }
+                return;
             }
-            return;
         };
         let row = list::row_of(&event.id);
         match event.what {
@@ -271,6 +300,13 @@ impl App for Desk {
                     self.says(offer, row, cx);
                 }
             }
+            Msg::Looked(wait) => {
+                if let Some(shown) = &mut self.shown
+                    && let How::Passkey(window) = &mut shown.how
+                {
+                    window.looked(wait, cx, Msg::Looked);
+                }
+            }
             Msg::Said => {}
         }
     }
@@ -291,7 +327,9 @@ impl App for Desk {
             ToProgram::ListKey { key } => {
                 tracing::debug!("The list gets {key:?}.");
                 let Some(shown) = &mut self.shown else { return };
-                let Some(list) = &mut shown.list else { return };
+                let How::List(list) = &mut shown.how else {
+                    return;
+                };
                 match key {
                     ListKey::Up => list.go(&shown.offer, -1),
                     ListKey::Down => list.go(&shown.offer, 1),

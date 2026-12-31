@@ -5,7 +5,8 @@
 //! the window where the owner says yes or no. [`doma_keys::apps::may`] decides whose something is.
 //!
 //! **While it is closed, or after a no, the answer is never that there is nothing.** An app that hears that makes a new key and writes it over
-//! the old one. Chromium and Electron do that with the one for all their cookies.
+//! the old one. Chromium and Electron do that with the one for all their cookies. An error is bad enough: Chromium 159 then throws away the
+//! cookies that it can't read, whatever the error is, and only the key stays. So everything in here waits as long as an app does.
 //!
 //! **It is no wall between two programs of the owner.** The bus belongs to them, too: whoever listens there sees what an app gets that asks for
 //! no encryption, such as Chromium.
@@ -69,6 +70,8 @@ pub struct Apps {
     core: Arc<dyn Core>,
     /// Whether passwords of apps are open.
     open: watch::Sender<bool>,
+    /// Whether what oo7 had is still on its way in here.
+    comes: watch::Sender<bool>,
     patience: Duration,
     sessions: Mutex<HashMap<OwnedObjectPath, Arc<Session>>>,
     /// Which sessions and prompts each program has.
@@ -111,6 +114,13 @@ fn item_path(id: &Id) -> OwnedObjectPath {
 
 fn id_of(item: &OwnedObjectPath) -> Option<Id> {
     Id::parse(item.as_str().rsplit('/').next()?)
+}
+
+fn has_ended(process: &OwnedFd) -> bool {
+    use rustix::event::{PollFd, PollFlags, poll};
+    let now = rustix::time::Timespec::default();
+    let mut ends = [PollFd::new(process, PollFlags::IN)];
+    poll(&mut ends, Some(&now)).is_ok_and(|ready| ready > 0)
 }
 
 fn sender(header: &Header<'_>) -> String {
@@ -198,6 +208,7 @@ impl Apps {
         let apps = Arc::new(Apps {
             patience,
             open: watch::Sender::new(core.status().apps_open),
+            comes: watch::Sender::new(false),
             sessions: Mutex::default(),
             left: Mutex::default(),
             given: Mutex::default(),
@@ -236,10 +247,17 @@ impl Apps {
         let bus = UnixStream::from(files.next().ok_or_else(missing)?);
         let old = files.filter_map(|file| read(File::from(file)));
         let old: Vec<OldFile> = old.collect();
-        // Before anybody can ask for what is in there.
-        let core = self.core.clone();
-        let taken = tokio::task::spawn_blocking(move || core.take_old(old)).await;
-        taken.map_err(|error| zbus::Error::Failure(error.to_string()))?;
+        // Nobody hears anything before that is done. The desk can be here before somebody has signed in, and then it waits, too.
+        self.comes.send_replace(true);
+        let apps = self.clone();
+        tokio::spawn(async move {
+            let opened = apps.open.subscribe().wait_for(|open| *open).await.is_ok();
+            let core = apps.core.clone();
+            if opened && let Err(why) = beside(move || core.take_old(old)).await {
+                tracing::error!("What oo7 has isn't taken over: {why}");
+            }
+            apps.comes.send_replace(false);
+        });
 
         // The bus belongs to the owner, and lets nobody else in. Whoever has opened this connection was the owner.
         let owner = rustix::net::sockopt::socket_peercred(&bus)
@@ -263,8 +281,9 @@ impl Apps {
         for entry in self.core.apps().unwrap_or_default() {
             self.show(objects, &entry.row.id).await?;
         }
-        // In the session in which the update arrived, oo7 still has the name, and the apps use it. This one gets it when oo7 ends.
-        let flags = RequestNameFlags::REPLACE_EXISTING;
+        // In the session in which the update arrived, oo7 still has the name, and the apps use it. This one waits in line for it, and must not
+        // take it away: it could still be closed.
+        let flags = RequestNameFlags::empty();
         let got = bus.request_name_with_flags(NAME, flags).await?;
         tracing::info!("Has asked for {NAME}: {got}");
         Ok(())
@@ -284,10 +303,13 @@ impl Apps {
     }
 
     async fn open(&self) -> Result<(), Error> {
-        let mut open = self.open.subscribe();
-        let opens = open.wait_for(|open| *open);
+        let (mut open, mut comes) = (self.open.subscribe(), self.comes.subscribe());
+        let opens = async {
+            open.wait_for(|open| *open).await?;
+            comes.wait_for(|comes| !*comes).await.map(drop)
+        };
         match tokio::time::timeout(self.patience, opens).await {
-            Ok(Ok(_)) => Ok(()),
+            Ok(Ok(())) => Ok(()),
             _ => Err(Error::IsLocked("Doma Keys is locked.".into())),
         }
     }
@@ -322,8 +344,19 @@ impl Apps {
                     rustix::process::pidfd_open(pid, flags).ok()
                 }),
         };
-        let (held, core) = (Arc::new(held.ok_or_else(gone)?), self.core.clone());
-        let by = beside(move || core.who(held)).await?.ok_or_else(gone)?;
+        let held = Arc::new(held.ok_or_else(gone)?);
+        let since = Instant::now();
+        let by = loop {
+            let (core, process) = (self.core.clone(), held.clone());
+            if let Some(by) = beside(move || core.who(process)).await? {
+                break by;
+            }
+            // The guard starts again after an update, and an error is too much for a moment like that: Chromium throws its cookies away.
+            if since.elapsed() > self.patience || has_ended(&held) {
+                return Err(gone());
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        };
         let mut all = lock(&self.known);
         all.retain(|_, (since, _)| since.elapsed() < KNOWN);
         all.insert(at.clone(), (Instant::now(), by.clone()));
@@ -893,6 +926,23 @@ impl Item {
         }
     }
 
+    async fn set(
+        &self,
+        name: &str,
+        text: String,
+        header: Option<Header<'_>>,
+        bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        let denied = |why: Error| zbus::fdo::Error::AccessDenied(why.to_string());
+        let header = header.ok_or_else(|| zbus::fdo::Error::AccessDenied("Who asks?".into()))?;
+        if text.len() > LONGEST / 16 {
+            return Err(denied(too_much()));
+        }
+        let (who, entry) = self.mine(&header, bus).await.map_err(denied)?;
+        let fields = vec![(name.to_owned(), Some(Secret::new(text)))];
+        self.change(who, &entry, fields).await.map_err(denied)
+    }
+
     /// Changes it for the one that it belongs to. A yes for reading is none for this.
     async fn change(
         &self,
@@ -989,9 +1039,32 @@ impl Item {
     }
 
     #[zbus(property)]
+    async fn set_attributes(
+        &self,
+        own: HashMap<String, String>,
+        #[zbus(header)] header: Option<Header<'_>>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        let own: BTreeMap<_, _> = own.into_iter().collect();
+        let own = serde_json::to_string(&own);
+        let own = own.map_err(|error| zbus::fdo::Error::Failed(error.to_string()))?;
+        self.set(field::ATTRIBUTES, own, header, bus).await
+    }
+
+    #[zbus(property)]
     async fn label(&self) -> String {
         let entry = self.entry().await;
         entry.map(|entry| entry.row.title).unwrap_or_default()
+    }
+
+    #[zbus(property)]
+    async fn set_label(
+        &self,
+        label: String,
+        #[zbus(header)] header: Option<Header<'_>>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> zbus::fdo::Result<()> {
+        self.set(field::TITLE, label, header, bus).await
     }
 
     #[zbus(property)]

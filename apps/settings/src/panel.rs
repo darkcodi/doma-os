@@ -106,6 +106,22 @@ pub const ITEMS: &[Item] = &[
         ],
     ),
     item(
+        ("keys", "Doma Keys", "key"),
+        Opens::App("keys"),
+        "Your passwords, SSH keys and tokens, and which program may use them.",
+        &[
+            "passwords",
+            "password manager",
+            "logins",
+            "credentials",
+            "ssh",
+            "keyring",
+            "passkeys",
+            "1password",
+            "two-factor",
+        ],
+    ),
+    item(
         ("updates", "Doma Update", "updates"),
         Opens::App("updates"),
         "Newer versions of your apps and of Doma.",
@@ -140,6 +156,19 @@ pub const ITEMS: &[Item] = &[
             "num lock",
             "repeat",
             "text services",
+        ],
+    ),
+    item(
+        ("loose-keys", "Keys in your files", "key-file"),
+        Opens::App("loose-keys"),
+        "Keys and passwords that every program can read, and the way into Doma Keys.",
+        &[
+            "security",
+            "secrets",
+            "tokens",
+            "passwords",
+            "credentials",
+            ".env",
         ],
     ),
     item(
@@ -327,7 +356,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "system",
         ],
     ),
-    ("Security", &["known-holes"]),
+    ("Security", &["keys", "loose-keys", "known-holes"]),
 ];
 
 static GROUPED: std::sync::LazyLock<Vec<Item>> = std::sync::LazyLock::new(|| {

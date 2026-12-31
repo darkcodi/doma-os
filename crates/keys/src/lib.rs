@@ -9,6 +9,7 @@
 //! | `core.rs` | [`Core`]: the middle of the service, for the parts around it |
 //! | `github.rs` | What a request to GitHub does, and what a permission covers there |
 //! | `apps.rs` | Who an app is, for the passwords that apps save |
+//! | `old.rs` | The files of oo7 in the home folder, where those passwords were before |
 //! | `window.rs` | How a program opens the window at a certain place |
 //! | `uses.rs` | What somebody does with an entry, in the words of the question and of the log |
 //! | `firefox.rs` | What travels between the add-on, the service and the list on the desktop |
@@ -40,6 +41,7 @@ pub mod firefox;
 mod generate;
 pub mod github;
 mod newer;
+pub mod old;
 mod request;
 mod rights;
 mod secret;
@@ -56,10 +58,10 @@ pub use entry::{
 };
 pub use generate::{Recipe, generate};
 pub use request::{
-    Bytes, Compared, Event, Exported, Files, Find, How, Kept, Name, Reason, Refusal, Reply,
-    Request, Wants,
+    AtHost, Bytes, COPY_START, Compared, Event, Exported, Files, Find, GoneComputer, HostKey, How,
+    Inside, Kept, Name, Paper, Reason, Refusal, Reply, Request, Wants, is_a_copy,
 };
 pub use rights::{Asker, Free, May, ROLES, Role, may};
 pub use secret::Secret;
 pub use status::{About, Asking, Computer, Hint, State, Status, Travel, Why};
-pub use uses::{MINUTES, SERVER_WAITS, Server, Use, entry_of, sentence, what_it_saw};
+pub use uses::{MINUTES, SERVER_WAITS, Server, Use, entry_of, sentence, unanswered, what_it_saw};

@@ -66,7 +66,9 @@ pub async fn serve(listener: UnixListener, guard: Arc<Guard>) {
         let guard = guard.clone();
         tokio::task::spawn_blocking(move || {
             let _place = place;
-            let is_service = |chain: &Chain| chain.service_of_doma().is_some();
+            // The window of Doma Keys lets nobody look into it. So the profile service can't see whose it is, and asks here, too.
+            let is_service =
+                |chain: &Chain| chain.service_of_doma().is_some() || chain.part_of_doma().is_some();
             let done = stream.and_then(|stream| {
                 hear(stream, &guard.reader, is_service, |connection, key| {
                     guard.proofs.add(&guard.reader, connection, key);

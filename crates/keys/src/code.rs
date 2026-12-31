@@ -65,17 +65,20 @@ impl Code {
             let (name, value) = part.split_once('=').unwrap_or((part, ""));
             let number = || value.parse::<u32>().map_err(|_| ODD);
             match name.to_ascii_lowercase().as_str() {
-                "secret" => code.secret = base32(value)?,
+                "secret" => code.secret = base32(&plain(value))?,
                 "digits" => code.digits = number()?,
                 "period" => code.period = number()?,
                 "algorithm" => {
-                    code.hash = match value.to_ascii_uppercase().as_str() {
+                    let name = value.to_ascii_uppercase().replace('-', "");
+                    code.hash = match name.strip_prefix("HMAC").unwrap_or(&name) {
                         "SHA1" => Hash::Sha1,
                         "SHA256" => Hash::Sha256,
                         "SHA512" => Hash::Sha512,
                         _ => return Err(ODD),
                     }
                 }
+                // KeePassXC writes `encoder=steam`. A code of six digits would be a wrong one there.
+                "encoder" => return Err(ODD),
                 _ => {}
             }
         }
@@ -130,6 +133,24 @@ fn strip<'a>(text: &'a str, start: &str) -> Option<&'a str> {
         .then(|| &text[start.len()..])
 }
 
+/// `%3D` is a `=` in an address, and `+` is a space.
+fn plain(value: &str) -> Zeroizing<String> {
+    let mut text = Zeroizing::new(String::with_capacity(value.len()));
+    let mut rest = value;
+    while let Some(letter) = rest.chars().next() {
+        rest = &rest[letter.len_utf8()..];
+        let code = (letter == '%').then(|| rest.get(..2)).flatten();
+        match code.and_then(|code| u8::from_str_radix(code, 16).ok()) {
+            Some(byte) => {
+                text.push(char::from(byte));
+                rest = &rest[2..];
+            }
+            None => text.push(if letter == '+' { ' ' } else { letter }),
+        }
+    }
+    text
+}
+
 fn base32(text: &str) -> Result<Zeroizing<Vec<u8>>, &'static str> {
     let mut bytes = Zeroizing::new(Vec::with_capacity(text.len()));
     let (mut held, mut bits) = (0u32, 0);
@@ -138,7 +159,7 @@ fn base32(text: &str) -> Result<Zeroizing<Vec<u8>>, &'static str> {
             letter @ b'A'..=b'Z' => letter - b'A',
             digit @ b'2'..=b'7' => digit - b'2' + 26,
             // As sites show it, and what stands at the end or in an address.
-            b' ' | b'-' | b'=' | b'%' | b'+' => continue,
+            b' ' | b'-' | b'=' => continue,
             _ => return Err("A secret for codes has only letters and the digits 2 to 7."),
         };
         held = (held << 5) | u32::from(value);
@@ -189,7 +210,14 @@ mod tests {
     fn it_reads_what_sites_show() {
         let plain = Code::parse("JBSW Y3DP EHPK 3PXP").unwrap();
         let address = "otpauth://totp/GitHub:sam?secret=jbswy3dpehpk3pxp&issuer=GitHub";
-        assert_eq!(Code::parse(address), Ok(plain));
+        assert_eq!(Code::parse(address), Ok(plain.clone()));
+        // `====` at the end, as an address has it, and spaces in both ways.
+        for address in [
+            "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP%3D%3D%3D%3D&algorithm=HmacSHA1",
+            "otpauth://totp/x?secret=JBSW+Y3DP%20EHPK+3PXP&algorithm=SHA-1",
+        ] {
+            assert_eq!(Code::parse(address).as_ref(), Ok(&plain), "{address}");
+        }
         let odd =
             Code::parse("otpauth://totp/x?secret=JBSWY3DP&digits=8&period=60&algorithm=SHA512");
         let odd = odd.unwrap();
@@ -203,6 +231,9 @@ mod tests {
             "otpauth://totp/x?secret=JBSWY3DP&digits=40",
             "otpauth://totp/x?secret=JBSWY3DP&period=0",
             "otpauth://totp/x?secret=JBSWY3DP&algorithm=MD5",
+            "otpauth://totp/x?secret=JBSWY3DP&encoder=steam",
+            "otpauth://totp/x?secret=%zz%",
+            "steam://JBSWY3DP",
         ] {
             assert!(Code::parse(wrong).is_err(), "{wrong}");
         }
