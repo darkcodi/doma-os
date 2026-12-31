@@ -212,7 +212,10 @@ pub fn installed(places: &Places, flake: &Path, platform: &str, server: bool) ->
             files::MOST_LIST as u64,
         )
         .map_err(|_| need_server())?;
-        if fs::read(lock).map_err(failed)? != fs::read(flake.join("flake.lock")).map_err(failed)? {
+        if !crate::flake::same_frozen_source(
+            &fs::read(lock).map_err(failed)?,
+            &fs::read(flake.join("flake.lock")).map_err(failed)?,
+        ) {
             return Err(need_server());
         }
         let mut left = MAX_TOTAL;
@@ -441,7 +444,19 @@ mod tests {
         fs::write(&boot, pe).unwrap();
         symlink(&boot, recorded.join("boot-menu.efi")).unwrap();
         record("doma-boot-inputs", BOOT_INPUTS, &[b'a'; 64]);
-        record("flake.lock", "flake.lock", b"frozen");
+        let lock = serde_json::to_vec(&json!({
+            "version": 7,
+            "root": "root",
+            "nodes": {
+                "root": {"inputs": {"doma": "build"}},
+                "build": {"locked": {
+                    "type": "path", "path": "/doma-source",
+                    "narHash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                }}
+            }
+        }))
+        .unwrap();
+        record("flake.lock", "flake.lock", &lock);
         for name in PROGRAMS {
             record(name, &format!("{PROGRAM_DIR}/{name}"), &elf());
         }
@@ -457,7 +472,7 @@ mod tests {
                 .text
                 .contains("enable Build server")
         );
-        let flake = prepare("current", b"frozen", false).unwrap();
+        let flake = prepare("current", &lock, false).unwrap();
         stage(&flake, None).await.unwrap();
         let files = flake.join(PROGRAM_DIR);
         assert_eq!(fs::read_dir(&files).unwrap().count(), PROGRAMS.len() + 1);
@@ -467,7 +482,7 @@ mod tests {
         fs::remove_file(&first).unwrap();
         symlink(root.join("private"), first).unwrap();
         fs::write(root.join("private"), elf()).unwrap();
-        assert!(prepare("link", b"frozen", false).is_err());
+        assert!(prepare("link", &lock, false).is_err());
         let flake = prepare("fresh", b"other", true).unwrap();
         exchange(&flake, &response(&elf(), |_| {})).await.unwrap();
         assert_eq!(fs::read(flake.join(PROGRAM_DIR).join(EFI)).unwrap(), pe);
