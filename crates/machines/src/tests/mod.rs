@@ -23,7 +23,6 @@ mod boot_menu;
 mod commits;
 mod drivers;
 mod events;
-mod files;
 mod firefox;
 mod first;
 mod from_linux;
@@ -39,6 +38,7 @@ mod power;
 mod power_button;
 mod power_cut;
 mod printing;
+mod protected;
 mod radios;
 mod real_update;
 mod replace;
@@ -71,7 +71,6 @@ pub const ALL: &[(&str, fn())] = tests! {
     commits
     drivers
     events
-    files
     firefox
     first
     from_linux
@@ -87,6 +86,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     power_button
     power_cut
     printing
+    protected
     radios
     real_update
     replace
