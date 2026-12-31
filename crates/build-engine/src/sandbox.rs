@@ -4,7 +4,10 @@
 
 use crate::request::Request;
 use crate::tools::{Tools, find};
-use crate::{Config, Job, Linker, Report, selection::Selection};
+use crate::{
+    Cancellation, Config, Event, Job, Linker, Report, Span, cache, output::Output, process,
+    seed::Seed, selection::Selection,
+};
 use anyhow::{Context, Result};
 use std::env;
 use std::ffi::OsStr;
@@ -126,7 +129,7 @@ impl<'a> Sandbox<'a> {
         }
         let cache = config.cache_gib > 0
             && tools.cache.is_some()
-            && !request.check
+            && !(request.check && request.custom_sources)
             && crate::broker::available();
         Ok(Self {
             scratch,
@@ -361,6 +364,11 @@ impl<'a> Sandbox<'a> {
                 "DOMA_SCCACHE",
                 self.tools.cache.as_ref().unwrap(),
             );
+            if self.request.check {
+                // Clippy wraps the workspace compiler. Only ordinary rustc
+                // calls for dependencies can use the cache during a check.
+                variable(&mut command, "DOMA_CHECK_RUSTC", &self.tools.rustc);
+            }
             variable(&mut command, "SCCACHE_DIR", "/cache");
             variable(
                 &mut command,
@@ -386,6 +394,45 @@ impl<'a> Sandbox<'a> {
         }
         command.arg(&self.tools.cargo).args(&self.request.args);
         Ok(command)
+    }
+
+    /// Keep the dependency build's Cargo messages and files out of the
+    /// caller's output. Only progress and resource use belong to both phases.
+    pub fn warm_up(
+        &self,
+        mut command: Command,
+        stop: &Cancellation,
+        span: Span,
+        seed: &Seed,
+        output: &mut Output,
+        emit: &mut impl FnMut(Event) -> Result<()>,
+    ) -> Result<bool> {
+        emit(Event::Stage(span.name.clone()))?;
+        let mut dependencies = Output::default();
+        let built = process::run(&mut command, stop, span, |update| {
+            dependencies.update(self.request, false, update, &mut |event| match event {
+                Event::Stage(_) | Event::Usage(_) => emit(event),
+                Event::Stdout(_) | Event::Stderr(_) => Ok(()),
+            })
+        })?;
+        let measurements = self.scratch.path().join("measure");
+        output.report.build_ms += built.elapsed_ms;
+        let success = built.status == 0 && dependencies.finished;
+        output.account(built, &measurements);
+        output.telemetry(&measurements);
+        // A failed optimization must not replace Cargo's diagnostics or exit status.
+        output.report.status = 0;
+        if !success || stop.cancelled() {
+            return Ok(false);
+        }
+        if self.cache {
+            cache::publish(
+                &self.scratch.path().join("entries"),
+                &self.state.join("cache"),
+                self.cache_gib,
+            );
+        }
+        Ok(!stop.cancelled() && seed.publish(&self.job.target, &dependencies, stop))
     }
 }
 

@@ -648,6 +648,208 @@ fn doma(computer: &Computer, listed: &str, store: &str) -> String {
 
 const NAMED: &str = r#""DOMA":{"narHash":"sha256-right","narSize":1}"#;
 
+/// The same base as before, with one archive installed by the system derivation.
+fn patch(computer: &Computer) -> serde_json::Value {
+    let path = doma(computer, NAMED, r#"{"narHash":"sha256-right"}"#);
+    let mut listed: serde_json::Value = serde_json::from_str(&computer.read("listed")).unwrap();
+    listed["archives"] = serde_json::json!([{
+        "path": format!("{path}.tar.zst"),
+        "program": format!("{path}-calculator"),
+        "fileSize": 19_889_337,
+    }]);
+    computer.write("listed", &listed.to_string());
+    listed
+}
+
+#[tokio::test]
+async fn a_trial_adds_compressed_bytes_that_nix_lists_as_builds_only_once() {
+    let computer = Computer::new().await;
+    let listed = patch(&computer);
+    let nix = Nix::new(Places {
+        nix: computer.path("bin"),
+        store: computer.path("store"),
+        units: Units::None,
+        ..Places::default()
+    });
+    let flake = Flake::write(
+        &computer.snapshot().folder,
+        Some(&machine()),
+        Apps::Apart,
+        &computer.path("flake"),
+    )
+    .unwrap();
+    let plan = nix.evaluate_with_apps(&flake).await.unwrap();
+    computer.write(
+        "app-plan",
+        r#"@nix {"action":"result","fields":[101,1258000],"id":2,"type":106}"#,
+    );
+    assert_eq!(nix.download_size(&plan).await, Some(1_258_000 + 19_889_337));
+    for field in ["path", "program"] {
+        let present = listed["archives"][0][field].as_str().unwrap();
+        fs::write(present, "").unwrap();
+        assert_eq!(nix.download_size(&plan).await, Some(1_258_000));
+        fs::remove_file(present).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_complete_cargo_release_counts_archives_without_trying_the_unsigned_cache() {
+    let computer = Computer::new().await;
+    let nix = Nix::new(Places {
+        nix: computer.path("bin"),
+        store: computer.path("store"),
+        units: Units::None,
+        ..Places::default()
+    });
+    let flake = Flake::write(
+        &computer.snapshot().folder,
+        Some(&machine()),
+        Apps::Apart,
+        &computer.path("flake"),
+    )
+    .unwrap();
+    let path = computer.path("store/00000000000000000000000000000008-doma.tar.zst");
+    let program = computer.path("store/00000000000000000000000000000009-doma-assemble-doma");
+    let archive = serde_json::json!({"path":path, "program":program, "fileSize":1000});
+    for (key, value) in [
+        ("path", serde_json::json!("/etc/shadow")),
+        ("program", serde_json::json!("/bin/sh")),
+        ("fileSize", serde_json::json!(536_870_913)),
+    ] {
+        let mut bad = archive.clone();
+        bad[key] = value;
+        computer.write("artifacts", &serde_json::json!([bad]).to_string());
+        nix.evaluate(&flake).await.unwrap_err();
+    }
+    computer.write("artifacts", &serde_json::json!([archive]).to_string());
+    computer.write("listed", r#"{"needs":[],"programs":{}}"#);
+    nix.evaluate(&flake).await.unwrap_err();
+    computer.write("listed", "null");
+    let plan = nix.evaluate_with_apps(&flake).await.unwrap();
+    assert!(nix.download_programs(&plan, |_| {}).await.unwrap());
+    assert!(computer.read("builds").is_empty());
+    computer.write("app-plan", concat!(
+        r#"@nix {"action":"msg","level":3,"msg":"  /nix/store/00000000000000000000000000000001-doma-assemble-doma.drv"}"#, "\n",
+        r#"@nix {"action":"result","fields":[101,2000],"id":2,"type":106}"#,
+    ));
+    assert_eq!(nix.download_size(&plan).await, Some(3000));
+    for present in [path, program] {
+        fs::write(&present, "").unwrap();
+        assert_eq!(nix.download_size(&plan).await, Some(2000));
+        fs::remove_file(present).unwrap();
+    }
+    computer.write("github-is-down", "");
+    nix.build(&plan, None, |_| {}).await.unwrap_err();
+    let builds = computer.read("builds");
+    assert_eq!(builds.lines().count(), 4, "{builds}");
+    for call in builds.lines() {
+        assert!(
+            call.contains("--option substituters https://cache.nixos.org/ https://cache.example")
+        );
+        assert!(!call.contains("trusted=") && !call.contains("--fallback"));
+    }
+}
+
+#[tokio::test]
+async fn a_patch_needs_a_checked_base_and_never_falls_back_to_compiling() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let listed = patch(&computer);
+    for (field, invalid) in [
+        ("needs", serde_json::json!([])),
+        ("programs", serde_json::json!({})),
+        (
+            "archives",
+            serde_json::json!([{"path": "/etc/passwd", "program": "/bin/sh", "fileSize": 1}]),
+        ),
+    ] {
+        let mut bad = listed.clone();
+        bad[field] = invalid;
+        computer.write("listed", &bad.to_string());
+        computer.prepare(&snapshot).await.unwrap_err();
+    }
+    assert!(computer.read("builds").is_empty());
+    computer.write("listed", &listed.to_string());
+    computer.write("known", "{}");
+    computer.prepare(&snapshot).await.unwrap_err();
+    let base = listed["needs"][0]["path"].as_str().unwrap();
+    let local = serde_json::json!({base: {"narHash": "sha256-other", "ultimate": true}});
+    computer.write("known", &local.to_string());
+    computer.prepare(&snapshot).await.unwrap_err();
+    assert!(!computer.path("deleted").exists());
+    assert!(!computer.read("builds").contains("nixos-system"));
+
+    patch(&computer);
+    computer.write("github-is-down", "");
+    computer.prepare(&snapshot).await.unwrap_err();
+    let builds = computer.read("builds");
+    assert!(builds.contains("--max-jobs 0"), "{builds}");
+    assert!(!builds.contains("--fallback"), "{builds}");
+    let system = builds.lines().last().unwrap();
+    assert!(system.contains("nixos-system") && system.contains("https://cache.nixos.org/"));
+    assert!(!system.contains("programs-") && !system.contains("--extra-substituters"));
+    assert_eq!(computer.running(), "first");
+    assert_eq!(computer.starts_with(), "first");
+}
+
+#[tokio::test]
+async fn a_patch_checks_the_programs_behind_the_links_before_deleting_anything() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let mut listed = patch(&computer);
+    let child = computer.path("store/00000000000000000000000000000007-doma-mail-1.0");
+    let child = child.to_str().unwrap();
+    listed["programs"][child] = serde_json::json!({"narHash":"sha256-mail"});
+    computer.write("listed", &listed.to_string());
+    // The whole package has the right links. The file behind one of them differs.
+    let mut known: serde_json::Value = serde_json::from_str(&computer.read("known")).unwrap();
+    known[child] = serde_json::json!({"narHash":"sha256-other", "ultimate":true});
+    computer.write("known", &known.to_string());
+    let (_, why) = error(computer.prepare(&snapshot).await);
+    assert!(why.contains("don't match this update"), "{why}");
+
+    // Nor may a download that is in use be ignored or removed.
+    known[child]["ultimate"] = false.into();
+    computer.write("known", &known.to_string());
+    computer.write("runs", &format!("{child}\n"));
+    let (_, why) = error(computer.prepare(&snapshot).await);
+    assert!(why.contains("don't match this update"), "{why}");
+    fs::remove_file(computer.path("runs")).unwrap();
+    let (_, why) = error(computer.prepare(&snapshot).await);
+    assert!(why.contains("Nothing was deleted"), "{why}");
+    assert!(!computer.path("deleted").exists());
+    assert!(!computer.read("builds").contains("nixos-system"));
+
+    // Once known to be unused, a bad download is still removed.
+    computer.write("runs", "");
+    computer.prepare(&snapshot).await.unwrap_err();
+    assert!(computer.read("deleted").contains(child));
+    known[child] = serde_json::json!({"narHash":"sha256-mail", "ultimate":true});
+    computer.write("known", &known.to_string());
+    computer.prepare(&snapshot).await.unwrap();
+}
+
+#[tokio::test]
+async fn going_back_restores_the_program_before_the_patch_without_downloading_it() {
+    let computer = Computer::started().await;
+    patch(&computer);
+    computer.write("run/current-system/bin/doma-calculator", "original");
+    computer.write("next/bin/doma-calculator", "patched");
+    let prepared = computer.prepare(&computer.snapshot()).await.unwrap();
+    let proxy = computer.proxy().await;
+    proxy.switch(&prepared.id, "now").await.unwrap();
+    let builds = computer.read("builds");
+    let calculator = || computer.read("run/current-system/bin/doma-calculator");
+    assert_eq!(calculator(), "patched");
+    computer.write("github-is-down", "");
+    proxy.go_to(2, "now").await.unwrap();
+    assert_eq!(calculator(), "original");
+    assert_eq!(computer.starts_with(), "first");
+    proxy.go_to(3, "now").await.unwrap();
+    assert_eq!(calculator(), "patched");
+    assert_eq!(computer.read("builds"), builds);
+}
+
 #[tokio::test]
 async fn a_swapped_program_is_refused_before_anything_is_made_with_it() {
     let computer = Computer::started().await;
@@ -1505,6 +1707,92 @@ async fn only_the_locally_bound_setup_reaches_the_generated_flake() {
     fs::write(checkout.join("doma.toml"), "stale").unwrap();
     fs::remove_file(active.join("installation")).unwrap();
     assert!(doma_profile::local_profile(&checkout, &local).is_err());
+}
+
+fn folder_snapshots(computer: &Computer) -> (doma_snapshot::Snapshot, doma_snapshot::Snapshot) {
+    let profile = doma_snapshot::Source::Folder {
+        path: computer.path("profile"),
+        entry: None,
+    };
+    let build = computer.path("build");
+    fs::create_dir_all(build.join("nix/archives")).unwrap();
+    fs::write(build.join("flake.nix"), "{ }").unwrap();
+    fs::write(
+        build.join("flake.lock"),
+        include_bytes!("../../../flake.lock"),
+    )
+    .unwrap();
+    let freeze = || {
+        doma_snapshot::resolve(&profile, None, build.to_str(), &computer.path("snapshots")).unwrap()
+    };
+    let old = freeze();
+    fs::write(build.join("nix/archives/artifacts.nix"), "{ }").unwrap();
+    let modern = freeze();
+    assert_ne!(old.id, modern.id);
+    (old, modern)
+}
+
+#[tokio::test]
+async fn activate_reuses_only_the_exact_guarded_folder_build() {
+    use doma_activation_helper::helper::folder_id;
+    use sha2::{Digest, Sha256};
+    let computer = Computer::started().await;
+    let (_, snapshot) = folder_snapshots(&computer);
+    // The first Folder build is ready, but the old release is still running.
+    let system = computer.path(&format!("store/{:032}-nixos-system-folder", 3));
+    fs::rename(computer.path("next"), &system).unwrap();
+    let doma = system.join("doma");
+    fs::create_dir_all(doma.join("folder-programs")).unwrap();
+    fs::copy(
+        snapshot.folder.join("snapshot.json"),
+        doma.join("snapshot.json"),
+    )
+    .unwrap();
+    let id = folder_id(&prepared_id(&snapshot.id, &machine()).unwrap());
+    let link = computer.path("state/prepared").join(&id);
+    symlink(&system, &link).unwrap();
+    let record = serde_json::json!({
+        "snapshot": snapshot.id,
+        "machine": hex::encode(Sha256::digest(machine().to_json().unwrap())),
+        "system": system,
+        "made": jiff::Timestamp::now(),
+    });
+    let save = |record: &serde_json::Value| {
+        fs::write(link.with_extension("json"), record.to_string()).unwrap();
+    };
+    save(&record);
+    assert!(computer.prepare(&snapshot).await.is_err());
+    fs::create_dir(doma.join("apps")).unwrap();
+    for key in ["snapshot", "machine", "passwords"] {
+        let mut stale = record.clone();
+        stale[key] = "different".into();
+        save(&stale);
+        assert!(computer.prepare(&snapshot).await.is_err(), "{key}");
+    }
+    save(&record);
+    let prepared = computer.prepare(&snapshot).await.unwrap();
+    assert_eq!(prepared.id, id);
+    assert_eq!(Path::new(&prepared.system), system);
+    assert!(
+        computer
+            .calls()
+            .iter()
+            .all(|call| !call.starts_with("nix "))
+    );
+    assert_eq!(computer.running(), "first");
+}
+
+#[tokio::test]
+async fn a_new_folder_without_installed_inputs_never_falls_back_to_nix_rust() {
+    let computer = Computer::started().await;
+    let (old, modern) = folder_snapshots(&computer);
+    let (_, why) = error(computer.prepare(&modern).await);
+    assert!(why.contains("enable Build server"), "{why}");
+    assert!(computer.calls().is_empty());
+    assert_eq!(computer.running(), "first");
+    computer.prepare(&old).await.unwrap();
+    assert_eq!(computer.running(), "first");
+    assert!(computer.read("builds").contains("nixos-system"));
 }
 
 #[tokio::test]

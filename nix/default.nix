@@ -1,8 +1,8 @@
 # What this repository offers to Nix. `flake.nix` holds only the inputs.
 {
   inputs,
-  # The hashes of the finished programs, for each platform that has any (`nix/programs.sh` writes the file). Nothing is made
-  # from them: they only say what a download has to be.
+  archives ? if builtins.pathExists ./archives.json then ./archives.json else null,
+  # Only older sources and the app-patch pilot name packages in the Nix cache.
   listed ?
     if builtins.pathExists ./programs.json then
       builtins.fromJSON (builtins.readFile ./programs.json)
@@ -30,12 +30,33 @@ let
         overlays = [ ];
       }
   );
-  buildFor = forEach (
+  # From this source alone. The tools for working on Doma come from here, or nobody could make the list for a source with a new program.
+  sourceFor = forEach (
     system:
     import ./package.nix {
       pkgs = pkgsFor.${system};
       inherit (own) crane;
     }
+  );
+  buildFor = forEach (
+    system:
+    let
+      pkgs = pkgsFor.${system};
+      inherit (own) crane;
+      current = sourceFor.${system};
+    in
+    if
+      archives != null && system != "x86_64-linux" && ((lib.importJSON archives).format or null) == 2
+    then
+      throw "Doma's Cargo programs need an x86-64 Linux computer."
+    else if archives == null || system != "x86_64-linux" then
+      current
+    else
+      import ./archives {
+        inherit current pkgs crane;
+        listed = listed.${system} or null;
+        manifestFile = archives;
+      }
   );
 
   # Everything that makes a NixOS system a Doma system.
@@ -60,6 +81,17 @@ let
     modules: folder:
     let
       read = readFolder folder;
+      # A Folder flake never uses a release's archives, even if the worktree
+      # still has that list. Everything including the generators uses these inputs.
+      selected = lib.optional read.localBuild {
+        doma.build = lib.mkForce (
+          import ./archives/complete.nix {
+            inherit folder;
+            pkgs = pkgsFor.${read.platform};
+            inherit (own) crane;
+          }
+        );
+      };
       # For something else than a computer that has been set up already.
       other =
         extra:
@@ -69,6 +101,7 @@ let
             extra
             { nixpkgs.hostPlatform = lib.mkDefault read.platform; }
           ]
+          ++ selected
           ++ modules
         );
       # A drive to start from (nix/iso). A lightweight one leaves out the apps, which come with the installation.
@@ -123,6 +156,7 @@ let
                     file = name: builtins.toFile name "";
                   };
                 }
+                ++ selected
                 ++ modules
               )).config;
             disko = import ./iso/disko.nix {
@@ -140,32 +174,7 @@ let
             read.settings
             read.computer
           ]
-          ++ lib.optional read.localBuild (
-            { config, ... }:
-            let
-              inherit (config.doma) build heic;
-              packages = if read.server then build.forServer heic else build.forFolder heic;
-              system = config.nixpkgs.hostPlatform.system;
-              name = builtins.unsafeDiscardStringContext;
-              needs = map (program: {
-                plan = name program.drvPath;
-                path = name program.outPath;
-              }) packages.serverPrograms;
-            in
-            {
-              doma.package = lib.mkOverride 900 packages.doma;
-              doma.finished = lib.mkIf read.server (
-                lib.mkForce {
-                  inherit needs;
-                  programs = listed.${system} or { };
-                  server = {
-                    inherit system heic;
-                    outputs = map (need: need.path) needs;
-                  };
-                }
-              );
-            }
-          )
+          ++ selected
           ++ modules
         );
       }
@@ -184,14 +193,21 @@ let
       { nixpkgs.hostPlatform = system; }
     ];
 
+  # Only the list itself says that. Nix wants to know it before it opens the shell for working on Doma, where the list can still be that
+  # of an older source.
+  shipsTry =
+    system:
+    let
+      list = if archives == null then { } else lib.importJSON archives;
+    in
+    system == "x86_64-linux" && ((list.format or null) != 2 || list.programs ? doma-try);
   # Try Doma for this image, a folder with `doma.iso`.
   tryDoma =
-    system: image:
+    system: program: image:
     import ./try {
       pkgs = pkgsFor.${system};
-      program = buildFor.${system}.try;
-      inherit (buildFor.${system}.common) version;
-      inherit image;
+      inherit (buildFor.${system}.doma) version;
+      inherit image program;
     };
 
   # The tests in `nix/tests`, for the example or for another computer.
@@ -231,7 +247,8 @@ in
       build = buildFor.${system};
       pkgs = pkgsFor.${system};
     in
-    build.programs
+    # By the names in the source, for the same reason.
+    lib.mapAttrs (name: _: build.programs.${name}) sourceFor.${system}.programs
     // {
       inherit (build) doma doma-quick doma-system;
       boot-menu = build.bootMenu.program;
@@ -276,8 +293,8 @@ in
     }
     # The same Doma for whoever has another Linux: a small app that downloads this image and starts it (docs/INSTALLER.md,
     # "Without a USB drive"). It knows the checksum of the image, so that is made first.
-    // lib.optionalAttrs (system == "x86_64-linux") {
-      try-doma = tryDoma system inputs.self.packages.${system}.image;
+    // lib.optionalAttrs (shipsTry system) {
+      try-doma = tryDoma system build.try inputs.self.packages.${system}.image;
     }
   );
 
@@ -288,33 +305,45 @@ in
     system:
     let
       names = lib.remove "finished-programs" (lib.attrNames inputs.self.checks.${system});
-      release = lib.filter (name: !lib.hasPrefix "vm-" name) names ++ [
-        "vm-boot-menu"
-        "vm-unlock"
-      ];
+      release =
+        if buildFor.${system}.artifacts == null || builtins.pathExists ./programs.json then
+          null
+        else
+          lib.filter (name: !lib.hasPrefix "vm-" name) names
+          ++ [
+            "vm-boot-menu"
+            "vm-unlock"
+          ];
       runner = description: checks: {
         type = "app";
         meta = { inherit description; };
         program = lib.getExe (
           pkgsFor.${system}.writeShellApplication {
             name = "doma-check";
-            text = ''
-              failed=()
-              for name in ${lib.escapeShellArgs (checks ++ [ "finished-programs" ])}; do
-                echo "== $name"
-                nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
-                  ".#checks.${system}.$name" || failed+=("$name")
-              done
-              if [ "''${failed[*]}" = finished-programs ]; then
-                echo "Every other check passed. This one only has to pass before main is pushed." >&2
-                exit 1
-              fi
-              if [ ''${#failed[@]} -gt 0 ]; then
-                echo "These checks failed: ''${failed[*]}" >&2
-                exit 1
-              fi
-              echo "Every check passed."
-            '';
+            text =
+              if checks == null then
+                ''
+                  echo "Release checks need a complete nix/archives.json in place of nix/programs.json." >&2
+                  exit 1
+                ''
+              else
+                ''
+                  failed=()
+                  for name in ${lib.escapeShellArgs (checks ++ [ "finished-programs" ])}; do
+                    echo "== $name"
+                    nix --extra-experimental-features "nix-command flakes" build --no-link --print-build-logs "$@" \
+                      ".#checks.${system}.$name" || failed+=("$name")
+                  done
+                  if [ "''${failed[*]}" = finished-programs ]; then
+                    echo "Every other check passed. This one only has to pass before main is pushed." >&2
+                    exit 1
+                  fi
+                  if [ ''${#failed[@]} -gt 0 ]; then
+                    echo "These checks failed: ''${failed[*]}" >&2
+                    exit 1
+                  fi
+                  echo "Every check passed."
+                '';
           }
         );
       };
@@ -334,8 +363,13 @@ in
       settings = import ./checks/settings.nix {
         listing =
           listed:
-          ((import ./. { inherit inputs listed; }).lib.fromFolder ./checks/folders/amber)
-          .nixosConfigurations.doma.config;
+          (
+            (import ./. {
+              inherit inputs listed;
+              archives = null;
+            }).lib.fromFolder
+              ./checks/folders/amber
+          ).nixosConfigurations.doma.config;
         pkgs = pkgsFor.${system};
         inherit nixosSystem fromFolder;
         inherit (buildFor.${system}) finished onDemand;
@@ -380,9 +414,10 @@ in
       };
       finished-programs = import ./checks/programs.nix {
         pkgs = pkgsFor.${system};
-        inherit (buildFor.${system}) finished;
+        inherit (buildFor.${system}) finished artifacts;
         listed = listed.${system} or null;
       };
+      program-archives = import ./checks/program-archives.nix { pkgs = pkgsFor.${system}; };
       printer-models = import ./checks/printer-models.nix { pkgs = pkgsFor.${system}; };
       firmware = import ./checks/firmware.nix {
         pkgs = pkgsFor.${system};
@@ -415,16 +450,19 @@ in
     }
     // lib.optionalAttrs (system == "x86_64-linux") {
       # The packages of Try Doma, with a file that is no image.
-      try-doma = tryDoma system (
-        pkgsFor.${system}.runCommand "no-image" { } "mkdir $out && head -c 5000 /dev/zero > $out/doma.iso"
-      );
+      try-doma =
+        tryDoma system
+          (if shipsTry system then buildFor.${system}.try else buildFor.${system}.doma-quick.try)
+          (
+            pkgsFor.${system}.runCommand "no-image" { } "mkdir $out && head -c 5000 /dev/zero > $out/doma.iso"
+          );
     }
   );
 
   devShells = forEach (system: {
     default = import ./shell.nix {
       pkgs = pkgsFor.${system};
-      build = buildFor.${system};
+      build = sourceFor.${system};
     };
   });
 

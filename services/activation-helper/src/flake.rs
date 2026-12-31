@@ -49,7 +49,16 @@ const SECRETS_LIST: &str = "secrets.json";
 const APART: &str = "apps-apart";
 /// Names in the folder that are the generator's own.
 pub(crate) const SERVER: &str = "folder-server";
-const OWN: [&str; 6] = ["flake.nix", LOCK, "hardware.json", SECRETS, APART, SERVER];
+const OWN: [&str; 8] = [
+    "flake.nix",
+    LOCK,
+    "hardware.json",
+    SECRETS,
+    APART,
+    SERVER,
+    crate::folder::PROGRAM_DIR,
+    crate::folder::BOOT_INPUTS,
+];
 /// Where a lock file says that the frozen source of a Doma build is. Nobody looks there: it is in the store by then.
 const FROZEN: &str = "/doma-source";
 
@@ -366,6 +375,22 @@ fn lock(snapshot: &Path, source: Option<&Path>) -> Result<Vec<u8>> {
     Ok(lock)
 }
 
+/// The profile can move to newer packages independently of Doma. The helper
+/// itself wrote both frozen source pins, hashing the whole tree, including
+/// Doma's own flake.lock and all Cargo inputs.
+pub(crate) fn same_frozen_source(installed: &[u8], next: &[u8]) -> bool {
+    fn pin(bytes: &[u8]) -> Option<Value> {
+        let lock = Lock::parse(bytes).ok()?;
+        let locked = &lock.nodes.get(lock.build().ok()?)?["locked"];
+        let hash = locked["narHash"].as_str()?.strip_prefix("sha256-")?;
+        (locked["type"] == "path"
+            && locked["path"] == FROZEN
+            && BASE64.decode(hash).ok()?.len() == 32)
+            .then(|| locked.clone())
+    }
+    pin(installed).is_some_and(|source| pin(next).as_ref() == Some(&source))
+}
+
 /// A lock file in the format of Nix: a graph of inputs, each a node with a name.
 struct Lock {
     nodes: Map<String, Value>,
@@ -654,6 +679,26 @@ mod tests {
                 graphics: vec![CODE.into()],
                 ..Hardware::default()
             },
+        }
+    }
+
+    #[test]
+    fn a_snapshot_cannot_supply_the_folder_programs_or_the_boot_fingerprint() {
+        let folder = Try::new();
+        for name in [
+            SERVER,
+            crate::folder::PROGRAM_DIR,
+            crate::folder::BOOT_INPUTS,
+        ] {
+            fs::write(folder.snapshot().join(name), CODE).unwrap();
+        }
+        let flake = folder.write().unwrap();
+        for name in [
+            SERVER,
+            crate::folder::PROGRAM_DIR,
+            crate::folder::BOOT_INPUTS,
+        ] {
+            assert!(!flake.folder().join(name).exists());
         }
     }
 
@@ -968,6 +1013,33 @@ mod tests {
             assert_ne!(bad, text, "{from}");
             assert!(Passwords::from_json(bad.as_bytes()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn only_the_profile_package_set_can_move_without_another_folder_build() {
+        let folder = Try::new();
+        let source = folder.source();
+        fs::write(source.join("flake.nix"), "{ }").unwrap();
+        let bytes = || serde_json::to_vec(&folder.lock().unwrap()).unwrap();
+        let original = bytes();
+        let mut profile = profile_lock();
+        profile["nodes"]["nixpkgs"]["locked"]["rev"] = json!("2".repeat(40));
+        folder.set("flake.lock", Some(&profile));
+        let updated = bytes();
+        assert_ne!(original, updated);
+        assert!(same_frozen_source(&original, &updated));
+        fs::write(source.join("other.rs"), "changed").unwrap();
+        assert!(!same_frozen_source(&original, &bytes()));
+        fs::remove_file(source.join("other.rs")).unwrap();
+        folder.set("doma-source/flake.lock", Some(&build_lock()));
+        assert!(!same_frozen_source(&original, &bytes()));
+        assert!(!same_frozen_source(b"broken", b"broken"));
+        let mut wrong: Value = serde_json::from_slice(&original).unwrap();
+        wrong["nodes"]["doma"]["locked"]["path"] = json!("/another-folder");
+        assert!(!same_frozen_source(
+            &serde_json::to_vec(&wrong).unwrap(),
+            &updated
+        ));
     }
 
     #[test]

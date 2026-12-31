@@ -64,6 +64,16 @@ pub fn inside(system: &Path) -> Option<Set> {
 /// as the system. A missing set, including on an older helper, must stop the
 /// update before the ordinary app jobs can try to build it or drop an app.
 pub(crate) fn from_folder(places: &Places, system: &Path, apps: &[String]) -> Result<Set> {
+    let (maker, set) = checked_folder(system, apps)?;
+    if known(places, &maker, apps).as_ref() != Some(&set) {
+        keep(places, &key(&maker, apps), &set)?;
+    }
+    is_made(places, &maker, apps, &set)?;
+    Ok(set)
+}
+
+/// Inspect the set before a trial, without registering any of its apps yet.
+pub(crate) fn checked_folder(system: &Path, apps: &[String]) -> Result<(PathBuf, Set)> {
     let missing = || {
         Failure::new(
             "build-failed",
@@ -77,11 +87,7 @@ pub(crate) fn from_folder(places: &Places, system: &Path, apps: &[String]) -> Re
     if set.in_system != in_system || set.apps != others {
         return Err(missing());
     }
-    if known(places, &maker, apps).as_ref() != Some(&set) {
-        keep(places, &key(&maker, apps), &set)?;
-    }
-    is_made(places, &maker, apps, &set)?;
-    Ok(set)
+    Ok((maker, set))
 }
 
 /// `doma/apps.json` in a set: which apps it was made for.
@@ -578,6 +584,23 @@ mod tests {
         }
         // What comes later isn't in there.
         assert_eq!(wait(waits.ask(), true), (true, 3));
+    }
+
+    #[test]
+    fn trying_a_guarded_folder_set_cannot_publish_it() {
+        let here = Here::new();
+        let system = &here.places.system;
+        let set = here.set("trial", &["firefox"], &[]);
+        std::fs::create_dir_all(system.join("doma")).unwrap();
+        std::fs::write(system.join(MAKER), "").unwrap();
+        symlink(&set.path, system.join(INSIDE)).unwrap();
+        let apps = set.asked();
+        assert!(checked_folder(system, &[]).is_err());
+        let (maker, checked) = checked_folder(system, &apps).unwrap();
+        assert_eq!(checked, set);
+        assert!(known(&here.places, &maker, &apps).is_none());
+        assert!(lines(&here.places).is_empty());
+        assert!(present(&here.places).is_none());
     }
 
     #[test]

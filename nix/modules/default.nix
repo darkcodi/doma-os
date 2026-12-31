@@ -61,15 +61,18 @@
   ];
 
   doma.build = builds.${pkgs.stdenv.hostPlatform.system};
+  doma.artifacts = config.doma.build.artifacts.downloads or null;
   doma.package = lib.mkDefault (
     if config.doma.heic then config.doma.build.doma else config.doma.build.without-heic
   );
   doma.finished =
     let
       programs = listed.${pkgs.stdenv.hostPlatform.system} or null;
+      inherit (config.doma) package;
       # Those of `finished` in `../package.nix` that are in this system. An image has no dialog for a passphrase, for example.
       needs = [
-        config.doma.package
+        # A patch is put together locally after the old helper has checked its complete base.
+        package.archiveBase or package
       ]
       # The program draws the name of the computer when the system is built.
       ++ lib.optionals config.boot.plymouth.enable (
@@ -80,7 +83,13 @@
       ++ lib.optional config.doma.guard.asksForRoot config.doma.build.sudoGate;
       name = builtins.unsafeDiscardStringContext;
     in
-    if programs == null then
+    # A 0.2.6 helper must not preflight these local assembly plans as downloads
+    # from its NAR cache. Their inputs are pinned and checked by the chosen source.
+    if config.doma.build.artifacts or null != null then
+      null
+    else if package ? archiveBase && programs == null then
+      throw "An archive update needs the checked base in nix/programs.json."
+    else if programs == null then
       null
     else
       {
@@ -89,19 +98,21 @@
           plan = name program.drvPath;
           path = name program.outPath;
         }) needs;
-      };
-  # What a first profile pins its versions with. A system that was made from a folder has the lock file of that one.
-  doma.recorded."flake.lock" = lib.mkDefault (
-    builtins.toFile "flake.lock" (
-      import ../lock.nix {
-        inherit lib;
-        inherit (inputs) self;
       }
-    )
-  );
-
-  # What the programs of this Doma were built with, for `doma hit`. Each version of the system on the disk keeps its own.
-  doma.recorded."Cargo.lock" = ../../Cargo.lock;
+      // lib.optionalAttrs (package ? archiveBase) { inherit (package) archives; };
+  # What a first profile pins its versions with. A system that was made from a folder has the lock file of that one.
+  doma.recorded = (config.doma.build.artifacts.recorded or { }) // {
+    # What the programs of this Doma were built with, for `doma hit`. Each version of the system on the disk keeps its own.
+    "Cargo.lock" = ../../Cargo.lock;
+    "flake.lock" = lib.mkDefault (
+      builtins.toFile "flake.lock" (
+        import ../lock.nix {
+          inherit lib;
+          inherit (inputs) self;
+        }
+      )
+    );
+  };
 
   # An installed computer has to be able to work out its next version without a network.
   doma.sources = lib.unique (
@@ -109,5 +120,6 @@
     ++ [ inputs.self.outPath ]
     # These are others as soon as the owner has updated the packages.
     ++ lib.attrValues own
+    ++ lib.optional (config.doma.package ? archiveBase) config.doma.build.archiveSource
   );
 }

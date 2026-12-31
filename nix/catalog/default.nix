@@ -8,6 +8,7 @@
 # by itself (`crates/updates`). When `flake.lock` moves in this repository, `nix/catalog/update.sh` follows it.
 {
   pkgs,
+  runCommand ? pkgs.runCommand,
   # The program `doma-catalog`. It is in the workspace, so whoever has built that can pass it on.
   program ? pkgs.callPackage ./program.nix { },
 }:
@@ -28,7 +29,7 @@ let
     "nixos-unstable-unfree"
   ];
 
-  pictures = pkgs.runCommand "doma-app-pictures" { } (
+  pictures = runCommand "doma-app-pictures" { } (
     ''
       mkdir $out
     ''
@@ -38,7 +39,7 @@ let
     '') sections
   );
 in
-pkgs.runCommand "doma-catalog.bin"
+runCommand "doma-catalog.bin"
   {
     packages = pkgs.fetchurl { inherit (sources.nixpkgs.packages) url hash; };
     nativeBuildInputs = [ program ];

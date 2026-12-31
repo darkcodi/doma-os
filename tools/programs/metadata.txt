@@ -1,0 +1,12 @@
+README.md
+AGENTS.md
+nix/archives.json
+nix/released.nix
+nix/starter/doma.toml
+nix/starter/setup.json
+docs/
+design/
+tools/programs/
+apps/calculator/tests/
+apps/mail/tests/
+crates/mail/tests/

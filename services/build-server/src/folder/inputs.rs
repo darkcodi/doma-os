@@ -1,7 +1,5 @@
-//! Only the files read by the installed packaging recipe. In particular a
-//! non-Git source may also contain a real profile, keys and build products.
-//! Unknown inputs cannot be substituted silently: Nix must derive the same
-//! output paths on the two computers.
+//! The frozen Rust workspace only. A non-Git checkout can also contain
+//! profiles, keys, private Cargo configuration and old build products.
 
 use super::*;
 use crate::files::Index;

@@ -19,16 +19,9 @@ pub(crate) struct Listed {
     needs: Vec<Need>,
     /// What can be downloaded, by its path in the store.
     programs: BTreeMap<PathBuf, Program>,
-    /// Only present when the helper requested the build server recipe.
-    pub server: Option<Server>,
-}
-
-/// The only information from the local evaluation that goes to the build server.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
-pub(crate) struct Server {
-    pub system: String,
-    pub heic: bool,
-    pub outputs: Vec<PathBuf>,
+    /// A patch is assembled locally, after checking the finished programs of its base.
+    /// The previous format has no such field. Even an empty list still needs its base.
+    archives: Option<Archives>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -41,6 +34,47 @@ struct Need {
 #[serde(rename_all = "camelCase")]
 struct Program {
     nar_hash: String,
+}
+
+/// A fixed-output download and the program made from it, both from the evaluated source.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Archive {
+    path: PathBuf,
+    program: PathBuf,
+    file_size: u64,
+}
+
+/// Fixed-output downloads. A complete release has no NAR base. Folder
+/// assembly uses the same local recipes and an empty list of downloads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct Archives(Vec<Archive>);
+
+impl Archives {
+    pub fn check(&self, places: &Places) -> Result<()> {
+        for archive in &self.0 {
+            places.in_store(&archive.path)?;
+            places.in_store(&archive.program)?;
+            if !(1..=536_870_912).contains(&archive.file_size) {
+                return Err(Error::build("The size of a program download is invalid."));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Nix lists these as builds in a dry run. A previous download or its unpacked program suffices.
+    pub fn bytes(&self) -> u64 {
+        self.0
+            .iter()
+            .filter(|archive| !archive.path.exists() && !archive.program.exists())
+            .map(|archive| archive.file_size)
+            .sum()
+    }
 }
 
 /// What Nix knows about a path that is in the store.
@@ -66,7 +100,29 @@ impl Listed {
         for path in needs.chain(self.programs.keys()) {
             places.in_store(path)?;
         }
+        if let Some(archives) = &self.archives {
+            if self.needs.is_empty() || !self.names_all() {
+                return Err(Self::missing_base());
+            }
+            archives.check(places)?;
+        }
         Ok(())
+    }
+
+    pub fn patched(&self) -> bool {
+        self.archives.is_some()
+    }
+
+    pub fn missing_base() -> Error {
+        Error::build("The finished programs for this update are missing.")
+    }
+
+    pub fn different_base() -> Error {
+        Error::build("The programs on this computer don't match this update.")
+    }
+
+    pub fn archive_bytes(&self) -> u64 {
+        self.archives.as_ref().map_or(0, Archives::bytes)
     }
 
     /// Whether the source says what each of the programs has to be. If not, it was changed after they were packed.
@@ -89,26 +145,39 @@ impl Listed {
         self.programs.keys().map(PathBuf::as_path)
     }
 
-    /// A matching published hash still counts when the selected server
-    /// sends this path. Check it before letting the new file into the store.
+    /// A matching published hash still counts for a locally built patch base.
     pub fn matches(&self, path: &Path, nar_hash: &str) -> bool {
         self.programs
             .get(path)
             .is_none_or(|program| program.nar_hash == nar_hash)
     }
 
-    /// The paths that were downloaded and aren't what the source says. A program that was built here can differ from the
-    /// packed one, because not every program is the same each time it is made.
-    pub fn wrong<'a>(&self, known: &'a BTreeMap<PathBuf, Option<Known>>) -> Vec<&'a Path> {
-        let is_wrong = |path: &Path, known: &Known| {
-            let named = self.programs.get(path);
-            !known.ultimate && named.is_none_or(|named| named.nar_hash != known.nar_hash)
-        };
-        known
-            .iter()
-            .filter(|(path, known)| known.as_ref().is_some_and(|known| is_wrong(path, known)))
-            .map(|(path, _)| path.as_path())
-            .collect()
+    /// Bad downloads to refuse and remove. A patch needs the exact base, even
+    /// for locally built programs behind its links. Never delete a local build.
+    pub fn wrong<'a>(&self, known: &'a BTreeMap<PathBuf, Option<Known>>) -> Result<Vec<&'a Path>> {
+        if self.patched()
+            && self
+                .needs()
+                .any(|(_, path)| !matches!(known.get(path), Some(Some(_))))
+        {
+            return Err(Self::missing_base());
+        }
+        let mut wrong = Vec::new();
+        for (path, info) in known {
+            let Some(info) = info else { continue };
+            if info.ultimate {
+                if self.patched() && !self.matches(path, &info.nar_hash) {
+                    return Err(Self::different_base());
+                }
+            } else if self
+                .programs
+                .get(path)
+                .is_none_or(|named| named.nar_hash != info.nar_hash)
+            {
+                wrong.push(path.as_path());
+            }
+        }
+        Ok(wrong)
     }
 }
 
@@ -154,6 +223,7 @@ mod tests {
         let known = format!(r#"{{"{path}": {known}}}"#);
         listed(DOMA)
             .wrong(&serde_json::from_str(&known).unwrap())
+            .unwrap()
             .len()
     }
 

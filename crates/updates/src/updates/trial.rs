@@ -111,6 +111,24 @@ pub async fn try_out(
     compile: bool,
     watch: &dyn Watch,
 ) -> Result<Tried, Error> {
+    try_with_folder(bench, found, compile, watch, async |_| {
+        Err(Error::Failed(
+            "This Doma folder needs the activation helper to try new packages.".into(),
+        ))
+    })
+    .await
+}
+
+/// A package update on a Cargo Folder needs the same guarded assembly as a
+/// settings change. Only the profile service can ask the activation helper.
+/// Try the resulting apps before anything is written into the profile.
+pub async fn try_with_folder(
+    bench: &Bench<'_>,
+    found: &super::Found,
+    compile: bool,
+    watch: &dyn Watch,
+    prepare: impl AsyncFnOnce(&Snapshot) -> Result<(PathBuf, PathBuf), Error>,
+) -> Result<Tried, Error> {
     let proposal = found
         .candidate()
         .ok_or_else(|| Error::Refused("Everything is up to date.".into()))?;
@@ -119,6 +137,18 @@ pub async fn try_out(
     let frozen = freeze(bench, proposal, &folder.0);
     let (snapshot, flake) = frozen.await?;
     stop(watch)?;
+    if snapshot.build_folder.is_some() {
+        let marker = snapshot
+            .folder
+            .join(doma_snapshot::DOMA_SOURCE)
+            .join("nix/archives/artifacts.nix");
+        if marker.try_exists().map_err(Error::io(&marker))?
+            || bench.running.join("doma/folder-programs").is_dir()
+        {
+            let (system, set) = prepare(&snapshot).await?;
+            return check(bench, snapshot, system, Some(set), watch).await;
+        }
+    }
     let plan = bench.nix.evaluate_with_apps(&flake).await;
     let plan = plan.map_err(of_nix)?;
     stop(watch)?;
@@ -159,6 +189,16 @@ pub async fn try_out(
         }
         None => None,
     };
+    check(bench, snapshot, system, set, watch).await
+}
+
+async fn check(
+    bench: &Bench<'_>,
+    snapshot: Snapshot,
+    system: PathBuf,
+    set: Option<PathBuf>,
+    watch: &dyn Watch,
+) -> Result<Tried, Error> {
     stop(watch)?;
     let nix = bench.nix.places.nix.join("nix");
     let new: Vec<PathBuf> = [Some(system.clone()), set.clone()]

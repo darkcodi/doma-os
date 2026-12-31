@@ -18,9 +18,10 @@ const MAX_TESTS: usize = 100_000;
 #[derive(Default)]
 pub(crate) struct Output {
     pub report: Report,
-    files: BTreeMap<PathBuf, bool>,
+    pub(crate) registry: crate::seed::Units,
+    files: BTreeMap<PathBuf, (bool, Option<bool>)>,
     libraries: BTreeMap<PathBuf, PathBuf>,
-    finished: bool,
+    pub(crate) finished: bool,
     suite: String,
     progress: progress::Progress,
     nextest_suites: BTreeMap<(String, String, String), usize>,
@@ -164,6 +165,7 @@ impl Output {
             && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
             && let Some(reason) = value["reason"].as_str()
         {
+            self.registry.message(&value);
             match reason {
                 "compiler-artifact" => self.artifact(request, &value),
                 "build-finished" => self.finished = true,
@@ -243,7 +245,10 @@ impl Output {
             if (binary && (public || request.no_run))
                 || (library && (public || name.extension().is_some_and(|s| s == "so")))
             {
-                self.files.insert(name.to_path_buf(), binary);
+                self.files.insert(
+                    name.to_path_buf(),
+                    (binary, message["profile"]["debug_assertions"].as_bool()),
+                );
             } else if !public
                 && !request.tests
                 && !request.release
@@ -354,16 +359,24 @@ impl Output {
                     .filter_map(Value::as_u64)
                     .fold(0u64, u64::saturating_add)
             };
-            self.report.cache_hits = count("cache_hits");
-            self.report.cache_misses = count("cache_misses");
-            self.report.cache_bypasses = stats["non_cacheable_compilations"].as_u64().unwrap_or(0);
+            self.report.cache_hits = self.report.cache_hits.saturating_add(count("cache_hits"));
+            self.report.cache_misses = self
+                .report
+                .cache_misses
+                .saturating_add(count("cache_misses"));
+            self.report.cache_bypasses = self
+                .report
+                .cache_bypasses
+                .saturating_add(stats["non_cacheable_compilations"].as_u64().unwrap_or(0));
         }
     }
 
     pub fn artifacts(&mut self, target: &Path, timings: bool) -> Vec<Artifact> {
         if timings {
-            self.files
-                .insert(PathBuf::from("cargo-timings/cargo-timing.html"), false);
+            self.files.insert(
+                PathBuf::from("cargo-timings/cargo-timing.html"),
+                (false, None),
+            );
         }
         let mut artifacts = Vec::new();
         for (relative, source) in std::mem::take(&mut self.libraries) {
@@ -372,16 +385,18 @@ impl Output {
                     relative,
                     source: Some(source),
                     executable: false,
+                    debug_assertions: None,
                 });
             }
         }
         artifacts.extend(std::mem::take(&mut self.files).into_iter().filter_map(
-            |(relative, executable)| {
+            |(relative, (executable, debug_assertions))| {
                 regular(target, &relative)?;
                 Some(Artifact {
                     relative,
                     source: None,
                     executable,
+                    debug_assertions,
                 })
             },
         ));
@@ -407,6 +422,38 @@ impl Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn folder_preserves_cargos_actual_debug_assertions_for_each_executable() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let target = root.path().join("target");
+        std::fs::create_dir_all(target.join("debug"))?;
+        std::fs::write(root.path().join("Cargo.toml"), "[workspace]")?;
+        let request = Request::parse(&crate::Job {
+            workspace: root.path().into(),
+            target: target.clone(),
+            args: vec!["build".into()],
+            ..Default::default()
+        })?;
+        let mut output = Output::default();
+        for (name, debug) in [("a", Some(false)), ("b", Some(true)), ("c", None)] {
+            std::fs::write(target.join("debug").join(name), b"executable")?;
+            let message = serde_json::json!({
+                "target":{"kind":["bin"],"name":name},
+                "profile":{"debug_assertions":debug},
+                "executable":format!("/target/debug/{name}"),
+            });
+            output.artifact(&request, &message);
+        }
+        let programs = output.artifacts(&target, false);
+        assert_eq!(
+            programs
+                .iter()
+                .map(|item| item.debug_assertions)
+                .collect::<Vec<_>>(),
+            [Some(false), Some(true), None]
+        );
+        Ok(())
+    }
 
     #[test]
     fn test_reports_preserve_outcomes_and_never_invent_durations() {

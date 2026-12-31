@@ -85,6 +85,8 @@ impl Record {
             ("Building", "crate" | "crates") => "Compiling",
             ("Building", "package" | "packages") => "Building",
             ("Testing", "test" | "tests") => "Testing",
+            ("Returning files", "file" | "files") => "Returning files",
+            ("Saving the results", "file" | "files") => "Saving the results",
             _ => return None,
         };
         let (done, total) = (done.parse().ok()?, total.parse().ok()?);
@@ -115,12 +117,20 @@ fn valid_id(id: &str) -> bool {
 
 fn start_time(pid: u32) -> Option<u64> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    stat.rsplit_once(") ")?
-        .1
-        .split_ascii_whitespace()
-        .nth(19)?
-        .parse()
-        .ok()
+    live_start_time(&stat)
+}
+
+fn live_start_time(stat: &str) -> Option<u64> {
+    // Linux sets PF_EXITING before closing the running marker. At that last
+    // notification the launcher can still have a PID and even be in state R.
+    // Waiting for a zombie or for /proc to disappear would miss the exit.
+    const PF_EXITING: u32 = 0x0000_0004;
+    let mut fields = stat.rsplit_once(") ")?.1.split_ascii_whitespace();
+    let flags = fields.nth(6)?.parse::<u32>().ok()?; // field 9
+    if flags & PF_EXITING != 0 {
+        return None;
+    }
+    fields.nth(12)?.parse().ok() // field 22
 }
 
 fn channel(folder: &Path, id: &str) -> Result<SocketAddr> {
@@ -473,6 +483,20 @@ impl Recorder {
         self.save()
     }
 
+    pub(crate) fn file_progress(&mut self, stage: &str, done: usize, total: usize) -> Result<()> {
+        // The record already contains Cargo's full report. Coalesce quick
+        // copies, with no timer and no delay at either end of the transfer.
+        let last = u128::from(self.record.elapsed_ms);
+        if done == 0
+            || done == total
+            || self.start.elapsed().as_millis().saturating_sub(last) >= 250
+        {
+            let unit = if total == 1 { "file" } else { "files" };
+            self.stage(&format!("{stage} · {done} of {total} {unit}"))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn finish(&mut self, status: i32) -> Result<()> {
         self.record.usage = None;
         self.record.usage_updated_ms = None;
@@ -498,6 +522,58 @@ impl Drop for Recorder {
 mod tests {
     use super::*;
     use std::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn a_launcher_closing_its_files_is_already_interrupted() {
+        let stat = |flags| format!("5 (cargo) R 1 2 3 4 5 {flags} 0 0 0 0 0 0 0 0 0 0 0 0 789 0");
+        assert_eq!(live_start_time(&stat(0x400000)), Some(789));
+        assert_eq!(live_start_time(&stat(0x400004)), None);
+    }
+
+    #[test]
+    fn an_interrupted_launcher_leaves_the_live_list_before_it_is_reaped() -> Result<()> {
+        use rustix::event::Timespec;
+        use rustix::process::{Pid, PidfdFlags, pidfd_open};
+        use std::process::{Command, Stdio};
+
+        let dir = tempfile::tempdir()?;
+        let state = State::new(dir.path().join("state"), dir.path().join("cache"));
+        let running = state.history_dir().join("running");
+        private(&running)?;
+        let id = "a".repeat(32);
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(File::create_new(running.join(&id))?)
+            .spawn()?;
+        let ended = pidfd_open(Pid::from_child(&child), PidfdFlags::empty())?;
+        let job = Record {
+            id: id.clone(),
+            owner_pid: child.id(),
+            owner_start: start_time(child.id()),
+            stage: "Building · 68 of 70 crates".into(),
+            usage: Some(Usage::default()),
+            ..Record::default()
+        };
+        let path = state.history_dir().join(format!("{id}.json"));
+        fs::write(path, serde_json::to_vec(&job)?)?;
+        assert_eq!(state.running()?.len(), 1);
+        child.kill()?;
+        let timeout = Timespec {
+            tv_sec: 5,
+            tv_nsec: 0,
+        };
+        let mut fds = [PollFd::new(&ended, PollFlags::IN)];
+        assert_eq!(poll(&mut fds, Some(&timeout))?, 1);
+        // Keep the PID in /proc until both the tray and monitor have read it.
+        let live = state.running()?;
+        let record = state.record(&id)?.unwrap();
+        child.wait()?;
+        assert!(live.is_empty());
+        assert_eq!(record.stage, "Interrupted");
+        assert_eq!(record.status, Some(130));
+        assert!(record.usage.is_none());
+        Ok(())
+    }
 
     #[test]
     fn the_monitor_only_opens_bounded_regular_log_files() -> Result<()> {
