@@ -18,6 +18,7 @@ impl Outside for Nobody {
     fn site(&mut self, _: String, _: &mut Cx<News>) {}
     fn start(&mut self, _: crate::part::OtherApp, _: &mut Cx<Msg>) {}
     fn app(&mut self, _: &'static str, _: &mut Cx<News>) {}
+    fn read_profile(&mut self, _: &mut Cx<News>) {}
 }
 
 /// Three keys: a usual one, one with a passphrase, and one that sits in a security key.
@@ -64,8 +65,13 @@ impl Mover for Folder {
         Ok(Moved {
             file_is_gone: !self.waits,
             waits_for_words: self.waits,
+            is_untried: false,
             said: "github.com has let it in.".into(),
         })
+    }
+
+    fn take_away(&self, _: &mut Client, _: usize) -> Result<Moved, String> {
+        Err("There is nothing to take away.".into())
     }
 }
 
@@ -136,6 +142,71 @@ fn a_key_after_the_other_moves_in() {
     picture(&mut app, "move-in-done");
 }
 
+/// No server knows the key, so nobody has shown that it works out of Doma Keys.
+struct NobodyKnowsIt;
+
+impl Mover for NobodyKnowsIt {
+    fn found(&self) -> Vec<Found> {
+        vec![Found {
+            file: "~/.ssh/id_rsa".into(),
+            name: "id_rsa".into(),
+            ..Found::default()
+        }]
+    }
+
+    fn move_in(&self, _: &mut Client, _: usize, _: Option<Secret>) -> Result<Moved, String> {
+        Ok(Moved {
+            file_is_gone: false,
+            waits_for_words: false,
+            is_untried: true,
+            said: "The key is in Doma Keys. No server knows this key: git.example. So nobody has tried it from there, and ~/.ssh/id_rsa stays, \
+                   too."
+                .into(),
+        })
+    }
+
+    fn take_away(&self, _: &mut Client, _: usize) -> Result<Moved, String> {
+        Ok(Moved {
+            file_is_gone: true,
+            waits_for_words: false,
+            is_untried: false,
+            said: "~/.ssh/id_rsa is gone, and ~/.ssh/id_rsa.pub stays for your settings.".into(),
+        })
+    }
+}
+
+#[test]
+fn a_key_that_nobody_could_try_keeps_its_file_until_somebody_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = Fake::with_content();
+    keys.serve(&folder.path().join("owner"), Role::Window)
+        .unwrap();
+    part::at(&folder.path().join("owner"));
+    let mut app = Harness::new(APP, |start, cx| {
+        let mut app = Keys::with(Nobody, start, cx);
+        app.has_part(with(Arc::new(NobodyKnowsIt)), cx);
+        app
+    });
+    app.wait_until("it is found", |app| {
+        app.activate_window(KEY);
+        app.has("move-in.key.0")
+    });
+    assert!(!app.has("move-in.take-away"));
+    app.click("move-in.move");
+    app.wait_until("it is in", |app| app.has("move-in.take-away"));
+    picture(&mut app, "move-in-untried");
+    assert_eq!(
+        app.node("move-in.key.0").value.as_deref(),
+        Some("In Doma Keys, and still in its file")
+    );
+    app.click("move-in.take-away");
+    app.wait_until("the file is gone", |app| !app.has("move-in.take-away"));
+    assert_eq!(
+        app.node("move-in.key.0").value.as_deref(),
+        Some("It is in Doma Keys")
+    );
+}
+
 #[test]
 fn before_the_words_the_file_stays_and_the_button_leads_to_them() {
     let (_folder, mut app) = open(true);
@@ -168,10 +239,15 @@ impl Mover for TwoClosed {
             true => Ok(Moved {
                 file_is_gone: true,
                 waits_for_words: false,
+                is_untried: false,
                 said: String::new(),
             }),
             false => Err("This isn't the passphrase of the key.".into()),
         }
+    }
+
+    fn take_away(&self, _: &mut Client, _: usize) -> Result<Moved, String> {
+        Err("There is nothing to take away.".into())
     }
 }
 
