@@ -141,7 +141,7 @@ pub use content::{Opened, Replace, Secret};
 pub use disk::is_leftover;
 pub use drawer::{COMPUTER, Drawer, InMemory, TRUSTS};
 pub use error::{Error, Result};
-pub use keys::{add_keys, merge_keys};
+pub use keys::{add_keys, is_usable, merge_keys};
 pub use place::{For, describe, is_secret};
 pub use recovery::RecoveryKey;
 pub use sign::{Circle, GitKey, names_on};

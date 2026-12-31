@@ -492,3 +492,159 @@ fn a_computer_that_forgot_whom_to_trust_trusts_nobody() {
     assert_eq!(desktop.password("bank").unwrap(), b"first");
     assert_eq!(desktop.secrets.computers().unwrap(), ["desktop", "laptop"]);
 }
+
+/// Whatever is on the list as removed stays in the memory of a computer for good. Everybody with the repository can write there, so with a new
+/// list each day that memory would grow until nobody can read it any more, also after an earlier list is back.
+#[test]
+fn nobody_with_the_repository_can_fill_what_a_computer_remembers() {
+    let mut host = Host::default();
+    let (mut desktop, laptop) = two(&mut host);
+    let good = desktop.repository();
+    let mut nas = Computer::new("nas");
+    desktop.let_in(&mut nas, &mut host);
+    let with_nas = desktop.repository();
+    for round in 0..8 {
+        let mut keys = table(&with_nas);
+        let junk = (0..4_500).map(|at| format!("{:032x}", round * 10_000 + at).into());
+        keys.insert("removed".into(), Value::Array(junk.collect()));
+        desktop.put(KEYS, toml::to_string(&keys).unwrap().as_bytes());
+        assert_eq!(desktop.password("bank").unwrap(), b"first");
+    }
+    // A key that this computer knew is remembered all the same.
+    desktop.set_repository(&with_nas);
+    laptop.set_repository(&with_nas);
+    laptop.secrets.remove_computer("nas").unwrap();
+    desktop.set_repository(&laptop.repository());
+    assert_eq!(desktop.secrets.computers().unwrap(), ["desktop", "laptop"]);
+    desktop.set_repository(&with_nas);
+    desktop.restart();
+    assert_eq!(desktop.secrets.computers().unwrap(), ["desktop", "laptop"]);
+    assert_eq!(desktop.password("bank").unwrap(), b"first");
+
+    desktop.set_repository(&good);
+    assert_eq!(desktop.secrets.computers().unwrap(), ["desktop", "laptop"]);
+}
+
+/// Each signature is compared with each name that a computer had, and with each key. A list below a megabyte could keep the profile service busy for
+/// hours.
+#[test]
+fn a_list_with_far_too_many_signatures_doesnt_take_long() {
+    let mut host = Host::default();
+    let (desktop, _laptop) = two(&mut host);
+    let good = desktop.repository();
+    let mut keys = table(&good);
+    let entry = keys["computers"]["laptop"].as_table_mut().unwrap();
+    let signature = entry["proofs"][0].as_str().unwrap()[..64].to_owned();
+    let proofs = (0..4_000).map(|at| format!("{signature}{at:060x}0000").into());
+    entry.insert("proofs".into(), Value::Array(proofs.collect()));
+    let names = (0..4_000).map(|at| format!("n{at}").into());
+    entry.insert("formerly".into(), Value::Array(names.collect()));
+    // Not the key that this computer knows, or it wouldn't have to look at any signature.
+    let other = evil("laptop").repository();
+    entry.insert(
+        "key".into(),
+        table(&other)["computers"]["laptop"]["key"].clone(),
+    );
+    let list = toml::to_string(&keys).unwrap();
+    assert!(list.len() < 1 << 20);
+    desktop.put(KEYS, list.as_bytes());
+
+    let (done, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send((desktop.secrets.access(), desktop));
+    });
+    let answer = answer.recv_timeout(std::time::Duration::from_secs(30));
+    let (access, desktop) = answer.expect("it is still looking at the signatures");
+    let error = access.unwrap_err().to_string();
+    assert!(error.contains("far too much"), "{error}");
+    assert_eq!(desktop.repository()[KEYS], list.as_bytes());
+    desktop.set_repository(&good);
+    assert_eq!(desktop.password("bank").unwrap(), b"first");
+}
+
+/// Somebody with the repository can write as many questions as they like. A computer that comes back under its old name still shows up among them.
+#[test]
+fn false_questions_dont_hide_a_computer_that_was_installed_again() {
+    let mut host = Host::default();
+    let (mut desktop, _laptop) = two(&mut host);
+    let mut again = Computer::new("laptop");
+    again.get_changes(&host);
+    let code = again.secrets.ask("laptop").unwrap().code;
+    again.push(&mut host);
+    desktop.get_changes(&host);
+    for at in 0..12 {
+        plant(&desktop, &evil("x"), "asking", &format!("a{at}"));
+    }
+    let shown = desktop.secrets.asking().unwrap();
+    assert_eq!(shown.len(), 8);
+    assert_eq!((&*shown[0].computer, &shown[0].code), ("laptop", &code));
+    // Whoever asks for one by its name gets it, whatever else is there.
+    let last = desktop.secrets.asking_as("a9").unwrap();
+    assert_eq!((last.len(), &*last[0].computer), (1, "a9"));
+    let notices = desktop.secrets.notices().unwrap();
+    assert!(notices[0].contains("13 computers"), "{notices:?}");
+}
+
+/// One line about them, and not thousands.
+#[test]
+fn entries_that_cant_be_read_are_one_notice() {
+    let mut host = Host::default();
+    let (desktop, _laptop) = two(&mut host);
+    let mut list = String::from_utf8(desktop.repository()[KEYS].clone()).unwrap();
+    for at in 0..50 {
+        list += &format!("\n[asking.n{at}]\nkey = \"x\"\nsigner = \"y\"\n");
+    }
+    desktop.put(KEYS, list.as_bytes());
+    let notices = desktop.secrets.notices().unwrap();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains("49 more"), "{notices:?}");
+}
+
+/// Whatever somebody takes off the list or calls removed, an earlier version of it opens everything again.
+#[test]
+fn a_list_that_somebody_has_cut_down_loses_nothing() {
+    let mut host = Host::default();
+    let (desktop, laptop) = two(&mut host);
+    let good = desktop.repository();
+    for (cut, removed) in [
+        ("computers", vec![]),
+        ("recovery", vec![]),
+        ("asking", vec!["desktop", "laptop"]),
+        ("asking", vec!["laptop"]),
+    ] {
+        let mut keys = table(&good);
+        keys.remove(cut);
+        let removed = removed.into_iter().map(|name| fingerprint(&good, name));
+        keys.insert("removed".into(), Value::Array(removed.collect()));
+        let list = toml::to_string(&keys).unwrap();
+        for one in [&desktop, &laptop] {
+            one.put(KEYS, list.as_bytes());
+            let _ = one.secrets.refresh();
+            one.set_repository(&good);
+            assert_eq!(one.password("bank").unwrap(), b"first", "{cut}");
+        }
+    }
+    // Whether the owner or somebody else has removed the laptop, the list doesn't say. So they are asked once more.
+    let request = desktop.request();
+    assert_eq!(
+        (&*request.computer, request.reason),
+        ("laptop", Reason::RemovedBefore)
+    );
+    desktop.secrets.allow(&request).unwrap();
+    let secrets = &desktop.secrets;
+    secrets.encrypt_password("bank", b"new", &For::All).unwrap();
+    laptop.set_repository(&desktop.repository());
+    assert_eq!(laptop.password("bank").unwrap(), b"new");
+}
+
+/// As the list writes it, taken from what removing a computer does.
+fn fingerprint(files: &Files, name: &str) -> Value {
+    let entry = table(files)["computers"][name].clone();
+    let other = Computer::first("other").0;
+    let mut keys = table(&other.repository());
+    let list = keys["computers"].as_table_mut().unwrap();
+    list.insert(name.into(), entry);
+    other.put(KEYS, toml::to_string(&keys).unwrap().as_bytes());
+    other.secrets.remove_computer(name).unwrap();
+    table(&other.repository())["removed"][0].clone()
+}

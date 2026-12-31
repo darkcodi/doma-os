@@ -10,7 +10,7 @@
 use crate::drawer::Private;
 use crate::key::{Public, slow_digits};
 use crate::keys::{Entry, Keys};
-use crate::trust::{self, Belief, Memory};
+use crate::trust::{self, Memory};
 use crate::{Error, Result, Secrets};
 use sha2::{Digest, Sha256};
 use std::sync::{Mutex, PoisonError};
@@ -47,14 +47,6 @@ impl Secrets {
     /// Whether both sides have to say yes here.
     pub(crate) fn is_pair(&self) -> bool {
         matches!(self.private, Private::Drawer(_))
-    }
-
-    /// What a computer believes that nobody has let in yet: nothing.
-    pub(crate) fn nobody(keys: &Keys, memory: &Memory) -> Belief {
-        Belief {
-            removed: keys.removed.union(&memory.removed).cloned().collect(),
-            ..Belief::default()
-        }
     }
 
     /// The code for both screens while `public` asks under this name.

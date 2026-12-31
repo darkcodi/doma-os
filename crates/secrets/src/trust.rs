@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 
+/// So many removed keys get remembered that this computer never knew. Hundreds of computers have fewer. Without an end, everybody with the
+/// repository could make that file longer with each new list, until nobody can read it any more, and then an earlier list is no help.
+const MOST_REMOVED: usize = 4_000;
+
 /// What this computer remembers. Kept next to its private key.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
@@ -161,6 +165,8 @@ pub(crate) struct Belief {
     /// Entries that can't be read at all.
     pub unreadable: Vec<String>,
     pub removed: BTreeSet<String>,
+    /// Those among them that count only for as long as the list has them.
+    pub fleeting: BTreeSet<String>,
     /// This computer is on the list, but no longer knows whom it trusts. Then it believes nobody.
     pub forgotten: bool,
 }
@@ -170,9 +176,43 @@ impl Belief {
         self.removed.contains(&public.fingerprint())
     }
 
+    /// The owner takes this key away, so it is always remembered.
+    pub fn turn_out(&mut self, public: &Public) {
+        let fingerprint = public.fingerprint();
+        self.fleeting.remove(&fingerprint);
+        self.removed.insert(fingerprint);
+    }
+
+    /// Nobody is believed. What was removed stays removed.
+    pub fn nobody(keys: &Keys, memory: &Memory) -> Belief {
+        let known = memory.recovery.iter().chain(memory.computers.values());
+        let known: BTreeSet<String> = known
+            .filter_map(Entry::public)
+            .map(|public| public.fingerprint())
+            .collect();
+        let mut room = MOST_REMOVED.saturating_sub(memory.removed.len());
+        let is_fingerprint = |text: &str| {
+            text.len() == 32
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        };
+        let new = keys.removed.difference(&memory.removed);
+        let fleeting = new.filter(|one| {
+            let has_room = is_fingerprint(one) && room > 0;
+            room -= usize::from(has_room);
+            !has_room && !known.contains(*one)
+        });
+        Belief {
+            fleeting: fleeting.cloned().collect(),
+            removed: keys.removed.union(&memory.removed).cloned().collect(),
+            ..Belief::default()
+        }
+    }
+
     pub fn memory(&self) -> Memory {
         Memory {
-            removed: self.removed.clone(),
+            removed: self.removed.difference(&self.fleeting).cloned().collect(),
             recovery: self.recovery.as_ref().map(Entry::new),
             computers: self
                 .computers
@@ -351,9 +391,8 @@ pub(crate) fn forgotten(keys: &Keys) -> Belief {
     candidates(keys, &mut unreadable);
     Belief {
         unreadable,
-        removed: keys.removed.clone(),
         forgotten: true,
-        ..Belief::default()
+        ..Belief::nobody(keys, &Memory::default())
     }
 }
 
@@ -361,7 +400,7 @@ pub(crate) fn forgotten(keys: &Keys) -> Belief {
 pub(crate) fn judge(keys: &Keys, memory: &Memory, me: &Public) -> Belief {
     let mut unreadable = Vec::new();
     let candidates = candidates(keys, &mut unreadable);
-    let removed: BTreeSet<String> = keys.removed.union(&memory.removed).cloned().collect();
+    let mut belief = Belief::nobody(keys, memory);
     let remembered = |c: &Candidate| match c.role {
         Role::Recovery => memory.recovery.as_ref().is_some_and(|e| e.is(&c.public)),
         Role::Computer => memory
@@ -387,13 +426,8 @@ pub(crate) fn judge(keys: &Keys, memory: &Memory, me: &Public) -> Belief {
             .into_iter()
             .collect()
     };
-    let believed = reach(&candidates, signers, remembered, &removed);
-
-    let mut belief = Belief {
-        unreadable,
-        removed,
-        ..Belief::default()
-    };
+    let believed = reach(&candidates, signers, remembered, &belief.removed);
+    belief.unreadable = unreadable;
     for (candidate, believed) in candidates.iter().zip(believed) {
         if !believed {
             continue;

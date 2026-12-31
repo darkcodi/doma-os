@@ -11,7 +11,11 @@ use std::io::{Read, Write};
 pub(crate) const FILE: &str = "secrets/keys.toml";
 const SCHEMA: u32 = 1;
 /// Hundreds of computers fit. Anything larger isn't a list that Doma wrote, and would only take long to check.
-const LONGEST: u64 = 1 << 20;
+const LONGEST: usize = 1 << 20;
+/// Each signature gets compared with each name that a computer had, and with each key that this one trusts.
+const MOST_SIGNATURES: usize = 5_000;
+/// More than a computer remembers, because a list for a new repository begins with all of those.
+const MOST_REMOVED: usize = 5_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
@@ -95,10 +99,28 @@ impl Keys {
             }
         };
         let mut text = String::new();
-        file.take(LONGEST)
+        file.take(LONGEST as u64 + 1)
             .read_to_string(&mut text)
             .map_err(|e| Error::io(&root.path_of(FILE), e))?;
-        Keys::parse(&text)
+        Keys::parse_within(&text, LONGEST, MOST_SIGNATURES)
+    }
+
+    fn parse_within(text: &str, longest: usize, signatures: usize) -> Result<Keys> {
+        if text.len() > longest {
+            return Err(too_much());
+        }
+        let keys = Keys::parse(text)?;
+        keys.check(signatures)?;
+        Ok(keys)
+    }
+
+    fn check(&self, most: usize) -> Result<()> {
+        let entries = self.recovery.iter().chain(self.computers.values());
+        let signatures = entries.map(|entry| entry.proofs.len() * (1 + entry.formerly.len()));
+        match signatures.sum::<usize>() > most || self.removed.len() > MOST_REMOVED {
+            true => Err(too_much()),
+            false => Ok(()),
+        }
     }
 
     pub fn parse(text: &str) -> Result<Keys> {
@@ -127,23 +149,7 @@ impl Keys {
     /// The same for a list that somebody else may have written, which everybody with the repository can. One for hundreds of computers would only keep
     /// this one busy: each signature gets compared with each name and each key.
     pub fn parse_from_others(text: &str) -> Result<Keys> {
-        const LONGEST: usize = 256 << 10;
-        const MOST: usize = 2_000;
-        let too_long = || {
-            Error::Other(format!(
-                "{FILE} in your repository can't be yours. It has far too much in it."
-            ))
-        };
-        if text.len() > LONGEST {
-            return Err(too_long());
-        }
-        let keys = Keys::parse(text)?;
-        let entries = keys.recovery.iter().chain(keys.computers.values());
-        let signatures = entries.map(|entry| entry.proofs.len() * (1 + entry.formerly.len()));
-        match signatures.sum::<usize>() > MOST {
-            true => Err(too_long()),
-            false => Ok(keys),
-        }
+        Keys::parse_within(text, 256 << 10, 2_000)
     }
 
     pub fn text(&self) -> Result<String> {
@@ -161,13 +167,22 @@ impl Keys {
         {
             return Ok(());
         }
+        // One that nobody could read afterwards would lock everybody out. What is there now stays.
+        let text = self.text()?;
+        Keys::parse_within(&text, LONGEST, MOST_SIGNATURES)?;
         let mut draft = root.draft(FILE, 0o644, 0o755)?;
         draft
-            .write_all(self.text()?.as_bytes())
+            .write_all(text.as_bytes())
             .map_err(|e| Error::io(&root.path_of(FILE), e))?;
         draft.place(Over::Anything)?;
         Ok(())
     }
+}
+
+fn too_much() -> Error {
+    Error::Other(format!(
+        "{FILE} can't be yours. It has far too much in it. Bring back an earlier version of it."
+    ))
 }
 
 /// A computer's name becomes its host name and the name of a folder. The rule is the one of NixOS.
@@ -224,15 +239,22 @@ pub fn add_keys(ours: &str, theirs: &str) -> Result<String> {
 /// either side go, and removing wins. The result isn't trusted more than any other content of the repository: the next
 /// use checks every entry. Call [`refresh`](crate::Secrets::refresh) afterwards, because each side has encrypted its
 /// files for the computers it knew about.
+///
+/// It is an error if either side, or what comes out, is a list that nobody could [use](is_usable). An earlier one that was damaged says nothing, and
+/// then whatever is on either side stays.
 pub fn merge_keys(base: &str, ours: &str, theirs: &str) -> Result<String> {
     let parse = |text: &str| {
         if text.trim().is_empty() {
             Ok(Keys::default())
         } else {
-            Keys::parse(text)
+            Keys::parse_within(text, LONGEST, MOST_SIGNATURES)
         }
     };
-    let (base, ours, theirs) = (parse(base)?, parse(ours)?, parse(theirs)?);
+    let base = match parse(base) {
+        Err(Error::Newer) => return Err(Error::Newer),
+        base => base.unwrap_or_default(),
+    };
+    let (ours, theirs) = (parse(ours)?, parse(theirs)?);
     // Kept if both have it, or if one side added it. An entry that one side took off the list was let in again there.
     let removed: BTreeSet<String> = ours
         .removed
@@ -258,14 +280,23 @@ pub fn merge_keys(base: &str, ours: &str, theirs: &str) -> Result<String> {
         ours.recovery.as_ref(),
         theirs.recovery.as_ref(),
     );
-    Keys {
+    let both = Keys {
         schema: SCHEMA,
         removed,
         recovery,
         computers,
         asking,
-    }
-    .text()
+    };
+    let text = both.text()?;
+    Keys::parse_within(&text, LONGEST, MOST_SIGNATURES)?;
+    Ok(text)
+}
+
+/// Whether a computer could go on with this list. Everybody with the repository can damage it, or write far too much into it, and then it would open
+/// nothing. One of a newer Doma is fine: that Doma can read it.
+pub fn is_usable(list: &str) -> bool {
+    let list = Keys::parse_within(list, LONGEST, MOST_SIGNATURES);
+    matches!(list, Ok(_) | Err(Error::Newer))
 }
 
 fn merge_entries(
