@@ -657,18 +657,25 @@ impl Nix {
                 last_error(&finished.messages)
             ))
         })?;
-        listed.check_base(&known)?;
-        let mut wrong = listed.wrong(&known);
+        let mut wrong = listed.wrong(&known)?;
         if wrong.is_empty() {
             return Ok(());
         }
-        // Whatever runs already has nothing left to gain. An installed computer has its first programs from the drive, and
-        // that doesn't say where they were built.
+        // An installer doesn't say where its programs were built. Older builds
+        // accept the running copy. A patch must refuse it and leave it in place.
         let mut arguments = common(&["path-info", "--recursive"]);
         arguments.push(self.places.running.clone().into());
         let running = self.ask("nix", arguments).await?;
+        if listed.patched() && !running.success {
+            return Err(Error::build(
+                "Doma couldn't check which programs are in use. Nothing was deleted.",
+            ));
+        }
         let running = String::from_utf8_lossy(&running.answer).into_owned();
         let running: BTreeSet<&Path> = running.lines().map(Path::new).collect();
+        if listed.patched() && wrong.iter().any(|path| running.contains(path)) {
+            return Err(Listed::different_base());
+        }
         wrong.retain(|path| !running.contains(path));
         if wrong.is_empty() {
             return Ok(());
