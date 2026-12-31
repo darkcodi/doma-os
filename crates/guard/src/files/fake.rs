@@ -19,6 +19,8 @@ struct World {
     rules: Rules,
     /// What the profile said the last time, if it ever did.
     last: Option<Rules>,
+    /// What the profile service heard the last time.
+    told: Option<Rules>,
     /// What the profile said when nobody answered.
     open: Option<Rules>,
     began_with: Vec<String>,
@@ -253,6 +255,9 @@ impl FakeFiles {
         let (settled, is_new) = {
             let mut world = self.world();
             let before = world.rules.clone();
+            if !profile.was_seen && profile.rules.is_some() && profile.rules == world.told {
+                world.last.clone_from(&profile.rules);
+            }
             let wishes = world.rules.wishes_of(world.last.as_ref(), &profile);
             for step in &wishes.now {
                 world.rules.apply(step);
@@ -274,6 +279,7 @@ impl FakeFiles {
                 rules: world.rules.clone(),
                 waits,
             };
+            world.told = Some(settled.rules.clone());
             (settled, is_answered || world.rules != before)
         };
         if is_new {

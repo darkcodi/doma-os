@@ -144,6 +144,8 @@ pub(crate) struct World {
     pub asking: HashSet<u64>,
     /// The owner is being asked about the list in the profile.
     pub is_settling: bool,
+    /// What the profile service heard the last time. Once the profile says the same, that is no wish.
+    pub told: Option<doma_guard::files::Rules>,
     is_there: BTreeSet<String>,
     troubles: BTreeMap<String, String>,
     /// Why nothing is protected.

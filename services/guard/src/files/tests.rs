@@ -575,6 +575,41 @@ async fn a_refusal_becomes_a_line_and_a_balloon() {
     );
 }
 
+/// A build script that takes less time than a look into `/proc`.
+#[tokio::test]
+async fn one_that_has_ended_still_has_its_name() {
+    let tried = Tried::new(&[".ssh"]).await;
+    let Tried { computer, .. } = tried;
+    let cargo = Made {
+        pid: 5001,
+        parent: fake::CLAUDE + 1,
+        file: "/nix/store/c-cargo-1.93/bin/cargo",
+        words: &["cargo", "build"],
+        ..Made::default()
+    };
+    let mut all = fake::claude(4000);
+    all.push(cargo);
+    let reader = Reader::new(fake::proc(computer.folder.path(), &all), vec![]);
+    let tried = Tried::start(computer, reader).await;
+    let keys = tried.number(".ssh").unwrap();
+    let mut gone = note(keys, 6000, &tried.home(".ssh/id_ed25519"));
+    gone.processes[0].name = "build-script-bu".into();
+    gone.processes.push(Process {
+        id: 5001,
+        since: 5001,
+        name: "cargo".into(),
+    });
+    gone.program =
+        "/home/amber/shop/target/debug/build/ring-0123456789abcdef/build-script-build".into();
+    tried.files.heard(vec![gone]).await;
+    let refused = tried.files.refused().remove(0);
+    assert_eq!(
+        refused.sentence(),
+        "A build script of the project shop wanted to open ~/.ssh/id_ed25519. Claude Code had started cargo there."
+    );
+    assert!(refused.can_allow, "Claude Code is there");
+}
+
 #[tokio::test]
 async fn allowed_for_good_or_for_a_while() {
     let tried = Tried::new(&[".ssh", ".config/gh"]).await;
@@ -717,6 +752,28 @@ async fn the_profile_never_waits_and_opens_nothing_in_silence() {
             && settled.rules.protects("~/Documents")
     );
     assert_eq!(next.questions().len(), 2);
+}
+
+/// Off and on again, and the profile service has written the first of these in between.
+#[tokio::test]
+async fn the_profile_is_late_and_the_last_click_counts() {
+    let tried = Tried::new(&[".ssh", "Documents"]).await;
+    let says = |rules: Option<Rules>| InProfile {
+        rules,
+        was_seen: false,
+    };
+    for (first, second) in [
+        (Step::TurnOff, Step::TurnOn),
+        (step("add", "~/Documents"), step("open", "~/Documents")),
+    ] {
+        assert!(tried.files.apply(&[first]).await);
+        let heard = tried.files.settles(says(None)).await.rules;
+        assert_ne!(heard, Rules::default());
+        assert!(tried.files.apply(&[second]).await);
+        let settled = tried.files.settles(says(Some(heard))).await;
+        assert!(!settled.waits && settled.rules == Rules::default());
+    }
+    assert!(tried.questions().is_empty());
 }
 
 #[tokio::test]

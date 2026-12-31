@@ -287,6 +287,10 @@ impl Files {
     pub(crate) async fn settles(self: &Arc<Self>, mut profile: InProfile) -> Settled {
         let wishes = {
             let mut world = self.world();
+            // The owner may have clicked again since then, and the click counts.
+            if !profile.was_seen && profile.rules.is_some() && profile.rules == world.told {
+                world.kept.last.clone_from(&profile.rules);
+            }
             // When nobody answered the last time, it was seen then.
             profile.was_seen |= profile.rules.is_some() && world.kept.open == profile.rules;
             let wishes = world
@@ -316,10 +320,10 @@ impl Files {
                 });
             }
         }
-        Settled {
-            rules: self.world().kept.rules.clone(),
-            waits,
-        }
+        let mut world = self.world();
+        let rules = world.kept.rules.clone();
+        world.told = Some(rules.clone());
+        Settled { rules, waits }
     }
 
     async fn ask_about_the_profile(
