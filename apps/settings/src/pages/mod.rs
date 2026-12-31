@@ -12,6 +12,7 @@ pub mod permissions;
 pub mod power;
 pub mod region;
 pub mod saver;
+pub mod security;
 pub mod shortcuts;
 pub mod sound;
 pub mod starts;
@@ -31,5 +32,6 @@ pub fn of_the_profile(folders: &Folders) -> Vec<Box<dyn AnyPage>> {
         Box::new(storage::Storage::new(folders.clone())),
         Box::new(git::Git::new(folders.clone())),
         Box::new(region::Region),
+        Box::new(security::Security::default()),
     ]
 }

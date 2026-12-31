@@ -26,6 +26,9 @@ mod program_tests;
 pub mod recovery;
 pub mod region;
 pub mod saver;
+pub mod security;
+#[cfg(test)]
+mod security_tests;
 pub mod shortcuts;
 pub mod sound;
 pub mod sound_events;

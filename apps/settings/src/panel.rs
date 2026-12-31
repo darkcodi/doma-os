@@ -225,6 +225,19 @@ pub const ITEMS: &[Item] = &[
         ],
     ),
     item(
+        ("security", "Security Settings", "security"),
+        Opens::Page("security"),
+        "What Doma asks about, looks for and puts away, and how to turn it off.",
+        &[
+            "security center",
+            "local security policy",
+            "administrative tools",
+            "root",
+            "sudo",
+            "turn off",
+        ],
+    ),
+    item(
         ("services", "Services", "services"),
         Opens::App("services"),
         "What runs in the background, and how to stop it.",
@@ -346,7 +359,10 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "system",
         ],
     ),
-    ("Security", &["loose-keys", "known-holes", "starts"]),
+    (
+        "Security",
+        &["security", "loose-keys", "known-holes", "starts"],
+    ),
 ];
 
 static GROUPED: std::sync::LazyLock<Vec<Item>> = std::sync::LazyLock::new(|| {
