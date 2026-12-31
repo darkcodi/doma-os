@@ -22,11 +22,6 @@ impl Own {
             key: VaultKey::from_bytes(key.clone()),
         }
     }
-
-    /// Whether there is a vault that this key belongs to.
-    pub fn is_there(&self) -> io::Result<bool> {
-        Ok(self.disk.read("vault-key")?.is_some())
-    }
 }
 
 impl Drawer for Own {

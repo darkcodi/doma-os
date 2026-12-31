@@ -336,7 +336,16 @@ impl Saved {
                 } else {
                     let since = entry.since(field::SAVED).map_or(0, |at| at.time);
                     let changed = u64::try_from(item.changed.as_millisecond()).unwrap_or(0);
-                    let at = self.at(changed.min(since.saturating_sub(1)));
+                    let mut time = changed.min(since.saturating_sub(1));
+                    // The window names an earlier value by its time, and oo7 only knows seconds.
+                    let there = |time| {
+                        let mut earlier = entry.earlier(field::SAVED).iter();
+                        earlier.any(|value| value.at.time == time)
+                    };
+                    while there(time) && time > 0 {
+                        time -= 1;
+                    }
+                    let at = self.at(time);
                     entry.put(field::SAVED, Some(value.reveal()), at);
                     self.write(id.clone(), entry)?;
                     self.old.list.another.insert(id.to_string());
@@ -662,7 +671,11 @@ mod tests {
         // It has changed again over there, and that still isn't a reason.
         let file = ring.save("amber", &[("chromium", "three")]);
         saved.take_old(file, Some(&amber())).unwrap();
-        assert_eq!(values(&saved, "chromium")[0], "one");
+        let mut all = values(&saved, "chromium");
+        assert_eq!(all[0], "one");
+        // All of this happened within a second, and each one still has a time of its own.
+        all.sort();
+        assert_eq!(all, ["one", "three", "two"]);
     }
 
     #[test]

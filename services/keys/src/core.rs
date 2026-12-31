@@ -660,10 +660,10 @@ impl Core for Service {
             return;
         }
         let password = self.password();
-        if let Some(saved) = &mut self.inside().saved {
-            if let Err(e) = saved.take_old(files, password.as_ref()) {
-                tracing::warn!("What oo7 has can't be taken over: {e}");
-            }
+        if let Some(saved) = &mut self.inside().saved
+            && let Err(e) = saved.take_old(files, password.as_ref())
+        {
+            tracing::warn!("What oo7 has can't be taken over: {e}");
         }
         self.tell(&Event::Changed);
     }

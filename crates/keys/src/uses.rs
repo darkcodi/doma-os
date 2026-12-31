@@ -289,6 +289,8 @@ impl Use {
                 0
             }
             Use::Push { .. } | Use::Fetch { .. } | Use::SignIn { .. } | Use::Sign { .. } => MINUTES,
+            // The yes counts for good, so a time would say something wrong.
+            Use::AppPassword { stays: true, .. } => 0,
             Use::Start { .. } | Use::Read { .. } | Use::AppPassword { .. } => MINUTES,
             Use::GitHub {
                 does: Does::Reads | Does::Works,
@@ -897,6 +899,7 @@ mod tests {
         assert_eq!(question.wants, "have a password that an app has saved");
         assert_eq!(question.item, format!("{}#app", row.id));
         assert_eq!(question.facts[1].0, "Afterwards");
+        assert_eq!(question.minutes, 0);
     }
 
     #[test]

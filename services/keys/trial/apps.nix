@@ -18,23 +18,16 @@ import ./machine.nix ({
       }:
       let
         inherit (config.doma) package;
-        session =
-          more:
-          pkgs.writeShellScript "session" ''
-            PATH=/run/current-system/sw/bin
-            date +%s.%N > /tmp/session.new; mv /tmp/session.new /tmp/session
-            ${more}
-          '';
       in
       {
         imports = [ ../../../nix/modules/doma-keys-apps.nix ];
         environment.systemPackages = [ pkgs.libsecret ];
-        # greetd starts it by this name, and the guard believes only that.
+        # greetd starts it by this name, and the guard believes only that. In `before` it is there, too: the session manager is replaced in the middle
+        # of a session, and then the desk is there before Doma Keys has ever been opened.
         environment.etc."trial/session".source = "${package}/bin/doma-session-manager";
         specialisation.before = {
           inheritParentConfig = true;
           configuration = {
-            environment.etc."trial/session".source = lib.mkForce (session "exec sleep infinity");
             services.oo7.enable = true;
             security.wrappers.oo7-daemon.enable = false;
             systemd.services.doma-keys.enable = false;
