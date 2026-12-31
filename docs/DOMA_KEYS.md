@@ -312,6 +312,7 @@ The service asks through [the guard](SECURITY.md#becoming-root), which has a win
 - **Signing commits:** the service writes the public half of the key whose box is on into `/run/doma-keys-git/config`, and `/etc/gitconfig` includes that file. Nothing of yours is changed. `git log --show-signature` knows the signatures by the file `signers` beside it.
 - **What stays in its file:** keys on a security key and certificates. `ssh-add -t` is refused, because nobody here would keep that time. `AddKeysToAgent yes` brings nothing in, or each `ssh` would ask.
 - **The profile service asks nobody:** its `ssh` has no agent. A source over SSH that only your own key opens can't be fetched once that key is in here.
+- **Programs find the agent by `SSH_AUTH_SOCK`,** which is set at the sign-in. So after the update that brings Doma Keys, they find it from the next sign-in on. An agent of your own that is there already stays.
 - **Rooms** have no agent.
 
 ## Between `gh` and GitHub
