@@ -20,6 +20,7 @@ use crate::apps;
 use crate::core::{Core, Values};
 use crate::entry::{Details, Id, Kind, NewEntry, field};
 use crate::github::{self, Does};
+use crate::one_password::{Now, Wish};
 use crate::request::{Compared, Event, Find, Kept, Name, Reason, Refusal, Reply, Request, Wants};
 use crate::{Asker, Hint, May, Role, Row, Secret, State, Status, Travel, Use, may};
 use base64::Engine;
@@ -767,6 +768,21 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
         Request::StartAnew => {
             core.consent(by, &Use::StartAnew)?;
             core.more(by, Request::StartAnew)
+        }
+        Request::OnePassword(Wish::Begin) => {
+            let state = core.more(by, Request::OnePassword(Wish::State))?;
+            let Reply::OnePassword(state) = state else {
+                return Err(Refusal::NotKnown);
+            };
+            let Now::First(first) = &state.now else {
+                return Err(Refusal::Other("There is nothing to begin.".into()));
+            };
+            let what = Use::ToOnePassword {
+                account: state.email.clone(),
+                logins: first.go,
+            };
+            core.consent(by, &what)?;
+            core.more(by, Request::OnePassword(Wish::Begin))
         }
         // Later on, wrong words open nothing. The first time, they are the ones from then on.
         Request::Words { words }

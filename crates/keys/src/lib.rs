@@ -12,6 +12,7 @@
 //! | `window.rs` | How a program opens the window at a certain place |
 //! | `uses.rs` | What somebody does with an entry, in the words of the question and of the log |
 //! | `firefox.rs` | What travels between the add-on, the service and the list on the desktop |
+//! | `one_password.rs` | Doma Keys and 1Password as the same: what the service, the program with the network and the window tell each other |
 //! | `code.rs`, `generate.rs` | One-time codes, and new passwords |
 //! | `status.rs` | Open or locked, both computers, and what the owner should look at |
 //! | `fake/` | With the feature `fake`: a whole Doma Keys in memory, with the content of the approved pictures |
@@ -40,6 +41,7 @@ pub mod firefox;
 mod generate;
 pub mod github;
 mod newer;
+pub mod one_password;
 mod request;
 mod rights;
 mod secret;

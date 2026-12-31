@@ -193,6 +193,10 @@ pub enum Request {
     /// The window has opened: go and see what the other computers have done.
     Look,
 
+    // ---- For the window about 1Password ----
+    /// Everything about 1Password. [`Reply::OnePassword`] says how things are afterwards.
+    OnePassword(crate::one_password::Wish),
+
     // ---- For whoever carries the entries to the repository ----
     /// The set as it is there. [`Reply::Exchange`] says what it should be instead.
     Exchange {
@@ -359,6 +363,7 @@ pub enum Reply {
         asking: Vec<Asking>,
     },
     Text(String),
+    OnePassword(Box<crate::one_password::OnePassword>),
     Files(Files),
     /// `None` if the set is right as it is.
     Exchange {

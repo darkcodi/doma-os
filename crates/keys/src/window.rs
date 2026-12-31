@@ -20,9 +20,10 @@ pub enum Page {
     Import,
     Export,
     Generator,
+    OnePassword,
 }
 
-const PAGES: [(&str, Page); 10] = [
+const PAGES: [(&str, Page); 11] = [
     ("items", Page::Items),
     ("unlock", Page::Unlock),
     ("allowed", Page::Allowed),
@@ -33,6 +34,7 @@ const PAGES: [(&str, Page); 10] = [
     ("import", Page::Import),
     ("export", Page::Export),
     ("generator", Page::Generator),
+    ("1password", Page::OnePassword),
 ];
 
 /// Where the window goes.

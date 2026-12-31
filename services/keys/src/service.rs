@@ -1018,6 +1018,7 @@ impl Inside {
             computer: computer.into(),
             travel: self.travel.clone(),
             problem: self.problem.clone(),
+            ..Status::default()
         }
     }
 }

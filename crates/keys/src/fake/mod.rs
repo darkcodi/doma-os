@@ -14,6 +14,7 @@
 //! ```
 
 pub mod content;
+pub mod one_password;
 mod wish;
 
 use crate::core::{Core, Feed, OldFile, Values};
@@ -88,6 +89,10 @@ impl Item {
             values.insert(0, (at, on.into(), value));
             values.truncate(11);
         }
+    }
+
+    pub(crate) fn is_called(&self, title: &str) -> bool {
+        self.plain(field::TITLE) == title
     }
 
     fn names(&self) -> impl Iterator<Item = &String> {
@@ -172,6 +177,7 @@ struct World {
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
     only_i_read_it: bool,
+    one_password: crate::one_password::OnePassword,
     /// The time that a picture or a virtual screen has. `None`: the real one.
     clock: Option<Timestamp>,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
@@ -199,7 +205,7 @@ impl Fake {
             apps_open: true,
             computer: "pc".into(),
             travel: Travel::NoWords,
-            problem: String::new(),
+            ..Status::default()
         };
         fake
     }
@@ -1194,6 +1200,17 @@ impl Core for Fake {
                 feed(&mut world.feeds, &Event::Look);
             }
             Request::OldPassword { .. } => {}
+            Request::OnePassword(wish) => {
+                let now = world.now();
+                let only_looks = wish == crate::one_password::Wish::State;
+                one_password::answer(&mut world.one_password, wish, now)?;
+                world.status.one_password = world.one_password.now.standing();
+                let state = world.one_password.clone();
+                if !only_looks {
+                    world.changed();
+                }
+                return Ok(Reply::OnePassword(Box::new(state)));
+            }
             // Everything else has a method of its own.
             _ => return Err(Refusal::NotForYou),
         }
