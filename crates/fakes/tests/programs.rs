@@ -447,3 +447,29 @@ fn main_is_not_pushed_without_its_programs() {
     computer.upload("--upload");
     assert!(push("main").status.success());
 }
+
+/// `nix/package.nix` makes a program of each file in `src/bin`, named as the file. Cargo goes by the list in `Cargo.toml`.
+#[test]
+fn a_file_in_src_bin_has_the_name_of_its_program() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut seen = 0;
+    for folder in ["apps", "crates", "services"] {
+        for package in fs::read_dir(root.join(folder)).unwrap() {
+            let file = package.unwrap().path().join("Cargo.toml");
+            let text = fs::read_to_string(&file).unwrap();
+            let manifest: toml::Table = text.parse().unwrap();
+            let programs = manifest.get("bin").and_then(toml::Value::as_array);
+            for program in programs.into_iter().flatten() {
+                let Some(path) = program.get("path").and_then(toml::Value::as_str) else {
+                    continue;
+                };
+                if let Some(own) = path.strip_prefix("src/bin/") {
+                    let name = own.trim_end_matches("/main.rs").trim_end_matches(".rs");
+                    assert_eq!(Some(name), program["name"].as_str(), "{}", file.display());
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 0);
+}
