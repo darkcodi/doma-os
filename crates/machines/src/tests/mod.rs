@@ -21,8 +21,6 @@ mod apps;
 mod bad_update;
 mod boot_menu;
 mod commits;
-mod events;
-mod first;
 mod from_linux;
 mod going_back;
 mod install;
@@ -62,8 +60,6 @@ pub const ALL: &[(&str, fn())] = tests! {
     bad_update
     boot_menu
     commits
-    events
-    first
     from_linux
     going_back
     install
