@@ -87,11 +87,7 @@ struct Present {
 impl Present {
     fn of(service: &Service) -> Result<Present> {
         let loaded = service.loaded()?;
-        let lock = match std::fs::read(service.places.active().join(LOCK)) {
-            Ok(lock) => Some(lock),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(Failure::io(LOCK)(error)),
-        };
+        let lock = super::open::own_lock(&service.places)?;
         let apps = crate::own::apps(&loaded)?.into_keys().collect();
         Ok(Present {
             loaded,

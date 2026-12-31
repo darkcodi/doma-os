@@ -388,7 +388,7 @@ pub(super) fn lock_in(folder: &Path) -> Result<Option<Vec<u8>>> {
 
 /// The lock file of the owner's profile. Every program can put a link there, and what it holds goes into a snapshot, so it has to be in the
 /// profile itself.
-fn own_lock(places: &Places) -> Result<Option<Vec<u8>>> {
+pub(super) fn own_lock(places: &Places) -> Result<Option<Vec<u8>>> {
     let active = places.active();
     let (root, inside) = match active.strip_prefix(&places.profile) {
         Ok(inside) => (&places.profile, inside),
