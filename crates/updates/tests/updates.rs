@@ -840,6 +840,35 @@ mod cargo_downloads {
                 .shown("1.0", owner.lock().as_deref());
             assert_eq!(one(&shown.list, "doma").download, None, "{field}");
         }
+        // A newer version can have more programs, whatever they are called. But each of them is a file beside the others.
+        let mut size = |name: &str| {
+            let mut pin = manifest();
+            pin["programs"][name] = archive(name, 1000, 7);
+            world.archives = Some(pin);
+            let found = owner.look(&world).unwrap();
+            found.shown("1.0", owner.lock().as_deref()).download
+        };
+        let all = recipe::PROGRAMS.len() as u64 * 10_000_000 + 250_000;
+        for name in ["doma-next", "npm-credential-doma", "libdoma_next.so"] {
+            assert_eq!(size(name), Some(all + 7), "{name}");
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            ".doma",
+            "-doma",
+            "../doma",
+            "doma/next",
+            "/doma",
+            "doma next",
+            "doma\n",
+            "doma\0",
+            "Doma",
+            "d\u{f6}ma",
+        ] {
+            assert_eq!(size(name), None, "{name:?}");
+        }
     }
 }
 

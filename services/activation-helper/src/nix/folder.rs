@@ -43,12 +43,18 @@ fn exact(places: &Places, path: &Path) -> Result<()> {
 fn assembly(drv: &Path) -> Result<bool> {
     let part = package(drv)?.strip_suffix(".drv").ok_or_else(invalid)?;
     if let Some(program) = part.strip_prefix("doma-assemble-") {
-        // In addition to each file, four Cargo packages group several binaries.
+        // In addition to each file, some Cargo packages group several binaries.
         return Ok(PROGRAMS.contains(&program)
             || matches!(
                 program,
-                EFI | "doma-lock-package"
-                    | "doma-build-server-package"
+                EFI | "doma-build-server-package"
+                    | "doma-key-helpers-package"
+                    | "doma-keys-1password-package"
+                    | "doma-keys-app-package"
+                    | "doma-keys-commands-package"
+                    | "doma-keys-service-package"
+                    | "doma-lock-package"
+                    | "doma-project-package"
                     | "doma-room-package"
                     | "doma-vm-app-package"
             ));
@@ -138,6 +144,7 @@ fn assembly(drv: &Path) -> Result<bool> {
             | "users-groups.json"
     ) || [
         "etc-",
+        "X-Reload-Triggers-",
         "X-Restart-Triggers-",
         "inputDerivation-",
         "unit-",
@@ -341,6 +348,8 @@ mod tests {
             "doma-radio-rules",
             "doma-root-reset",
             "doma-whole-store",
+            // The rules of polkit name the guard by its path in the store.
+            "X-Reload-Triggers-polkit",
         ] {
             assert!(allowed(name), "{name}");
         }
@@ -417,6 +426,47 @@ mod tests {
         ] {
             assert!(!assembly(&plan(part)).unwrap(), "{part}");
         }
+    }
+
+    /// `released` in `nix/package.nix` links the programs of such a package into one folder. Without its name here, no Folder can be installed.
+    #[test]
+    fn every_package_with_several_programs_can_be_assembled() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let folders = ["apps", "crates", "services"]
+            .into_iter()
+            .flat_map(|part| std::fs::read_dir(root.join(part)).unwrap())
+            .map(|entry| entry.unwrap().path())
+            .chain([root.join("cli"), root.join("compositor")]);
+        let mut seen = 0;
+        for folder in folders {
+            let text = std::fs::read_to_string(folder.join("Cargo.toml")).unwrap();
+            let mut parts = text.split("[[bin]]").map(|part| {
+                let line = part.lines().find_map(|line| line.strip_prefix("name = "));
+                line.unwrap().trim_matches('"').to_owned()
+            });
+            let package = parts.next().unwrap();
+            let mut programs: BTreeSet<_> = parts.collect();
+            if programs.is_empty() && folder.join("src/main.rs").exists() {
+                programs.insert(package.clone());
+            }
+            for file in std::fs::read_dir(folder.join("src/bin"))
+                .into_iter()
+                .flatten()
+            {
+                let file = file.unwrap().path();
+                programs.insert(file.file_stem().unwrap().to_str().unwrap().to_owned());
+            }
+            programs.retain(|name| PROGRAMS.contains(&name.as_str()));
+            if programs.len() > 1 {
+                let plan = format!("/nix/store/{:032}-doma-assemble-{package}-package.drv", 1);
+                assert!(
+                    assembly(Path::new(&plan)).unwrap(),
+                    "{package}: {programs:?}"
+                );
+                seen += 1;
+            }
+        }
+        assert!(seen > 0);
     }
 
     #[test]
