@@ -21,7 +21,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 /// What this service knows by itself. It holds while the guard doesn't answer.
 #[derive(Default)]
@@ -219,6 +220,25 @@ impl Known {
         }
         said.included.clone()
     }
+}
+
+/// So long an answer about one file counts for the next one, when a whole folder is copied.
+const AT_ONCE: Duration = Duration::from_secs(1);
+
+/// Has everything that freezes a folder leave out what is protected: the source of a Doma build, and what the profile names. A snapshot lies open
+/// to every program, and any of them can name a folder.
+pub fn guards_snapshots(service: &Arc<Service>) {
+    let service = Arc::clone(service);
+    let known: Mutex<Option<(Instant, Closed)>> = Mutex::new(None);
+    doma_snapshot::never_copy(move |file| {
+        let mut known = locked(&known);
+        if known.as_ref().is_none_or(|(since, _)| since.elapsed() > AT_ONCE) {
+            *known = Some((Instant::now(), Held::now(&service).closed));
+        }
+        // What can't be found out isn't copied either.
+        let closed = known.as_ref().map(|(_, closed)| closed.opened(file));
+        !matches!(closed, Some(Ok(None)))
+    });
 }
 
 /// What is protected in each of these home folders.

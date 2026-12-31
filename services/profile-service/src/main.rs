@@ -98,6 +98,7 @@ fn serve(line: Line) -> Result<()> {
     runtime.block_on(async {
         let (service, mut news) = Service::new(places);
         service.held.serves();
+        doma_profile_service::held::guards_snapshots(&service);
         doma_profile_service::printers::connect(&service);
         // Whoever asks first gets a real answer.
         let first = |service: &Arc<Service>| {
