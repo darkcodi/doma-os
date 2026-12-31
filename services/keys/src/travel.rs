@@ -154,6 +154,7 @@ pub fn more(open: &mut Open, request: Request) -> Result<Reply, Refusal> {
                 changed: took.changed,
                 same: took.same,
                 deleted: took.deleted,
+                unread: took.unread,
             })
         }
         _ => Err(Refusal::NotKnown),
