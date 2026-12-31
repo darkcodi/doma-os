@@ -1,5 +1,7 @@
 //! The lock screen against programs that answer, answer late, lie, crash and never answer.
 
+mod common;
+
 use doma_lock::card::{CHECKING, TOO_LONG, WRONG};
 use doma_lock::checker::{Check, Program};
 use doma_lock::lock::{Do, Lock};
@@ -49,7 +51,7 @@ impl Screen {
                     let tell = self.tell.clone();
                     let heard = move |say| drop(tell.send((attempt, say)));
                     let program = Program {
-                        path: fake(),
+                        path: common::example("fake-checker"),
                         arguments: vec![self.argument.into()],
                     };
                     match Check::begin(&program, heard) {
@@ -91,15 +93,6 @@ impl Screen {
             .map(|note| note.text)
             .unwrap_or_default()
     }
-}
-
-/// Cargo builds the examples together with the tests.
-fn fake() -> PathBuf {
-    let test = std::env::current_exe().unwrap();
-    let mut folders = test.ancestors();
-    folders
-        .find_map(|folder| Some(folder.join("examples/fake-checker")).filter(|path| path.exists()))
-        .expect("the example fake-checker is built")
 }
 
 #[test]
