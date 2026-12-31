@@ -266,6 +266,33 @@ fn local_folder_cargo_build_has_one_record_and_the_installed_recipe() -> Result<
 }
 
 #[test]
+fn folder_keeps_the_report_but_rejects_code_with_compiler_traps() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = state(dir.path(), "pc");
+    let mut service = server(&state)?;
+    let worker = service.folder_worker;
+    service.folder_worker = Box::new(move |service, store, peer, plan, stop, emit| {
+        emit(Event::Stderr(
+            b"warning: unsupported x86 llvm intrinsic llvm.x86.aesni.aesdec.256; replacing with trap\n".to_vec(),
+        ))?;
+        worker(service, store, peer, plan, stop, emit)
+    });
+    let listener = state.local_listener()?;
+    let serving =
+        thread::spawn(move || -> Result<()> { service.handle_local(listener.accept()?.0) });
+    let builder = state.folder_builder()?.unwrap();
+    let error = builder.build(&source(dir.path())?, &plan()).unwrap_err();
+    assert!(serving.join().unwrap().is_err());
+    assert_eq!(error.to_string(), recipe::TRAP_ERROR);
+    let job = state.history()?.pop().unwrap();
+    assert_eq!(job.status, Some(101));
+    assert_eq!(job.report.unwrap().cpu_ms, 29);
+    assert_eq!(job.transfer.downloaded_files, 0);
+    assert!(state.log(&job.id)?.contains("replacing with trap"));
+    Ok(())
+}
+
+#[test]
 fn folder_rejects_private_inputs_links_foreign_results_and_unpaired_addresses() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let state = state(dir.path(), "pc");

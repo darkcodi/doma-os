@@ -1,8 +1,10 @@
 //! Preparation runs against one clean worktree and one recorded Cargo job.
 use anyhow::{Context, Result, ensure};
+use doma_programs::recipe;
 use serde::Deserialize;
 use std::{
     env, fs,
+    io::{self, BufRead, BufReader, Write},
     os::unix::fs::MetadataExt,
     path::Path,
     process::{Command, Stdio},
@@ -52,6 +54,19 @@ struct Job {
     id: String,
 }
 
+// Cargo renders diagnostics on stderr. Keep them visible during the build
+// and check the entire stream, even if the server's saved log fills up.
+fn diagnostics(mut input: impl BufRead, mut output: impl Write) -> io::Result<bool> {
+    let mut trapped = false;
+    let mut line = Vec::new();
+    while input.read_until(b'\n', &mut line)? != 0 {
+        output.write_all(&line)?;
+        trapped |= recipe::compiler_trap(&line);
+        line.clear();
+    }
+    Ok(trapped)
+}
+
 pub fn cargo_build(
     head: &str,
     args: Vec<String>,
@@ -84,7 +99,7 @@ pub fn cargo_build(
         }
     }
     command.envs(profile.iter().copied());
-    let child = command
+    let mut child = command
         .arg("cargo")
         .args(&args)
         .env("CARGO_TARGET_DIR", target)
@@ -93,9 +108,13 @@ pub fn cargo_build(
         .env_remove("RUSTFLAGS")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
     let pid = child.id();
+    let errors = child.stderr.take().unwrap();
+    let check = std::thread::spawn(move || diagnostics(BufReader::new(errors), io::stderr()));
     let result = child.wait_with_output()?;
+    let trapped = check.join().expect("reading Cargo diagnostics")?;
     // For a server job queue.sh execs the launcher, keeping its process ID.
     let history: Vec<Job> = serde_json::from_str(&output("doma-build-server", &["history"])?)?;
     // The server hides --config values in its reports. Compare the exact
@@ -115,5 +134,24 @@ pub fn cargo_build(
         result.status.success() && job.status == Some(0),
         "build failed"
     );
+    ensure!(!trapped, recipe::TRAP_ERROR);
     Ok(result.stdout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catch_compiler_traps_and_show_the_complete_log() -> Result<()> {
+        let log = b"warning: unsupported x86 llvm intrinsic llvm.x86.aesni.aesdec.512; replacing with trap\nFinished";
+        let mut shown = Vec::new();
+        assert!(diagnostics(
+            BufReader::with_capacity(4, &log[..]),
+            &mut shown
+        )?);
+        assert_eq!(shown, log);
+        assert!(!diagnostics(&b"warning: unused import\n"[..], io::sink())?);
+        Ok(())
+    }
 }

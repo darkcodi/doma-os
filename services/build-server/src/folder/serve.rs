@@ -148,7 +148,9 @@ impl<W: Read + Write> Connection<'_, W> {
         #[cfg(not(test))]
         let worker = crate::folder_worker::build;
         let stop = self.stop;
+        let mut trapped = false;
         let result = worker(service, &store, peer, &request.plan, stop, &mut |event| {
+            trapped |= matches!(&event, Event::Stderr(line) if recipe::compiler_trap(line));
             self.update(event)
         })?;
         let mut report = result.report;
@@ -167,6 +169,7 @@ impl<W: Read + Write> Connection<'_, W> {
             success,
             "Cargo couldn't build Doma. See the build log for details."
         );
+        ensure!(!trapped, recipe::TRAP_ERROR);
         ensure!(
             result.locks.is_empty(),
             "The build changed the dependency lock."
