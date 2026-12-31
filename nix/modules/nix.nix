@@ -1,24 +1,5 @@
 # Nix, at a distance (docs/PERFORMANCE.md, "The expensive neighbor").
 { config, lib, ... }:
-let
-  # Finished programs of Doma (nix/programs.sh), those of its releases and those of the branch main. Nobody signs them,
-  # because whoever can change them can change the source of this system as well.
-  #
-  # The priority makes them the last place to look, after cache.nixos.org with its 40. So GitHub only has to answer for what
-  # that one doesn't have, and can't bring another program under the name of one that it does have.
-  #
-  # `services/activation-helper/src/programs.rs` has the same addresses, for the repository of a fork.
-  programs =
-    map
-      (
-        entry:
-        "https://github.com/${import ../repository.nix}/releases/download/${entry}?trusted=1&priority=50"
-      )
-      [
-        "programs-releases"
-        "programs-main"
-      ];
-in
 {
   nix = {
     # Builds take what nobody else wants.
@@ -30,7 +11,6 @@ in
         "nix-command"
         "flakes"
       ];
-      substituters = programs;
       # Nix tries everything five times. So a place that nobody reaches costs half a minute, and one that falls silent two
       # and a half. It would be 25.
       connect-timeout = 5;

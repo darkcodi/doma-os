@@ -873,35 +873,6 @@ mod cargo_downloads {
 }
 
 #[test]
-fn the_last_official_cache_release_needs_no_archive_lookup() {
-    let owner = Owner::new();
-    let mut world = Recorded::new();
-    world.newest = OLD.into();
-    world
-        .branches
-        .retain(|(name, _)| !name.starts_with("refs/tags/v"));
-    world
-        .branches
-        .push(("refs/tags/v0.2.6".into(), FORK.into()));
-    world.silent.push("archives");
-    let platform = format!("{}-linux", std::env::consts::ARCH);
-    world.programs = Some(json!({platform: {"/missing": {"fileSize": 45}}}));
-    let found = owner.look_as("0.2.5", &world, &Quiet).unwrap();
-    assert_eq!(
-        found.shown("0.2.5", owner.lock().as_deref()).download,
-        Some(45)
-    );
-    assert!(
-        !world
-            .asked
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|path| path.ends_with("nix/archives.json"))
-    );
-}
-
-#[test]
 fn what_is_here_already_is_not_counted_again() {
     let owner = Owner::new();
     let (first, second) = (owner.folder.path().join("1"), owner.folder.path().join("2"));

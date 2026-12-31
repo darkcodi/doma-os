@@ -39,11 +39,11 @@ Open [Doma Update](DESIGN.md#doma-update) in the Start menu. Choose a source und
 - **A fork is named as `owner/name`,** or by the address of its repository on any Git host.
 - **Check now** shows what would change. You can still choose **Cancel**. For a folder, a fork or another source Doma cannot verify as an official release, the window warns that its code will run with full rights.
 - **Use this source** prepares the version you reviewed. When it is ready, choose **Activate** in the same window. The version before it stays in [History](DESIGN.md#history). For later updates from the same source, **Install** does both steps.
-- **Other versions…** goes to a certain release or commit. A commit stays as it is: nothing newer is offered until you choose a branch or the releases again.
+- **Other versions…** goes to a certain release or commit. A commit stays as it is: nothing newer is offered until you choose a branch or the releases again. From before 0.3.0, only a version that this computer had [still works](ARCHITECTURE.md#older-sources), and it is in History.
 - **Versions for testers,** such as `1.1-rc1`, come only to people who already have one, or if there is no finished version at all.
 - **Your packages follow.** [flake.lock](ARCHITECTURE.md#versions-before-a-build) then names the commit you chose and the packages it was made with. If yours are newer, they stay.
 
-A profile remembers which build it was made with. If the installer can [read the profile](#getting-everything-back), it can use that build for a restore.
+A profile remembers which build it was made with. If the installer can [read the profile](#getting-everything-back), it can use that build for a restore. One from before 0.3.0 [can't be downloaded any more](ARCHITECTURE.md#older-sources), so the setup gets the Doma of the installer, and the installer says so at the end.
 
 **Moving from an older Doma.** With **Official releases**, Doma Update can go straight from 0.2.6 to a published version with a [complete list of programs](ARCHITECTURE.md#finished-programs). The older updater may show an unknown download size.
 
