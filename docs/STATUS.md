@@ -169,7 +169,7 @@ All of these work with made-up devices or services.
 
 ## The VM tests that have never run
 
-The VM tests were made anew on 31 December 2026, so that each but `vm-install` takes [less than a minute](TESTING.md#tests-in-virtual-machines). **None of them has run in this form,** and their times are estimates. Only `vm-unlock` and `vm-pictures` stayed as they were. The owner wants the refactoring for 0.3.0 first, and then the first run, and whatever fails is fixed then ([decision](DECISIONS.md#the-product)). That first run goes one test at a time, or the times would be wrong. So whoever moves or renames a window, an ID in it, a unit or a file looks for it in `crates/machines` and `nix/tests`, too, because nothing else notices a wrong name there.
+The VM tests were made anew on 31 December 2026, so that each but `vm-install` takes [less than a minute](TESTING.md#tests-in-virtual-machines). **None of them has run in this form,** and their times are estimates. Only `vm-unlock` and `vm-pictures` stayed as they were. By the estimates, `vm-keys-computers` takes about a minute, so it is the first one that could take longer. The owner wants the refactoring for 0.3.0 first, and then the first run, and whatever fails is fixed then ([decision](DECISIONS.md#the-product)). That first run goes one test at a time, or the times would be wrong. So whoever moves or renames a window, an ID in it, a unit or a file looks for it in `crates/machines` and `nix/tests`, too, because nothing else notices a wrong name there.
 
 ## The checks
 
