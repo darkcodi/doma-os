@@ -351,8 +351,10 @@ fn the_sockets_answer_the_right_ones() {
     let mut program = Client::at(&at("owner")).unwrap();
     assert_eq!(program.status().unwrap().state, State::New);
     let events = Client::at(&at("owner")).unwrap().watch().unwrap();
-    // Whoever signs in hears at once that it was taken.
-    assert_eq!(says(b"signed-in sam\namber"), "taken\n");
+    // PAM has waited for 3 seconds and doesn't any more. The password still counts.
+    let mut hurried = UnixStream::connect(at("sign-in")).unwrap();
+    hurried.write_all(b"signed-in sam\namber").unwrap();
+    drop(hurried);
     let mut states = events.filter_map(|event| match event {
         Event::Status(status) => Some(status.state),
         _ => None,

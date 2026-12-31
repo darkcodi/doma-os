@@ -164,22 +164,35 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
 pub async fn watch_permissions(service: Arc<Service>) {
     loop {
         service.covers.notified().await;
-        while let Some(end) = service.next_end() {
+        if service.next_end().is_none() {
+            continue;
+        }
+        let news = async {
+            let guard = service.guard.guard().await.ok()?;
+            guard.proxy().receive_guard_changed().await.ok()
+        };
+        let mut news = news.await;
+        loop {
+            // First after it listens, because somebody could have taken it back in between.
+            let looks = service.clone();
+            let _ = tokio::task::spawn_blocking(move || looks.look_at_permissions()).await;
+            let Some(end) = service.next_end() else {
+                break;
+            };
             let left = Timestamp::now().duration_until(end);
             // A moment later, so that the guard has let go of it before us.
             let left = Duration::try_from(left).unwrap_or_default() + Duration::from_millis(500);
             let changed = async {
-                let guard = service.guard.guard().await.ok()?;
-                let mut news = guard.proxy().receive_guard_changed().await.ok()?;
-                news.next().await
+                match &mut news {
+                    Some(news) => news.next().await.is_some(),
+                    None => std::future::pending().await,
+                }
             };
             tokio::select! {
                 () = tokio::time::sleep(left) => {}
-                Some(_) = changed => {}
+                true = changed => {}
                 () = service.covers.notified() => {}
             }
-            let looks = service.clone();
-            let _ = tokio::task::spawn_blocking(move || looks.look_at_permissions()).await;
         }
     }
 }
