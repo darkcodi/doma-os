@@ -55,6 +55,8 @@ pub struct ClientState {
     is_of_root: bool,
     /// The session has started it, or root. Every program of the owner can come through the door for the parts.
     is_real: bool,
+    /// It may see everything: what somebody has copied, and what every window shows.
+    may_look: bool,
     left: Left,
 }
 
@@ -93,6 +95,13 @@ pub fn is_real_part(client: &Client) -> bool {
     client
         .get_data::<ClientState>()
         .is_some_and(|state| state.kind == Kind::Part && state.is_real)
+}
+
+/// The same for whoever may read what somebody copies, and take pictures of every window. See `doma_who::sees_the_screen`.
+pub fn may_look(client: &Client) -> bool {
+    client
+        .get_data::<ClientState>()
+        .is_some_and(|state| state.kind == Kind::Part && state.may_look)
 }
 
 /// Whether the guard has opened this connection, for a question about root.
@@ -243,6 +252,7 @@ impl State {
             is_of_root,
             is_real: is_of_root
                 || kind == Kind::Part && pid.is_some_and(|pid| doma_who::is_fellow_part(pid, None)),
+            may_look: kind == Kind::Part && pid.is_some_and(self.sees_the_screen),
             sandbox,
             behind: OnceLock::new(),
             start: OnceLock::new(),

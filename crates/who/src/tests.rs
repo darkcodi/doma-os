@@ -545,3 +545,61 @@ fn whoever_is_root_for_itself_can_lie_about_its_file() {
     fake::namespace(&proc, &SHELL.to_string(), "user:[2]");
     assert!(!typed());
 }
+
+/// A password that somebody copies or looks at is on the screen, too.
+#[test]
+fn only_parts_and_the_portal_see_the_screen() {
+    let folder = tempfile::tempdir().unwrap();
+    let place = |name: &str| -> &'static str {
+        let file = folder.path().join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "").unwrap();
+        file.to_str().unwrap().to_owned().leak()
+    };
+    let (portal, notifications) = (place("bin/doma-portal"), place("bin/doma-notifications"));
+    let other = place("other/bin/doma-portal");
+    const SYSTEMD: i32 = 1200;
+    let sees = |all: &[(&'static str, &'static str)]| {
+        let mut programs = vec![Made {
+            pid: SYSTEMD,
+            file: "/nix/store/s/lib/systemd/systemd",
+            unit: "user-1000.slice/user@1000.service/init.scope",
+            ..Made::default()
+        }];
+        for (at, (file, unit)) in all.iter().enumerate() {
+            let pid = SYSTEMD + 1 + at as i32;
+            programs.push(Made {
+                pid,
+                parent: pid - 1,
+                file,
+                unit,
+                ..Made::default()
+            });
+        }
+        let last = programs.last().unwrap().pid;
+        let computer = tempfile::tempdir().unwrap();
+        let reader = Reader::new(
+            proc(computer.path(), &programs),
+            vec![folder.path().join("bin")],
+        );
+        reader.of_pid(last).unwrap().sees_the_screen()
+    };
+    let own = "session.slice/doma-portal.service";
+    assert!(sees(&[(portal, own)]));
+    assert!(
+        sees(&[(portal, own), (portal, own)]),
+        "the choice of a window"
+    );
+    assert!(sees(&[(portal, "session.slice/doma-clipboard.service")]));
+    for not in [
+        // `doma-portal picture`, started by anybody.
+        &[(portal, "app.slice/evil.service")][..],
+        &[(other, own)],
+        &[(portal, own), (other, own)],
+        &[("/tmp/evil", own), (portal, own)],
+        &[(portal, own), ("/tmp/evil", own)],
+        &[(notifications, "session.slice/doma-notifications.service")],
+    ] {
+        assert!(!sees(not), "{not:?}");
+    }
+}
