@@ -7,8 +7,19 @@ use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 
-/// The home folder that an isolated Firefox has for itself.
-pub const ROOM: &str = ".local/share/doma/rooms/firefox/home";
+/// The home folders that an isolated Firefox has for itself. Nobody has tried yet where the one from
+/// Flathub has its profiles.
+pub const ROOMS: [&str; 3] = [
+    ".local/share/doma/rooms/firefox/home",
+    ".local/share/doma/rooms/firefox-esr/home",
+    ".local/share/doma/rooms/firefox-devedition/home",
+];
+
+/// The home folder of the room that this place is in.
+pub fn room(place: &Path) -> Option<&Path> {
+    let is_room = |at: &&Path| ROOMS.iter().any(|room| at.ends_with(room));
+    place.ancestors().find(is_room)
+}
 
 /// The folders of all profiles in this place, and what is wrong with the list of them.
 pub fn in_place(place: &Path) -> (BTreeSet<PathBuf>, Vec<String>) {
@@ -39,7 +50,7 @@ pub fn in_place(place: &Path) -> (BTreeSet<PathBuf>, Vec<String>) {
         }
     }
     // An app in a room writes this list itself, and its links, too. What it names out here belongs to the owner.
-    if let Some(room) = place.ancestors().find(|at| at.ends_with(ROOM)) {
+    if let Some(room) = room(place) {
         let room = room.canonicalize().ok();
         let is_inside = |profile: &PathBuf| {
             let real = profile.canonicalize().ok();
@@ -111,7 +122,7 @@ mod tests {
     #[test]
     fn an_isolated_firefox_names_nothing_outside() {
         let home = tempfile::tempdir().unwrap();
-        let place = home.path().join(ROOM).join(".mozilla/firefox");
+        let place = home.path().join(ROOMS[0]).join(".mozilla/firefox");
         for folder in ["abcdefgh.own", "ijklmnop.new"] {
             fs::create_dir_all(place.join(folder)).unwrap();
         }

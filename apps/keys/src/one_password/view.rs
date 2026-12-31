@@ -603,7 +603,7 @@ fn general(same: &SameAs, state: &OnePassword, cx: &ViewCx) -> View {
     let last = state
         .last
         .map(|last| when::last_with_time(last, cx.now()))
-        .unwrap_or_else(|| "Never".into());
+        .unwrap_or_else(|| "Not yet".into());
     let mut facts = vec![
         fact("Account:", "whose", words::account(state)),
         fact("The same:", "same", words::entries(state.same)),
@@ -631,7 +631,7 @@ fn general(same: &SameAs, state: &OnePassword, cx: &ViewCx) -> View {
         let words = match all {
             true => "A password that you change here is on your phone, too.",
             false => {
-                "Until then, only new logins go there. If you change a password here, Differences says so."
+                "Without it, only new logins go there. If you change a password here, Differences says so."
             }
         };
         column([

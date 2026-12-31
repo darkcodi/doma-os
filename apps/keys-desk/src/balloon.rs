@@ -1,5 +1,5 @@
-//! *Save this login?*: the balloon after a sign-in. And *Nobody answered*, after a question of Doma Keys while nobody was there. Doma's
-//! notifications show them, as those of every app.
+//! *Save this login?*: the balloon after a sign-in. *Not saved*, if that didn't work. And *Nobody answered*, after a question of Doma Keys
+//! while nobody was there. Doma's notifications show them, as those of every app.
 //!
 //! **Every program of the owner can fake a click in it,** because it goes over the session bus. So the service only saves with it what was just
 //! typed, see `doma_keys::firefox`.
@@ -141,19 +141,30 @@ fn about_1password() -> Says {
 /// ones. It has no button that allows anything.
 pub fn unanswered(said: String, cx: &mut Cx<Msg>) {
     static LAST: AtomicU32 = AtomicU32::new(0);
+    tell(&LAST, about_nobody(&said), cx);
+}
+
+/// Somebody has clicked **Save**, and it isn't.
+pub fn not_saved(said: String, cx: &mut Cx<Msg>) {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    tell(&LAST, about_the_disk(&said), cx);
+}
+
+/// A balloon without a button, in place of `last`.
+fn tell(last: &'static AtomicU32, about: (&'static str, String), cx: &mut Cx<Msg>) {
     cx.listen(move |_| async move {
         let show = async {
             let bus = zbus::Connection::session().await?;
             let balloons = NotificationsProxy::new(&bus).await?;
-            let (title, text) = about_nobody(&said);
+            let (title, text) = about;
             let hints = HashMap::from([("desktop-entry", Variant::from("keys"))]);
-            let last = LAST.load(Ordering::Relaxed);
-            let shows = balloons.notify("Doma Keys", last, ICON, title, &text, &[], hints, -1);
-            LAST.store(shows.await?, Ordering::Relaxed);
+            let before = last.load(Ordering::Relaxed);
+            let shows = balloons.notify("Doma Keys", before, ICON, title, &text, &[], hints, -1);
+            last.store(shows.await?, Ordering::Relaxed);
             zbus::Result::Ok(())
         };
         if let Err(why) = show.await {
-            tracing::warn!("Nobody hears that a question had no answer: {why}");
+            tracing::warn!("Nobody hears what Doma Keys has to say: {why}");
         }
     });
 }
@@ -163,6 +174,11 @@ fn about_nobody(said: &str) -> (&'static str, String) {
     let said = plain(&doma_guard::clean(said, 300));
     let text = format!("{said} Let it try again while you are here.");
     ("Nobody answered", text)
+}
+
+/// The same. Here, too, are names of strangers in it.
+fn about_the_disk(said: &str) -> (&'static str, String) {
+    ("Not saved", plain(&doma_guard::clean(said, 300)))
 }
 
 async fn clicked(
@@ -244,6 +260,19 @@ mod tests {
         assert_eq!(
             text,
             "Claude Code in &lt;b&gt;shop&lt;/b&gt; wanted to push to github.com. Let it try again while you are here."
+        );
+    }
+
+    #[test]
+    fn it_says_what_isnt_saved() {
+        let said = "<i>sam</i> at shop.example isn't in Doma Keys. The disk is full.";
+        assert_eq!(
+            about_the_disk(said),
+            (
+                "Not saved",
+                "&lt;i&gt;sam&lt;/i&gt; at shop.example isn't in Doma Keys. The disk is full."
+                    .into()
+            )
         );
     }
 

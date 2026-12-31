@@ -603,6 +603,11 @@ pub enum Event {
         /// See [`crate::unanswered`].
         said: String,
     },
+    /// Somebody has clicked **Save** or **New password...**, and it isn't on the disk. Otherwise they would rely on it.
+    NotSaved {
+        /// *sam at shop.example isn't in Doma Keys. The disk is full.*
+        said: String,
+    },
     /// The files of oo7 can leave the home folder: they have been here for 30 days, and the 24 words are typed. These are the checksums of
     /// what may go ([`crate::apps::checksum`]). A file that is another one by now stays, because an older Doma has written it.
     OldMayGo {

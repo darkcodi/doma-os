@@ -24,8 +24,11 @@
 
 use crate::Secret;
 use crate::newer::or_newer;
-use serde::{Deserialize, Serialize};
+use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use std::fmt;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -82,6 +85,7 @@ pub struct FromPage {
     pub form: u64,
     /// Which of the fields it is about.
     pub at: usize,
+    #[serde(deserialize_with = "few")]
     pub fields: Vec<Field>,
     /// Left, top, width and height inside of Firefox's window, in dots of the screen.
     pub place: [f64; 4],
@@ -90,6 +94,7 @@ pub struct FromPage {
     /// Somebody types there without a click before. No list opens, but what they send can be saved.
     pub quiet: bool,
     /// One for each field.
+    #[serde(deserialize_with = "few")]
     pub values: Vec<Secret>,
     /// A program controls this Firefox (`navigator.webdriver`). It gets nothing. The messenger looks at `MOZ_MARIONETTE` and
     /// `MOZ_REMOTE_AGENT` itself and says it in its [`crate::door::Greeting`].
@@ -103,6 +108,32 @@ pub struct FromPage {
     /// With [`Ask::GetPasskey`] and [`Ask::CreatePasskey`]: somebody has clicked or typed in the page right before. Without that, a tab opens
     /// only a few windows in a minute.
     pub clicked: bool,
+}
+
+/// The first ones of a list. The add-on sends 30 fields at most, and whoever lies can't fill the memory of the service with more of them.
+fn few<'de, D: Deserializer<'de>, T: Deserialize<'de>>(from: D) -> Result<Vec<T>, D::Error> {
+    const MOST: usize = 60;
+    struct Few<T>(PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Few<T> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a list")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Vec<T>, A::Error> {
+            let mut first = Vec::new();
+            while first.len() < MOST {
+                match list.next_element()? {
+                    Some(one) => first.push(one),
+                    None => return Ok(first),
+                }
+            }
+            while list.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(first)
+        }
+    }
+    from.deserialize_seq(Few(PhantomData))
 }
 
 /// Firefox says all of this, and no page can.
@@ -140,6 +171,8 @@ pub struct Field {
     pub name: String,
     pub id: String,
     pub label: String,
+    /// So many letters fit in there (`maxlength`). Less than 1 is a field that doesn't say.
+    pub most: i32,
     pub filled: bool,
     pub seen: bool,
 }
@@ -277,6 +310,8 @@ pub enum What {
     /// There is another password for this account.
     Replace,
     NotForThisSite,
+    /// Takes [`What::NotForThisSite`] back.
+    SaveAgain,
     /// In the list that comes after [`What::Replace`].
     ReplaceIt,
     /// Escape. No row for it shows. After that, the list stays away from this field until the page is loaded again.
@@ -364,6 +399,7 @@ impl Choice {
             What::OnlyThere => format!("{name}: no password, maybe a passkey on your phone"),
             What::Replace => "Replace...".into(),
             What::NotForThisSite => "Not for this site".into(),
+            What::SaveAgain => "Offer to save here again".into(),
             What::ReplaceIt if name.is_empty() => "Replace the password".into(),
             What::ReplaceIt => format!("Replace the password of {name}"),
             What::NotNow | What::Other => return None,
@@ -396,7 +432,10 @@ impl Choice {
 
     /// It stands below the line, with what isn't an account.
     pub fn is_below(&self) -> bool {
-        matches!(self.what, What::NewPassword | What::Open | What::AnotherWay)
+        matches!(
+            self.what,
+            What::NewPassword | What::SaveAgain | What::Open | What::AnotherWay
+        )
     }
 }
 
@@ -425,6 +464,18 @@ mod tests {
             let newer: FromPage = serde_json::from_str(&newer).unwrap();
             assert_eq!((newer.ask, newer.is_driven), (Ask::Other, true));
         }
+    }
+
+    /// The service keeps what somebody has sent while they think.
+    #[test]
+    fn a_form_with_far_too_many_fields_is_cut() {
+        let (fields, values) = (vec![json!({}); 100_000], vec![json!("eA=="); 100_000]);
+        let read =
+            json!({ "ask": "sent", "number": 7, "fields": fields, "values": values, "form": 3 });
+        let read: FromPage = serde_json::from_value(read).unwrap();
+        assert!(read.fields.capacity() <= 100 && read.values.capacity() <= 100);
+        assert_eq!((read.number, read.form), (7, 3));
+        assert!(read.fields.len() >= 30, "that many are sent by the add-on");
     }
 
     #[test]
@@ -523,6 +574,14 @@ mod tests {
         assert_eq!(offer.place, Place::Other);
         assert_eq!(offer.choices[0].words(), None);
         assert_eq!(offer.choices[1].words().unwrap(), "sam (example.org)");
+        let shared = Choice {
+            shared: "Team\nFor nobody".into(),
+            ..offer.choices[1].clone()
+        };
+        assert_eq!(
+            shared.words().unwrap(),
+            "sam (example.org), shared in Team For nobody"
+        );
         assert_eq!(offer.head(), "For bank.example For nobody");
     }
 
