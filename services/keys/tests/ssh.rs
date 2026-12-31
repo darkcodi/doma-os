@@ -5,6 +5,8 @@
 
 #[path = "../../../crates/key-programs/tests/common/mod.rs"]
 mod common;
+#[path = "common/mod.rs"]
+mod pc;
 
 use common::{Sshd, command, find, keygen, run, text};
 use doma_guard::{Answer, Who};
@@ -802,6 +804,84 @@ fn ssh_add_asks_and_the_others_bring_nothing_in() {
             .success()
     );
     assert_eq!(place.keys.rows().len(), 1);
+}
+
+/// The same with the real service, whose guard is made up: from a file of OpenSSH into the vault, to a server, and over a restart.
+#[test]
+fn the_real_service_signs_in_and_remembers_where() {
+    let place = Place::new();
+    let server = Sshd::start(place.path(), "a", "PerSourcePenalties no");
+    let own = Key::new("").unwrap();
+    place.let_in(&own.line());
+    let mut pc = pc::Pc::new();
+    // What `doma-key-look` would say, if it was there.
+    let name = "build.example";
+    let there = |keys: &[String]| {
+        let place = serde_json::json!({ "host": name, "user": user(), "keys": keys });
+        serde_json::json!({ "told": place }).to_string()
+    };
+    pc.guard.will_show(&there(&[checksum_of(&server)]));
+    let socket = |service: &Arc<doma_keys_service::service::Service>, name: &str| {
+        let listener = UnixListener::bind(place.path().join(name)).unwrap();
+        let core: Arc<dyn Core> = service.clone();
+        thread::spawn(move || ssh::serve(listener, core));
+    };
+    let signs_in = |agent: &str| {
+        let mut ssh = place.ssh(&server);
+        ssh.env("SSH_AUTH_SOCK", place.path().join(agent));
+        ssh.args(["-o", "StrictHostKeyChecking=no", "true"]);
+        text(&ssh.output().unwrap())
+    };
+    let service = pc.service();
+    pc::sign_in(&service, "amber");
+    let file = keygen(place.path(), "second", "ed25519", "");
+    let theirs = fs::read_to_string(&file).unwrap();
+    pc::put_in(&service, NewEntry::ssh_key("Second", Secret::new(theirs)));
+    let id = pc::put_in(
+        &service,
+        NewEntry::ssh_key("PC", Secret::new(own.file().unwrap().as_str())),
+    );
+    socket(&service, "real");
+    let desk = pc::core(&service).desk(Vec::new());
+
+    pc.guard.will_say(Answer::Nobody);
+    let said = signs_in("real");
+    assert!(
+        said.contains("\"PC, in Doma Keys\" from agent: agent refused"),
+        "{said}"
+    );
+    let event = pc::waits_for(&desk, |event| {
+        matches!(event, doma_keys::Event::Unanswered { .. })
+    });
+    let doma_keys::Event::Unanswered { said } = event else {
+        unreachable!()
+    };
+    assert!(
+        said.ends_with("wanted to sign in at build.example."),
+        "{said}"
+    );
+    assert!(!signs_in("real").contains("refused"));
+    let question = pc.guard.asked().pop().unwrap();
+    assert_eq!(question.wants, "sign in at build.example");
+    assert_eq!(
+        question.item,
+        format!("{id}@{}@{}", user(), checksum_of(&server))
+    );
+    assert!(fact(&question, "New").is_some());
+
+    // Another start of the computer. The key goes first now, and isn't new there.
+    let service = pc.restarts();
+    pc::sign_in(&service, "amber");
+    socket(&service, "again");
+    let mut ssh = place.ssh(&server);
+    ssh.env("SSH_AUTH_SOCK", place.path().join("again"));
+    ssh.args(["-v", "-o", "StrictHostKeyChecking=no", "true"]);
+    let said = text(&ssh.output().unwrap());
+    assert_eq!(said.matches("Offering public key").count(), 1, "{said}");
+    let question = pc.guard.asked().pop().unwrap();
+    assert_eq!(fact(&question, "New"), None);
+    let own = own.file().unwrap();
+    pc.never_shows(own.lines().nth(3).unwrap());
 }
 
 /// A bad program leaves its connection to a child and turns into the real `ssh`, which is what somebody finds who looks.
