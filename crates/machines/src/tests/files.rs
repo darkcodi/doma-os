@@ -10,7 +10,7 @@ const OPEN: &str = "busctl --user call os.doma.Session /os/doma/Session os.doma.
 
 /// As a program of the owner's. What it said, whatever came of it.
 fn owner(line: &str) -> (bool, String) {
-    let (code, said) = machine().execute(as_owner(&format!("cd {HOME}; {line} 2>&1")));
+    let (code, said) = machine().execute(&as_owner(&format!("cd {HOME}; {line} 2>&1")));
     (code == 0, said.trim().to_owned())
 }
 

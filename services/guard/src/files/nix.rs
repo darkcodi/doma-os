@@ -51,7 +51,6 @@ pub fn name(path: &Path) -> Option<String> {
 /// All folders are named without `/nix/store/`.
 pub trait Nix: Send + Sync {
     /// About those of these that Nix knows, and with `all`, about everything that they need, too. An error says nothing about any of them.
-
     fn info(&self, folders: &[String], all: bool) -> io::Result<BTreeMap<String, Info>>;
     /// The systems that root has installed.
     fn systems(&self) -> Vec<PathBuf>;
