@@ -1316,12 +1316,20 @@ fn putting_the_keys_back_comes_before_doma_keys_goes() {
         calls.any(|call| matches!(call, Call::Activate(_)))
     };
     assert!(!activates(&bench));
-    act(&mut bench, &mut changes, Action::Choose(Choice::PutKeysBack));
+    act(
+        &mut bench,
+        &mut changes,
+        Action::Choose(Choice::PutKeysBack),
+    );
     let opens = Call::OpenApp("keys", vec!["--page=put-back".into()]);
     assert!(bench.calls.contains(&opens));
     assert!(!activates(&bench));
     // Later on, and without a second question.
     act(&mut bench, &mut changes, Action::Activate);
-    act(&mut bench, &mut changes, Action::Choose(Choice::WithoutKeys));
+    act(
+        &mut bench,
+        &mut changes,
+        Action::Choose(Choice::WithoutKeys),
+    );
     assert!(activates(&bench));
 }

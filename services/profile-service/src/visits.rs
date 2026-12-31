@@ -246,9 +246,9 @@ pub fn compare(service: &Service, version: &str) -> Result<Visit> {
         let ready = present.ready(places, &id, &leads);
         let is_off = !laid.loaded.setup.security.doma_keys;
         visit.leaves_doma_keys = has_doma_keys(&places.system)
-            && (is_off || ready.is_some_and(|ready| {
-                ready.system.exists() && !has_doma_keys(&ready.system)
-            }));
+            && (is_off
+                || ready
+                    .is_some_and(|ready| ready.system.exists() && !has_doma_keys(&ready.system)));
         if visit.version.reach == Reach::Restart
             && let Some(ready) = present.ready(places, &id, &leads)
         {

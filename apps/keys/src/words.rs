@@ -15,6 +15,7 @@ use doma_keys::{
 };
 use doma_secrets::RecoveryKey;
 use doma_toolkit::*;
+use std::path::PathBuf;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
@@ -79,8 +80,8 @@ pub struct Words {
     computer: String,
     others: Vec<String>,
     own: Own,
-    /// `gh` has a token here, and the way to GitHub is there.
-    has_token: bool,
+    /// To GitHub, if the token of `gh` is in Doma Keys.
+    way: Option<PathBuf>,
     took: Option<Result<Took, String>>,
 }
 
@@ -94,7 +95,7 @@ fn with(step: Step, what_for: For) -> Words {
         computer: String::new(),
         others: Vec::new(),
         own: Own::default(),
-        has_token: false,
+        way: None,
         took: None,
     }
 }
@@ -440,7 +441,7 @@ impl Words {
         let host = self.host();
         let name = host.name();
         let address = clean(self.own.address.as_deref().unwrap_or_default(), 200);
-        let by_itself = matches!(host, Host::GitHub { .. }) && self.has_token;
+        let by_itself = matches!(host, Host::GitHub { .. }) && self.way.is_some();
         let how = match by_itself {
             true => format!(
                 "Doma can tell {name} that these words may read your repository. They can’t change anything there."
@@ -704,14 +705,17 @@ impl Window for Words {
                 }
             }
             ("words.add", What::Activate) if is_free => {
-                if let (Step::Paper(paper), Host::GitHub { owner, name }) =
-                    (&self.step, self.host())
+                if let (Step::Paper(paper), Host::GitHub { owner, name }, Some(way)) =
+                    (&self.step, self.host(), self.way.clone())
                 {
                     let line = paper.line.clone();
                     self.trouble.clear();
                     self.busy = "Doma asks you in a window of its own…";
                     cx.work(move || {
-                        Words::done(ADDED, Box::new(Added(host::add(&owner, &name, &line))))
+                        Words::done(
+                            ADDED,
+                            Box::new(Added(host::add(&way, &owner, &name, &line))),
+                        )
                     });
                 }
             }
@@ -734,6 +738,9 @@ impl Window for Words {
                 PROFILE => {
                     if let Ok(read) = done.downcast::<FromProfile>() {
                         self.own = read.0.unwrap_or_default();
+                        if self.took.is_some() {
+                            part::ask(cx, KEY, AT_HOST, Request::AtHost);
+                        }
                         if matches!(self.step, Step::Waits) {
                             let next = match self.own.mark {
                                 Some(_) => Step::Type,
@@ -751,12 +758,11 @@ impl Window for Words {
                 TOOK => {
                     if let Ok(took) = done.downcast::<FromTaking>() {
                         self.took = Some(took.0);
-                        // Now it is certain whose repository it is.
+                        // Whose repository it is comes first, and then what the Git host there knows.
                         let profile = profile::profile();
                         cx.work(move || {
                             Words::done(PROFILE, Box::new(FromProfile(profile.read())))
                         });
-                        part::ask(cx, KEY, AT_HOST, Request::AtHost);
                     }
                 }
                 ADDED => {
@@ -766,7 +772,7 @@ impl Window for Words {
                             Err(why) => {
                                 (self.busy, self.trouble) = ("", why);
                                 // The page is always there.
-                                self.has_token = false;
+                                self.way = None;
                             }
                         }
                     }
@@ -804,7 +810,7 @@ impl Words {
                 let has = rows
                     .iter()
                     .any(|row| row.deleted.is_none() && row.from == github::TOKEN);
-                self.has_token = has && host::is_reachable();
+                self.way = host::way().filter(|_| has);
             }
             (LOOKED, Ok(Reply::Inside(None))) => {
                 let words = self.typed.clone();

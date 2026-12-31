@@ -8,8 +8,8 @@ use crate::part::{self, Msg, Part as Window, Stays};
 use doma_guard::clean;
 use doma_key_programs::moving::{self, Places};
 use doma_keys::{
-    Client, Details, Event as Happened, Id, Kind, Reason, Refusal, Reply, Request, Row, Secret, State, field, github,
-    old,
+    Client, Details, Event as Happened, Id, Kind, Reason, Refusal, Reply, Request, Row, Secret,
+    State, field, github, old,
 };
 use doma_toolkit::*;
 use std::cell::RefCell;
@@ -305,12 +305,7 @@ fn fetch(
     }
 }
 
-fn put(
-    keys: &mut Client,
-    home: &Home,
-    item: &Item,
-    stops: &AtomicBool,
-) -> (Came, Vec<String>) {
+fn put(keys: &mut Client, home: &Home, item: &Item, stops: &AtomicBool) -> (Came, Vec<String>) {
     let failed = |why: String| (Came::Badly(why), Vec::new());
     let Some(id) = &item.id else {
         let files = match keys.ask(&Request::OldFiles) {
@@ -381,7 +376,8 @@ impl Back {
                 if stops.load(Ordering::Relaxed) {
                     break;
                 }
-                let put = part::with_client(socket.clone(), |keys| Ok(put(keys, &home, &item, &stops)));
+                let put =
+                    part::with_client(socket.clone(), |keys| Ok(put(keys, &home, &item, &stops)));
                 let (came, notes) =
                     put.unwrap_or_else(|why| (Came::Badly(why.to_string()), Vec::new()));
                 say(ONE, Box::new(One { at, came, notes }));
@@ -395,7 +391,7 @@ impl Back {
         let columns = Columns::new([
             Column::growing("name", "Name", sizes.name).unsorted(),
             Column::new("place", "Goes to", sizes.back[0]).unsorted(),
-            Column::new("came", "", sizes.back[1]).unsorted(),
+            Column::new("came", "Now", sizes.back[1]).unsorted(),
         ])
         .fit(cx, LIST);
         List::new(LIST, self.items.len())
@@ -461,8 +457,12 @@ impl Back {
             "key",
             [
                 self.table(cx, false),
-                progress("back.progress", "Putting everything back", done as f64 / all as f64)
-                    .margins(8.0, 0.0, 0.0, 0.0),
+                progress(
+                    "back.progress",
+                    "Putting everything back",
+                    done as f64 / all as f64,
+                )
+                .margins(8.0, 0.0, 0.0, 0.0),
             ],
             [button("back.stop", "Stop").on_escape()],
         )
@@ -489,14 +489,20 @@ impl Back {
                 .margins(6.0, 0.0, 0.0, 0.0)
         });
         let notes = self.notes.iter().take(4).map(|note| {
-            paragraph(clean(note, 300)).soft().margins(6.0, 0.0, 0.0, 0.0)
+            paragraph(clean(note, 300))
+                .soft()
+                .margins(6.0, 0.0, 0.0, 0.0)
         });
         let next = "Programs still ask Doma Keys until you turn it off: in Control Panel, under Security, or with security.doma-keys in \
                     your profile.";
         let again = (!bad.is_empty() || is_left)
             .then(|| button("back.begin", "Try the rest again").on_return());
         dialog(
-            if bad.is_empty() && !is_left { "ok" } else { "warning" },
+            if bad.is_empty() && !is_left {
+                "ok"
+            } else {
+                "warning"
+            },
             [
                 label("back.what", what).strong(),
                 self.table(cx, false).margins(8.0, 0.0, 0.0, 0.0),
@@ -645,11 +651,17 @@ mod tests {
         let path = home.path().join(".ssh/id_ed25519");
         let key = Secret::new("made-up key\n");
         let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
-        assert_eq!(to_a_file(&path, &key, "ssh-ed25519 AAAA sam"), Came::Well("Is back".into()));
+        assert_eq!(
+            to_a_file(&path, &key, "ssh-ed25519 AAAA sam"),
+            Came::Well("Is back".into())
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "made-up key\n");
         assert_eq!((mode(&path), mode(path.parent().unwrap())), (0o600, 0o700));
         let public = home.path().join(".ssh/id_ed25519.pub");
-        assert_eq!(std::fs::read_to_string(&public).unwrap(), "ssh-ed25519 AAAA sam\n");
+        assert_eq!(
+            std::fs::read_to_string(&public).unwrap(),
+            "ssh-ed25519 AAAA sam\n"
+        );
         // Twice is no problem.
         std::fs::write(&public, "changed by hand").unwrap();
         assert_eq!(

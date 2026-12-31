@@ -472,9 +472,7 @@ fn everything_goes_back_to_where_it_was() {
             .with(field::PUBLIC_KEY, "ssh-ed25519 AAAA sam@pc")
             .moved_from("~/.ssh/id_ed25519"),
     );
-    keys.add(
-        NewEntry::ssh_key("Server", secret("another one\n")).moved_from("~/.ssh/server"),
-    );
+    keys.add(NewEntry::ssh_key("Server", secret("another one\n")).moved_from("~/.ssh/server"));
     keys.add(
         NewEntry::token("gh", github::TOKEN, "github.com", secret("gho_madeup"))
             .with(field::USER, "sam")
@@ -506,7 +504,10 @@ fn everything_goes_back_to_where_it_was() {
     stage.click("back.begin");
     let said = stage.all_words("back");
     assert!(said.contains("Not everything could go back"), "{said}");
-    assert!(said.contains("Server: Another file has this name now"), "{said}");
+    assert!(
+        said.contains("Server: Another file has this name now"),
+        "{said}"
+    );
     stage.picture("back", "f-7-back-done");
 
     let read = |name: &str| std::fs::read_to_string(path(name)).unwrap();
@@ -517,7 +518,10 @@ fn everything_goes_back_to_where_it_was() {
     assert_eq!(read(".ssh/server"), "of today");
     assert!(read(".config/gh/hosts.yml").contains("gho_madeup"));
     let env = std::fs::read_to_string(env).unwrap();
-    assert!(env.contains("postgres://made-up") && env.contains("# mine"), "{env}");
+    assert!(
+        env.contains("postgres://made-up") && env.contains("# mine"),
+        "{env}"
+    );
     // No value is in the window.
     for value in ["made-up private key", "gho_madeup", "postgres://made-up"] {
         assert!(!said.contains(value), "{said}");
@@ -527,4 +531,5 @@ fn everything_goes_back_to_where_it_was() {
     again.click("back.begin");
     let said = again.all_words("back");
     assert_eq!(said.matches("Was there already").count(), 3, "{said}");
+    again.picture("back", "f-7-back-again");
 }
