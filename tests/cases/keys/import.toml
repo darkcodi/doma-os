@@ -77,7 +77,8 @@ target = { window = "keys", id = "import.next" }
 
 [[step]]
 do = "wait"
-target = { window = "keys", role = "list-item", name = "Forum" }
+target = { window = "keys", id = "keys.status" }
+until = { name = "19 items" }
 timeout-ms = 20000
 
 [[expect]]
