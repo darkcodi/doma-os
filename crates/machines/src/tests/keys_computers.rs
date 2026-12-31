@@ -107,7 +107,8 @@ pub fn test() {
         .wait_until_succeeds_within(format!("grep -F {repository} {}", profile_file()), PATIENCE);
     close_page();
     commit("Connect my repository");
-    click("taskbar", id("taskbar.changes"));
+    // The taskbar only has its sign for this while there is something to commit.
+    open_app("changes");
     click("changes", id("changes.push"));
     shows(
         "changes",
