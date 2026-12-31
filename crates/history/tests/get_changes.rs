@@ -779,6 +779,35 @@ fn a_file_that_is_encrypted_from_now_on_is_still_the_same_file() {
     assert!(got.files[0].encrypted);
 }
 
+/// Every program may see the questions, and not every one may read the file here.
+#[test]
+fn a_question_gives_nothing_away_about_the_file_here() {
+    use sha2::{Digest, Sha256};
+    let (shared, desktop, thinkpad) = two_computers();
+    desktop.write("doma.toml", desktop.read("doma.toml") + FILES);
+    desktop.write("home/notes.txt", "from the desktop");
+    desktop.commit("Files");
+    desktop.push(&shared);
+    thinkpad.write_home("notes.txt", "4711");
+    let question = thinkpad.questions(&shared).remove(0);
+    assert_eq!(question.about, "~/notes.txt");
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+    let theirs = shared.git(&["rev-parse", "main:home/notes.txt"]);
+    let guessed = (0..10_000).map(|pin| format!("{pin:04}")).find(|pin| {
+        let here = hex(&Sha256::digest(pin));
+        let all = ["home", "home/notes.txt", &here, &theirs].join("\0");
+        hex(&Sha256::digest(all)[..8]) == question.id
+    });
+    assert_eq!(guessed, None);
+    // It is the same question for as long as the file is the same, and an answer to it counts.
+    assert_eq!(thinkpad.questions(&shared), std::slice::from_ref(&question));
+    thinkpad.write_home("notes.txt", "4712");
+    assert_ne!(thinkpad.questions(&shared)[0].id, question.id);
+    thinkpad.write_home("notes.txt", "4711");
+    let got = thinkpad.answer(&[(&question.id, "there")]);
+    assert_eq!(got.files[0].place, Place::Put);
+}
+
 #[test]
 fn an_edit_in_the_home_folder_that_nobody_copied_yet() {
     let (shared, desktop, thinkpad) = two_computers();

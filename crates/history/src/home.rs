@@ -3,7 +3,7 @@
 //! Nothing here writes to the home folder. That is the profile service's job, and a note on the disk remembers what it
 //! still has to do.
 
-use crate::error::Result;
+use crate::error::{Result, at_os};
 use crate::incoming::{FileChange, Place};
 use crate::layers::{self, Layer, Layers, home_path};
 use crate::merge::{Keep, KeyHolder, question_id};
@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Which files from the home folder one computer has, by the entries under `[files]`.
 #[derive(Debug, Clone, Default)]
@@ -434,9 +435,16 @@ impl HomeFiles<'_> {
             return Ok(None);
         }
         let from = (self.from)(&new.0);
+        let parts = [
+            "home",
+            &secret()?,
+            &new.0.escaped(),
+            &home,
+            new.1.id.as_str(),
+        ];
         let keep = self.answer(
             Question {
-                id: question_id(&["home", &new.0.escaped(), &home, new.1.id.as_str()]),
+                id: question_id(&parts),
                 about: path.into(),
                 here: "The file that is already on this computer".into(),
                 there: format!("The one from {from}"),
@@ -668,6 +676,21 @@ fn hash_all(content: &mut dyn Read) -> std::io::Result<String> {
             Err(e) => return Err(e),
         }
     }
+}
+
+/// For the ID of a question about a file in the home folder. Every program can see that ID, and it isn't made from something that anybody could
+/// work out, because the file may be protected. Another one each time the program starts: then the owner is asked once more.
+fn secret() -> Result<String> {
+    static SECRET: OnceLock<String> = OnceLock::new();
+    if SECRET.get().is_none() {
+        let mut bytes = [0; 32];
+        let got = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())
+            .map_err(at_os("/dev/urandom"))?;
+        debug_assert_eq!(got, bytes.len(), "the kernel gives so few at once");
+        // Somebody else may have been faster.
+        let _ = SECRET.set(hex(&bytes));
+    }
+    Ok(SECRET.get().cloned().unwrap_or_default())
 }
 
 fn hash(bytes: &[u8]) -> String {

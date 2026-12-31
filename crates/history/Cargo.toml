@@ -15,7 +15,7 @@ doma-bus.workspace = true
 doma-guard.workspace = true
 doma-permissions.workspace = true
 doma-profile.workspace = true
-rustix.workspace = true
+rustix = { workspace = true, features = ["rand"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
