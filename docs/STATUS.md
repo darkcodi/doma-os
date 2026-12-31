@@ -133,7 +133,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 1. Two agents, one owner | In part | Two tasks saw only their own screens, and taking over stopped the agent at once. A virtual screen played the owner. Nobody checked the pointer and clipboard of a person at work | |
 | 2. Kept and temporary | Passes | | `vm-kept` |
 | 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story` |
-| 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party` |
+| 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party`, where the owner stops it. The rest is in `services/portal/tests/service.rs` |
 | 5. One profile, two sources | Passes | The tests of `crates/snapshot` | |
 | 6. Someone else's failure | Passes | | |
 | 7. A branch that moved | Passes | On a virtual screen, where a stand-in switches the system | |
@@ -206,7 +206,7 @@ None of these is dangerous. They come before version 0.3.0:
 - **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
 - **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
-- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-firefox`, `vm-stock`, `vm-from-linux` and `vm-power-cut`. The whole suite runs before version 0.3.0.
+- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-stock`, `vm-from-linux` and `vm-power-cut`. The whole suite runs before version 0.3.0.
 
 ### Found while 0.2.3 was tested
 

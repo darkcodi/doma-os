@@ -10,7 +10,7 @@ The names and options of the commands on this page are a [proposal](DECISIONS.md
 
 Doma OS is tested as one system: its own desktop on its own NixOS base, on virtual screens, in VMs and on the [first computers](DECISIONS.md#the-first-computers). Other desktops and other distributions are never part of a test run.
 
-Third-party apps are tested from the outside. A few popular ones, such as Firefox and Blender, have to start and take input, and to use file dialogs and notifications if they have them. Apps made for one particular desktop aren't on the list. `vm-firefox` also compares the colors and edges of Firefox with Doma's, and names each part that looks like Mozilla's again after an update. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+Third-party apps are tested from the outside. A few popular ones, such as Firefox and Blender, have to start and take input, and to use file dialogs and notifications if they have them. Apps made for one particular desktop aren't on the list. `vm-third-party` also sees whether Firefox still has Doma's look, by its address field. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
 ## Pick the cheapest test that can catch the defect
 

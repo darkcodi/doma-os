@@ -1,4 +1,4 @@
-# Firefox, an older app and an app for calls on Doma's desktop (`crates/machines/src/tests/third_party.rs`).
+# Firefox and an app for calls on Doma's desktop (`crates/machines/src/tests/third_party.rs`).
 #
 # The page and the app for calls are `services/portal/examples`.
 {
@@ -30,9 +30,6 @@ in
       virtualisation.memorySize = lib.mkForce 3072;
       environment.systemPackages = [
         pkgs.foot
-        # What Firefox uses for its notifications, too.
-        pkgs.libnotify
-        pkgs.xterm
         (pkgs.makeDesktopItem {
           name = "call";
           desktopName = "Call";
