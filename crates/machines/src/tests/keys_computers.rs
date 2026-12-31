@@ -14,7 +14,7 @@ const VALUE: &str = "made-up-value-42";
 
 fn opens_the_page(page: &str) {
     in_session(format!(
-        "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass keys 1 --page={page} ''"
+        "busctl --user -- call os.doma.Session /os/doma/Session os.doma.Session1 Open sass keys 1 --page={page} ''"
     ));
 }
 
