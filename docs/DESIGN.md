@@ -1108,7 +1108,9 @@ Running jobs come first, followed by those waiting. **History** scrolls and sort
 
 The heading adds up the live **CPU** and **RAM** readings for builds on each computer separately. As in [Task Manager](#task-manager), **100.00%** means one logical processor. Four busy processors can therefore show **400.00%**. Shared pages count in proportion to each process’s share. A dash means that the job is outside the build sandbox, for example while queued. **Unavailable** means a reading is missing or more than three seconds old. A count such as **2 of 3** tells how many jobs contributed to that total.
 
-Under **Build server**, choose **Limits** to set the number of simultaneous builds, CPU and memory limits, compiler cache size and number of reports to keep. Choose **Apply** to save them together. Under **Permissions**, select a project that has run here. Network access, hardware virtualization and user file systems are separate choices. They start off and apply to subsequent builds from that computer, across worktrees.
+**Build server** says where your Rust projects are built. **Set up…** or **Change…** opens a wizard. It asks for a remote or a local build server and selects neither. For a remote one, enter its IP address and a one-time code. If this computer is already paired with it, no code is needed. **Turn off** goes back to ordinary Cargo and keeps the pairing.
+
+The other tabs and **Builds from other computers** show only with the local build server. Choose **Limits** to set the number of simultaneous builds, CPU and memory limits, compiler cache size and number of reports to keep. Choose **Apply** to save them together. Under **Permissions**, select a project that has run here. Network access, hardware virtualization and user file systems are separate choices. They start off and apply to subsequent builds from that computer, across worktrees.
 
 ![Build Monitor with a sample test run selected and the time spent at each step](images/builds/overview.png)
 

@@ -29,17 +29,19 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 
 ## Building Rust on another computer
 
-**On one computer**, open **Control Panel > System and maintenance > Build server**. Turn on **Enable build server**. The first time, **Use the local build server on this computer** is selected. This gives Cargo commands from your terminal, editor or coding agent the same queue, cache and Build Monitor reports as remote jobs. It opens no network port. Choose **Run Cargo normally on this computer** to bypass the server for your own builds.
+**On one computer**, open **Control Panel > System and maintenance > Build server**. Choose **Set up…**, then **Local build server** and **Finish**. This gives Cargo commands from your terminal, editor or coding agent the same queue, cache and Build Monitor reports as remote jobs. It opens no network port. **Turn off** goes back to ordinary Cargo.
 
 **With Doma on two computers**, keep the files on the laptop and compile on the PC. This works for Doma itself and for other Rust projects.
 
-1. On the PC enable **Build server** and **Allow other computers to build and run tests here**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
+1. On the PC set up the local build server as above and turn on **Allow other computers to build and run tests here**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
-3. On the PC choose **Get a code**. On the laptop enable **Build server** and choose **Add remote build server…**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
+3. On the PC choose **Get a code**. On the laptop open **Build server** and choose **Set up…**, **Remote build server** and **Next**. Enter the PC's Tailscale address and the **One-time code**, then choose **Finish**. Nothing starts on the laptop, and it downloads no compiler.
 
-![Add remote build server with a Tailscale address in the IP address field](images/builds/address.png)
+![The page for a remote build server in Set Up Build Server, with a Tailscale address in the IP address field](images/builds/address.png)
 
 On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. Use the PC's local IP address and the code. On every network the code works once, for ten minutes. [What each computer can see](SECURITY.md#the-build-server).
+
+**What shows depends on the choice.** The local build server has **Builds from other computers** and the tabs **Build tools**, **Limits** and **Permissions**. With a remote one, that computer uses its own. An older version of Doma could allow builds from other computers with every choice. If that is still on, it shows until you turn it off. **Turn off** and a change to a remote server end builds from other computers, and Doma says so first.
 
 **Try it.** In a Rust project on the laptop, run `cargo build`. Open [Build Monitor](DESIGN.md#build-monitor) on either computer and select the run. Change one source file and build again. Look under **Transfers** to see what the PC already had.
 
@@ -81,7 +83,7 @@ With Cargo 1.100 or later, ordinary development builds, tests, checks and Clippy
 
 - If the build server on this computer doesn't start, Doma says why and leaves its settings and your profile as they were. To cancel a start that takes too long, run `systemctl --user stop doma-build-server.service`.
 - If the PC is asleep, signed out or unreachable, the command stops after a few seconds. Doma won't start a local build on its own. Wake the PC, check the address and incoming connections, then try again.
-- To use ordinary Cargo once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To switch back without forgetting the PC, choose a local mode. **Remove** forgets the PC. To stop accepting jobs, clear **Allow other computers to build and run tests here** on the PC.
+- To use ordinary Cargo once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To switch back without forgetting the PC, choose **Turn off**, or **Change…** and the local build server. The way back needs no new code. `doma-build-server disconnect` forgets the PC. To stop accepting jobs, clear **Allow other computers to build and run tests here** on the PC.
 - If an agent builds locally, check `command -v cargo` in its shell. Doma puts its launcher first in the session and its own `nix develop` shell. Calling another Cargo by absolute path or replacing `PATH` can bypass it. `doma-build-server status` shows the chosen computer.
 - Use matching Linux targets. The PC needs a compatible Rust toolchain and the project's native libraries. The laptop needs the libraries the returned program uses. The server rejects `target-cpu=native` in compiler flags because the laptop may lack the PC's instructions.
 - Builds that read Git history, ignored files or private dependencies may need local mode. The same goes for tests that need the network or the laptop's devices. See [what the build can reach](SECURITY.md#the-build-server).
@@ -92,7 +94,7 @@ On the command line, run `doma-build-server enable --incoming` and `doma-build-s
 
 On the computer doing the work, the defaults for development builds are LLVM and mold. A project can choose another backend or linker. Linked worktrees share the project settings. Each package can choose its own backend. An override for an external dependency applies to that source and version only.
 
-Open **Build server > Build tools**. Select **All projects** to change the defaults or select a project the server has seen. Explicit choices appear in bold. A file name beside a choice tells you where the project sets it. Select that row to see its key. On the computer with the checkout, you can open the file in Notepad.
+With the local build server, open **Build server > Build tools**. Select **All projects** to change the defaults or select a project the server has seen. Explicit choices appear in bold. A file name beside a choice tells you where the project sets it. Select that row to see its key. On the computer with the checkout, you can open the file in Notepad.
 
 To use a different backend for an external dependency, select the project, choose **Add dependency override…** and search for the dependency. Check its version, source and which packages use it. Choose a backend and select **Add**. Under **Dependency overrides** you can change the backend or choose **Remove override** to restore the inherited choice. These settings leave the project's manifest and lockfile untouched.
 

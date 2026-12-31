@@ -26,7 +26,8 @@ const MAIN: &str = "main";
 const LIST: &str = "builds.history";
 const LIVE: &str = "builds.live";
 const SETTINGS: &str = "builds.settings";
-const ADD: &str = "builds.add";
+const WIZARD: &str = "builds.wizard";
+const TURN_OFF: &str = "builds.turn-off";
 const PROBLEM: &str = "builds.problem";
 
 pub struct Message(News);
@@ -56,9 +57,8 @@ struct Settings {
     tools: tools::Tools,
     remote: Option<Server>,
     preferred_remote: Option<std::net::SocketAddr>,
-    connect: bool,
-    address: String,
-    code: String,
+    wizard: Option<settings::Wizard>,
+    asks_off: bool,
     invitation: Option<String>,
     version: u64,
     warning: Option<String>,
@@ -330,7 +330,6 @@ impl Monitor {
         self.busy = Some(match &action {
             Action::Connect(_, _) => "Connecting…",
             Action::Apply(_) | Action::Tools(_) => "Applying settings…",
-            Action::Disconnect => "Removing the remote build server…",
             Action::Code => "Creating a code…",
             Action::Cancel(_) => "Cancelling the build…",
         });
@@ -381,15 +380,10 @@ impl Monitor {
                 self.options.remote = Some(server);
                 self.options.host.mode = BuildMode::Remote;
                 self.options.host.enabled = true;
+                self.options.host.incoming = false;
+                self.options.invitation = None;
                 self.options.warning = None;
-                self.close_add();
-            }
-            Ok(Done::Disconnected) => {
-                self.options.preferred_remote = None;
-                self.options.remote = None;
-                if self.options.host.mode == BuildMode::Remote {
-                    self.options.host.mode = BuildMode::Normal;
-                }
+                self.options.wizard = None;
             }
             Ok(Done::Code(code)) => {
                 self.options.invitation = Some(code);
@@ -404,12 +398,6 @@ impl Monitor {
         }
     }
 
-    fn close_add(&mut self) {
-        self.options.connect = false;
-        self.options.address.clear();
-        self.options.code.clear();
-    }
-
     fn show_settings(&mut self, cx: &mut Cx<Message>) {
         if self.settings {
             cx.raise(SETTINGS);
@@ -422,64 +410,23 @@ impl Monitor {
         }
     }
 
-    fn address_event(&mut self, event: Event, cx: &mut Cx<Message>) {
-        if self.busy.is_some() {
-            return;
-        }
-        match (event.id.as_str(), event.what) {
-            ("builds.ip", What::Change(Value::Text(text))) => self.options.address = text,
-            ("builds.code", What::Change(Value::Text(text))) => self.options.code = text,
-            ("builds.connect", What::Activate) | ("builds.ip" | "builds.code", What::Submit) => {
-                if self.options.can_connect() {
-                    self.act(
-                        Action::Connect(self.options.address.clone(), self.options.code.clone()),
-                        cx,
-                    );
-                }
-            }
-            ("builds.back", What::Activate) | ("", What::Close | What::Cancel) => self.close_add(),
-            _ => {}
-        }
-    }
-
     fn settings_event(&mut self, event: Event, cx: &mut Cx<Message>) {
         let options = &mut self.options;
         match (event.id.as_str(), event.what) {
             ("builds.properties", What::Change(Value::Choice(page))) => options.page = page,
             (id, what) if id.starts_with("limits.") => self.resource_event(id, what, cx),
             (id, what) if id.starts_with("tools.") => self.tools_event(id, what, cx),
-            ("builds.master", What::Change(Value::Bool(on))) => {
-                let mut host = options.host.clone();
-                host.enabled = on;
-                self.act(Action::Apply(host), cx);
-            }
             ("builds.enable", What::Change(Value::Bool(on))) => {
                 let mut host = options.host.clone();
                 host.incoming = on;
+                // Without other computers, nobody uses a server that ran only for them.
+                host.enabled &= host.in_use();
                 self.act(Action::Apply(host), cx);
             }
-            (
-                id @ ("builds.direct" | "builds.local" | "builds.remote"),
-                What::Change(Value::Bool(true)),
-            ) => {
-                let mut host = options.host.clone();
-                host.mode = match id {
-                    "builds.local" => BuildMode::Local,
-                    "builds.remote" => BuildMode::Remote,
-                    _ => BuildMode::Normal,
-                };
-                self.act(Action::Apply(host), cx);
-            }
+            ("builds.set-up", What::Activate) => self.set_up(),
+            ("builds.off", What::Activate) if options.host.shared() => options.asks_off = true,
+            ("builds.off", What::Activate) => self.turn_off(cx),
             ("builds.invite", What::Activate) => self.act(Action::Code, cx),
-            ("builds.remove", What::Activate) => self.act(Action::Disconnect, cx),
-            ("builds.add-server", What::Activate) => {
-                if options.remote.is_none()
-                    && let Some(address) = options.preferred_remote
-                {
-                    options.address = settings::address_text(address);
-                }
-                options.connect = true;
-            }
             ("builds.monitor", What::Activate) => {
                 self.main = true;
                 self.settings = false;
@@ -612,12 +559,17 @@ impl App for Monitor {
             );
             parent = "tools.picker";
         }
-        if self.options.connect {
-            windows.push(
-                WindowSpec::dialog(ADD, "Add remote build server", parent, size.connect)
-                    .icon(APP.id),
-            );
-            parent = ADD;
+        if self.options.wizard.is_some() {
+            let [w, h] = Look::built_in().size.open.add_printer;
+            let mut spec =
+                WindowSpec::dialog(WIZARD, "Set Up Build Server", parent, w).icon(APP.id);
+            spec.size = Extent::Fixed(w, h);
+            windows.push(spec);
+            parent = WIZARD;
+        }
+        if self.options.asks_off {
+            windows.push(WindowSpec::alert(TURN_OFF, "Build server", parent));
+            parent = TURN_OFF;
         }
         if self.error.is_some() {
             windows.push(WindowSpec::alert(PROBLEM, APP.name, parent));
@@ -629,7 +581,8 @@ impl App for Monitor {
         match window {
             SETTINGS => settings::server(self, cx),
             "tools.picker" => self.options.picker(cx).disabled(self.busy.is_some()),
-            ADD => settings::add(self),
+            WIZARD => settings::wizard_view(self, cx),
+            TURN_OFF => settings::turn_off_view(),
             PROBLEM => alert(
                 "builds.error",
                 "error",
@@ -645,7 +598,12 @@ impl App for Monitor {
         match event.window.as_str() {
             SETTINGS => self.settings_event(event, cx),
             "tools.picker" => self.tools_event(&event.id, event.what, cx),
-            ADD => self.address_event(event, cx),
+            WIZARD => self.wizard_event(event, cx),
+            TURN_OFF => match (event.id.as_str(), &event.what) {
+                ("builds.turn-off.yes", What::Activate) => self.turn_off(cx),
+                (_, What::Activate | What::Close | What::Cancel) => self.options.asks_off = false,
+                _ => {}
+            },
             PROBLEM => {
                 if matches!(event.what, What::Close | What::Cancel | What::Activate) {
                     self.error = None;
@@ -707,7 +665,8 @@ impl App for Monitor {
             self.show_settings(cx);
         } else {
             self.main = true;
-            if !self.options.connect && !self.options.tools.picking() {
+            let options = &self.options;
+            if options.wizard.is_none() && !options.asks_off && !options.tools.picking() {
                 self.settings = false;
             }
             cx.raise(MAIN);

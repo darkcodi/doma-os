@@ -56,7 +56,8 @@ impl Monitor {
             self.options.resources = Default::default();
             self.options.tools = Default::default();
             self.options.invitation = None;
-            self.close_add();
+            self.options.wizard = None;
+            self.options.asks_off = false;
             self.preferences.writing = None;
             self.preferences.dirty = false;
             if self.preferences.quitting {

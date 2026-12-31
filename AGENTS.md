@@ -222,7 +222,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | `apps/printers` | `doma-printers` | Printers: the folder, **Add Printer**, what waits for each, and its properties. `src/driver.rs` has the pages for a printer that needs a driver, and `src/bring.rs` gets it. `src/lib.rs` says what each file does. On a virtual screen, `doma-fake cups` has the printers, and `doma-fake cups-wish empty canon` lets something happen |
 | `apps/print` | `doma-print` | The print window that Notepad, Paint and Picture Viewer share. They start it as a program of its own with `doma_printing::window::show`. `src/lib.rs` says what each file does |
 | `apps/mail` | `doma-mail` | [Mail](docs/DESIGN.md#mail). Only `src/worker.rs` talks to Gmail. `src/reply.rs` keeps the draft while you type |
-| `apps/builds` | `doma-builds` | [Build Monitor](docs/DESIGN.md#build-monitor). Control Panel opens **Build server** with `--settings`. `src/report.rs` compares two runs |
+| `apps/builds` | `doma-builds` | [Build Monitor](docs/DESIGN.md#build-monitor). Control Panel opens **Build server** with `--settings`. `src/settings.rs` has that window and its wizard, and decides what shows with each choice. `src/report.rs` compares two runs |
 | `apps/events` | `doma-events` | Event Viewer: the journal, line by line. `src/lib.rs` says what each file does. On a virtual screen it shows a made-up journal |
 | `apps/viewer` | `doma-viewer` | Picture Viewer: one picture and a row of buttons. `src/lib.rs` says what each file does |
 | `apps/snipping` | `doma-snipping` | Snipping Tool. `capture.rs` uses the portal to take pictures, `marks.rs` keeps the annotations without changing the original, and `canvas.rs` draws the selection and editor |

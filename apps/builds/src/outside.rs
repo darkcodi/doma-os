@@ -252,7 +252,6 @@ pub(crate) enum Action {
     Apply(Settings),
     Tools(ToolSettings),
     Connect(String, String),
-    Disconnect,
     Code,
     Cancel(String),
 }
@@ -261,7 +260,6 @@ pub(crate) enum Done {
     Applied(Settings),
     Tools(ToolSettings),
     Connected(Server),
-    Disconnected,
     Code(String),
     Cancelled,
 }
@@ -277,11 +275,7 @@ impl Action {
                 set(state, &settings)?;
                 Ok(Done::Applied(settings))
             }
-            Self::Connect(ip, code) => state.connect(&ip, Some(&code)).map(Done::Connected),
-            Self::Disconnect => {
-                state.disconnect()?;
-                Ok(Done::Disconnected)
-            }
+            Self::Connect(ip, code) => state.connect_alone(&ip, Some(&code)).map(Done::Connected),
             Self::Code => state.pairing_code().map(Done::Code),
             Self::Cancel(id) => {
                 state.cancel(&id)?;

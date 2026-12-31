@@ -30,13 +30,22 @@ fn change(state: &State, settings: &Settings) -> anyhow::Result<()> {
 }
 
 fn open(state: &State, args: &[&str]) -> Window {
+    open_with(state, args, change)
+}
+
+/// `set` puts the settings in place.
+fn open_with(
+    state: &State,
+    args: &[&str],
+    set: fn(&State, &Settings) -> anyhow::Result<()>,
+) -> Window {
     let state = state.clone();
     let mut app = Harness::with(
         APP,
         1.0,
         serde_json::Value::Null,
         args.iter().map(|s| s.to_string()).collect(),
-        move |start, cx| Monitor::with(start, cx, Ok(state.clone()), change),
+        move |start, cx| Monitor::with(start, cx, Ok(state.clone()), set),
     );
     app.wait();
     app
@@ -421,16 +430,15 @@ fn control_panel_and_the_monitor_share_one_server_setting() {
     let mut app = open(&state, &["--settings"]);
     assert_eq!(app.active_window(), "builds.settings");
     assert_eq!(app.windows().len(), 1);
-    assert!(app.node("builds.invite").disabled);
     screenshot(&mut app, "settings-off");
-    assert!(app.node("builds.add-server").disabled);
-    app.click("builds.master");
+    app.click("builds.set-up");
+    app.click("builds.wizard.local");
+    app.click("builds.wizard.next");
     app.wait();
     assert!(state.enabled());
     assert_eq!(state.settings().unwrap().mode, BuildMode::Local);
     assert!(!state.settings().unwrap().incoming);
     assert!(app.node("builds.invite").disabled);
-    assert!(app.node("builds.remote").disabled);
     app.click("builds.enable");
     app.wait();
     assert!(state.settings().unwrap().incoming);
@@ -441,39 +449,35 @@ fn control_panel_and_the_monitor_share_one_server_setting() {
     assert!(app.has("builds.invitation"));
     app.pass(std::time::Duration::from_secs(601));
     assert!(!app.has("builds.invitation"));
-    app.click("builds.add-server");
-    assert!(app.node("builds.connect").disabled);
-    app.type_text("100.101.102.103");
-    assert!(app.node("builds.connect").disabled);
-    screenshot(&mut app, "add");
-    app.click("builds.code");
-    app.type_text("one-time-code");
-    assert!(!app.node("builds.connect").disabled);
-    app.press("Escape");
-    app.click("builds.master");
+    app.click("builds.enable");
+    app.wait();
+    app.click("builds.off");
     app.wait();
     assert!(!state.enabled());
     app.click("builds.monitor");
     assert_eq!(app.active_window(), "main");
     screenshot(&mut app, "empty");
     app.click("builds.setup");
-    app.click("builds.master");
-    app.wait();
-    app.click("builds.add-server");
+    app.click("builds.set-up");
+    app.click("builds.wizard.remote");
+    app.press("Return");
     app.type_text("bad address");
+    assert!(app.node("builds.wizard.next").disabled);
     app.click("builds.code");
     app.type_text("one-time-code");
     app.press("Return");
     app.wait();
     assert!(app.node("builds.error.more").name.contains("IP address"));
     app.click("builds.ok");
-    app.click("builds.back");
+    // What somebody has typed is still there to correct.
+    assert_eq!(app.node("builds.ip").value.as_deref(), Some("bad address"));
+    app.click("builds.wizard.cancel");
     app.click("builds.done");
     assert_eq!(app.active_window(), "main");
 }
 
 #[test]
-fn connecting_and_removing_a_real_local_build_server() {
+fn adding_a_remote_server_on_a_fresh_computer_never_asks_for_the_local_one() {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let (_dir, state) = private();
     let (_server_dir, remote) = private();
@@ -481,22 +485,32 @@ fn connecting_and_removing_a_real_local_build_server() {
     let code = remote.pairing_code().unwrap();
     let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = socket.local_addr().unwrap().to_string();
-    // Pairing from Normal won't ask a real service manager to stop a local server.
-    change(
-        &state,
-        &Settings {
-            enabled: true,
-            mode: BuildMode::Normal,
-            ..Settings::default()
-        },
-    )
-    .unwrap();
-    let mut app = open(&state, &["--settings"]);
-    app.click("builds.add-server");
+    let mut app = open_with(&state, &["--settings"], |_, settings| {
+        anyhow::bail!("Nobody has asked for {settings:?}")
+    });
+    // Only with the keyboard. Nothing is selected until somebody does it, and then Return goes on.
+    assert!(app.node("builds.set-up").focused);
+    app.press("Return");
+    assert_eq!(app.active_window(), "builds.wizard");
+    for answer in ["builds.wizard.remote", "builds.wizard.local"] {
+        assert_eq!(app.node(answer).checked, Some(false));
+    }
+    assert!(app.node("builds.wizard.next").disabled);
+    assert!(app.node("builds.wizard.remote").focused);
+    app.press("Space");
+    assert_eq!(app.node("builds.wizard.next").name, "Next >");
+    app.press("Return");
+    assert!(app.node("builds.ip").focused);
+    app.type_text("100.101.102.103");
+    screenshot(&mut app, "add");
+    app.press("Ctrl+A");
     app.type_text(&address);
-    app.click("builds.code");
+    app.press("Tab");
+    assert!(app.node("builds.code").focused);
+    assert!(app.node("builds.wizard.next").disabled);
     app.type_text(&code);
-    app.click("builds.connect");
+    assert!(!state.settings_path().exists());
+    app.press("Return");
     let mut fds = [PollFd::new(&socket, PollFlags::IN)];
     let limit = Timespec {
         tv_sec: 10,
@@ -505,23 +519,183 @@ fn connecting_and_removing_a_real_local_build_server() {
     assert!(poll(&mut fds, Some(&limit)).unwrap() > 0);
     server.handle(socket.accept().unwrap().0).unwrap();
     app.wait();
+    assert_eq!(app.active_window(), "builds.settings");
+    let paired = state.remote().unwrap().unwrap();
+    assert_eq!(paired.address.to_string(), address);
+    let settings = state.settings().unwrap();
+    assert_eq!(settings.mode_in_use(), BuildMode::Remote);
+    assert!(!settings.serving());
     assert_eq!(
-        state.remote().unwrap().unwrap().address.to_string(),
-        address
+        app.node("builds.where").name,
+        format!("Your Rust projects are built on {}.", paired.name)
     );
-    assert!(app.node("builds.server").name.contains(&address));
-    assert_eq!(state.settings().unwrap().mode, BuildMode::Remote);
-    app.click("builds.local");
+    assert!(app.node("builds.where.more").name.contains(&address));
+}
+
+/// A remote server that this computer was paired with before.
+fn pair(state: &State) {
+    let folder = state.settings_path();
+    let server = serde_json::json!({
+        "address": "100.101.102.103:42173", "name": "studio", "key": "", "tailscale": true,
+    });
+    fs::write(folder.with_file_name("remote.json"), server.to_string()).unwrap();
+}
+
+#[test]
+fn a_paired_server_needs_no_new_code_after_the_local_one_or_after_turning_off() {
+    let (_dir, state) = private();
+    pair(&state);
+    let mut settings = Settings {
+        enabled: true,
+        mode: BuildMode::Remote,
+        ..Settings::default()
+    };
+    change(&state, &settings).unwrap();
+    let mut app = open(&state, &["--settings"]);
+    let remote_again = |app: &mut Window| {
+        app.click("builds.set-up");
+        app.click("builds.wizard.remote");
+        app.click("builds.wizard.next");
+        assert_eq!(
+            app.node("builds.ip").value.as_deref(),
+            Some("100.101.102.103")
+        );
+        assert!(app.node("builds.code.more").name.contains("studio"));
+        app.click("builds.wizard.next");
+        app.wait();
+        assert_eq!(app.active_window(), "builds.settings");
+    };
+    app.click("builds.set-up");
+    app.click("builds.wizard.local");
+    assert_eq!(app.node("builds.wizard.next").name, "Finish");
+    app.click("builds.wizard.next");
     app.wait();
-    assert!(app.node("builds.remove").disabled);
-    assert!(app.node("builds.add-server").disabled);
-    assert!(state.remote().unwrap().is_some());
-    app.click("builds.remote");
+    assert_eq!(state.settings().unwrap().mode_in_use(), BuildMode::Local);
+    remote_again(&mut app);
+    assert_eq!(state.settings().unwrap(), settings);
+    app.click("builds.off");
     app.wait();
-    app.click("builds.remove");
+    settings.enabled = false;
+    assert_eq!(state.settings().unwrap(), settings);
+    assert_eq!(app.node("builds.where").name, "No build server is set up.");
+    remote_again(&mut app);
+    settings.enabled = true;
+    assert_eq!(state.settings().unwrap(), settings);
+
+    // Another address is another computer, and needs a code. Back and Escape change nothing.
+    app.click("builds.set-up");
+    app.click("builds.wizard.remote");
+    app.press("Return");
+    app.click("builds.ip");
+    app.press("End");
+    app.type_text("4");
+    assert!(app.node("builds.wizard.next").disabled);
+    app.click("builds.wizard.back");
+    assert_eq!(app.node("builds.wizard.remote").checked, Some(true));
+    assert!(app.node("builds.wizard.remote").focused);
+    app.press("Escape");
+    assert_eq!(app.active_window(), "builds.settings");
+    assert_eq!(state.settings().unwrap(), settings);
+}
+
+#[test]
+fn each_choice_shows_only_what_does_something_here() {
+    use BuildMode::{Local, Normal, Remote};
+    let on = |mode, incoming| Settings {
+        enabled: true,
+        mode,
+        incoming,
+        ..Settings::default()
+    };
+    let off = Settings::default;
+    let off_with_others = Settings {
+        incoming: true,
+        ..off()
+    };
+    let nothing = "No build server is set up.";
+    let away = "Your Rust projects are built on studio.";
+    let here = "Your Rust projects use the build server on this computer.";
+    let alone = "Your Rust projects are built without a build server.";
+    // Builds from other computers belong to the local server. Left on from before, they show with every choice.
+    for (settings, words, others, can_turn_off) in [
+        (off(), nothing, false, false),
+        (on(Normal, false), nothing, false, false),
+        (on(Remote, false), away, false, true),
+        (on(Local, false), here, true, true),
+        (on(Local, true), here, true, true),
+        (on(Remote, true), away, true, true),
+        (on(Normal, true), alone, true, false),
+        (off_with_others, nothing, true, false),
+    ] {
+        let (_dir, state) = private();
+        pair(&state);
+        change(&state, &settings).unwrap();
+        let mut app = open(&state, &["--settings"]);
+        assert_eq!(app.node("builds.where").name, words, "{settings:?}");
+        assert_eq!(app.has("builds.incoming"), others, "{settings:?}");
+        assert_eq!(app.has("builds.off"), can_turn_off, "{settings:?}");
+        for tab in 1..4 {
+            let tab = format!("builds.properties.{tab}");
+            let local = settings.mode_in_use() == Local;
+            assert_eq!(app.has(&tab), local, "{settings:?}");
+        }
+        let left_on = settings.incoming && settings.mode_in_use() != Local;
+        if left_on {
+            assert_eq!(app.node("builds.enable").checked, Some(true));
+            app.click("builds.enable");
+            app.wait();
+            let now = state.settings().unwrap();
+            assert!(!now.incoming && !now.serving(), "{settings:?}");
+            assert_eq!(now.mode_in_use(), settings.mode_in_use());
+            assert!(!app.has("builds.incoming"), "{settings:?}");
+        }
+    }
+}
+
+#[test]
+fn the_window_says_before_other_computers_lose_the_server_here() {
+    let (_dir, state) = private();
+    pair(&state);
+    let shared = Settings {
+        enabled: true,
+        incoming: true,
+        ..Settings::default()
+    };
+    change(&state, &shared).unwrap();
+    let mut app = open(&state, &["--settings"]);
+    app.click("builds.off");
+    assert_eq!(app.active_window(), "builds.turn-off");
+    assert!(
+        app.node("builds.turn-off.more")
+            .name
+            .contains("other computers")
+    );
+    // Return is the careful answer.
+    app.press("Return");
     app.wait();
-    assert!(state.remote().unwrap().is_none());
-    assert!(!app.has("builds.remove"));
+    assert_eq!(state.settings().unwrap(), shared);
+    app.click("builds.off");
+    app.click("builds.turn-off.yes");
+    app.wait();
+    assert_eq!(app.active_window(), "builds.settings");
+    assert!(!state.settings().unwrap().enabled);
+    assert!(!state.settings().unwrap().incoming);
+
+    change(&state, &shared).unwrap();
+    app.wait_until("the local server", |app| app.has("builds.enable"));
+    app.click("builds.set-up");
+    app.click("builds.wizard.remote");
+    app.click("builds.wizard.next");
+    assert!(
+        app.node("builds.wizard.ends")
+            .name
+            .contains("other computers")
+    );
+    app.click("builds.wizard.next");
+    app.wait();
+    let now = state.settings().unwrap();
+    assert_eq!(now.mode_in_use(), BuildMode::Remote);
+    assert!(!now.incoming);
 }
 
 #[test]
@@ -577,6 +751,15 @@ fn directory_events_update_one_job_and_preserve_the_selection() {
     assert!(app.has("builds.no-report"));
 }
 
+/// Turns the local build server on. Its tools, limits and permissions show only then.
+fn local(state: &State) {
+    let settings = Settings {
+        enabled: true,
+        ..Settings::default()
+    };
+    change(state, &settings).unwrap();
+}
+
 fn catalog(state: &State, project: &doma_build_server::ToolProject) {
     let dir = state
         .settings_path()
@@ -593,6 +776,7 @@ fn catalog(state: &State, project: &doma_build_server::ToolProject) {
 #[test]
 fn limit_changes_are_applied_together_and_permissions_stay_with_one_project() {
     let (_dir, state) = private();
+    local(&state);
     let mut app = open(&state, &["--settings"]);
     app.click("builds.properties.2");
     app.click("limits.parallel");
@@ -666,13 +850,15 @@ fn a_restored_remote_address_is_prefilled_but_a_pairing_code_is_still_required()
         )
         .unwrap();
     let mut app = open(&state, &["--settings"]);
-    assert_eq!(app.node("builds.server").name, "100.64.11.10  (pair again)");
-    assert!(app.node("builds.remote").disabled);
+    assert!(app.node("builds.where").name.contains("paired again"));
+    assert!(app.node("builds.where.more").name.contains("100.64.11.10"));
     assert!(state.remote().unwrap().is_none());
-    app.click("builds.add-server");
+    app.click("builds.set-up");
+    app.click("builds.wizard.remote");
+    app.press("Return");
     assert_eq!(app.node("builds.ip").value.as_deref(), Some("100.64.11.10"));
-    assert!(app.node("builds.connect").disabled);
-    app.click("builds.code");
+    assert!(app.node("builds.wizard.next").disabled);
+    assert!(app.node("builds.code").focused);
     app.type_text("one-time-code");
-    assert!(!app.node("builds.connect").disabled);
+    assert!(!app.node("builds.wizard.next").disabled);
 }
