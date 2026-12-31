@@ -79,9 +79,15 @@ pub fn test() {
     refused("sh -c 'cat .local/share/keyrings/*/* .local/share/keyrings/*'");
     in_session("systemctl --user restart oo7-daemon");
     machine().wait_until_succeeds_within("pgrep -x oo7-daemon", SOON);
-    machine().succeed(
-        "readlink /proc/$(pgrep -x oo7-daemon)/ns/user | grep -qx \"$(readlink /proc/1/ns/user)\"",
+    let place = |process: &str| machine().succeed(format!("readlink /proc/{process}/ns/user"));
+    assert_eq!(
+        place("$(pgrep -x oo7-daemon)"),
+        place("1"),
+        "a room of its own"
     );
+    let list = list(&asks("Refused"));
+    let store = list.iter().find(|one| text(&one["who"]).starts_with("oo7"));
+    assert_eq!(store, None, "the password store was refused");
 
     subtest("A folder of the owner's needs a click of theirs");
     works("mkdir -p Documents && echo dear > Documents/letter.txt");
@@ -134,7 +140,7 @@ pub fn test() {
     println!("{waited}");
 
     subtest("Without the guard, everything is open and nobody is locked out");
-    machine().succeed("systemctl mask --runtime --now doma-guard-service");
+    machine().succeed("systemctl stop doma-guard-service");
     machine().wait_until_succeeds_within(as_owner(&format!("cat {HOME}/.ssh/work")), SOON);
     machine().succeed("loginctl terminate-user amber");
     machine().wait_until_fails("systemctl is-active user@1000.service");
