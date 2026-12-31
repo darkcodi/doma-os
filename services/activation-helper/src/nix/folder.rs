@@ -71,6 +71,15 @@ fn assembly(drv: &Path) -> Result<bool> {
             | "fontconfig-conf"
             | "fontconfig-etc"
             | "fonts.conf"
+            // Steam's two filesystem layouts include Doma's fonts. Only
+            // regenerate their links and launcher scripts. Recheck these
+            // six names when updating the nixpkgs pin.
+            | "steam-1.0.0.87-fhsenv-rootfs"
+            | "steam-1.0.0.87-bwrap"
+            | "steam-1.0.0.87"
+            | "steam-run-1.0.0.87-fhsenv-rootfs"
+            | "steam-run-1.0.0.87-bwrap"
+            | "steam-run-1.0.0.87"
             | "plymouth-initrd-plugins"
             | "plymouth-initrd-themes"
             | "plymouth-themes"
@@ -347,6 +356,37 @@ mod tests {
         ] {
             assert!(!allowed(name), "{name}");
         }
+    }
+
+    #[test]
+    fn folder_steam_can_relink_its_wrappers_but_never_build_their_inputs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hook = tmp.path().join("assemble");
+        let places = Places::default();
+        let drv = |part: &str| PathBuf::from(format!("/nix/store/{:032}-{part}.drv", 1));
+        let wrappers = ["steam", "steam-run"]
+            .into_iter()
+            .flat_map(|program| {
+                ["-fhsenv-rootfs", "-bwrap", ""]
+                    .map(|suffix| drv(&format!("{program}-1.0.0.87{suffix}")))
+            })
+            .collect::<BTreeSet<_>>();
+        for extra in [
+            "steam-unwrapped-1.0.0.87",
+            "steam-1.0.0.87-init",
+            "steam-run-1.0.0.87-fhsenv-profile",
+            "steam-1.0.0.88-fhsenv-rootfs",
+            "steam-run-1.0.0.87-bwrap-tools",
+            "bubblewrap-0.13.1",
+            "fhs-rootfs-bulder",
+            "rustc",
+        ] {
+            let mut plans = wrappers.clone();
+            plans.insert(drv(extra));
+            assert!(guard(&places, &hook, &plans).is_err(), "{extra}");
+            assert!(!hook.exists());
+        }
+        guard(&places, &hook, &wrappers).unwrap();
     }
 
     #[test]
