@@ -128,7 +128,7 @@ Until version 0.2.7, every program that ran as you could become root without a q
 - **Nobody there?** After 5 minutes the answer is no. A refused program reads on its error output that it was refused and shouldn't try again. After three no in a row, Doma doesn't ask about that program for a minute, then two, then four. If nobody was there, the pause is never longer than 8 minutes.
 - **Everything gets into a list,** also what you type: **As root** in Event Viewer. It is in `/var/lib/doma/guard`, only root can read it there, and it keeps half a year or 4 MB. What Doma's own services do for you as root, such as activating a version or restarting a service, is in the log **Doma** instead.
 - **If the guard is missing or stuck,** what you type still works, whatever has changed, and a program gets a no. If its part in `sudo` can't be loaded, `sudo` doesn't start at all. Then choose an earlier version [before the start](ARCHITECTURE.md#from-the-menu-before-the-start).
-- **Turn it off** with [`security.ask-for-root`](PROFILES.md#security). On the [live system](INSTALLER.md#starting-from-the-drive), it is off.
+- **Turn it off** in Control Panel, in [Security Settings](DESIGN.md#security-settings), or with [`security.ask-for-root`](PROFILES.md#security) in the profile. On the [live system](INSTALLER.md#starting-from-the-drive), it is off.
 
 **What counts as changed,** from the source to the smallest doubt:
 
@@ -352,7 +352,7 @@ Many programs keep their keys in plain files, and every program you start can re
 
 **How it works.** `/etc/gitconfig` has a `pre-push` hook, which Git can read from there since version 2.54. It runs beside the hooks that a project has, and replaces none. To find out whether a repository on GitHub is public, Doma tries to read it there without signing in. It asks about no other repository and no other host.
 
-**To turn it off:** `security.keys-in-pushes = false` in your [profile](PROFILES.md#security), or `git config hook.doma-keys.enabled false` for a single project.
+**To turn it off:** [Security Settings](DESIGN.md#security-settings) in Control Panel, `security.keys-in-pushes = false` in your [profile](PROFILES.md#security), or `git config hook.doma-keys.enabled false` for a single project.
 
 ([Proposed](DECISIONS.md#filled-in-by-these-docs): the limits, and what counts as a key)
 

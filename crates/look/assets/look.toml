@@ -1029,6 +1029,7 @@ keyboard = [372, 330]
 region = [372, 290]
 permissions = [584, 240]
 protected = [566, 176]
+security = [484, 280]
 app = [480, 420]          # the properties of an app, with everything around them
 
 [size.paint]

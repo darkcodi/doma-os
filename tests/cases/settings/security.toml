@@ -1,0 +1,84 @@
+# docs/DESIGN.md, "Security Settings": a box changes one line of the profile, and beside it stands when that counts.
+schema = 1
+title = "What Doma asks about is turned off in one window"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/security/ask-for-root"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { id = "settings.security.ask-for-root" }
+until = { focused = true, checked = true }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.security.ask-for-root.counts" }
+until = { name = "Counts after an activation" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.security.ask-for-root" }
+
+[[step]]
+do = "click"
+target = { id = "settings.security.keys-in-pushes" }
+
+# The days count once the field is left.
+[[step]]
+do = "click"
+target = { id = "settings.security.days" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "type"
+text = "14"
+
+[[step]]
+do = "press"
+keys = "Tab"
+
+# The system still asks until the next activation. What needs none doesn't wait for one.
+[[step]]
+do = "wait"
+target = { id = "settings.security.ask-for-root.counts" }
+until = { name = "Not active yet" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "settings.security.keys-in-pushes.counts" }
+until = { name = "Counts at once" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.security.nothing-by-itself.open" }
+
+[[expect]]
+do = "wait"
+target = { id = "settings.starts.away" }
+timeout-ms = 20000
+
+[[expect]]
+do = "profile"
+key = "security.ask-for-root"
+is = false
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = "packages.minimum-days"
+is = 14
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = ["packages.minimum-days", "security.ask-for-root", "security.keys-in-pushes"]

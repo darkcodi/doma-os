@@ -409,7 +409,7 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
 - **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
-- **Security** has Keys in your files, Known holes, Protected files and Starts by Itself.
+- **Security** has Security Settings, Protected files, Keys in your files, Known holes and Starts by Itself.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
@@ -422,6 +422,7 @@ A click describes an item at the left. A double-click opens it. The headings sta
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
 | App Permissions | [What each app may reach](APP_ISOLATION.md#app-permissions-in-control-panel), sorted by what it is about, with a search. The camera and the microphone can be turned off for all apps |
+| Security Settings | [What Doma asks about, looks for and puts away](#security-settings), with a box for each |
 | Starts by Itself | [What was put away](#starts-by-itself) at the start of the computer, and what may start |
 | Tailscale | The [private network](#tailscale) of your devices: signing in, its devices, and the way to the internet through one of them |
 | Build server | Let your other computers build Rust projects here, or [choose another computer](DEVELOPMENT.md#building-rust-on-another-computer) by its IP address |
@@ -645,6 +646,18 @@ After a sign-in, a balloon says if something [was put away](SECURITY.md#nothing-
 - **Show it** opens **Starts by Itself** in Control Panel. **Put Away** has what went, with **Allow**, **Show it** in Explorer, and the check box that turns all of it off. **Allowed** has what may start, and **Put away** for each.
 
 ![Starts by Itself in Control Panel. A list with the alias st of Git, nix-update.service and ~/.bashrc, what each is and when it was put away. Below it, where the selected one belongs, and the buttons Show it and Allow. The check box Put away what isn't declared is on](images/starts-by-itself.png)
+
+#### Security Settings
+
+Windows 2000 had its Local Security Settings, and Doma has one small window with a line for each piece that protects. All of them are on at first. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the window and its words)
+
+![Security Settings: a line for Protected files that leads to its window, and below that seven boxes, all of them ticked. Ask before a program becomes root, before a new project starts something and before a push with a key in it. Put away what starts by itself. Look for keys in your files and for known holes in packages. Leave out packages that are too new, with a field for the days. Beside each stands whether it counts at once or after an activation, and four have a link to their window](images/security-settings.png)
+
+- **A box turns one piece off** and says in a sentence what it does. A click counts for the [profile](PROFILES.md#security) at once, without a question, because it is the owner's computer. For some, a program from outside Doma [needs your yes](SECURITY.md#sensitive-settings).
+- **At the right stands when a change counts:** *Counts at once* or *Counts after an activation*. Once something is changed and waits, it says *Not active yet* instead.
+- **A link leads to the window of a piece,** with what it has found: Protected files, Starts by Itself, Keys in your files and Known holes. Their own boxes change the same line. **Protected files has no box here,** because its switch isn't in `doma.toml`: **Protect these files** in its own window turns it off.
+- **How old a package has to be** is a number from 1 to 365. It counts when you leave the field, so nobody goes through 1 day on the way to 14. Without the tick the number is grey, and a new tick brings it back as long as Control Panel is open.
+- **The question before a risky paste** isn't in here. It belongs to [Terminal](SECURITY.md#a-paste-into-terminal), in its own settings.
 
 ### Software
 

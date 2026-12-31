@@ -238,6 +238,19 @@ pub const ITEMS: &[Item] = &[
         ],
     ),
     item(
+        ("security", "Security Settings", "security"),
+        Opens::Page("security"),
+        "What Doma asks about, looks for and puts away, and how to turn it off.",
+        &[
+            "security center",
+            "local security policy",
+            "administrative tools",
+            "root",
+            "sudo",
+            "turn off",
+        ],
+    ),
+    item(
         ("services", "Services", "services"),
         Opens::App("services"),
         "What runs in the background, and how to stop it.",
@@ -361,7 +374,13 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "Security",
-        &["loose-keys", "known-holes", "protected-files", "starts"],
+        &[
+            "security",
+            "protected-files",
+            "loose-keys",
+            "known-holes",
+            "starts",
+        ],
     ),
 ];
 

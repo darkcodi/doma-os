@@ -23,6 +23,7 @@ pub const PAGES: &[(&str, &str)] = &[
     ("starts", "Starts by Itself"),
     ("git", "Git"),
     ("region", "Regional Options"),
+    ("security", "Security Settings"),
 ];
 
 /// Pages that are tabs of another window now, with that window and the place of the tab. Their addresses go on working, because
@@ -674,6 +675,42 @@ pub const PLACES: &[Place] = &[
         "allowed",
         "What may start by itself",
         &["startup", "autostart", "allowed", "services", "hooks"],
+    ),
+    place(
+        "security",
+        "",
+        "Security Settings",
+        &[
+            "security center",
+            "local security policy",
+            "safe",
+            "protection",
+            "turn off",
+        ],
+    ),
+    place(
+        "security",
+        "ask-for-root",
+        "Ask before a program becomes root",
+        &["root", "sudo", "administrator", "uac"],
+    ),
+    place(
+        "security",
+        "new-projects",
+        "Ask before a new project starts something",
+        &["hooks", "project", "npm", "claude code"],
+    ),
+    place(
+        "security",
+        "keys-in-pushes",
+        "Ask before a push with a key in it",
+        &["git push", "token", "password", "secrets"],
+    ),
+    place(
+        "security",
+        "minimum-days",
+        "Leave out packages that are too new",
+        &["cargo", "npm", "crates", "minimum age", "days"],
     ),
     place(
         "permissions",
