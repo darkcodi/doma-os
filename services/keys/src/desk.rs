@@ -1,6 +1,6 @@
 //! The lists and balloons that wait for a click, and the desk that shows them.
 
-use doma_keys::firefox::Offer;
+use doma_keys::firefox::{Choice, Offer};
 use doma_keys::{Event, Feed, Id};
 use std::collections::{BTreeMap, VecDeque};
 use std::os::fd::OwnedFd;
@@ -18,6 +18,8 @@ type Waits = (bool, Sender<Option<usize>>);
 struct Inside {
     feed: Option<Arc<Feed>>,
     lists: BTreeMap<u64, Waits>,
+    /// How many rows have come to a list since it opened.
+    more: BTreeMap<u64, usize>,
     closed: VecDeque<u64>,
     /// For the Secret Service, one for each desk that has come.
     buses: VecDeque<Vec<OwnedFd>>,
@@ -128,7 +130,20 @@ impl Desk {
         };
         let chosen = chosen.recv_timeout(offer.place.patience()).ok().flatten();
         self.is_over(offer.number);
-        chosen.filter(|row| *row < offer.choices.len())
+        let more = self.inside().more.remove(&offer.number).unwrap_or_default();
+        chosen.filter(|row| *row < offer.choices.len() + more)
+    }
+
+    /// More rows at the end of a list that is open.
+    pub fn add_rows(&self, offer: u64, more: Vec<Choice>) {
+        let mut inside = self.inside();
+        if !inside.lists.contains_key(&offer) {
+            return;
+        }
+        *inside.more.entry(offer).or_default() += more.len();
+        if let Some(desk) = &inside.feed {
+            desk.send(Event::Rows { offer, more });
+        }
     }
 
     fn is_over(&self, offer: u64) -> bool {

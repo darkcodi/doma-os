@@ -105,9 +105,9 @@ pub fn people(name: &str, label: &str) -> String {
         true => name.rsplit('.').next().unwrap_or(name),
         false => name,
     };
-    let written = label.split(|c: char| !c.is_alphanumeric());
+    let mut written = label.split(|c: char| !c.is_alphanumeric()).rev();
     // The last one, because of `org.signal.Signal`.
-    let written = written.filter(|word| word.to_lowercase() == last).last();
+    let written = written.find(|word| word.to_lowercase() == last);
     written.unwrap_or(last).to_owned()
 }
 

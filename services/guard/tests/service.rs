@@ -183,6 +183,47 @@ async fn a_key_is_asked_about_over_the_bus() {
     assert_eq!(root.answer().await.unwrap().answer, Answer::No);
 }
 
+/// Three pushes of one agent at the same moment, and then of three.
+#[tokio::test]
+async fn questions_that_come_together_wait_for_each_other() {
+    let computer = Computer::new(&[]).await;
+    let me = doma_who::hold(std::process::id() as i32).unwrap();
+    let asks = |item: &str| {
+        let question = Question {
+            kind: Kind::Key,
+            item: item.into(),
+            minutes: 240,
+            seconds: 100,
+            ..Question::default()
+        };
+        let (guard, me) = (computer.guard.clone(), me.try_clone().unwrap());
+        tokio::spawn(async move { guard.ask(&question, &me).await.unwrap().answer })
+    };
+    let pushes = [asks("git@a"), asks("git@a"), asks("git@a")];
+    computer.shows().await;
+    // One yes is for all of them. A second window would wait for ever here.
+    computer.clicks("until");
+    for push in pushes {
+        assert_eq!(soon("an answer", push).await.unwrap(), Answer::Until);
+    }
+    assert_eq!(computer.log().await.len(), 3);
+
+    let others = [asks("git@b"), asks("git@c"), asks("git@d")];
+    let mut waiting = Vec::new();
+    // The first that has come is the first that is asked about.
+    for other in others {
+        let (_, shown) = computer.shows().await;
+        waiting.push(shown["waiting"].as_u64().unwrap());
+        // The bus keeps the order, so all of them are there once this has an answer.
+        computer.log().await;
+        computer.clicks("once");
+        assert_eq!(soon("an answer", other).await.unwrap(), Answer::Once);
+    }
+    // How many had come by the time of the first window, nobody can say.
+    assert!(waiting[0] <= 2, "{waiting:?}");
+    assert_eq!(waiting[1..], [1, 0]);
+}
+
 #[tokio::test]
 async fn nonsense_is_refused_and_ends_nothing() {
     use std::io::Write;

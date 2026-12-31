@@ -20,6 +20,7 @@ use rustix::fs::FileType;
 use std::collections::VecDeque;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -158,6 +159,8 @@ pub struct Service {
     pub(crate) covers: Notify,
     /// For `lock.rs`: connections to the session bus.
     buses: UnboundedSender<OwnedFd>,
+    /// How often somebody has signed in or opened it.
+    opened: AtomicU64,
     me: Weak<Service>,
 }
 
@@ -252,6 +255,7 @@ impl Service {
         let (buses, comes) = unbounded_channel();
         let service = Arc::new_cyclic(|me| Service {
             me: me.clone(),
+            opened: AtomicU64::new(0),
             buses,
             covers: Notify::new(),
             setup,
@@ -387,6 +391,9 @@ impl Service {
 
     /// Somebody has signed in with this password, and PAM says that it is right. Takes about half a second.
     pub fn signed_in(&self, trying: Trying, password: &[u8]) -> State {
+        // The session for it is on its way, also if everything was still open from the one before.
+        self.opened.fetch_add(1, Ordering::Relaxed);
+        self.news.notify_one();
         if let Ok(text) = std::str::from_utf8(password) {
             self.inside().password = Some(Secret::new(text));
             let service = self.me();
@@ -398,8 +405,11 @@ impl Service {
             });
         }
         let state = self.attempt(password, true);
-        if state == State::Open {
-            self.arrives(password);
+        match state {
+            State::Open => self.arrives(password),
+            // The password is right, and the disk is full. The window says so.
+            State::New | State::Locked => self.desk.open_soon(),
+            _ => {}
         }
         drop(trying);
         self.has_tried(state);
@@ -621,6 +631,8 @@ impl Service {
     fn waits(&self, inside: &mut Inside, typed: Stretched) {
         self.shelf.put(TYPED, &typed.to_bytes());
         inside.typed = Some(typed);
+        // Its session is on its way, too.
+        self.opened.fetch_add(1, Ordering::Relaxed);
         if inside.rest == State::Locked {
             inside.rest = State::OtherPassword;
         }
@@ -644,6 +656,11 @@ impl Service {
             return inside.rest;
         }
         inside.problem.clear();
+        // Nor may the disk get full after the first of its files.
+        if let Err(e) = self.disk.has_room() {
+            inside.problem = disk::why(&e);
+            return inside.rest;
+        }
         if !self.write_slots(&mut inside, slots) {
             inside.slots = Slots::default();
             return inside.rest;
@@ -685,12 +702,16 @@ impl Service {
                     inside.problem = disk::why(&e);
                 }
                 self.keep_open(&people);
+                self.opened.fetch_add(1, Ordering::Relaxed);
                 inside.people = Some(people);
             }
             Err(problem) => {
                 tracing::error!("The entries can't be opened: {problem}");
-                inside.rest = State::Damaged;
-                inside.problem = problem;
+                // Nobody has to type 24 words because a disk is full.
+                (inside.rest, inside.problem) = match self.disk.has_room() {
+                    Ok(()) => (State::Damaged, problem),
+                    Err(e) => (State::Locked, disk::why(&e)),
+                };
                 self.shelf.put(APPS, halves.apps.as_slice());
             }
         }
@@ -866,6 +887,11 @@ impl Service {
         self.desk.close_all();
         tracing::info!("Signed out");
         self.tell_state();
+    }
+
+    /// Another number as soon as somebody has opened it again.
+    pub fn times_opened(&self) -> u64 {
+        self.opened.load(Ordering::Relaxed)
     }
 
     /// Whether anything here is worth closing at the sign-out.
