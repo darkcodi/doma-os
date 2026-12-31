@@ -34,7 +34,9 @@ pub const DOWNLOAD_PLACE: &str = "browser.download.folderList";
 pub const VERTICAL_TABS: &str = "sidebar.verticalTabs";
 /// Never touched by a visit.
 pub const USE_CONTAINERS: &str = "privacy.userContext.enabled";
-const AI_SWITCH: &str = "browser.ai.control.";
+/// **Block AI enhancements.** While it says `blocked`, that also counts for each [feature](is_ai_feature) without a line of its own.
+pub const AI_SWITCH: &str = "browser.ai.control.default";
+const AI: &str = "browser.ai.control.";
 
 /// What a new version of Firefox rewrites by itself at its first start. If `browser.migration.version` is another one than at the last look,
 /// a difference in these is no click.
@@ -171,6 +173,11 @@ pub fn parts() -> impl Iterator<Item = &'static Preference> {
     LIST.iter().filter(|one| one.is_part)
 }
 
+/// Whether this is the switch of one AI feature, and not [that for all of them](AI_SWITCH).
+pub fn is_ai_feature(name: &str) -> bool {
+    name.starts_with(AI) && name != AI_SWITCH
+}
+
 impl Preference {
     pub fn is_part(&self) -> bool {
         self.is_part
@@ -189,11 +196,16 @@ impl Preference {
         let is = |text: &str| *value == Value::Text(text.into());
         self.default() == Some(value)
             // Firefox writes one word after the switch for all of it, and another one before.
-            || self.name.starts_with(AI_SWITCH) && is("available")
+            || self.name.starts_with(AI) && is("available")
             // This is what it writes for "none" in the field for another provider.
             || self.kind == Kind::Https && is(" ")
             // Firefox writes these two while somebody uses it.
             || self.name == "signon.firefoxRelay.feature" && (is("offered") || is("enabled"))
+    }
+
+    /// Whether somebody has let this one through again after they have [blocked all of them](AI_SWITCH). Only then it says more than no line.
+    pub fn is_let_through(&self, value: &Value) -> bool {
+        is_ai_feature(&self.name) && *value == Value::Text("available".into())
     }
 
     /// Whether Firefox has such a choice, and the profile may have it.
