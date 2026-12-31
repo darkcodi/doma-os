@@ -465,6 +465,12 @@ impl Fake {
         world.changed();
     }
 
+    /// The desk hears that nobody has answered a question. `false` without one.
+    pub(crate) fn has_no_answer(&self, said: &str) -> bool {
+        let desk = self.world().desk.clone();
+        desk.is_some_and(|desk| desk.send(Event::Unanswered { said: said.into() }))
+    }
+
     /// Asks as the guard does, but nobody sees a window.
     fn ask(&self, question: Question, by: &Asker) -> Verdict {
         let mut world = self.world();
@@ -510,9 +516,7 @@ impl Fake {
         match self.ask(question, by).answer {
             answer if answer.is_yes() => Ok(()),
             Answer::Nobody => {
-                if let Some(desk) = &self.world().desk {
-                    desk.send(Event::Unanswered { said });
-                }
+                self.has_no_answer(&said);
                 Err(Refusal::Nobody)
             }
             _ => Err(Refusal::No),
