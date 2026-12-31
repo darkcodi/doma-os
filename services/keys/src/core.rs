@@ -959,6 +959,18 @@ impl Core for Service {
         }
     }
 
+    fn save_again(&self, site: &str) {
+        let mut inside = self.inside();
+        if let Some(people) = &mut inside.people {
+            people.open.here.never_saves.remove(site);
+            inside.keep_here();
+        }
+    }
+
+    fn not_saved(&self, said: &str) {
+        self.desk.tell(Event::NotSaved { said: said.into() });
+    }
+
     fn watch(&self) -> Arc<Feed> {
         let feed = Arc::new(Feed::default());
         self.feeds().push(feed.clone());

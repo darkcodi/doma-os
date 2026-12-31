@@ -810,6 +810,49 @@ fn a_code_goes_into_its_field() {
     assert_eq!(code.reveal().len(), 6);
 }
 
+#[test]
+fn a_code_goes_into_a_box_for_each_digit() {
+    let keys = Fake::with_content();
+    let firefox = start(&keys, in_firefox(), false);
+    keys.will_click(Some(0));
+    let one = json!({ "type": "tel", "most": 1, "seen": true });
+    firefox.says_at(
+        "https://github.com",
+        json!({ "ask": "field", "fields": vec![one; 6] }),
+    );
+    assert_eq!(whats(&firefox.offers(1)[0]), [Code, Open, NotNow]);
+    let filled = firefox.hears();
+    let digits: Vec<(usize, Secret)> = serde_json::from_value(filled["values"].clone()).unwrap();
+    let are_digits = |(at, digit): (usize, &(usize, Secret))| {
+        digit.0 == at && digit.1.reveal().len() == 1 && digit.1.reveal() < ":"
+    };
+    assert!(digits.len() == 6 && digits.iter().enumerate().all(are_digits));
+}
+
+/// A page that cuts it without a word would make an account with a password that nobody has.
+#[test]
+fn a_new_password_fits_into_its_field() {
+    let firefox = firefox();
+    let origin = "https://new.example";
+    let field = |most: i32| json!({ "type": "password", "autocomplete": "new-password", "most": most, "seen": true });
+    for (at, (first, again, length)) in [(-1, -1, 20), (100, -1, 20), (100, 16, 16)]
+        .into_iter()
+        .enumerate()
+    {
+        firefox.keys.will_click(Some(0));
+        let origin = format!("{origin}:{}", 8000 + at);
+        firefox.says_at(
+            &origin,
+            json!({ "ask": "field", "fields": [field(first), field(again)] }),
+        );
+        firefox.hears();
+        let filled = firefox.hears();
+        let new: Secret = serde_json::from_value(filled["values"][0][1].clone()).unwrap();
+        assert_eq!(new.reveal().len(), length);
+        firefox.hears();
+    }
+}
+
 /// The first half says that a messenger can end, the second that a list isn't forgotten meanwhile.
 #[test]
 fn no_secret_is_in_a_log_or_an_error() {
@@ -946,4 +989,200 @@ fn what_stays_known_is_short() {
         known.may_look(&format!("{site}.example"));
     }
     assert!(known.lock().looked.len() <= 200 && known.may_look("5.example"));
+}
+
+// ---- What a second look has found ----
+
+/// Whoever mistypes a password sends it twice within a few seconds, and the first form still says for half a minute what became of it.
+#[test]
+fn a_password_that_was_mistyped_isnt_offered_after_the_right_one() {
+    let firefox = firefox();
+    let origin = "https://npmjs.com";
+    let sends = |form: u64, password: &str| {
+        let values = [pack("sam"), pack(password)];
+        firefox.says_at(
+            origin,
+            json!({ "ask": "sent", "form": form, "fields": login(), "values": values }),
+        );
+    };
+    firefox.says_at(
+        origin,
+        json!({ "ask": "field", "quiet": true, "at": 1, "fields": login() }),
+    );
+    firefox.hears();
+    sends(2, "wrong");
+    sends(3, "right-horse");
+    let desk = firefox.keys.desk(Vec::new());
+    firefox.says_at(origin, json!({ "ask": "gone", "form": 3 }));
+    assert!(matches!(desk.next(), Some(Event::Offer(_))));
+    firefox.says_at(origin, json!({ "ask": "gone", "form": 2 }));
+    firefox.hears_nothing();
+    assert_eq!(
+        firefox.keys.offered().len(),
+        1,
+        "the wrong one was offered, too"
+    );
+}
+
+/// The other way round: a balloon for something that was sent again, such as before a change of the account.
+#[test]
+fn what_is_sent_again_takes_the_place_of_the_balloon_before() {
+    let firefox = firefox();
+    let desk = firefox.keys.desk(Vec::new());
+    firefox.signs_in("https://npmjs.com", 2, "sam", "one");
+    let Some(Event::Offer(first)) = desk.next() else {
+        panic!("no balloon");
+    };
+    firefox.signs_in("https://npmjs.com", 3, "sam", "two");
+    assert_eq!(
+        desk.next(),
+        Some(Event::Gone {
+            offer: first.number
+        })
+    );
+    assert!(matches!(
+        desk.next(),
+        Some(Event::Offer(_) | Event::Gone { .. })
+    ));
+}
+
+#[test]
+fn what_was_typed_is_forgotten_once_nobody_needs_it() {
+    let keys = keys();
+    let (stream, _page) = UnixStream::pair().unwrap();
+    let visit = Visit {
+        core: Arc::new(keys.clone()),
+        known: Arc::default(),
+        by: in_firefox(),
+        firefox: 101,
+        to: Mutex::new(stream),
+        here: Mutex::default(),
+        waiting: AtomicUsize::new(0),
+    };
+    let says = |more: Value| -> FromPage {
+        let mut message = json!({ "form": 2, "fields": login(), "values": [pack("sam"), pack("x-1")],
+            "page": { "tab": 1, "document": "d", "origin": "https://npmjs.com" } });
+        for (name, value) in more.as_object().unwrap() {
+            message[name] = value.clone();
+        }
+        serde_json::from_value(message).unwrap()
+    };
+    let has = || visit.here().pending.len();
+    visit.known.lock().used.push_back((101, "d".into()));
+    for click in [None, Some(0), Some(1)] {
+        visit.known.lock().looked.clear();
+        visit.sent(says(json!({})));
+        assert_eq!(has(), 1);
+        keys.will_click(click);
+        visit.gone(&says(json!({})));
+        assert_eq!(has(), 0, "{click:?}");
+        keys.save_again("npmjs.com");
+    }
+    // The add-on sends the first 1000 letters, and half a password is none.
+    visit.sent(says(
+        json!({ "values": [pack("sam"), pack(&"x".repeat(1000))] }),
+    ));
+    assert_eq!(has(), 0);
+    // The page never says what became of it.
+    visit.sent(says(json!({})));
+    let long_ago = Instant::now().checked_sub(LATE).unwrap();
+    visit
+        .here()
+        .pending
+        .values_mut()
+        .for_each(|one| one.since = long_ago);
+    visit.forgets();
+    assert_eq!(has(), 0);
+}
+
+/// Every program can click in the balloon, so this would keep a site out for good, and nobody could say otherwise.
+#[test]
+fn not_for_this_site_can_be_taken_back() {
+    let firefox = firefox();
+    let origin = "https://www.npmjs.com";
+    firefox.keys.never_save("npmjs.com");
+    let at_field = json!({ "ask": "field", "at": 1, "fields": login() });
+    let by_key = json!({ "ask": "field", "at": 1, "by-key": true, "fields": login() });
+    // Nobody is asked about it at each click.
+    firefox.says_at(origin, at_field);
+    firefox.hears_nothing();
+    assert!(firefox.keys.offered().is_empty());
+    firefox.keys.will_click(Some(1));
+    firefox.says_at(origin, by_key.clone());
+    let offer = &firefox.offers(1)[0];
+    assert_eq!(whats(offer), [NewPassword, SaveAgain, Open, NotNow]);
+    assert_eq!(
+        offer.choices[1].words().unwrap(),
+        "Offer to save here again"
+    );
+    firefox.until(|| !firefox.keys.never_saves("npmjs.com"));
+    firefox.keys.will_click(None);
+    firefox.says_at(origin, by_key);
+    assert!(!whats(&firefox.offers(2)[1]).contains(&SaveAgain));
+}
+
+/// The add-on doesn't know the origin of a page in which nobody is in a field, but Firefox says the address of the tab.
+#[test]
+fn the_key_in_the_toolbar_has_the_logins_on_every_page_of_the_site() {
+    let firefox = firefox();
+    firefox.keys.will_click(None);
+    let address = "https://shop.example/orders?page=2";
+    let page = json!({ "tab": 1, "frame": 0, "url": address, "top": address, "private": false });
+    firefox.says(json!({ "ask": "button", "page": page }));
+    let offer = &firefox.offers(1)[0];
+    assert_eq!(offer.head(), "For shop.example");
+    assert_eq!(whats(offer), [Login, Login, Open]);
+    // Without encryption, there is only the way to the window.
+    firefox.keys.will_click(None);
+    let page = json!({ "tab": 1, "top": "http://shop.example/orders" });
+    firefox.says(json!({ "ask": "button", "page": page }));
+    assert_eq!(whats(&firefox.offers(2)[1]), [Open]);
+}
+
+#[test]
+fn whoever_clicked_save_hears_if_it_isnt_saved() {
+    let firefox = firefox();
+    let hears = |count: usize| {
+        firefox.until(|| firefox.keys.said_not_saved().len() == count);
+        firefox.keys.said_not_saved().pop().unwrap()
+    };
+    firefox.keys.has_a_full_disk(true);
+    firefox.keys.will_click(Some(0));
+    firefox.signs_in("https://npmjs.com", 2, "sam", "tell-nobody-8");
+    assert_eq!(
+        hears(1),
+        "sam at npmjs.com isn't in Doma Keys. The disk is full, so nothing new can be saved."
+    );
+    // The page doesn't get a new password that is nowhere else.
+    let fields = json!([field("password", "a"), field("password", "b")]);
+    firefox.keys.will_click(Some(0));
+    firefox.says_at(
+        "https://new.example",
+        json!({ "ask": "field", "fields": fields }),
+    );
+    let said = hears(2);
+    assert!(
+        said.starts_with("The new password for new.example isn't in Doma Keys, so the page"),
+        "{said}"
+    );
+    assert_eq!(firefox.hears()["do"], "watch");
+    assert_eq!(firefox.hears()["do"], "button");
+    firefox.hears_nothing();
+    // A login that was changed a moment ago.
+    firefox.keys.has_a_full_disk(false);
+    for form in [3, 4] {
+        for _ in 0..2 {
+            firefox.keys.will_click(Some(0));
+        }
+        let password = format!("changed {form}");
+        firefox.signs_in("https://shop.example", form, "sam-bot", &password);
+        firefox.until(|| firefox.keys.offered().len() >= 2 * form as usize - 2);
+    }
+    let said = hears(3);
+    assert!(
+        said.starts_with("sam-bot at shop.example isn't changed in Doma Keys."),
+        "{said}"
+    );
+    let everything = format!("{:?}", firefox.keys.said_not_saved());
+    assert!(!everything.contains("tell-nobody") && !everything.contains("changed 4"));
 }
