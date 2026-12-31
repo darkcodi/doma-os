@@ -258,6 +258,8 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
     assert_ne!(agent_says().0, 0);
 
     // A click in a window of Doma without a mouse, such as on **Activate**. Only Search may choose something for the owner.
+    // The owner has stopped it before.
+    machine().succeed("systemctl start sample");
     in_session(format!("{OPEN} services 0 ''"));
     click("services", id("services.row.sample"));
     let (code, said) = agent(
