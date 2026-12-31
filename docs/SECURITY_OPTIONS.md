@@ -2,7 +2,7 @@
 
 **The owner chose these twelve on 30 December 2026, and all of them are built,** for version 0.3.0. With them, a bad crate or a confused agent can't open your keys and can't become root without your click. No real computer has run them yet. [Status](STATUS.md#twelve-pieces-of-security) says what was seen so far.
 
-"We" are the agents that wrote this, and "you" is whoever uses Doma. The pictures are of the real windows, with made-up content. Only the window Packages in [C](#c-no-crate-younger-than-7-days) is a draft, because it isn't built. The hours are what we expected before the work began. How security works in Doma as a whole is in [Security](SECURITY.md).
+"We" are the agents that wrote this, and "you" is whoever uses Doma. The pictures are of the real windows, with made-up content. The hours are what we expected before the work began. How security works in Doma as a whole is in [Security](SECURITY.md).
 
 | | Piece | Agent-hours | When |
 | --- | --- | ---: | --- |
@@ -78,14 +78,12 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 <img src="images/security-options/cargo-holds-back.png" width="760" alt="Terminal: cargo update takes syn 3.0.10, because 3.0.13 was published 47 minutes ago. Asking for async-trait 0.1.95 by name ends with an error: the version is too new, published 4 days ago, the minimum age is 7 days">
 
-<img src="images/security-options/packages.png" width="440" alt="The window Packages, which isn't built: take no package younger than 7 days, for Cargo, npm and pnpm, pip and uv, and 3 days for Nix packages. Below is a list of exceptions with zbus 6.10.0, which fixes a known hole">
-
 - **What:** Cargo only takes versions that have been public for a week. npm and pip do the same, if you ever install them, and uv does in part.
 - **You notice:** Almost nothing.
 - **For:** Bad versions are usually found within hours. On 20 August, `arrayref`, a crate that Doma uses, was bad for 86 minutes. Doma never had that version: we looked through all 261 versions of its lock file.
 - **Against:** Fixes wait a week, too, so they need an exception. `cargo install` ignores the setting.
 - **What turned out differently:** Cargo has a setting for the age but no list of exceptions. So Doma's own `cargo` command lets them in, one version at a time. pnpm has a limit of its own of one day, and Doma leaves it at that: with seven days, pnpm refuses projects that already use something younger. The same setting for all of uv would do that to every project it has, so it only counts for `uv pip`.
-- **What isn't built:** The window in the second picture, and the age of Nix packages. The exceptions are lines in your profile.
+- **What stays out:** A window for the exceptions, and a waiting time for Nix packages. [The owner decided that](DECISIONS.md#the-system) on 31 December 2026. The exceptions are lines in your profile.
 
 ### E. A daily look for known holes
 
