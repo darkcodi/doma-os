@@ -707,6 +707,7 @@ doma exclude ~/Projects/film/contract.pdf
 
 - **The closest entry wins.** A folder's entry counts for everything in it, hidden files included, and for whatever you put into it later. A file inside can have an entry of its own.
 - **Explorer keeps the entries up to date** when you move or rename something. Other programs, such as `mv`, don't know about them.
+- **A [protected file](PROTECTED_FILES.md#in-your-repository) needs a click in Explorer,** and then only an encrypted copy goes along. An entry alone copies nothing, also one for a folder around it. **Your changes** says what stays out. A program on this computer that reads its key can open that copy.
 - **A symbolic link is only a link.** It never brings the file behind it along.
 - **A folder that is a Git repository itself** is stored as plain files, without its history. Git would otherwise store only a reference, and the folder would arrive empty.
 - **Entries don't travel in time.** Going to an older version in [History](DESIGN.md#history) never changes one.

@@ -83,7 +83,7 @@ pub(crate) async fn install_folder(
         if cargo_folder(&wanted.snapshot.folder).await? {
             return Err(Failure::new(
                 "build-failed",
-                "To install edits from this folder, enable Build server in Control Panel and select this computer or a paired computer. Then try again.",
+                "To install edits from this folder, set up Build server in Control Panel. Then try again.",
             ));
         }
         return Ok((build_without_server(service, job, wanted).await?, None));

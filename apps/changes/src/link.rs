@@ -223,6 +223,7 @@ fn failure(error: zbus::Error) -> Failure {
         // The service is there and misses something itself, such as the helper that switches the system.
         Error::Unavailable(text) => (Code::Failed, text),
         Error::Failed(text) => (Code::Failed, text),
+        Error::Cancelled(text) => (Code::Cancelled, text),
         Error::Bus(error) => return from_the_bus(error),
     };
     match text.trim() {

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Check the exact commit before pushing main. No building, packing or writes to GitHub.
+# Check the exact commit before pushing main, and with nix/build-tools.sh the tools of the build server. No building, packing or writes
+# to GitHub.
 # For a release, give its tag, e.g. --check --commit v0.3.0. Those before 0.3.0 have no complete list.
 set -euo pipefail
 
@@ -81,4 +82,6 @@ while IFS= read -r bucket; do
         $same[0].size == $p.fileSize and $same[0].digest == ("sha256:" + $p.sha256))' > /dev/null ||
     fail "missing or incorrect archive in $bucket for $commit."
 done < "$work/buckets"
+# The tools of a build server have to be there as well, or its computer compiles them.
+if [ -n "$(git ls-tree "$commit" -- nix/build-tools.nix)" ]; then nix/build-tools.sh --check --commit "$commit"; fi
 echo "programs: checked every archive for ${commit:0:7} on GitHub." >&2

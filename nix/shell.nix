@@ -34,7 +34,10 @@ pkgs.mkShell {
     ])
     ++ build.testTools;
 
-  env = import ./dev-env.nix { inherit pkgs build; };
+  env = import ./dev-env.nix { inherit pkgs; } // {
+    # rust-analyzer and links into the standard library.
+    RUST_SRC_PATH = "${build.rust.rustPlatform.rustLibSrc}";
+  };
 
   # Nix puts its own Cargo before the one in the session. Keep the installed
   # launcher first, with the Cargo of this shell right behind it.

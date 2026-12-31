@@ -7,12 +7,16 @@
 //! | `program.rs` | How a list names a program |
 //! | `types.rs` | What travels between the guard and the windows |
 //! | `client.rs` | Asking the guard over the system bus |
+//! | `closed.rs` | Whether a file is protected, by where it really is |
+//! | `included.rs` | What the guard remembers about protected files in the owner's repository |
 //! | `fake.rs` | A made-up guard for the tests of the windows, and for virtual screens |
 
 #[cfg(feature = "bus")]
 mod client;
+mod closed;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+mod included;
 mod list;
 mod program;
 mod rules;
@@ -20,6 +24,8 @@ mod types;
 
 #[cfg(feature = "bus")]
 pub use client::{Files, closed};
+pub use closed::{Closed, Elsewhere, Place};
+pub use included::{Include, Included};
 pub use list::{FOR_FOLDERS, Thing, USUAL, room_home};
 pub use program::{InStore, Program};
 pub use rules::{
