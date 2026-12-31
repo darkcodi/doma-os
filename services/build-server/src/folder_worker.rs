@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn folder_cargo_uses_the_project_compilers_without_its_permissions() -> Result<()> {
+    fn folder_cargo_avoids_simd_traps_and_keeps_the_other_project_compilers() -> Result<()> {
         use crate::{Backend, Linker, State, ToolChoice};
         let root = tempfile::tempdir()?;
         let service = Service::new(
@@ -278,9 +278,21 @@ mod tests {
         assert_eq!(local.tools.project.packages["doma-lock"], Backend::Llvm);
         assert_eq!(local.permissions, Default::default());
         assert_eq!(local.args, recipe::arguments(false));
-        assert_eq!(
-            &local.args[..2],
-            ["--doma-package-backend=doma-archives=llvm", "build"]
+        let compilers = &local.args[..local.args.iter().position(|arg| arg == "build").unwrap()];
+        for name in [
+            "doma-archives",
+            "hpke",
+            "sha3",
+            "x-wing",
+            "filtra_kernels",
+            "zip",
+        ] {
+            assert!(compilers.contains(&format!("--doma-package-backend={name}=llvm")));
+        }
+        assert!(
+            compilers
+                .iter()
+                .all(|arg| arg.starts_with("--doma-package-backend="))
         );
         assert!(local.args.contains(&"--locked".into()));
         assert!(
@@ -293,6 +305,7 @@ mod tests {
         assert_eq!(local.env["CARGO_PROFILE_DEV_DEBUG_ASSERTIONS"], "false");
         assert_eq!(local.env["CARGO_PROFILE_DEV_PANIC"], "abort");
         let remote = job(&service, &store, "another-computer")?;
+        assert_eq!(remote.args, local.args);
         assert_eq!(remote.tools.project, ToolChoice::default());
         assert_ne!(remote.project_key, local.project_key);
         Ok(())
