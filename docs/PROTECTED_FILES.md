@@ -135,6 +135,9 @@ allow = ["libreoffice:*", "restic:bin/restic"]
 - **What an allowed program moves away itself.** Whoever may open your Documents may also give the folder another name. After the next start of the computer, nobody finds it there. Only Explorer says where it is now.
 - **Another folder in front of one of your own.** A program can have a file system of its own shown in place of a folder of yours. The real one stays protected until the guard starts anew, and then nobody sees it. For the usual six, the old protection stays for as long as that lasts.
 - **Somebody who only wants to annoy you.** Any program can make `~/.ssh` a link to your projects, if you have no keys there. Then only `ssh` may open them, until you take the line off the list.
+- **A folder that is swapped at the right moment.** Some parts of Doma may open protected files, such as the one that looks after your profile. They look first where a file really is. For a few of Doma's own files, a short moment is left between that look and the opening.
+- **What you haven't read.** **Get changes** names each protected file before you click, and not what is new in it. If a newer version comes while the window is open, your click gets that one.
+- **The first moment after you sign in.** Until the guard has answered Explorer once, Explorer extracts a protected archive without a question.
 - **More than 64 folders deep** in a protected folder, a file is open to all. Only you and allowed programs can make so many.
 - **An older version of Doma** that you visit in History, if it doesn't have this yet. Everything is open during that visit.
 

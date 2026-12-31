@@ -294,6 +294,7 @@ These things don't work for an app in a room. **Allow everything** brings all bu
 - **Moving a file of yours to the trash,** probably. Nobody has tried it with a real app.
 - **Noticing at once that another program has changed a file of yours.** The app sees the change when it opens the file again.
 - **Keys that work everywhere,** such as push-to-talk while another window is in front. Doma has no way for that yet, for any app.
+- **Keep your own programs from answering.** A program that isn't isolated can answer the question what an isolated app may do, and the one about a project or a push that it has started itself.
 
 ## Where apps come from
 

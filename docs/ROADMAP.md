@@ -308,6 +308,15 @@ The owner added these four on 28 December 2026 and wanted them in 0.3.0. On 31 D
 
 **Done when** each has a test that failed before and passes now.
 
+### Protection after version 0.3.0
+
+Reviews of 31 December 2026 went through everything that can open a [protected file](PROTECTED_FILES.md). What they left for 0.3.1, the first one first:
+
+1. **One small program for protected files.** The right to open them moves out of the service that looks after your profile, into a process of its own that does nothing else. Then a mistake in everything around it costs no protected file.
+2. **Who can read your encrypted files.** The guard remembers which computers you have let in, and Doma shows them. Whether the [key of this computer](PROTECTED_FILES.md#in-your-repository) gets protected, too, is a question for the owner.
+3. **Which app asks for a file.** The file dialog finds that out for certain, also for apps that aren't isolated.
+4. **What is new in a protected file.** **Get changes** shows it before you click.
+
 ## Later
 
 - [Which app made, changed or deleted a file](FILE_HISTORY.md), and taking it back
