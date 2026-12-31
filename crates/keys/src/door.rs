@@ -26,6 +26,7 @@ use crate::{Asker, Hint, May, Role, Row, Secret, State, Status, Travel, Use, may
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::Errno;
 use rustix::net::{
     RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
     SendAncillaryMessage, SendFlags,
@@ -548,13 +549,13 @@ pub fn serve(
 ) -> io::Result<()> {
     let who = Arc::new(who);
     let (all, programs) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    for stream in listener.incoming() {
-        let (stream, core, who) = (stream?, core.clone(), who.clone());
+    loop {
+        let (stream, core, who) = (next(&listener)?, core.clone(), who.clone());
         let Some(place) = Taken::one_of(&all, EVERYBODY) else {
             continue;
         };
         let programs = programs.clone();
-        thread::Builder::new().name("owner".into()).spawn(move || {
+        begin("owner", move || {
             let _place = place;
             let Ok(peer) = Peer::of(&stream) else { return };
             let Some(by) = who(&peer) else { return };
@@ -569,9 +570,32 @@ pub fn serve(
                 // Whoever hangs up has heard enough, and whoever sends nonsense gets no answer.
                 let _ = talk(&stream, &*core, &by, Some(&peer));
             }
-        })?;
+        });
     }
-    Ok(())
+}
+
+/// Whoever connects next. **Nobody can end this from outside,** because the service ends with each of its front ends: if a program has so many
+/// connections open that there is no number left for another file, this waits until some of them are gone.
+pub fn next(listener: &UnixListener) -> io::Result<UnixStream> {
+    loop {
+        let error = match listener.accept() {
+            Ok((stream, _)) => return Ok(stream),
+            Err(error) => error,
+        };
+        match Errno::from_io_error(&error) {
+            Some(Errno::CONNABORTED | Errno::INTR) => {}
+            Some(Errno::MFILE | Errno::NFILE | Errno::NOBUFS | Errno::NOMEM) => {
+                // Asking again at once would keep a processor busy.
+                thread::sleep(Duration::from_millis(200));
+            }
+            _ => return Err(error),
+        }
+    }
+}
+
+/// A thread for one connection. Without room for one, it hangs up.
+pub fn begin(name: &str, work: impl FnOnce() + Send + 'static) {
+    let _ = thread::Builder::new().name(name.into()).spawn(work);
 }
 
 /// A place at the socket, until it is dropped.
@@ -761,8 +785,12 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
                 let why = "Doma Keys can't tell what this would do at GitHub, so it doesn't let it through.";
                 return Err(Refusal::Other(why.into()));
             }
-            let row = found(core, &Find::From(github::TOKEN.into()))?;
             let what = Use::GitHub { command, does };
+            let row = found(core, &Find::From(github::TOKEN.into()));
+            if let Err(Refusal::Locked) = row {
+                core.is_locked_for(by, None, &what);
+            }
+            let row = row?;
             let mut values = core.use_it(by, &row.id, &what, &[field::TOKEN])?;
             let (_, token) = values.pop().ok_or(Refusal::NoSuchEntry)?;
             Ok(Reply::Secret(token))
