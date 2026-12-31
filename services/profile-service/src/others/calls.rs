@@ -679,7 +679,7 @@ fn take_over(service: &Arc<Service>, snapshot: &Snapshot) -> Result<Value> {
     let now = match same {
         Ok(now) => now,
         Err(failure) => {
-            used.take_back(&places.active())?;
+            used.take_back(&places.active(), &Held::now(service).closed)?;
             set_local(places, "build", before.as_deref())?;
             super::use_here::is_done(places);
             writer.reload();

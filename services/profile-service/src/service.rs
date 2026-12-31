@@ -376,7 +376,8 @@ impl Service {
             _lock: lock,
         };
         // Whoever holds the writer removes its note before it lets go. So this is about a program that was killed.
-        if others::use_here::take_back_interrupted(&self.places)? {
+        let closed = || crate::held::Held::now(self).closed;
+        if others::use_here::take_back_interrupted(&self.places, closed)? {
             writer.reload();
         }
         Ok(writer)

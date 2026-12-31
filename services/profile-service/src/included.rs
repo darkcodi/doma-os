@@ -7,7 +7,7 @@
 use crate::arrivals;
 use crate::error::{Failure, Result};
 use crate::held::{self, Held};
-use crate::others::place::{Content, Home, Placed, copy, open, open_in, same_bytes};
+use crate::others::place::{Content, Home, Placed, copy, open, open_in, same_bytes, way};
 use crate::others::{Here, secrets};
 use crate::places::{Places, boot, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -712,11 +712,6 @@ struct Copies {
     folder: OwnedFd,
     above: OwnedFd,
     name: std::ffi::OsString,
-}
-
-/// A name in a folder that is open.
-fn way(folder: &OwnedFd, name: &OsStr) -> PathBuf {
-    Path::new(&format!("/proc/self/fd/{}", folder.as_raw_fd())).join(name)
 }
 
 /// Opens a folder in another one. A file or link with its name goes, and if it isn't there, it is made.

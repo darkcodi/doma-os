@@ -714,9 +714,9 @@ fn a_change_of_the_build_that_was_interrupted_is_taken_back_as_a_whole() {
     me.use_here(&snapshot).unwrap();
     assert_ne!(everything(&me.places.profile), before);
     // Killed here: nobody has said yet that it is done.
-    assert!(use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(use_here::take_back_interrupted(&me.places, Default::default).unwrap());
     assert_eq!(everything(&me.places.profile), before);
-    assert!(!use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(!use_here::take_back_interrupted(&me.places, Default::default).unwrap());
 
     let mut me = mine();
     let opened = me.on("1.1");
@@ -724,7 +724,7 @@ fn a_change_of_the_build_that_was_interrupted_is_taken_back_as_a_whole() {
     me.use_here(&snapshot).unwrap();
     use_here::is_done(&me.places);
     let after = everything(&me.places.profile);
-    assert!(!use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(!use_here::take_back_interrupted(&me.places, Default::default).unwrap());
     assert_eq!(everything(&me.places.profile), after);
 }
 

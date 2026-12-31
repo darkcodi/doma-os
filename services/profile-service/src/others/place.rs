@@ -238,6 +238,44 @@ pub(crate) fn open_in(folder: &Path, below: &Path, closed: &Closed) -> io::Resul
     }
 }
 
+/// A folder of the profile to write into, held open. It is made if it isn't there. Any program can put a link in its place: one that stays in the
+/// profile is fine, and none leads into a protected folder. What goes in there is named with [`way`].
+pub(crate) fn folder_in(profile: &Path, below: &Path, closed: &Closed) -> io::Result<OwnedFd> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let refused = || io::Error::other("your profile leads into a protected folder");
+    let mut folder = openat(CWD, profile, flags, Mode::empty())?;
+    if closed.opened(&folder)?.is_some() {
+        return Err(refused());
+    }
+    let root = folder.try_clone()?;
+    let mut reached = PathBuf::new();
+    for part in below.components() {
+        let Component::Normal(name) = part else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        reached.push(name);
+        let open = || openat2(&root, &reached, flags, Mode::empty(), ResolveFlags::BENEATH);
+        let next = match open() {
+            Err(Errno::NOENT) => match mkdirat(&folder, name, Mode::from_raw_mode(0o755)) {
+                Ok(()) | Err(Errno::EXIST) => open()?,
+                Err(error) => return Err(error.into()),
+            },
+            other => other?,
+        };
+        if closed.opened(&next)?.is_some() {
+            return Err(refused());
+        }
+        folder = next;
+    }
+    Ok(folder)
+}
+
+/// A name in a folder that is open. **Only for as long as it is.**
+pub(crate) fn way(folder: &OwnedFd, name: &OsStr) -> PathBuf {
+    use std::os::fd::AsRawFd;
+    Path::new(&format!("/proc/self/fd/{}", folder.as_raw_fd())).join(name)
+}
+
 fn ordinary(file: OwnedFd) -> io::Result<File> {
     if FileType::from_raw_mode(fstat(&file)?.st_mode) != FileType::RegularFile {
         return Err(io::Error::other("it isn't an ordinary file"));
