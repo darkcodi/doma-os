@@ -6,6 +6,9 @@ use doma_profile::{Difference, Shortcut, app_title};
 /// How many things the sentence names before it only counts.
 const NAMED: usize = 6;
 
+/// So many choices in Firefox have a line each. More of them are only counted.
+const FIREFOX: usize = 3;
+
 /// What stands below a version in History.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Going {
@@ -36,8 +39,16 @@ pub fn going(differences: &[Difference], shortcuts: &[Shortcut]) -> Going {
     };
     let mut does = Vec::new();
     let mut also = Vec::new();
+    // What opens something there keeps its own line.
+    let in_firefox = |difference: &Difference| {
+        !difference.sensitive && difference.key.starts_with("in-firefox.")
+    };
+    let of_firefox = differences.iter().filter(|one| in_firefox(one)).count();
+    if of_firefox > FIREFOX {
+        does.push(format!("changes {of_firefox} settings in Firefox"));
+    }
     for difference in differences {
-        if goes_along(difference).is_some() {
+        if goes_along(difference).is_some() || of_firefox > FIREFOX && in_firefox(difference) {
             continue;
         }
         let shortcuts_of = |app: &str| {
@@ -270,6 +281,25 @@ mod tests {
         );
         assert_eq!(there.sentence, "");
         assert_eq!(there.also, ["Super + X runs rm -rf ~"]);
+    }
+
+    #[test]
+    fn many_choices_in_firefox_are_counted_and_what_opens_something_isnt() {
+        let choice = |text: &str, sensitive| Difference {
+            key: format!("in-firefox.{text}"),
+            text: format!("Firefox: {text}"),
+            activation: doma_profile::Activation::Immediate,
+            sensitive,
+            computers: Vec::new(),
+        };
+        let mut all = vec![choice("Blocker removed (a@b)", true)];
+        all.extend(["zoom 125%", "menu bar off", "theme Dark"].map(|text| choice(text, false)));
+        let there = going(&all, &[]);
+        assert_eq!((there.sentence.as_str(), there.also.len()), ("", 4));
+        all.push(choice("toolbar", false));
+        let there = going(&all, &[]);
+        assert_eq!(there.sentence, "Going there changes 4 settings in Firefox.");
+        assert_eq!(there.also, ["Firefox: Blocker removed (a@b)"]);
     }
 
     #[test]
