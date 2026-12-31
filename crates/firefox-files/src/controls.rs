@@ -8,7 +8,8 @@
 //!
 //! The first one in the list that is enabled has a say, unless `selected` names another one or the owner (`null`). Firefox keeps this up to date
 //! when somebody turns an extension off or on there. If that happens in `extensions.json`, nobody does, so [`turn`] has to. It does what
-//! `ExtensionPreferencesManager.sys.mjs` does.
+//! `ExtensionPreferencesManager.sys.mjs` does. The search engine of an extension is in another file, and [`search::write`](crate::search::write())
+//! takes that one away.
 
 use crate::Lines;
 use crate::prefs::Prefs;
@@ -211,11 +212,14 @@ fn lines_of(setting: &str, value: Option<&Json>) -> Lines {
     lines.map(|(name, line)| (name.into(), line)).collect()
 }
 
-/// A value as it stands in `prefs.js`.
+/// A value as it stands in `prefs.js`. For Firefox, a text ends at the first zero in it, and only `extension-settings.json` has all of it.
 fn plain(value: &Json) -> Option<Value> {
     match value {
         Json::Bool(flag) => Some(Value::Flag(*flag)),
-        Json::String(text) => Some(Value::Text(text.clone())),
+        Json::String(text) => {
+            let text = text.split('\0').next().unwrap_or_default();
+            Some(Value::Text(text.into()))
+        }
         value => {
             let number = i32::try_from(value.as_i64()?).ok()?;
             Some(Value::Number(number.into()))
@@ -302,6 +306,11 @@ pub(crate) fn controlled(settings: &Json) -> BTreeMap<Key, String> {
     controlled
 }
 
+/// The name of the engine that the owner had before an extension took over the searches.
+pub(crate) fn engine_before(settings: &Json) -> Option<&str> {
+    settings[SEARCH]["defaultSearch"]["initialValue"].as_str()
+}
+
 fn is_part(key: &Key) -> bool {
     matches!(key, Key::Preference(name) if list::find(name).is_some_and(Preference::is_part))
 }
@@ -351,7 +360,7 @@ pub(crate) fn turn(settings: &mut Json, prefs: &Prefs, id: &str, is_on: bool) ->
             }
             match kind {
                 // Somebody has clicked there meanwhile, and that stays.
-                PREFS if !is_there(prefs, &lines_for(name, setting, before.as_ref())) => {}
+                PREFS if is_another(prefs, name, setting, before.as_ref()) => {}
                 PREFS => lines.extend(lines_for(name, setting, after)),
                 NEW_TAB => {
                     let is_one = after.is_some().then_some(Value::Flag(true));
@@ -366,24 +375,32 @@ pub(crate) fn turn(settings: &mut Json, prefs: &Prefs, id: &str, is_on: bool) ->
     lines
 }
 
-/// Whether `prefs.js` has what it should have now.
-fn is_there(prefs: &Prefs, lines: &Lines) -> bool {
+/// Whether somebody has put something else into `prefs.js` than this entry says, or than the owner had before there was one.
+///
+/// For an extension that means that **none of its lines is there.** Firefox makes a proxy out of what an extension says, and doesn't always write
+/// what stands here. If one other line were enough, the proxy of an extension that is gone would stay and look like a choice of the owner.
+fn is_another(prefs: &Prefs, name: &str, setting: &Json, entry: Option<&Json>) -> bool {
+    let lines = lines_for(name, setting, entry);
     // What JavaScript takes for `false`. Firefox doesn't compare such a value either.
     let nothing = [
         Value::Flag(false),
         Value::Number(0),
         Value::Text(String::new()),
     ];
-    lines.iter().all(|(name, line)| {
-        let line = line.as_ref().filter(|line| !nothing.contains(line));
-        let is_mark = [HOME_PAGE_LINE, HOME_PAGE_PRIVATE].contains(&name.as_str());
-        match (line, prefs.get(name)) {
-            (Some(line), Some(has)) if !is_mark => line == has,
-            // No line is what Firefox comes with.
-            (Some(line), None) if !is_mark => list::find(name).is_none_or(|one| one.is_usual(line)),
-            _ => true,
-        }
-    })
+    let marks = [HOME_PAGE_LINE, HOME_PAGE_PRIVATE];
+    let lines = lines.iter().filter_map(|(name, line)| {
+        let line = line.as_ref().filter(|line| !nothing.contains(line))?;
+        (!marks.contains(&name.as_str())).then_some((name, line))
+    });
+    let mut others = lines.map(|(name, line)| match prefs.get(name) {
+        Some(has) => has != line,
+        // No line is what Firefox comes with.
+        None => list::find(name).is_some_and(|one| !one.is_usual(line)),
+    });
+    match entry {
+        Some(_) => others.next() == Some(true) && others.all(|other| other),
+        None => others.any(|other| other),
+    }
 }
 
 /// `false`: it was like that before, or this extension has no entry there.
@@ -551,6 +568,42 @@ mod tests {
             let lines = turn(&mut settings(), &prefs, "new@b", false);
             assert!(!lines.contains_key("browser.startup.homepage"));
             assert!(lines.contains_key("network.proxy.type"));
+        }
+    }
+
+    /// Otherwise the proxy of an extension that is gone stays, and goes to all other computers as a choice of the owner.
+    #[test]
+    fn a_proxy_goes_also_if_firefox_has_written_it_in_another_way() {
+        // Firefox writes only what is before the zero, and the name of a computer in small letters.
+        for (says, name, has) in [
+            ("a\0b", "network.proxy.no_proxies_on", "a"),
+            ("A.Example:8080", "network.proxy.http", "a.example"),
+        ] {
+            let field = if says.contains(':') {
+                "http"
+            } else {
+                "passthrough"
+            };
+            let mut value = json!({"proxyType": "manual", "http": "a.example:8080"});
+            value[field] = says.into();
+            let one = setting(json!({}), vec![entry("a@b", 1, value, true)]);
+            let mut settings = json!({"prefs": {"proxy.settings": one}});
+            let mut prefs = Prefs::from([
+                ("network.proxy.type".into(), Value::Number(1)),
+                ("network.proxy.http".into(), text("a.example")),
+                ("network.proxy.http_port".into(), Value::Number(8080)),
+            ]);
+            prefs.insert(name.into(), text(has));
+            go(&mut settings, &mut prefs, "a@b", false);
+            assert_eq!(prefs, Prefs::new(), "{says:?}");
+            // And nothing gets there that Firefox couldn't read.
+            let lines = go(&mut settings, &mut prefs, "a@b", true);
+            let texts = lines.values().flatten();
+            assert!(
+                !texts
+                    .into_iter()
+                    .any(|line| matches!(line, Value::Text(text) if text.contains('\0')))
+            );
         }
     }
 

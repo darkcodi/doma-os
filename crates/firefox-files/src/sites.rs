@@ -60,13 +60,19 @@ pub const FORM: Form = Form {
     ],
 };
 
-/// Whether Firefox deletes the settings of all websites each time that it ends. The second name is from before Firefox 128, which takes its value
+const CLEARS: &str = "privacy.sanitize.sanitizeOnShutdown";
+const CLEARS_SITES: &str = "privacy.clearOnShutdown_v2.siteSettings";
+
+/// Whether Firefox deletes the settings of all websites each time that it ends. The last name is from before Firefox 128, which takes its value
 /// over at the end.
 fn clears(prefs: &Prefs) -> bool {
     let is_on = |name| prefs.get(name) == Some(&Value::Flag(true));
-    is_on("privacy.sanitize.sanitizeOnShutdown")
-        && (is_on("privacy.clearOnShutdown_v2.siteSettings")
-            || is_on("privacy.clearOnShutdown.siteSettings"))
+    is_on(CLEARS) && (is_on(CLEARS_SITES) || is_on("privacy.clearOnShutdown.siteSettings"))
+}
+
+/// Whether a change of this one decides about that. If Firefox does it from then on, all of them are unknown.
+pub(crate) fn says_whether_they_are_cleared(key: &Key) -> bool {
+    matches!(key, Key::Preference(name) if [CLEARS, CLEARS_SITES].contains(&name.as_str()))
 }
 
 /// All rows, if somebody can say what is in there. No file is one without a row.

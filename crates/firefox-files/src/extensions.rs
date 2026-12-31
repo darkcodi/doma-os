@@ -7,12 +7,14 @@
 //!   checks the signature. Until then it has [not arrived](FoundExtensions::arriving). One bad entry stops all of them, so each has exactly the
 //!   fields that were tried.
 //! - **Off and on** is `userDisabled` together with a line in `prefs.js`. Without that line, one that is off goes on running.
-//! - Nothing here ever removes one.
+//! - Nothing here ever removes one that Firefox has. Only an entry of ours goes again if nobody wants it any more before it has arrived.
 
 use crate::controls;
 use crate::prefs::{self, Prefs, text};
+use crate::search::Away;
 use crate::{Contents, File, Lines, Trouble, Wish, Written, json};
 use doma_firefox::list::{self, Preference};
+use doma_firefox::look::Plan;
 use doma_firefox::{
     DEFAULT_THEME, DOMA_KEYS, Extension, ExtensionKind, Key, Known, Part, Settings, Value, check,
 };
@@ -122,11 +124,14 @@ fn is_own(entry: &Json) -> bool {
     json::text(entry, "location") == Some("app-profile") && id(entry) != DOMA_KEYS
 }
 
+/// It is from Doma, and Firefox hasn't taken it in yet.
+fn is_new(entry: &Json) -> bool {
+    json::text(entry, "version") == Some("0")
+}
+
 /// Firefox hasn't taken it in yet, or somebody has clicked **Remove** and Firefox ended before it was gone.
 fn is_on_its_way(entry: &Json) -> bool {
-    json::text(entry, "version") == Some("0")
-        || !json::is(entry, "visible")
-        || json::is(entry, "pendingUninstall")
+    is_new(entry) || !json::is(entry, "visible") || json::is(entry, "pendingUninstall")
 }
 
 pub fn read(stored: Stored<'_>, prefs: &Prefs) -> FoundExtensions {
@@ -151,6 +156,7 @@ pub fn read(stored: Stored<'_>, prefs: &Prefs) -> FoundExtensions {
 fn found(files: &Files, prefs: &Prefs) -> FoundExtensions {
     let mut settings = Settings::new();
     let mut arriving = BTreeSet::new();
+    let mut shortcuts = all_shortcuts(&files.settings);
     for entry in files.entries().filter(|entry| is_own(entry)) {
         let id = id(entry);
         let Some(kind) = kind(entry) else { continue };
@@ -166,7 +172,7 @@ fn found(files: &Files, prefs: &Prefs) -> FoundExtensions {
             enabled: kind == ExtensionKind::Theme || !json::is(entry, "userDisabled"),
             private_windows: is_extension
                 && allowed.is_some_and(|allowed| allowed.iter().any(|one| one == PRIVATE)),
-            shortcuts: shortcuts(&files.settings, id),
+            shortcuts: shortcuts.remove(id).unwrap_or_default(),
         };
         settings.insert(Key::Extension(id.into()), Value::Extension(extension));
     }
@@ -217,15 +223,27 @@ fn theme<'a>(files: &'a Files, prefs: &'a Prefs) -> Option<&'a str> {
     }
 }
 
-fn shortcuts(settings: &Json, id: &str) -> BTreeMap<String, String> {
+/// By the name of the command.
+type Shortcuts = BTreeMap<String, String>;
+
+/// Those of each extension, by its ID. There can be so many commands that nobody can look through them once for each extension.
+fn all_shortcuts(settings: &Json) -> BTreeMap<&str, Shortcuts> {
+    let mut all: BTreeMap<&str, Shortcuts> = BTreeMap::new();
     let commands = settings["commands"].as_object().into_iter().flatten();
-    let shortcuts = commands.filter_map(|(command, setting)| {
-        let entries = setting["precedenceList"].as_array()?;
-        let entry = entries.iter().find(|entry| entry["id"] == id)?;
-        let keys = json::text(&entry["value"], "shortcut")?;
-        Some((command.clone(), keys.into()))
-    });
-    shortcuts.collect()
+    for (command, setting) in commands {
+        let entries = setting["precedenceList"].as_array().into_iter().flatten();
+        // The first one of an extension counts.
+        for entry in entries.rev() {
+            let Some(own) = json::text(entry, "id").map(|id| all.entry(id).or_default()) else {
+                continue;
+            };
+            match json::text(&entry["value"], "shortcut") {
+                Some(keys) => _ = own.insert(command.clone(), keys.into()),
+                None => _ = own.remove(command),
+            }
+        }
+    }
+    all
 }
 
 /// For [`Part::Extensions`] and [`Part::Theme`], and for [`Plan::park`](doma_firefox::look::Plan::park). An extension that isn't there gets its
@@ -234,14 +252,26 @@ pub fn write(stored: Stored<'_>, prefs: &Prefs, wish: &Wish) -> Result<Written, 
     let mut files = Files::open(stored)?;
     let mut lines = Lines::new();
     let mut forgets_extensions = false;
+    let mut gone = BTreeSet::new();
+    let mut without_theme = false;
     let plan = &wish.plan;
     for (key, value) in &plan.changes {
-        let (Key::Extension(id), Some(Value::Extension(wanted))) = (key, value) else {
-            continue;
-        };
+        let Key::Extension(id) = key else { continue };
         if id == DOMA_KEYS {
             continue;
         }
+        let wanted = match value {
+            Some(Value::Extension(wanted)) => wanted,
+            None if !plan.park.contains(id) => {
+                if let Some(entry) = take_out(&mut files, id)? {
+                    let is_theme = kind(&entry) == Some(ExtensionKind::Theme);
+                    without_theme |= is_theme && entry["userDisabled"] == false;
+                    gone.insert(id.clone());
+                }
+                continue;
+            }
+            _ => continue,
+        };
         if !files
             .entries()
             .any(|entry| is_own(entry) && self::id(entry) == id)
@@ -263,10 +293,19 @@ pub fn write(stored: Stored<'_>, prefs: &Prefs, wish: &Wish) -> Result<Written, 
     for id in plan.park.iter().filter(|id| *id != DOMA_KEYS) {
         switch(&mut files, prefs, &mut lines, id, false)?;
     }
-    match plan.changes.get(&Key::Theme) {
-        Some(Some(Value::Text(id))) => choose_theme(&mut files, &mut lines, id),
-        Some(_) => choose_theme(&mut files, &mut lines, DEFAULT_THEME),
-        None => {}
+    let theme = match plan.changes.get(&Key::Theme) {
+        Some(theme) => Some(theme.as_ref()),
+        // The one that was going to be on is gone again, so the one from before stays.
+        None => without_theme.then(|| plan.whole.get(&Key::Theme)),
+    };
+    if let Some(theme) = theme {
+        let id = match theme {
+            Some(Value::Text(id)) => id,
+            _ => DEFAULT_THEME,
+        };
+        if !choose_theme(&mut files, &mut lines, id) && without_theme {
+            choose_theme(&mut files, &mut lines, DEFAULT_THEME);
+        }
     }
     let is_part = |name: &String| list::find(name).is_some_and(Preference::is_part);
     if lines.keys().any(is_part) {
@@ -301,7 +340,37 @@ pub fn write(stored: Stored<'_>, prefs: &Prefs, wish: &Wish) -> Result<Written, 
         contents,
         lines,
         forgets_extensions,
+        gone,
     })
+}
+
+/// Takes out one that hasn't arrived, with all that was written for it ahead. `None`: there is no such entry.
+fn take_out(files: &mut Files, id: &str) -> Result<Option<Json>, Trouble> {
+    let entries = files.list["addons"].as_array_mut();
+    let entries = entries.ok_or(Trouble::UnknownForm)?;
+    let is_it = |entry: &Json| is_own(entry) && is_new(entry) && self::id(entry) == id;
+    let Some(at) = entries.iter().position(is_it) else {
+        return Ok(None);
+    };
+    let entry = entries.remove(at);
+    json::object(&mut files.preferences)?.shift_remove(id);
+    write_shortcuts(&mut files.settings, id, &Shortcuts::new())?;
+    Ok(Some(entry))
+}
+
+/// Extensions that go off with this step, for [`search::write`](crate::search::write()).
+pub(crate) fn away(stored: Stored<'_>, plan: &Plan) -> Away {
+    let goes_off = |(key, value): (&Key, &Option<Value>)| match (key, value) {
+        (Key::Extension(id), Some(Value::Extension(one))) if !one.enabled => Some(id.clone()),
+        _ => None,
+    };
+    let off = plan.changes.iter().filter_map(goes_off);
+    let off = off.chain(plan.park.iter().cloned());
+    let settings = settings(stored).unwrap_or_default();
+    Away {
+        extensions: off.filter(|id| id != DOMA_KEYS).collect(),
+        before: controls::engine_before(&settings).map(String::from),
+    }
 }
 
 /// All that only we know. Firefox gets the rest out of the file.
@@ -399,12 +468,8 @@ fn allow_private_windows(preferences: &mut Json, id: &str, is: bool) -> Result<b
     Ok(true)
 }
 
-fn write_shortcuts(
-    settings: &mut Json,
-    id: &str,
-    wanted: &BTreeMap<String, String>,
-) -> Result<(), Trouble> {
-    let has = shortcuts(settings, id);
+fn write_shortcuts(settings: &mut Json, id: &str, wanted: &Shortcuts) -> Result<(), Trouble> {
+    let has = all_shortcuts(settings).remove(id).unwrap_or_default();
     if has == *wanted {
         return Ok(());
     }
@@ -442,8 +507,8 @@ fn write_shortcuts(
     Ok(())
 }
 
-/// Exactly one is on. If it isn't there, everything stays.
-fn choose_theme(files: &mut Files, lines: &mut Lines, wanted: &str) {
+/// Exactly one is on. `false`: it isn't there, and everything stays.
+fn choose_theme(files: &mut Files, lines: &mut Lines, wanted: &str) -> bool {
     let entries = files.list["addons"].as_array_mut().into_iter().flatten();
     let mut themes: Vec<&mut Json> = entries
         .filter(|entry| kind(entry) == Some(ExtensionKind::Theme))
@@ -454,7 +519,7 @@ fn choose_theme(files: &mut Files, lines: &mut Lines, wanted: &str) {
         false => themes.iter().any(|entry| id(entry) == wanted),
     };
     if !is_there {
-        return;
+        return false;
     }
     for entry in &mut themes {
         let is_off = id(entry) != wanted;
@@ -467,13 +532,13 @@ fn choose_theme(files: &mut Files, lines: &mut Lines, wanted: &str) {
         }
     }
     lines.insert(THEME.into(), Some(Value::Text(wanted.into())));
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use doma_firefox::Changes;
-    use doma_firefox::look::Plan;
 
     const UNDO: &str = "{4853d046-c5a3-436b-bc36-220fd935ee1d}";
     const LAGOON: &str = "nova-lagoon@mozilla.org";
@@ -628,6 +693,73 @@ mod tests {
             panic!("it is no extension");
         };
         assert_eq!(*found, wish);
+    }
+
+    /// Otherwise Firefox installs it at its next start, and it runs with all its rights although nobody wants it any more.
+    #[test]
+    fn one_that_nobody_wants_any_more_goes_before_it_arrives() {
+        let key = Key::Extension("a@b".into());
+        let mut wish = extension("a@b");
+        wish.private_windows = true;
+        wish.shortcuts = BTreeMap::from([("go".into(), "Ctrl+Alt+U".into())]);
+        let mut folder = Folder::with(&list());
+        folder.change(Changes::from([wanted("a@b", wish)]));
+        let goes = |id: &str| Plan {
+            changes: Changes::from([(Key::Extension(id.into()), None)]),
+            ..Plan::default()
+        };
+        let as_written = |folder: &Folder, plan: Plan| {
+            let wish = Wish {
+                plan,
+                ..Wish::default()
+            };
+            write(folder.stored(), &folder.prefs, &wish).unwrap()
+        };
+        let gone = as_written(&folder, goes("a@b"));
+        assert_eq!(gone.gone, BTreeSet::from(["a@b".into()]));
+        folder.write(goes("a@b"));
+        assert_eq!(folder.list, Some(json::write(&list())));
+        assert_eq!(folder.preferences.as_deref(), Some(b"{}".as_slice()));
+        let settings: Json = serde_json::from_slice(folder.settings.as_ref().unwrap()).unwrap();
+        assert_eq!(settings["commands"], json!({}));
+        let found = folder.read();
+        assert!(found.arriving.is_empty() && !found.known.unknown.has(&key));
+        // One that Firefox has isn't removed, and neither is that of Doma Keys.
+        for id in [UNDO, DOMA_KEYS] {
+            assert_eq!(as_written(&folder, goes(id)), Written::default());
+        }
+    }
+
+    /// Without this, no theme would be on.
+    #[test]
+    fn a_theme_that_does_not_come_leaves_the_one_from_before() {
+        let lagoon = Extension {
+            kind: ExtensionKind::Theme,
+            ..extension(LAGOON)
+        };
+        for before in [None, Some(DARK)] {
+            let mut folder = Folder::with(&list());
+            if let Some(before) = before {
+                folder.change(Changes::from([theme(before)]));
+            }
+            folder.change(Changes::from([
+                wanted(LAGOON, lagoon.clone()),
+                theme(LAGOON),
+            ]));
+            let has = before.map(|id| (Key::Theme, Value::Text(id.into())));
+            let whole: Settings = has.into_iter().collect();
+            folder.write(Plan {
+                changes: Changes::from([(Key::Extension(LAGOON.into()), None)]),
+                whole: whole.clone(),
+                ..Plan::default()
+            });
+            let mut found = folder.read().known;
+            found.settings.retain(|key, _| *key == Key::Theme);
+            assert_eq!(found.settings, whole);
+            assert!(!found.unknown.has(&Key::Theme));
+            let id = before.unwrap_or(DEFAULT_THEME);
+            assert_eq!(folder.prefs[THEME], Value::Text(id.into()));
+        }
     }
 
     #[test]

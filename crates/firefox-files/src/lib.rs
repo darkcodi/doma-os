@@ -202,6 +202,8 @@ pub struct Written {
     pub lines: Lines,
     /// `webext.sc.lz4` in the cache has to go, or Firefox goes on with what is in there.
     pub forgets_extensions: bool,
+    /// See [`Prepared::gone`].
+    pub gone: BTreeSet<String>,
 }
 
 /// All parts, written and read again.
@@ -210,6 +212,9 @@ pub struct Prepared {
     /// Every file that is different now. [`File`] has the order in which they are put in their place.
     pub contents: Contents,
     pub forgets_extensions: bool,
+    /// Extensions that Firefox hasn't taken in yet and that nobody wants any more. **`extensions/ID.xpi` has to go before the first of the other
+    /// files gets to its place,** or Firefox takes it for one that another program has put there.
+    pub gone: BTreeSet<String>,
     /// Wishes that can't be written into this Firefox. Everything else is in the files.
     pub left: BTreeSet<Key>,
 }

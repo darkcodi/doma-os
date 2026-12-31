@@ -13,6 +13,9 @@ fn itself() {
     testing::reader();
 }
 
+/// `prefs.js` without a line.
+const HEAD: &[u8] = b"// Mozilla User Preferences\n";
+
 /// Only the fields that somebody reads.
 const FORM: Form = Form {
     user_version: 89,
@@ -116,7 +119,7 @@ fn a_program_without_any_rights_can_read_them() {
     testing::read_here("itself");
     let count = 3000;
     // It was written a moment ago, so the program has to wait first.
-    let (database, log, prefs) = (file(&database(count)), file(b""), file(b""));
+    let (database, log, prefs) = (file(&database(count)), file(b""), file(HEAD));
     let open = Open::from([
         (File::Bookmarks, &database),
         (File::BookmarksLog, &log),
@@ -179,7 +182,7 @@ fn deep(depth: usize) -> (Vec<u8>, Tree) {
 fn the_deepest_folders_get_through_in_both_directions() {
     testing::read_here("itself");
     let read = |database: &[u8]| {
-        let (database, prefs) = (file(database), file(b""));
+        let (database, prefs) = (file(database), file(HEAD));
         bookmarks(&Open::from([
             (File::Bookmarks, &database),
             (File::Prefs, &prefs),
@@ -210,7 +213,7 @@ fn the_deepest_folders_get_through_in_both_directions() {
 #[test]
 fn a_file_that_lies_is_only_a_file_that_cant_be_read() {
     testing::read_here("itself");
-    let prefs = file(b"");
+    let prefs = file(HEAD);
     let of = |content: &[u8]| {
         let database = file(content);
         bookmarks(&Open::from([
