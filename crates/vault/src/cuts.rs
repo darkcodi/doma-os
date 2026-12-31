@@ -229,6 +229,42 @@ fn coming_in_with_the_words() {
     );
 }
 
+/// The files that only this computer has are gone, and the words open the set again. **Whenever that is cut off, the next start has the entries,
+/// or it asks for the words once more.** It never opens without them.
+#[test]
+fn opening_it_again_with_the_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    for files in 0..60 {
+        let dir = tempfile::tempdir().unwrap();
+        let computer = Computer {
+            own: Arc::default(),
+            ..pc.copy(dir.path())
+        };
+        let again = || {
+            let own = computer.own.clone();
+            Vault::again(&computer.folder, own, "pc", &WORDS, START + 5)
+        };
+        doma_secrets::stops::after(Some(files));
+        let is_done = again().is_ok();
+        doma_secrets::stops::after(None);
+        let mut vault = match Vault::begin(&computer.folder, computer.own.clone(), "pc") {
+            Err(crate::Error::Damaged) if !is_done => again().unwrap(),
+            begun => begun.unwrap(),
+        };
+        let found = (vault.entries().count(), vault.unreadable());
+        assert_eq!(found, (2, 0), "after {files} files");
+        let titles = ["GitHub", "Router"];
+        let mut laptop = laptop.copy(dir.path()).begin();
+        comes_together(&mut vault, &mut laptop, there.clone(), &titles);
+        if is_done {
+            assert!(files > 1, "it writes something");
+            return;
+        }
+    }
+    panic!("it never ends");
+}
+
 #[test]
 fn removing_a_computer() {
     let dir = tempfile::tempdir().unwrap();

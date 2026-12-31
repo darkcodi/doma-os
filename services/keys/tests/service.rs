@@ -822,3 +822,75 @@ fn whoever_signs_in_without_a_password_is_asked_for_it_once() {
     sign_in(&service, "amber");
     says_nothing(core(&service).desk(Vec::new()));
 }
+
+fn put_aside(computer: &Pc) -> Vec<std::path::PathBuf> {
+    let files = fs::read_dir(computer.path("")).unwrap().flatten();
+    let aside = files.filter(|file| file.file_name().to_string_lossy().starts_with("before-"));
+    aside.map(|file| file.path()).collect()
+}
+
+/// The question about **Start anew** can be open for minutes, and somebody remembers the old password meanwhile.
+#[test]
+fn what_is_open_again_isnt_put_aside() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "horse"), State::OtherPassword);
+    assert_eq!(service.unlock(Typer::Window, b"amber"), State::Open);
+    // Only now comes the yes.
+    let late = core(&service).more(&who(Role::Window), Request::StartAnew);
+    assert!(matches!(late, Err(Refusal::Other(_))), "{late:?}");
+    assert_eq!(put_aside(&computer), Vec::<std::path::PathBuf>::new());
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+    // The same in the moment when the screen is locked again. The old password opens it, so nothing is lost here.
+    service.lock();
+    let late = core(&service).more(&who(Role::Window), Request::StartAnew);
+    assert!(matches!(late, Err(Refusal::Other(_))), "{late:?}");
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+}
+
+/// A disk that gets full while the words repair it must not leave an empty folder. The next sign-in would take that for a new computer, and
+/// the words would find nothing any more.
+#[test]
+fn words_that_come_to_a_full_disk_open_it_once_there_is_room() {
+    if rustix::process::getuid().is_root() {
+        return;
+    }
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let words = Secret::from(doma_vault::RecoveryKey::generate().words());
+    let typed = |service: &_| {
+        let words = words.clone();
+        ask(service, Role::Window, Request::Words { words })
+    };
+    assert_eq!(typed(&service), Ok(Reply::Done));
+    for name in ["slots.json", "slots.last.json", "for-the-words"] {
+        fs::remove_file(computer.path(name)).unwrap();
+    }
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Damaged);
+    let set_takes = |mode| {
+        let mut folders = vec![computer.path("set")];
+        while let Some(folder) = folders.pop() {
+            fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+            let inside = fs::read_dir(folder).unwrap().flatten();
+            folders.extend(inside.map(|one| one.path()).filter(|path| path.is_dir()));
+        }
+    };
+    set_takes(0o500);
+    let full = typed(&service);
+    // With a sentence for the window.
+    assert!(matches!(&full, Err(Refusal::Other(why)) if !why.is_empty()));
+    assert!(!service.status().problem.is_empty());
+    set_takes(0o700);
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Damaged, "it isn't new");
+    assert_eq!(typed(&service), Ok(Reply::Done));
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+}

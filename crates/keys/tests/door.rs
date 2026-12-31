@@ -605,7 +605,6 @@ fn the_desk_shows_a_list_and_says_what_was_clicked() {
     assert_eq!(waits.join().unwrap(), Some(0));
 }
 
-/// A click in the next field must not lose a login that somebody hasn't saved yet.
 /// The owner comes back in the morning and sees why an agent has stopped.
 #[test]
 fn the_desk_hears_what_nobody_has_answered() {
@@ -624,6 +623,7 @@ fn the_desk_hears_what_nobody_has_answered() {
     assert_eq!(events.next(), Some(Event::Unanswered { said }));
 }
 
+/// A click in the next field must not lose a login that somebody hasn't saved yet.
 #[test]
 fn a_list_takes_the_place_of_a_list_and_never_of_a_balloon() {
     let keys = Fake::with_content();

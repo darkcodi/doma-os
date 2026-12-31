@@ -63,6 +63,8 @@ const NAMES: Duration = Duration::from_secs(10 * 60);
 const ELSEWHERE: Duration = Duration::from_secs(8);
 /// The add-on looks for half a minute what became of a form. After that, nobody says anything about it.
 const LATE: Duration = Duration::from_secs(60);
+/// Nobody reads a list and closes it in so short a time.
+const SEEN: Duration = Duration::from_millis(500);
 /// The add-on cuts what is longer than so many letters, and half a password is none.
 const CUT: usize = 1000;
 
@@ -274,14 +276,13 @@ struct Visit {
     here: Mutex<Here>,
     /// Questions that wait for the owner.
     waiting: AtomicUsize,
+    /// [`REST`], or less in a test.
+    rest: Duration,
 }
 
 /// `false` after this time without anything to read.
 fn is_readable(stream: &UnixStream, patience: Option<Duration>) -> io::Result<bool> {
-    let patience = patience.map(|time| Timespec {
-        tv_sec: time.as_secs() as i64,
-        tv_nsec: 0,
-    });
+    let patience = patience.map(|time| Timespec::try_from(time).unwrap_or_default());
     loop {
         let mut ends = [PollFd::new(stream, PollFlags::IN)];
         match poll(&mut ends, patience.as_ref()) {
@@ -320,6 +321,7 @@ fn visit_of(stream: UnixStream, core: Arc<dyn Core>, known: Arc<Known>) -> io::R
         to: Mutex::new(stream.try_clone()?),
         here: Mutex::default(),
         waiting: AtomicUsize::new(0),
+        rest: REST,
     });
     let result = visit.clone().listen(&stream, &peer, is_driven);
     visit.ends();
@@ -335,7 +337,7 @@ impl Visit {
     ) -> io::Result<()> {
         let mut last = None;
         loop {
-            let patience = last.map(|_| REST);
+            let patience = last.map(|_| self.rest);
             if !is_readable(stream, patience)? {
                 if self.waiting.load(Ordering::SeqCst) == 0
                     && let Some(number) = last.take()
@@ -903,7 +905,12 @@ impl Visit {
         let is_change =
             asks.kinds.contains(&For::Password) && asks.kinds.contains(&For::NewPassword);
         let logins = self.logins(asks.site);
-        let last = self.known.name(&tab).and_then(|(_, id)| id);
+        let last = self.known.name(&tab).and_then(|(name, id)| {
+            let is_theirs =
+                |row: &Row| !name.is_empty() && row.user.trim().eq_ignore_ascii_case(&name);
+            let typed = logins.iter().find(|(_, row)| is_theirs(row));
+            id.or_else(|| typed.map(|(_, row)| row.id.clone()))
+        });
         let login = match (is_change, &logins[..]) {
             (true, [(_, only)]) => Some(only.id.clone()),
             (true, _) => last.filter(|id| logins.iter().any(|(_, row)| row.id == *id)),
@@ -985,7 +992,11 @@ impl Visit {
         let name = value(For::User).map(|name| name.reveal().trim().to_owned());
         let name = match name.filter(|name| !name.is_empty() && name.len() < 200) {
             Some(name) => {
-                let before = self.known.name(&tab).and_then(|(_, id)| id);
+                // Somebody has typed another account than the one that was filled in before.
+                let before = self.known.name(&tab).filter(|(known, _)| {
+                    known.is_empty() || known.trim().eq_ignore_ascii_case(&name)
+                });
+                let before = before.and_then(|(_, id)| id);
                 self.known.has_name(tab, &name, before);
                 name
             }
@@ -1127,13 +1138,18 @@ impl Visit {
                     Choice::new(What::NotNow),
                 ];
                 let list = Offer::new(Place::Pointer, self.firefox, &site.name(), choices);
-                if self.core.offer(list) != Some(0) {
-                    return;
-                }
                 let fields = vec![(field::PASSWORD.to_owned(), Some(password))];
-                match self.known.may_change(&row.id) {
-                    true => self.core.change(&self.by, &row.id, fields, &what),
-                    false => Err(Refusal::TooOften),
+                let asked = Instant::now();
+                match self.core.offer(list) {
+                    Some(0) if self.known.may_change(&row.id) => {
+                        self.core.change(&self.by, &row.id, fields, &what)
+                    }
+                    Some(0) => Err(Refusal::TooOften),
+                    // It never opened: somebody has clicked in the balloon while they were in another window.
+                    None if asked.elapsed() < SEEN => Err(Refusal::Other(
+                        "Firefox has to be in front for that.".into(),
+                    )),
+                    _ => return,
                 }
             }
             News::Made(_) => Err(Refusal::TooOften),

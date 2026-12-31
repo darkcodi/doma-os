@@ -1073,19 +1073,28 @@ impl Service {
             Some(Key::new(main))
         });
         let mut inside = self.inside();
+        // Somebody has opened it another way in this moment.
+        if inside.people.is_some() {
+            return Ok(());
+        }
         let main = match main {
             Some(main) => main,
             None => self.begin_with_the_set(&mut inside, &words, sealed.is_some())?,
         };
         inside.problem.clear();
         self.open_all(&mut inside, main.clone(), Some(&words));
+        // The password below can be written down all the same, and that is no answer to why the entries are closed.
+        let problem = inside.problem.clone();
         if let Some(typed) = inside.typed.clone() {
             self.keep_new(&mut inside, typed, &main);
         }
         self.keep_for_the_words(&mut inside);
         match inside.people.is_some() {
             true => Ok(()),
-            false => Err(Refusal::Other(inside.problem.clone())),
+            false => {
+                inside.problem = problem.clone();
+                Err(Refusal::Other(problem))
+            }
         }
     }
 
@@ -1128,6 +1137,12 @@ impl Service {
         let _one = self.trying.lock().unwrap_or_else(PoisonError::into_inner);
         let typed = {
             let mut inside = self.inside();
+            // The owner can have answered minutes later, and somebody has typed the password from before meanwhile.
+            if !inside.is_stuck() {
+                let why =
+                    "Your password opens Doma Keys again, so everything has stayed as it was.";
+                return Err(Refusal::Other(why.into()));
+            }
             inside.saved = None;
             inside.away = Away::default();
             let aside = self.disk.put_aside(Timestamp::now().as_second());
@@ -1223,6 +1238,11 @@ impl Inside {
             Some(_) => State::Open,
             None => self.rest,
         }
+    }
+
+    /// Also while somebody else tries a password.
+    fn is_stuck(&self) -> bool {
+        matches!(self.state_after(), State::OtherPassword | State::Damaged)
     }
 
     pub(crate) fn status(&self, computer: &str) -> Status {

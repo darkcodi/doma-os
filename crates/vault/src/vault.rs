@@ -200,8 +200,9 @@ impl Vault {
         }
         // Before anything is changed.
         crate::set::Set::open(&files, recovery)?;
+        // This key opens nothing here, and `come_in` puts the right one in its place. **On the disk it would be a new beginning:** if the power
+        // failed now, the next start would open with it, without any entry, and never ask for the words again.
         let mut vault = Vault::with(folder, own, computer, Current::first()?)?;
-        vault.keep_keys()?;
         vault.come_in(Some(recovery), &files, false, now)?;
         let updated = vault.read_newer()?;
         vault.take_updated(updated)?;
