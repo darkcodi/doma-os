@@ -12,7 +12,7 @@ mod table;
 mod tools;
 mod view;
 
-use doma_build_server::{BuildMode, Record, Server, Settings as Host, State, ToolProject};
+use doma_build_server::{BuildMode, Record, Server, Settings as Host, State, ToolProject, Wait};
 use doma_toolkit::*;
 use notify::RecommendedWatcher;
 use outside::{Action, Done, Reader, Updates};
@@ -26,7 +26,8 @@ const MAIN: &str = "main";
 const LIST: &str = "builds.history";
 const LIVE: &str = "builds.live";
 const SETTINGS: &str = "builds.settings";
-const ADD: &str = "builds.add";
+const WIZARD: &str = "builds.wizard";
+const TURN_OFF: &str = "builds.turn-off";
 const PROBLEM: &str = "builds.problem";
 
 pub struct Message(News);
@@ -38,6 +39,8 @@ enum News {
         Box<Result<Updates, String>>,
     ),
     Action(String, Result<Done, String>),
+    /// Nobody waits for the local build server any more. What Cargo goes by, and what is left of the wait.
+    Stopped(Result<(Host, Option<Wait>), String>),
     Expire(u64),
     ReadingExpired(std::time::Instant),
     Opened(Result<(), String>),
@@ -47,18 +50,40 @@ enum News {
     LayoutSaved(String, Result<(), String>),
 }
 
+/// What the window asks for. A harness has nobody who does that.
+#[derive(Clone, Copy)]
+pub struct Hands {
+    pub set: fn(&State, &Host) -> anyhow::Result<()>,
+    pub stop_waiting: fn(&State) -> anyhow::Result<()>,
+}
+
+impl Default for Hands {
+    fn default() -> Self {
+        Self {
+            set: State::set_settings,
+            stop_waiting: State::stop_waiting,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Settings {
+    /// What the profile says. The controls change this.
     host: Host,
+    /// What Cargo goes by. A profile that has just arrived can be ahead of it.
+    runs: Host,
+    wait: Option<Wait>,
+    stopping: bool,
+    /// Open while the window shows, so that nobody else tells the owner how the wait has ended.
+    watched: Option<std::fs::File>,
     page: usize,
     projects: Vec<ToolProject>,
     resources: resources::Resources,
     tools: tools::Tools,
     remote: Option<Server>,
     preferred_remote: Option<std::net::SocketAddr>,
-    connect: bool,
-    address: String,
-    code: String,
+    wizard: Option<settings::Wizard>,
+    asks_off: bool,
     invitation: Option<String>,
     version: u64,
     warning: Option<String>,
@@ -67,7 +92,7 @@ struct Settings {
 pub struct Monitor {
     preferences: layout::Preferences,
     reader: Option<Reader>,
-    set_settings: fn(&State, &Host) -> anyhow::Result<()>,
+    hands: Hands,
     ready: bool,
     warning: Option<String>,
     main: bool,
@@ -96,7 +121,7 @@ fn settings_requested(args: &[String]) -> bool {
 
 impl Monitor {
     pub fn new(start: Start, cx: &mut Cx<Message>) -> Self {
-        let mut app = Self::with(start, cx, State::discover(), State::set_settings);
+        let mut app = Self::with(start, cx, State::discover(), Hands::default());
         app.follow_profile(cx);
         app
     }
@@ -106,17 +131,17 @@ impl Monitor {
         start: Start,
         cx: &mut Cx<Message>,
         state: anyhow::Result<State>,
-        set_settings: fn(&State, &Host) -> anyhow::Result<()>,
+        hands: Hands,
     ) -> Self {
         let settings = settings_requested(&start.args);
         let mut app = Self {
             preferences: layout::Preferences::default(),
             ready: false,
             main: !settings,
-            settings,
+            settings: false,
             warning: None,
             reader: None,
-            set_settings,
+            hands,
             options: Settings::default(),
             busy: None,
             error: None,
@@ -140,8 +165,15 @@ impl Monitor {
                 app.error = Some(e.to_string());
             }
         }
+        app.shows_settings(settings);
         app.read(cx);
         app
+    }
+
+    fn shows_settings(&mut self, shows: bool) {
+        self.settings = shows;
+        let reader = self.reader.as_ref().filter(|_| shows);
+        self.options.watched = reader.and_then(|reader| reader.state.watch().ok());
     }
 
     fn read(&mut self, cx: &mut Cx<Message>) {
@@ -230,7 +262,11 @@ impl Monitor {
             };
             self.options.update_catalog(projects, saved);
         }
+        if let Some(wait) = updates.wait {
+            self.options.wait = wait;
+        }
         if let Some((host, remote)) = updates.settings {
+            self.options.runs = host.clone();
             if self.preferences.write.is_none() {
                 self.options.preferred_remote = updates.preferred_remote;
                 self.options.host = host;
@@ -330,7 +366,6 @@ impl Monitor {
         self.busy = Some(match &action {
             Action::Connect(_, _) => "Connecting…",
             Action::Apply(_) | Action::Tools(_) => "Applying settings…",
-            Action::Disconnect => "Removing the remote build server…",
             Action::Code => "Creating a code…",
             Action::Cancel(_) => "Cancelling the build…",
         });
@@ -347,11 +382,11 @@ impl Monitor {
             reader.state.clone()
         };
         let target = self.preferences.target.clone();
-        let set = self.set_settings;
+        let hands = self.hands;
         cx.work(move || {
             Message(News::Action(
                 target,
-                action.execute(&state, set).map_err(|e| format!("{e:#}")),
+                action.execute(&state, hands).map_err(|e| format!("{e:#}")),
             ))
         });
     }
@@ -367,29 +402,21 @@ impl Monitor {
                 };
                 self.options.tools_saved(saved, cx);
             }
-            Ok(Done::Applied(host)) => {
-                self.options.resources.saved(host.limits);
-                if !host.enabled || !host.incoming {
-                    self.options.invitation = None;
-                }
-                if self.preferences.write.is_none() {
-                    self.options.host = host;
-                }
+            Ok(Done::Applied(runs, wait)) => {
+                self.options.resources.saved(runs.limits);
+                self.follows(runs, wait);
             }
             Ok(Done::Connected(server)) => {
                 self.options.preferred_remote = Some(server.address);
                 self.options.remote = Some(server);
-                self.options.host.mode = BuildMode::Remote;
-                self.options.host.enabled = true;
-                self.options.warning = None;
-                self.close_add();
-            }
-            Ok(Done::Disconnected) => {
-                self.options.preferred_remote = None;
-                self.options.remote = None;
-                if self.options.host.mode == BuildMode::Remote {
-                    self.options.host.mode = BuildMode::Normal;
+                for host in [&mut self.options.host, &mut self.options.runs] {
+                    host.mode = BuildMode::Remote;
+                    host.enabled = true;
+                    host.incoming = false;
                 }
+                self.options.invitation = None;
+                self.options.warning = None;
+                self.options.wizard = None;
             }
             Ok(Done::Code(code)) => {
                 self.options.invitation = Some(code);
@@ -404,41 +431,42 @@ impl Monitor {
         }
     }
 
-    fn close_add(&mut self) {
-        self.options.connect = false;
-        self.options.address.clear();
-        self.options.code.clear();
+    fn follows(&mut self, runs: Host, wait: Option<Wait>) {
+        if !runs.enabled || !runs.incoming {
+            self.options.invitation = None;
+        }
+        if self.preferences.write.is_none() {
+            self.options.host = runs.clone();
+        }
+        self.options.runs = runs;
+        self.options.wait = wait;
+    }
+
+    /// Works during a change, too, because that can be what waits.
+    fn stop_waiting(&mut self, cx: &mut Cx<Message>) {
+        let edits = self.preferences.editor.as_ref();
+        let Some(state) = edits.or(self.reader.as_ref().map(|reader| &reader.state)) else {
+            return;
+        };
+        if std::mem::replace(&mut self.options.stopping, true) {
+            return;
+        }
+        let (state, stop) = (state.clone(), self.hands.stop_waiting);
+        cx.work(move || {
+            let stopped = stop(&state).and_then(|()| Ok((state.settings_in_use()?, state.wait())));
+            Message(News::Stopped(stopped.map_err(|e| format!("{e:#}"))))
+        });
     }
 
     fn show_settings(&mut self, cx: &mut Cx<Message>) {
         if self.settings {
             cx.raise(SETTINGS);
         } else {
-            self.settings = true;
+            self.shows_settings(true);
             if let Some(reader) = &self.reader {
                 reader.pending.catalog();
                 self.read(cx);
             }
-        }
-    }
-
-    fn address_event(&mut self, event: Event, cx: &mut Cx<Message>) {
-        if self.busy.is_some() {
-            return;
-        }
-        match (event.id.as_str(), event.what) {
-            ("builds.ip", What::Change(Value::Text(text))) => self.options.address = text,
-            ("builds.code", What::Change(Value::Text(text))) => self.options.code = text,
-            ("builds.connect", What::Activate) | ("builds.ip" | "builds.code", What::Submit) => {
-                if self.options.can_connect() {
-                    self.act(
-                        Action::Connect(self.options.address.clone(), self.options.code.clone()),
-                        cx,
-                    );
-                }
-            }
-            ("builds.back", What::Activate) | ("", What::Close | What::Cancel) => self.close_add(),
-            _ => {}
         }
     }
 
@@ -448,49 +476,37 @@ impl Monitor {
             ("builds.properties", What::Change(Value::Choice(page))) => options.page = page,
             (id, what) if id.starts_with("limits.") => self.resource_event(id, what, cx),
             (id, what) if id.starts_with("tools.") => self.tools_event(id, what, cx),
-            ("builds.master", What::Change(Value::Bool(on))) => {
-                let mut host = options.host.clone();
-                host.enabled = on;
-                self.act(Action::Apply(host), cx);
-            }
             ("builds.enable", What::Change(Value::Bool(on))) => {
                 let mut host = options.host.clone();
                 host.incoming = on;
+                // Without other computers, nobody uses a server that ran only for them.
+                host.enabled &= host.in_use();
                 self.act(Action::Apply(host), cx);
             }
-            (
-                id @ ("builds.direct" | "builds.local" | "builds.remote"),
-                What::Change(Value::Bool(true)),
-            ) => {
-                let mut host = options.host.clone();
-                host.mode = match id {
-                    "builds.local" => BuildMode::Local,
-                    "builds.remote" => BuildMode::Remote,
-                    _ => BuildMode::Normal,
+            ("builds.set-up", What::Activate) => self.set_up(),
+            ("builds.off", What::Activate) if options.host.shared() => options.asks_off = true,
+            ("builds.off", What::Activate) => self.turn_off(cx),
+            ("builds.stop-wait", What::Activate) => self.stop_waiting(cx),
+            ("builds.again", What::Activate) => {
+                // A profile that has arrived says already what it wants.
+                let host = match options.host.serving() {
+                    true => options.host.clone(),
+                    false => options.host.clone().local(),
                 };
                 self.act(Action::Apply(host), cx);
             }
             ("builds.invite", What::Activate) => self.act(Action::Code, cx),
-            ("builds.remove", What::Activate) => self.act(Action::Disconnect, cx),
-            ("builds.add-server", What::Activate) => {
-                if options.remote.is_none()
-                    && let Some(address) = options.preferred_remote
-                {
-                    options.address = settings::address_text(address);
-                }
-                options.connect = true;
-            }
             ("builds.monitor", What::Activate) => {
-                self.main = true;
-                self.settings = false;
                 options.invitation = None;
+                self.main = true;
+                self.shows_settings(false);
                 cx.raise(MAIN);
             }
             ("builds.done", What::Activate) | ("", What::Close | What::Cancel)
-                if self.busy.is_none() =>
+                if self.busy.is_none() || options.waits().is_some() =>
             {
-                self.settings = false;
                 options.invitation = None;
+                self.shows_settings(false);
                 if !self.main {
                     cx.quit();
                 }
@@ -612,12 +628,17 @@ impl App for Monitor {
             );
             parent = "tools.picker";
         }
-        if self.options.connect {
-            windows.push(
-                WindowSpec::dialog(ADD, "Add remote build server", parent, size.connect)
-                    .icon(APP.id),
-            );
-            parent = ADD;
+        if self.options.wizard.is_some() {
+            let [w, h] = Look::built_in().size.open.add_printer;
+            let mut spec =
+                WindowSpec::dialog(WIZARD, "Set Up Build Server", parent, w).icon(APP.id);
+            spec.size = Extent::Fixed(w, h);
+            windows.push(spec);
+            parent = WIZARD;
+        }
+        if self.options.asks_off {
+            windows.push(WindowSpec::alert(TURN_OFF, "Build server", parent));
+            parent = TURN_OFF;
         }
         if self.error.is_some() {
             windows.push(WindowSpec::alert(PROBLEM, APP.name, parent));
@@ -629,7 +650,8 @@ impl App for Monitor {
         match window {
             SETTINGS => settings::server(self, cx),
             "tools.picker" => self.options.picker(cx).disabled(self.busy.is_some()),
-            ADD => settings::add(self),
+            WIZARD => settings::wizard_view(self, cx),
+            TURN_OFF => settings::turn_off_view(),
             PROBLEM => alert(
                 "builds.error",
                 "error",
@@ -645,7 +667,12 @@ impl App for Monitor {
         match event.window.as_str() {
             SETTINGS => self.settings_event(event, cx),
             "tools.picker" => self.tools_event(&event.id, event.what, cx),
-            ADD => self.address_event(event, cx),
+            WIZARD => self.wizard_event(event, cx),
+            TURN_OFF => match (event.id.as_str(), &event.what) {
+                ("builds.turn-off.yes", What::Activate) => self.turn_off(cx),
+                (_, What::Activate | What::Close | What::Cancel) => self.options.asks_off = false,
+                _ => {}
+            },
             PROBLEM => {
                 if matches!(event.what, What::Close | What::Cancel | What::Activate) {
                     self.error = None;
@@ -685,6 +712,13 @@ impl App for Monitor {
             }
             News::Action(target, done) if target == self.preferences.target => self.done(done, cx),
             News::Action(_, _) => self.busy = None,
+            News::Stopped(result) => {
+                self.options.stopping = false;
+                match result {
+                    Ok((runs, wait)) => self.follows(runs, wait),
+                    Err(error) => self.error = Some(error),
+                }
+            }
             News::Opened(result) => {
                 if let Err(message) = result {
                     self.error = Some(message);
@@ -707,8 +741,9 @@ impl App for Monitor {
             self.show_settings(cx);
         } else {
             self.main = true;
-            if !self.options.connect && !self.options.tools.picking() {
-                self.settings = false;
+            let options = &self.options;
+            if options.wizard.is_none() && !options.asks_off && !options.tools.picking() {
+                self.shows_settings(false);
             }
             cx.raise(MAIN);
         }

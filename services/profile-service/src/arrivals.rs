@@ -6,16 +6,18 @@ use crate::builds::{self, Next, Running, build_present, not_active, switch};
 use crate::caller::Caller;
 use crate::changes::{address, gather, look_now};
 use crate::error::{Failure, Result};
+use crate::held::{self, Held};
 use crate::included::{self, Seen, Waiting};
 use crate::jobs::{Handle, Order};
-use crate::others::place::{Content, Home, Placed};
+use crate::others::place::{Content, Home, Placed, open_in};
 use crate::others::{self, Here, secrets};
 use crate::places::Places;
 use crate::service::{News, Now, Service, Writer};
 use crate::sets;
 use doma_bus::types::{Answer, Incoming};
+use doma_guard::files::{Closed, Include};
 use doma_history::{ANSWERS_KEY, FileChange, Outcome, Place, Repository};
-use doma_profile::Difference;
+use doma_profile::{Activation, Difference};
 use doma_secrets::Replace;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -23,9 +25,42 @@ use std::path::Path;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
-/// What getting the changes would do here, and the questions it has.
-pub fn incoming(service: &Service) -> Result<Incoming> {
-    with_answers(service, &[])
+/// What getting the changes would do here, and the questions it has. It names each protected file that would come along, because these come only
+/// after the owner has seen that. `is_owner`: a window of Doma asks, and shows it.
+pub fn incoming(service: &Service, is_owner: bool) -> Result<Incoming> {
+    let writer = service.write()?;
+    let loaded = writer.loaded()?;
+    gather(&writer, &loaded)?;
+    let repository = service.repository()?;
+    let (mut incoming, files) = repository.coming(&[], &*others::key_holder(service))?;
+    let held = Held::now(service);
+    let named = protected(&service.places, &held, &files);
+    if is_owner {
+        let asked = incoming.questions.iter().map(|question| &question.about);
+        held.were_named(service, named.iter().chain(asked).cloned().collect());
+    }
+    incoming
+        .differences
+        .extend(named.into_iter().map(|path| Difference {
+            key: format!("files.{path}"),
+            text: format!("{path} changed, and it is protected"),
+            activation: Activation::Live,
+            sensitive: true,
+            computers: Vec::new(),
+        }));
+    Ok(incoming)
+}
+
+/// Where the protected ones of these files would go.
+fn protected(places: &Places, held: &Held, files: &[FileChange]) -> Vec<String> {
+    let to = files.iter().filter_map(|file| match &file.place {
+        Place::Put => Some(&file.path),
+        Place::Beside(path) => Some(path),
+        Place::Leave | Place::LeftOut => None,
+    });
+    to.filter(|path| held.at(places, path).is_some())
+        .cloned()
+        .collect()
 }
 
 fn with_answers(service: &Service, answers: &[Answer]) -> Result<Incoming> {
@@ -96,18 +131,33 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
     gather(&writer, &loaded)?;
     let repository = service.repository()?;
     let holder = others::key_holder(service);
-    if let Some(agreed) = agreed {
-        let coming = repository.incoming_with(answers, &*holder)?.differences;
-        if coming
+    let mut held = Held::now(service);
+    let (coming, files) = repository.coming(answers, &*holder)?;
+    // A click is about what the window has shown. A program can have changed the repository since.
+    let unseen = protected(&service.places, &held, &files)
+        .into_iter()
+        .find(|path| agreed.is_some() || !held.was_named(service, path));
+    if let Some(path) = unseen {
+        return Err(Failure::new(
+            "needs-answer",
+            format!(
+                "The new versions change {path}, which is protected. Look at them in Your changes and get them there. Nothing has changed yet."
+            ),
+        ));
+    }
+    if let Some(agreed) = agreed
+        && coming
+            .differences
             .iter()
             .any(|one| allows_more(one) && !agreed.contains(one))
-        {
-            return Err(Failure::new(
-                "needs-answer",
-                "An app would be allowed more than now. Get the changes in Your changes. Nothing has changed yet.",
-            ));
-        }
+    {
+        return Err(Failure::new(
+            "needs-answer",
+            "An app would be allowed more than now. Get the changes in Your changes. Nothing has changed yet.",
+        ));
     }
+    // If this ends halfway, the guard knows already that they may come.
+    expect(&writer, &repository, &mut held, &files);
     let (version, mut notes) = match repository.get_changes(answers, &*holder)? {
         Outcome::Nothing => {
             let last = repository.versions(1)?.into_iter().next();
@@ -123,10 +173,16 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
                 ),
             ));
         }
-        Outcome::Got(got) => (Some(got.version), got.notes),
+        Outcome::Got(got) => {
+            // What is left over from the last time isn't among those that were shown.
+            let mut new = got.files;
+            new.retain(|file| files.iter().any(|shown| shown.path == file.path));
+            expect(&writer, &repository, &mut held, &new);
+            (Some(got.version), got.notes)
+        }
     };
     // Before anything that can fail. A newer Doma may have made these versions.
-    let (seen, _) = bring_in(&writer)?;
+    let (seen, _) = bring_in(&writer, &mut held)?;
     writer.reload();
     if let Err(failure) = crate::answers::settle_after_a_click(&writer) {
         tracing::warn!("Not every app may do yet what your repository says: {failure}");
@@ -134,20 +190,58 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
     service.protected.after_a_click();
     let after = service.loaded()?;
     let computers = after.profile.computers();
-    included::open_secrets(Here {
+    let here = Here {
         places: &service.places,
         profile: Some(&after.profile),
         setup: &after.setup,
         computer: &after.computer,
         computers: &computers,
         ssh_key: None,
-    });
+    };
+    included::open_secrets(here, &held);
     notes.extend(not_here_yet(&seen));
     for note in &notes {
         tracing::info!("{note}");
     }
     Ok(json!({"version": version, "notes": notes}))
 }
+
+/// The owner has clicked on **Get changes**, and these come with it. So they may also go into a protected place, and nothing else may.
+fn expect(writer: &Writer, repository: &Repository, held: &mut Held, files: &[FileChange]) {
+    let places = &writer.service.places;
+    let mut all = Vec::new();
+    for file in files {
+        let to = match &file.place {
+            Place::Put => &file.path,
+            Place::Beside(path) => path,
+            Place::Leave | Place::LeftOut => continue,
+        };
+        if held.at(places, to).is_none() {
+            continue;
+        }
+        match repository.read(&file.version, &file.stored) {
+            Ok(Some(bytes)) => all.push(Include::Expect {
+                path: to.clone(),
+                hash: held::hash(is_link(places, file), &bytes),
+            }),
+            Ok(None) => {}
+            Err(error) => tracing::warn!("{to} can't be read in the repository: {error}"),
+        }
+    }
+    held.say(writer.service, all);
+}
+
+/// Whether it is a link is known from its place among the encrypted files, or from the copy next to the profile.
+fn is_link(places: &Places, file: &FileChange) -> bool {
+    let copy = places.active().join(&file.stored);
+    file.stored.contains("secrets/links/")
+        || copy
+            .symlink_metadata()
+            .is_ok_and(|about| about.is_symlink())
+}
+
+/// Why a file waits that nobody has agreed to.
+const NEEDS_A_CLICK: &str = "It is protected, and you haven't agreed to it.";
 
 /// Says which files from the repository can't be written here, if there are any.
 pub fn not_here_yet(seen: &Seen) -> Option<String> {
@@ -156,6 +250,9 @@ pub fn not_here_yet(seen: &Seen) -> Option<String> {
         1 => format!("{path} from your repository isn't here yet."),
         more => format!("{more} files from your repository aren't here yet, such as {path}."),
     };
+    if first.why == NEEDS_A_CLICK {
+        return Some(format!("{which} {NEEDS_A_CLICK}"));
+    }
     let says = |words: &[&str]| words.iter().any(|words| first.why.contains(words));
     let why = if says(&["Permission denied", "Read-only file system"]) {
         "Doma isn't allowed to write there."
@@ -173,8 +270,9 @@ pub fn not_here_yet(seen: &Seen) -> Option<String> {
 /// when the service starts, and before every look at the home folder. So it goes on after a crash, and as soon as there is
 /// room again on a full disk. Returns what is known about files now, and whether anything is different.
 ///
-/// What can't be written waits in [`Seen::waiting`].
-pub fn bring_in(writer: &Writer) -> Result<(Seen, bool)> {
+/// What can't be written waits in [`Seen::waiting`]. So does what goes into a protected place without the owner: every program can write into the
+/// note about what has arrived.
+pub fn bring_in(writer: &Writer, held: &mut Held) -> Result<(Seen, bool)> {
     let service = writer.service;
     let places = &service.places;
     if !places.profile.join(".git").exists() || service.visiting()?.is_some() {
@@ -203,10 +301,16 @@ pub fn bring_in(writer: &Writer) -> Result<(Seen, bool)> {
             ..late
         });
     let mut wrote = false;
+    let mut arrived = Vec::new();
     for change in late.chain(arriving.iter().cloned()) {
-        match receive(places, &repository, &change) {
+        match receive(places, &repository, &change, held) {
             Ok(at_its_place) => {
                 wrote = true;
+                let path = match &change.place {
+                    Place::Beside(path) => path.clone(),
+                    _ => change.path.clone(),
+                };
+                arrived.push(Include::Arrived { path });
                 if at_its_place && !change.encrypted {
                     seen.is_here(&change.path);
                 }
@@ -224,6 +328,7 @@ pub fn bring_in(writer: &Writer) -> Result<(Seen, bool)> {
             }
         }
     }
+    held.say(service, arrived);
     if seen != before
         && let Err(failure) = seen.write(places)
     {
@@ -236,11 +341,21 @@ pub fn bring_in(writer: &Writer) -> Result<(Seen, bool)> {
 
 /// Puts encrypted files into the home folder that came while this computer couldn't read them. They are encrypted for it
 /// by now, and only in the folder of the repository: the version they came with still can't be read here.
-pub fn open_waiting(places: &Places, arriving: &[FileChange]) -> Result<()> {
+///
+/// Protected ones have come with the recovery key itself. These are `there` already.
+pub fn open_waiting(
+    places: &Places,
+    arriving: &[FileChange],
+    held: &Held,
+    there: &[String],
+) -> Result<()> {
     let mut seen = Seen::read(places);
+    for path in there {
+        seen.waiting.remove(path);
+    }
     let secrets = secrets::open_at(places)?;
     for file in arriving {
-        if !file.encrypted || file.place != Place::Put {
+        if !file.encrypted || file.place != Place::Put || held.at(places, &file.path).is_some() {
             continue;
         }
         match secrets.open_file(&places.home, &file.path, Replace::Always) {
@@ -255,14 +370,20 @@ pub fn open_waiting(places: &Places, arriving: &[FileChange]) -> Result<()> {
 }
 
 /// Puts one file from another computer into the home folder. Returns whether it is at its own place now.
-fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Result<bool> {
+fn receive(
+    places: &Places,
+    repository: &Repository,
+    file: &FileChange,
+    held: &Held,
+) -> Result<bool> {
     let replace = matches!(file.place, Place::Put);
     let to = match &file.place {
         Place::Put => file.path.as_str(),
         Place::Beside(path) => path,
         Place::Leave | Place::LeftOut => return Ok(false),
     };
-    if replace && file.encrypted {
+    let is_protected = held.at(places, to).is_some();
+    if replace && file.encrypted && !is_protected {
         secrets::open_at(places)?
             .open_file(&places.home, to, Replace::Always)
             .map_err(secrets::failure)?;
@@ -273,17 +394,19 @@ fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Resul
     let bytes = repository
         .read(&file.version, &file.stored)?
         .ok_or_else(gone)?;
+    let is_link = is_link(places, file);
+    if is_protected && !held.expects(to, &held::hash(is_link, &bytes)) {
+        return Err(Failure::new("protected", NEEDS_A_CLICK));
+    }
     let bytes = match file.encrypted {
         true => secrets::open_at(places)?
             .decrypt(&file.stored, &bytes)
             .map_err(secrets::failure)?,
         false => Zeroizing::new(bytes),
     };
-    // Whether it is a link or a program is known from the copy next to the profile.
+    // Whether it is a program is known from the copy next to the profile.
     let copy = places.active().join(&file.stored);
     let about = std::fs::symlink_metadata(&copy).ok();
-    let is_link = about.as_ref().is_some_and(|about| about.is_symlink())
-        || file.stored.contains("secrets/links/");
     let content = if is_link {
         use std::os::unix::ffi::OsStrExt;
         Content::Link(Path::new(std::ffi::OsStr::from_bytes(&bytes)))
@@ -292,24 +415,57 @@ fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Resul
         let program = about.is_some_and(|about| about.permissions().mode() & 0o100 != 0);
         Content::Bytes {
             bytes: &bytes,
-            mode: match (file.encrypted, program) {
+            mode: match (file.encrypted || is_protected, program) {
                 (true, _) => 0o600,
                 (false, true) => 0o755,
                 (false, false) => 0o644,
             },
         }
     };
+    let home = match is_protected {
+        true => Home::with_the_owner(&places.home)?,
+        false => Home::open(&places.home, &held.closed)?,
+    };
     if replace {
-        return put(places, to, content);
+        return put(&home, to, content);
     }
-    match Home::open(&places.home)?.put(to, content, "from your repository")? {
+    match home.put(to, content, "from your repository")? {
         Placed::InTheWay => Err(in_the_way(to)),
+        Placed::Protected => Err(Failure::new("protected", NEEDS_A_CLICK)),
         placed => Ok(to == file.path && matches!(placed, Placed::There | Placed::Same)),
     }
 }
 
+/// The same for a protected file, which the owner has clicked on: from this version, whatever lies in the repository by now.
+pub fn back_from_a_version(
+    places: &Places,
+    repository: &Repository,
+    version: &str,
+    path: &str,
+    stored: &str,
+) -> Result<()> {
+    let gone = || Failure::not_found("Its content isn't in the repository.");
+    let name = path.trim_start_matches("~/");
+    let sealed = doma_secrets::Stored {
+        name: path.into(),
+        bytes: repository.read(version, stored)?.ok_or_else(gone)?,
+        is_link: stored.ends_with(&format!("secrets/links/{name}.age")),
+        is_program: places
+            .active()
+            .join(stored)
+            .symlink_metadata()
+            .is_ok_and(|about| std::os::unix::fs::MetadataExt::mode(&about) & 0o100 != 0),
+    };
+    // Only an encrypted copy follows a protected file.
+    let content = secrets::open_at(places)?
+        .open_stored(&sealed, None)
+        .map_err(secrets::failure)?;
+    let home = Home::with_the_owner(&places.home)?;
+    put(&home, path, secrets::content_of(&sealed, &content)).map(drop)
+}
+
 /// Writes a file into the home folder as its copy in the repository is now, in place of what is there.
-pub fn back_in_place(places: &Places, path: &str, stored: &str) -> Result<()> {
+pub fn back_in_place(places: &Places, path: &str, stored: &str, closed: &Closed) -> Result<()> {
     let of_one = stored
         .strip_prefix("hosts/")
         .and_then(|rest| rest.split_once('/'));
@@ -323,43 +479,31 @@ pub fn back_in_place(places: &Places, path: &str, stored: &str) -> Result<()> {
         crate::written::note(path);
         return Ok(());
     }
+    let home = Home::open(&places.home, closed)?;
     let copy = places.active().join(stored);
     let about = std::fs::symlink_metadata(&copy).map_err(Failure::io(&copy))?;
     if about.is_symlink() {
         let to = std::fs::read_link(&copy).map_err(Failure::io(&copy))?;
-        put(places, path, Content::Link(&to))?;
+        put(&home, path, Content::Link(&to))?;
     } else {
-        put(places, path, Content::File(&copy))?;
+        let file = open_in(&places.active(), Path::new(stored), closed);
+        let file = file.map_err(Failure::io(&copy))?;
+        put(&home, path, Content::File(&file))?;
     }
     Ok(())
 }
 
 /// Writes a file in one step, in place of an older version of it.
-fn put(places: &Places, path: &str, content: Content) -> Result<bool> {
-    let home = Home::open(&places.home)?;
-    if !home.has(path) {
-        return match home.put(path, content, "from your repository")? {
-            Placed::There | Placed::Same => Ok(true),
-            Placed::Beside(_) => Ok(false),
-            Placed::InTheWay => Err(in_the_way(path)),
-        };
-    }
-    // First under another name in the same folder, so that there is the old one or the new one, and never a part.
-    let (folder, name) = path.rsplit_once('/').unwrap_or(("~", path));
-    // It has the same name every time, so that nothing stays behind for good if this is interrupted.
-    let draft = format!("{folder}/.doma-arriving-{name}");
-    let _ = std::fs::remove_file(places.at_home(&draft));
-    match home.put(&draft, content, "new")? {
+fn put(home: &Home, path: &str, content: Content) -> Result<bool> {
+    let placed = match home.has(path) {
+        false => home.put(path, content, "from your repository")?,
+        true => home.replace(path, content)?,
+    };
+    match placed {
+        Placed::There | Placed::Same => Ok(true),
+        Placed::Beside(_) => Ok(false),
         Placed::InTheWay => Err(in_the_way(path)),
-        _ => {
-            let (draft, place) = (places.at_home(&draft), places.at_home(path));
-            std::fs::rename(&draft, &place).map_err(|error| {
-                let _ = std::fs::remove_file(&draft);
-                Failure::io(&place)(error)
-            })?;
-            crate::written::note(path);
-            Ok(true)
-        }
+        Placed::Protected => Err(Failure::new("protected", NEEDS_A_CLICK)),
     }
 }
 

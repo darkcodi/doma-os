@@ -3,7 +3,10 @@
 //! An older guard doesn't know this, and one that is gone doesn't answer. Both are errors. **They don't mean that nothing is protected:** the
 //! kernel goes on without the guard. Nobody waits longer than [`PATIENCE`] for it, except where the owner is asked meanwhile.
 
-use super::{InProfile, InRoom, PICKED_AT_ONCE, Refused, RoomSaid, Seen, Settled, State, Step};
+use super::{
+    InProfile, InRoom, Include, Included, PICKED_AT_ONCE, Refused, RoomSaid, Seen, Settled, State,
+    Step,
+};
 use crate::Verdict;
 use crate::client::{json, prove, read};
 use crate::proof::Bus;
@@ -110,6 +113,13 @@ impl Files {
     pub async fn settle(&self, profile: &InProfile) -> Result<Settled, Error> {
         self.prove().await;
         read(&soon(self.proxy.settle(&json(profile)?)).await?)
+    }
+
+    /// What the guard remembers about protected files in the owner's repository, after these changes of it. Without any, it only says it. Only for
+    /// the profile service.
+    pub async fn include(&self, changes: &[Include]) -> Result<Included, Error> {
+        self.prove().await;
+        read(&soon(self.proxy.include(&json(&changes)?)).await?)
     }
 
     /// Says what starts in a room, before the room is made. Only for `doma-room`, and also while nothing is protected: it can be turned on

@@ -687,7 +687,9 @@ fn an_earlier_version_comes_back_beside_the_present_one() {
     let first = &versions[1].version.id;
     let content = file_versions::read(me.here(), &repository, "~/notes.txt", first).unwrap();
     assert_eq!(content, b"first");
-    let path = file_versions::bring_back(me.here(), &repository, "~/notes.txt", first).unwrap();
+    let held = doma_profile_service::held::Held::default();
+    let path =
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", first, &held).unwrap();
     assert!(
         path.starts_with("~/notes (") && path.ends_with(".txt"),
         "{path}"
@@ -695,9 +697,12 @@ fn an_earlier_version_comes_back_beside_the_present_one() {
     assert_eq!(read(me.home(path.strip_prefix("~/").unwrap())), "first");
     assert_eq!(read(me.home("notes.txt")), "third, not committed");
     std::fs::remove_file(me.home("notes.txt")).unwrap();
-    let path = file_versions::bring_back(me.here(), &repository, "~/notes.txt", first).unwrap();
+    let path =
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", first, &held).unwrap();
     assert_eq!(path, "~/notes.txt");
-    assert!(file_versions::bring_back(me.here(), &repository, "~/notes.txt", "HEAD").is_err());
+    assert!(
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", "HEAD", &held).is_err()
+    );
 }
 
 #[test]
@@ -709,9 +714,9 @@ fn a_change_of_the_build_that_was_interrupted_is_taken_back_as_a_whole() {
     me.use_here(&snapshot).unwrap();
     assert_ne!(everything(&me.places.profile), before);
     // Killed here: nobody has said yet that it is done.
-    assert!(use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(use_here::take_back_interrupted(&me.places, Default::default).unwrap());
     assert_eq!(everything(&me.places.profile), before);
-    assert!(!use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(!use_here::take_back_interrupted(&me.places, Default::default).unwrap());
 
     let mut me = mine();
     let opened = me.on("1.1");
@@ -719,7 +724,7 @@ fn a_change_of_the_build_that_was_interrupted_is_taken_back_as_a_whole() {
     me.use_here(&snapshot).unwrap();
     use_here::is_done(&me.places);
     let after = everything(&me.places.profile);
-    assert!(!use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(!use_here::take_back_interrupted(&me.places, Default::default).unwrap());
     assert_eq!(everything(&me.places.profile), after);
 }
 

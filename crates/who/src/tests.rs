@@ -408,6 +408,9 @@ fn only_real_parts_of_doma_speak_for_the_owner() {
         };
         change(&mut systemd, &mut made);
         let computer = tempfile::tempdir().unwrap();
+        std::fs::create_dir(computer.path().join("etc")).unwrap();
+        let people = "root:x:0:0::/root:/bin/sh\nsam:x:1000:100:Sam:/home/sam:/bin/bash\n";
+        std::fs::write(computer.path().join("etc/passwd"), people).unwrap();
         let reader = Reader::new(
             proc(computer.path(), &[systemd, made]),
             vec![folder.path().join("bin")],
@@ -446,6 +449,7 @@ fn only_real_parts_of_doma_speak_for_the_owner() {
         "WAYLAND_DISPLAY=wayland-doma-0",
         "WAYLAND_DISPLAY=/run/user/1000/doma/wayland-shell",
         "PATH=/run/current-system/sw/bin",
+        "HOME=/home/sam",
     ] {
         assert!(with(usual).is_some(), "{usual}");
     }
@@ -459,6 +463,12 @@ fn only_real_parts_of_doma_speak_for_the_owner() {
         "WAYLAND_SOCKET=7",
         "DBUS_SYSTEM_BUS_ADDRESS=unix:path=/tmp/bus",
         "DOMA_SCREEN=x",
+        // It would look after the files of another home folder, or after another profile.
+        "HOME=/home/sam/x",
+        "HOME=/root",
+        "HOME=",
+        "DOMA_PROFILE=/home/sam/x",
+        "DOMA_STATE=/home/sam/x",
     ] {
         assert_eq!(with(other), None, "{other}");
     }
