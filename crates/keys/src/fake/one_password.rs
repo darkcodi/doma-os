@@ -107,6 +107,10 @@ pub(super) fn answer(state: &mut OnePassword, wish: Wish, now: Timestamp) -> Res
             }
             state.now = Now::Same;
         }
+        // Everything has other numbers there, so it is the first time again.
+        Wish::GoOn if state.now == Now::Trouble(Trouble::AnotherAccount) => {
+            (state.now, state.has_begun, state.last) = (Now::First(FIRST), false, None);
+        }
         Wish::Begin | Wish::GoOn | Wish::Look if is_on => {
             (state.now, state.has_begun) = (Now::Same, true);
             (state.same, state.waits, state.last) = (315, 0, Some(now));

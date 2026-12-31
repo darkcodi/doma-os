@@ -197,6 +197,18 @@ fn signing_in_anew_stays_on_its_page_too() {
     assert!(app.has("one-password.turn-off"), "it is where it was");
 }
 
+/// Somebody has another one from now on. Everything has other numbers there, so the page from before the first time comes again.
+#[test]
+fn another_account_can_take_the_place_of_the_one_from_before() {
+    let (_world, mut app) = with("another-account");
+    assert!(app.has("one-password.sign-in-again"));
+    picture(&mut app, WINDOW, "f-10-another-account");
+    app.click("one-password.go-on");
+    has_page(&mut app, "This happens when you click Start");
+    app.click("one-password.next");
+    has_page(&mut app, "Both are the same");
+}
+
 #[test]
 fn a_service_account_needs_only_its_token() {
     let (_world, mut app) = with("off");
@@ -235,8 +247,16 @@ fn a_wrong_code_stays_on_its_page() {
 
 #[test]
 fn a_password_that_isnt_kept_is_asked_for_again() {
-    let (_world, mut app) = with("password");
+    let (world, mut app) = with("password");
     picture(&mut app, WINDOW, "f-10-password");
+    // How things are stays to be seen, whatever happens meanwhile.
+    app.click("one-password.settings");
+    app.wait();
+    world.keys.tell(doma_keys::Event::Changed);
+    app.wait();
+    has_page(&mut app, "1Password wants your password");
+    app.click("one-password.questions");
+    app.wait();
     app.type_text("beryl");
     app.press("Return");
     app.wait_until("it says what is wrong", |app| {

@@ -17,6 +17,8 @@ pub fn in_status_bar(state: &OnePassword, now: &ZonedDateTime) -> Option<(&'stat
     };
     Some(match &state.now {
         Now::Off | Now::Other => return None,
+        // The first look since the last start isn't over yet.
+        Now::Same if state.last.is_none() => ("refresh", "Looking in 1Password...".into()),
         Now::Same => {
             let last = state.last.map(|last| when::last(last, now));
             let last = last.unwrap_or_default();
@@ -85,12 +87,12 @@ fn at_app(at: &AtApp) -> &'static str {
 /// A picture, what it is in large letters, and more about it.
 pub fn state(state: &OnePassword) -> (&'static str, String, String) {
     match &state.now {
-        Now::Same => (
+        Now::Same if state.last.is_some() => (
             "ok",
             "Both are the same".into(),
             "What changes on one side is on the other shortly after.".into(),
         ),
-        Now::Looks | Now::Fetches { .. } | Now::Begins { .. } => (
+        Now::Same | Now::Looks | Now::Fetches { .. } | Now::Begins { .. } => (
             "refresh",
             "Looking in 1Password…".into(),
             match state.last {
@@ -107,6 +109,11 @@ pub fn state(state: &OnePassword) -> (&'static str, String, String) {
                 "{} changed in one day. Is that right?",
                 entries(many.all().count())
             ),
+        ),
+        Now::WantsPassword => (
+            "question",
+            "1Password wants your password".into(),
+            "Until then, a password that you make on your phone isn’t here.".into(),
         ),
         Now::Trouble(why) => {
             let picture = match why {
@@ -138,8 +145,9 @@ pub fn more(why: &Trouble) -> &'static str {
         Trouble::ChangedMore => {
             "What comes from there still gets here. Look at that login in 1Password before you go on."
         }
-        Trouble::Empty | Trouble::AnotherAccount => {
-            "Nothing comes or goes until you say how it goes on."
+        Trouble::Empty => "Nothing comes or goes until it has something again.",
+        Trouble::AnotherAccount => {
+            "Nothing comes or goes until you say how it goes on. With this one, Doma first shows you what will happen."
         }
         Trouble::App(AtApp::NotOpen | AtApp::HungUp) => {
             "Doma goes on by itself once it is open and unlocked."
@@ -359,6 +367,17 @@ mod tests {
         ] {
             assert_eq!(says(word).as_deref(), Some(expected), "{word}");
         }
+    }
+
+    #[test]
+    fn nothing_is_the_same_before_the_first_look_is_over() {
+        let same = OnePassword {
+            last: None,
+            ..is("same")
+        };
+        let words = in_status_bar(&same, &now()).map(|(_, words)| words);
+        assert_eq!(words.as_deref(), Some("Looking in 1Password..."));
+        assert_eq!(state(&same).1, "Looking in 1Password…");
     }
 
     #[test]
