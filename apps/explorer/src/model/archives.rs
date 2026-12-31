@@ -72,6 +72,7 @@ impl Explorer {
             archive,
             into,
             password,
+            closed: Box::new(self.closed()),
         });
         self.wait_for(work);
     }
@@ -117,9 +118,10 @@ impl Explorer {
         })
     }
 
-    /// A double-click on an archive that no app opens. The first time, it is a question.
+    /// A double-click on an archive that no app opens. The first time, it is a question. It stays one if something protected would lie open
+    /// afterwards, because any program can have Explorer open a file.
     pub(super) fn open_archive(&mut self, archive: &Path) {
-        if self.habits().extracts {
+        if self.habits().extracts && self.closed().stays_closed_beside(archive) {
             return self.extract_beside(archive.to_owned(), None);
         }
         let name = name_of(archive);

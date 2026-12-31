@@ -19,7 +19,7 @@ impl Computer {
     fn new() -> Computer {
         let folder = tempfile::tempdir().unwrap();
         let mut all = terminal(SHELL);
-        let mut computer = |name| Computer::file(folder.path(), name);
+        let computer = |name| Computer::file(folder.path(), name);
         let manager = computer("bin/doma-session-manager");
         all.iter_mut().find(|one| one.pid == SESSION).unwrap().file = manager;
         all.push(Made {

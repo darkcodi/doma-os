@@ -20,13 +20,9 @@ pub fn never_copy(is_closed: impl Fn(&File) -> bool + Send + Sync + 'static) {
     let _ = CLOSED.set(Box::new(is_closed));
 }
 
-/// Copies an ordinary file with its mode, unless it [may not be copied](never_copy). An error for a link.
-pub fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
-    let folder = Root::open(from.parent().unwrap_or(Path::new("/")))?;
-    let mut file = folder.file(from.file_name().unwrap_or_default(), Links::Never)?;
-    let mut new = File::create(to)?;
-    io::copy(&mut file, &mut new)?;
-    new.set_permissions(file.metadata()?.permissions())
+/// Whether that was said about this file. For whoever makes another copy that lies open.
+pub fn may_be_copied(file: &File) -> bool {
+    !CLOSED.get().is_some_and(|is_closed| is_closed(file))
 }
 
 /// A folder that nothing gets out of.
@@ -136,9 +132,9 @@ impl Root {
             return Err(Trouble::NotAFile);
         }
         let file = File::from(file);
-        match CLOSED.get().is_some_and(|is_closed| is_closed(&file)) {
-            true => Err(Trouble::Io(io::Error::other("it is protected"))),
-            false => Ok(file),
+        match may_be_copied(&file) {
+            true => Ok(file),
+            false => Err(Trouble::Io(io::Error::other("it is protected"))),
         }
     }
 

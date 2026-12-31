@@ -46,13 +46,28 @@ fn builds() -> String {
     agent_says().1
 }
 
+/// What **Keep after restart** shows from now on is another folder on another drive, and the kernel has to know that one, too. In
+/// `services/guard/tests/kernel.rs`, that takes milliseconds.
+fn is_protected_soon() {
+    wait_until(
+        Duration::from_secs(5),
+        "the kept folder is protected",
+        || owner("sh -c ': > .ssh/early'").1.contains("not permitted"),
+    );
+}
+
 /// The owner's key, a project that wants it, and a repository to push to.
 fn is_there_before_the_restart() {
     amber("mkdir -m 700 -p .ssh; mkdir -p .config .local/state");
     for folder in ["~/.ssh", "~/.config", "~/.local/state"] {
         keep(folder);
+        if folder == "~/.ssh" {
+            is_protected_soon();
+        }
     }
     works("ssh-keygen -q -t ed25519 -N '' -f .ssh/work");
+    refused("cat .ssh/work");
+    // This one stays open to all.
     let config = "Host here\n  HostName localhost\n  User git\n  IdentityFile ~/.ssh/work\n  StrictHostKeyChecking accept-new\n";
     works(&format!("printf %s {} > .ssh/config", quote(config)));
     works(&format!(
