@@ -467,3 +467,21 @@ fn a_large_file_comes_in_twice_as_well() {
     let second = there.vault.import(&file, NOW).unwrap();
     assert_eq!(counts(&second), [0, 0, 8_000, 0]);
 }
+
+/// 1Password has several addresses in one item, as somebody has typed them. A browser has a login for each.
+#[test]
+fn a_login_of_a_browser_is_found_by_every_address_of_the_item() {
+    let mut there = place();
+    let item = of_1password(1, "sam", "pw", 1_700_000_000)
+        .with("website 2", "https://Video.example/watch");
+    there.vault.import(&[item], NOW).unwrap();
+    let chrome = "name,url,username,password,note\n\
+        site-1.example,https://site-1.example/,sam,pw,\n\
+        video.example,https://video.example/,sam,pw,\n\
+        video.example,https://video.example/,bot,pw,\n";
+    let read = table(chrome).unwrap();
+    let done = there.vault.import(&read.entries, NOW).unwrap();
+    assert_eq!(counts(&done), [1, 0, 2, 0]);
+    let own = only(&there.vault, "Site 1");
+    assert_eq!(own.get("website 2"), Some("https://Video.example/watch"));
+}

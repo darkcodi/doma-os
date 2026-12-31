@@ -43,29 +43,49 @@ fn numbered(from: &str) -> Option<&str> {
     (program != "table").then_some(program)
 }
 
-/// A checksum of what makes two entries the same thing, wherever they come from: site, name and password, or the key itself.
-fn identity<'a>(kind: &str, get: impl Fn(&str) -> Option<&'a str>) -> Option<[u8; 32]> {
+/// Checksums of what makes two entries the same thing, wherever they come from: site, name and password, or the key itself. One for each site
+/// of a login and the first one first, because a browser has another login for each of them.
+fn identities<'a>(
+    kind: &str,
+    names: impl Iterator<Item = &'a str>,
+    get: impl Fn(&str) -> Option<&'a str>,
+) -> Vec<[u8; 32]> {
     let some = |name| get(name).filter(|text: &&str| !text.is_empty());
-    let parts = match Kind::parse(kind) {
-        Kind::Login => {
-            let site = host(some(field::WEBSITE)?);
+    let sum = |parts: [&str; 3]| -> [u8; 32] {
+        let mut sum = Sha256::new_with_prefix(kind);
+        for part in parts {
+            sum.update([0]);
+            sum.update(part.len().to_be_bytes());
+            sum.update(part);
+        }
+        sum.finalize().into()
+    };
+    match (
+        Kind::parse(kind),
+        some(field::PASSWORD),
+        some(field::PUBLIC_KEY),
+    ) {
+        (Kind::Login, Some(password), _) => {
             let user = some(field::USER).unwrap_or_default();
-            [site, user, some(field::PASSWORD)?]
+            let is_site = |name: &&str| {
+                let rest = name.strip_prefix(field::WEBSITE);
+                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+            };
+            let sites = names.filter(is_site).filter_map(some);
+            // Somebody has typed it in large letters, and a browser never does.
+            let sites = sites.map(|site| host(site).to_ascii_lowercase());
+            sites.map(|site| sum([&site, user, password])).collect()
         }
         // Without the comment behind it.
-        Kind::SshKey => {
-            let mut words = some(field::PUBLIC_KEY)?.split_whitespace();
-            [words.next()?, words.next()?, ""]
+        (Kind::SshKey, _, Some(line)) => {
+            let mut words = line.split_whitespace();
+            let key = words.next().zip(words.next());
+            key.map(|(kind, key)| sum([kind, key, ""]))
+                .into_iter()
+                .collect()
         }
-        _ => return None,
-    };
-    let mut sum = Sha256::new_with_prefix(kind);
-    for part in parts {
-        sum.update([0]);
-        sum.update(part.len().to_be_bytes());
-        sum.update(part);
+        _ => Vec::new(),
     }
-    Some(sum.finalize().into())
 }
 
 impl Index {
@@ -89,7 +109,7 @@ impl Index {
             let from = (entry.kind.clone(), from);
             self.from.entry(from).or_default().push(name.into());
         }
-        if let Some(same) = identity(&entry.kind, |name| entry.get(name)) {
+        for same in identities(&entry.kind, entry.names(), |name| entry.get(name)) {
             self.same.entry(same).or_default().push(name.into());
         }
     }
@@ -122,11 +142,14 @@ impl Vault {
                 .from
                 .get(&(new.kind.as_str().to_owned(), from.to_owned()));
             let by_from = by_from.map_or(&[][..], Vec::as_slice);
-            let same = identity(new.kind.as_str(), |name| new.get(name).map(Secret::reveal));
-            let same = same.and_then(|same| index.same.get(&same));
-            let same = same.map_or(&[][..], Vec::as_slice);
+            let names = new.fields.iter().map(|(name, _)| name.as_str());
+            let same = identities(new.kind.as_str(), names, |name| {
+                new.get(name).map(Secret::reveal)
+            });
+            let same = same.iter().filter_map(|same| index.same.get(same));
+            let same: Vec<&String> = same.flatten().collect();
             let one_of_from = by_from.iter().find(is_there);
-            let one_of_same = same.iter().filter(is_there).find(|name| {
+            let one_of_same = same.iter().copied().filter(is_there).find(|name| {
                 // A program that has two entries with the same password means two.
                 let theirs = own(name).and_then(|own| own.get(field::FROM));
                 let item = own(name).and_then(|own| own.elsewhere(ITEM));
