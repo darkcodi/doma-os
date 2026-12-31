@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Before main is pushed: are the finished programs of its last commit on GitHub, and are they the ones that
-# nix/programs.json names? Otherwise computers would refuse them, or compile Doma. It takes some seconds.
+# Check the full set of pinned archives on GitHub for the exact commit being pushed to main.
 #
 # Git runs this only if you turn it on in your copy of the repository. `git push --no-verify` leaves it out once.
 #

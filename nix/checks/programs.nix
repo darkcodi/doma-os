@@ -1,6 +1,5 @@
-# Whether `nix/programs.json` names the finished programs of this source. It compares names and builds nothing, so it is
-# quick. Between two commits the answer is mostly no. It only counts before a push of main, when `nix/programs.sh --check`
-# also asks whether they are on GitHub.
+# Check every entry in the pinned set. The push hook also checks source history
+# and every file on GitHub. Older sources still have the Nix package list.
 {
   pkgs,
   finished,
@@ -23,7 +22,7 @@ else
     if [ -n "$missing" ]; then
       echo "nix/programs.json doesn't name these programs of this source:"
       printf '  %s\n' $missing
-      echo "Before you push main: tests/queue.sh nix/programs.sh /tmp/programs"
+      echo "Prepare nix/archives.json with prepare-programs --all before pushing main."
       exit 1
     fi
     touch $out
