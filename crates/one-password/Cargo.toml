@@ -11,8 +11,8 @@ publish.workspace = true
 workspace = true
 
 [features]
-# A made-up `op`, and its account in a folder. For tests only.
-fake = ["dep:serde_json", "dep:toml", "rustix/termios"]
+# A made-up `op`, and its account in a folder. And a made-up app of 1Password. For tests only.
+fake = ["dep:toml", "rustix/termios"]
 
 # For tests only. It is in no package and no image.
 [[bin]]
@@ -21,21 +21,23 @@ path = "src/bin/doma-fake-op.rs"
 required-features = ["fake"]
 
 [dependencies]
+doma-guard = { path = "../guard", default-features = false }
 doma-keys.workspace = true
+doma-who.workspace = true
 base64 = "0.22"
 hex.workspace = true
 jiff.workspace = true
 libc.workspace = true
 rustix.workspace = true
 serde.workspace = true
-serde_json = { workspace = true, optional = true }
+serde_json.workspace = true
 sha2.workspace = true
 toml = { workspace = true, optional = true }
+tracing.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
 doma-vault.workspace = true
 doma-one-password = { path = ".", features = ["fake"] }
 rustix = { workspace = true, features = ["pty"] }
-serde_json = { workspace = true }
 tempfile.workspace = true

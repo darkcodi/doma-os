@@ -166,6 +166,8 @@ pub struct Known {
     pub items: BTreeMap<Key, u64>,
     /// These can't be read, in this version.
     pub unreadable: BTreeMap<Key, u64>,
+    /// Only for what comes from the app of 1Password, see [`Line::changed`].
+    pub seen: BTreeMap<Key, Seen>,
     /// [`Short::state`] when there was nothing left to do for this entry.
     pub settled: BTreeMap<Id, u64>,
     /// Why something isn't the same.
@@ -178,6 +180,57 @@ pub struct Known {
     pub is_stopped: bool,
     /// The owner has seen [`Many`], and these are right.
     pub agreed: BTreeSet<Id>,
+}
+
+/// What the app of 1Password said about an item when it was read last, and which version that was. The app says when an item has changed, and
+/// the version only to whoever reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Seen {
+    changed: Timestamp,
+    is_archived: bool,
+    /// 0 for one that can't be read.
+    version: u64,
+}
+
+impl Known {
+    /// The owner lets Doma change more at 1Password than before. So what had to be changed there by hand is tried once more.
+    pub fn tries_again(&mut self) {
+        let settled = &mut self.settled;
+        self.stays.retain(|id, stays| {
+            let is_over = stays.contains(&Why::ChangeThere);
+            if is_over {
+                settled.remove(id);
+            }
+            !is_over
+        });
+    }
+
+    /// The version of an item for which the list has none: the one from the last time, if nothing has happened to it since. Otherwise it stays 0,
+    /// and the item is read.
+    fn dates(&mut self, line: &mut Line) {
+        let Some(changed) = line.changed.filter(|_| line.version == 0) else {
+            return;
+        };
+        let seen = self.seen.get(&line.key).filter(|_| !line.is_unsure);
+        match seen.filter(|seen| (seen.changed, seen.is_archived) == (changed, line.is_archived)) {
+            Some(seen) => line.version = seen.version,
+            None => drop(self.unreadable.remove(&line.key)),
+        }
+    }
+
+    fn has_read(&mut self, line: Option<&Line>, version: u64) {
+        if let Some(line) = line
+            && let Some(changed) = line.changed
+        {
+            let seen = Seen {
+                changed,
+                is_archived: line.is_archived,
+                version,
+            };
+            self.seen.insert(line.key.clone(), seen);
+        }
+    }
 }
 
 /// Items that were read and haven't come here yet: the owner hasn't said yes, or 1Password wanted a break in the middle. Only in memory.
@@ -244,11 +297,12 @@ pub fn look(
     kept: &mut Kept,
     now: Timestamp,
 ) -> Result<Outcome, Trouble> {
-    let list = there.list()?;
+    let mut list = there.list()?;
     if !known.account.is_empty() && known.account != list.account {
         return Err(Trouble::AnotherAccount);
     }
     known.account.clone_from(&list.account);
+    list.lines.iter_mut().for_each(|line| known.dates(line));
     known
         .vaults
         .extend(list.lines.iter().map(|line| line.vault.clone()));
@@ -262,6 +316,7 @@ pub fn look(
         there,
         known,
         kept,
+        unread: list.unread.into_iter().collect(),
         read: BTreeSet::new(),
         now,
     };
@@ -294,6 +349,8 @@ struct Look<'a> {
     there: &'a mut dyn There,
     known: &'a mut Known,
     kept: &'a mut Kept,
+    /// Vaults that nobody could list. Nobody knows anything about what is in there.
+    unread: BTreeSet<String>,
     /// Read in this look, and not before.
     read: BTreeSet<Key>,
     now: Timestamp,
@@ -315,7 +372,7 @@ impl Look<'_> {
         // An older answer than one from before. Somebody in between has kept it.
         let is_old = |known: &Known, line: &Line| {
             let last = known.items.get(&line.key);
-            last.is_some_and(|last| *last > line.version)
+            line.version != 0 && last.is_some_and(|last| *last > line.version)
         };
         let is_unsettled = |known: &Known, line: &Line| {
             let own = linked.get(&line.key);
@@ -345,7 +402,9 @@ impl Look<'_> {
             return Err(trouble.clone());
         }
 
-        let gone = linked.iter().filter(|(key, _)| !lines.contains_key(*key));
+        let gone = linked
+            .iter()
+            .filter(|(key, _)| !lines.contains_key(*key) && !self.unread.contains(key.vault()));
         let mut gone: Vec<(Key, Id)> = gone.map(|(key, id)| (key.clone(), id.clone())).collect();
         self.link(&entries, &mut linked, &mut gone)?;
         let mut work = Vec::new();
@@ -373,6 +432,7 @@ impl Look<'_> {
             }),
             false => Vec::new(),
         };
+        self.rests(&entries, &linked, lines)?;
         self.holds_back(&mut work, total);
         let mut left = Vec::new();
         for one in work {
@@ -449,11 +509,13 @@ impl Look<'_> {
                 match got {
                     // It may have changed since the list. The next look reads it again then, and that is no harm.
                     Got::Item(item) if item.key == *key => {
+                        self.known.has_read(lines.get(key), item.version);
                         self.read.insert(key.clone());
                         self.kept.insert(key.clone(), *item);
                     }
                     _ => {
                         let version = lines.get(key).map_or(0, |line| line.version);
+                        self.known.has_read(lines.get(key), version);
                         self.known.unreadable.insert(key.clone(), version);
                     }
                 }
@@ -850,6 +912,39 @@ impl Look<'_> {
         Ok(None)
     }
 
+    /// These are in the archive, and the app of 1Password shows nobody what is in there. So their entries only learn where they are.
+    fn rests(
+        &mut self,
+        entries: &[Short],
+        linked: &BTreeMap<Key, Id>,
+        lines: &BTreeMap<Key, Line>,
+    ) -> Result<(), Trouble> {
+        for (key, id) in linked {
+            let line = lines.get(key).filter(|line| line.is_archived);
+            let line = line.filter(|_| self.known.unreadable.contains_key(key));
+            let entry = entries.iter().find(|entry| entry.id == *id);
+            let (Some(line), Some(entry)) = (line, entry) else {
+                continue;
+            };
+            if entry.item_state == State::Archived {
+                if !entry.is_deleted && self.known.settled.get(id) != Some(&entry.state) {
+                    // Changed or brought back here since.
+                    self.stays(id, vec![Why::Archived]);
+                    self.known.settled.insert(id.clone(), entry.state);
+                }
+                continue;
+            }
+            let at = line.changed.unwrap_or(self.now);
+            let mut step = Step::new(id, Some(entry.state), at);
+            step.notes.push(note_of_state(State::Archived));
+            if let Some(state) = self.here.apply(step)? {
+                self.known.settled.insert(id.clone(), state);
+                self.known.stays.remove(id);
+            }
+        }
+        Ok(())
+    }
+
     fn stays(&mut self, id: &Id, stays: Vec<Why>) {
         match stays.is_empty() {
             true => self.known.stays.remove(id),
@@ -913,7 +1008,7 @@ impl Look<'_> {
                 Sends::New(id) => (id.clone(), None),
             };
             let sent = match one {
-                Sends::Changed(work) => self.send(work),
+                Sends::Changed(work) => self.sends_it(work),
                 Sends::New(id) => self.send_new(&id),
             };
             match sent {
@@ -921,9 +1016,14 @@ impl Look<'_> {
                     failures = 0;
                     self.outcome.waits -= 1;
                 }
-                Err(Trouble::NotAllowed) => {
+                // Nothing was written, and it is still on its way.
+                Err(Trouble::Faster) => failures = 0,
+                Err(why @ (Trouble::NotAllowed | Trouble::ChangeThere)) => {
                     let mut stays = self.known.stays.remove(&id).unwrap_or_default();
-                    stays.push(Why::NotAllowed);
+                    stays.push(match why {
+                        Trouble::ChangeThere => Why::ChangeThere,
+                        _ => Why::NotAllowed,
+                    });
                     self.stays(&id, stays);
                     self.known.settled.extend(state.map(|state| (id, state)));
                     self.outcome.waits -= 1;
@@ -940,6 +1040,27 @@ impl Look<'_> {
         }
         self.outcome.trouble = trouble;
         Ok(())
+    }
+
+    /// If somebody has changed it at the same moment, it begins anew with what is there now. So what they typed comes here first.
+    fn sends_it(&mut self, mut work: Work) -> Result<(), Trouble> {
+        for _ in 1..TRIES {
+            let (id, key) = (work.id.clone(), work.item.key.clone());
+            match self.send(work) {
+                Err(Trouble::Faster) => {}
+                done => return done,
+            }
+            let item = self.item(&key)?;
+            self.read.insert(key.clone());
+            self.known.items.remove(&key);
+            let next = self.work(&id, item)?;
+            let next = next.map(|next| self.comes(next)).transpose()?;
+            match next.flatten() {
+                Some(next) => work = next,
+                None => return Ok(()),
+            }
+        }
+        self.send(work)
     }
 
     fn send(&mut self, work: Work) -> Result<(), Trouble> {
@@ -1065,7 +1186,10 @@ impl Look<'_> {
         let is_there = |id: &Id| {
             entries.iter().any(|entry| entry.id == *id) || linked.values().any(|own| own == id)
         };
-        self.known.items.retain(|key, _| lines.contains_key(key));
+        let unread = std::mem::take(&mut self.unread);
+        let stays = |key: &Key| lines.contains_key(key) || unread.contains(key.vault());
+        self.known.items.retain(|key, _| stays(key));
+        self.known.seen.retain(|key, _| stays(key));
         self.known
             .unreadable
             .retain(|key, _| lines.contains_key(key));
@@ -1092,10 +1216,16 @@ impl Look<'_> {
             })
         });
         let unreadable = self.known.unreadable.keys().filter_map(|key| {
-            Some(Stay {
+            let line = lines.get(key)?;
+            // What is there already is in the archive for its entry, too.
+            let is_known = line.is_archived && linked.contains_key(key);
+            (!is_known).then(|| Stay {
                 id: None,
-                title: lines.get(key)?.title.clone(),
-                why: Why::Unreadable,
+                title: line.title.clone(),
+                why: match line.is_archived {
+                    true => Why::OnlyInArchive,
+                    false => Why::Unreadable,
+                },
             })
         });
         self.outcome.stays = own.chain(unreadable).collect();

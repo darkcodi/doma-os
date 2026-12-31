@@ -16,7 +16,7 @@ use crate::names::{
     Common, Had, Spot, State, Theirs, is_important, is_own_tag, is_shared, note_of_field,
     note_of_state, note_of_vault, place_for, sum, with_own_tags,
 };
-use doma_keys::one_password::{At, Item, Put, Sort, Why};
+use doma_keys::one_password::{At, FAVORITE, Item, Put, Sort, Why};
 use doma_keys::{Id, Kind, Secret, field};
 use jiff::Timestamp;
 use std::collections::{BTreeMap, BTreeSet};
@@ -402,7 +402,11 @@ pub(crate) fn merge(entry: &Entry, item: &Item, vaults: &BTreeSet<String>) -> Me
             .get(field::TAG)
             .and_then(|spot| spot.text.clone()),
     };
-    let tags = with_own_tags(item, real.as_ref().map(Secret::reveal).unwrap_or_default());
+    let was_favorite = all_tags
+        .iter()
+        .any(|tags| tags.reveal().lines().any(|tag| tag == FAVORITE));
+    let real = real.as_ref().map(Secret::reveal).unwrap_or_default();
+    let tags = with_own_tags(item, real, was_favorite);
     let tags = Secret::new(tags.join("\n"));
     if all_tags.as_ref() != Some(&tags) {
         merged.take.extend(lines(entry, field::TAG, Some(&tags)));

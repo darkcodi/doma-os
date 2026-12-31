@@ -32,14 +32,23 @@ pub struct Thing {
     pub history: Vec<Item>,
 }
 
+/// Something between a look and the phone, with a number for each request. `tests/app_look.rs` puts the app of 1Password there.
+pub trait Between {
+    fn list(&mut self, phone: &mut Phone) -> Result<List, Trouble>;
+    fn get(&mut self, phone: &mut Phone, keys: &[Key]) -> Result<Vec<Got>, Trouble>;
+    fn check(&mut self, phone: &mut Phone, keys: &[Key]) -> Result<Vec<Fate>, Trouble>;
+    fn write(&mut self, phone: &mut Phone, write: &Write) -> Result<Item, Trouble>;
+}
+
 #[derive(Default)]
 pub struct Phone {
+    pub between: Option<Box<dyn Between + Send>>,
     pub things: BTreeMap<Key, Thing>,
     pub vaults: Vec<String>,
     pub read_only: Vec<String>,
     pub account: String,
     pub clock: i64,
-    last: u32,
+    pub last: u32,
     pub requests: usize,
     pub writes: Vec<Write>,
     /// After so many more requests, this happens once.
@@ -71,6 +80,7 @@ pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
 impl Phone {
     pub fn new() -> Phone {
         Phone {
+            between: crate::between(),
             vaults: vec![OWN.into(), "shared".into()],
             account: ACCOUNT.into(),
             ..Phone::default()
@@ -88,6 +98,7 @@ impl Phone {
             changed: time(self.clock),
             is_archived: false,
             is_favorite: false,
+            is_from_app: false,
             vault: vault.into(),
             category: category.into(),
             title: title.into(),
@@ -178,7 +189,14 @@ impl Phone {
         self.vaults.iter().any(|vault| vault == key.vault())
     }
 
-    fn asks(&mut self) -> Result<(), Trouble> {
+    fn through<T>(&mut self, how: impl FnOnce(&mut dyn Between, &mut Phone) -> T) -> Option<T> {
+        let mut between = self.between.take()?;
+        let done = how(&mut *between, self);
+        self.between = Some(between);
+        Some(done)
+    }
+
+    pub fn asks(&mut self) -> Result<(), Trouble> {
         self.requests += 1;
         match &mut self.fails {
             Some((0, _)) => Err(self.fails.take().unwrap().1),
@@ -202,8 +220,11 @@ impl Phone {
                     vault: thing.item.vault.clone(),
                     title: thing.item.title.clone(),
                     is_archived: thing.item.is_archived,
+                    changed: None,
+                    is_unsure: false,
                 })
                 .collect(),
+            unread: Vec::new(),
         }
     }
 }
@@ -225,11 +246,17 @@ fn set(item: &mut Item, id: &str, text: &str) {
 impl There for Phone {
     fn list(&mut self) -> Result<List, Trouble> {
         self.asks()?;
+        if let Some(done) = self.through(|between, phone| between.list(phone)) {
+            return done;
+        }
         Ok(self.old_list.take().unwrap_or_else(|| self.whole_list()))
     }
 
     fn get(&mut self, keys: &[Key]) -> Result<Vec<Got>, Trouble> {
         self.asks()?;
+        if let Some(done) = self.through(|between, phone| between.get(phone, keys)) {
+            return done;
+        }
         let get = |key: &Key| match self.things.get(key) {
             Some(thing) if !thing.is_deleted && self.has_vault(key) => {
                 Got::Item(Box::new(thing.item.clone()))
@@ -241,6 +268,9 @@ impl There for Phone {
 
     fn check(&mut self, keys: &[Key]) -> Result<Vec<Fate>, Trouble> {
         self.asks()?;
+        if let Some(done) = self.through(|between, phone| between.check(phone, keys)) {
+            return done;
+        }
         let fate = |key: &Key| match self.things.get(key) {
             _ if !self.has_vault(key) => Fate::NoVault,
             Some(thing) if !thing.is_deleted => Fate::There,
@@ -251,6 +281,9 @@ impl There for Phone {
 
     fn write(&mut self, write: &Write) -> Result<Item, Trouble> {
         self.asks()?;
+        if let Some(done) = self.through(|between, phone| between.write(phone, write)) {
+            return done;
+        }
         if let Some((key, password)) = self.is_faster.take() {
             self.set(&key, "password", &password);
         }

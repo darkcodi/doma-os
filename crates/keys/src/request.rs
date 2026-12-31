@@ -255,6 +255,10 @@ pub enum Request {
         row: Option<usize>,
     },
 
+    // ---- For the part that reaches the app of 1Password ----
+    /// From now on, the service asks and this program answers, see [`crate::link`].
+    Link,
+
     // ---- For the part that talks to GitHub ----
     /// With the process of `gh` as the first file. That one is asked about. **Once** counts until it ends. [`Reply::Secret`]
     GitHubToken {
