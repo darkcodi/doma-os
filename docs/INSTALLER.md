@@ -51,6 +51,41 @@ A profile remembers which build it was made with. If the installer can [read the
 
 **Developing on main.** On a compatible installation, choose **Folder** and select the local checkout, even if that commit has no published programs yet. Doma builds the frozen source, including tracked edits, and ignores any earlier release list in the checkout. An unpinned commit cannot be used as a published release.
 
+## Before you update to 0.3.0
+
+Open **Doma Update** in the Start menu and choose **Install**. Sign out and in again once afterwards, and everything new is there. This is what changes for you:
+
+- **Programs ask before they [become root](SECURITY.md#becoming-root).** That includes your own scripts with `sudo` in them. If nobody answers for 5 minutes, it counts as a no. What you type yourself runs as before.
+- **Check your backup.** If it runs as you, it can't read your SSH keys and the other [protected files](PROTECTED_FILES.md) any more. Allow it in **Protected files** in Control Panel. Some, such as those written in Python, can only be allowed for 4 hours. Let those run as root, because root can read everything as before.
+- **[Doma Keys](DOMA_KEYS.md) starts at your first sign-in.** It takes the place of the password store that your apps have used so far, and takes over what is in there. You don't have to do anything for that.
+- **Then write down 24 words, or type the ones that you have.** Until you do, what is in Doma Keys is only on this computer, and a forgotten password would lose it. Doma Keys asks for the words when you put in the first key or login. If you have your recovery key on paper, those are the words. [The 24 words](DOMA_KEYS.md#the-24-words) says what else they open.
+- **Apps that you have already keep their access.** Only new ones ask. [Apps from before](APP_ISOLATION.md#apps-from-before) says how to have an older one ask, too.
+- **What starts by itself today goes on starting,** and the projects that you have now stay as they are. Doma asks only about new ones.
+- **[Mail](DESIGN.md#mail) needs an app password** from your Google Account, and that needs 2-Step Verification. Some accounts don't allow app passwords.
+- **The [build server](DEVELOPMENT.md#building-rust-on-another-computer) is off** until you turn it on in Control Panel.
+- **Keep your profile repository private.** The entries of Doma Keys travel through it, encrypted, and only if nobody else can read it. It also has the addresses of your Gmail accounts and of senders whose pictures you allow, and that of another computer that builds for you. Messages, passwords of Mail and the keys of the build server stay out of it, so sign in to Gmail and pair the computers again on a new one.
+
+**To go back,** choose the version before in **History**. If Doma Keys has something that the older version won't have, Doma says so first and offers to [write your keys back into their files](DOMA_KEYS.md#turning-it-off). If you start an earlier version before the sign-in, check the keyboard layout: Doma can use the one from that version for the passphrase of the disk and for the password.
+
+**If your Doma is older than 0.2.5,** a few things came before that:
+
+- **Doma commits and pushes by itself.** It commits what you change in its windows when you close the window or change nothing more for 30 seconds. If you have connected a private repository, it also pushes your earlier commits on the same branch. Turn either one off under **Git** in Control Panel, in **Automatic changes**.
+- **Seven folders stay after a restart,** even if your profile leaves them out: Desktop, Documents, Downloads, Music, Pictures, Projects and Videos. To make one temporary, right-click it in Explorer and clear **Keep after restart**.
+- **Share is gone,** and so is the SSH server. If you sign in to this computer from another one, that stops. A repository for several computers has [a folder for each](PROFILES.md#one-setup-for-one-computer). Yours goes on to work as it is. Don't connect a Doma older than 0.2.5 to one with such folders.
+- **In 0.2.1, save your picture in Paint first.** That version forgets it during an update.
+- **In 0.2.0, open Updates,** choose **Check now**, then **Update** and at last **Activate**. Save your work first, and sign out and in again afterwards.
+
+### What to be careful with
+
+- **Nobody has used the new parts on a real computer yet.** Tests, virtual screens and virtual machines have. So keep your passwords somewhere else as well for now, and keep a separate backup of your files. [Status](STATUS.md#what-nobody-has-tried-on-a-real-computer) lists what nobody has tried.
+- **1Password was a made-up one so far,** and so were Gmail and the accounts for `gh`, `git push` and `cargo publish`. Begin with a login that you don't need, as [Doma Keys](DOMA_KEYS.md#the-trial-with-a-login-that-nobody-needs) describes. Doma uses the 1Password app from Software for it.
+- **Doma loads its add-on into Firefox at each start,** because Mozilla hasn't signed it. A new version of Firefox can [end that](DOMA_KEYS.md#without-a-signature) until Doma is repaired. Firefox then saves passwords itself, as before. The add-on is only in the Firefox that comes with Doma or from its regular catalog, and there is none for other browsers.
+- **A [passkey](DOMA_KEYS.md#passkeys) that you make in Doma** works on your computers and not on your phone. Nobody has tried one on a real website.
+- **A yes for everything a program starts** also counts if somebody else tells that program what to do. [**Once**](SECURITY.md#a-yes-for-everything-it-starts) is the careful choice.
+- **Protected files stop programs that collect keys.** They don't stop one that has an allowed program do the work. [What it doesn't stop](PROTECTED_FILES.md#what-it-doesnt-stop) says more.
+- **One message can cut a part of Doma off from the others,** if a program that already runs on your computer sends it. It can't read or change anything that way. [Status](STATUS.md#what-is-missing) says when that ends.
+- **If the PC that builds for your laptop is off, the build stops.** `DOMA_BUILD_LOCAL=1 cargo build` builds once on the laptop. So far, both sides ran on one computer in the tests, and nobody has tried it with a real laptop and a real PC.
+
 ## Making an image
 
 For an [installer release](DEVELOPMENT.md#release-pages), make the image from the source. It has the full live desktop, the installer, and the finished system with all its packages, drivers and firmware, so it needs no network. A new computer starts with the profile in `nix/starter`, which has Firefox and is for a new account:
