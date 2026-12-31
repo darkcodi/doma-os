@@ -4,7 +4,6 @@
 use crate::Trouble;
 use doma_firefox::look::Chosen;
 use serde::{Deserialize, Serialize};
-use std::cmp::Ordering;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,52 +122,17 @@ pub fn write(folder: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-/// Whether the Firefox that had this profile open last is newer than this one. Then this one won't open it, and nobody knows what is in the files.
+/// Whether the Firefox that had this profile open last is too new for this one. Then this one won't open it, and nobody knows what is in the files.
 ///
-/// Both are as in `compatibility.ini`: `162.0.2_20261218144139/20261218144139`. Without the builds, only the versions count.
+/// `last` is as in `compatibility.ini`, `162.0.2_20261218144139/20261218144139`, and `own` begins like that, too. Only the first number counts: 162.0
+/// opens a profile of 162.9, but none of 163.0a1. A text that says no number is no newer one either, such as `Safe Mode`.
 pub fn is_newer(last: &str, own: &str) -> bool {
-    let (last, last_builds) = last.split_once('_').unwrap_or((last, ""));
-    let (own, own_builds) = own.split_once('_').unwrap_or((own, ""));
-    // A build is a date with a time, so each has as many digits as the other.
-    let builds = match own_builds {
-        "" => Ordering::Equal,
-        own_builds => last_builds.cmp(own_builds),
+    let number = |version: &str| {
+        let end = version.find(|c: char| !c.is_ascii_digit());
+        let digits = &version[..end.unwrap_or(version.len())];
+        digits.parse::<u64>().unwrap_or(0)
     };
-    let (last, own) = (version(last), version(own));
-    // `162.0` and `162.0.0` are the same.
-    let part = |version: &[Part], at: usize| {
-        let nothing = || (0, true, String::new(), 0);
-        version.get(at).cloned().unwrap_or_else(nothing)
-    };
-    (0..last.len().max(own.len()))
-        .map(|at| part(&last, at).cmp(&part(&own, at)))
-        .fold(Ordering::Equal, Ordering::then)
-        .then(builds)
-        .is_gt()
-}
-
-/// A number, whether nothing follows, letters, and another number.
-type Part = (u64, bool, String, u64);
-
-/// A version as something that can be compared: `163.0b1` comes before `163.0`.
-fn version(text: &str) -> Vec<Part> {
-    fn split(text: &str, are_digits: bool) -> (&str, &str) {
-        let end = text.find(|c: char| c.is_ascii_digit() != are_digits);
-        text.split_at(end.unwrap_or(text.len()))
-    }
-    let number = |digits: &str| digits.parse().unwrap_or(0);
-    let part = |part| {
-        let (first, rest) = split(part, true);
-        let (letters, more) = split(rest, false);
-        let second = split(more, true).0;
-        (
-            number(first),
-            rest.is_empty(),
-            letters.into(),
-            number(second),
-        )
-    };
-    text.split('.').map(part).collect()
+    number(last) > number(own)
 }
 
 #[cfg(test)]
@@ -297,34 +261,28 @@ mod tests {
         assert_eq!(chosen(&[], Some(&before[0]), there), None);
     }
 
+    /// As Firefox 162.0.2 did with each of them.
     #[test]
-    fn an_older_firefox_is_known_by_its_version() {
+    fn only_a_higher_first_number_is_too_new() {
         let own = "162.0.2_20261218144139/20261218144139";
-        for older in [
+        for opens in [
             own,
-            "162.0.2_20261201000000/20261201000000",
-            "162.0b9_20270101000000/20270101000000",
+            "162.0.2_20270101000000/20270101000000",
+            "162.0.10_20260101000000/20260101000000",
+            "162.9.9_20270101000000/20270101000000",
             "99.0_20270101000000/20270101000000",
-            "162.0.2",
             "Safe Mode",
             "",
         ] {
-            assert!(!is_newer(older, own), "{older}");
+            assert!(!is_newer(opens, own), "{opens}");
         }
-        for newer in [
-            "162.0.2_20261219000000/20261219000000",
-            "162.0.10_20260101000000/20260101000000",
-            "163.0b1_20260101000000/20260101000000",
+        for refused in [
+            "163.0a1_20260101000000/20260101000000",
             "163.0_1/1",
+            "1000.0_1/1",
         ] {
-            assert!(is_newer(newer, own), "{newer}");
+            assert!(is_newer(refused, own), "{refused}");
         }
-        assert!(is_newer("163.0", "163.0b1") && !is_newer("163.0b1", "163.0"));
-        assert!(is_newer("163.0b10", "163.0b9") && !is_newer("162.0", "162"));
-        // Somebody who has no build to say.
-        assert!(!is_newer(
-            "162.0.2_20261219000000/20261219000000",
-            "162.0.2"
-        ));
+        assert!(is_newer("163.0", "162.0.2") && !is_newer("162.0", "163.0"));
     }
 }
