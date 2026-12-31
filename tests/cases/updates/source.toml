@@ -85,8 +85,16 @@ timeout-ms = 20000
 [[step]]
 do = "run"
 command = ["bash", "-c", '''
-jq -s '[.[] | select(.call == "Switch")] | length' ~/.local/state/doma/fake-calls.jsonl > ~/switches
+cd ~/.local/state/doma
+grep -c '"call":"Prepare"' fake-calls.jsonl > ~/prepared
+grep -c '"call":"Switch"' fake-calls.jsonl > ~/switches || :
 ''']
+
+[[step]]
+do = "file"
+path = "~/prepared"
+text = "1\n"
+timeout-ms = 10000
 
 [[step]]
 do = "file"
@@ -104,12 +112,15 @@ path = "~/.local/state/doma/fake-calls.jsonl"
 contains = '"call":"Switch"'
 timeout-ms = 60000
 
+# Activate asks the helper to recheck restart requirements for the cached build.
+# Both answers must identify the same system, and only that system can be switched to.
 [[step]]
 do = "run"
 command = ["bash", "-c", '''
-jq -s '[.[] | select(.call == "Prepare") | .answer.id] as $built |
-       [.[] | select(.call == "Switch" and .error == null) | .arguments[0]] as $used |
-       ($built | length) == 1 and $used == $built' ~/.local/state/doma/fake-calls.jsonl > ~/activated
+cd ~/.local/state/doma
+mapfile -t built < <(sed -n '/"call":"Prepare"/s/.*"answer":{"id":"\([^"]*\)".*/\1/p' fake-calls.jsonl)
+mapfile -t used < <(sed -n '/"error":null/s/.*"call":"Switch","arguments":\["\([^"]*\)".*/\1/p' fake-calls.jsonl)
+[[ ${#built[@]} == 2 && ${#used[@]} == 1 && -n ${built[0]} && ${built[0]} == "${built[1]}" && ${used[0]} == "${built[0]}" ]] && echo true > ~/activated
 ''']
 
 [[expect]]
