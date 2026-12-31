@@ -88,6 +88,7 @@ async fn nonsense_ends_nothing() {
         let _ = proxy.room(text).await;
         let _ = proxy.trashed(text, text).await;
         let _ = proxy.trashed("ssh-keys", text).await;
+        let _ = proxy.include(text).await;
         let me = doma_who::hold(std::process::id() as i32).unwrap();
         let _ = proxy
             .picked(text, std::os::fd::AsFd::as_fd(&me).into())
