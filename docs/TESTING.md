@@ -159,9 +159,9 @@ tests/queue.sh "$test_program" --ignored --exact process::tests::live_usage_reac
 
 ## Testing an app archive
 
-Use the clean commit and Bash variables from [Patching an app](DEVELOPMENT.md#patching-an-app). The checkout needs the base commit. Have the checked base programs, locked Nix inputs and tools in the local store first. No release or desktop switch is needed.
+Use the clean candidate commit and Bash variables from [Preparing the programs](DEVELOPMENT.md#preparing-the-programs). Have the locked Nix inputs and tools in the local store first. A complete list works the same way for a patch and an installer release. No upload or desktop switch is needed.
 
-**Assemble the whole patch offline.** `out` is for the upload and contains only new archives. Put a copy in a separate directory and supply every earlier archive the list still names. Set `archive_cache` to the folder with those saved files, if needed. For a first patch there are none.
+**Assemble the programs offline.** `out` is for the upload and contains the list and only new archives. Put a copy in a separate directory and supply every earlier archive the list still names. Set `archive_cache` to the folder with those saved files, if needed.
 
 ```sh
 set -euo pipefail
@@ -175,18 +175,20 @@ while IFS= read -r archive; do
     cp "$archive_cache/$archive" "$stage/"
   fi
 done < <(jq -r '.programs[].archive' nix/archives.json)
-build=$(tests/queue.sh nix build --offline --no-link --print-out-paths --impure \
-  --file nix/checks/local-archives.nix --argstr directory "$stage")
+tests/queue.sh nix build --offline --out-link "$work/checked" --impure \
+  --file nix/checks/local-archives.nix --argstr directory "$stage" --arg keep true
+build=$(readlink -f "$work/checked/desktop")
 cmp nix/archives.json "$build/share/doma/archives.json"
 ```
 
-This test supplies the local files under their pinned hashes and exercises the package a profile would select. Check the plan if Nix wants to compile Doma. A changed service, mismatched base or different loader or libraries calls for a new base. Never substitute an executable from another build.
+The check requires the committed list, verifies every archive and seeds the same store paths that a download would use. It exercises the desktop selected by a profile, the generators, firmware and individual programs. Keep `$work/checked` in place so garbage collection cannot remove those inputs during later checks. A different commit needs a fresh check. Stop if the assembly plan wants to compile a Doma program.
 
-**Try the installed Calculator.** For a patch that includes Calculator, first check the executable behind the link. Run the actual Start menu, arithmetic and clipboard case on a [virtual screen](#virtual-screens). It also checks that Calculator comes to rest. Use a short, private runtime path and working Bubblewrap.
+**Before publication**, the [authorized release checks](DEVELOPMENT.md#preparing-a-release-locally) use those same store paths. The test desktops use the pinned executables. Test drivers, the deliberately breakable boot menu, compiler checks and workspace tests keep their own builds. The `try-doma` check always uses a dummy image. On patches it takes the executable and libraries from the previous installer's checksum-pinned package, only when requested. On installer versions it exercises the new executable. Never upload the test packages.
+
+**Try the assembled Calculator.** The executable hash in the list covers the bytes before Nix sets the Linux loader and library paths. Check that the desktop links to the checked result. Run the actual Start menu, arithmetic and clipboard case on a [virtual screen](#virtual-screens). It also checks that Calculator comes to rest. Use a short, private runtime path and working Bubblewrap.
 
 ```sh
-hash=$(jq -er '.programs["doma-calculator"].binarySha256' nix/archives.json)
-printf '%s  %s\n' "$hash" "$build/bin/doma-calculator" | sha256sum --check -
+[[ "$build/bin/doma-calculator" -ef "$work/checked/programs/doma-calculator/bin/doma-calculator" ]]
 (
   scratch=$(mktemp -d /tmp/doma-screen.XXXXXXXX)
   trap 'rm -rf -- "$scratch"' EXIT
@@ -198,7 +200,7 @@ printf '%s  %s\n' "$hash" "$build/bin/doma-calculator" | sha256sum --check -
 )
 ```
 
-For Mail check `doma-mail` and run `mail.start-menu` in the same way. Try a later patch that keeps an earlier archive and one that restores an app to its base. Check the retained entry stays identical, the reverted entry disappears and neither app adds a file to the upload.
+For Mail check `doma-mail` and run `mail.start-menu` in the same way. For a later patch, compare its complete list with the previous one. Every unchanged binary keeps the exact earlier entry and adds no file to the upload. Each list must still name every program required by that version.
 
 `tests/queue.sh nix build --no-link .#checks.x86_64-linux.program-archives` checks incompatible programs, bad sizes and hashes, extra members and links with a small fixture. The virtual screen exercises the assembled app. Neither test replaces the [release checks](DEVELOPMENT.md#preparing-a-release-locally).
 
