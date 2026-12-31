@@ -187,6 +187,15 @@ async fn a_link_brings_nothing_onto_another_list() {
     tried.does(&[step("add", "~/dotfiles")]).await;
     assert_eq!(tried.thing("dotfiles/ssh").as_deref(), KEYS);
     assert_eq!(tried.thing("dotfiles").as_deref(), Some("~/dotfiles"));
+    // Without the guard, somebody puts another link where the first one led.
+    fs::remove_dir(tried.home("dotfiles/ssh")).unwrap();
+    link(
+        &tried,
+        "dotfiles/ssh",
+        &tried.home("Documents/Taxes").to_string_lossy(),
+    );
+    let tried = tried.again().await;
+    assert_eq!(tried.programs("Documents/Taxes"), ["restic"]);
 }
 
 /// `mv ~/.local/share ~/x` opens the passwords of all apps after the next start.

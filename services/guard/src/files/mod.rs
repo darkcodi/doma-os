@@ -996,6 +996,8 @@ impl Files {
                 }
                 round.places.push((asked, place));
             }
+            // It was a real folder there. A link in its place is somebody else's, and could lead onto another list.
+            (At::Before(_), Some(Place::Here(place))) if place.path != whole => {}
             (_, Some(Place::Here(place))) => round.places.push((asked, place)),
             (At::Trash(_), Some(Place::Missing)) => round.gone.push(whole),
             (At::Trash(_) | At::Picked, _) => {}
