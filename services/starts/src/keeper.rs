@@ -13,9 +13,9 @@
 
 use crate::acts::{Bring, Save, Take};
 use crate::hand::{Hand, Order};
-use crate::kept::{Away, By, State, Store};
+use crate::kept::{Away, By, State, Store, Vouched};
 use crate::look::{Below, Form, Thing, print};
-use crate::places::What;
+use crate::places::{What, stays};
 use crate::settings::Name;
 use jiff::Timestamp;
 use std::collections::BTreeSet;
@@ -111,6 +111,8 @@ impl Keeper {
             match state.allows(&thing) {
                 // The rest of the file may have changed, and the newest version is the one to go back to.
                 true => state.allow(&thing, By::Before),
+                // The guard asks about it.
+                false if stays(thing.path.as_str()) => {}
                 false => strangers.push(thing),
             }
         }
@@ -345,13 +347,48 @@ impl Keeper {
             return Ok(());
         };
         let mut things = self.hand.look(self.store.known())?;
-        things.retain(|thing| paths.contains(&thing.path) && !state.allows(thing));
+        // Also what is allowed already: it is another file now, and the guard would ask about it.
+        things.retain(|thing| paths.contains(&thing.path));
         if things.is_empty() {
             return Ok(());
         }
         self.keep_texts(&things)?;
         for thing in &things {
             state.allow(thing, By::Doma);
+        }
+        self.store.write(&state)
+    }
+
+    /// The guard has asked the owner about these, and they say that it was them. What such a file names comes along: they have written that, too.
+    pub fn vouch(&self, all: &[Vouched]) -> Result<()> {
+        let Some(mut state) = self.store.read()? else {
+            return Ok(());
+        };
+        let mut things = self.hand.look(self.store.known())?;
+        let is_one = |thing: &Thing| {
+            let mut all = all.iter();
+            thing.setting.is_none()
+                && all.any(|one| one.path == thing.path && one.print == thing.print)
+        };
+        let known: BTreeSet<Below> = things
+            .iter()
+            .filter(|thing| is_one(thing))
+            .map(|thing| thing.path.clone())
+            .collect();
+        let is_named = |thing: &Thing| {
+            thing
+                .because
+                .as_ref()
+                .is_some_and(|because| known.contains(because))
+        };
+        things
+            .retain(|thing| known.contains(&thing.path) || is_named(thing) && !state.allows(thing));
+        if things.is_empty() {
+            return Ok(());
+        }
+        self.keep_texts(&things)?;
+        for thing in &things {
+            state.allow(thing, By::Owner);
         }
         self.store.write(&state)
     }
@@ -433,6 +470,7 @@ fn thing(one: &Away) -> Thing {
         content: None,
         value: one.value.clone(),
         because: one.because.clone(),
+        stamp: String::new(),
     }
 }
 

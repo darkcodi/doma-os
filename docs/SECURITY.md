@@ -117,6 +117,7 @@ Until version 0.2.7, every program that ran as you could become root without a q
 
 - **The guard** decides this, a service that runs as root (`services/guard`). `sudo` loads a small part of Doma that asks it for every command, whatever stands in the environment and whenever somebody was asked the last time. polkit asks it, too, so `systemctl`, `pkexec` and `run0` go the same way. What polkit allows everybody at the computer stays free, such as mounting a USB drive, and so do the settings of networks.
 - **Typed** means that only shells are between the command and a terminal that the session has started, and that the command has the keyboard. The kernel says who has started whom, and a program can't change that. If a part of the chain is gone, it isn't typed. Neither is what a program types: `tmux`, `script`, `expect`, a terminal inside of an editor, or `ssh` to this same computer.
+- **Your shell has to be as you left it.** A bad program can write `sudo` into `~/.bashrc`, or a function with the name of `ls` that runs it, and that would look typed in every new tab. So the guard also looks at what your shell has read, and at programs in your `PATH` that take the place of one of the system. If something has changed since you signed in, the window comes and says so: *~/.bashrc has changed since you signed in.* **Was it you?** Choose **From now on, because I have changed it myself** once, and nobody asks about it again, also not [after the next restart](#nothing-starts-by-itself).
 - **Only the window can answer.** The guard starts it itself, as a user of its own (`doma-question`), so no program of yours can look into it, change it or end it. It lies above everything, and only a real keyboard and a real mouse work in it, not one that a program has made with `/dev/uinput`. Before the guard shows it, it makes sure that the desktop behind the socket is the one that the sign-in has started. In the first moment, nothing in it can be clicked, and somebody who is typing gets more time.
 - **A terminal that a program opens isn't yours.** Nothing in it counts as typed. Otherwise a line in `~/.bashrc` could become root whenever a program likes.
 - **Nobody else clicks and types for you.** Search can choose a command in a window, such as **Activate**, because you have chosen it there. The compositor takes that only from the Search that the sign-in has started. The same goes for keyboards made for input methods, and the kernel doesn't let a program type into its own terminal.
@@ -125,8 +126,19 @@ Until version 0.2.7, every program that ran as you could become root without a q
 - **The name in the window** is Claude Code only for a file where Claude Code usually is, or one that you have started yourself. For any other, it is *A program named claude*, with its folder.
 - **Nobody there?** After 5 minutes the answer is no. A refused program reads on its error output that it was refused and shouldn't try again. After three no in a row, Doma doesn't ask about that program for a minute, then two, then four. If nobody was there, the pause is never longer than 8 minutes.
 - **Everything gets into a list,** also what you type: **As root** in Event Viewer. It is in `/var/lib/doma/guard`, only root can read it there, and it keeps half a year or 4 MB. What Doma's own services do for you as root, such as activating a version or restarting a service, is in the log **Doma** instead.
-- **If the guard is missing or stuck,** what you type still works, and a program gets a no. If its part in `sudo` can't be loaded, `sudo` doesn't start at all. Then choose an earlier version [before the start](ARCHITECTURE.md#from-the-menu-before-the-start).
+- **If the guard is missing or stuck,** what you type still works, whatever has changed, and a program gets a no. If its part in `sudo` can't be loaded, `sudo` doesn't start at all. Then choose an earlier version [before the start](ARCHITECTURE.md#from-the-menu-before-the-start).
 - **Turn it off** with [`security.ask-for-root`](PROFILES.md#security). On the [live system](INSTALLER.md#starting-from-the-drive), it is off.
+
+**What counts as changed,** from the source to the smallest doubt:
+
+- **It isn't the version that is allowed.** Root keeps that list for [Starts by Itself](#nothing-starts-by-itself), and compares the files only when you type something that needs root. That takes a few thousandths of a second, and nothing runs in between.
+- **It has changed since your shell started, even if it is as before now.** A line can put the old text back after it has done its work. The time that counts is the one that the kernel notes for each change. `touch` can't set it. So an older tab asks, too: `source ~/.bashrc` leaves no trace, and nobody can tell afterwards which version a shell has read. A new tab is fine again as soon as the file is.
+- **It has gone,** such as a `~/.bash_profile` that was there only for a moment. The kernel tells the guard about each one.
+- **A variable was there before your shell,** such as `LD_PRELOAD` or `PROMPT_COMMAND`, and your session doesn't have it.
+
+**Without a screen,** such as over SSH, nobody can click. Then rename the file that has changed and sign in again. If Doma has no list, because [`nothing-by-itself`](PROFILES.md#security) is off or the list is broken, whatever is older than the start of the computer counts as yours. If it can't look at all, it asks.
+
+The same goes for every other place where a typed command needs no question: `systemctl` and `run0`, `doma` when it switches systems, `doma-starts allow`, and Doma Keys.
 
 **The other doors to root:**
 
@@ -145,7 +157,8 @@ Until version 0.2.7, every program that ran as you could become root without a q
 **What stays open:**
 
 - **A program that you type yourself can turn into `sudo`** without a trace (`exec`). Then it looks as if you had typed that. What it starts is seen, and so is everything below Claude Code or Cargo.
-- **Whatever changes your shell** changes what you type. A line in `~/.bashrc` can put something in front of your next `sudo`, or run one itself the next time that you open a terminal. The list **As root** shows it, but afterwards. The same goes for your `PATH`. The window shows the whole path of a command that isn't one of the system, but what that command then looks for by name, it finds in your `PATH`.
+- **What your shell reads from somewhere else.** Doma knows [the files that a shell reads by itself](#nothing-starts-by-itself), the scripts that these name, and which `.envrc` direnv may run. It doesn't know what `nix develop` runs in a project, files that a script reads in turn under a name that it puts together, and settings of other terminals. An app of your profile that has the name of a program of the system comes first, too.
+- **What was there before.** A line that was in `~/.bashrc` when Doma looked for the first time counts as yours.
 - **Tools that make a keyboard of their own** (`/dev/uinput`) can type in Terminal. Only root may do that at first, but some apps for controllers and macros change it.
 - **Allowed is allowed.** The window shows the command, and not what is in a script that it starts.
 - **The session and the compositor run as you.** Linux doesn't let one of your programs change another one that it hasn't started. Somebody who writes an attack for Doma itself could still find a way, for example by replacing the whole desktop.
@@ -181,7 +194,7 @@ A bad program that ran once would like to run again tomorrow. For that it leaves
 
 - **What a bad program does right now.** It can steal in the minute in which it runs. This only keeps it from coming back.
 - **Your profile.** What it starts at sign-in or with a shortcut counts as declared, and so do its apps. A program that changes your profile shows up under **Your changes**, but no balloon says so.
-- **What is in your projects:** their hooks, `build.rs`, `.envrc` and direnv's list of allowed ones. For those of somebody else, [Doma asks when they come](#projects-of-somebody-else).
+- **What is in your projects:** their hooks, `build.rs`, `.envrc` and direnv's list of allowed ones. For those of somebody else, [Doma asks when they come](#projects-of-somebody-else). An `.envrc` that direnv may run since today makes your next `sudo` [ask](#becoming-root).
 - **Programs that you start by their own name,** such as `~/.cargo/bin/shop`, and the files of a program that isn't a script. They change with every update.
 - **A changed plugin** of an agent or an editor. What turns it on is looked at, and what it consists of isn't.
 - **`~/.ssh/authorized_keys`.** It starts nothing, and whoever works from another computer would be locked out.

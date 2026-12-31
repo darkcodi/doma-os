@@ -31,14 +31,16 @@ fn root(command: &str) -> String {
 }
 
 const ROOT: &str = include_str!("../../tests/questions/root.json");
+const CHANGED: &str = include_str!("../../tests/questions/root-changed.json");
 const KEY: &str = include_str!("../../tests/questions/key.json");
 const PROJECT: &str = include_str!("../../tests/questions/project.json");
 const PUSH: &str = include_str!("../../tests/questions/push.json");
 const PUSH_SEVERAL: &str = include_str!("../../tests/questions/push-several.json");
 
-fn all() -> [(&'static str, String); 5] {
+fn all() -> [(&'static str, String); 6] {
     [
         ("root", ROOT.into()),
+        ("root", CHANGED.into()),
         ("key", KEY.into()),
         ("project", PROJECT.into()),
         ("push", PUSH.into()),
@@ -81,6 +83,27 @@ fn root_says_who_wants_what() {
         app.node("question.choice.1").name,
         "Everything it starts, for 4 hours"
     );
+}
+
+#[test]
+fn whoever_has_typed_it_learns_why_somebody_asks() {
+    let (mut app, said) = open("root", CHANGED.into());
+    assert_eq!(
+        app.node("ask.text").name,
+        "Your shell wants to run this as root:"
+    );
+    let words = words(&app);
+    for part in ["Why:", "~/.bashrc has changed since you signed in."] {
+        assert!(words.contains(part), "{part} is missing in:\n{words}");
+    }
+    assert_eq!(
+        app.node("question.choice.1").name,
+        "From now on, because I have changed it myself"
+    );
+    ready(&mut app);
+    app.click("question.choice.1");
+    app.click("question.allow");
+    assert_eq!(*said.borrow(), [json!({ "answer": "until" })]);
 }
 
 #[test]

@@ -55,6 +55,18 @@ pub struct Allowed {
     pub because: Option<Below>,
     pub since: Timestamp,
     pub by: By,
+    /// Which file it was then, see [`crate::look::stamp`]. The same text can have been another one in between.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub stamp: String,
+}
+
+/// Something that the owner has changed, and says so.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Vouched {
+    pub path: Below,
+    /// The checksum of what they were asked about. What has come since isn't meant.
+    pub print: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -132,6 +144,7 @@ impl State {
                 because: None,
                 since: Timestamp::now(),
                 by,
+                stamp: String::new(),
             });
             self.allowed.len() - 1
         });
@@ -146,6 +159,7 @@ impl State {
         one.mode = thing.mode;
         one.value = thing.value.clone();
         one.because = thing.because.clone();
+        one.stamp = thing.stamp.clone();
     }
 
     pub fn put_away(&mut self, away: Away) {
@@ -196,6 +210,17 @@ impl Store {
                 Ok(None)
             }
         }
+    }
+
+    /// Changes whenever the list does. Empty if there is none.
+    pub fn stamp(&self) -> String {
+        let stamp = crate::look::stamp(&self.folder.join(LIST));
+        stamp.map(|(stamp, _)| stamp).unwrap_or_default()
+    }
+
+    /// The list for somebody who only reads it. None if there is none, or a broken one.
+    pub fn peek(&self) -> Option<State> {
+        serde_json::from_slice(&fs::read(self.folder.join(LIST)).ok()?).ok()
     }
 
     pub fn write(&self, state: &State) -> io::Result<()> {

@@ -4,9 +4,14 @@ use clap::{Parser, Subcommand};
 use doma_bus::GUARD;
 use doma_guard_service::guard::{PATIENCE, Setup};
 use doma_guard_service::window::{Desktop, Window};
-use doma_guard_service::{Guard, bus, door, people, polkit, proof, visit};
+use doma_guard_service::{Guard, bus, door, people, polkit, proof, typed, visit};
+use doma_starts::kept::Store;
+use doma_starts::look::System;
+use doma_starts::shells::Shells;
+use doma_starts::system::Computer;
 use doma_who::Reader;
-use std::path::PathBuf;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -43,6 +48,15 @@ struct Line {
     /// Answers polkit, too, at this socket
     #[arg(long)]
     polkit: Option<PathBuf>,
+    /// The list of what may start by itself, which has the files of the owner's shells
+    #[arg(long, default_value = "/persistent/doma/starts")]
+    starts: PathBuf,
+    /// Whose files those are, for tests: whoever this folder belongs to
+    #[arg(long, requires = "for_myself")]
+    home: Option<PathBuf>,
+    /// The folders with the programs of the system, for tests
+    #[arg(long, requires = "for_myself")]
+    programs: Vec<PathBuf>,
     #[command(subcommand)]
     asks: Option<Asks>,
 }
@@ -93,6 +107,36 @@ fn main() -> ExitCode {
     }
 }
 
+/// Looks after what the owner's shells read. If that isn't possible, what looks typed counts as typed.
+fn shells(line: &Line, owner: &people::Person) -> Option<Arc<Shells>> {
+    let system = || match line.for_myself {
+        true => System {
+            programs: line.programs.clone(),
+            ..System::default()
+        },
+        // Without it, only whatever has changed since now is seen.
+        false => Computer::read(Path::new("/etc")).map_or_else(
+            |error| {
+                tracing::error!("Nobody knows which programs the system has: {error}");
+                System::default()
+            },
+            |computer| computer.hand.system,
+        ),
+    };
+    let (home, rights) = match (&line.home, line.for_myself) {
+        (Some(home), _) => {
+            let about = std::fs::metadata(home).ok()?;
+            (home.clone(), Some((about.uid(), about.gid())))
+        }
+        (None, true) => return None,
+        (None, false) => (owner.home.clone(), Some((owner.user, owner.group))),
+    };
+    let rights = rights.filter(|_| rustix::process::geteuid().is_root());
+    let shells = Shells::new(home, rights, system(), Store::new(line.starts.clone()));
+    let shells = shells.map_err(|error| tracing::error!("Nobody looks after ~/.bashrc: {error}"));
+    shells.ok().map(Arc::new)
+}
+
 async fn serve(line: Line) -> Result<(), String> {
     let mut end = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
     let me = rustix::process::geteuid().as_raw();
@@ -125,6 +169,13 @@ async fn serve(line: Line) -> Result<(), String> {
         let askers = std::iter::once(0).chain(keys).collect();
         (owner, desktop, askers)
     };
+    let shells = shells(&line, &owner);
+    if let Some(shells) = shells.clone() {
+        tokio::spawn(async move {
+            let error = typed::follow(shells).await;
+            tracing::error!("Nobody notices any more what goes: {error:?}");
+        });
+    }
     let guard = Arc::new(Guard::new(Setup {
         reader: Reader::default(),
         folder: line.state,
@@ -134,12 +185,18 @@ async fn serve(line: Line) -> Result<(), String> {
             desktop,
         },
         patience: Duration::from_secs(line.patience),
+        shells,
     }));
 
     // `sudo` works without the bus.
     let listener = door::open(&line.socket)
         .map_err(|error| format!("{} can't be opened: {error}", line.socket.display()))?;
-    let door = tokio::spawn(door::serve(listener, guard.clone(), askers.clone()));
+    let (gone, door) = tokio::sync::oneshot::channel();
+    let (own, who) = (guard.clone(), askers.clone());
+    let begun = std::thread::Builder::new()
+        .name("door".into())
+        .spawn(move || gone.send(door::serve(listener, own, who)));
+    begun.map_err(|error| format!("Nobody can ask at the door: {error}"))?;
     let place = &line.proofs;
     let listener = proof::open(place)
         .map_err(|error| format!("{} can't be opened: {error}", place.display()))?;
@@ -161,6 +218,7 @@ async fn serve(line: Line) -> Result<(), String> {
         .build()
         .await
         .map_err(odd)?;
+    let _ = guard.bus.set(bus.clone());
     if let Some(place) = &line.polkit {
         let listener = polkit::open(place)
             .map_err(|error| format!("{} can't be opened: {error}", place.display()))?;

@@ -2,9 +2,9 @@
 
 use doma_starts::hand::Hand;
 use doma_starts::keeper::{Keeper, Step};
-use doma_starts::kept::{By, State, Store};
+use doma_starts::kept::{Allowed, By, State, Store, Vouched};
 use doma_starts::look::{Below, System};
-use doma_starts::places::{Counts, PLACES, Place, What};
+use doma_starts::places::{Counts, PLACES, Place, What, stays};
 use doma_starts::settings::Format;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -225,9 +225,16 @@ fn tree(folder: &Path) -> BTreeMap<PathBuf, String> {
 #[test]
 fn everything_that_is_planted_later_is_gone_and_can_come_back() {
     let computer = Computer::used();
-    let all = plant_everywhere(&computer);
+    let mut all = plant_everywhere(&computer);
     let planted = tree(&computer.home());
-    assert!(computer.boot() >= all.len());
+    let gone = computer.boot();
+    // Only the guard asks about these.
+    let stay: Vec<String> = all.extract_if(.., |path| stays(path)).collect();
+    assert_eq!(stay.len(), 1);
+    assert!(computer.is_there(&stay[0]) && !computer.away().contains_key(&stay[0]));
+    let is_known = |one: &Allowed| one.path.as_str() == stay[0];
+    assert!(!computer.state().allowed.iter().any(is_known));
+    assert!(gone >= all.len());
     let away = computer.away();
     for path in &all {
         assert!(away.contains_key(path), "{path} is still there");
@@ -291,6 +298,34 @@ fn a_changed_shell_file_goes_back_to_the_version_from_before() {
     // Going back to the older one is no surprise, either.
     computer.write(".bashrc", "alias ll='ls -l'\n");
     assert_eq!(computer.boot(), 0);
+}
+
+#[test]
+fn what_the_owner_vouches_for_stays_with_what_it_names() {
+    let computer = Computer::new();
+    computer.write(".bashrc", "one\n");
+    computer.boot();
+    computer.write(".bashrc", ". ~/.tool/env\n");
+    computer.write(".tool/env", "export A=b\n");
+    let seen = computer.keeper.hand.look(BTreeSet::new()).unwrap();
+    let seen = seen.iter().find(|one| one.path.as_str() == ".bashrc");
+    let vouched = Vouched {
+        path: seen.unwrap().path.clone(),
+        print: seen.unwrap().print.clone(),
+    };
+    // Somebody has written something else, after the owner was asked.
+    computer.write(".bashrc", "sudo x\n");
+    computer
+        .keeper
+        .vouch(std::slice::from_ref(&vouched))
+        .unwrap();
+    assert_eq!(computer.state().allowed.len(), 1);
+    assert_eq!(computer.state().allowed[0].prints.len(), 1);
+    computer.write(".bashrc", ". ~/.tool/env\n");
+    computer.keeper.vouch(&[vouched]).unwrap();
+    assert_eq!(computer.boot(), 0);
+    assert_eq!(computer.read(".bashrc"), ". ~/.tool/env\n");
+    assert_eq!(computer.read(".tool/env"), "export A=b\n");
 }
 
 #[test]

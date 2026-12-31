@@ -10,7 +10,8 @@
 //! - Programs that somebody starts by a name that the system doesn't have, such as `~/.cargo/bin/shop`, and menu entries of their
 //!   own. They take nobody's place, and they change with every update.
 //! - `~/.ssh/authorized_keys`: it starts nothing, and without it somebody who works from another computer is locked out.
-//! - Projects, with their hooks and their `.envrc`. Direnv's list of allowed ones only names files in there.
+//! - Projects, with their hooks and their `.envrc`. Direnv's list of allowed ones only names files in there, and grows with every change of
+//!   one. So it is in here and never put away, see [`stays`].
 //! - What apps in a room have. They have a home folder of their own, and overrides of Flatpak count for nobody, because Doma runs
 //!   apps from Flathub in rooms, too.
 //! - Plugins that programs get and update by themselves. What turns one on is a setting, and settings are in the list.
@@ -207,6 +208,12 @@ pub const PLACES: &[Place] = &[
     shell(".zshrc"),
     shell(".zlogin"),
     shell(".zlogout"),
+    // Many people have them here, because of `ZDOTDIR`.
+    shell(".config/zsh/.zshenv"),
+    shell(".config/zsh/.zprofile"),
+    shell(".config/zsh/.zshrc"),
+    shell(".config/zsh/.zlogin"),
+    shell(".config/zsh/.zlogout"),
     shell(".config/fish/config.fish"),
     all(What::Shell, ".config/fish/conf.d/*", FISH),
     all(What::Shell, ".config/fish/functions/*", FISH),
@@ -234,6 +241,7 @@ pub const PLACES: &[Place] = &[
     shell(".direnvrc"),
     shell(".config/direnv/direnvrc"),
     all(What::Shell, ".config/direnv/lib/*", &[".sh"]),
+    all(What::Shell, ".local/share/direnv/allow/*", &[]),
     file(".config/direnv/direnv.toml"),
     file(".config/direnv/config.toml"),
     // In place of what the system has. The first three folders are only on the path if a shell file puts them there, as most do.
@@ -321,6 +329,12 @@ pub const PLACES: &[Place] = &[
     file(".config/emacs/early-init.el"),
     file(".config/emacs/init.el"),
 ];
+
+/// What the start of the computer leaves where it is, and Control Panel doesn't list: which `.envrc` direnv may run. Somebody who works with it
+/// changes one of them every other day. The guard looks at them before it believes that somebody has typed something ([`crate::shells`]).
+pub fn stays(path: &str) -> bool {
+    path.starts_with(".local/share/direnv/allow")
+}
 
 const fn set(path: &'static str) -> Setting {
     Setting(path)

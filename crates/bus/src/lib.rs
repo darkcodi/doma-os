@@ -582,6 +582,9 @@ pub trait Guard {
     fn write(&self, entry: &str) -> zbus::Result<()>;
     /// Returns `Who`: which program this process is, and who has started it. For the same ones.
     fn who(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// For a process that looks typed: why it doesn't count as that, such as `~/.bashrc has changed since you signed in.` Empty if it does. The
+    /// owner can ask that, too.
+    fn changed(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
     /// Whether a service of Doma has proven that this connection is its own: `Connection` of `doma_guard::proof` as JSON.
     fn proven(&self, connection: &str) -> zbus::Result<bool>;
     /// What this program of the owner is about to do, as JSON of `doma-key-look`, which this starts as the owner. For the same ones. Nobody
@@ -615,6 +618,8 @@ pub trait Starts {
     fn take_back(&self, ids: Vec<String>) -> zbus::Result<()>;
     /// The owner has changed these files in a window of Doma, so nobody has to ask about them. For parts of Doma.
     fn declare(&self, paths: Vec<String>) -> zbus::Result<()>;
+    /// The guard has asked the owner, and they have changed these files themselves. Takes a list of `doma_starts::kept::Vouched`. Only for root.
+    fn vouch(&self, all: &str) -> zbus::Result<()>;
     /// The list is another one.
     #[zbus(signal)]
     fn starts_changed(&self) -> zbus::Result<()>;

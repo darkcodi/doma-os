@@ -32,6 +32,8 @@ use std::path::{Path, PathBuf};
 const DEEPEST: usize = 256;
 /// So much of the words of a program is read.
 const LONGEST: usize = 64 * 1024;
+/// The kernel starts nothing with a longer environment. What stands behind a long one counts as well.
+const WHOLE: usize = 8 << 20;
 
 const BUILDERS: [&str; 24] = [
     "npm",
@@ -205,6 +207,16 @@ impl Reader {
         unit.unwrap_or_default().to_owned()
     }
 
+    /// The environment that this process has started with, line by line. What it has changed since then isn't in there. Empty if nobody may
+    /// know.
+    pub fn environment(&self, pid: i32) -> Vec<String> {
+        let text = read_up_to(&self.folder(pid).join("environ"), WHOLE);
+        text.split(|byte| *byte == 0)
+            .filter(|line| !line.is_empty())
+            .map(|line| String::from_utf8_lossy(line).into_owned())
+            .collect()
+    }
+
     /// What this process has started and what still runs. Only for a moment, because others can come.
     pub fn children(&self, pid: i32) -> Vec<i32> {
         let tasks = fs::read_dir(self.folder(pid).join("task"))
@@ -277,7 +289,7 @@ impl Reader {
 
     /// What only matters for a part of Doma.
     fn look_closer(&self, program: Program, folder: &Path) -> Program {
-        let environment = read_up_to(&folder.join("environ"), LONGEST);
+        let environment = read_up_to(&folder.join("environ"), WHOLE);
         let mut lines = environment.split(|byte| *byte == 0);
         let is_changed = lines.clone().any(|line| line.starts_with(b"LD_"));
         let is_at_home = lines.all(|line| is_usual(line, program.user));
@@ -567,28 +579,32 @@ impl Chain {
 
     /// Whether the owner typed the command of the first process: only shells that wait for somebody are between it and a terminal,
     /// and it has the keyboard there.
+    ///
+    /// This says who has started whom, and not what these shells have read before. **Ask `Guard::free` in `services/guard` or
+    /// `doma_guard::typed_part` if something depends on it.**
     pub fn typed(&self) -> bool {
         self.typed_at(0)
     }
 
     /// The same for one further up. For `git push`, which starts `ssh`, that is `git`.
     pub fn typed_at(&self, at: usize) -> bool {
-        let Some(program) = self.programs.get(at) else {
-            return false;
-        };
+        self.typed_in(at).is_some()
+    }
+
+    /// The shells between this program and the terminal, the closest first, if the owner has typed it there.
+    pub fn typed_in(&self, at: usize) -> Option<&[Program]> {
+        let program = self.programs.get(at)?;
         let above = &self.programs[at + 1..];
         let waits = |p: &&Program| matches!(p.kind, Kind::Shell { interactive: true });
         let shells = above.iter().take_while(waits).count();
         let (shells, rest) = above.split_at(shells);
         let on = &program.stat;
-        let Some(shell) = shells.first().filter(|_| on.terminal != 0) else {
-            return false;
-        };
+        let shell = shells.first().filter(|_| on.terminal != 0)?;
         if self.programs[at..]
             .iter()
             .any(|program| program.is_elsewhere)
         {
-            return false;
+            return None;
         }
         // A shell gives every command a job of its own, and the one that somebody waits for has the keyboard. Only what stands in `$(…)` stays
         // in the job of the shell itself, which is the first one in its terminal. A program that has turned into a shell isn't that.
@@ -597,9 +613,9 @@ impl Chain {
             || !is_own_job
             || shells.iter().any(|s| s.stat.terminal != on.terminal)
         {
-            return false;
+            return None;
         }
-        match self.end {
+        let is_there = match self.end {
             End::Desktop => {
                 matches!(rest, [terminal, manager]
                     if terminal.kind == Kind::Terminal
@@ -612,7 +628,8 @@ impl Chain {
             End::Console => rest.is_empty(),
             End::Ssh(from) => from.is_some() && rest.iter().all(|p| p.name.starts_with("sshd")),
             End::Background | End::Unknown => false,
-        }
+        };
+        is_there.then_some(shells)
     }
 
     /// Who wants something, for the sentence in a question, and the one that a longer permission is for: the outermost program that

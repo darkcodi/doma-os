@@ -2,7 +2,7 @@
 //! does.
 
 use crate::keeper::{Keeper, Key};
-use crate::kept::State;
+use crate::kept::{State, Vouched};
 use crate::look::Below;
 use crate::words;
 use doma_bus::{Error, STARTS};
@@ -59,19 +59,20 @@ pub fn judge() -> Judge {
             // systemd starts the balloons and the profile service. Their names alone prove nothing.
             let is_proven = chain.service_of_doma().is_some()
                 && doma_guard::is_proven(&bus, Bus::System, &sender).await;
-            Some(Caller::of(&chain, held, is_proven))
+            let typed = doma_guard::typed_part(&bus, &chain, &held).await;
+            Some(Caller::of(&chain, held, is_proven, typed))
         })
     })
 }
 
 impl Caller {
-    /// `is_proven`: if this is a service of Doma, then the connection is really its own.
-    pub fn of(chain: &Chain, held: OwnedFd, is_proven: bool) -> Caller {
+    /// `is_proven`: if this is a service of Doma, then the connection is really its own. `typed`: what `doma_guard::typed_part` says.
+    pub fn of(chain: &Chain, held: OwnedFd, is_proven: bool, typed: Option<&str>) -> Caller {
         let service = chain.service_of_doma().filter(|_| is_proven);
         Caller {
             user: chain.first().user,
             part: chain.part_of_doma().or(service).map(Into::into),
-            typed: chain.typed_part_of_doma() == Some("doma-starts"),
+            typed: typed == Some("doma-starts"),
             by: By::of(chain),
             held,
         }
@@ -349,6 +350,22 @@ impl Service {
             .filter_map(|path| Some(Below::of(Path::new(path.strip_prefix("~/")?))))
             .collect();
         self.run(move |keeper| keeper.declare(&paths)).await?;
+        self.changed(bus).await;
+        Ok(())
+    }
+
+    async fn vouch(
+        &self,
+        all: String,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> Result<(), Error> {
+        let _running = Running::new(&self.work);
+        if self.caller(bus, &header).await?.user != 0 {
+            return Err(Error::Denied("Only the guard says that.".into()));
+        }
+        let all: Vec<Vouched> = serde_json::from_str(&all).map_err(failed)?;
+        self.run(move |keeper| keeper.vouch(&all)).await?;
         self.changed(bus).await;
         Ok(())
     }

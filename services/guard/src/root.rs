@@ -1,7 +1,8 @@
 //! A program wants to be root.
 
 use crate::guard::{Guard, OF_THE_SYSTEM};
-use doma_guard::root::{Request, free};
+use crate::typed::Free;
+use doma_guard::root::Request;
 use doma_guard::{Answer, Entry, Kind, Question, Verdict, clean, command};
 use doma_who::Chain;
 use std::os::fd::OwnedFd;
@@ -11,16 +12,16 @@ use std::path::Path;
 const MINUTES: u32 = 15;
 
 impl Guard {
-    /// Decides about a command that is about to run as root. `asks` is called before somebody has to click.
+    /// Decides about a command that is about to run as root.
     pub async fn root(
         &self,
         request: &Request,
         chain: &Chain,
         who: OwnedFd,
-        asks: impl FnOnce(),
+        free: Free,
     ) -> Verdict {
         let question = question(request);
-        if let Some(answer) = request.free.or_else(|| free(chain)) {
+        if let Free::Yes(answer) = free {
             let mut by = self.by(chain);
             by.is_owner = answer == Answer::Typed;
             self.write(Entry {
@@ -37,8 +38,11 @@ impl Guard {
                 until: None,
             };
         }
-        asks();
-        self.ask(&question, chain, who).await
+        let changes = match free {
+            Free::Changed(changes) => changes,
+            _ => Vec::new(),
+        };
+        self.ask_about(&question, chain, who, changes).await
     }
 }
 

@@ -287,6 +287,25 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
         agent_says();
     };
     forgive();
+    // The file has erased itself, and could have put anything into any shell. So even what the owner types asks, until they say that the
+    // change was theirs.
+    machine().succeed("rm -f /home/amber/typed*");
+    machine().send_chars("sudo id -u >~/typed 2>&1; echo $? >~/typed-code\n");
+    machine().wait_until_succeeds_within(WINDOW, SOON);
+    // The first choice has the keyboard once nothing is gray any more, and somebody has just typed.
+    std::thread::sleep(Duration::from_secs(4));
+    press("tab");
+    press("down");
+    photo("05-changed");
+    answers("ret", None);
+    machine().wait_until_succeeds_within("grep '^0$' /home/amber/typed-code", SOON);
+    let said = machine().succeed("cat /home/amber/typed");
+    assert!(
+        said.contains("~/.bashrc has changed since you signed in."),
+        "{said}"
+    );
+    assert_eq!(types("sudo id -u"), (0, "0\n".into()));
+    assert!(!is_asked() && last()["answer"] == "typed");
     // Terminals that nobody types in, and chains that are cut off.
     for command in [
         "script -qec 'sudo id -u' /dev/null </dev/null",

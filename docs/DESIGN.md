@@ -146,9 +146,12 @@ When a program wants to run something as root, a window asks first. What you typ
 - **The bold sentence names the program that is behind it,** such as Claude Code, a script or a build script of a project, and not the shell in between. **Started by** has the whole way.
 - **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it. For `systemctl` and others, **What for** says in words what comes of it.
 - **Once** is chosen at the beginning. **Everything it starts, for 15 minutes** is for the program in the bold sentence, and ends early when that program ends.
+- **If you have typed it yourself** and the window comes anyway, it says *Your shell wants to run this as root*, and a line **Why** has the reason: *~/.bashrc has changed since you signed in.* In place of the 15 minutes, you can choose **From now on, because I have changed it myself**. Terminal says the same in one line while it waits.
 - **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
 - **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
 - **A key from Doma Keys, a project that starts something and a key in a commit** ask in a window of the same kind.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the line **Why**, and the choice that belongs to it)
 
 ### A key in a push
 
