@@ -131,7 +131,7 @@ impl Fake {
         std::thread::spawn(move || {
             // On a virtual screen, the part on the desktop may still be on its way.
             let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
-            while keys.world().desk.is_none() && std::time::Instant::now() < end {
+            while !keys.has_desk() && std::time::Instant::now() < end {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             keys.offer(offer)

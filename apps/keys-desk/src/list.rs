@@ -130,7 +130,7 @@ impl List {
         self.at = rows[(now + by).rem_euclid(count) as usize];
     }
 
-    pub fn window(&self, offer: &Offer) -> WindowSpec {
+    pub fn window(&self) -> WindowSpec {
         let edge = self.from_edge.into();
         let (sides, margins) = match self.is_above {
             true => (
@@ -153,8 +153,7 @@ impl List {
             keyboard: BarKeyboard::None,
             display: None,
         };
-        // Another list is another window, or a click for the old one could reach the next.
-        WindowSpec::bar(format!("list {}", offer.number), bar, Extent::Fit)
+        WindowSpec::bar(NAME, bar, Extent::Fit)
     }
 
     pub fn view(&self, offer: &Offer) -> View {
