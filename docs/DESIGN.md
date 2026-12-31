@@ -1435,7 +1435,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Restore** |
 | A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps*, *to install and remove apps*, *to take back what you have answered about an app*, *to let apps do more than now* | The confirmation prompt |
 
-**These came with [1Password](DOMA_KEYS.md#the-same-as-1password), and the owner hasn't seen them yet:**
+**These came with [1Password](DOMA_KEYS.md#the-same-as-1password).** The owner saw their windows in pictures on 31 December 2026 and left them as they are:
 
 | Words | Where |
 | --- | --- |
