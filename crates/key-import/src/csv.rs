@@ -68,6 +68,7 @@ const COLUMNS: &[(Column, &[&str])] = &[
             "totp",
             "otp",
             "otpsecret",
+            "otpurl",
             "one-time code",
         ],
     ),
@@ -392,6 +393,8 @@ mod tests {
             "url,username,password,totp,extra,name,grouping,fav\nhttps://npmjs.com,sam,pw,otpauth://totp/x?secret=JBSWY3DP,hi,npm,,0\n",
             // Proton Pass
             "type,name,url,email,username,password,note,totp,createTime,modifyTime,vault\nlogin,npm,https://npmjs.com,,sam,pw,hi,otpauth://totp/x?secret=JBSWY3DP,1700000000,1700000000,Personal\n",
+            // Dashlane
+            "username,username2,username3,title,password,note,url,category,otpUrl\nsam,,,npm,pw,hi,https://npmjs.com,,otpauth://totp/x?secret=JBSWY3DP\n",
             // With semicolons, as some spreadsheets write it again.
             "title;url;username;password;otpauth;notes\nnpm;https://npmjs.com;sam;pw;otpauth://totp/x?secret=JBSWY3DP;hi\n",
         ] {
