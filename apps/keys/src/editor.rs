@@ -99,6 +99,8 @@ pub struct Editor {
     /// For a new SSH key: the service makes one, and nobody ever sees it.
     makes: bool,
     problem: Option<(Option<u32>, String)>,
+    /// Why the service can't keep what is half typed.
+    not_kept: Option<String>,
     /// The service is at work, and nothing can be typed.
     pub saving: bool,
     /// Another entry has the same origin and another value.
@@ -292,6 +294,7 @@ impl Editor {
             use_: 0,
             makes: false,
             problem: None,
+            not_kept: None,
             saving: false,
             replaces: false,
             waits: BTreeSet::new(),
@@ -578,6 +581,15 @@ impl Editor {
         self.makes = false;
         self.lines.retain(|line| line.base != field::PRIVATE_KEY);
         self.refused(why);
+    }
+
+    /// The service has sealed what is half typed, or it can't.
+    pub fn is_kept(&mut self, kept: Result<(), Refusal>) {
+        self.not_kept = match kept {
+            Err(Refusal::Other(why)) => Some(why),
+            // While it is locked or gone, the main window says so.
+            _ => None,
+        };
     }
 
     /// Nobody sees a secret in here any more, and what was typed stays.
@@ -1210,7 +1222,11 @@ impl Editor {
             _ => row([split_button(ADD, "Add").disabled(self.saving)]),
         };
         let more = more.gap(6.0).margins(8.0, 0.0, 0.0, sizes.label + 8.0);
-        let problem = self.problem.as_ref().map_or("", |(_, why)| why.as_str());
+        let problem = match (&self.problem, &self.not_kept) {
+            (Some((_, why)), _) => why.clone(),
+            (None, Some(why)) => format!("If the screen locks now, this is lost. {why}"),
+            _ => String::new(),
+        };
         let is_long = self.kind == Kind::Note;
         let foot = [
             button(

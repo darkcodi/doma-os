@@ -614,3 +614,29 @@ fn a_project_that_moves_is_found_in_its_new_folder() {
     );
     assert_eq!(text(&world, &id, field::FOLDER), "/home/sam/Projects/blog");
 }
+
+/// The same folder is the same project. It gets the new values, and somebody has to see where they went.
+#[test]
+fn a_project_that_is_there_already_shows() {
+    let world = World::of_the_pictures();
+    let blog = doma_keys::NewEntry::project(
+        "blog",
+        "/home/sam/blog",
+        [("PORT".to_owned(), Secret::new("80"))],
+    );
+    let id = world.keys.add(blog);
+    let mut app = world.open();
+    app.click("keys.place.note");
+    app.wait();
+    new(&mut app, "project");
+    app.type_text("My blog");
+    write(&mut app, "keys.editor.folder", "/home/sam/blog");
+    *app.clipboard() = "API_KEY=made-up\n".into();
+    app.click("keys.editor.paste-env");
+    app.wait();
+    save(&mut app);
+    assert_eq!(text(&world, &id, "env/API_KEY"), "made-up");
+    assert_eq!(text(&world, &id, "env/PORT"), "80");
+    app.activate_window(MAIN);
+    assert_eq!(app.node("keys.title").name, "blog");
+}

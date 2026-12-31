@@ -127,6 +127,7 @@ fn without_a_guard_nobody_says_that_nothing_was_used() {
             "No program is allowed",
             "Nothing allowed",
             "0 uses",
+            "0 permissions",
         ] {
             assert!(!said.contains(wrong), "{place}: {wrong}");
         }
@@ -318,4 +319,30 @@ fn a_service_that_nobody_here_understands_has_a_way_out() {
     picture(&mut app, MAIN, "unread");
     assert!(app.has("keys.refresh") && app.has("keys.problem"));
     assert_eq!(app.windows().len(), 1);
+    assert_eq!(app.node("keys.status").name, "");
+}
+
+/// The docs say that it is there again after the screen was locked, and with a full disk it won't be.
+#[test]
+fn what_cant_be_kept_is_said_while_somebody_types() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    app.click("keys.new");
+    app.click("keys.new.note");
+    app.activate_window(WINDOW);
+    world.keys.has_a_full_disk(true);
+    app.type_text("Diary");
+    app.pass(Duration::from_secs(4));
+    app.wait_until("it says so", |app| {
+        let problem = app.node("keys.editor.problem").name;
+        problem.starts_with("If the screen locks now, this is lost.") && problem.contains("full")
+    });
+    picture(&mut app, WINDOW, "editor-not-kept");
+    // It goes on, and once there is room again, nothing is said any more.
+    world.keys.has_a_full_disk(false);
+    app.type_text(" of Sam");
+    app.pass(Duration::from_secs(4));
+    app.wait();
+    assert_eq!(app.node("keys.editor.problem").name, "");
+    assert!(!world.draft().is_empty());
 }

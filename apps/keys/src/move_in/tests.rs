@@ -144,6 +144,8 @@ fn before_the_words_the_file_stays_and_the_button_leads_to_them() {
     app.wait_until("it is in", |app| app.has("move-in.words"));
     picture(&mut app, "move-in-waits");
     assert!(app.node("move-in.about").name.contains("24 words"));
+    app.click("move-in.words");
+    app.wait_until("they are asked for", |app| app.active_window() == "words");
 }
 
 /// Two keys with a passphrase each, and somebody types the one of the second.

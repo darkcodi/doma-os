@@ -356,7 +356,7 @@ impl Import {
     fn close(&self, cx: &mut Cx<Msg>) -> Stays {
         let is_new = self.done.as_ref().is_some_and(|done| done.new > 0);
         if is_new && self.status.travel == Travel::NoWords {
-            part::go_to(cx, Place::page(window::Page::Computers));
+            part::words(cx);
         }
         Stays::Closes
     }

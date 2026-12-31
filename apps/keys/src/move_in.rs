@@ -7,7 +7,6 @@ use crate::part::{self, Msg, Part, Stays};
 use crate::view::MAIN;
 use doma_guard::clean;
 use doma_key_programs::move_in;
-use doma_keys::window::{Page, Place};
 use doma_keys::{Client, Secret};
 use doma_toolkit::Part as Ground;
 use doma_toolkit::*;
@@ -359,7 +358,7 @@ impl Part for MoveIn {
                 self.next(cx);
             }
             ("move-in.words", What::Activate) => {
-                part::go_to(cx, Place::page(Page::Computers));
+                part::words(cx);
                 return Stays::Closes;
             }
             (id, What::Change(Value::Bool(on))) => {

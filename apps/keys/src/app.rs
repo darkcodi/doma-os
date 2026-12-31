@@ -106,6 +106,8 @@ pub enum Own {
     /// A new SSH key is there, and what belongs to it isn't.
     HalfMade(Id, Refusal),
     KeepDraft(u64),
+    /// Whether what is half typed is sealed now.
+    KeptDraft(Result<(), Refusal>),
     Draft(Result<Secret, Refusal>),
 }
 
@@ -572,6 +574,10 @@ impl Keys {
     }
 
     pub(crate) fn status_words(&self) -> String {
+        // Nobody knows how many there are.
+        if !self.has_read || self.place == Where::Allowed && self.guarded.is_none() {
+            return String::new();
+        }
         match self.place {
             Where::Log => log::status(self),
             Where::Allowed => pieces(self.allowed.len(), "permission"),
@@ -839,7 +845,7 @@ impl Keys {
     fn keep_draft(&mut self, cx: &mut Cx<Msg>) {
         let draft = self.editor.as_ref().and_then(Editor::draft);
         own(cx, Request::KeepDraft { draft }, |answer| {
-            Own::Did("", expect_none(answer))
+            Own::KeptDraft(expect_none(answer))
         });
     }
 
@@ -1295,6 +1301,7 @@ impl Keys {
     }
 
     fn saved(&mut self, saved: Result<Option<(Id, bool)>, Refusal>, cx: &mut Cx<Msg>) {
+        let was_new = self.editor.as_ref().is_some_and(|it| it.id().is_none());
         match saved {
             Ok(saved) => {
                 if self.quits {
@@ -1302,14 +1309,15 @@ impl Keys {
                 }
                 self.drop_draft(cx);
                 if let Some((id, is_new)) = saved {
-                    // It isn't in the list yet, and may not fit what is typed under **Find**.
-                    if is_new {
+                    // It isn't in the list yet, and may not fit what is typed under **Find**. A new one can also have joined another one
+                    // from the same place.
+                    if was_new {
                         self.turn_to(Where::All);
-                        let mut there = self.rows.iter().filter(|row| row.deleted.is_none());
-                        // From the second one on, the yellow line says it.
-                        if there.all(|row| row.id == id) {
-                            self.lead_to_the_words(cx);
-                        }
+                    }
+                    let mut there = self.rows.iter().filter(|row| row.deleted.is_none());
+                    // From the second one on, the yellow line says it.
+                    if is_new && there.all(|row| row.id == id) {
+                        self.lead_to_the_words(cx);
                     }
                     self.wants = Some(id);
                 }
@@ -1919,7 +1927,7 @@ impl Keys {
                     // The entries are more important, and they are there.
                     Err(why) => {
                         tracing::warn!("The log can't be read: {why}");
-                        self.guard_problem = Some(why).filter(|_| self.is_open());
+                        self.guard_problem = self.is_open().then_some(why);
                     }
                 }
                 // An agent that works makes many lines. They come once a second at most.
@@ -1965,6 +1973,11 @@ impl Keys {
             Own::KeepDraft(typed) => {
                 if typed == self.typed && self.editor.is_some() {
                     self.keep_draft(cx);
+                }
+            }
+            Own::KeptDraft(kept) => {
+                if let Some(editor) = &mut self.editor {
+                    editor.is_kept(kept);
                 }
             }
             Own::Draft(draft) => {
@@ -2153,6 +2166,8 @@ impl App for Keys {
             }
 
             Msg::GoTo(place) => self.go(place, cx),
+            Msg::Words if self.is_open() => self.open_part(crate::words::open(), cx),
+            Msg::Words => {}
             // It was locked meanwhile.
             Msg::Made(_) if !self.may_show() => {}
             Msg::Made(password) => {

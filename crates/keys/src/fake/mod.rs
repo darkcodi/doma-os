@@ -1297,6 +1297,9 @@ impl Core for Fake {
                 world.ignored.extend(hints);
             }
             Request::KeepDraft { draft } => {
+                if draft.is_some() {
+                    world.has_room()?;
+                }
                 world.draft = draft;
                 world.drafts += 1;
             }
