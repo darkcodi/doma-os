@@ -353,13 +353,17 @@ fn the_sockets_answer_the_right_ones() {
     let events = Client::at(&at("owner")).unwrap().watch().unwrap();
     // PAM has waited for 3 seconds and doesn't any more. The password still counts.
     let mut hurried = UnixStream::connect(at("sign-in")).unwrap();
-    hurried.write_all(b"signed-in sam\namber").unwrap();
+    hurried.write_all(b"signed-in sam\namber\0").unwrap();
     drop(hurried);
     let mut states = events.filter_map(|event| match event {
         Event::Status(status) => Some(status.state),
         _ => None,
     });
     assert!(states.any(|state| state == State::Open));
+    // The zero at the end, which only PAM sends, is no part of it.
+    service.lock();
+    let typer = doma_keys_service::service::Typer::Window;
+    assert_eq!(service.unlock(typer, b"amber"), State::Open);
     // This test isn't a part of Doma, and the made-up guard says so.
     assert_eq!(program.rows(), Err(Refusal::NotForYou));
     let password = program.unlock("amber".into());
