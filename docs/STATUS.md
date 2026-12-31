@@ -78,6 +78,8 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | --- | --- |
 | `sudo`, `systemctl` and `run0` from a program wait for a click, and what is typed in Terminal runs at once. The 15 minutes end with the program. Many ways around it end with the window or a no, among them a click without a mouse, a terminal that the program opens itself and a program that turns into a part of Doma. Without the guard, the owner still gets root | `vm-guard`, passes |
 | After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | `vm-starts`, passes |
+| The computer starts with all of it, no part has failed, and the menu before the start works with its new pictures | `vm-system` and `vm-boot-menu`, pass |
+| With this kernel, on Btrfs and ext4, a protected file stays closed on every way that we could think of. It also stays closed while the guard crashes or is replaced, and a single file that is written anew is protected again | `crates/protected/tests/kernel` and `services/guard/tests/kernel.rs` in a small virtual machine, pass |
 | Going to a project from an archive asks before its hook starts with Claude Code. In the same Terminal, a push with a key in it asks and stops, and a paste from the internet asks in a tab that is root. All three have the settings of the real modules | By hand, on a virtual screen, with a made-up root and a folder in place of GitHub. The case `terminal.questions` has the two about Git |
 | Something that was put away, a known hole, a refused build script and keys in files speak in the same minute. One balloon follows the other, and each button does its work | The case `notifications.security` |
 | The first day with Doma Keys: the words of a paper, a token of Cargo, a key of AWS and a `.env` move in, no copy is left, a program gets a value after a click, and the lock closes it. The service, the guard and the windows are the real ones | The case `keys.first-day`. Moving an SSH key in at a real `sshd`, and a push with it: by hand |
@@ -97,7 +99,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 - **History,** there and back while the desktop runs. A version that doesn't start gives way to the one before.
 - **Getting everything back** from your private repository, in the installer or at the first sign-in: apps, settings, files, and secrets with the recovery key.
 - **Installing** from an image without a network, with an encrypted disk.
-- **Choosing where Doma comes from** in System Properties: official releases, the main branch, a fork or a folder. The ThinkPad went from 0.1.0 to the main branch that way, with finished programs from GitHub. Doma tells an official release from a fork with the same number.
+- **Choosing where Doma comes from** in Doma Update: official releases, the main branch, a fork or a folder. The ThinkPad went from 0.1.0 to the main branch, with finished programs from GitHub, when the choice was still in System Properties. Doma tells an official release from a fork with the same number.
 - **Several displays,** each with its own scale: `Super+P` with its list, windows and files that are dragged across, and windows on half of the screen.
 - **Printing** from Notepad, Paint and Picture Viewer, on paper or into a PDF file, also with a printer that needs a driver.
 - **Services, Device Manager, Event Viewer and Task Manager,** and My Computer with every disk and how full it is.
@@ -120,7 +122,7 @@ All of these work with made-up devices or services.
 | [Halves of the screen](DESIGN.md#windows) | A real mouse or touchpad against the edge of a real monitor |
 | [Printers](DESIGN.md#printers) and [the print window](DESIGN.md#the-print-window) | Paper. How Doma's font looks in print, whether margins, both sides, landscape and colors come out as the window shows them, and what a real printer says when it has no paper or is switched off |
 | A printer that needs a driver | A real Brother, Samsung or Epson: whether a page comes out right, what it says about itself over USB and in the network, and how long **Install** takes |
-| [Keys in your files](DESIGN.md#keys-in-your-files) | A look at a home folder that somebody has used for years: how long it takes, how many of the keys are none, and which are missing. After a move: `cargo publish`, the commands of AWS, Docker, Git and `gh`, and `ssh`, each with a real account |
+| [Keys in your files](DESIGN.md#keys-in-your-files) | A look at a home folder that somebody has used for years: how long it takes, how many of the keys are none, and which are missing. After a move: `cargo publish`, the commands of AWS, Docker, Podman, Git and `gh`, `npm`, `twine` and `ssh`, each with a real account |
 | [The same as 1Password](DOMA_KEYS.md#the-same-as-1password), through its app | All of it with the real app: whether it takes a connection that one program makes and another one uses, what it calls Doma in its question, what it says after a no and after a lock, how long a look takes with hundreds of entries, and [whether a passkey survives a new password](DOMA_KEYS.md#the-trial-with-a-login-that-nobody-needs). The window, the balloon and the list in Firefox were only tried with made-up accounts, never with a real one or a real 1Password from Software |
 | The same without the app, with 1Password's own program `op` | A sign-in at a real account, above all the code that it asks for on a new computer, what a real server says to a wrong password and to too many requests, how it names who may write to a vault, and a service account. The real `op` has only talked to a server that we made up |
 | [Services](DESIGN.md#services) | Stopping a service of a real Doma computer, or turning one off for good. Some may show up as added by you although NixOS brought them: then they are missing in `crates/units/services.toml` |
@@ -151,10 +153,8 @@ All of these work with made-up devices or services.
 | [SSH and Git with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A push to GitHub with your own key, your keys moving out of `~/.ssh`, signed commits on GitHub, and how often the window comes on a day with several agents |
 | [Logins in Firefox](DOMA_KEYS.md#firefox) | The add-on in your own Firefox, once Mozilla has signed it. Real websites: whether the list opens at their fields and fills them in, and whether the balloon comes after a sign-in, and not after a wrong password |
 | [Doma Keys at the sign-in](DOMA_KEYS.md#sign-in-lock-sign-out) | A real laptop: the time that the sign-in takes, sleep with the lid closed, two accounts, and the update of a computer with passwords from years. Whether Chromium, Signal and Mail find theirs again |
-| [The same as 1Password](DOMA_KEYS.md#the-same-as-1password) | A real account, and the real app: whether it takes the connection, what it asks, how long a look takes, and whether a passkey survives a new password |
 | [Doma Keys on two computers](DOMA_KEYS.md#the-24-words) | Two real ones with the real GitHub, a new computer from the real image with the 24 words, and a lost one |
 | [Passkeys](DOMA_KEYS.md#passkeys) | Any real website |
-| [Keys that lie around](SECURITY.md#keys-that-lie-around) | A real home folder, and AWS, Docker, Podman, npm and `twine` with a key that has moved |
 | [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |
 
 ## The checks
@@ -216,9 +216,10 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | M8: New laptop, same desktop | Works in a VM. Tests 20 and 28 are open in part |
 | M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch works with a script (`vm-from-linux`). Nobody has started Doma with the app on a real computer, and the demo isn't started |
 | M10: Loose ends | Begun. The hours of the night light are in Control Panel, and what happens when nobody is there works on virtual screens |
-| M11: Apps without a build | Built for version 0.3.0, and [only tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
+| M11: Apps without a build | Out since version 0.2.4, and [tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |
 | M13: Apps that ask | Built, and [not seen by the owner yet](#apps-that-ask) |
+| M14: Your keys and root | Built, and [not on a real computer yet](#twelve-pieces-of-security). Mozilla hasn't signed the add-on for Firefox |
 
 The first measurements, with a release build on a virtual screen of 5120 × 2160: all of Doma's programs together keep 11 MiB after sign-in and 24 MiB with four windows, and the compositor 4.5 MiB. The [budgets](PERFORMANCE.md#budgets) are 200 and 50.
 
@@ -229,6 +230,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **A VM that shows no window.** That was so in 2 of about 130 starts, on a busy disk, and nobody knows why.
 - **A newer key of Flathub.** The one in Doma ends on 14 June 2027. A Doma from before then can't get anything from Flathub afterwards, so a release has to bring the next one in time.
+- **Doma Keys in the normal Firefox.** [Mozilla has to sign the add-on](DEVELOPMENT.md#the-add-on-of-doma-keys) first, and only the owner can start that.
 - **The newest `zbus`.** With the one in Doma, a program that already runs on your computer can cut a service of Doma off from D-Bus with a single message (RUSTSEC-2026-0724 and -0740). It can't read or change anything that way. The repaired version is from 29 December 2026 and has much new code, so Doma waits until 5 January 2027, in case something is wrong with it.
 - **Reading the controls of third-party apps.**
 - **Some printers.** Doma has four drivers. A printer that needs another one says so in **Add Printer**.
@@ -245,7 +247,7 @@ None of these is dangerous. They come before version 0.3.0:
 - **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
 - **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
-- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-firefox`, `vm-stock`, `vm-from-linux`, `vm-power-cut` and `vm-desktop`. The whole suite runs before version 0.3.0.
+- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-firefox`, `vm-stock`, `vm-from-linux`, `vm-power-cut` and `vm-desktop`. The whole suite runs before version 0.3.0, once the owner allows it.
 
 ### Found while 0.2.3 was tested
 

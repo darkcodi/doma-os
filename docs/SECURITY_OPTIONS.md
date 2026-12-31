@@ -1,23 +1,23 @@
 # Twelve ways to make Doma safer
 
-**The owner chose these twelve on 30 December 2026,** for version 0.3.0. The table says which of them are built. With all of them, a bad crate or a confused agent can't open your keys and can't become root without your click.
+**The owner chose these twelve on 30 December 2026, and all of them are built,** for version 0.3.0. With them, a bad crate or a confused agent can't open your keys and can't become root without your click. No real computer has run them yet. [Status](STATUS.md#twelve-pieces-of-security) says what was seen so far.
 
-"We" are the agents that wrote this, and "you" is whoever uses Doma. Where a piece is built, its pictures are of the real windows. The others are drafts with made-up content, which Doma's own code drew. How security works in Doma so far is in [Security](SECURITY.md).
+"We" are the agents that wrote this, and "you" is whoever uses Doma. The pictures are of the real windows, with made-up content. Only the window Packages in [C](#c-no-crate-younger-than-7-days) is a draft, because it isn't built. The hours are what we expected before the work began. How security works in Doma as a whole is in [Security](SECURITY.md).
 
-| | Piece | Agent-hours | When | Today |
-| --- | --- | ---: | --- | --- |
-| A | [Protected files](#a-protected-files) | 12 | First night | Built |
-| B | [A window for `sudo`](#b-a-window-for-sudo) | 6 | First night | Built |
-| C | [No crate younger than 7 days](#c-no-crate-younger-than-7-days) | 1 | First night | Built |
-| E | [A daily look for known holes](#e-a-daily-look-for-known-holes) | 2 | First night | Built |
-| G | [Nothing starts by itself](#g-nothing-starts-by-itself) | 3 | First night | Built |
-| H | [A project that starts things](#h-a-project-that-starts-things) | 3 | First night | Built |
-| K | [A question before a risky paste](#k-a-question-before-a-risky-paste) | 1 | First night | Built |
-| L | [A key in a commit](#l-a-key-in-a-commit) | 1.5 | First night | Built |
-| O | [A tab that shows root](#o-a-tab-that-shows-root) | 2 | First night | Built |
-| F | [Doma Keys](#f-doma-keys) | 35 | Second night | Built |
-| J | [Was I hit?](#j-was-i-hit) | 3 | Second night | Built |
-| Q | [Keys that lie around](#q-keys-that-lie-around) | 5 | Second night | Built in part |
+| | Piece | Agent-hours | When |
+| --- | --- | ---: | --- |
+| A | [Protected files](#a-protected-files) | 12 | First night |
+| B | [A window for `sudo`](#b-a-window-for-sudo) | 6 | First night |
+| C | [No crate younger than 7 days](#c-no-crate-younger-than-7-days) | 1 | First night |
+| E | [A daily look for known holes](#e-a-daily-look-for-known-holes) | 2 | First night |
+| G | [Nothing starts by itself](#g-nothing-starts-by-itself) | 3 | First night |
+| H | [A project that starts things](#h-a-project-that-starts-things) | 3 | First night |
+| K | [A question before a risky paste](#k-a-question-before-a-risky-paste) | 1 | First night |
+| L | [A key in a commit](#l-a-key-in-a-commit) | 1.5 | First night |
+| O | [A tab that shows root](#o-a-tab-that-shows-root) | 2 | First night |
+| F | [Doma Keys](#f-doma-keys) | 35 | Second night |
+| J | [Was I hit?](#j-was-i-hit) | 3 | Second night |
+| Q | [Keys that lie around](#q-keys-that-lie-around) | 5 | Second night |
 
 The letters are from the longer first list, so some are missing.
 
@@ -49,7 +49,7 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 - **You notice:** A balloon when a program is refused.
 - **For:** The strongest piece here. It covers every program on the PC, however it was started, also what you start yourself in an open tab. A bad `build.rs` can't open your keys. Agents and builds work as they do today, because your projects stay open to all.
 - **Against:** An allowed program can be used by others. An agent can't read your SSH key, but it can still run `git push`, and `gh auth token` simply prints the GitHub token. Only [F](#f-doma-keys) closes that. What you haven't protected stays open, such as an old `.env` in a project. [Q](#q-keys-that-lie-around) finds those. A program that is root gets around it, so it needs [B](#b-a-window-for-sudo).
-- **The hours:** A rough guess, because nobody has tried it: a small part of Doma has to run as root and answer the kernel each time somebody opens a protected file. The passwords of apps come over the message bus and need a check of their own.
+- **The hours:** A rough guess, because nobody had tried it: a small part of Doma has to run as root and answer the kernel each time somebody opens a protected file. The passwords of apps come over the message bus and need a check of their own.
 - **What turned out differently:** The GitHub token is in `~/.config/gh`, and not in the keyring. The passwords of apps are closed only together with [Doma Keys](#f-doma-keys), which gives each of them only to the app that saved it. Shells, `git` and the like can only be allowed for 4 hours, because every program can use them. The kernel decides alone, so nothing waits for an answer.
 - **Before:** The first version of A was the other way round, a wall around a few programs that were named. The owner wanted a list of those that are allowed.
 
@@ -193,10 +193,10 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 - **For:** It can replace 1Password on your computers, and takes over what you have there. `git push` and Git signing use a key without ever seeing it. It also closes what [A](#a-protected-files) leaves open: no program uses a key without your click.
 - **Against:** There is no app for the phone, so there you still need 1Password. Passkeys aren't in 1Password's export, so you make them anew on each site. Mozilla has to sign each version of the add-on, which needs an account of the owner. A program that needs a token itself, such as `cargo publish`, still sees it.
 - **Order:** It needs [B](#b-a-window-for-sudo), because root can open everything.
-- **The hours:** We expect about 22,000 lines. Mail was built at about 900 lines an hour, which makes 25 hours, and 10 more are for attacks and for joining the parts. One of us says 89. Five agents side by side need about 10 hours for it.
-- **Unless the owner says otherwise:** The entries travel encrypted through your profile repository, and only if it is private. SSH keys go on working while the screen is locked, as long as a permission runs, so agents can work at night. The add-on fills in only after your click.
+- **The hours:** We expected about 22,000 lines. Mail was built at about 900 lines an hour, which makes 25 hours, and 10 more were for attacks and for joining the parts. One of us said 89. It came to about 93,000 lines with its tests, and 17,000 of those are for 1Password alone.
+- **What we decided:** The entries travel encrypted through your profile repository, and only if it is private. SSH keys go on working while the screen is locked, as long as a permission runs, so agents can work at night. The add-on fills in only after your click.
 - **Instead of oo7:** Doma Keys also keeps the passwords of apps, which [oo7](https://github.com/linux-credentials/oo7) did before. It [takes them over](DOMA_KEYS.md#sign-in-lock-sign-out) at the first sign-in. The owner decided it on 30 December 2026.
-- **With A:** [Protected files](#a-protected-files) stays standalone, as the owner decided on 30 December 2026. It protects more than keys and works also while Doma Keys is locked. The two share one log, the list **Allowed now** and the window that asks. Once Doma Keys is there, your SSH keys and the GitHub token move into it.
+- **With A:** [Protected files](#a-protected-files) stays standalone, as the owner decided on 30 December 2026. It protects more than keys and works also while Doma Keys is locked. The two share one log, the list **Allowed now** and the window that asks. Your SSH keys and the GitHub token can move into Doma Keys.
 - **What turned out differently:** The owner asked for a version that stays the same as [1Password](DOMA_KEYS.md#the-same-as-1password), so 1Password stays on the phone, and Doma follows it. The list in Firefox has a first line, *For shop.example*. Until the 24 words are typed, no key leaves its file. A token of `gh` that ends after some hours can't move. Mozilla hasn't signed the add-on yet, so Firefox doesn't have it.
 
 ### J. Was I hit?
