@@ -72,6 +72,11 @@ pub struct Times {
     pub desk: Duration,
     /// How long the password of a sign-in stays, for what is in oo7's files.
     pub password: Duration,
+    /// After the last session. PAM hands over the password before logind knows of the session that belongs to it, and the one from before can
+    /// end just then.
+    pub ended: Duration,
+    /// Somebody has opened it, and no session has come: PAM has said yes, and the session couldn't start.
+    pub no_session: Duration,
     /// What a wrong password costs after three of them. Each further one takes twice as long, up to [`Times::LONGEST_WAIT`] of these.
     pub wrong: Duration,
 }
@@ -86,6 +91,8 @@ impl Default for Times {
             drafts: Duration::from_secs(1),
             desk: Duration::from_secs(10),
             password: Duration::from_secs(120),
+            ended: Duration::from_secs(3),
+            no_session: Duration::from_secs(120),
             wrong: Duration::from_millis(500),
         }
     }
