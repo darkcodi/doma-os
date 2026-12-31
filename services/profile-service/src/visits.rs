@@ -219,6 +219,14 @@ fn needs_restart(places: &Places, system: &Path) -> bool {
     compare_systems(&here, system).map_or(true, |reasons| !reasons.is_empty())
 }
 
+/// Whether a system has the part of Doma Keys that programs ask, for example with `ssh`.
+fn has_doma_keys(system: &Path) -> bool {
+    system
+        .join("etc/systemd/system/doma-keys-ssh.socket")
+        .symlink_metadata()
+        .is_ok()
+}
+
 /// What going to a version would change here.
 pub fn compare(service: &Service, version: &str) -> Result<Visit> {
     let writer = service.write()?;
@@ -234,6 +242,13 @@ pub fn compare(service: &Service, version: &str) -> Result<Visit> {
         let leads = laid.leads();
         let (places, id) = (&service.places, visit.version.id.clone());
         visit.version.reach = present.reach(places, &id, &leads);
+        // Nobody knows it of one that isn't on the disk any more, unless the setup says so.
+        let ready = present.ready(places, &id, &leads);
+        let is_off = !laid.loaded.setup.security.doma_keys;
+        visit.leaves_doma_keys = has_doma_keys(&places.system)
+            && (is_off || ready.is_some_and(|ready| {
+                ready.system.exists() && !has_doma_keys(&ready.system)
+            }));
         if visit.version.reach == Reach::Restart
             && let Some(ready) = present.ready(places, &id, &leads)
         {

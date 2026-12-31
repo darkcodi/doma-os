@@ -5,10 +5,10 @@
 use doma_desktop::Node;
 use doma_guard::Answer;
 use doma_keys::fake::{Fake, content};
-use doma_keys::{Inside, Role, Travel, Why};
+use doma_keys::{Inside, NewEntry, Role, Secret, Travel, Why, field, github};
 use doma_keys_app::part::{self, Msg, Part, Stays};
 use doma_keys_app::profile::{self, Own, Profile, Took};
-use doma_keys_app::{computers, words};
+use doma_keys_app::{back, computers, words};
 use doma_toolkit::*;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -453,4 +453,78 @@ fn it_says_why_nothing_leaves() {
     stage.keys.set_state(doma_keys::State::Locked);
     stage.hears();
     assert_eq!(stage.says("computers.state"), "Doma Keys is locked.");
+}
+
+/// Everything that has moved in goes back, also what a move has changed in the settings of `gh` and Cargo, and nothing is written over.
+#[test]
+fn everything_goes_back_to_where_it_was() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let path = |name: &str| home.path().join(name);
+    let keys = Fake::new();
+    let secret = |text: &str| Secret::new(text);
+    let project = home.path().join("Projects/shop");
+    std::fs::create_dir_all(&project).unwrap();
+    let env = project.join(".env");
+    std::fs::write(&env, "DATABASE_URL=doma://shop/DATABASE_URL\n# mine\n").unwrap();
+    keys.add(
+        NewEntry::ssh_key("PC", secret("made-up private key\n"))
+            .with(field::PUBLIC_KEY, "ssh-ed25519 AAAA sam@pc")
+            .moved_from("~/.ssh/id_ed25519"),
+    );
+    keys.add(
+        NewEntry::ssh_key("Server", secret("another one\n")).moved_from("~/.ssh/server"),
+    );
+    keys.add(
+        NewEntry::token("gh", github::TOKEN, "github.com", secret("gho_madeup"))
+            .with(field::USER, "sam")
+            .moved_from("~/.config/gh/hosts.yml"),
+    );
+    keys.add(
+        NewEntry::project(
+            "shop",
+            &project.display().to_string(),
+            [("DATABASE_URL".to_owned(), secret("postgres://made-up"))],
+        )
+        .moved_from("~/Projects/shop/.env"),
+    );
+    // Made here, so it was in no file. And a path that leads out of everything is nobody's.
+    keys.add(NewEntry::ssh_key("New", secret("made here")));
+    keys.add(NewEntry::ssh_key("Odd", secret("x")).moved_from("~/../../etc/passwd"));
+    // Somebody has made another key with this name meanwhile.
+    std::fs::create_dir(path(".ssh")).unwrap();
+    std::fs::write(path(".ssh/server"), "of today").unwrap();
+
+    back::at_home(home.path());
+    let mut stage = stage(keys, None, back::open);
+    let said = stage.all_words("back");
+    for name in ["PC", "Server", "gh", "shop"] {
+        assert!(said.contains(name), "{name}: {said}");
+    }
+    assert!(!said.contains("New\n") && !said.contains("Odd"), "{said}");
+    stage.picture("back", "f-7-back");
+    stage.click("back.begin");
+    let said = stage.all_words("back");
+    assert!(said.contains("Not everything could go back"), "{said}");
+    assert!(said.contains("Server: Another file has this name now"), "{said}");
+    stage.picture("back", "f-7-back-done");
+
+    let read = |name: &str| std::fs::read_to_string(path(name)).unwrap();
+    assert_eq!(read(".ssh/id_ed25519"), "made-up private key\n");
+    assert_eq!(read(".ssh/id_ed25519.pub"), "ssh-ed25519 AAAA sam@pc\n");
+    let mode = path(".ssh/id_ed25519").metadata().unwrap().permissions();
+    assert_eq!(mode.mode() & 0o777, 0o600);
+    assert_eq!(read(".ssh/server"), "of today");
+    assert!(read(".config/gh/hosts.yml").contains("gho_madeup"));
+    let env = std::fs::read_to_string(env).unwrap();
+    assert!(env.contains("postgres://made-up") && env.contains("# mine"), "{env}");
+    // No value is in the window.
+    for value in ["made-up private key", "gho_madeup", "postgres://made-up"] {
+        assert!(!said.contains(value), "{said}");
+    }
+    // Everything is still in Doma Keys, and the second time there is nothing left to do.
+    let mut again = self::stage(stage.keys.clone(), None, back::open);
+    again.click("back.begin");
+    let said = again.all_words("back");
+    assert_eq!(said.matches("Was there already").count(), 3, "{said}");
 }

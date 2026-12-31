@@ -73,12 +73,13 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 ### The 24 words
 
-The first sign-in makes Doma Keys by itself, without a question. But until you have typed the 24 words, your entries are only on this computer, and one forgotten password would lose them. So the first key, import or login that you put in leads to the words. **Until they are typed, no file goes:** an SSH key that moves in also stays in its old file, and the window says so. **Tools › Computers…** takes the words of the paper that you have from your [recovery key](SECURITY.md#secrets), so there is one paper for everything.
+The first sign-in makes Doma Keys by itself, without a question. But until you have typed the 24 words, your entries are only on this computer, and one forgotten password would lose them. So the first key, import or login that you put in leads to the words. **Until they are typed, no file goes:** an SSH key that moves in also stays in its old file, and the window says so. **Tools › Computers…** takes the words of the paper that you have from your [recovery key](SECURITY.md#secrets), and makes new ones if you have none. **There is one paper for everything:** whichever words you type here also become the recovery key of your profile. Earlier versions in your repository still need the paper from before, and the window says so. A paper has a mark such as *7C42 9B16 D830*, so you can tell two of them apart.
 
 - **A second computer** needs the words, or a yes on the first one, where both show the same 12 digits.
-- **A lost computer:** **Remove** makes a new key. The lost one can read nothing that comes after that. **To look at** first asks you to take its SSH key away at GitHub, and then lists the passwords to change, the important ones first. It can't make the lost computer forget what it has. If its disk is encrypted and it was off, nobody can read them, and one click says so for all.
-- **A new computer** shows whose entries it has found, when they were written, and which computers are in there: *Are these all yours?*
-- **Both are lost:** a new computer needs the words and the address of your repository. For that, the setup offers a button that lets the words read the repository at GitHub. **Whoever finds the paper with the address on it has everything.** You can leave the address out and remember it.
+- **A lost computer:** **Remove** makes a new key. The lost one can read nothing that comes after that. **To look at** first asks you to take its SSH key away at GitHub, which Doma can do itself if the token of `gh` is in Doma Keys, and then lists the passwords to change, the important ones first. It can't make the lost computer forget what it has. If its disk is encrypted and it was off, nobody can read them, and one click says so for all.
+- **A new computer** shows whose entries it has found, when they were written, and which computers are in there: *Are these all yours?* If it has the name of a computer in there, it takes the place of that one, and a box says that the other one was lost or stolen.
+- **Both are lost:** a new computer needs the words and the address of your repository. After you have typed the words for the first time, **Let the paper find your repository** lets them read it at GitHub. The [setup](INSTALLER.md) has a field for them right below the address: they open the repository, the passwords of your profile and Doma Keys, all with one typing. **Whoever finds the paper with the address on it has everything.** You can leave the address out and remember it.
+- **The paper is lost, or somebody has seen it:** **Make new words…** in the same window. The old words then open nothing that comes afterwards.
 
 If your repository can be read by everybody, nothing leaves the computer. Doma checks that each time before it sends. A server that only speaks SSH can't be asked, so there you tick *Only I can read this repository*.
 
@@ -132,7 +133,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 
 `security.doma-keys = false` in the profile removes the add-on, the SSH agent and the way for `gh`, after an activation. The window, `doma keys` and the passwords of apps go on working, because apps have no other place for them. `keys.firefox = false` turns off only the add-on. With `keys.close-with-screen = false`, it stays open while the screen is locked. **Tools › Options…** in the window has these three switches.
 
-**Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. This counts for each of your computers, because the setting travels.
+**Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place. It never writes over a file, takes nothing out of Doma Keys, and can be done twice. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. This counts for each of your computers, because the setting travels.
 
 ### If something is wrong
 
@@ -247,7 +248,7 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `slots.json`, `slots.last.json` | `{"version": 1, "slots": […]}`: M for each password that opens it. Memory and rounds of Argon2, a salt of 16 bytes, M sealed with `doma-keys slot 1` and these three numbers, and the start of the computer in which it was made. The second file is the last one that a sign-in has used. If the first one is gone, empty or cut off, it opens with the second, and the first is written again |
 | `for-the-words` | M, encrypted for the recovery key. So the words also bring back the passwords of apps on this computer |
 | `computer`, `trusts`, `vault-key`, `seen` | The key of this computer from `crates/secrets`, whose keys it trusts, V with its generation, and which set it has seen last. All sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut in the middle of a removal closes nothing |
-| `set/` | The same files as in the repository |
+| `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
 | `one-password.sealed` | The sign-in at 1Password, and which version of each item is here. Sealed with P, and it never leaves this computer |
@@ -379,11 +380,12 @@ The token goes only to `api.github.com` and `uploads.github.com`. A request with
 
 **The set is under `refs/doma/keys`** in the repository of the profile, and not a branch: an older Doma would take a branch for the profile, and going back in [History](DESIGN.md#history) must not bring back old passwords.
 
-1. **The profile service carries it,** and the service believes nothing that it brings. It gets the set (`Exchange`), hears what it should be instead, and sends that as one commit on top, never forced. If the other computer was faster, it starts again.
-2. **When:** 30 seconds after a real change (`Send`), at least two minutes apart. A use is no change. It looks at the sign-in, after sleeping and unlocking, when the network comes back, when the window opens, and at the sign-out. Nothing repeats by itself, and a metered connection waits.
+1. **The profile service carries it,** and the service believes nothing that it brings. It gets the set (`Exchange`), hears what it should be instead, and sends that as one commit on top, never forced. If the other computer was faster, it starts again. The code is `services/profile-service/src/carrier.rs`, `services/keys/src/travel.rs` and `crates/vault/src/take_in.rs`.
+2. **When:** 30 seconds after a real change (`Send`), at least two minutes apart, and at the sign-out at once. A use is no change. It looks (`Look`) after opening, so at the sign-in and after unlocking, when the window opens, after sleeping, and when a network comes back that was missing. Nothing repeats by itself. On a metered connection, changes wait, and only a look that somebody has asked for goes. What was changed right before the screen was locked is sealed for the way at that moment and still leaves, as long as nobody else has sent something meanwhile.
 3. **Two changes become one** without a question. Another field each, and both count. The same field, and the newer value counts, with the other one first under **Earlier values**. A wrong clock can't undo a change, because each change is later than all before it in that entry.
-4. **The same thing twice is one entry:** two computers that both took over `gh` or the project `shop` before they knew of each other. Entries of one kind with the same origin become one, and so do logins with the same site, name and password. The value that loses is the first under **Earlier values**, and **To look at** says so once.
-5. **Private:** `send_sealed` in `crates/history` asks the server as a stranger before each send. If nobody can tell, nothing is sent.
+4. **The same thing twice is one entry:** two computers that both took over `gh` or the project `shop` before they knew of each other. Entries of one kind with the same origin become one, and so do logins with the same site, name and password, and the same SSH key. The entry with the smaller number stays, so both computers choose the same one. The value that loses is the first under **Earlier values**, and **To look at** says so once. The other entry keeps its content for 30 days without showing it, because a third computer may have put something into it at the same moment. Two SSH keys that only had the same file name stay two, and so do two items that 1Password has under two numbers.
+5. **Private:** `send_sealed` in `crates/history` asks the server as a stranger before each send. If nobody can tell, nothing is sent. A folder or a USB drive has no strangers.
+6. **Both began before they knew of each other:** with the same words, they become one set by themselves. The one that finds the other's set can't open it yet, so it only adds itself to the list, and the other one encrypts the key for it. With two papers, nothing happens before the owner types the words of the one that was there first.
 
 The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git host, 1`). GitHub gets its public half once as a deploy key that can only read. That is how a new computer reads the repository with nothing but the paper.
 
@@ -391,11 +393,13 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 **An encrypted copy is the same set in one file,** with the same signatures. So nobody can swap it for one that sends a login somewhere else. It comes back through the same code as the repository.
 
-**Removing a computer** asks for the 24 words, because a new computer believes only what they have signed. Without the paper at hand it goes on at once, and **To look at** asks for the words later. Each computer signs what it writes.
+**Removing a computer** needs no words. A new computer believes what the words have signed, and what a computer has signed that they have let in, or one that was let in by such a computer. **To look at** asks for the words only if that chain is broken: when the last computer is gone that they have let in themselves. Even then, nobody is locked out. A new computer opens the set with the words and says first that it can't tell whose it is.
+
+Each computer signs the set that it writes, because the key alone isn't enough: a removed computer has the one from before. What was sealed with an earlier key counts only in a set that a computer has signed that is still on the list. The same new key is made when a computer comes in under a name that is in the list already, and when the words are changed.
 
 **30 days after deleting** count from when this computer first saw it, and not only by the clock of the other one.
 
-**A new installation** types the words once. The setup reads the repository with them and leaves the key for the first sign-in in `/var/lib/doma-keys/arrive`. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
+**A new installation** types the words once. The setup reads the repository with them, comes in as a new computer while the disk is still whole, and leaves that for the first sign-in in `/var/lib/doma-keys/arrive`, sealed with the password of the account (`crates/vault/src/arrive.rs`). The words are in none of it. The new computer's own SSH key still has to be added at the Git host, before it can send something: the words can only read. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
 
 **Passwords of apps stay here.** They open data that is only on this computer.
 

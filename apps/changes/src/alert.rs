@@ -42,6 +42,10 @@ pub enum Choice {
     /// Storage in Control Panel has the same list, and a button to keep something or to hear no more about it.
     ShowStorage,
     GitSettings,
+    /// The window of Doma Keys that writes everything into the files that it came from.
+    PutKeysBack,
+    /// Goes on without that.
+    WithoutKeys,
 }
 
 impl Alert {
@@ -105,6 +109,20 @@ impl Alert {
         )
     }
 
+    /// Doma Keys isn't there afterwards. `text` says why, and `anyway` is the button that goes on.
+    pub fn without_keys(text: &str, anyway: &str) -> Alert {
+        Alert::new(
+            "key",
+            "Doma Keys",
+            text,
+            "SSH, Git, gh, Cargo and your projects then look for their keys in the files where they had them before. Put everything back first, \
+             and they find them there.",
+        )
+        .main("Put everything back…", Choice::PutKeysBack)
+        .button(anyway, Choice::WithoutKeys)
+        .button("Cancel", Choice::Nothing)
+    }
+
     /// Waits for a restart, with something else to know than that nothing changes until then.
     pub fn restart_with(text: impl Into<String>, more: impl Into<String>) -> Alert {
         Alert::new("warning", "Restart", text, more)
@@ -124,6 +142,11 @@ impl Alert {
 }
 
 const NOTHING_YET: &str = "Nothing changes until then.";
+
+/// Opens **Put everything back…** in Doma Keys.
+pub fn put_keys_back() -> Call {
+    Call::OpenApp("keys", vec!["--page=put-back".into()])
+}
 
 /// What a restart needs next.
 #[derive(Debug, Clone, PartialEq)]
