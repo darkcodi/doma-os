@@ -148,6 +148,12 @@ pub fn test() {
     ] {
         instead(command);
         sign_in_with("horse");
+        // The lock screen hands the password over, too, and waits for 3 seconds at most.
+        press("meta_l-l");
+        press("spc");
+        shows("lock", id("lock.password").is("focused", true));
+        machine().send_chars("horse\n");
+        shows("lock", id("lock.password").is("gone", true));
         signs_out();
     }
     machine().succeed("systemctl stop doma-keys-sign-in.socket doma-keys-owner.socket");
@@ -173,10 +179,15 @@ pub fn test() {
 
     subtest("A full disk");
     and_it_says("Signed out", signs_out);
-    machine().execute("dd if=/dev/zero of=/persistent/full bs=1M; dd if=/dev/zero of=/persistent/fuller bs=4k; sync");
+    // Zeros would take hours, because the disk packs them.
+    machine().succeed(
+        "cd /persistent && mkdir full && n=0 && for size in 512M 64M 4M 256K 16K 4K; do \
+         while fallocate -l $size full/$n 2>/dev/null; do n=$((n + 1)); done; done; \
+         ! head -c 300K /dev/urandom > full/last; sync",
+    );
     and_it_says("Signed in: Open", || sign_in_with("horse"));
     has_saved("sesame");
-    machine().succeed("rm /persistent/full /persistent/fuller && sync");
+    machine().succeed("rm -r /persistent/full && sync");
 
     subtest("Both files are gone: somebody signs in, and nothing is made anew over what is there");
     and_it_says("Signed out", signs_out);

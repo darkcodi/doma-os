@@ -25,6 +25,8 @@ struct Inside {
     buses: VecDeque<Vec<OwnedFd>>,
     /// The window was opened for something that the owner should know, and it waits for a desk.
     opens: bool,
+    /// Another number for each sign-in. The desk of the one before says nothing about the next.
+    session: u64,
     has_ended: bool,
 }
 
@@ -57,8 +59,19 @@ impl Desk {
         feed
     }
 
-    /// Whether no other has come within this time after `gone`.
-    pub fn stays_away(&self, gone: Option<&Arc<Feed>>, patience: Duration) -> bool {
+    /// The number of the session, for [`Desk::stays_away`].
+    pub fn session(&self) -> u64 {
+        self.inside().session
+    }
+
+    /// Somebody has signed out, or signs in. The desk for the next session is still on its way.
+    pub fn next_session(&self) {
+        self.inside().session += 1;
+        self.rings.notify_all();
+    }
+
+    /// Whether no other has come within this time after `gone`, in the same session.
+    pub fn stays_away(&self, gone: Option<&Arc<Feed>>, session: u64, patience: Duration) -> bool {
         let mut inside = self.inside();
         let is_it = |feed: &Arc<Feed>| gone.is_some_and(|gone| Arc::ptr_eq(feed, gone));
         if inside.feed.as_ref().is_some_and(is_it) {
@@ -66,7 +79,7 @@ impl Desk {
             inside.lists.clear();
         }
         let until = Instant::now() + patience;
-        while inside.feed.is_none() && !inside.has_ended {
+        while inside.feed.is_none() && !inside.has_ended && inside.session == session {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return true;
@@ -254,7 +267,7 @@ mod tests {
         // The desk goes, and with it what it showed.
         let last = ask(list(Place::Pointer));
         shown(&feed);
-        assert!(desk.stays_away(Some(&feed), Duration::ZERO));
+        assert!(desk.stays_away(Some(&feed), 0, Duration::ZERO));
         assert_eq!(last.join().unwrap(), None);
     }
 
@@ -268,10 +281,10 @@ mod tests {
         assert_eq!(first.next(), None);
         second.send(Event::Changed);
         assert_eq!(second.next(), Some(Event::Changed), "once is enough");
-        assert!(!desk.stays_away(Some(&first), Duration::ZERO));
+        assert!(!desk.stays_away(Some(&first), 0, Duration::ZERO));
         let waits = {
             let (desk, second) = (desk.clone(), second.clone());
-            std::thread::spawn(move || desk.stays_away(Some(&second), Duration::from_secs(60)))
+            std::thread::spawn(move || desk.stays_away(Some(&second), 0, Duration::from_secs(60)))
         };
         desk.comes(Vec::new());
         assert!(!waits.join().unwrap());

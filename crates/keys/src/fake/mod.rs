@@ -196,6 +196,7 @@ struct World {
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
     /// Every password that was in the list, also if its line was ignored.
     leaks: Vec<Hint>,
+    ignored: Vec<Hint>,
     revealed: Vec<String>,
     last: u128,
 }
@@ -1225,7 +1226,10 @@ impl Core for Fake {
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
             Request::FoundLeaks => return Ok(Reply::Hints(world.leaks.clone())),
-            Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
+            Request::Ignore { hints } => {
+                world.hints.retain(|other| !hints.contains(other));
+                world.ignored.extend(hints);
+            }
             Request::KeepDraft { draft } => {
                 world.draft = draft;
                 world.drafts += 1;
@@ -1244,8 +1248,11 @@ impl Core for Fake {
                         id,
                         about: About::Leaked(3),
                     };
-                    world.leaks = vec![leak.clone()];
-                    world.hints.push(leak);
+                    // As the service does it: a new look doesn't show again what the owner has ignored.
+                    if !world.ignored.contains(&leak) {
+                        world.hints.push(leak.clone());
+                    }
+                    world.leaks = vec![leak];
                 }
             }
             Request::Import { entries } => {

@@ -14,6 +14,9 @@ const AROUND: f32 = 3.0;
 const NARROWEST: f32 = 240.0;
 /// A field can be as wide as the page.
 const WIDEST: f32 = 480.0;
+/// About so wide is a letter, and what stands beside the words of a row.
+const LETTER: f32 = 6.3;
+const BESIDE: f32 = 36.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct List {
@@ -26,6 +29,17 @@ pub struct List {
     first: usize,
     /// The marked one, by its number in the offer.
     pub at: usize,
+}
+
+/// White behind a picture, because the fingerprint has the very blue of a marked row.
+#[derive(Debug, Clone, PartialEq)]
+struct White;
+
+impl Control for White {
+    fn draw(&self, cx: &mut DrawCx) {
+        let (rect, white) = (cx.rect(), cx.look.color(Paint::Doc));
+        cx.fill(rect, white);
+    }
 }
 
 /// The number of a row in the offer.
@@ -67,11 +81,15 @@ impl List {
             Place::Pointer => (front.pointer.0, front.pointer.1, front.pointer.1, 0.0),
             Place::Window | Place::Balloon | Place::Other => return None,
         };
+        // What tells two passkeys of one account apart is at the end of their rows.
+        let words = offer.choices.iter().filter_map(|choice| choice.words());
+        let longest = words.map(|words| words.chars().count()).max();
+        let needs = longest.unwrap_or_default() as f32 * LETTER + BESIDE;
         let mut list = List {
             left: 0.0,
             from_edge: 0.0,
             is_above: false,
-            width: (width as f32).clamp(NARROWEST, WIDEST),
+            width: (width as f32).max(needs).clamp(NARROWEST, WIDEST),
             first: offer.choices.len(),
             at: 0,
         };
@@ -160,6 +178,9 @@ impl List {
         let row_of = |at: &usize| {
             let choice = &offer.choices[*at];
             let picture = match choice.icon() {
+                Some(name @ "fingerprint") if *at == self.at => {
+                    View::of("", Role::None, White).child(icon(name, 16.0))
+                }
                 Some(name) => icon(name, 16.0),
                 None => gap(16.0),
             };

@@ -316,8 +316,16 @@ impl Options {
 
     /// Whether the page takes this passkey for a sign-in. Without a list, it takes all of its site.
     pub fn takes(&self, number: &str) -> bool {
-        let list = self.allow_credentials.as_deref().unwrap_or_default();
-        list.is_empty() || names(list, number)
+        let is_any = self.allow_credentials.as_ref().is_none_or(Vec::is_empty);
+        is_any || self.names(number)
+    }
+
+    /// Whether the page wants this very passkey, among others that it names.
+    pub fn names(&self, number: &str) -> bool {
+        names(
+            self.allow_credentials.as_deref().unwrap_or_default(),
+            number,
+        )
     }
 
     /// The page knows this passkey already and doesn't want another one from the same place.
@@ -335,12 +343,11 @@ fn names(list: &[Known], number: &str) -> bool {
 }
 
 /// Makes a passkey for the site: its number, what gets kept, and the answer for the page. **The page hears of it only once it is on the disk.**
-/// `account` is what people call it.
+/// `account` is what people call it. It never says that there is a copy elsewhere, because nothing of it has left this computer yet.
 pub fn create(
     options: &Options,
     origin: &str,
     account: &str,
-    is_backed_up: bool,
 ) -> Result<(String, Passkey, Value), NotOurs> {
     let site = options.makes_for(origin)?;
     let key = SigningKey::generate();
@@ -355,7 +362,7 @@ pub fn create(
         &point.as_bytes()[33..],
     ]
     .concat();
-    let mut data = about(&site, HAS_KEY, is_backed_up);
+    let mut data = about(&site, HAS_KEY, false);
     data.extend(AAGUID);
     data.extend((id.len() as u16).to_be_bytes());
     data.extend(id);
@@ -533,7 +540,7 @@ mod tests {
             (question.account(), question.user().as_str()),
             ("sam", "AQID")
         );
-        let (number, passkey, answer) = create(&question, &origin, "sam", true).unwrap();
+        let (number, passkey, answer) = create(&question, &origin, "sam").unwrap();
         shop.registers(&answer).unwrap();
         assert_eq!(
             (passkey.site.as_str(), passkey.name.as_str()),
@@ -569,12 +576,17 @@ mod tests {
     #[test]
     fn a_site_hears_whether_it_is_on_another_computer() {
         let mut shop = shop();
+        let flags = |answer: &Value| {
+            let data = answer["response"]["authenticatorData"].as_str();
+            bytes(data.unwrap()).unwrap()[32]
+        };
         let question = read(shop.wants_one("sam"));
-        for is_backed_up in [true, false] {
-            let made = create(&question, &shop.origin, "sam", is_backed_up);
-            let (_, _, answer) = made.unwrap();
-            let data = bytes(answer["response"]["authenticatorData"].as_str().unwrap()).unwrap();
-            assert_eq!(data[32], if is_backed_up { 0x5d } else { 0x4d });
+        let (number, passkey, answer) = create(&question, &shop.origin, "sam").unwrap();
+        assert_eq!(flags(&answer), 0x4d);
+        let question = read(shop.asks(&[]));
+        for (is_backed_up, says) in [(true, 0x1d), (false, 0x0d)] {
+            let answer = get(&question, &shop.origin, &number, &passkey, is_backed_up).unwrap();
+            assert_eq!(flags(&answer), says);
         }
     }
 
@@ -672,7 +684,7 @@ mod tests {
         let mut question = shop.wants_one("sam");
         question["extensions"] = json!({ "credProps": true, "largeBlob": { "support": "preferred" },
             "prf": { "eval": { "first": "AQ" } } });
-        let (number, passkey, answer) = create(&read(question), &shop.origin, "sam", true).unwrap();
+        let (number, passkey, answer) = create(&read(question), &shop.origin, "sam").unwrap();
         let says = &answer["clientExtensionResults"];
         assert_eq!(says["credProps"], json!({ "rk": true }));
         assert_eq!(says["largeBlob"], json!({ "supported": false }));
@@ -686,7 +698,7 @@ mod tests {
         );
         // Who asks for nothing hears nothing.
         let plain = read(shop.wants_one("sam"));
-        let (_, _, answer) = create(&plain, &shop.origin, "sam", true).unwrap();
+        let (_, _, answer) = create(&plain, &shop.origin, "sam").unwrap();
         assert_eq!(answer["clientExtensionResults"], json!({}));
     }
 
@@ -694,7 +706,7 @@ mod tests {
     fn it_knows_which_ones_a_page_means() {
         let mut shop = shop();
         let all = read(shop.asks(&[]));
-        assert!(all.takes("AQID"));
+        assert!(all.takes("AQID") && !all.names("AQID"));
         let one = read(shop.asks(&["AQID", "BAUG"]));
         assert!(one.takes("AQID") && one.takes("BAUG=") && !one.takes("BwgJ") && !one.takes("?"));
         let mut new = shop.wants_one("sam");

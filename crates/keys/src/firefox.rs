@@ -105,6 +105,9 @@ pub struct FromPage {
     pub mediation: String,
     /// As `PublicKeyCredentialRequestOptionsJSON` or `…CreationOptionsJSON`.
     pub options: Value,
+    /// With [`Ask::GetPasskey`] and [`Ask::CreatePasskey`]: somebody has clicked or typed in the page right before. Without that, a tab opens
+    /// only a few windows in a minute.
+    pub clicked: bool,
 }
 
 /// The first ones of a list. The add-on sends 30 fields at most, and whoever lies can't fill the memory of the service with more of them.
