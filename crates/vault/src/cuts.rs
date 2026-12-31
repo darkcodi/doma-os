@@ -576,3 +576,92 @@ fn letting_in_the_next_one_with_the_same_name() {
         },
     );
 }
+
+fn titles(vault: &Vault) -> Vec<&str> {
+    let titles = vault.entries().map(|(_, entry)| entry.get("title"));
+    let mut titles: Vec<&str> = titles.flatten().collect();
+    titles.sort_unstable();
+    titles
+}
+
+/// **The disk is full, and nothing ends.** The program goes on with what it has in memory, and what somebody saves once there is room again has
+/// to open after the next start. Until then, a start with a disk that is still full opens everything, too.
+fn full_everywhere(start: &Computer, act: impl Fn(&mut Vault) -> crate::Result<()>) {
+    let had: Vec<String> = titles(&start.begin()).into_iter().map(Into::into).collect();
+    for files in 0.. {
+        assert!(files < 60, "it never ends");
+        let dir = tempfile::tempdir().unwrap();
+        let computer = start.copy(dir.path());
+        let mut vault = computer.begin();
+        doma_secrets::stops::after(Some(files));
+        let done = act(&mut vault);
+        doma_secrets::stops::after(None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let again = computer.copy(dir.path());
+        doma_secrets::stops::after(Some(0));
+        let opened = Vault::begin(&again.folder, again.own.clone(), again.name);
+        doma_secrets::stops::after(None);
+        let opened = opened.unwrap_or_else(|e| panic!("closed after {files} files: {e}"));
+        let now = titles(&opened);
+        assert!(had.iter().all(|title| now.contains(&title.as_str())));
+
+        add(&mut vault, "After");
+        let now: Vec<String> = titles(&vault).into_iter().map(Into::into).collect();
+        drop(vault);
+        let vault = computer.begin();
+        // There can be more, which it hadn't taken into its memory yet.
+        for title in now {
+            assert!(
+                titles(&vault).contains(&title.as_str()),
+                "{title} after {files} files"
+            );
+        }
+        assert_eq!(vault.unreadable(), 0, "after {files} files");
+        if done.is_ok() {
+            return;
+        }
+    }
+}
+
+#[test]
+fn a_full_disk_while_a_computer_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, _, _) = two(dir.path());
+    full_everywhere(&pc, |vault| {
+        vault.remove_computer("laptop", None, START + 5)
+    });
+}
+
+#[test]
+fn a_full_disk_while_the_words_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, _, _) = two(dir.path());
+    let other = RecoveryKey::generate();
+    full_everywhere(&pc, |vault| vault.change_words(&other, START + 5));
+}
+
+#[test]
+fn a_full_disk_while_it_hears_of_another_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    let mut vault = pc.begin();
+    vault
+        .change_words(&RecoveryKey::generate(), START + 1)
+        .unwrap();
+    add(&mut vault, "New");
+    let there = vault.to_send(&there, START + 2).unwrap().unwrap();
+    add(&mut laptop.begin(), "Laptop");
+    full_everywhere(&laptop, |vault| vault.take_in(&there, START + 3).map(drop));
+}
+
+#[test]
+fn a_full_disk_while_it_comes_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, there) = two(dir.path());
+    let new = Computer::new(dir.path(), "new");
+    add(&mut new.begin(), "Own");
+    full_everywhere(&new, |vault| {
+        vault.enter(Some(&WORDS), &there, START + 5).map(drop)
+    });
+}
