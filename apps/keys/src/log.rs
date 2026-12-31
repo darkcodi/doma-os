@@ -139,34 +139,46 @@ pub fn list(app: &Keys, cx: &ViewCx) -> View {
     }
     let columns = app.columns.log.fit(cx, LOG);
     let now = cx.now();
-    List::new(LOG, app.log_rows.len())
+    let list = List::new(LOG, app.log_rows.len())
         .name("Log")
         .columns(&columns)
         .selection(&Selection::maybe(app.log_at))
-        .menu_on_rows()
-        .show(cx, |at| {
-            let line = &lines[app.log_rows[at]];
-            let (picture, words) = answer(line, now);
-            let cells = [
-                text(when::in_a_log(line.at, now)),
-                text(line.by.words()).cut_end(),
-                text(line.program.as_str()).cut_end(),
-                text(line.used.as_str()).cut_end(),
-                row([icon(picture, 16.0), text(words.as_str()).cut_end()])
-                    .gap(4.0)
-                    .align(Align::Center),
-            ];
-            let name = sentence(line);
-            columns
-                .row(cx, cells)
-                .id(format!("keys.log.{at}"))
-                .name(name)
-                .value(words)
-                .with_menu()
+        .menu_on_rows();
+    // The column has only the time. What isn't from today stands below its day.
+    let days = app
+        .log_rows
+        .chunk_by(|a, b| when::is_same_day(lines[*a].at, lines[*b].at, now.time_zone()));
+    let groups: Vec<Group> = days
+        .map(|day| match when::day_name(lines[day[0]].at, now) {
+            None => Group::new(day.len()),
+            Some(name) => Group::titled(name, day.len()),
         })
-        .bar_when_needed()
-        .surface(Part::Sunk)
-        .first_focus()
+        .collect();
+    let is_today = groups.len() == 1 && when::day_name(lines[app.log_rows[0]].at, now).is_none();
+    let list = if is_today { list } else { list.groups(groups) };
+    list.show(cx, |at| {
+        let line = &lines[app.log_rows[at]];
+        let (picture, words) = answer(line, now);
+        let cells = [
+            text(when::clock(line.at, now.time_zone())),
+            text(line.by.words()).cut_end(),
+            text(line.program.as_str()).cut_end(),
+            text(line.used.as_str()).cut_end(),
+            row([icon(picture, 16.0), text(words.as_str()).cut_end()])
+                .gap(4.0)
+                .align(Align::Center),
+        ];
+        let name = sentence(line);
+        columns
+            .row(cx, cells)
+            .id(format!("keys.log.{at}"))
+            .name(name)
+            .value(words)
+            .with_menu()
+    })
+    .bar_when_needed()
+    .surface(Part::Sunk)
+    .first_focus()
 }
 
 fn facts<'a>(lines: impl IntoIterator<Item = (&'a str, String)>) -> View {

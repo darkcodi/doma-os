@@ -674,3 +674,57 @@ fn no_secret_is_in_a_log_or_an_error() {
     assert!(!format!("{read:?}").contains("tell-nobody-7"));
     let _: Status = firefox.keys.status();
 }
+
+/// From the page to the click and back, with the messages of the add-on.
+#[test]
+fn a_page_makes_a_passkey_and_finds_it_in_the_list() {
+    use doma_keys_firefox::passkeys::site::Website;
+    let firefox = firefox();
+    let mut shop = Website::new("https://shop.example", "shop.example");
+    firefox.says(json!({ "ask": "ready", "number": 40 }));
+    assert_eq!(
+        firefox.hears(),
+        json!({ "do": "ready", "number": 40, "passkeys": true })
+    );
+    firefox.keys.will_click(Some(0));
+    firefox.says(json!({ "ask": "create-passkey", "number": 41, "passkey": "p-1", "options": shop.wants_one("sam-new") }));
+    let made = firefox.hears();
+    assert_eq!(
+        (&made["do"], &made["number"]),
+        (&json!("answer"), &json!(41))
+    );
+    shop.registers(&made["credential"]).unwrap();
+
+    // The page waits until somebody chooses it in the list. This login has only the passkey, so there is one row for it and not two.
+    let waits = json!({ "ask": "field", "at": 0, "fields": login(), "passkey": "p-2", "options": shop.asks(&[]) });
+    let seen = firefox.offers(1).len();
+    firefox.keys.will_click(None);
+    firefox.says(waits.clone());
+    let list = firefox.offers(seen + 1).pop().unwrap();
+    let words: Vec<String> = list.choices.iter().filter_map(Choice::words).collect();
+    let at = words.iter().position(|row| row == "Passkey: sam-new");
+    assert!(
+        at.is_some() && !words.iter().any(|row| row == "sam-new"),
+        "{words:?}"
+    );
+    firefox.keys.will_click(at);
+    firefox.says(waits);
+    // Before it, the page hears that somebody signs in here.
+    let got = loop {
+        let heard = firefox.hears();
+        if heard["do"] != "watch" {
+            break heard;
+        }
+    };
+    assert_eq!(
+        (&got["do"], &got["passkey"]),
+        (&json!("passkey"), &json!("p-2"))
+    );
+    assert_eq!(shop.signs_in(&got["credential"]).unwrap(), "AQID");
+
+    // It doesn't wait any more, so there is nothing for it to do with a passkey.
+    firefox.keys.will_click(None);
+    firefox.says(json!({ "ask": "field", "at": 0, "fields": login() }));
+    let list = firefox.offers(seen + 3).pop().unwrap();
+    assert!(!list.choices.iter().any(|choice| choice.what == Passkey));
+}

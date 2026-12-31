@@ -14,9 +14,6 @@ use tokio::time::Instant;
 use zbus::OwnedObjectPath;
 use zbus::{Connection, MatchRule, MessageStream, message};
 
-/// Somebody has opened it, and no session has come. PAM has said yes and the session couldn't start, or a test has done it.
-const NO_SESSION: Duration = Duration::from_secs(120);
-
 #[zbus::proxy(
     interface = "org.freedesktop.login1.Manager",
     default_service = "org.freedesktop.login1",
@@ -113,16 +110,25 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
         }
     }
     let mut had_session = !own.is_empty();
+    let mut opened = service.times_opened();
     let mut until = None;
     loop {
+        if service.times_opened() != opened {
+            // Sessions from before that have nothing to do with it. The next one is on its way.
+            opened = service.times_opened();
+            had_session = !own.is_empty();
+            until = None;
+        }
         // As long as something is open, somebody has to be there.
         until = match service.has_something_open() && own.is_empty() {
-            true if had_session => {
-                service.signed_out();
-                had_session = false;
-                None
-            }
-            true => until.or(Some(Instant::now() + NO_SESSION)),
+            true => until.or_else(|| {
+                let times = &service.setup.times;
+                let left = match had_session {
+                    true => times.ended,
+                    false => times.no_session,
+                };
+                Some(Instant::now() + left)
+            }),
             false => None,
         };
         let is_over = async {
@@ -146,8 +152,12 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
             // Somebody has opened it, or the desk is gone.
             () = service.news.notified() => {}
             () = is_over => {
-                tracing::info!("Nobody has a session.");
-                service.signed_out();
+                // Its session can have come in this very moment.
+                own = sessions(&bus, owner).await?;
+                if own.is_empty() && service.times_opened() == opened {
+                    service.signed_out();
+                    had_session = false;
+                }
                 until = None;
                 continue;
             }

@@ -202,11 +202,11 @@ impl Desk {
             tracing::warn!("A Firefox that nobody works in wanted to show a list.");
             return self.says(offer.number, None, cx);
         }
-        let number = offer.number;
         let how = match List::at(&offer, front) {
             Some(list) => How::List(list),
             None => How::Passkey(Passkey::new(offer.clone(), cx, Msg::Looked)),
         };
+        let number = offer.number;
         self.shown = Some(Shown {
             how,
             is_seen: false,

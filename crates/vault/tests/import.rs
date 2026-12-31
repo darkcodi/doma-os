@@ -359,3 +359,24 @@ fn a_file_of_1password_finds_what_is_the_same_as_an_item() {
     let other = there.vault.import(&[from("other", "two")], NOW).unwrap();
     assert_eq!(counts(&other), [1, 0, 0, 0]);
 }
+
+/// The item has moved to another vault at 1Password, and then somebody brings the file from before that.
+#[test]
+fn an_older_file_finds_an_entry_by_where_it_was_from_before() {
+    let mut there = place();
+    let old = of_1password(1, "sam", "one", 1_700_000_000);
+    there.vault.import(std::slice::from_ref(&old), NOW).unwrap();
+    let name = there.vault.entries().next().unwrap().0.to_owned();
+    there
+        .vault
+        .change(&name, NOW, |entry, at| {
+            entry.set(field::FROM, Some("1password:other/number"), at.clone());
+            entry.set(field::PASSWORD, Some("two"), at);
+        })
+        .unwrap();
+    let done = there.vault.import(&[old], NOW + 1).unwrap();
+    assert_eq!(counts(&done), [0, 0, 1, 0]);
+    let own = only(&there.vault, "Site 1");
+    assert_eq!(own.get(field::FROM), Some("1password:other/number"));
+    assert_eq!(own.get(field::PASSWORD), Some("two"));
+}

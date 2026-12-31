@@ -37,13 +37,13 @@ target = { window = "keys", id = "keys.edit" }
 
 [[step]]
 do = "wait"
-target = { window = "keys.editor", id = "keys.editor.note" }
+target = { window = "keys", id = "keys.editor.note" }
 until = { value = "made-up name and password" }
 timeout-ms = 10000
 
 [[step]]
 do = "click"
-target = { window = "keys.editor", id = "keys.editor.title" }
+target = { window = "keys", id = "keys.editor.title" }
 
 [[step]]
 do = "press"
@@ -68,6 +68,6 @@ command = ["doma-fake", "keys-wish", "open"]
 
 [[expect]]
 do = "wait"
-target = { window = "keys.editor", id = "keys.editor.title" }
+target = { window = "keys", id = "keys.editor.title" }
 until = { value = "Wi-Fi at home and in the garden" }
 timeout-ms = 10000

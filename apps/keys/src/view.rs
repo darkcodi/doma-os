@@ -3,6 +3,7 @@
 
 use crate::app::{Keys, Sure, Trouble, pieces};
 use crate::log;
+use crate::look_at::listed;
 use crate::page;
 use crate::rows::{self, Where};
 use crate::values::Which;
@@ -197,10 +198,12 @@ fn strips(app: &Keys) -> Vec<View> {
                 link("keys.words", "Type them..."),
             ));
         }
-        Travel::Found { by, .. } => {
-            let by = match by.is_empty() {
+        // Who has written them last is known only once the words are typed.
+        Travel::Found { computers, .. } => {
+            let names: Vec<String> = computers.iter().map(|name| clean(name, 40)).collect();
+            let by = match names.is_empty() {
                 true => "another computer".to_owned(),
-                false => clean(by, 40),
+                false => listed(&names),
             };
             let words = format!("There are entries of {by} in your repository.");
             strips.push(strip(
