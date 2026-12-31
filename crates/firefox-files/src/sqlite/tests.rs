@@ -332,6 +332,31 @@ fn no_loop_goes_on_for_ever() {
     }
 }
 
+/// SQLite calls such a file damaged, too. For us it would be one from which somebody has deleted everything.
+#[test]
+fn a_page_without_entries_is_no_empty_table() {
+    let form = &sites::FORM;
+    let size = 2048;
+    let file = writer::write(&filled(form, 400, 4, &mut Dice(7)), form, size as u16).unwrap();
+    // The first page of `moz_perms` is above others. Behind all first pages come those below it.
+    let mut first = file.clone();
+    let page = root(&mut first, size, 0);
+    assert_eq!(page[0], 5);
+    page[3..5].fill(0);
+    let mut below = file.clone();
+    let page = root(&mut below, size, form.objects.len());
+    assert_eq!(page[0], 13);
+    page[3..5].fill(0);
+    for lie in [&first, &below] {
+        assert_eq!(read(lie, b"", form), Err(Trouble::Damaged));
+        let moment = Moment::in_memory(lie).unwrap();
+        let table = moment.table("moz_perms", &["type"]).unwrap();
+        assert_eq!(table.row(1), Err(Trouble::Damaged));
+    }
+    let empty = write(&form.empty(), form).unwrap();
+    assert_eq!(read(&empty, b"", form).unwrap().table("moz_perms"), []);
+}
+
 fn on_disk(bytes: &[u8]) -> File {
     let mut file = tempfile::tempfile().unwrap();
     file.write_all(bytes).unwrap();
