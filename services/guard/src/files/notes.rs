@@ -2,7 +2,7 @@
 
 use super::refusals::{Case, QUIET, Sort, Then, above, people, people_without, wanted};
 use super::{Files, World, nix};
-use doma_guard::files::{InStore, Refused, Thing, Wanted, Why};
+use doma_guard::files::{InStore, Program, Refused, Thing, Wanted, Why};
 use doma_guard::{Answer, Entry, Kind, clean};
 use doma_protected::{Doubt, Hook, Refusal};
 use doma_who::Chain;
@@ -25,6 +25,10 @@ const QUIET_PARTS: [&str; 9] = [
     "doma-taskbar",
     "doma-watcher",
 ];
+
+/// Firefox starts it each time it closes, to send what it reports to Mozilla. **It must not be on the list:** it hands any file to a server on this
+/// computer, whoever starts it. Firefox sends the same by itself at its next start, so nobody misses anything, and nobody has to hear of it.
+const SENDS_REPORTS: &str = "firefox*:lib/firefox*/pingsender";
 
 /// Shells and Git start these in each project, and their look goes on without what they can't open.
 const HOOKS: [&str; 2] = ["doma-project", "doma-push-check"];
@@ -239,6 +243,9 @@ impl Files {
                 case.is_loud = false;
                 self.wakes.programs.notify_one();
             }
+        }
+        if is_real && Program::from(SENDS_REPORTS).fits(&found) {
+            case.is_loud = false;
         }
         let program = found.program();
         if refused.why == Why::NotListed

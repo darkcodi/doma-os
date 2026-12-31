@@ -596,6 +596,43 @@ async fn a_refusal_becomes_a_line_and_a_balloon() {
     );
 }
 
+/// Firefox starts it each time it closes. It is refused, because it hands any file to a server on this computer, and nobody has to hear of it.
+#[tokio::test]
+async fn what_sends_the_reports_of_firefox_is_no_news() {
+    let tried = Tried::new(&[".config/mozilla/firefox/a.default"]).await;
+    let Tried { computer, .. } = tried;
+    let own = "firefox-unwrapped-162.0.2";
+    computer.has(own, From::Cache, &["lib/firefox/pingsender"], &[]);
+    computer.has("ping-1.0", From::Cache, &["bin/pingsender"], &[]);
+    let of = |name: &str, file: &str| format!("/nix/store/{}/{file}", Computer::name(name));
+    let (real, other) = (
+        of(own, "lib/firefox/pingsender"),
+        of("ping-1.0", "bin/pingsender"),
+    );
+    let program = |pid, file| Made {
+        pid,
+        parent: fake::CLAUDE + 1,
+        file,
+        words: &["pingsender"],
+        ..Made::default()
+    };
+    let mut all = fake::claude(4000);
+    all.extend([program(5001, &real), program(5002, &other)]);
+    let reader = Reader::new(fake::proc(computer.folder.path(), &all), vec![]);
+    let tried = Tried::start(computer, reader).await;
+    let firefox = tried.number(".config/mozilla/firefox").unwrap();
+    let report = tried.home(".config/mozilla/firefox/a.default/report");
+    tried.files.heard(vec![note(firefox, 5001, &report)]).await;
+    until("it is in the list", || !tried.files.refused().is_empty()).await;
+    assert_eq!(tried.files.refused()[0].balloon, None);
+    tried.files.heard(vec![note(firefox, 5002, &report)]).await;
+    until("the other one, too", || tried.files.refused().len() == 2).await;
+    assert!(
+        tried.files.refused()[0].balloon.is_some(),
+        "only the name is the same"
+    );
+}
+
 /// A build script that takes less time than a look into `/proc`.
 #[tokio::test]
 async fn one_that_has_ended_still_has_its_name() {
