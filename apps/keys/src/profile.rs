@@ -1,5 +1,5 @@
 //! What the profile of this computer has to do with the 24 words: there is one paper for everything, so the words of Doma Keys also open the
-//! passwords and encrypted files of the profile. And the address of the repository in which all of it is. Package 7.
+//! passwords and encrypted files of the profile. And the address of the repository in which all of it is.
 
 use doma_bus::ProfileProxy;
 use doma_bus::types::{Access, Secrets};

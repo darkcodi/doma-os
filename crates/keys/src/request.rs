@@ -170,6 +170,11 @@ pub enum Request {
     },
     /// Without the words: asks the other computer. [`Reply::Text`] is the code for both screens.
     AskToEnter,
+    /// The owner says on the computer that asks that the other screen shows this code, too. **Nothing comes in before that.** Whoever has the
+    /// repository could answer the question as well, and would have another code.
+    SameCode {
+        code: String,
+    },
     LetIn {
         name: String,
         code: String,

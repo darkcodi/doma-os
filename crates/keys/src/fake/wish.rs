@@ -16,7 +16,7 @@ pub const WISHES: &str = "\
   only-here REASON                       no-repository, not-private, nobody-knows, removed or may-not-send
   wants-in NAME                          Another computer asks to be let in
   answer ANSWER                          Of the owner to the next question: once, until, no or nobody
-  hint WHAT                              still-at-host, not-confirmed, went-back, newer or old-passwords
+  hint WHAT                              still-at-host, took-a-place, not-confirmed, went-back, newer or old-passwords
   list                                   The list at a field of shop.example, at the pointer
   list-late                              The same while nothing fits and 1Password is asked. Rows come after 2 seconds
   save                                   The balloon after a sign-in at npmjs.com
@@ -78,6 +78,7 @@ impl Fake {
                 Ok(Answer::Other) | Err(_) => return Err(odd()),
                 Ok(answer) => self.will_say(answer),
             },
+            ("hint", "took-a-place") => self.hint(About::TookAPlace("pc".into())),
             ("hint", "still-at-host") => self.hint(About::StillAtHost("laptop".into())),
             ("hint", "not-confirmed") => self.hint(About::NotConfirmed),
             ("hint", "went-back") => self.hint(About::WentBack),

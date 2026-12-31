@@ -2,7 +2,7 @@
 //! disk, and nothing may be lost or closed.
 
 use crate::entry::{Entry, Stamp};
-use crate::{Access, Drawer, Files, InMemory, RecoveryKey, Vault};
+use crate::{Access, Asked, Drawer, Files, InMemory, RecoveryKey, Vault};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -268,6 +268,119 @@ fn removing_a_computer() {
     }
 }
 
+/// The owner has clicked on both screens.
+#[test]
+fn coming_in_with_a_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, _, there) = two(dir.path());
+    let new = Computer::new(dir.path(), "new");
+    let mut vault = new.begin();
+    add(&mut vault, "Own");
+    let (asking, files) = vault.ask(&there).unwrap();
+    let mut other = pc.begin();
+    other.take_in(&files, START + 1).unwrap();
+    let asks = other.asking().unwrap();
+    other.allow(&asks[0], START + 1).unwrap();
+    let there = other.to_send(&files, START + 1).unwrap().unwrap();
+    other.sent(&there).unwrap();
+    drop((vault, other));
+    let comes_in = |vault: &mut Vault| {
+        assert_eq!(vault.asked(&there, Some(&asking.code))?, Asked::LetIn);
+        vault.enter(None, &there, START + 5).map(drop)
+    };
+    cut_everywhere(&new, comes_in, |computer, is_done| {
+        let mut vault = computer.begin();
+        let own = |(_, entry): (&str, &Entry)| entry.get("title") == Some("Own");
+        assert!(vault.entries().any(own));
+        if !is_done {
+            comes_in(&mut vault).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let pc = pc.copy(dir.path());
+        let titles = ["GitHub", "Own", "Router"];
+        comes_together(&mut pc.begin(), &mut vault, there.clone(), &titles);
+    });
+}
+
+/// A new laptop has the name of the stolen one. The setup of the new one has done that part, and the first sign-in goes on with it.
+#[test]
+fn taking_the_place_of_another_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    let mut vault = laptop.begin();
+    vault.note_own_key("ssh-ed25519 AAAAstolen", START).unwrap();
+    let there = vault.to_send(&there, START).unwrap().unwrap();
+    pc.begin().take_in(&there, START).unwrap();
+    let new = dir.path().join("new");
+    std::fs::create_dir(&new).unwrap();
+    let new = Computer::new(&new, "laptop");
+    let looks = |computer: &Computer, vault: &mut Vault| {
+        assert!(vault.took_a_place());
+        vault
+            .note_own_key("ssh-ed25519 AAAAnew", START + 7)
+            .unwrap();
+        vault.was_lost(START + 8).unwrap();
+        let removed = vault.removed();
+        assert_eq!(removed[0].line.as_deref(), Some("ssh-ed25519 AAAAstolen"));
+        assert!(!vault.took_a_place());
+        let dir = tempfile::tempdir().unwrap();
+        let pc = pc.copy(dir.path());
+        assert_eq!(computer.name, "laptop");
+        let titles = ["GitHub", "Router"];
+        comes_together(&mut pc.begin(), vault, there.clone(), &titles);
+    };
+    let enters = |vault: &mut Vault| vault.enter(Some(&WORDS), &there, START + 5).map(drop);
+    cut_everywhere(&new, enters, |computer, is_done| {
+        let mut vault = computer.begin();
+        if !is_done {
+            enters(&mut vault).unwrap();
+        }
+        looks(computer, &mut vault);
+    });
+
+    let setup = dir.path().join("setup");
+    std::fs::create_dir(&setup).unwrap();
+    let setup = Computer::new(&setup, "laptop");
+    let mut vault = setup.begin();
+    enters(&mut vault).unwrap();
+    let leaves = || vault.leaves(&*setup.own, START + 5).unwrap();
+    let arrives = |vault: &mut Vault| vault.arrives(leaves(), START + 6);
+    cut_everywhere(&new, arrives, |computer, _| {
+        let mut vault = computer.begin();
+        // The file is still there, also if everything of it is in.
+        arrives(&mut vault).unwrap();
+        looks(computer, &mut vault);
+    });
+}
+
+/// Another paper.
+#[test]
+fn changing_the_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    let other = RecoveryKey::generate();
+    cut_everywhere(
+        &pc,
+        |vault| vault.change_words(&other, START + 5),
+        |computer, is_done| {
+            let mut vault = computer.begin();
+            let counts = vault.recovery_id().unwrap();
+            assert!(counts == Some(other.id()) || !is_done && counts == Some(WORDS.id()));
+            if !is_done {
+                vault.change_words(&other, START + 6).unwrap();
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let mut laptop = laptop.copy(dir.path()).begin();
+            let titles = ["GitHub", "Router"];
+            comes_together(&mut vault, &mut laptop, there.clone(), &titles);
+            let now = laptop.to_send(&Files::new(), START + 9).unwrap().unwrap();
+            let set = crate::Set::open(&now, &other).unwrap();
+            assert!(set.is_vouched && set.count() == 2);
+            assert!(crate::Set::open(&now, &WORDS).is_err());
+        },
+    );
+}
+
 /// The laptop hears that there is another key, and seals everything anew.
 #[test]
 fn hearing_of_another_key() {
@@ -379,6 +492,51 @@ fn bringing_many_in_at_once() {
                 let mut names = files.map(|file| file.unwrap().file_name());
                 assert!(names.all(|name| !name.to_string_lossy().starts_with('.')));
             }
+        },
+    );
+}
+
+/// The PC lets in a laptop that has the name of the one before. That one must not go on reading, whatever happens.
+#[test]
+fn letting_in_the_next_one_with_the_same_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, laptop, there) = two(dir.path());
+    let new = dir.path().join("new");
+    std::fs::create_dir(&new).unwrap();
+    let new = Computer::new(&new, "laptop");
+    let (asking, files) = new.begin().ask(&there).unwrap();
+    pc.begin().take_in(&files, START + 1).unwrap();
+    cut_everywhere(
+        &pc,
+        |vault| {
+            let asks = vault.asking()?;
+            vault.allow(&asks[0], START + 5)
+        },
+        |computer, is_done| {
+            let mut vault = computer.begin();
+            if !is_done && let Some(ask) = vault.asking().unwrap().first() {
+                // It can be the one before that is still on the list. The owner sees that by its digits.
+                match ask.code == asking.code {
+                    true => vault.allow(ask, START + 6).unwrap(),
+                    false => vault.decline(ask).unwrap(),
+                }
+            }
+            add(&mut vault, "New");
+            let there = vault.to_send(&files, START + 7).unwrap().unwrap();
+            vault.sent(&there).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let mut old = laptop.copy(dir.path()).begin();
+            old.take_in(&there, START + 8).unwrap();
+            assert_eq!(old.entries().count(), 2);
+            let key = &old.current.key;
+            let mut entries = there.iter().filter(|(path, _)| crate::set::is_entry(path));
+            assert!(entries.all(|(path, file)| key.open(path, file).is_err()));
+            let dir = tempfile::tempdir().unwrap();
+            let mut new = new.copy(dir.path()).begin();
+            let came = new.asked(&there, Some(&asking.code)).unwrap();
+            assert_eq!(came, Asked::LetIn);
+            new.enter(None, &there, START + 8).unwrap();
+            comes_together(&mut vault, &mut new, there, &["GitHub", "New", "Router"]);
         },
     );
 }

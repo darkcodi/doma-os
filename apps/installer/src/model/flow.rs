@@ -209,9 +209,11 @@ impl Model {
         !self.words.is_empty() && matches!(self.keys, Load::Idle)
     }
 
-    /// Whether the entries of Doma Keys come along, if there are some.
+    /// Whether the entries of Doma Keys come along, if there are some. Those that a stranger could have made only if the owner says so.
     pub fn wants_keys(&self) -> bool {
-        !self.without_keys
+        let there = self.keys.ready().and_then(Option::as_ref);
+        self.brings_them
+            .unwrap_or(there.is_none_or(|there| there.is_vouched))
     }
 
     pub(super) fn brings_keys(&self) -> bool {
