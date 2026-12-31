@@ -1,6 +1,6 @@
 //! From a note of the kernel to a line in the list, a line in the log, and a balloon.
 
-use super::refusals::{Case, QUIET, Then, above, people, wanted};
+use super::refusals::{Case, QUIET, Then, above, people, people_without, wanted};
 use super::{Files, World, nix};
 use doma_guard::files::{InStore, Refused, Thing, Wanted, Why};
 use doma_guard::{Answer, Entry, Kind, clean};
@@ -141,20 +141,16 @@ impl Files {
                 }
             }
             None => {
-                // Only the names that the kernel has written down.
-                let names: Vec<String> = note
-                    .processes
-                    .iter()
-                    .map(|one| clean(&one.name, 20))
-                    .collect();
-                refused.who = names.first().cloned().unwrap_or_default();
+                // Only what the kernel has written down.
                 let rest = note.processes.iter().skip(1);
                 let still = rest
                     .filter_map(|one| self.guard.reader.of(one.id, one.since))
                     .next();
+                let name = clean(&note.processes[0].name, 20);
+                let file = Some(note.program.as_path()).filter(|file| file.is_absolute());
+                (refused.who, refused.starter, refused.started) =
+                    people_without(&name, file, still.as_ref());
                 if let Some(chain) = &still {
-                    let asker = chain.asker();
-                    refused.starter = clean(&asker.people(), 60);
                     case.above = above(chain);
                     case.by = self.guard.by(chain);
                 }

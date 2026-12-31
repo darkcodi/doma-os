@@ -7,6 +7,7 @@ use doma_protected::Hook;
 use doma_who::{Chain, Kind};
 use jiff::Timestamp;
 use std::collections::VecDeque;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// So many are remembered.
@@ -215,26 +216,15 @@ pub fn wanted(hook: Hook) -> Wanted {
 /// Who wanted it, who has started that one, and what for: for the two sentences of the balloon.
 pub fn people(chain: &Chain) -> (String, String, String) {
     let first = chain.first();
-    let who = clean(&first.people(), 60);
+    let who = who(&first.kind, first.people());
     let asker = chain.asker();
     if asker.key() == first.key() || chain.typed() {
         // A build script comes before what has started it.
-        let above = match first.kind {
-            Kind::BuildScript { .. } => chain.programs[1..]
-                .iter()
-                .rev()
-                .find(|one| is_somebody(&one.kind, &one.name)),
-            _ => None,
+        let (starter, started) = match first.kind {
+            Kind::BuildScript { .. } => starter(&chain.programs[1..]),
+            _ => Default::default(),
         };
-        let starter = above.map(|above| above.key());
-        return match starter {
-            Some(starter) => (
-                who,
-                clean(&above_name(chain, starter), 60),
-                clean(&below(chain, starter), 60),
-            ),
-            None => (who, String::new(), String::new()),
-        };
+        return (who, starter, started);
     }
     let starter = asker.key();
     let started = below(chain, starter);
@@ -243,11 +233,47 @@ pub fn people(chain: &Chain) -> (String, String, String) {
     } else {
         started
     };
-    (
-        who,
-        clean(&above_name(chain, starter), 60),
-        clean(&started, 60),
-    )
+    (who, above_name(chain, starter), clean(&started, 60))
+}
+
+/// The same for a program that has ended. The kernel has written down its name and its file, and `still` is the nearest one above it that is
+/// there. Many build scripts take less time than a look into `/proc`.
+pub fn people_without(
+    name: &str,
+    file: Option<&Path>,
+    still: Option<&Chain>,
+) -> (String, String, String) {
+    let (kind, name) = match file {
+        Some(file) => doma_who::kind_of_file(name, file),
+        None => (Kind::Other, name.to_owned()),
+    };
+    let (starter, started) = still
+        .map(|chain| starter(&chain.programs))
+        .unwrap_or_default();
+    (who(&kind, kind.people(&name)), starter, started)
+}
+
+/// A name alone doesn't say what `shop` is.
+fn who(kind: &Kind, people: String) -> String {
+    match kind {
+        Kind::BuildScript { project, .. } if !project.is_empty() => {
+            clean(&format!("A build script of the project {project}"), 60)
+        }
+        _ => clean(&people, 60),
+    }
+}
+
+/// The outermost of these that people know, and what it has started.
+fn starter(programs: &[doma_who::Program]) -> (String, String) {
+    let is_somebody = |one: &doma_who::Program| is_somebody(&one.kind, &one.name);
+    let Some(at) = programs.iter().rposition(is_somebody) else {
+        return Default::default();
+    };
+    let mut below = programs[..at].iter().rev();
+    let started = below.find(|one| !matches!(one.kind, Kind::Shell { .. }));
+    let started = started.map(|one| one.name.as_str()).unwrap_or_default();
+    let one = &programs[at];
+    (who(&one.kind, one.people()), clean(started, 60))
 }
 
 /// Whether people know it as something that starts others, and not as a shell or a part of the desktop.
@@ -261,7 +287,8 @@ fn is_somebody(kind: &Kind, name: &str) -> bool {
 
 fn above_name(chain: &Chain, key: Key) -> String {
     let one = chain.programs.iter().find(|one| one.key() == key);
-    one.map(|one| one.people()).unwrap_or_default()
+    one.map(|one| who(&one.kind, one.people()))
+        .unwrap_or_default()
 }
 
 /// What this one in a chain has started: `cargo`. Shells in between say nothing.
@@ -416,9 +443,12 @@ mod tests {
         let of = |a: &str, b: &str, c: &str| (a.to_owned(), b.to_owned(), c.to_owned());
         assert_eq!(
             said(4002),
-            of("A build script of shop", "Claude Code", "cargo")
+            of("A build script of the project shop", "Claude Code", "cargo")
         );
-        assert_eq!(said(4003), of("cat", "A build script of shop", ""));
+        assert_eq!(
+            said(4003),
+            of("cat", "A build script of the project shop", "")
+        );
         assert_eq!(said(4004), of("cat", "Claude Code", ""));
         let names = |pid: i32| -> Vec<String> {
             let chain = chain(pid);

@@ -750,11 +750,7 @@ impl Chain {
                 .iter()
                 .find(|p| p.kind == Kind::Cargo)
                 .and_then(|cargo| cargo.folder.clone());
-            // `~/shop/target/debug/build/…`
-            let target = self.programs[at].file.as_ref().and_then(|file| {
-                let mut above = file.ancestors();
-                above.find(|folder| folder.ends_with("target"))?.parent()
-            });
+            let target = self.programs[at].file.as_deref().and_then(built_in);
             let folder = cargo.or(target.map(Path::to_owned));
             let name = folder.as_deref().and_then(Path::file_name);
             let name = name.unwrap_or_default().to_string_lossy().into_owned();
@@ -763,6 +759,25 @@ impl Chain {
             }
         }
     }
+}
+
+/// The project of `~/shop/target/debug/build/…`.
+fn built_in(file: &Path) -> Option<&Path> {
+    let mut above = file.ancestors();
+    above
+        .find(|folder| folder.ends_with("target"))
+        .and_then(Path::parent)
+}
+
+/// What can still be said of a program that has ended, if somebody has written down which file it was: its kind, and its name for a chain.
+/// `short` is what the kernel called it.
+pub fn kind_of_file(short: &str, file: &Path) -> (Kind, String) {
+    let (mut kind, name) = kind::of(short, Some(file), &[]);
+    if let Kind::BuildScript { project, .. } = &mut kind {
+        let folder = built_in(file).and_then(Path::file_name);
+        *project = folder.unwrap_or_default().to_string_lossy().into_owned();
+    }
+    (kind, name)
 }
 
 /// Holds on to a process, so that its number can't go to another one. `None` if it has ended.

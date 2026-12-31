@@ -222,6 +222,13 @@ fn build_script(program: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+impl Kind {
+    /// What a sentence calls one with this name. Clean it before it is shown.
+    pub fn people(&self, name: &str) -> String {
+        for_people(self, name)
+    }
+}
+
 /// What a sentence calls it.
 pub(crate) fn for_people(kind: &Kind, short: &str) -> String {
     match kind {
