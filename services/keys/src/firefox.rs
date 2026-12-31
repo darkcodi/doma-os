@@ -12,7 +12,7 @@
 
 use crate::passkeys;
 use doma_guard::{By, Program};
-use doma_keys::door::{Peer, greet, receive_from, send};
+use doma_keys::door::{Peer, greet, receive_text, send};
 use doma_keys::firefox::{
     Ask, CHANGES_AFTER, Choice, FromPage, LONGEST, Offer, Place, SAVES, ToPage, What, opens,
 };
@@ -22,8 +22,9 @@ use doma_keys::{
 use doma_keys_firefox::fields::{For, sort};
 use doma_keys_firefox::sites::{Fits, Site};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use serde::Deserialize;
 use std::collections::{HashMap, VecDeque};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -221,6 +222,13 @@ struct Here {
     pending: HashMap<Form, Pending>,
 }
 
+/// All that anybody needs of a message to send it back.
+#[derive(Deserialize)]
+struct Unread {
+    ask: Ask,
+    number: u64,
+}
+
 struct Visit {
     core: Arc<dyn Core>,
     known: Arc<Known>,
@@ -295,12 +303,20 @@ impl Visit {
                 }
                 continue;
             }
-            let asked: FromPage = match receive_from(stream, LONGEST, Some(peer)) {
-                Ok(Some((asked, _))) => asked,
-                Ok(None) => return Ok(()),
-                // From an add-on that is newer.
-                Err(error) if error.kind() == ErrorKind::InvalidData => continue,
-                Err(error) => return Err(error),
+            let Some((text, _)) = receive_text(stream, LONGEST, Some(peer))? else {
+                return Ok(());
+            };
+            let Ok(asked) = serde_json::from_slice::<FromPage>(&text) else {
+                // From an add-on that is newer, or a page has put something odd into its question. It must not wait for ever.
+                if let Ok(Unread { ask, number }) = serde_json::from_slice(&text) {
+                    last = Some(number);
+                    self.is_driven(&FromPage {
+                        ask,
+                        number,
+                        ..FromPage::default()
+                    });
+                }
+                continue;
             };
             last = Some(asked.number);
             if is_driven || asked.is_driven {
@@ -995,6 +1011,10 @@ impl Visit {
         match (own.next(), own.next()) {
             (None, _) => Some(News::New),
             (Some(_), Some(_)) if user.is_empty() => None,
+            // It has only a passkey, so there is no other password that this one could replace.
+            (Some(row), _) if !row.has_password && !row.passkeys.is_empty() => {
+                Some(News::Made(row.clone()))
+            }
             (Some(row), _) => Some(News::Other(row.clone())),
         }
     }
@@ -1007,7 +1027,7 @@ fn code_now(code: &Code) -> Secret {
 
 enum News {
     New,
-    /// Doma has made this password for that login.
+    /// Doma has made this password for that login, or the login had only a passkey until now.
     Made(Row),
     /// The login has another one.
     Other(Row),

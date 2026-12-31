@@ -20,12 +20,15 @@ use doma_keys_firefox::passkeys::{self, NotOurs, Options};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 /// The name of an account in a list, at most.
 const LONGEST_NAME: usize = 100;
-/// So many rows of one site. More of them fit on no screen.
+/// The passkeys of one site in the list at a field. More of them fit on no display, and the window has them all.
 const ROWS: usize = 12;
+/// A row is cut off after so many letters.
+const LONGEST_ROW: usize = 60;
 
 /// The names of errors, as the standard has them.
 const NOT_ALLOWED: &str = "NotAllowedError";
@@ -50,11 +53,14 @@ impl From<NotOurs> for End {
 // ---- Pages that don't wait any more ----
 
 /// The messenger, by its number and its start, and what the add-on calls this question. No page can close the window of another one.
+/// Without a name for the question, the whole messenger is meant.
 type Name = (i32, u64, String);
 
 fn name(by: &Asker, passkey: &str) -> Name {
+    // The add-on takes 36 letters. Whoever lies could take a million.
+    const LONGEST: usize = 64;
     let (pid, start) = by.run().unwrap_or_default();
-    (pid, start, passkey.into())
+    (pid, start, passkey.chars().take(LONGEST).collect())
 }
 
 struct Waits {
@@ -70,6 +76,13 @@ static WAITING: Mutex<Vec<Waits>> = Mutex::new(Vec::new());
 static OVER: Mutex<VecDeque<Name>> = Mutex::new(VecDeque::new());
 const REMEMBERED: usize = 64;
 
+/// A tab of one Firefox, and when it has opened a window without a click in the page.
+type ByItself = ((i32, u64, i64), Instant);
+static BY_THEMSELVES: Mutex<VecDeque<ByItself>> = Mutex::new(VecDeque::new());
+/// So many of them in a minute. The window takes the keyboard, so a page that loads itself again and again could keep somebody from working.
+const BY_ITSELF: usize = 3;
+const MINUTE: Duration = Duration::from_secs(60);
+
 fn waiting() -> MutexGuard<'static, Vec<Waits>> {
     WAITING.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -78,17 +91,49 @@ fn over() -> MutexGuard<'static, VecDeque<Name>> {
     OVER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn is_over_early(name: Name) {
+    let mut over = over();
+    over.push_back(name);
+    if over.len() > REMEMBERED {
+        over.pop_front();
+    }
+}
+
+/// Whether a window may open for this page now. After a click in the page, always.
+fn may_open(by: &Asker, asked: &FromPage) -> bool {
+    if asked.clicked {
+        return true;
+    }
+    // Firefox and not the messenger, because that ends whenever it has nothing to do.
+    let firefox = by.who.programs.get(1).map(|one| (one.pid, one.start));
+    let (pid, start) = firefox.unwrap_or_default();
+    let tab = (pid, start, asked.page.tab);
+    let mut all = BY_THEMSELVES.lock().unwrap_or_else(PoisonError::into_inner);
+    all.retain(|(_, at)| at.elapsed() < MINUTE);
+    let may = all.iter().filter(|(other, _)| *other == tab).count() < BY_ITSELF;
+    if may {
+        all.push_back((tab, Instant::now()));
+    }
+    may
+}
+
 /// One question from its beginning to its end.
 struct Question<'a> {
     core: &'a dyn Core,
     by: &'a Asker,
+    asked: &'a FromPage,
     name: Name,
     site: String,
 }
 
 impl Question<'_> {
-    fn new<'a>(core: &'a dyn Core, by: &'a Asker, passkey: &str, site: String) -> Question<'a> {
-        let name = name(by, passkey);
+    fn new<'a>(
+        core: &'a dyn Core,
+        by: &'a Asker,
+        asked: &'a FromPage,
+        site: String,
+    ) -> Question<'a> {
+        let (name, all) = (name(by, &asked.passkey), name(by, ""));
         let mut waiting = waiting();
         let mut over = over();
         let is_over = over.iter().position(|other| *other == name);
@@ -96,11 +141,12 @@ impl Question<'_> {
         waiting.push(Waits {
             name: name.clone(),
             offer: None,
-            is_over: is_over.is_some(),
+            is_over: is_over.is_some() || over.contains(&all),
         });
         Question {
             core,
             by,
+            asked,
             name,
             site,
         }
@@ -123,7 +169,8 @@ impl Question<'_> {
             let mut waiting = waiting();
             let own = waiting.iter_mut().find(|one| one.name == self.name);
             let own = own.ok_or(End::Refused(NOT_ALLOWED))?;
-            if own.is_over {
+            // After unlocking, the second window is still the same question.
+            if own.is_over || own.offer.is_none() && !may_open(self.by, self.asked) {
                 return Err(End::Refused(NOT_ALLOWED));
             }
             // From here on, `enough` closes it, also before it has opened.
@@ -169,12 +216,7 @@ pub fn enough(core: &dyn Core, by: &Asker, asked: &FromPage) {
     let offer = {
         let mut waiting = waiting();
         let Some(one) = waiting.iter_mut().find(|one| one.name == name) else {
-            let mut over = over();
-            over.push_back(name);
-            if over.len() > REMEMBERED {
-                over.pop_front();
-            }
-            return;
+            return is_over_early(name);
         };
         one.is_over = true;
         one.offer
@@ -199,6 +241,8 @@ pub fn gone(core: &dyn Core, by: &Asker) {
     };
     offers.into_iter().for_each(|offer| core.close(offer));
     over().retain(|other| (other.0, other.1) != (pid, start));
+    // Its last question may not have begun yet.
+    is_over_early(name(by, ""));
 }
 
 // ---- What a page asks for ----
@@ -276,40 +320,57 @@ fn clean(name: &str) -> String {
 }
 
 /// The rows of these. A site that forgets to say which ones it knows makes a second one for the same account, and the first one may be dead
-/// there. Nothing is thrown away for that, so the day tells them apart.
+/// there. Nothing is thrown away for that, so the day tells them apart, or the time if somebody has tried it again at once.
 fn choices(all: &[One]) -> Vec<Choice> {
+    const TIMES: [&str; 3] = ["%-d %B %Y", "%-d %B %Y, %H:%M", "%-d %B %Y, %H:%M:%S"];
+    let zone = jiff::tz::TimeZone::system();
     let name = |one: &One| {
         let names = [&one.passkey.name, &one.entry.user, &one.entry.title];
         let name = names.into_iter().find(|name| !name.trim().is_empty());
         name.map_or("without a name".into(), |name| clean(name))
     };
+    let time = |one: &One, how: &str| {
+        let made = one.passkey.made.to_zoned_datetime(zone.clone());
+        made.strftime(how).to_string()
+    };
     let row = |one: &One| {
         let own = name(one);
-        let same = all.iter().filter(|other| name(other) == own).count();
-        let day = one
-            .passkey
-            .made
-            .to_zoned_datetime(jiff::tz::TimeZone::system());
-        let own = match same {
+        let is_twice = |how: &str| {
+            let same = all.iter().filter(|other| name(other) == own);
+            same.filter(|other| time(other, how) == time(one, how))
+                .count()
+                > 1
+        };
+        let own = match all.iter().filter(|other| name(other) == own).count() {
             1 => own,
-            _ => format!("{own}, from {}", day.strftime("%-d %B %Y")),
+            _ => {
+                let how = TIMES.into_iter().find(|how| !is_twice(how));
+                let from = format!(", from {}", time(one, how.unwrap_or(TIMES[2])));
+                // If something has to go, then the end of the name, and never what tells the two apart.
+                let left = LONGEST_ROW.saturating_sub(from.chars().count());
+                doma_guard::clean(&own, left) + &from
+            }
         };
         Choice::of(What::Passkey, &own)
     };
     all.iter().map(row).collect()
 }
 
+/// Those that this page can use. What somebody has put into the archive of 1Password is offered only if the site asks for this very one: then
+/// they have typed the name of that account.
 fn fitting(core: &dyn Core, options: &Options, site: &str) -> Vec<One> {
     let mut all = all_of(core, site);
-    all.retain(|one| options.takes(&one.passkey.number));
-    all.truncate(ROWS);
+    all.retain(|one| match one.entry.is_put_away() {
+        true => options.names(&one.passkey.number),
+        false => options.takes(&one.passkey.number),
+    });
     all
 }
 
 fn get(core: &dyn Core, by: &Asker, asked: &FromPage) -> Result<Value, End> {
     let options = Options::read(&asked.options)?;
     let site = options.signs_in_at(&asked.page.origin)?;
-    let question = Question::new(core, by, &asked.passkey, site.clone());
+    let question = Question::new(core, by, asked, site.clone());
     question.opens()?;
     let all = fitting(core, &options, &site);
     if all.is_empty() {
@@ -327,9 +388,9 @@ fn get(core: &dyn Core, by: &Asker, asked: &FromPage) -> Result<Value, End> {
     )
 }
 
-/// Whether what is on this computer is somewhere else, too. What has never arrived there isn't.
-fn is_backed_up(core: &dyn Core) -> bool {
-    matches!(core.status().travel, Travel::Together { last: Some(_), .. })
+/// Whether a passkey is somewhere else, too. One that was made after everything had arrived there for the last time isn't.
+fn is_backed_up(core: &dyn Core, passkey: &Passkey) -> bool {
+    matches!(core.status().travel, Travel::Together { last: Some(last), .. } if passkey.made < last)
 }
 
 /// After the click.
@@ -349,7 +410,8 @@ fn signs_in(
     let passkey: Passkey =
         serde_json::from_str(value.reveal()).map_err(|_| End::Refused(NOT_ALLOWED))?;
     let origin = &asked.page.origin;
-    passkeys::get(options, origin, number, &passkey, is_backed_up(core)).map_err(Into::into)
+    let is_backed_up = is_backed_up(core, &passkey);
+    passkeys::get(options, origin, number, &passkey, is_backed_up).map_err(Into::into)
 }
 
 fn create(core: &dyn Core, by: &Asker, asked: &FromPage) -> Result<Value, End> {
@@ -360,7 +422,7 @@ fn create(core: &dyn Core, by: &Asker, asked: &FromPage) -> Result<Value, End> {
         // the standard has this answer for that.
         return Err(End::Refused(NOT_ALLOWED));
     }
-    let question = Question::new(core, by, &asked.passkey, site.clone());
+    let question = Question::new(core, by, asked, site.clone());
     question.opens()?;
     let all = all_of(core, &site);
     let there = all.iter().find(|one| options.knows(&one.passkey.number));
@@ -377,8 +439,7 @@ fn create(core: &dyn Core, by: &Asker, asked: &FromPage) -> Result<Value, End> {
     question.choose(vec![Choice::of(What::NewPasskey, &account)])?;
 
     let origin = &asked.page.origin;
-    let made = passkeys::create(&options, origin, &account, is_backed_up(core));
-    let (number, passkey, answer) = made?;
+    let (number, passkey, answer) = passkeys::create(&options, origin, &account)?;
     let field = format!("{}{number}", field::PASSKEY);
     let mut text = Zeroizing::new(Vec::with_capacity(2048));
     serde_json::to_writer(&mut *text, &passkey).map_err(|_| End::Refused(NOT_SAVED))?;
@@ -415,7 +476,8 @@ fn create(core: &dyn Core, by: &Asker, asked: &FromPage) -> Result<Value, End> {
     }
 }
 
-/// The login that this account has already: the one with a passkey for the same account, or the one with the same name at this site.
+/// The login that this account has already: the one with a passkey for the same account, or the one with the same name at this site. Never one
+/// in the archive of 1Password, or the new passkey would be offered nowhere.
 fn account_of(
     core: &dyn Core,
     all: &[One],
@@ -424,11 +486,13 @@ fn account_of(
     account: &str,
 ) -> Option<Id> {
     let user = options.user();
-    if let Some(one) = all.iter().find(|one| one.passkey.user == user) {
+    let mut there = all.iter().filter(|one| !one.entry.is_put_away());
+    if let Some(one) = there.find(|one| one.passkey.user == user) {
         return Some(one.entry.id.clone());
     }
     let fits = |row: &Row| {
         row.deleted.is_none()
+            && !row.is_put_away()
             && row.kind == Kind::Login
             && row.user.trim().eq_ignore_ascii_case(account)
             && row
@@ -459,7 +523,8 @@ pub fn at_field(core: &dyn Core, asked: &FromPage) -> Vec<(Choice, Wanted)> {
     let Ok((site, options)) = site else {
         return Vec::new();
     };
-    let all = fitting(core, &options, &site);
+    let mut all = fitting(core, &options, &site);
+    all.truncate(ROWS);
     let rows = choices(&all);
     let wanted = all.into_iter().map(|one| Wanted {
         id: one.entry.id,
@@ -500,6 +565,13 @@ mod tests {
         chain(&[("doma-keys-firefox", false), ("firefox", false)])
     }
 
+    /// One that no other test has.
+    fn another_firefox(start: u64) -> Asker {
+        let mut one = firefox();
+        one.who.programs[0].start = start;
+        one
+    }
+
     fn asks(ask: Ask, origin: &str, options: Value) -> FromPage {
         FromPage {
             ask,
@@ -514,6 +586,7 @@ mod tests {
             },
             passkey: "p-1".into(),
             options,
+            clicked: true,
             ..FromPage::default()
         }
     }
@@ -742,7 +815,7 @@ mod tests {
         let asked = asks(Ask::CreatePasskey, SHOP, shop.wants_one("sam"));
         let start = |keys: &Fake, asked: &FromPage| {
             let (keys, asked) = (keys.clone(), asked.clone());
-            thread::spawn(move || answer(&keys, &firefox(), &asked))
+            thread::spawn(move || answer(&keys, &another_firefox(78), &asked))
         };
         let gone = |number: u64| loop {
             if let Event::Gone { offer } = desk.next().unwrap() {
@@ -756,10 +829,10 @@ mod tests {
             passkey: "p-2".into(),
             ..asked.clone()
         };
-        enough(&keys, &firefox(), &other);
+        enough(&keys, &another_firefox(78), &other);
         enough(&keys, &asker(Role::Program), &asked);
         assert!(!page.is_finished());
-        enough(&keys, &firefox(), &asked);
+        enough(&keys, &another_firefox(78), &asked);
         gone(offer.number);
         assert_eq!(
             refused(page.join().unwrap()).as_deref(),
@@ -771,10 +844,10 @@ mod tests {
             passkey: "p-3".into(),
             ..asked.clone()
         };
-        enough(&keys, &firefox(), &early);
+        enough(&keys, &another_firefox(78), &early);
         let before = keys.offered().len();
         assert_eq!(
-            refused(answer(&keys, &firefox(), &early)).as_deref(),
+            refused(answer(&keys, &another_firefox(78), &early)).as_deref(),
             Some("NotAllowedError")
         );
         assert_eq!(keys.offered().len(), before);
@@ -782,7 +855,7 @@ mod tests {
         // Firefox ends.
         let page = start(&keys, &asked);
         let offer = shown(&desk);
-        super::gone(&keys, &firefox());
+        super::gone(&keys, &another_firefox(78));
         gone(offer.number);
         assert_eq!(
             refused(page.join().unwrap()).as_deref(),
@@ -943,5 +1016,186 @@ mod tests {
         keys.will_click(Some(0));
         answer(&keys, &firefox(), &asks(Ask::CreatePasskey, SHOP, nobody));
         assert_eq!(words(&keys)[0], "Make a passkey for shop.example");
+    }
+
+    /// Whether the site hears that it is on another computer, too.
+    fn is_said_to_travel(credential: &Value) -> bool {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        let data = credential["response"]["authenticatorData"].as_str();
+        URL_SAFE_NO_PAD.decode(data.unwrap()).unwrap()[32] & 0x10 != 0
+    }
+
+    #[test]
+    fn a_site_hears_of_a_copy_only_once_there_is_one() {
+        let (keys, mut shop) = (Fake::new(), Website::new(SHOP, "shop.example"));
+        let had = |seconds: i64, waits| Travel::Together {
+            last: Some(jiff::Timestamp::now() + jiff::Span::new().seconds(seconds)),
+            waits,
+        };
+        let mut signs_in = |keys: &Fake| {
+            keys.will_click(Some(0));
+            let asked = asks(Ask::GetPasskey, SHOP, shop.asks(&[]));
+            is_said_to_travel(&credential(answer(keys, &firefox(), &asked)))
+        };
+        // Everything has arrived there but for the one that is made right now. A site could offer to take the password away for that.
+        keys.set_travel(had(-1, false));
+        let mut other = Website::new(SHOP, "shop.example");
+        assert!(!is_said_to_travel(&make(&keys, &mut other, "sam")));
+        assert!(!signs_in(&keys), "it hasn't left yet");
+        keys.set_travel(had(1, false));
+        assert!(signs_in(&keys));
+        // Something else is on its way.
+        keys.set_travel(had(1, true));
+        assert!(signs_in(&keys));
+        keys.set_travel(Travel::NoWords);
+        assert!(!signs_in(&keys));
+    }
+
+    #[test]
+    fn what_is_in_the_archive_of_1password_is_offered_only_by_its_number() {
+        let (keys, mut shop) = (Fake::new(), Website::new(SHOP, "shop.example"));
+        make(&keys, &mut shop, "sam");
+        let old = keys.rows().remove(0);
+        let archived = Secret::new(doma_keys::one_password::ARCHIVED);
+        let goes = vec![(field::TAG.to_owned(), Some(archived))];
+        let what = Use::Change { fields: Vec::new() };
+        keys.change(&asker(Role::Window), &old.id, goes, &what)
+            .unwrap();
+        // Neither in a window nor in the list, as with its password.
+        let any = asks(Ask::GetPasskey, SHOP, shop.asks(&[]));
+        assert_eq!(refused(answer(&keys, &firefox(), &any)), None);
+        assert_eq!(keys.offered().len(), 1);
+        assert!(at_field(&keys, &any).is_empty());
+        // Somebody has typed the name, and the site wants this very one.
+        let number = old.passkeys[0].number.clone();
+        keys.will_click(Some(0));
+        let own = asks(Ask::GetPasskey, SHOP, shop.asks(&[&number]));
+        shop.signs_in(&credential(answer(&keys, &firefox(), &own)))
+            .unwrap();
+        // A new one doesn't go in there, or nobody would find it.
+        make(&keys, &mut shop, "sam");
+        assert_eq!(keys.details(&old.id).unwrap().row.passkeys.len(), 1);
+        assert_eq!(at_field(&keys, &any).len(), 1);
+    }
+
+    #[test]
+    fn two_from_the_same_day_are_told_apart_too() {
+        let (keys, mut shop) = (Fake::new(), Website::new(SHOP, "shop.example"));
+        let there = |name: &str, times: &[&str]| {
+            let new = NewEntry::new(Kind::Login, name).with(field::WEBSITE, SHOP);
+            let add = |new: NewEntry, time: &&str| {
+                let passkey = Passkey {
+                    site: "shop.example".into(),
+                    user: "AQID".into(),
+                    name: name.into(),
+                    key: Secret::new("AQID"),
+                    made: time.parse().unwrap(),
+                };
+                let text = serde_json::to_string(&passkey).unwrap();
+                new.with_secret(
+                    &format!("{}{name}{time}", field::PASSKEY),
+                    Secret::new(text),
+                )
+            };
+            keys.add(times.iter().fold(new, add));
+        };
+        // The site has lost the first one, or the page was closed too early, and somebody tries again at once.
+        there("sam", &["2026-12-30T10:05:10Z", "2026-12-30T10:05:40Z"]);
+        there("sam-bot", &["2026-12-30T10:05:10Z", "2026-12-30T11:09:10Z"]);
+        let long = "sam.with.a.very.long.name.that.goes.on.and.on@mail.department.example.org";
+        there(long, &["2026-12-28T10:05:10Z", "2026-12-30T11:09:10Z"]);
+        let asked = asks(Ask::Field, SHOP, shop.asks(&[]));
+        let rows = at_field(&keys, &asked);
+        let mut words: Vec<String> = rows.iter().filter_map(|(row, _)| row.words()).collect();
+        assert_eq!(words.len(), 6);
+        words.sort();
+        words.dedup();
+        assert_eq!(words.len(), 6, "{words:?}");
+        // As short as it can be: the day, the time, and only then the seconds.
+        let count = |fits: &dyn Fn(&str) -> bool| words.iter().filter(|one| fits(one)).count();
+        assert_eq!(count(&|one| one.ends_with("December 2026")), 2, "{words:?}");
+        assert_eq!(count(&|one| one.matches(':').count() == 2), 2, "{words:?}");
+        assert_eq!(count(&|one| one.matches(':').count() == 3), 2, "{words:?}");
+    }
+
+    #[test]
+    fn nobody_is_locked_out_by_having_many_accounts() {
+        let (keys, mut shop) = (Fake::new(), Website::new(SHOP, "shop.example"));
+        for at in 0..20 {
+            let mut one = shop.wants_one(&format!("sam-{at}"));
+            one["user"]["id"] = json!(format!("AAA{}", char::from(b'A' + at)));
+            keys.will_click(Some(0));
+            shop.registers(&credential(answer(
+                &keys,
+                &firefox(),
+                &asks(Ask::CreatePasskey, SHOP, one),
+            )))
+            .unwrap();
+        }
+        keys.will_click(None);
+        answer(
+            &keys,
+            &firefox(),
+            &asks(Ask::GetPasskey, SHOP, shop.asks(&[])),
+        );
+        assert_eq!(words(&keys).len(), 21);
+        // The list at a field is no longer than the display.
+        let field = asks(Ask::Field, SHOP, shop.asks(&[]));
+        assert_eq!(at_field(&keys, &field).len(), ROWS);
+    }
+
+    #[test]
+    fn a_page_that_loads_itself_again_and_again_cant_keep_somebody_busy() {
+        let (keys, mut shop) = (Fake::new(), Website::new(SHOP, "shop.example"));
+        let mut asked = asks(Ask::CreatePasskey, SHOP, shop.wants_one("sam"));
+        (asked.page.tab, asked.clicked) = (71, false);
+        let windows = |asked: &FromPage| {
+            let before = keys.offered().len();
+            keys.will_click(None);
+            let no = refused(answer(&keys, &firefox(), asked));
+            assert_eq!(no.as_deref(), Some("NotAllowedError"));
+            keys.offered().len() - before
+        };
+        let times: Vec<usize> = (0..5).map(|_| windows(&asked)).collect();
+        assert_eq!(times, [1, 1, 1, 0, 0]);
+        // From another site in the same tab, too.
+        let mut other = asks(
+            Ask::CreatePasskey,
+            "https://news.example",
+            shop.wants_one("sam"),
+        );
+        other.options["rp"]["id"] = json!("news.example");
+        (other.page.tab, other.clicked) = (71, false);
+        assert_eq!(windows(&other), 0);
+        // Whoever clicks there wants it, and nobody else has to wait.
+        asked.clicked = true;
+        assert_eq!(windows(&asked), 1);
+        (asked.page.tab, asked.clicked) = (72, false);
+        assert_eq!(windows(&asked), 1);
+    }
+
+    #[test]
+    fn nothing_opens_for_a_firefox_that_has_gone_meanwhile() {
+        let (keys, mut shop) = (Fake::new(), Website::new(SHOP, "shop.example"));
+        let gone_one = another_firefox(77);
+        // Its last message has started a thread that comes too late.
+        super::gone(&keys, &gone_one);
+        keys.will_click(Some(0));
+        let asked = asks(Ask::CreatePasskey, SHOP, shop.wants_one("sam"));
+        let late = refused(answer(&keys, &gone_one, &asked));
+        assert_eq!(late.as_deref(), Some("NotAllowedError"));
+        assert!(keys.offered().is_empty() && keys.rows().is_empty());
+    }
+
+    #[test]
+    fn nobody_can_fill_the_memory_with_numbers() {
+        let keys = Fake::new();
+        let mut asked = asks(Ask::Enough, SHOP, json!({}));
+        asked.passkey = "x".repeat(1_000_000);
+        for _ in 0..REMEMBERED {
+            enough(&keys, &firefox(), &asked);
+        }
+        let kept: usize = over().iter().map(|(_, _, name)| name.len()).sum();
+        assert!(kept < 100_000, "{kept} bytes");
     }
 }
