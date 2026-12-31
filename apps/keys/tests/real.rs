@@ -13,7 +13,7 @@ use doma_keys_app::part;
 use doma_keys_app::view::{MAIN, SURE};
 use doma_keys_service::service::Service;
 use doma_toolkit::*;
-use pc::{Pc, SECRET, sign_in};
+use pc::{Pc, SECRET, ask, put_in, sign_in};
 use std::os::unix::net::UnixListener;
 use std::sync::Arc;
 
@@ -181,4 +181,122 @@ fn what_is_deleted_comes_back_or_leaves_the_disk() {
     app.wait_until("it is gone", |app| {
         app.node("keys.place.deleted").value.as_deref() == Some("")
     });
+}
+
+struct Profile;
+
+impl doma_keys_app::profile::Profile for Profile {
+    fn read(&self) -> Result<doma_keys_app::profile::Own, String> {
+        Ok(doma_keys_app::profile::Own::default())
+    }
+
+    fn take(&self, _: &str) -> Result<doma_keys_app::profile::Took, String> {
+        Ok(doma_keys_app::profile::Took::First)
+    }
+}
+
+/// Words made in the window of one computer bring its entries to the next one, in the window there.
+#[test]
+fn the_words_of_one_window_open_everything_in_the_other() {
+    use doma_keys::{Core, Files, NewEntry, Reply, Request, Role, Secret, Travel};
+    doma_keys_app::profile::is(std::sync::Arc::new(Profile));
+    let carries = |service: &_, there: &mut Files| {
+        for _ in 0..3 {
+            let exchange = Request::Exchange {
+                there: there.clone(),
+            };
+            match ask(service, Role::Carrier, exchange) {
+                Ok(Reply::Exchange {
+                    files: Some(files), ..
+                }) => {
+                    ask(
+                        service,
+                        Role::Carrier,
+                        Request::Sent {
+                            files: files.clone(),
+                        },
+                    )
+                    .unwrap();
+                    *there = files;
+                }
+                Ok(Reply::Exchange { files: None, .. }) => return,
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let pc = Pc::new();
+    let service = pc.service();
+    sign_in(&service, PASSWORD);
+    put_in(
+        &service,
+        NewEntry::login("Shop", "shop.example", "sam", Secret::new(SECRET)),
+    );
+    let mut app = window(&pc, &service);
+    app.wait_until("it is there", |app| app.has("keys.title"));
+    app.click("keys.no-words");
+    app.wait_until("the words begin", |app| app.has("words.make"));
+    app.click("words.make");
+    app.wait_until("there is a sheet", |app| app.has("words.written"));
+    let said = all_of(&app, "words");
+    let lines: Vec<&str> = said.lines().filter(|line| !line.is_empty()).collect();
+    let mut words: Vec<(usize, &str)> = lines
+        .windows(2)
+        .filter_map(|pair| Some((pair[0].trim().parse().ok()?, pair[1].trim())))
+        .collect();
+    words.sort();
+    let words: Vec<&str> = words.into_iter().map(|(_, word)| word).collect();
+    assert_eq!(words.len(), 24, "{said}");
+    let words = words.join(" ");
+    app.click("words.written");
+    app.click("words.field");
+    app.type_text(&words);
+    app.click("words.next");
+    app.wait_until("they count", |app| {
+        all_of(app, "words").contains("open everything here now")
+    });
+    app.click("words.close");
+    let mut there = Files::default();
+    carries(&service, &mut there);
+    let is_there = |travel| {
+        matches!(
+            travel,
+            Travel::Together {
+                last: Some(_),
+                waits: false
+            }
+        )
+    };
+    assert!(is_there(Core::status(&*service).travel));
+
+    let mut laptop = Pc::new();
+    laptop.name = "laptop";
+    let other = laptop.service();
+    sign_in(&other, PASSWORD);
+    carries(&other, &mut there);
+    let mut app = window(&laptop, &other);
+    app.wait_until("it has found them", |app| app.has("keys.found"));
+    app.click("keys.found");
+    app.wait_until("the words are asked for", |app| app.has("words.field"));
+    app.click("words.field");
+    app.type_text(&words);
+    app.click("words.next");
+    app.wait_until("it shows whose they are", |app| app.has("words.mine"));
+    assert!(
+        app.node("words.inside")
+            .name
+            .starts_with("1 entry, last changed on ")
+    );
+    app.click("words.mine");
+    app.wait_until("they are here", |app| {
+        all_of(app, "words").contains("same entries now")
+    });
+    app.click("words.close");
+    app.wait_until("it is in the list", |app| app.has("keys.title"));
+    assert_eq!(app.node("keys.title").name, "Shop");
+    carries(&other, &mut there);
+    assert!(is_there(Core::status(&*other).travel));
+    for computer in [&pc, &laptop] {
+        computer.never_shows(SECRET);
+        computer.never_shows(&words);
+    }
 }
