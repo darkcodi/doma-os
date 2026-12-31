@@ -577,6 +577,25 @@ impl Interface {
         json(others::sources(&self.service, &caller).await?)
     }
 
+    async fn prepare_source(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        snapshot: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(others::prepare_source(&self.service, &caller, &snapshot).await?)
+    }
+
+    async fn source_preparation(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        json(others::source_preparation(&self.service, &caller).await?)
+    }
+
     async fn use_here(
         &self,
         #[zbus(header)] header: Header<'_>,

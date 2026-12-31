@@ -14,7 +14,7 @@ use crate::service::{Loaded, News, Now, Service};
 use crate::sets::Set;
 use crate::{Failure, Result};
 use doma_bus::types::{
-    Access, Asking, BuildsAt, FileVersion, GitState, Opened, Repository, Sources,
+    Access, Asking, BuildsAt, FileVersion, GitState, Opened, Repository, SourcePreparation, Sources,
 };
 use doma_history::{Cancel, KeyHolder, NoKey};
 use doma_profile::{Change, Hardware, Profile, Setup, is_official_build};
@@ -325,10 +325,68 @@ pub async fn use_here(
     computers: Vec<String>,
 ) -> Result<String> {
     drop(computers);
+    use_review(service, caller, snapshot, false).await
+}
+
+/// Use this source accepts the reviewed profile change. Switching the system waits for Activate.
+pub async fn prepare_source(
+    service: &Arc<Service>,
+    caller: &Caller,
+    snapshot: &str,
+) -> Result<String> {
+    use_review(service, caller, snapshot, true).await
+}
+
+/// Rejoin the build even after its window was closed. A folder-to-folder change may
+/// have no profile differences, so the regular list of pending settings isn't enough.
+pub async fn source_preparation(
+    service: &Arc<Service>,
+    caller: &Caller,
+) -> Result<SourcePreparation> {
+    let trusted = caller.is_trusted(&service.places).await;
+    service
+        .apart(move |service| {
+            let Some(loaded) = service.loaded().ok() else {
+                return Ok(SourcePreparation::default());
+            };
+            let job = service.jobs.running("prepare-source");
+            let keys = builds::present_keys(service, &loaded)?;
+            let systems = builds::systems(&service.places);
+            let snapshot = keys
+                .find(&systems)
+                .map(|(_, ready)| ready)
+                .filter(|ready| {
+                    job.is_none() && ready.source_change && ready.is_there(&service.places)
+                })
+                .map(|ready| ready.snapshot.clone());
+            let build =
+                (job.is_some() || snapshot.is_some()).then(|| match local_build(&service.places) {
+                    Some(folder) if trusted => folder,
+                    Some(_) => LOCAL.to_owned(),
+                    None => loaded.setup.build.clone(),
+                });
+            Ok(SourcePreparation {
+                job,
+                snapshot,
+                build,
+            })
+        })
+        .await
+}
+
+async fn use_review(
+    service: &Arc<Service>,
+    caller: &Caller,
+    snapshot: &str,
+    prepare_only: bool,
+) -> Result<String> {
     let id = snapshot.to_owned();
     let (joins, opened) = with_own(service, move |service, here| {
         let snapshot = reviewed(here.places, &id)?;
         let joins = here.profile.is_none();
+        if joins && prepare_only {
+            return Err(Failure::no_profile());
+        }
         if joins != repository_of(&snapshot).is_some() {
             return Err(match joins {
                 true => Failure::no_profile(),
@@ -352,20 +410,34 @@ pub async fn use_here(
     let differences = opened.differences;
     caller.confirm(&service.places, &wants, differences).await?;
 
-    let order = Order::new("use", title).about(snapshot);
+    let order = if prepare_only {
+        Order::new("prepare-source", "Preparing Doma")
+    } else {
+        Order::new("use", title)
+    }
+    .about(snapshot);
     let (service, snapshot) = (Arc::clone(service), snapshot.to_owned());
     Ok(Arc::clone(&service.jobs).start(order, |handle| async move {
         let work = handle.clone();
         let (mut result, from_folder) = service
             .apart(move |service| {
                 let snapshot = reviewed(&service.places, &snapshot)?;
+                work.check()?;
                 let result = match service.now() {
+                    Now::Nothing if prepare_only => return Err(Failure::no_profile()),
                     Now::Nothing => join(service, &snapshot, &work),
                     _ => take_over(service, &snapshot),
                 };
                 Ok((result?, snapshot.manifest()?.build == Build::Folder))
             })
             .await?;
+        if prepare_only {
+            let reviewed = result["snapshot"]
+                .as_str()
+                .ok_or_else(|| Failure::refused("Check the source again."))?;
+            let (wanted, _) = builds::build_present(&service, &handle, Some(reviewed)).await?;
+            return Ok(json!({"snapshot": wanted.snapshot.id}));
+        }
         let switched = build_and_switch(&service, from_folder, &handle).await?;
         if let (Some(result), Value::Object(switched)) = (result.as_object_mut(), switched) {
             result.extend(switched);
@@ -402,7 +474,7 @@ async fn build_and_switch(
         // Without NixOS underneath, as in a test, there is nothing to switch.
         return Ok(nothing);
     }
-    let (wanted, prepared) = builds::build_present(service, handle).await?;
+    let (wanted, prepared) = builds::build_present(service, handle, None).await?;
     switch_to(service, handle, from_folder, apps, wanted, prepared, None).await
 }
 

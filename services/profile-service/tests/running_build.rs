@@ -488,3 +488,74 @@ async fn the_folder_preview_reads_the_chosen_snapshot_without_selecting_it() {
     assert_eq!(computer.read(".local/state/doma/local.toml"), local);
     assert_eq!(computer.doma_toml(), MINE);
 }
+
+#[tokio::test]
+async fn a_source_can_finish_preparing_with_the_window_closed_and_waits_for_activate() {
+    use doma_bus::types::SourcePreparation;
+    let mut computer = Computer::with(MINE).await;
+    a_doma_folder(&computer);
+    let helper = Activation::default();
+    let release = helper.holds();
+    let _served = helper.on(&computer).await;
+    let (prompt, _present) = Prompt::on(&computer, "no").await;
+    let profile = computer.proxy().await;
+    let mut jobs = computer.listen().await;
+    let source = computer.home("src/doma").display().to_string();
+    let opened: Opened =
+        serde_json::from_str(&profile.open_on("", "", &source).await.unwrap()).unwrap();
+    assert!(profile.prepare_source(&opened.snapshot).await.is_err());
+    assert!(helper.calls().is_empty());
+    *prompt.answer.lock().unwrap() = "yes";
+    let job = profile.prepare_source(&opened.snapshot).await.unwrap();
+    helper.is_called("prepare").await;
+    let pending: SourcePreparation =
+        serde_json::from_str(&profile.source_preparation().await.unwrap()).unwrap();
+    assert_eq!(pending.job.as_ref(), Some(&job));
+    assert!(pending.snapshot.is_none());
+    release();
+    let finished = jobs.end_of(&job).await;
+    assert_eq!(finished.state, JobState::Done, "{finished:?}");
+    let snapshot = finished.result.unwrap()["snapshot"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(helper.calls(), ["prepare"]);
+    drop(profile);
+    computer.stop().await;
+    computer.start().await;
+
+    let profile = computer.proxy().await;
+    let pending: SourcePreparation =
+        serde_json::from_str(&profile.source_preparation().await.unwrap()).unwrap();
+    assert_eq!(pending.job, None);
+    assert_eq!(pending.snapshot.as_deref(), Some(snapshot.as_str()));
+    assert_eq!(pending.build.as_deref(), Some("A folder on this computer"));
+    assert_eq!(helper.calls(), ["prepare"]);
+    let mut jobs = computer.listen().await;
+    let job = profile.activate(&snapshot).await.unwrap();
+    let done = jobs.end_of(&job).await;
+    assert_eq!(done.state, JobState::Done, "{done:?}");
+    assert_eq!(helper.calls(), ["prepare", "prepare", "switch now"]);
+    let pending: SourcePreparation =
+        serde_json::from_str(&profile.source_preparation().await.unwrap()).unwrap();
+    assert_eq!(pending, SourcePreparation::default());
+}
+
+#[tokio::test]
+async fn a_changed_folder_cannot_replace_the_reviewed_source_during_preparation() {
+    let computer = Computer::with(MINE).await;
+    a_doma_folder(&computer);
+    let helper = Activation::default();
+    let _served = helper.on(&computer).await;
+    let profile = computer.proxy().await;
+    let mut jobs = computer.listen().await;
+    let local = computer.read(".local/state/doma/local.toml");
+    let opened: Opened =
+        serde_json::from_str(&profile.open_on("", "", "~/src/doma").await.unwrap()).unwrap();
+    computer.write("src/doma/flake.nix", "# changed since the owner looked");
+    let job = profile.prepare_source(&opened.snapshot).await.unwrap();
+    let failed = jobs.end_of(&job).await;
+    assert_eq!(failed.code.as_deref(), Some("changed"), "{failed:?}");
+    assert_eq!(computer.read(".local/state/doma/local.toml"), local);
+    assert!(helper.calls().is_empty());
+}

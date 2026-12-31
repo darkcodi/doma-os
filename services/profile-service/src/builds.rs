@@ -144,6 +144,9 @@ impl Builds {
 pub struct Ready {
     /// The snapshot it was built from.
     pub snapshot: String,
+    /// The owner chose this source in Doma Update but has yet to activate it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub source_change: bool,
     /// What the helper calls it. Empty if nobody has built it here.
     pub prepared: String,
     /// Its place in the Nix store.
@@ -168,6 +171,7 @@ impl Ready {
     pub fn from_before(system: PathBuf, snapshot: Option<String>) -> Ready {
         Ready {
             snapshot: snapshot.unwrap_or_default(),
+            source_change: false,
             prepared: String::new(),
             system,
             needs_restart: true,
@@ -181,6 +185,7 @@ impl Ready {
     fn of(prepared: &Prepared) -> Ready {
         Ready {
             snapshot: prepared.snapshot.clone(),
+            source_change: false,
             prepared: prepared.id.clone(),
             system: prepared.system.clone().into(),
             needs_restart: prepared.needs_restart,
@@ -919,7 +924,7 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
     let id = service
         .jobs
         .start(Order::new("build", text), |job| async move {
-            let done = build_as(&builder, &job, its_keys, true).await;
+            let done = build_as(&builder, &job, its_keys, BuildFor::Profile).await;
             done.map(|(wanted, _)| json!({"snapshot": wanted.snapshot.id}))
         });
     service.builds.begins(&keys, &id, true);
@@ -930,25 +935,35 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
 /// Makes the system of the present profile ready, as a part of another job. Your changes shows it like any other build, and
 /// if it fails, the reason stays there with **Retry** and **Undo**. Builds exactly what the profile and its lock file say,
 /// because the owner may have reviewed that.
-pub async fn build_present(service: &Arc<Service>, job: &Handle) -> Result<(Wanted, Prepared)> {
+pub async fn build_present(
+    service: &Arc<Service>,
+    job: &Handle,
+    reviewed: Option<&str>,
+) -> Result<(Wanted, Prepared)> {
     let keys = service
         .apart(|service| present_keys(service, &*service.loaded()?))
         .await?;
     service.builds.begins(&keys, &job.id, false);
     service.tell(News::Status);
-    build_as(service, job, keys, false).await
+    build_as(service, job, keys, BuildFor::Chosen(reviewed)).await
 }
 
-/// Freezes the profile and makes its system ready, and notes how that ended. With `pin`, a lock file that is for another
-/// Doma build is replaced first.
+enum BuildFor<'a> {
+    /// Replace a lock file for a different build first.
+    Profile,
+    /// A source selected in the review. Some(id) waits for a separate Activate.
+    Chosen(Option<&'a str>),
+}
+
+/// Freezes the profile and makes its system ready, and notes how that ended.
 async fn build_as(
     service: &Arc<Service>,
     job: &Handle,
     mut keys: Keys,
-    pin: bool,
+    purpose: BuildFor<'_>,
 ) -> Result<(Wanted, Prepared)> {
     let work = async {
-        if pin && others::updates::pin_build(service, job).await? {
+        if matches!(purpose, BuildFor::Profile) && others::updates::pin_build(service, job).await? {
             keys = service
                 .apart(|service| present_keys(service, &*service.loaded()?))
                 .await?;
@@ -958,7 +973,31 @@ async fn build_as(
         let wanted = job
             .unless_cancelled(service.apart(|service| wanted(service)))
             .await?;
+        if let BuildFor::Chosen(Some(id)) = purpose
+            && wanted.snapshot.id != id
+        {
+            return Err(Failure::new(
+                "changed",
+                "The source or profile changed since the review. Check the source again.",
+            ));
+        }
         let prepared = build_now(service, job, &wanted).await?;
+        if let BuildFor::Chosen(Some(_)) = purpose {
+            let snapshot = wanted.snapshot.id.clone();
+            let key = wanted
+                .keys
+                .of_system(Path::new(&prepared.system))
+                .to_owned();
+            service
+                .apart(move |service| {
+                    remember(&service.places, |systems| {
+                        for (known, ready) in systems {
+                            ready.source_change = *known == key && ready.snapshot == snapshot;
+                        }
+                    })
+                })
+                .await?;
+        }
         Ok((wanted, prepared))
     };
     let done: Result<(Wanted, Prepared)> = work.await;
@@ -1391,6 +1430,7 @@ fn note_before(service: &Service, before: &Generation, leads_there: bool) -> Res
 /// Only one system starts next. `None` is the running one. It can be there under several keys.
 fn starts_next(systems: &mut Systems, next: Option<&Path>, with_apps: Option<&Vec<String>>) {
     for ready in systems.values_mut() {
+        ready.source_change = false;
         let is_it = next == Some(&*ready.system);
         ready.waits_since = is_it.then(boot);
         ready.with_apps = with_apps.filter(|_| is_it).cloned();
