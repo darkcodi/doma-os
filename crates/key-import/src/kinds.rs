@@ -58,9 +58,6 @@ fn read_any(mut file: impl Read + Seek, question: &Question) -> Result<Import, T
     if text.trim().is_empty() {
         return Err(Trouble::Other("This file is empty.".into()));
     }
-    if is_ssh_key(text) {
-        return key(text, question);
-    }
     if text.starts_with("PuTTY-User-Key-File") {
         return Err(Trouble::Other(
             "This key is from PuTTY. There, “Export OpenSSH key” writes a file that Doma Keys can read.".into(),
@@ -70,11 +67,20 @@ fn read_any(mut file: impl Read + Seek, question: &Question) -> Result<Import, T
     if is_env {
         let read = env::env(question, text);
         return match read.entries.is_empty() {
+            true if !read.remarks.is_empty() => Err(Trouble::Other(
+                "All values of this file are in Doma Keys already.".into(),
+            )),
             true => Err(Trouble::Other("There are no values in this file.".into())),
             false => Ok(read),
         };
     }
-    Ok(csv::table(text)?)
+    // A key can stand in the middle of something else, such as in the notes of a login. So a table goes first.
+    let table = csv::table(text);
+    let begins = text.trim_start().starts_with("-----BEGIN ");
+    if (begins || table.is_err()) && is_ssh_key(text) {
+        return key(text, question);
+    }
+    Ok(table?)
 }
 
 fn key(text: &str, question: &Question) -> Result<Import, Trouble> {
@@ -131,6 +137,31 @@ mod tests {
         assert_eq!(own.plain(field::TITLE), "id_old");
         assert_eq!(own.plain(field::WAS_IN), "~/Projects/shop/id_old");
         assert!(own.plain(field::FROM).starts_with("ssh:SHA256:"));
+    }
+
+    /// An app of GitHub has its private key in the `.env`, and somebody keeps one in the notes of a login.
+    #[test]
+    fn a_key_in_the_middle_of_a_file_isnt_the_whole_file() {
+        let key = crate::ssh::tests::of_1password(&[3; 32]);
+        let env = format!("PORT=1\nPEM=\"{key}\"\nTOKEN=abc\n");
+        let own = read(".env", env.as_bytes()).unwrap();
+        assert_eq!(own.source, Source::Env);
+        let get = |name: &str| own.entries[0].get(name).map(|text| text.reveal());
+        assert_eq!(get("env/TOKEN"), Some("abc"));
+        assert_eq!(get("env/PEM"), Some(key.as_str()));
+        let table = format!(
+            "name,url,username,password,note\nServer,https://a.example,sam,pw,\"{key}\"\nShop,https://b.example,sam,pw 2,\n"
+        );
+        let own = read("a.csv", table.as_bytes()).unwrap();
+        assert_eq!((own.source, own.entries.len()), (Source::Table, 2));
+        // What `openssl pkcs12` writes in front of a key.
+        let bag = format!(
+            "Bag Attributes\n    friendlyName: sam\nKey Attributes: <No Attributes>\n{key}"
+        );
+        assert_eq!(
+            read("id_old", bag.as_bytes()).unwrap().source,
+            Source::SshKey
+        );
     }
 
     #[test]

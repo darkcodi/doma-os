@@ -1083,6 +1083,13 @@ impl Keys {
         }
     }
 
+    /// `what` is what it is, for people. The clipboard has it for as long as [`Values`](crate::values::Values) do.
+    fn copy_secret(&mut self, what: String, secret: Secret, cx: &mut Cx<Msg>) {
+        let (text, number) = self.values.copy(what, secret);
+        cx.copy_private(&text);
+        cx.after(MINUTE, Msg::Own(Own::Over(number)));
+    }
+
     /// Something secret is on the clipboard for a minute. Everything else is there as after every other **Copy**.
     fn copy_field(&mut self, row: &Row, name: &str, cx: &mut Cx<Msg>) {
         if name == field::CODE {
@@ -1708,9 +1715,7 @@ impl Keys {
                 // It was locked meanwhile.
                 Ok(_) if !self.is_open() => {}
                 Ok(value) if why == Reason::Copy => {
-                    let (text, number) = self.values.copy(what, value);
-                    cx.copy_private(&text);
-                    cx.after(MINUTE, Msg::Own(Own::Over(number)));
+                    self.copy_secret(what, value, cx);
                 }
                 Ok(value) => {
                     let number = self.values.show(which, value);
@@ -1724,9 +1729,7 @@ impl Keys {
                     let title = self.rows.iter().find(|row| row.id == id);
                     let title = title.map(|row| clean(&row.title, 60)).unwrap_or_default();
                     let what = format!("One-time code of {title}");
-                    let (text, number) = self.values.copy(what, digits.digits);
-                    cx.copy_private(&text);
-                    cx.after(MINUTE, Msg::Own(Own::Over(number)));
+                    self.copy_secret(what, digits.digits, cx);
                 }
                 Ok(digits) => {
                     self.code_problem = None;
@@ -2006,6 +2009,9 @@ impl App for Keys {
                 }
                 cx.raise(editor::WINDOW);
             }
+            Msg::Copied { what, secret } if self.is_open() => self.copy_secret(what, secret, cx),
+            // It was locked meanwhile.
+            Msg::Copied { .. } => {}
             Msg::Site(address) => {
                 if let Some(address) = self.address(&address) {
                     self.outside.site(address, cx);
