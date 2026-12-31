@@ -616,6 +616,52 @@ async fn a_new_desk_goes_on_where_the_old_one_was() {
 }
 
 #[tokio::test]
+async fn oo7_keeps_its_name_until_it_ends() {
+    use zbus::fdo::{DBusProxy, RequestNameFlags};
+    let folder = ends::Temporary::new();
+    let config = folder.path().join("bus.conf");
+    let text = CONFIG.replace("FOLDER", &folder.path().to_string_lossy());
+    std::fs::write(&config, text).unwrap();
+    let bus = ends::Bus::start(&config, |_| {});
+    let world = World {
+        keys: Fake::new(),
+        bus,
+        _folder: folder,
+    };
+    let connect = || zbus::connection::Builder::address(world.bus.address.as_str()).build();
+    let oo7 = connect().await.unwrap();
+    // It would even let somebody take it.
+    let flags = RequestNameFlags::ALLOW_REPLACEMENT;
+    oo7.request_name_with_flags(NAME, flags).await.unwrap();
+    world.keys.desk(vec![world.desk()]);
+    let core = Arc::new(world.keys.clone());
+    std::thread::spawn(move || serve_with(core, DEADLINE));
+    let other = connect().await.unwrap();
+    let driver = DBusProxy::new(&other).await.unwrap();
+    let in_line = async {
+        while driver
+            .list_queued_owners(NAME.try_into().unwrap())
+            .await
+            .unwrap()
+            .len()
+            < 2
+        {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(DEADLINE, in_line).await.unwrap();
+    let owner = driver
+        .get_name_owner(NAME.try_into().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(owner.as_str(), oo7.unique_name().unwrap().as_str());
+    // The session ends, or oo7 does.
+    drop(oo7);
+    let app = world.app(program("chromium")).await;
+    app.save("x", &COOKIES, b"sesame").await.unwrap();
+}
+
+#[tokio::test]
 async fn no_password_is_in_the_log_or_in_a_question() {
     let world = World::new();
     let app = world.app(program("chromium")).await;

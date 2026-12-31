@@ -4,11 +4,14 @@
 //! It is no wall. Every program of the owner can start Chromium itself, call itself like that, or hear on the session bus what Chromium
 //! gets.
 
-use crate::Kind;
 use crate::entry::{Details, field};
+use crate::{Kind, Secret};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use doma_guard::Who;
 use jiff::{SignedDuration, Timestamp};
 use std::collections::BTreeMap;
+use zeroize::Zeroizing;
 
 /// The field [`field::FROM`] of what oo7 had. Its time is the one at which it came here.
 pub const FROM_OO7: &str = "oo7";
@@ -102,7 +105,8 @@ pub fn people(name: &str, label: &str) -> String {
         true => name.rsplit('.').next().unwrap_or(name),
         false => name,
     };
-    let mut written = label.split(|c: char| !c.is_alphanumeric());
+    let mut written = label.split(|c: char| !c.is_alphanumeric()).rev();
+    // The last one, because of `org.signal.Signal`.
     let written = written.find(|word| word.to_lowercase() == last);
     written.unwrap_or(last).to_owned()
 }
@@ -119,6 +123,29 @@ pub fn of(entry: &Details) -> String {
             false => words(said).next().unwrap_or_default(),
         })
     })
+}
+
+/// What somebody sees who clicks on **Show**. An app may save any bytes, so [`field::SAVED`] is Base64.
+pub(crate) fn shown(name: &str, value: Secret) -> Secret {
+    if name != field::SAVED {
+        return value;
+    }
+    let bytes = BASE64_STANDARD.decode(value.reveal()).map(Zeroizing::new);
+    let Ok(bytes) = bytes else {
+        return value;
+    };
+    match str::from_utf8(&bytes) {
+        Ok(text) => Secret::new(text),
+        Err(_) => Secret::new(format!("{} bytes that aren't text", bytes.len())),
+    }
+}
+
+/// The other way round, for what somebody has typed in the window.
+pub(crate) fn typed(name: &str, value: Secret) -> Secret {
+    match name == field::SAVED {
+        true => Secret::new(BASE64_STANDARD.encode(value.reveal())),
+        false => value,
+    }
 }
 
 /// How the service and the desk name a file of oo7: SHA-256.
@@ -229,9 +256,9 @@ fn words(text: &str) -> impl Iterator<Item = String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Core;
     use crate::NewEntry;
     use crate::fake::Fake;
-    use crate::{Core, Secret};
     use doma_guard::{By, Program};
 
     fn who(name: &str, unit: &str) -> Who {
@@ -298,6 +325,7 @@ mod tests {
         for (name, label, read) in [
             ("doma-mail", "Mail for sam@example.org", "Mail"),
             ("org.signal.signal", "Signal Safe Storage", "Signal"),
+            ("room:org.signal.signal", "org.signal.Signal", "Signal"),
             ("chromium", "Chromium Safe Storage", "Chromium"),
             ("chromium", "The key of Mail", "chromium"),
             ("signal-desktop", "Signal Safe Storage", "signal-desktop"),
@@ -306,6 +334,17 @@ mod tests {
         ] {
             assert_eq!(people(name, label), read, "{name}");
         }
+    }
+
+    #[test]
+    fn somebody_who_looks_at_a_password_reads_what_the_app_has_saved() {
+        let see = |name: &str, value: &str| shown(name, Secret::new(value)).reveal().to_owned();
+        assert_eq!(see(field::SAVED, "c2VzYW1l"), "sesame");
+        assert_eq!(see(field::SAVED, "//4="), "2 bytes that aren't text");
+        assert_eq!(see(field::SAVED, "made-up one"), "made-up one");
+        assert_eq!(see(field::PASSWORD, "c2VzYW1l"), "c2VzYW1l");
+        let written = typed(field::SAVED, Secret::new("sesame"));
+        assert_eq!(shown(field::SAVED, written).reveal(), "sesame");
     }
 
     #[test]

@@ -20,9 +20,12 @@ pub enum Page {
     Import,
     Export,
     Generator,
+    OnePassword,
+    /// **Put everything back…**, before Doma Keys is turned off.
+    PutBack,
 }
 
-const PAGES: [(&str, Page); 10] = [
+const PAGES: [(&str, Page); 12] = [
     ("items", Page::Items),
     ("unlock", Page::Unlock),
     ("allowed", Page::Allowed),
@@ -33,6 +36,8 @@ const PAGES: [(&str, Page); 10] = [
     ("import", Page::Import),
     ("export", Page::Export),
     ("generator", Page::Generator),
+    ("1password", Page::OnePassword),
+    ("put-back", Page::PutBack),
 ];
 
 /// Where the window goes.

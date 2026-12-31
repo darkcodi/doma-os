@@ -1,0 +1,15 @@
+# For Keys in your files. Both values are made up. Real shapes of keys aren't in here, or GitHub would refuse them. Those are in
+# crates/loose-keys/src/fake.rs, which puts them together while a test runs.
+schema = 1
+title = "A home folder with a password and a token in plain files"
+clock = "2026-12-24T14:05:00+01:00"
+computer = "desktop"
+folders = ["~/Projects/shop"]
+
+[[file]]
+path = "~/.netrc"
+text = "machine ftp.example.org login ana password blue-Teapot-41\n"
+
+[[file]]
+path = "~/Projects/shop/.env"
+text = "PORT=8080\nSHOP_TOKEN=seven-Lamps-88\n"

@@ -204,6 +204,17 @@ impl Model {
         self.known.as_deref().and_then(|name| self.computer(name))
     }
 
+    /// Whether the entries of Doma Keys come along, if there are some.
+    pub fn wants_keys(&self) -> bool {
+        !self.without_keys
+    }
+
+    pub(super) fn brings_keys(&self) -> bool {
+        self.source == Source::Repository
+            && self.wants_keys()
+            && matches!(self.keys.ready(), Some(Some(_)))
+    }
+
     pub fn locked_secrets(&self) -> bool {
         self.selected().map_or_else(
             || {

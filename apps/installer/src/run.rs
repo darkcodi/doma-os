@@ -143,7 +143,10 @@ fn perform(engine: &dyn Engine, ask: Ask, job: &Job) -> Answer {
         Ask::Hardware => Answer::Hardware(engine.check_hardware(job)),
         Ask::Drive => Answer::Drive(engine.read_drive(job)),
         Ask::GitKey => Answer::GitKey(engine.git_key(job)),
-        Ask::Versions { address } => Answer::Versions(engine.versions(&address, job)),
+        Ask::Versions { address, words } => {
+            Answer::Versions(engine.versions(&address, words.as_ref(), job))
+        }
+        Ask::Keys { words } => Answer::Keys(engine.keys(&words, job)),
         Ask::Offer { address, version } => {
             Answer::Offer(engine.read_version(&address, &version, job))
         }

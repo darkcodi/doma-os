@@ -20,7 +20,7 @@ const QUESTIONS: u32 = 1;
 const ONE_MORE: u32 = 2;
 const FINISHED: u32 = 3;
 
-/// An answer has about a thousand lines of 40 letters, and never more than ten times that.
+/// An answer has about two thousand lines of 40 letters, and never more than ten times that.
 const LARGEST: u64 = 1 << 20;
 /// How many are on their way at the same time.
 const AT_ONCE: usize = 4;
@@ -197,13 +197,13 @@ impl Leaks {
         let size = match count {
             None => String::new(),
             Some(0) => "There are no passwords in Doma Keys yet.".into(),
-            // Each answer has about 40 kB.
+            // Each answer has about 80 kB.
             Some(count) => {
                 let one = match count {
                     1 => "password",
                     _ => "different passwords",
                 };
-                let size = match (count * 40).div_ceil(1000) {
+                let size = match (count * 80).div_ceil(1000) {
                     1 => String::new(),
                     size => format!(" The answers are about {size} MB."),
                 };

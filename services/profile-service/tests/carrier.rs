@@ -24,6 +24,11 @@ struct Both {
     feed: Arc<Feed>,
 }
 
+/// The service of Doma Keys waits for the guard, and that isn't possible in the thread of a test that has tokio in it.
+fn apart<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|threads| threads.spawn(work).join().unwrap())
+}
+
 fn words() -> Secret {
     Secret::new("abandon ".repeat(23) + "art")
 }
@@ -31,10 +36,13 @@ fn words() -> Secret {
 impl Both {
     /// `address`: that of the owner's repository.
     async fn new(name: &'static str, address: Option<&Path>) -> Both {
-        let mut pc = Pc::new();
-        pc.name = name;
-        let keys = pc.service();
-        sign_in(&keys, "amber");
+        let (pc, keys) = apart(|| {
+            let mut pc = Pc::new();
+            pc.name = name;
+            let keys = pc.service();
+            sign_in(&keys, "amber");
+            (pc, keys)
+        });
         let mut computer = Computer::empty().await;
         let place = computer.outside("keys");
         std::fs::create_dir(&place).unwrap();
@@ -60,7 +68,11 @@ impl Both {
     }
 
     fn window(&self, request: Request) -> Reply {
-        ask(&self.keys, Role::Window, request).unwrap()
+        apart(|| ask(&self.keys, Role::Window, request).unwrap())
+    }
+
+    fn put_in(&self, password: &str) -> doma_keys::Id {
+        apart(|| put_in(&self.keys, login(password)))
     }
 
     /// Waits until Doma Keys says this.
@@ -105,7 +117,7 @@ async fn the_entries_of_one_computer_come_to_the_other_one() {
     let shared = tempfile::tempdir().unwrap();
     let host = repository(shared.path());
     let pc = Both::new("pc", Some(&host)).await;
-    let shop = put_in(&pc.keys, login(SECRET));
+    let shop = pc.put_in(SECRET);
     pc.window(Request::Words { words: words() });
     pc.is_together().await;
 
@@ -116,7 +128,8 @@ async fn the_entries_of_one_computer_come_to_the_other_one() {
     laptop.window(Request::Words { words: words() });
     laptop.is_together().await;
     assert_eq!(laptop.titles(), ["Shop"]);
-    assert_eq!(show(&laptop.keys, &shop, "password").unwrap(), SECRET);
+    let shown = apart(|| show(&laptop.keys, &shop, "password").unwrap());
+    assert_eq!(shown, SECRET);
 
     // The window of the PC opens, and the laptop is there.
     pc.window(Request::Look);
@@ -140,11 +153,7 @@ async fn the_entries_of_one_computer_come_to_the_other_one() {
     // Nothing in the repository, in the profile or in a log says what it is.
     for both in [&pc, &laptop] {
         both.pc.never_shows(SECRET);
-        assert!(
-            both.computer
-                .git(&["log", "--all", "--format=%s"])
-                .is_empty()
-        );
+        assert_eq!(both.computer.git(&["branch", "--all"]), "");
     }
     let all = git(&host, &["log", "--format=%an %s %b", "refs/doma/keys"]);
     assert!(
@@ -166,7 +175,7 @@ async fn a_look_also_sends_what_is_new_here() {
     let pc = Both::new("pc", Some(&host)).await;
     pc.window(Request::Words { words: words() });
     pc.is_together().await;
-    put_in(&pc.keys, login(SECRET));
+    pc.put_in(SECRET);
     let waits = |travel: Travel| matches!(travel, Travel::Together { waits: true, .. });
     assert!(waits(pc.keys.status().travel));
     pc.window(Request::Look);

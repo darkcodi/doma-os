@@ -20,6 +20,7 @@ use crate::apps;
 use crate::core::{Core, Values};
 use crate::entry::{Details, Id, Kind, NewEntry, field};
 use crate::github::{self, Does};
+use crate::one_password::{Now, Wish};
 use crate::request::{Compared, Event, Find, Kept, Name, Reason, Refusal, Reply, Request, Wants};
 use crate::{Asker, Hint, May, Role, Row, Secret, State, Status, Travel, Use, may};
 use base64::Engine;
@@ -701,6 +702,7 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
                 title: row.title,
                 values: row.values,
                 ends: row.ends,
+                from: row.from,
             };
             Ok(Reply::Names(rows.map(name).collect()))
         }
@@ -726,12 +728,25 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
         } => {
             let mut values = core.click(by, &id, &shown(why, &field), &[&field])?;
             let (_, value) = values.pop().ok_or(Refusal::NoSuchEntry)?;
-            Ok(Reply::Secret(value))
+            Ok(Reply::Secret(apps::shown(&field, value)))
+        }
+        // An earlier value.
+        Request::Show { ref field, .. } => {
+            let field = field.clone();
+            match core.more(by, request)? {
+                Reply::Secret(value) => Ok(Reply::Secret(apps::shown(&field, value))),
+                other => Ok(other),
+            }
         }
         Request::Change { id, fields } => {
             let names = fields.iter().map(|(name, _)| name.clone()).collect();
             let what = Use::Change { fields: names };
-            core.change(by, &id, fields, &what).map(|()| Reply::Done)
+            let fields = fields.into_iter().map(|(name, value)| {
+                let value = value.map(|value| apps::typed(&name, value));
+                (name, value)
+            });
+            core.change(by, &id, fields.collect(), &what)
+                .map(|()| Reply::Done)
         }
         Request::Delete { ids } => core.delete(by, &ids).map(|()| Reply::Done),
         Request::RoomKey { app } => room_key(core, by, &app).map(Reply::Secret),
@@ -769,6 +784,21 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
         Request::StartAnew => {
             core.consent(by, &Use::StartAnew)?;
             core.more(by, Request::StartAnew)
+        }
+        Request::OnePassword(Wish::Begin) => {
+            let state = core.more(by, Request::OnePassword(Wish::State))?;
+            let Reply::OnePassword(state) = state else {
+                return Err(Refusal::NotKnown);
+            };
+            let Now::First(first) = &state.now else {
+                return Err(Refusal::Other("There is nothing to begin.".into()));
+            };
+            let what = Use::ToOnePassword {
+                account: state.email.clone(),
+                logins: first.go,
+            };
+            core.consent(by, &what)?;
+            core.more(by, Request::OnePassword(Wish::Begin))
         }
         Request::NewWords { words } => {
             core.consent(by, &Use::SetWords)?;
@@ -897,20 +927,36 @@ fn give(
     if !fields.iter().all(|(_, field)| known(field)) {
         return Err(Refusal::NoSuchEntry);
     }
+    // Before anybody is asked for nothing.
+    let is_missing = |name: &str| match name {
+        field::USER => row.user.is_empty(),
+        field::WEBSITE => row.websites.is_empty(),
+        _ => false,
+    };
+    if fields.iter().any(|(_, field)| is_missing(field)) {
+        return Err(Refusal::NoSuchEntry);
+    }
     // What it is for comes from the entry. A program that says something else gets nothing, and nobody is asked.
     let is_for_a_registry = row.is_for_a_registry();
     let what = match wants {
-        Wants::Publish { what, package } if is_for_a_registry => Use::Publish {
+        Wants::Publish {
             what,
             package,
-            registry: row.server().into(),
-        },
+            server,
+        } if is_for_a_registry && server.as_deref().is_none_or(|at| row.is_for(at)) => {
+            Use::Publish {
+                what,
+                package,
+                registry: row.server().into(),
+            }
+        }
         Wants::Print => Use::Print,
         Wants::Start { command } if !is_for_a_registry => Use::Start {
             command,
             values: fields.iter().map(|(name, _)| name.clone()).collect(),
         },
-        Wants::Server { name } if !is_for_a_registry && row.is_for(&name) => Use::Read {
+        // Everybody can read from crates.io, so nobody needs a token for that.
+        Wants::Server { name } if row.from != "cargo:crates-io" && row.is_for(&name) => Use::Read {
             server: row.server().into(),
         },
         _ => return Err(Refusal::OtherServer),
@@ -935,6 +981,14 @@ pub fn found(core: &dyn Core, find: &Find) -> Result<Row, Refusal> {
         rows.retain(|row| !row.folder.is_empty() && folder.starts_with(&row.folder));
         let longest = rows.iter().map(|row| row.folder.len()).max();
         rows.retain(|row| Some(row.folder.len()) == longest);
+        // The values of `.env` before those of `.env.production`.
+        let is_main = |row: &Row| {
+            let from = row.from.strip_prefix("project:").unwrap_or_default();
+            from.strip_suffix("/.env").unwrap_or(from) == row.folder
+        };
+        if rows.iter().any(is_main) {
+            rows.retain(is_main);
+        }
     } else {
         rows.retain(|row| match find {
             Find::Id(id) => row.id == *id,

@@ -174,6 +174,11 @@ impl Fake {
         crate::client::json(&lines)
     }
 
+    /// Everybody is who they say: a test has no program that root has installed.
+    fn proven(&self, _connection: &str) -> bool {
+        true
+    }
+
     fn allowed(&self) -> Result<String, Error> {
         crate::client::json(&self.world().allowed)
     }

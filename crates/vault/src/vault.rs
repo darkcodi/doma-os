@@ -8,9 +8,9 @@ use crate::disk::{io, json, make_folder, read, write, write_all};
 use crate::entry::{Entry, Stamp};
 use crate::keys::{Current, OwnKeys, Removing, SIGNED_AS, Written};
 use crate::seal::{is_newer, random};
-use crate::set::{ENTRIES, Files, KEY, is_entry, opened, sealed};
+use crate::set::{ENTRIES, Files, KEY, LARGEST, MOST_FILES, is_entry, opened, sealed};
 use crate::{Error, Result};
-use doma_secrets::{Access, Asking, Drawer, For, RecoveryKey, Secrets};
+use doma_secrets::{Access, Asking, COMPUTER, Drawer, For, RecoveryKey, Secrets, TRUSTS};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -197,6 +197,28 @@ impl Vault {
         vault.seen = Seen::default();
         vault.remember()?;
         Ok(vault)
+    }
+
+    /// This computer gets another key of its own, which was made for it somewhere else. Only a computer that belongs to nobody yet.
+    pub(crate) fn becomes_another(&mut self, computer: &str, trusts: &str) -> Result<()> {
+        let own = self.own.read(COMPUTER).map_err(own_failed)?;
+        if own.is_some_and(|own| *own == *computer.as_bytes()) {
+            // It has already. The power has failed after that.
+            return Ok(());
+        }
+        if self.access()? != Access::NotSetUp {
+            return Err(Error::Other(
+                "This computer belongs to your other ones already.".into(),
+            ));
+        }
+        // Whom it trusts first, as always.
+        for (name, content) in [(TRUSTS, trusts), (COMPUTER, computer)] {
+            self.own
+                .write(name, content.as_bytes())
+                .map_err(own_failed)?;
+        }
+        self.secrets = Secrets::open_with(&self.folder, self.own.clone())?;
+        Ok(())
     }
 
     fn read_entries(&mut self) -> Result<()> {
@@ -407,6 +429,15 @@ impl Vault {
     /// An entry with its file, which isn't on the disk yet.
     pub(crate) fn kept(&self, path: String, entry: Entry) -> Result<(String, Kept)> {
         let sealed = sealed(&self.current.key, &path, &entry)?;
+        // The owner's other computers would refuse the whole set because of it.
+        if sealed.len() > LARGEST {
+            return Err(Error::Other(
+                "This is too large for Doma Keys. An entry can have about a megabyte.".into(),
+            ));
+        }
+        if self.entries.len() + 10 > MOST_FILES && !self.entries.contains_key(&path) {
+            return Err(Error::Other("Doma Keys is full.".into()));
+        }
         Ok((path, Kept { entry, sealed }))
     }
 
@@ -436,18 +467,15 @@ impl Vault {
     }
 
     /// Puts new and changed entries on the disk together. All of them, or none if it is full.
-    pub(crate) fn put_all(&mut self, entries: BTreeMap<String, Entry>) -> Result<()> {
+    pub fn put_all(&mut self, entries: BTreeMap<String, Entry>) -> Result<()> {
         let mut new = Vec::with_capacity(entries.len());
         for (path, entry) in entries {
-            let sealed = sealed(&self.current.key, &path, &entry)?;
-            new.push((path, Kept { entry, sealed }));
+            if !is_entry(&path) {
+                return Err(Error::Other("This isn't the name of an entry.".into()));
+            }
+            new.push(self.kept(path, entry)?);
         }
-        write_all(
-            &self.folder,
-            new.iter().map(|(path, kept)| (path, &kept.sealed)),
-        )?;
-        self.entries.extend(new);
-        Ok(())
+        self.put_kept(new)
     }
 
     /// Changes an entry. The closure gets the time that this change has.

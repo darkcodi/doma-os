@@ -3,7 +3,7 @@
 use super::Fake;
 use crate::entry::NewEntry;
 use crate::firefox::{Choice, Offer, Place, What};
-use crate::request::{Event, Inside};
+use crate::request::Inside;
 use crate::status::{About, Hint, State, Travel, Why};
 use crate::{Core, Secret};
 use doma_guard::Answer;
@@ -20,6 +20,9 @@ pub const WISHES: &str = "\
   list                                   The list at a field of shop.example, at the pointer
   save                                   The balloon after a sign-in at npmjs.com
   passkey WHAT                           The window for a passkey: use, make, has or unlock
+  unanswered                             Claude Code wanted to push, and nobody was there
+  1password STATE                        off, fetches, begins, code, password, first, same, looks, asks, no-network, too-many or
+                                         changed-more
   add TITLE                              An entry comes from the other computer";
 
 impl Fake {
@@ -28,9 +31,12 @@ impl Fake {
         let (what, rest) = words.trim().split_once(' ').unwrap_or((words.trim(), ""));
         let odd = || format!("The made-up Doma Keys doesn't know \"{words}\". It knows:\n{WISHES}");
         match (what, rest) {
-            ("lock", _) => {
-                self.tell(Event::Closing);
-                self.set_state(State::Locked);
+            ("lock", _) => self.lock(),
+            ("unanswered", _) => {
+                let said = "Claude Code in shop wanted to push to github.com.";
+                if !self.has_no_answer(said) {
+                    return Err("The part on the desktop isn't there yet.".into());
+                }
             }
             ("open", _) => self.set_state(State::Open),
             ("damaged", _) => self.set_state(State::Damaged),
@@ -47,14 +53,18 @@ impl Fake {
                 last: None,
                 waits: true,
             }),
-            ("found", name) if !name.is_empty() => self.finds(Inside {
-                by: name.into(),
-                at: Some(self.world().now() - jiff::SignedDuration::from_hours(20)),
-                computers: vec![name.into(), "laptop".into()],
-                entries: 431,
-                is_vouched: true,
-                takes_a_place: false,
-            }),
+            ("found", name) if !name.is_empty() => {
+                // On a line of its own: the world is held until its end.
+                let now = self.world().now();
+                self.finds(Inside {
+                    by: name.into(),
+                    at: Some(now - jiff::SignedDuration::from_hours(20)),
+                    computers: vec![name.into(), "laptop".into()],
+                    entries: 431,
+                    is_vouched: true,
+                    takes_a_place: false,
+                });
+            }
             ("only-here", why) => {
                 let why: Why = serde_json::from_value(why.into()).map_err(|_| odd())?;
                 self.set_travel(Travel::OnlyHere { why });
@@ -102,6 +112,7 @@ impl Fake {
                 "sam",
                 vec![Choice::new(What::Save), Choice::new(What::NotForThisSite)],
             ),
+            ("1password", state) => self.one_password_wish(state).ok_or_else(odd)?,
             ("add", title) if !title.is_empty() => {
                 self.add(NewEntry::login(
                     title,

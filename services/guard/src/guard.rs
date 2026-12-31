@@ -334,7 +334,7 @@ fn is_only_called_that(chain: &Chain) -> bool {
 }
 
 /// Whether it is in the set of apps that the profile leads to. Its starter there is often another file, so the package counts.
-fn is_an_app_of_the_owner(program: &Program) -> bool {
+pub fn is_an_app_of_the_owner(program: &Program) -> bool {
     let package = |file: &Path| {
         file.ancestors()
             .nth(file.components().count().saturating_sub(4))
@@ -371,15 +371,32 @@ pub fn is_of_the_system(program: &Program) -> bool {
 
 /// Whether the system has this very file under this name.
 fn is_the_system_file(program: &Program, name: &OsStr) -> bool {
+    let running = Path::new("/proc").join(program.pid.to_string()).join("exe");
+    let mut places = OF_THE_SYSTEM
+        .iter()
+        .map(|folder| Path::new(folder).join(name));
+    places.any(|place| is_the_same(&running, &place))
+}
+
+/// Whether both are the same file. In front of a program, Nix often puts a small starter, and what runs then is `.gh-wrapped` beside `gh` in the
+/// same package. And Git starts itself from another place, such as `git fetch` for `git pull`, where it is a file of its own. The name for it
+/// comes from the place, and never from the program.
+fn is_the_same(running: &Path, place: &Path) -> bool {
     let number = |file: &Path| {
         let file = std::fs::metadata(file).ok()?;
         Some((file.dev(), file.ino()))
     };
-    let running = number(Path::new(&format!("/proc/{}/exe", program.pid)));
-    let mut places = OF_THE_SYSTEM
-        .iter()
-        .map(|folder| Path::new(folder).join(name));
-    running.is_some() && places.any(|place| number(&place) == running)
+    let Some(running) = number(running) else {
+        return false;
+    };
+    let inside = || {
+        let starter = place.canonicalize().ok()?;
+        let name = place.file_name()?.to_str()?;
+        let wrapped = starter.with_file_name(format!(".{name}-wrapped"));
+        let helper = starter.parent()?.with_file_name("libexec/git-core");
+        Some([number(&wrapped), number(&helper.join(name))])
+    };
+    number(place) == Some(running) || inside().is_some_and(|files| files.contains(&Some(running)))
 }
 
 /// Whoever asked has ended, or the program that waits for it. Nobody can end a `sudo` that waits, because it belongs to root, but an
@@ -398,5 +415,54 @@ async fn gone(chain: &Chain, who: OwnedFd) {
             }
         }
         None => ended(who).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `git pull` starts it.
+    #[test]
+    fn the_git_that_git_starts_is_the_one_of_the_system() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |file: &str| folder.path().join(file);
+        for package in ["git", "evil"] {
+            for part in ["bin", "libexec/git-core"] {
+                std::fs::create_dir_all(at(package).join(part)).unwrap();
+                std::fs::write(at(package).join(part).join("git"), package).unwrap();
+            }
+        }
+        std::fs::write(at("git/libexec/git-core/git-lfs"), "").unwrap();
+        std::fs::create_dir(at("system")).unwrap();
+        std::os::unix::fs::symlink(at("git/bin/git"), at("system/git")).unwrap();
+        let is = |running: &str| is_the_same(&at(running), &at("system/git"));
+        assert!(is("git/bin/git") && is("git/libexec/git-core/git"));
+        for other in [
+            "evil/bin/git",
+            "evil/libexec/git-core/git",
+            "git/libexec/git-core/git-lfs",
+        ] {
+            assert!(!is(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_program_behind_its_starter_is_the_one_of_the_system() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |file: &str| folder.path().join(file);
+        for package in ["gh", "evil"] {
+            std::fs::create_dir_all(at(package)).unwrap();
+            for file in ["gh", ".gh-wrapped", ".hub-wrapped"] {
+                std::fs::write(at(package).join(file), package).unwrap();
+            }
+        }
+        std::fs::create_dir(at("system")).unwrap();
+        std::os::unix::fs::symlink(at("gh/gh"), at("system/gh")).unwrap();
+        let is = |running: &str| is_the_same(&at(running), &at("system/gh"));
+        assert!(is("gh/gh") && is("gh/.gh-wrapped"));
+        for other in ["evil/gh", "evil/.gh-wrapped", "gh/.hub-wrapped", "nothing"] {
+            assert!(!is(other), "{other}");
+        }
     }
 }

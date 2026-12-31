@@ -54,7 +54,6 @@ say "the update arrives in the middle of the session"
 switch "$after"
 is "oo7 goes on" active "$(oo7)"
 is "Chromium finds its key" one "$(as chromium read chromium)"
-is "Mail saves another token" saved "$(as doma-mail save doma-mail token-2)"
 is "nothing is in Doma Keys yet" 0 "$(kept)"
 say "a new password, and another update, in the same session"
 printf 'amber\nhorse\nhorse\n' | as /run/wrappers/bin/passwd 2>&1 | tail -1
@@ -63,13 +62,19 @@ switch "$newer"
 is "oo7 goes on" active "$(oo7)"
 is "Chromium finds its key" one "$(as chromium read chromium)"
 switch "$after"
+say "the screen is unlocked in that session, so Doma Keys opens and takes over what is there"
+printf horse | PAM_TYPE=auth PAM_USER=amber "$after/sw/bin/doma-keys-sign-in"
+until [ "$(kept)" = 1 ]; do sleep 0.2; done
+is "oo7 still answers" oo7-daemon "$(as busctl --user status org.freedesktop.secrets | sed -n 's/^Comm=//p')"
+is "Chromium finds its key" one "$(as chromium read chromium)"
+is "Mail saves another token, which only oo7 has" saved "$(as doma-mail save doma-mail token-2)"
 
 say "the next sign-in"
 sign_out
 sign_in horse
 is "Chromium finds its key at once, and nobody is asked" one "$(as chromium read chromium)"
 is "oo7 doesn't run" inactive "$(oo7)"
-is "Mail finds the newest token" token-2 "$(part doma-mail read doma-mail)"
+is "Mail finds the newest token, also if Doma Keys had an older one" token-2 "$(part doma-mail read doma-mail)"
 is "a program that only calls itself Mail gets nothing" "" "$(as doma-mail read doma-mail | grep token)"
 is "another program gets nothing" "" "$(as stranger read chromium | grep one)"
 is "the file of oo7 is here" 1 "$(kept)"
@@ -77,6 +82,7 @@ is "and still at home" 1 "$(ls $rings | grep -c keyring)"
 is "nothing in there can be read" "" "$(grep -rla 'token-\|chromium\|GnomeKeyring' $keys)"
 is "Signal is new" saved "$(as chromium save signal key)"
 journalctl -b -u doma-keys -o cat --no-pager | grep -i "oo7\|secrets" | tail -5
+is "Doma Keys has no problem" "Open apps" "$(as ask status)"
 is "no password is in the log" "" "$(journalctl -b -o cat --no-pager | grep 'token-[12]\|^one$')"
 
 say "two updates in one session"
@@ -99,7 +105,13 @@ is "it waits" "" "$(cat /run/trial/early)"
 kill -CONT $desk
 wait $reading
 is "and finds its key" one "$(cat /run/trial/early)"
-is "the unit that lets it wait is the one of Doma" 1 "$(as systemctl --user show -P ExecMainStartTimestamp doma-keys-apps | grep -c 20)"
+kill -STOP $desk
+systemctl restart doma-keys
+since=$(date +%s)
+is "if the desk never comes, it hears an error" "" "$(as chromium read chromium | grep -x 'one\|nothing')"
+is "and that after half a minute" yes "$([ $(($(date +%s) - since)) -lt 45 ] && echo yes)"
+kill -CONT $desk
+until [ "$(as busctl --user status org.freedesktop.secrets 2>/dev/null | sed -n 's/^Comm=//p')" ]; do sleep 0.5; done
 
 say "a visit in the older Doma"
 sign_out

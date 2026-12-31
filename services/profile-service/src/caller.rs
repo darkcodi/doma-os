@@ -87,7 +87,19 @@ impl Caller {
                 is_ours(&places.programs, &program.path)
                     && self.is_real(program.pid, name.as_str()).await
             }
-            None => false,
+            // Nobody but root may look into the window of Doma Keys. The guard is root, and says yes only to a part of Doma.
+            // Without a guard, the owner is asked: every program can hide like that.
+            None => {
+                self.is_the_owners_bus().await && self.has_proven(name.as_str()).await == Some(true)
+            }
+        }
+    }
+
+    /// See [`doma_guard::proven`].
+    async fn has_proven(&self, name: &str) -> Option<bool> {
+        match zbus::Connection::system().await {
+            Ok(system) => doma_guard::proven(&system, Bus::Session, name).await,
+            Err(_) => Some(false),
         }
     }
 
@@ -100,12 +112,9 @@ impl Caller {
         match doma_who::fellow(pid, None) {
             Fellow::Unknown => true,
             Fellow::Part => self.is_the_owners_bus().await,
+            // The owner still has to get at their computer without a guard, and no program of theirs can end it.
             Fellow::Service => {
-                self.is_the_owners_bus().await
-                    && match zbus::Connection::system().await {
-                        Ok(system) => doma_guard::is_proven(&system, Bus::Session, name).await,
-                        Err(_) => false,
-                    }
+                self.is_the_owners_bus().await && self.has_proven(name).await.unwrap_or(true)
             }
             Fellow::Stranger => false,
         }

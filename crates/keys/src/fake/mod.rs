@@ -14,6 +14,7 @@
 //! ```
 
 pub mod content;
+pub mod one_password;
 mod wish;
 
 use crate::core::{Core, Feed, OldFile, Values};
@@ -37,7 +38,7 @@ use std::time::Duration;
 pub const PASSWORD: &str = "amber";
 
 /// What an encrypted copy of this one is.
-const SEALED_COPY: &[u8] = b"made-up sealed copy";
+const SEALED_COPY: &[u8] = b"DOMA KEYS COPY 1\nmade-up";
 
 /// One value, since when, and from which computer. `None` if the field was taken away.
 type Value = (Timestamp, String, Option<Secret>);
@@ -88,6 +89,10 @@ impl Item {
             values.insert(0, (at, on.into(), value));
             values.truncate(11);
         }
+    }
+
+    pub(crate) fn is_called(&self, title: &str) -> bool {
+        self.plain(field::TITLE) == title
     }
 
     fn names(&self) -> impl Iterator<Item = &String> {
@@ -173,7 +178,10 @@ struct World {
     runs: BTreeSet<(i32, u64)>,
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
+    /// How often somebody has handed one over.
+    drafts: usize,
     only_i_read_it: bool,
+    one_password: crate::one_password::OnePassword,
     /// The set of another computer, before this one belongs to it.
     inside: Option<Inside>,
     at_host: AtHost,
@@ -205,7 +213,7 @@ impl Fake {
             apps_open: true,
             computer: "pc".into(),
             travel: Travel::NoWords,
-            problem: String::new(),
+            ..Status::default()
         };
         fake
     }
@@ -400,6 +408,34 @@ impl Fake {
         world.changed();
     }
 
+    /// As the screen does it. Whoever watches has a moment to hand over what is half typed, and with nobody there it happens at once.
+    pub fn lock(&self) {
+        self.tell(Event::Closing);
+        let before = {
+            let mut world = self.world();
+            if world.feeds.is_empty() {
+                return world.set_state(State::Locked);
+            }
+            world.drafts
+        };
+        let keys = self.clone();
+        std::thread::spawn(move || {
+            let has_come = || keys.world().drafts > before;
+            let until = std::time::Instant::now() + Duration::from_millis(250);
+            while !has_come() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            keys.set_state(State::Locked);
+        });
+    }
+
+    /// A full disk, or no guard.
+    pub fn has_problem(&self, problem: &str) {
+        let mut world = self.world();
+        world.status.problem = problem.into();
+        world.changed();
+    }
+
     pub fn set_travel(&self, travel: Travel) {
         let mut world = self.world();
         world.status.travel = travel;
@@ -421,7 +457,7 @@ impl Fake {
         let mut world = self.world();
         world.status.travel = Travel::Found {
             at: None,
-            by: String::new(),
+            by: inside.by.clone(),
             computers: inside.computers.clone(),
         };
         world.computers.retain(|computer| computer.is_this);
@@ -444,6 +480,12 @@ impl Fake {
             code: code.into(),
         });
         world.changed();
+    }
+
+    /// The desk hears that nobody has answered a question. `false` without one.
+    pub(crate) fn has_no_answer(&self, said: &str) -> bool {
+        let desk = self.world().desk.clone();
+        desk.is_some_and(|desk| desk.send(Event::Unanswered { said: said.into() }))
     }
 
     /// Asks as the guard does, but nobody sees a window.
@@ -491,9 +533,7 @@ impl Fake {
         match self.ask(question, by).answer {
             answer if answer.is_yes() => Ok(()),
             Answer::Nobody => {
-                if let Some(desk) = &self.world().desk {
-                    desk.send(Event::Unanswered { said });
-                }
+                self.has_no_answer(&said);
                 Err(Refusal::Nobody)
             }
             _ => Err(Refusal::No),
@@ -1026,8 +1066,8 @@ impl Core for Fake {
                 return Ok(Reply::Status(world.status.clone()));
             }
             Request::Lock => {
-                feed(&mut world.feeds, &Event::Closing);
-                world.set_state(State::Locked);
+                drop(world);
+                self.lock();
                 return Ok(Reply::Done);
             }
             Request::Look => {
@@ -1113,7 +1153,10 @@ impl Core for Fake {
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
             Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
-            Request::KeepDraft { draft } => world.draft = draft,
+            Request::KeepDraft { draft } => {
+                world.draft = draft;
+                world.drafts += 1;
+            }
             Request::Draft => return Ok(Reply::Secret(world.draft.clone().unwrap_or_default())),
             Request::LeakQuestions => return Ok(Reply::Leaks(vec!["0A1B2".into()])),
             Request::Leaked { answer, .. } => {
@@ -1336,6 +1379,17 @@ impl Core for Fake {
             Request::WasLost { name } => world.knew(&name),
             Request::OwnKey { line } => world.own_key = Some(line),
             Request::OldPassword { .. } => {}
+            Request::OnePassword(wish) => {
+                let now = world.now();
+                let only_looks = wish == crate::one_password::Wish::State;
+                one_password::answer(&mut world.one_password, wish, now)?;
+                world.status.one_password = world.one_password.now.standing();
+                let state = world.one_password.clone();
+                if !only_looks {
+                    world.changed();
+                }
+                return Ok(Reply::OnePassword(Box::new(state)));
+            }
             // Everything else has a method of its own.
             _ => return Err(Refusal::NotForYou),
         }

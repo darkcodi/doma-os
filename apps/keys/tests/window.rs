@@ -552,6 +552,20 @@ fn each_kind_has_its_fields() {
 }
 
 #[test]
+fn a_note_of_several_lines_shows_whole() {
+    let world = World::of_the_pictures();
+    let text = "8841-2207\n1930-5562\n4410-9083\n2217-0056\n7730-1194\n3052-8871\n6649-3308\n";
+    world
+        .keys
+        .add(NewEntry::note("Recovery", Secret::new(text)));
+    let mut app = world.open();
+    world.choose(&mut app, "Recovery");
+    app.click("keys.show.note");
+    app.wait_until("it shows", |app| value(app, "keys.field.note") == text);
+    picture(&mut app, MAIN, "note-shown");
+}
+
+#[test]
 fn earlier_values_come_back() {
     let world = World::of_the_pictures();
     let mut app = world.open();
@@ -765,4 +779,64 @@ fn a_full_disk_is_said_and_nothing_is_lost() {
     picture(&mut app, TROUBLE, "trouble");
     app.click("keys.trouble.ok");
     let _ = Fake::new();
+}
+
+/// Every program of the owner can ask the desktop for the titles of all windows, and read what this one saves.
+#[test]
+fn no_title_and_no_file_has_the_name_of_an_entry() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "Bank");
+    app.click("keys.edit");
+    app.wait();
+    app.close(MAIN);
+    app.press("Alt+W");
+    for window in app.windows() {
+        assert!(!window.title.contains("Bank"), "{}", window.title);
+    }
+    assert!(!app.saved().to_string().contains("Bank"));
+}
+
+#[test]
+fn thousands_of_entries_are_no_burden() {
+    let world = World::of_the_pictures();
+    for number in 0..3000 {
+        let title = format!("Shop {number}");
+        world.keys.add(NewEntry::login(
+            &title,
+            "https://shop.example",
+            "sam",
+            Secret::new("made-up"),
+        ));
+    }
+    let mut app = world.open();
+    assert_eq!(value(&app, "keys.place.all"), "3017");
+    app.press("Ctrl+F");
+    app.type_text("shop 2999");
+    app.wait();
+    assert_eq!(app.node("keys.title").name, "Shop 2999");
+    assert_eq!(app.node("keys.status").name, "1 of 3017 items");
+}
+
+#[test]
+fn without_a_guard_it_says_why_nobody_can_open_it() {
+    let world = World::of_the_pictures();
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("owner");
+    world.keys.serve(&socket, Role::Program).unwrap();
+    world
+        .keys
+        .has_problem("Doma's guard isn't running, so nobody can tell who asks.");
+    let mut app = world.open_with(&socket, &[], Json::Null);
+    wait_closed(&mut app);
+    app.wait_until("it says so", |app| app.has("keys.problem"));
+    picture(&mut app, MAIN, "no-guard");
+    assert_eq!(
+        app.node("keys.closed").name,
+        "Doma can't tell who opens this window"
+    );
+    assert_eq!(
+        app.node("keys.problem").name,
+        "Doma's guard isn't running, so nobody can tell who asks."
+    );
 }

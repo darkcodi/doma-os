@@ -27,8 +27,8 @@ pub const MARK: &str = "mark";
 pub const ENTRIES: &str = "entries/";
 const MARKED_AS: &str = "set of Doma Keys";
 /// Nobody has so many. More would only keep the computer busy.
-const MOST_FILES: usize = 20_000;
-const LARGEST: usize = 1 << 20;
+pub const MOST_FILES: usize = 20_000;
+pub const LARGEST: usize = 1 << 20;
 
 #[derive(Serialize, Deserialize)]
 pub struct Mark {

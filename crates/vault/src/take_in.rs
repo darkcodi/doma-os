@@ -517,6 +517,8 @@ fn keys_of(entry: &Entry) -> Vec<String> {
     use doma_keys::field::{FROM, PASSWORD, PUBLIC_KEY, USER, WEBSITE};
     let get = |name: &str| entry.get(name);
     let mut keys = Vec::new();
+    let item = entry.elsewhere(crate::ITEM);
+    keys.extend(item.map(|item| format!("item {} {}", entry.kind, item.text)));
     keys.extend(get(FROM).map(|from| format!("from {} {from}", entry.kind)));
     keys.extend(get(PUBLIC_KEY).map(|line| format!("key {} {line}", entry.kind)));
     if let (Some(site), Some(user), Some(password)) = (get(WEBSITE), get(USER), get(PASSWORD)) {

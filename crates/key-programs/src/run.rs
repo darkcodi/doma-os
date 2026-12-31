@@ -3,41 +3,196 @@
 //! The command and all that it starts have the values, and so does every program of the owner that looks into `/proc`. What this is good
 //! for: nothing lies in a file, and nothing stands in the output that an agent reads and keeps.
 
+use crate::{env, files};
+use doma_keys::{Client, Find, Refusal, Values, Wants};
 use rustix::fs::fstat;
-
 use std::fs::File;
 use std::io::{self, IsTerminal, PipeReader, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use zeroize::Zeroizing;
 
-pub type Values = Vec<(String, Zeroizing<String>)>;
 /// Shorter values are words such as `true`, and hiding those would only show what they are.
 const SHORTEST: usize = 6;
 const HIDDEN: &[u8] = b"<hidden by Doma Keys>";
 
-/// What a `.env` says that comes from Doma Keys: `DATABASE_URL=doma://shop/DATABASE_URL`. Gives the names in there, with entry and value.
-pub fn references(env: &str) -> Vec<(String, String, String)> {
-    let line = |line: &str| {
-        let line = line.trim();
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        let (name, value) = line.split_once('=').filter(|_| !line.starts_with('#'))?;
-        let (entry, of) = value
-            .trim()
-            .trim_matches(['"', '\''])
-            .strip_prefix("doma://")?
-            .split_once('/')?;
-        Some((name.trim().into(), entry.into(), of.into()))
+/// Where the values of a command come from.
+#[derive(Debug, Clone, Default)]
+pub struct From<'a> {
+    /// The folder in which somebody has typed it.
+    pub folder: PathBuf,
+    /// Another file with references than the `.env` of the folder: `.env.production`.
+    pub file: Option<&'a Path>,
+    /// All values of this entry, whatever a file says.
+    pub entry: Option<&'a str>,
+}
+
+/// Why there are none. Each is a sentence for people.
+#[derive(Debug, thiserror::Error)]
+pub enum Missing {
+    #[error("{0}")]
+    Keys(#[source] Refusal),
+    #[error("{0}")]
+    Odd(String),
+}
+
+/// Fetches what a command needs. **Doma Keys asks the owner,** once for each entry, and shows the command. What a `.env` names comes first.
+/// Without one, it is everything that the project in this folder has.
+pub fn gather(keys: &mut Client, from: &From<'_>, command: &str) -> Result<Values, Missing> {
+    let wants = || Wants::Start {
+        command: command.into(),
     };
-    env.lines().filter_map(line).collect()
+    let nothing = |of: &str| {
+        Missing::Odd(format!(
+            "Doma Keys has nothing for {of}. “doma keys move .env” moves the values of a project there."
+        ))
+    };
+    let values = if let Some(entry) = from.entry {
+        let found = keys.give(Find::Title(entry.into()), &[], wants());
+        found.map_err(|why| match why {
+            Refusal::NoSuchEntry => Missing::Odd(format!("Doma Keys has no “{entry}”.")),
+            why => Missing::Keys(why),
+        })?
+    } else {
+        match references(from)? {
+            Some((file, named)) => from_references(keys, &file, named, &wants)?,
+            None => {
+                let folder = from.folder.to_string_lossy();
+                let found = keys.give(Find::Folder(folder.into()), &[], wants());
+                found.map_err(|why| match why {
+                    Refusal::NoSuchEntry => nothing("the project in this folder"),
+                    why => Missing::Keys(why),
+                })?
+            }
+        }
+    };
+    // Nobody could start anything with these.
+    let is_odd = |(name, value): &(String, doma_keys::Secret)| {
+        name.is_empty() || name.contains(['=', '\0']) || value.reveal().contains('\0')
+    };
+    match values.iter().any(is_odd) {
+        true => Err(Missing::Odd(
+            "One of the values can't be in the environment of a program.".into(),
+        )),
+        false => Ok(values),
+    }
+}
+
+/// The name for the command, the entry, and the name in there.
+type Named = (String, String, String);
+
+/// What the `.env` of this folder names, or the one of a folder around it. `None` if there is no reference in it.
+fn references(from: &From<'_>) -> Result<Option<(PathBuf, Vec<Named>)>, Missing> {
+    let read = |file: &Path| {
+        let file = files::real(file)?;
+        files::read(&file)
+    };
+    let odd = |file: &Path, error: io::Error| {
+        Missing::Odd(format!("{} can't be read: {error}.", file.display()))
+    };
+    let (file, text) = match from.file {
+        Some(file) => {
+            let file = from.folder.join(file);
+            let text = read(&file).map_err(|error| odd(&file, error))?;
+            let text = text.ok_or_else(|| odd(&file, io::ErrorKind::NotFound.into()))?;
+            (file, text)
+        }
+        None => {
+            let mut found = None;
+            for folder in from.folder.ancestors() {
+                let file = folder.join(".env");
+                if let Some(text) = read(&file).map_err(|error| odd(&file, error))? {
+                    found = Some((file, text));
+                    break;
+                }
+            }
+            let Some(found) = found else { return Ok(None) };
+            found
+        }
+    };
+    let mut named: Vec<Named> = Vec::new();
+    for value in env::values(&text.text) {
+        // Of two with the same name, the last one counts.
+        named.retain(|(name, ..)| *name != value.name);
+        if let Some((entry, of)) = value.reference() {
+            named.push((value.name.clone(), entry.into(), of.into()));
+        }
+    }
+    match (named.is_empty(), from.file) {
+        (false, _) => Ok(Some((file, named))),
+        (true, None) => Ok(None),
+        (true, Some(_)) => Err(Missing::Odd(format!(
+            "{} names nothing in Doma Keys. “doma keys move” moves its values there.",
+            file.display()
+        ))),
+    }
+}
+
+fn from_references(
+    keys: &mut Client,
+    file: &Path,
+    named: Vec<Named>,
+    wants: &dyn Fn() -> Wants,
+) -> Result<Values, Missing> {
+    let mut entries: Vec<&str> = Vec::new();
+    for (_, entry, _) in &named {
+        if !entries.contains(&entry.as_str()) {
+            entries.push(entry);
+        }
+    }
+    let mut found = Vec::new();
+    for entry in entries {
+        let own = named.iter().filter(|(_, of, _)| of == entry);
+        let mut fields: Vec<&str> = own.clone().map(|(.., name)| name.as_str()).collect();
+        fields.sort();
+        fields.dedup();
+        let mut given = keys.give(Find::Title(entry.into()), &fields, wants());
+        // It has another name by now, or two projects have the same one. Then it is the one of this folder.
+        if matches!(given, Err(Refusal::NoSuchEntry | Refusal::Several))
+            && let Some(origin) = crate::moving::env_origin(file)
+        {
+            given = match keys.give(Find::From(origin), &fields, wants()) {
+                Err(Refusal::NoSuchEntry) => given,
+                own => own,
+            };
+        }
+        let given = given.map_err(|why| match why {
+            Refusal::NoSuchEntry => Missing::Odd(format!(
+                "Doma Keys has no “{entry}” with {}, which {} names.",
+                fields.join(", "),
+                file.display()
+            )),
+            why => Missing::Keys(why),
+        })?;
+        for (name, _, of) in own {
+            let value = given.iter().find(|(given, _)| given == of);
+            found.extend(value.map(|(_, value)| (name.clone(), value.clone())));
+        }
+    }
+    Ok(found)
+}
+
+/// If the command crashes, systemd writes its whole environment into the journal, and every program of the owner can read that. With a limit of 0
+/// it does that, too. With 1, the kernel doesn't tell it. Whoever wants to look into a crash can raise it again with `ulimit -c`.
+fn crashes_quietly() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = Rlimit {
+        current: Some(1),
+        ..getrlimit(Resource::Core)
+    };
+    if let Err(error) = setrlimit(Resource::Core, limit) {
+        tracing::debug!("a crash would show the values: {error}");
+    }
 }
 
 /// Runs it and gives back how it ended. Somebody at a terminal gets the command itself, with its colors and questions. Where the output
 /// goes to a program or a file, the values in it are hidden.
 pub fn run(mut command: Command, values: &Values) -> io::Result<i32> {
-    command.envs(values.iter().map(|(name, value)| (name, value.as_str())));
+    crashes_quietly();
+    command.envs(values.iter().map(|(name, value)| (name, value.reveal())));
     let (out, err) = (io::stdout(), io::stderr());
     let (hide_out, hide_err) = (!out.is_terminal(), !err.is_terminal());
     if !hide_out && !hide_err {
@@ -155,7 +310,7 @@ impl<W: Write> Hide<W> {
     pub fn new(to: W, values: &Values) -> Hide<W> {
         let lines = values
             .iter()
-            .flat_map(|(_, value)| std::iter::once(value.as_str()).chain(value.lines()));
+            .flat_map(|(_, value)| std::iter::once(value.reveal()).chain(value.reveal().lines()));
         let long = lines.map(str::trim).filter(|value| value.len() >= SHORTEST);
         let mut values: Vec<_> = long
             .map(|value| Zeroizing::new(value.as_bytes().to_vec()))
@@ -171,7 +326,7 @@ impl<W: Write> Hide<W> {
     }
 
     fn pass(&mut self, is_end: bool) -> io::Result<()> {
-        let bytes = std::mem::take(&mut *self.kept);
+        let bytes = Zeroizing::new(std::mem::take(&mut *self.kept));
         let (mut at, mut from) = (0, 0);
         while at < bytes.len() {
             let rest = &bytes[at..];
@@ -218,13 +373,14 @@ impl<W: Write> Write for Hide<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use doma_keys::Secret;
 
     #[test]
     fn a_value_is_hidden_wherever_the_output_is_cut() {
         let values: Values = vec![
-            ("A".into(), Zeroizing::new("sk_live_123456".into())),
-            ("B".into(), Zeroizing::new("sk_live_".into())),
-            ("C".into(), Zeroizing::new("true".into())),
+            ("A".into(), Secret::new("sk_live_123456")),
+            ("B".into(), Secret::new("sk_live_")),
+            ("C".into(), Secret::new("true")),
         ];
         let text = b"key=sk_live_123456, sk_live_12 true sk_l";
         for cut in 0..text.len() {
@@ -237,14 +393,5 @@ mod tests {
                 "{cut}"
             );
         }
-    }
-
-    #[test]
-    fn references_are_found_in_a_file() {
-        let env = "PORT=80\nA=doma://shop/DATABASE_URL\nexport B=\"doma://shop/KEY\"\n# C=doma://x/y\nD=doma://no";
-        let found = references(env);
-        assert_eq!(found[0], ("A".into(), "shop".into(), "DATABASE_URL".into()));
-        assert_eq!(found[1], ("B".into(), "shop".into(), "KEY".into()));
-        assert_eq!(found.len(), 2);
     }
 }
