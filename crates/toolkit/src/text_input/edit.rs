@@ -119,9 +119,9 @@ pub(super) struct Edit<T = String> {
     pub completes: bool,
 }
 
-/// What lines were made for: the version of the text, where something unfinished is in it, how it is written, and the
-/// bits of the scale.
-type Made = (u64, Option<usize>, Hand, u32);
+/// What lines were made for: the version of the text, where something unfinished is in it, how it is written, the bits of the
+/// scale, and whether dots stand for the letters, which are longer than most of them.
+type Made = (u64, Option<usize>, Hand, u32, bool);
 
 /// A press that selects as long as it is held.
 #[derive(Debug, Clone)]
@@ -229,7 +229,13 @@ impl Edit {
     /// The lines of what shows, from the last time if nothing changed.
     pub fn sheet(&mut self, rules: Rules, hand: Hand, cx: &mut MeasureCx) -> Rc<Sheet> {
         let unfinished = self.preedit.is_some().then_some(self.head.index);
-        let written = (self.version, unfinished, hand, cx.scale().to_bits());
+        let written = (
+            self.version,
+            unfinished,
+            hand,
+            cx.scale().to_bits(),
+            rules.secret,
+        );
         if let Some((own, sheet)) = &self.sheet
             && *own == written
         {

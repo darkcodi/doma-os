@@ -62,6 +62,11 @@ pub(crate) struct Link {
 }
 
 impl Link {
+    pub fn peer(&self) -> Option<i32> {
+        let peer = rustix::net::sockopt::socket_peercred(&self.stream).ok()?;
+        Some(peer.pid.as_raw_nonzero().get())
+    }
+
     /// Watches the stream with `epoll`, under this key.
     pub fn new(stream: UnixStream, epoll: &OwnedFd, key: u64) -> io::Result<Link> {
         stream.set_nonblocking(true)?;

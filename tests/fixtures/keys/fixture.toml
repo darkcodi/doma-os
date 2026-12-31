@@ -1,0 +1,10 @@
+# The day of the approved pictures of Doma Keys. `doma-fake keys` brings the entries.
+schema = 1
+title = "A desktop for Doma Keys, at the time of its pictures"
+clock = "2026-12-30T14:05:12+00:00"
+language = "en_US.UTF-8"
+seed = 1
+size = "1440x900"
+scale = 1.0
+computer = "desktop"
+folders = ["~/Documents", "~/Projects/shop"]

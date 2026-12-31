@@ -25,6 +25,7 @@ doma-desktop.workspace = true
 doma-download.workspace = true
 doma-guard.workspace = true
 doma-key-import.workspace = true
+doma-key-programs.workspace = true
 doma-keys.workspace = true
 doma-portal = { path = "../../services/portal" }
 doma-profile.workspace = true
@@ -42,6 +43,10 @@ zeroize = "1.9"
 [dev-dependencies]
 doma-guard = { workspace = true, features = ["fake"] }
 doma-keys = { workspace = true, features = ["fake"] }
+# The real one, for tests/real.rs.
+doma-keys-service = { path = "../../services/keys" }
 doma-screens = { workspace = true, default-features = false }
+doma-who.workspace = true
+rustix = { workspace = true, features = ["net", "process"] }
 tempfile.workspace = true
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }

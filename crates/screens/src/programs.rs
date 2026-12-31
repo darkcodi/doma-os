@@ -34,6 +34,7 @@ pub const OWN_APPS: &[&str] = &[
     "greeter",
     "history",
     "installer",
+    "keys",
     "known-holes",
     "lock",
     "minesweeper",

@@ -144,6 +144,20 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         &["gmail", "email", "e-mail", "inbox", "messages"],
     ),
     (
+        "keys",
+        "Doma Keys",
+        "key",
+        &[
+            "passwords",
+            "password manager",
+            "logins",
+            "ssh keys",
+            "tokens",
+            "passkeys",
+            "1password",
+        ],
+    ),
+    (
         "calculator",
         "Calculator",
         "calculator",

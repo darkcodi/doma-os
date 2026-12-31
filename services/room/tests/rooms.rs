@@ -82,6 +82,9 @@ async fn nobody_gets_out() {
     // Other programs.
     assert_eq!(is("services"), "");
     assert_eq!(is("socket-outside"), "no: 2");
+    for name in ["firefox/socket", "owner", "ssh", "gh"] {
+        assert_eq!(is(&format!("keys-{name}")), "no: 2", "{name}");
+    }
     assert_eq!(is("port-outside"), "no: 111");
     assert_eq!(is("abstract"), "no: 111");
     assert_eq!(is("cards"), "lo,room0");
