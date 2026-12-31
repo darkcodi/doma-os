@@ -5,7 +5,9 @@ mod common;
 use common::{Between, World, all_of, picture};
 use doma_desktop::{LockState, ToProgram};
 use doma_keys::fake::Fake;
-use doma_keys::{Event, NewEntry, Refusal, Reply, Request, Secret, State, Status, door, field};
+use doma_keys::{
+    Core, Event, NewEntry, Refusal, Reply, Request, Secret, State, Status, door, field,
+};
 use doma_keys_app::app::Keys;
 use doma_keys_app::editor::WINDOW;
 use doma_keys_app::view::{MAIN, SURE};
@@ -207,6 +209,50 @@ fn what_somebody_threw_away_doesnt_come_back() {
     between.holds(false);
     app.wait_until("it has ended", |app| app.has_quit());
     assert_eq!(world.draft(), "");
+}
+
+/// A slow disk, and somebody closes the lid right after **Save**. The entry is there, and its draft was sealed a moment before the lock.
+#[test]
+fn what_was_saved_as_the_screen_locked_isnt_half_typed_afterwards() {
+    for quits in [false, true] {
+        let world = World::of_the_pictures();
+        let between = Between::new(&world);
+        let mut app = open(&world, &between);
+        app.click("keys.new");
+        app.click("keys.new.note");
+        app.activate_window(WINDOW);
+        app.type_text("Diary");
+        app.click("keys.editor.note");
+        app.type_text("nobody's business");
+        between.holds_answers(true);
+        match quits {
+            false => app.click("keys.editor.save"),
+            true => {
+                app.close(MAIN);
+                app.activate_window(SURE);
+                app.click("keys.sure.yes");
+            }
+        }
+        let is_there = || world.keys.rows().iter().any(|row| row.title == "Diary");
+        app.wait_until("it is on the disk", |_| is_there());
+        world.keys.lock();
+        app.wait_until("it is locked", |app| app.has("keys.closed"));
+        between.holds_answers(false);
+        app.wait();
+        world.keys.set_state(State::Open);
+        match quits {
+            false => {
+                app.wait_until("it is in the list", |app| {
+                    app.activate_window(MAIN);
+                    app.has("keys.place.all") && value(app, "keys.place.all") == "18"
+                });
+                app.wait();
+                assert_eq!(app.windows().len(), 1, "it asks to save it once more");
+            }
+            true => app.wait_until("it has ended", |app| app.has_quit()),
+        }
+        assert_eq!(world.draft(), "");
+    }
 }
 
 #[test]

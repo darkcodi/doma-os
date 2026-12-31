@@ -287,6 +287,8 @@ pub struct Keys {
     asked: Option<Id>,
     /// What was half typed before it was locked.
     draft: Option<Secret>,
+    /// It was saved while Doma Keys was locked, so what the service has kept of it is old.
+    draft_is_old: bool,
     /// When the next permission ends, and that somebody looks then.
     ends: Option<jiff::Timestamp>,
 }
@@ -410,6 +412,7 @@ impl Keys {
             quits: false,
             asked: None,
             draft: None,
+            draft_is_old: false,
             ends: None,
         };
         // The screen can be locked while Doma Keys stays open, if the owner wants that. What was copied goes in any case.
@@ -793,13 +796,17 @@ impl Keys {
                 self.opening += 1;
                 self.read(cx);
                 self.read_guard(cx);
-                own(cx, Request::Draft, |answer| {
-                    Own::Draft(match answer {
-                        Ok(Reply::Secret(draft)) => Ok(draft),
-                        Ok(_) => Err(Refusal::NotKnown),
-                        Err(why) => Err(why),
-                    })
-                });
+                match (std::mem::take(&mut self.draft_is_old), self.quits) {
+                    (true, true) => self.quit_without_draft(cx),
+                    (true, false) => self.drop_draft(cx),
+                    _ => own(cx, Request::Draft, |answer| {
+                        Own::Draft(match answer {
+                            Ok(Reply::Secret(draft)) => Ok(draft),
+                            Ok(_) => Err(Refusal::NotKnown),
+                            Err(why) => Err(why),
+                        })
+                    }),
+                }
                 if !self.has_looked {
                     self.has_looked = true;
                     own(cx, Request::Look, |_| Own::Did("", Ok(())));
@@ -1303,6 +1310,8 @@ impl Keys {
     fn saved(&mut self, saved: Result<Option<(Id, bool)>, Refusal>, cx: &mut Cx<Msg>) {
         let was_new = self.editor.as_ref().is_some_and(|it| it.id().is_none());
         match saved {
+            // Its draft was sealed a moment before the lock, and nobody can take it out now. It would come back, and be saved twice.
+            Ok(_) if !self.is_open() => self.draft_is_old = true,
             Ok(saved) => {
                 if self.quits {
                     return self.quit_without_draft(cx);

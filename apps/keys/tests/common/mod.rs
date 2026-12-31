@@ -194,7 +194,14 @@ pub struct Between {
     service: PathBuf,
     listener: Option<UnixListener>,
     ends: Arc<Mutex<Vec<UnixStream>>>,
-    held: Arc<(Mutex<bool>, Condvar)>,
+    held: Arc<(Mutex<Held>, Condvar)>,
+}
+
+/// What doesn't get through right now.
+#[derive(Default)]
+struct Held {
+    all: bool,
+    answers: bool,
 }
 
 impl Between {
@@ -216,18 +223,26 @@ impl Between {
         self.listener = Some(listener.try_clone().unwrap());
         let (service, ends, held) = (self.service.clone(), self.ends.clone(), self.held.clone());
         std::thread::spawn(move || {
-            for window in listener.incoming() {
+            for (at, window) in listener.incoming().enumerate() {
                 let Ok(window) = window else { return };
                 let service = UnixStream::connect(&service).unwrap();
-                for (from, to) in [(&window, &service), (&service, &window)] {
+                // The first one is for the events, and nobody asks anything there.
+                let answers = [false, at > 0];
+                let ways = [(&window, &service), (&service, &window)];
+                for ((from, to), is_answer) in ways.into_iter().zip(answers) {
                     let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
                     let held = held.clone();
                     std::thread::spawn(move || {
-                        let mut bytes = [0; 4096];
+                        // The service greets first, and that is no answer.
+                        let (mut bytes, mut has_greeted) = ([0; 4096], false);
                         while let Ok(count @ 1..) = from.read(&mut bytes) {
                             let (is_held, news) = &*held;
-                            let free = news.wait_while(is_held.lock().unwrap(), |held| *held);
+                            let waits = |held: &mut Held| {
+                                held.all || held.answers && is_answer && has_greeted
+                            };
+                            let free = news.wait_while(is_held.lock().unwrap(), waits);
                             drop(free.unwrap());
+                            has_greeted = true;
                             if to.write_all(&bytes[..count]).is_err() {
                                 break;
                             }
@@ -252,7 +267,13 @@ impl Between {
 
     /// Nothing gets through, in neither direction.
     pub fn holds(&self, holds: bool) {
-        *self.held.0.lock().unwrap() = holds;
+        self.held.0.lock().unwrap().all = holds;
+        self.held.1.notify_all();
+    }
+
+    /// The service hears every question and does what it is asked, and only its answers are late. What happens there is still heard.
+    pub fn holds_answers(&self, holds: bool) {
+        self.held.0.lock().unwrap().answers = holds;
         self.held.1.notify_all();
     }
 }
@@ -261,5 +282,6 @@ impl Between {
 impl Drop for Between {
     fn drop(&mut self) {
         self.holds(false);
+        self.holds_answers(false);
     }
 }
