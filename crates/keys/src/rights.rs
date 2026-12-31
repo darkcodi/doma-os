@@ -220,7 +220,7 @@ impl Asker {
         })
     }
 
-    /// **Once** counts for this run of `gh`, which makes several requests for one command.
+    /// The process that asks, by its number and its start. No other one ever has both.
     pub fn run(&self) -> Option<(i32, u64)> {
         let first = self.who.programs.first()?;
         Some((first.pid, first.start))

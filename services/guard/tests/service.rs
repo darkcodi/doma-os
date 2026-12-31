@@ -148,6 +148,20 @@ async fn a_key_is_asked_about_over_the_bus() {
         ..question.clone()
     };
     assert_eq!(asks(quiet_one).await.unwrap(), Answer::Until);
+    // `gh run watch` asks every three seconds, and the log would soon have nothing else in it.
+    let again = |item: &str| Question {
+        again: true,
+        item: item.into(),
+        ..question.clone()
+    };
+    let lines = computer.log().await.len();
+    assert_eq!(asks(again("0f3a")).await.unwrap(), Answer::Until);
+    assert_eq!(computer.log().await.len(), lines);
+    let answer = asks(again("99"));
+    computer.shows().await;
+    computer.clicks("until");
+    assert_eq!(answer.await.unwrap(), Answer::Until);
+    assert_eq!(computer.log().await.len(), lines + 1, "a new yes is there");
     // It was only for that key, and not for root.
     let other = Question {
         item: "77".into(),

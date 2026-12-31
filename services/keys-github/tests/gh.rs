@@ -180,7 +180,20 @@ fn whoever_comes_to_the_socket_gets_nothing_without_a_question() {
     assert!(heard.contains("You didn't allow it."), "{heard}");
     let question = world.keys.asked().pop().unwrap();
     assert_eq!(question.wants, "use GitHub");
-    assert!(question.facts[0].1.ends_with(", which only reads"));
+    // Only the program says what it is, and a yes is good for more than this request.
+    let facts: Vec<(&str, &str)> = question
+        .facts
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .collect();
+    assert_eq!(facts[0].0, "It says");
+    assert_eq!(
+        facts[1],
+        (
+            "What",
+            "Read, and work on issues, pull requests and releases"
+        )
+    );
     assert!(world.seen().is_empty(), "nobody has asked GitHub");
     // A yes is for the use of the token, and nobody sees it.
     let heard = world.say("DELETE /repos/sam/shop");

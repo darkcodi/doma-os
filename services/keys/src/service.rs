@@ -13,7 +13,7 @@ use crate::saved::Saved;
 use crate::shelf::Shelf;
 use crate::slots::{Halves, Key, Slots, Stretched, Unusable, random, seal, unseal};
 use crate::travel;
-use doma_keys::{Event, Feed, Refusal, Secret, State, Status, Travel};
+use doma_keys::{Event, Feed, Refusal, Runs, Secret, State, Status, Travel};
 use doma_vault::{Drawer, RecoveryKey, Set, Vault, VaultKey};
 use jiff::Timestamp;
 use rustix::fs::FileType;
@@ -130,9 +130,9 @@ pub(crate) struct Inside {
     /// Somebody has locked the screen while a password was being tried.
     locks_soon: bool,
     turn: u64,
-    /// What somebody has typed is worth one sign-in, and **Once** counts for one run of `gh`.
+    /// What somebody has typed is worth one sign-in.
     pub(crate) spent: VecDeque<(i32, u64)>,
-    pub(crate) runs: VecDeque<(i32, u64)>,
+    pub(crate) runs: Runs,
     /// What the window got to see in the last minute.
     pub(crate) shown: VecDeque<(Instant, doma_keys::Id)>,
     /// When a program has locked it last.
@@ -277,7 +277,7 @@ impl Service {
                 locks_soon: false,
                 turn: 0,
                 spent: VecDeque::new(),
-                runs: VecDeque::new(),
+                runs: Runs::default(),
                 shown: VecDeque::new(),
                 locked_by_program: None,
             }),
