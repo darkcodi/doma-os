@@ -307,10 +307,11 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 
 | File | What it has |
 | --- | --- |
+| `second/`, `set/second/` | The second copies of `computer`, `trusts`, `vault-key`, `for-the-words` and `apps/`, and of all entries, the list and the key in `set/`. [Below](#files-that-are-there-twice) |
 | `slots.json`, `slots.last.json` | `{"version": 1, "slots": […]}`: M for each password that opens it. Memory and rounds of Argon2, a salt of 16 bytes, M sealed with `doma-keys slot 1` and these three numbers, and the start of the computer in which it was made. The second file is the last one that a sign-in has used. If the first one is gone, empty or cut off, it opens with the second, and the first is written again |
 | `for-the-words` | M, encrypted for the recovery key. So the words also bring back the passwords of apps on this computer. If it is gone, too, the words still open `set/`: that stays where it is, everything else is put aside, and a new M begins around it. So a full disk or a power cut in the middle leaves something that the words open again |
 | `arrive` | From the setup of a new computer, for the first sign-in: the entries of the other computers, sealed with the password of the account |
-| `computer`, `trusts`, `vault-key`, `seen` | The key of this computer from `crates/secrets`, whose keys it trusts, V with its generation, and which set it has seen last. All sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut or a full disk in the middle of a removal closes nothing. If `seen` is damaged, the next set counts like the first one |
+| `computer`, `trusts`, `vault-key`, `seen` | The key of this computer from `crates/secrets`, whose keys it trusts, V with its generation, and which set it has seen last. All sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut or a full disk in the middle of a removal closes nothing. The first three are there twice. If `seen` is damaged, the next set counts like the first one |
 | `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them. `set/newer/` has what a newer Doma has written |
 | `apps/<32 digits>` | A password of an app, sealed with A |
 | `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
@@ -319,6 +320,17 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `check` | Nothing, sealed with M. It tells whether a key is the right one, such as the one that systemd has kept |
 | `before-<seconds>/` | What **Start anew** has put aside, or the 24 words when no main key was left. Doma never reads or deletes anything in it, and [you can bring it back](#if-something-is-wrong) |
 | `old/` | The files of oo7, and a list of what oo7 had last. Sealed with A |
+
+#### Files that are there twice
+
+A disk can damage a file, and nothing brings these back: the key of the entries and that of this computer before the 24 words are typed, the entries before another computer has them, and passwords of apps at any time. So each of them has a second copy with the same bytes, sealed in the same way (`crates/vault/src/twice.rs`).
+
+- **The second copy is written first.** So a power cut always leaves one whole copy, and the second one is never older than the first. It can't bring back a computer that was removed, or a key from before that. If the disk is full, what was there before stays in both places.
+- **Whoever reads one compares both.** The first one counts if it opens. If it doesn't, the second one counts and takes its place, and the journal says so.
+- **If both are damaged,** Doma Keys says that it is damaged, and nothing is written over them. With the 24 words, this computer gets a new key of its own, and the entries open again.
+- **An older Doma** only knows the first one. What it has changed counts, and the second copies follow at the next sign-in. If the first copy of a key gets damaged before that, the second one doesn't count.
+
+These have one copy: `here.sealed`, `seen` and `check`, which close nothing if they are gone, the way to 1Password, and the files of oo7, whose passwords are in `apps/`. `slots.json` has the last good one beside it. **Both copies are on one disk.** If that is gone, only the words and your repository are left.
 
 **Slots.** Argon2id takes 64 MiB, one lane, and as many rounds as last 400 ms on this computer, from 3 to 12. There are two slots while a password changes: if the power fails before the disk has the new account password, the old one signs in and has to open this, too. The next sign-in after a restart removes the one that wasn't used.
 
@@ -339,7 +351,7 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 
 **An entry** is `{"kind", "made", "fields": {"password": [{"at": {"time", "by"}, "text"}, …]}, "deleted", "forgotten"}`, the newest value first. `forgotten` has, for each field, the time of the value that counted when the owner chose **Forget earlier values**. So a change that this computer hadn't seen yet stays. `crates/keys/src/entry.rs` has the names of all fields. A field that nobody knows counts as secret and is kept, because a newer Doma on the other computer may have made it.
 
-**One file that doesn't open** is left out and named in **To look at**, and the rest goes on. The other computer brings it back.
+**One file that doesn't open in either place** is left out and named in **To look at**, and the rest goes on. The other computer brings it back.
 
 **The set** has `entries/<digit>/<31 digits>`, `secrets/keys.toml` (the computers and the recovery key), `secrets/vault.age` (V for each of them, signed) and `mark`: who wrote it, when, a counter, and a checksum of what belongs to it.
 
@@ -629,7 +641,6 @@ We know of these, and they are open:
 - **Another website for a login comes from 1Password without a question,** also if its password stays the same. Then that site is offered the password.
 - **Hundreds of false questions hide a real one** under **Computers…**. Whoever can write to your repository can put them there. The 24 words let a new computer in without a question.
 - **Two computers that have begun without knowing of each other** each send their own list with every look, one commit after the other, until you let one in. Nothing gets lost.
-- **The key of this computer has no second copy.** If the disk damages `vault-key` or `computer` before the 24 words are typed, the entries are gone. With the words, they come back.
 - **Control Panel has Copy to clipboard at the words of a recovery key.** They can open everything here later, and in a password manager on the phone they are only as safe as that is. The window of Doma Keys has no such button.
 - **The days between a move and its file:** `doma hit` counts a key as moved from the moment when Doma Keys has it. If the file only went later, after the 24 words, it says nothing about the days between.
 

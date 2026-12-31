@@ -287,6 +287,7 @@ fn the_words_open_what_no_password_opens_any_more() {
     ] {
         for name in lost {
             fs::remove_file(computer.path(name)).unwrap();
+            let _ = fs::remove_file(computer.path("second").join(name));
         }
         let service = computer.restarts();
         assert_eq!(sign_in(&service, "amber"), State::Damaged, "{lost:?}");
@@ -874,6 +875,7 @@ fn words_that_come_to_a_full_disk_open_it_once_there_is_room() {
     assert_eq!(typed(&service), Ok(Reply::Done));
     for name in ["slots.json", "slots.last.json", "for-the-words"] {
         fs::remove_file(computer.path(name)).unwrap();
+        let _ = fs::remove_file(computer.path("second").join(name));
     }
     let service = computer.restarts();
     assert_eq!(sign_in(&service, "amber"), State::Damaged);

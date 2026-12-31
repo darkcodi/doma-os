@@ -3,14 +3,13 @@
 //!
 //! It knows nothing about who asks. `apps.rs` decides that, and `core.rs` asks the owner.
 
-use crate::disk::write;
 use crate::old::Old;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use doma_keys::{About, Details, Earlier, Field, Hint, Id, Kind, NewEntry, Row, Secret, field};
-use doma_vault::{Entry, Stamp, VaultKey};
+use doma_vault::{Entry, Stamp, VaultKey, twice};
 use jiff::Timestamp;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -96,11 +95,14 @@ impl Saved {
             has_newer: false,
             old,
         };
-        for file in fs::read_dir(&place)? {
+        // Also those that only have their second copy left.
+        let mut ids = BTreeSet::new();
+        let others = fs::read_dir(folder.join(twice::second("apps")));
+        for file in fs::read_dir(&place)?.chain(others.into_iter().flatten()) {
             // Leftovers of a power cut have another name.
-            let Some(id) = Id::parse(&file?.file_name().to_string_lossy()) else {
-                continue;
-            };
+            ids.extend(Id::parse(&file?.file_name().to_string_lossy()));
+        }
+        for id in ids {
             match saved.read(&id) {
                 Ok((entry, size)) => {
                     saved.sizes.insert(id.clone(), size);
@@ -123,13 +125,15 @@ impl Saved {
     }
 
     fn read(&self, id: &Id) -> io::Result<(Entry, usize)> {
-        let file = fs::read(self.path(id))?;
-        let opened = self.key.open(&name(id), &file);
-        let opened = opened.map_err(|why| io::Error::other(format!("{why:?}")))?;
-        // The usual error repeats what it couldn't read.
-        let entry = serde_json::from_slice(&opened);
-        let entry = entry.map_err(|_| io::Error::other("it isn't an entry"))?;
-        Ok((entry, opened.len()))
+        let whole = twice::look(&self.folder, &name(id), |file| self.opened(id, file))?;
+        let whole = whole.ok_or_else(gone)?;
+        whole.mend(&self.folder);
+        Ok(whole.content)
+    }
+
+    fn opened(&self, id: &Id, file: &[u8]) -> Option<(Entry, usize)> {
+        let opened = self.key.open(&name(id), file).ok()?;
+        Some((serde_json::from_slice(&opened).ok()?, opened.len()))
     }
 
     pub(crate) fn write(&mut self, id: Id, entry: Entry) -> io::Result<()> {
@@ -144,7 +148,9 @@ impl Saved {
             }
         }
         let sealed = self.key.seal(&name(&id), &text).map_err(from_vault)?;
-        write(&self.path(&id), &sealed)?;
+        twice::write(&self.folder, &name(&id), &sealed, |file| {
+            self.opened(&id, file).is_some()
+        })?;
         self.sizes.insert(id.clone(), text.len());
         self.apps.insert(id, entry);
         Ok(())
@@ -282,7 +288,7 @@ impl Saved {
     }
 
     pub fn erase(&mut self, id: &Id) -> io::Result<()> {
-        remove(&self.path(id))?;
+        twice::remove(&self.folder, &name(id))?;
         self.apps.remove(id);
         self.sizes.remove(id);
         Ok(())
@@ -448,6 +454,7 @@ pub(crate) mod tests {
         let place = |name: &str| folder.path().join("apps").join(name);
         // Under another name it is another entry.
         fs::copy(place(first.as_str()), place(second.as_str())).unwrap();
+        fs::remove_dir_all(folder.path().join("second")).unwrap();
         fs::write(place(&format!("{first}.new")), "half").unwrap();
         let mut saved = open();
         assert_eq!(saved.details().len(), 1);

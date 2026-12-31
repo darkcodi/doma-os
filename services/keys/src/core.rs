@@ -62,6 +62,8 @@ pub struct Here {
     pub for_the_words: String,
     /// What this computer and the repository have to do with each other.
     pub travel: travel::Carried,
+    /// The files that nothing could make again have their second copy. An older Doma leaves this out.
+    pub twice: bool,
 }
 
 /// `entries/0/123…`, the name of this entry in the vault.

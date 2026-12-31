@@ -111,8 +111,8 @@ impl Old {
         };
         match fs::read(folder.join(LIST)) {
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
             // Without the list, everything that comes is compared once more, and nothing is lost by that.
+            Err(why) => tracing::warn!("The list of what oo7 had can't be read: {why}"),
             Ok(file) => match old.key.open(LIST, &file) {
                 Ok(text) => old.list = serde_json::from_slice(&text).unwrap_or_default(),
                 Err(why) => tracing::warn!("The list of what oo7 had doesn't open: {why:?}"),
