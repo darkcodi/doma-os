@@ -11,6 +11,9 @@
 //! hostile. Two rules carry most of that: nothing is ever opened by its whole path ([`disk`]), and whatever is under way
 //! is in a folder that only root can enter until it is complete.
 //!
+//! What is protected ([`protected`]) can be let go by anybody, because only root gets into a previous root. It comes out
+//! of there only by a click of the owner.
+//!
 //! # Where things are
 //!
 //! | Path | What |
@@ -47,6 +50,7 @@ pub mod notes;
 pub mod path;
 pub mod people;
 pub mod place;
+pub mod protected;
 pub mod roots;
 pub mod service;
 pub mod views;

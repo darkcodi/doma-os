@@ -19,14 +19,13 @@ doma-changes = { path = "../changes" }
 doma-desktop.workspace = true
 doma-devices = { path = "../devices" }
 doma-guard.workspace = true
-doma-hardware = { workspace = true, features = ["fake"] }
+doma-hardware.workspace = true
 doma-keys.workspace = true
 doma-layouts.workspace = true
 doma-limits.workspace = true
 doma-lock = { path = "../lock" }
 doma-look.workspace = true
-# Answers that exist only in memory are for virtual screens.
-doma-permission-windows = { workspace = true, features = ["fake"] }
+doma-permission-windows.workspace = true
 doma-permissions.workspace = true
 doma-pictures.workspace = true
 doma-platform.workspace = true
@@ -53,6 +52,8 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-hardware = { workspace = true, features = ["fake"] }
+doma-permission-windows = { workspace = true, features = ["fake"] }
 doma-protected-windows = { workspace = true, features = ["fake"] }
 doma-picture-reader.workspace = true
 doma-screens = { workspace = true, default-features = false }

@@ -307,6 +307,54 @@ fn without_the_recovery_key_doma_works_and_says_what_is_locked() {
     );
 }
 
+/// Nobody has the programs of these versions any more. So the setup comes back with the Doma of the drive, and nothing is compiled.
+#[test]
+fn a_setup_from_before_0_3_0_gets_the_doma_of_the_drive() {
+    let old = Old::new();
+    let toml = old.profile().join("doma.toml");
+    fs::write(&toml, OWN.replace("\"1.0\"", "\"0.2.6\"")).unwrap();
+    let theirs = image::LOCK.replace(&"1".repeat(40), &"6".repeat(40));
+    fs::write(old.profile().join("flake.lock"), &theirs).unwrap();
+    let address = host(&old);
+    let new = New::with_any_drive();
+    let wanted = from_repository(&new, &address, known("thinkpad"));
+    new.installer.verify(&wanted, &Job::quiet()).unwrap();
+    let installed = new.install(new.order(&wanted, Some(&old.recovery)));
+    assert_eq!(
+        installed.notes,
+        [
+            "Your setup was made with Doma 0.2.6, which can't be downloaded any more. It has Doma 1.0 now."
+        ]
+    );
+    let profile = new.kept(".config/doma");
+    let setup = doma_profile::Profile::load(&profile, None).unwrap();
+    let setup = setup.setup(Some("thinkpad")).unwrap();
+    assert_eq!((&*setup.build, &*setup.name), ("1.0", "Ana's desktop"));
+    assert_eq!(read(profile.join("flake.lock")), image::LOCK);
+    // What the repository had is one version back.
+    let repository = Repository::open(&profile, Options::default()).unwrap();
+    assert!(repository.uncommitted().unwrap().is_empty());
+}
+
+/// Such as an image that somebody has made of a fork. Nobody has reviewed that one for this setup.
+#[test]
+fn a_setup_from_before_0_3_0_never_moves_to_a_fork() {
+    let old = Old::new();
+    let toml = old.profile().join("doma.toml");
+    fs::write(&toml, OWN.replace("\"1.0\"", "\"0.2.6\"")).unwrap();
+    let address = host(&old);
+    let from = tempfile::tempdir().unwrap();
+    image::shared(from.path());
+    let fork = image::SHARED.replace("\"1.0\"", "\"https://github.com/mira/doma\"");
+    fs::write(from.path().join("doma.toml"), fork).unwrap();
+    let new = New::start(from.path());
+    let wanted = from_repository(&new, &address, known("thinkpad"));
+    let error = new.installer.verify(&wanted, &Job::quiet()).unwrap_err();
+    assert_eq!(error.kind, Kind::Refused);
+    assert!(error.message.contains("Doma 0.2.6"), "{error:?}");
+    assert!(new.untouched());
+}
+
 /// The owner's repository on a Git host, with one more version in it.
 fn host(old: &Old) -> String {
     let bare = old.folder.path().join("host.git");

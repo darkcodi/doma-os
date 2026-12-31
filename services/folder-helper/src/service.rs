@@ -2,12 +2,16 @@
 //!
 //! Everything here is about who asks and how long it takes. What happens to the files is in [`Helper`].
 
-use crate::error::{Error, Say};
+use crate::error::{Code, Error, Say};
 use crate::helper::Helper;
 use crate::job::{Cancel, Phase, Report, Why};
 use crate::path::HomePath;
 use crate::people::Person;
+use crate::protected::Protected;
+use doma_bus::GuardFilesProxy;
+use doma_who::Reader;
 use futures_util::StreamExt;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -22,9 +26,36 @@ const MOST_PATHS: usize = 10_000;
 /// Ends the program after this much time without work. The bus starts it again when somebody asks.
 const IDLE: Duration = Duration::from_secs(30);
 
+/// So long the guard can take to say what is protected.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The windows where a click is about what was cleared away.
+const WINDOWS: [&str; 2] = ["doma-explorer", "doma-settings"];
+
+/// Finds out whether a click of the owner has sent a message.
+pub type Judge = Arc<
+    dyn Fn(Connection, UniqueName<'static>) -> Pin<Box<dyn Future<Output = bool> + Send>>
+        + Send
+        + Sync,
+>;
+
+pub fn judge() -> Judge {
+    Arc::new(|bus, sender| {
+        Box::pin(async move {
+            let caller = doma_guard::caller(&bus, &Reader::default(), &sender).await;
+            caller.is_some_and(|(chain, _)| {
+                chain
+                    .part_of_doma()
+                    .is_some_and(|part| WINDOWS.contains(&part))
+            })
+        })
+    })
+}
+
 /// The object that serves requests.
 pub struct Folders {
     helper: Arc<Helper>,
+    judge: Judge,
     work: Arc<Work>,
 }
 
@@ -69,21 +100,54 @@ impl Report for Channel {
 }
 
 impl Folders {
-    /// Finds out who asks. The bus knows the user ID of every connection, and nobody can fake it.
+    /// The bus knows the user ID of every connection, and nobody can fake it.
+    async fn user(
+        &self,
+        header: &message::Header<'_>,
+        bus: &Connection,
+    ) -> crate::error::Result<u32> {
+        let unknown = || Error::denied("The bus doesn't say who asks.");
+        let sender = header.sender().ok_or_else(unknown)?.to_owned();
+        zbus::fdo::DBusProxy::new(bus)
+            .await
+            .map_err(|_| unknown())?
+            .get_connection_unix_user(BusName::from(sender))
+            .await
+            .map_err(|_| unknown())
+    }
+
+    /// Finds out who asks.
     async fn person(
         &self,
         header: &message::Header<'_>,
         bus: &Connection,
     ) -> crate::error::Result<Person> {
-        let unknown = || Error::denied("The bus doesn't say who asks.");
-        let sender = header.sender().ok_or_else(unknown)?.to_owned();
-        let uid = zbus::fdo::DBusProxy::new(bus)
-            .await
-            .map_err(|_| unknown())?
-            .get_connection_unix_user(BusName::from(sender))
-            .await
-            .map_err(|_| unknown())?;
+        let uid = self.user(header, bus).await?;
         self.run(move |helper| helper.caller(uid)).await
+    }
+
+    /// What whoever asks has to leave alone. `None` for a click of the owner, and for root, who gets at all of it anyway.
+    async fn limits(
+        &self,
+        header: &message::Header<'_>,
+        bus: &Connection,
+    ) -> crate::error::Result<Option<Protected>> {
+        let sender = header
+            .sender()
+            .ok_or_else(|| Error::denied("The bus doesn't say who asks."))?;
+        // Not the process: that can have become another one since it has connected.
+        let is_root = self.user(header, bus).await? == 0;
+        if is_root || (self.judge)(bus.clone(), sender.to_owned()).await {
+            return Ok(None);
+        }
+        let ask = async { GuardFilesProxy::new(bus).await?.state().await };
+        let why = match tokio::time::timeout(PATIENCE, ask).await {
+            Ok(Ok(state)) => return Ok(Some(Protected::said(&state))),
+            Ok(Err(e)) => e.to_string(),
+            Err(_) => "it takes too long".into(),
+        };
+        tracing::warn!("The guard doesn't say what is protected, so the usual things are: {why}");
+        Ok(Some(Protected::default()))
     }
 
     /// Runs something on a thread of its own, so that a slow disk never holds up another request.
@@ -296,21 +360,43 @@ impl Folders {
     ) -> Result<String, doma_bus::Error> {
         let _running = Running::new(&self.work);
         let person = self.person(&header, bus).await?;
+        let limits = self.limits(&header, bus).await?;
         Ok(self
-            .run(move |helper| helper.bring_back(&person, &id))
+            .run(move |helper| {
+                if let Some(protected) = &limits {
+                    helper.needs_no_click(&person, &id, protected)?;
+                }
+                helper.bring_back(&person, &id)
+            })
             .await?)
     }
 
     /// Erases these for good.
     async fn erase(
         &self,
-        ids: Vec<String>,
+        mut ids: Vec<String>,
         #[zbus(header)] header: message::Header<'_>,
         #[zbus(connection)] bus: &Connection,
     ) -> Result<(), doma_bus::Error> {
         let _running = Running::new(&self.work);
         let person = self.person(&header, bus).await?;
-        Ok(self.run(move |helper| helper.erase(&person, &ids)).await?)
+        let limits = self.limits(&header, bus).await?;
+        Ok(self
+            .run(move |helper| {
+                if let Some(protected) = &limits {
+                    let mut there = Vec::new();
+                    for id in ids {
+                        match helper.needs_no_click(&person, &id, protected) {
+                            Ok(()) => there.push(id),
+                            Err(e) if e.code == Code::NotFound => {}
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    ids = there;
+                }
+                helper.erase(&person, &ids)
+            })
+            .await?)
     }
 
     /// Erases what was cleared more than this many days ago, now and at every boot from now on.
@@ -354,9 +440,21 @@ pub async fn serve_until(
     stop: impl Future<Output = ()>,
     idle: Duration,
 ) -> zbus::Result<()> {
+    serve_with(helper, bus, stop, idle, judge()).await
+}
+
+/// Like [`serve_until`], with somebody else who says what a click is.
+pub async fn serve_with(
+    helper: Arc<Helper>,
+    bus: connection::Builder<'_>,
+    stop: impl Future<Output = ()>,
+    idle: Duration,
+    judge: Judge,
+) -> zbus::Result<()> {
     let work = Arc::new(Work::default());
     let folders = Folders {
         helper: helper.clone(),
+        judge,
         work: work.clone(),
     };
     let names = doma_bus::FOLDERS;

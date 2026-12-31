@@ -52,6 +52,9 @@ pub struct FileChange {
     pub version: String,
     pub encrypted: bool,
     pub place: Place,
+    /// What Git calls this content, encrypted or not. Two looks that say the same are about the same content. Empty in the note of an older Doma.
+    #[serde(default)]
+    pub content: String,
 }
 
 /// What to do in the home folder. The owner has agreed to all of it.
@@ -533,6 +536,15 @@ impl Repository {
 
     /// The same, if the owner gives these answers. As long as the two sides don't go together, nobody can say what would change.
     pub fn incoming_with(&self, answers: &[Answer], holder: &dyn KeyHolder) -> Result<Incoming> {
+        Ok(self.coming(answers, holder)?.0)
+    }
+
+    /// The same, with the files for the home folder that would come along. Nothing is left over from the last time in there.
+    pub fn coming(
+        &self,
+        answers: &[Answer],
+        holder: &dyn KeyHolder,
+    ) -> Result<(Incoming, Vec<FileChange>)> {
         let turn = self.turn()?;
         let nothing = Incoming {
             versions: Vec::new(),
@@ -540,25 +552,27 @@ impl Repository {
             questions: Vec::new(),
         };
         let Some(there) = turn.there()? else {
-            return Ok(nothing);
+            return Ok((nothing, Vec::new()));
         };
         let commits = turn.new_there(&there)?;
         if commits.is_empty() {
-            return Ok(nothing);
+            return Ok((nothing, Vec::new()));
         }
         turn.not_visiting()?;
         let head = turn.head()?;
         let store = turn.passing()?;
         let (_, disk) = turn.whole_disk(&store)?;
         let plan = turn.plan(&store, &disk.tree, head.as_ref(), &there, holder, answers)?;
-        Ok(Incoming {
+        let incoming = Incoming {
             versions: commits
                 .into_iter()
                 .map(|commit| turn.shown(commit, None, false, Reach::Build))
                 .collect(),
             differences: plan.differences,
             questions: plan.questions,
-        })
+        };
+        let files = plan.files.into_iter().map(|file| file.change).collect();
+        Ok((incoming, files))
     }
 
     /// Puts the versions that the last look found together with what is here.

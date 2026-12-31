@@ -12,7 +12,11 @@
 pub mod devices;
 mod disks;
 mod displays;
-#[cfg(any(test, feature = "fake"))]
+/// Builds for tests show this on a virtual screen. A finished program has no made-up computer.
+#[cfg_attr(
+    not(any(test, feature = "fake", debug_assertions)),
+    path = "no_fake.rs"
+)]
 pub mod fake;
 mod files;
 pub mod names;

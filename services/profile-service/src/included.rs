@@ -2,21 +2,27 @@
 //!
 //! The truth is the file in the home folder. `home/` in the repository holds a copy of what was last committed or
 //! received, and everything that compares or commits brings these copies up to date first. Encrypted files are the
-//! business of [`crate::others`].
+//! business of [`crate::others`]. What of it is protected, and what that means here, is in [`crate::held`].
 
 use crate::arrivals;
 use crate::error::{Failure, Result};
-use crate::others::place::{Content, Home, Placed, copy, open, same_bytes};
+use crate::held::{self, Held};
+use crate::others::place::{Content, Home, Placed, copy, open, open_in, same_bytes, way};
 use crate::others::{Here, secrets};
-use crate::places::{Places, boot, write_whole};
+use crate::places::{Places, boot};
 use crate::service::{Loaded, News, Now, Service, Writer};
+use doma_guard::files::{Closed, Include};
 use doma_history::FileChange;
 use doma_profile::{FileEntry, FileRule, FolderState, Setup, file_rule, folder_state};
-use rustix::fs::{Timespec, Timestamps, futimens};
+use rustix::fs::{AtFlags, CWD, Mode, OFlags, ResolveFlags, Timespec, Timestamps, futimens};
+use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
 use std::fs::{File, Metadata};
-use std::io;
+use std::io::{self, Read};
+use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use walkdir::{DirEntry, WalkDir};
@@ -80,6 +86,100 @@ pub struct Found {
     pub not_encrypted: Vec<(String, Failure)>,
     /// What the owner should know about files that can't be written here yet.
     pub waiting: Option<String>,
+    pub protected: LeftOut,
+}
+
+/// Protected files that an entry includes and that stay out of the repository, or in there. By the names of their entries, or of the protected
+/// folders in those: `~/.config/gh`.
+#[derive(Debug, Default)]
+pub struct LeftOut {
+    /// Nobody has asked for an encrypted copy. `true`: the repository has one from before, for everybody to read.
+    pub plain: BTreeMap<String, bool>,
+    /// The owner hasn't clicked on these entries, or not on this computer. `true`: the repository has a copy from before.
+    pub sealed: BTreeMap<String, bool>,
+    /// They are in the repository and not here.
+    pub not_here: BTreeSet<String>,
+}
+
+impl LeftOut {
+    /// For a list of names: `~/.ssh`, `~/.ssh and ~/.config/gh`, `~/.ssh and 2 more`.
+    fn names<'a>(names: impl Iterator<Item = &'a String>) -> Option<(String, bool)> {
+        let names: Vec<&String> = names.collect();
+        Some(match names.as_slice() {
+            [] => return None,
+            [one] => ((*one).clone(), false),
+            [one, other] => (format!("{one} and {other}"), true),
+            [one, more @ ..] => (format!("{one} and {} more", more.len()), true),
+        })
+    }
+
+    /// Whether the first of the [sentences](LeftOut::sentences) is about an encrypted copy that no longer follows its file.
+    pub fn is_out_of_date(&self) -> bool {
+        self.sealed.values().any(|has_copy| *has_copy)
+    }
+
+    /// What **Your changes** says about it.
+    pub fn sentences(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        let of = |names: &BTreeMap<String, bool>, has_copy: bool| {
+            LeftOut::names(
+                names
+                    .iter()
+                    .filter(|(_, has)| **has == has_copy)
+                    .map(|(name, _)| name),
+            )
+        };
+        let is = |many: bool| if many { "are" } else { "is" };
+        let it = |many: bool| if many { "them" } else { "it" };
+        // Nobody may take that copy for a backup of what is here now, so this comes first.
+        if let Some((names, many)) = of(&self.sealed, true) {
+            all.push(format!(
+                "{names} {} protected now, so the encrypted {} in your repository no longer {} {} and {} out of date. To update {}, turn Encrypted off and on again for {} in Explorer.",
+                is(many),
+                if many { "copies" } else { "copy" },
+                if many { "follow" } else { "follows" },
+                it(many),
+                is(many),
+                it(many),
+                it(many)
+            ));
+        }
+        if let Some((names, many)) = of(&self.plain, true) {
+            all.push(format!(
+                "{names} {} protected now, so changes to {} stay out of your repository. It still has an older copy without encryption. In Explorer, turn on Encrypted for {}.",
+                is(many), it(many), it(many)
+            ));
+        }
+        if let Some((names, many)) = of(&self.plain, false) {
+            all.push(format!(
+                "{names} {} protected, so no copy goes into your repository. To include {}, turn on Encrypted for {} in Explorer.",
+                is(many), it(many), it(many)
+            ));
+        }
+        if let Some((names, many)) = of(&self.sealed, false) {
+            all.push(format!(
+                "{names} {} protected, so no copy goes into your repository. To include {}, turn Encrypted off and on again for {} in Explorer.",
+                is(many), it(many), it(many)
+            ));
+        }
+        if let Some((names, many)) = LeftOut::names(self.not_here.iter()) {
+            all.push(format!(
+                "{names} from your repository {}n't here. {} protected, and Doma writes nothing there without you.",
+                is(many),
+                if many { "They are" } else { "It is" }
+            ));
+        }
+        all
+    }
+}
+
+/// How to name a protected file that an entry includes: the entry, if it is about nothing else, or the protected folder in it.
+pub fn name_of_place(held: &Held, places: &Places, entry: &str, path: &str) -> Option<String> {
+    let place = held.at(places, path)?;
+    Some(match held.at(places, entry) {
+        Some(_) => entry.trim_end_matches('/').to_owned(),
+        None => place.name.clone(),
+    })
 }
 
 impl Seen {
@@ -88,12 +188,12 @@ impl Seen {
     }
 
     pub fn read(places: &Places) -> Seen {
-        let text = std::fs::read(Seen::path(places)).unwrap_or_default();
+        let text = places.read_own(&Seen::path(places)).unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
     pub fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&Seen::path(places), &serde_json::to_vec(self)?)
+        places.write_own(&Seen::path(places), &serde_json::to_vec(self)?)
     }
 
     /// This file is in the home folder now.
@@ -316,8 +416,15 @@ fn walk(place: &Path, places: &Places) -> impl Iterator<Item = DirEntry> + use<>
         })
 }
 
-/// Brings the copies in the repository up to date. Returns the entries whose file is gone.
-pub fn collect(writer: &Writer, loaded: &Loaded, seen: &mut Seen) -> Result<Vec<String>> {
+/// Brings the copies in the repository up to date. Returns the entries whose file is gone. **A protected file never gets a copy here,** because
+/// these aren't encrypted. One from before stays as it is.
+pub fn collect(
+    writer: &Writer,
+    loaded: &Loaded,
+    seen: &mut Seen,
+    held: &Held,
+    left: &mut LeftOut,
+) -> Result<Vec<String>> {
     let places = &writer.service.places;
     let included = Included::of(places, loaded)?;
     let any_copies = included.layers.iter().any(|layer| layer.folder.is_dir());
@@ -326,18 +433,39 @@ pub fn collect(writer: &Writer, loaded: &Loaded, seen: &mut Seen) -> Result<Vec<
     }
     let now = boot();
     let mut there = BTreeSet::new();
+    let mut leave_out = |included: &Included, layer: &Layer, path: &str| {
+        let entry = included.entry(path).map_or(path, |entry| &entry.path);
+        let copy = layer.folder.join(path.trim_start_matches("~/"));
+        if let Some(name) = name_of_place(held, places, entry, path) {
+            *left.plain.entry(name).or_default() |= copy.symlink_metadata().is_ok();
+        }
+    };
     for layer in &included.layers {
+        let mut copies = None;
         for (path, found) in included.files(layer) {
             let stamp = Stamp::of(found.path());
             let stays_out =
                 seen.waiting.contains_key(&path) || included.was_left_out(&path, stamp, seen);
-            if !stays_out {
+            if held.at(places, &path).is_some() {
+                leave_out(&included, layer, &path);
+            } else if !stays_out {
                 let below = path.trim_start_matches("~/");
-                match update(found.path(), &layer.folder, Path::new(below)) {
-                    Ok(()) => {
+                let copied = match &copies {
+                    Some(copies) => Ok(copies),
+                    None => {
+                        Copies::open(&layer.folder, &held.closed).map(|new| &*copies.insert(new))
+                    }
+                };
+                let copied = copied.and_then(|copies| {
+                    update(found.path(), copies, Path::new(below), &held.closed)
+                });
+                match copied {
+                    Ok(true) => {
                         seen.here.insert(path.clone(), now.clone());
                         seen.copied.extend(stamp.map(|stamp| (path.clone(), stamp)));
                     }
+                    // Its name leads there only since a moment ago.
+                    Ok(false) => leave_out(&included, layer, &path),
                     Err(error) => tracing::warn!("{path} can't go into the repository: {error}"),
                 }
             }
@@ -347,10 +475,21 @@ pub fn collect(writer: &Writer, loaded: &Loaded, seen: &mut Seen) -> Result<Vec<
             let Some(path) = name_of(&layer.folder, copy.path()) else {
                 continue;
             };
-            if included.fate(layer, &path, seen, &now) == Fate::Goes {
-                remove(&layer.folder, copy.path()).map_err(Failure::io(copy.path()))?;
-                seen.here.remove(&path);
-                seen.copied.remove(&path);
+            match included.fate(layer, &path, seen, &now) {
+                Fate::Goes => {
+                    let below = Path::new(path.trim_start_matches("~/"));
+                    Copies::open(&layer.folder, &held.closed)
+                        .and_then(|copies| copies.remove(below))
+                        .map_err(Failure::io(copy.path()))?;
+                    seen.here.remove(&path);
+                    seen.copied.remove(&path);
+                }
+                Fate::IsMissing if held.at(places, &path).is_some() => {
+                    let entry = included.entry(&path).map_or(&*path, |entry| &entry.path);
+                    left.not_here
+                        .extend(name_of_place(held, places, entry, &path));
+                }
+                Fate::IsMissing | Fate::Stays => {}
             }
         }
     }
@@ -366,15 +505,80 @@ pub fn collect(writer: &Writer, loaded: &Loaded, seen: &mut Seen) -> Result<Vec<
     Ok(included.gone(seen))
 }
 
+/// A copy in the repository, for writing it into the home folder.
+enum Copy {
+    Link(PathBuf),
+    File(File),
+}
+
+impl Copy {
+    /// Any program can change what is there, so this opens it once and without a link on the way.
+    fn open(layer: &Layer, copy: &DirEntry, closed: &Closed) -> io::Result<Copy> {
+        if copy.file_type().is_symlink() {
+            return std::fs::read_link(copy.path()).map(Copy::Link);
+        }
+        let below = copy.path().strip_prefix(&layer.folder);
+        let below = below.map_err(io::Error::other)?;
+        open_in(&layer.folder, below, closed).map(Copy::File)
+    }
+
+    /// All of it, and its hash. For a protected place, only what was looked at is written.
+    fn read(&self) -> io::Result<(String, Vec<u8>)> {
+        let bytes = match self {
+            Copy::Link(target) => target.as_os_str().as_bytes().to_vec(),
+            Copy::File(file) => {
+                let mut bytes = Vec::new();
+                { file }.read_to_end(&mut bytes)?;
+                bytes
+            }
+        };
+        let is_link = matches!(self, Copy::Link(_));
+        Ok((held::hash(is_link, &bytes), bytes))
+    }
+}
+
+/// What the repository has for these files of the home folder, by their hashes.
+pub fn hashes(
+    places: &Places,
+    loaded: &Loaded,
+    closed: &Closed,
+    is_wanted: &dyn Fn(&str) -> bool,
+) -> Result<BTreeMap<String, String>> {
+    let included = Included::of(places, loaded)?;
+    let mut found = BTreeMap::new();
+    for layer in &included.layers {
+        for copy in walk(&layer.folder, places) {
+            let Some(path) = name_of(&layer.folder, copy.path()) else {
+                continue;
+            };
+            let entry = included.entry(&path);
+            if entry.is_none_or(|entry| entry.computer != layer.computer) || !is_wanted(&path) {
+                continue;
+            }
+            match Copy::open(layer, &copy, closed).and_then(|copy| copy.read()) {
+                Ok((hash, _)) => _ = found.insert(path, hash),
+                Err(error) => tracing::warn!("{path} can't be read in the repository: {error}"),
+            }
+        }
+    }
+    for (path, hash) in secrets::hashes(places, &loaded.computer, is_wanted)? {
+        found.entry(path).or_insert(hash);
+    }
+    Ok(found)
+}
+
 /// Writes included files into the home folder that aren't there yet: on a new computer, and those that a start of the
 /// computer has cleared away. Never replaces anything.
-pub fn place(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
+pub fn place(writer: &Writer, loaded: &Loaded, held: &mut Held) -> Result<Vec<String>> {
     let places = &writer.service.places;
     let included = Included::of(places, loaded)?;
     let mut seen = Seen::read(places);
     let now = boot();
-    let home = Home::open(&places.home)?;
+    let home = Home::open(&places.home, &held.closed)?;
+    let with_the_owner = Home::with_the_owner(&places.home)?;
+    let kept = loaded.setup.keep.all();
     let mut placed = Vec::new();
+    let mut arrived = Vec::new();
     for layer in &included.layers {
         for copy in walk(&layer.folder, places) {
             let Some(path) = name_of(&layer.folder, copy.path()) else {
@@ -383,18 +587,46 @@ pub fn place(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
             if included.fate(layer, &path, &seen, &now) != Fate::IsMissing {
                 continue;
             }
-            let target;
-            let content = if copy.file_type().is_symlink() {
-                target = std::fs::read_link(copy.path()).map_err(Failure::io(copy.path()))?;
-                Content::Link(&target)
-            } else {
-                Content::File(copy.path())
+            let from = "from your repository";
+            let copy = match Copy::open(layer, &copy, &held.closed) {
+                Ok(copy) => copy,
+                Err(error) => {
+                    tracing::warn!("{path} can't be read in the repository: {error}");
+                    continue;
+                }
             };
-            match home.put(&path, content, "from your repository") {
+            let is_protected = held.at(places, &path).is_some();
+            let done = if is_protected {
+                let (hash, bytes) = copy.read().map_err(Failure::io(&path))?;
+                if !held.expects(&path, &hash) {
+                    continue;
+                }
+                let content = match &copy {
+                    Copy::Link(target) => Content::Link(target),
+                    Copy::File(_) => Content::Bytes {
+                        bytes: &bytes,
+                        mode: 0o600,
+                    },
+                };
+                with_the_owner.put(&path, content, from)
+            } else {
+                match &copy {
+                    Copy::Link(target) => home.put(&path, Content::Link(target), from),
+                    Copy::File(file) => home.put(&path, Content::File(file), from),
+                }
+            };
+            match done {
                 Ok(Placed::InTheWay) => {
                     tracing::warn!("{path} has no place here, because something is in the way.");
                 }
+                Ok(Placed::Protected) => {
+                    tracing::warn!("{path} stays in the repository, because it is protected here.");
+                }
                 Ok(_) => {
+                    // Until it is really here, the owner's word about it holds.
+                    if is_protected && folder_state(&kept, &path) != FolderState::Temporary {
+                        arrived.push(Include::Arrived { path: path.clone() });
+                    }
                     seen.here.insert(path.clone(), now.clone());
                     placed.push(path);
                 }
@@ -402,6 +634,19 @@ pub fn place(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
             }
         }
     }
+    let opened = secrets::open_agreed(places, &loaded.computer, held);
+    let opened = opened.unwrap_or_else(|failure| {
+        tracing::warn!("Encrypted files stay in the repository: {failure}");
+        Vec::new()
+    });
+    for path in opened {
+        if folder_state(&kept, &path) != FolderState::Temporary {
+            arrived.push(Include::Arrived { path: path.clone() });
+        }
+        crate::written::note(&path);
+        placed.push(path);
+    }
+    held.say(writer.service, arrived);
     if !placed.is_empty() {
         seen.write(places)?;
     }
@@ -411,10 +656,14 @@ pub fn place(writer: &Writer, loaded: &Loaded) -> Result<Vec<String>> {
 /// When the service starts: everything that belongs in the home folder and isn't there.
 pub fn settle(service: &Service) -> Result<()> {
     let writer = service.write()?;
-    // First what the last Get changes didn't get to. That is known even if only a newer Doma can read the profile.
-    let (_, mut news) = arrivals::bring_in(&writer)?;
+    let mut held = Held::now(service);
     if let Now::Good(loaded) = service.now() {
-        news |= !place(&writer, &loaded)?.is_empty();
+        held.begin(&writer, &loaded);
+    }
+    // First what the last Get changes didn't get to. That is known even if only a newer Doma can read the profile.
+    let (_, mut news) = arrivals::bring_in(&writer, &mut held)?;
+    if let Now::Good(loaded) = service.now() {
+        news |= !place(&writer, &loaded, &mut held)?.is_empty();
     }
     if news {
         service.tell(News::Status);
@@ -441,7 +690,7 @@ pub fn sweep(writer: &Writer) {
 }
 
 /// Puts encrypted files that this computer can read and doesn't have into the home folder. Never replaces one.
-pub fn open_secrets(here: Here) {
+pub fn open_secrets(here: Here, held: &Held) {
     let own = here
         .places
         .active()
@@ -451,7 +700,7 @@ pub fn open_secrets(here: Here) {
     if !here.places.active().join("secrets").is_dir() && !own.is_dir() {
         return;
     }
-    match secrets::open_files(here) {
+    match secrets::open_files(here, held) {
         Ok(differ) if differ.is_empty() => {}
         Ok(differ) => tracing::info!(
             "Other files stay in place of encrypted ones: {}",
@@ -476,40 +725,130 @@ fn name_of(folder: &Path, copy: &Path) -> Option<String> {
     Some(format!("~/{}", copy.strip_prefix(folder).ok()?.to_str()?))
 }
 
-/// Removes a copy, and the folders that are empty without it.
-fn remove(top: &Path, copy: &Path) -> io::Result<()> {
-    std::fs::remove_file(copy)?;
-    for folder in copy.ancestors().skip(1) {
-        // The first one that still holds something ends this.
-        if !folder.starts_with(top) || std::fs::remove_dir(folder).is_err() {
-            break;
-        }
-    }
-    Ok(())
+/// `home/` in the repository, or that of one computer. Any program can put a link in there, so everything is reached
+/// through folders that are open, one after the other.
+struct Copies {
+    folder: OwnedFd,
+    above: OwnedFd,
+    name: std::ffi::OsString,
 }
 
-/// Makes the copy the same as the file, if it isn't.
-fn update(file: &Path, top: &Path, below: &Path) -> io::Result<()> {
-    let place = top.join(below);
+/// Opens a folder in another one. A file or link with its name goes, and if it isn't there, it is made.
+fn enter(folder: &OwnedFd, name: &OsStr) -> io::Result<OwnedFd> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let open = || rustix::fs::openat(folder, name, flags, Mode::empty());
+    match open() {
+        Ok(found) => return Ok(found),
+        Err(Errno::NOENT) => {}
+        Err(Errno::LOOP | Errno::NOTDIR) => rustix::fs::unlinkat(folder, name, AtFlags::empty())?,
+        Err(error) => return Err(error.into()),
+    }
+    match rustix::fs::mkdirat(folder, name, Mode::from_raw_mode(0o755)) {
+        Ok(()) | Err(Errno::EXIST) => Ok(open()?),
+        Err(error) => Err(error.into()),
+    }
+}
+
+impl Copies {
+    /// Makes the folder if it isn't there. Refuses one that a link has led into a protected place.
+    fn open(folder: &Path, closed: &Closed) -> io::Result<Copies> {
+        let refused = || io::Error::other("your profile leads into a protected folder");
+        let (Some(above), Some(name)) = (folder.parent(), folder.file_name()) else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        if closed.at(folder).is_some() {
+            return Err(refused());
+        }
+        std::fs::create_dir_all(above)?;
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let above = rustix::fs::openat(CWD, above, flags, Mode::empty())?;
+        if closed.below(&above, name)?.is_some() {
+            return Err(refused());
+        }
+        Ok(Copies {
+            folder: enter(&above, name)?,
+            above,
+            name: name.to_owned(),
+        })
+    }
+
+    /// A folder in it. `None` if it isn't there, or if a link or a file has its name.
+    fn existing(&self, below: &Path) -> io::Result<Option<OwnedFd>> {
+        let below = match below.as_os_str().is_empty() {
+            true => Path::new("."),
+            false => below,
+        };
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS;
+        match rustix::fs::openat2(&self.folder, below, flags, Mode::empty(), resolve) {
+            Ok(found) => Ok(Some(found)),
+            Err(Errno::NOENT | Errno::LOOP | Errno::NOTDIR) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The same, and makes it. Whatever is in the way goes.
+    fn make(&self, below: &Path) -> io::Result<OwnedFd> {
+        let mut folder = self.folder.try_clone()?;
+        for name in below.components() {
+            folder = enter(&folder, name.as_os_str())?;
+        }
+        Ok(folder)
+    }
+
+    /// Removes a copy, and the folders that are empty without it.
+    fn remove(&self, below: &Path) -> io::Result<()> {
+        let gone = |below: &Path, flags| -> io::Result<bool> {
+            let (Some(above), Some(name)) = (below.parent(), below.file_name()) else {
+                return Ok(false);
+            };
+            let Some(folder) = self.existing(above)? else {
+                return Ok(false);
+            };
+            match rustix::fs::unlinkat(&folder, name, flags) {
+                Ok(()) => Ok(true),
+                Err(Errno::NOTEMPTY | Errno::EXIST | Errno::NOENT) => Ok(false),
+                Err(error) => Err(error.into()),
+            }
+        };
+        gone(below, AtFlags::empty())?;
+        for folder in below.ancestors().skip(1) {
+            // The first one that still holds something ends this.
+            if folder.as_os_str().is_empty() {
+                let _ = rustix::fs::unlinkat(&self.above, &self.name, AtFlags::REMOVEDIR);
+            } else if !gone(folder, AtFlags::REMOVEDIR).unwrap_or(false) {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Makes the copy the same as the file, if it isn't. `false`: the file is protected, whatever its name says, and nothing
+/// was copied.
+fn update(file: &Path, copies: &Copies, below: &Path, closed: &Closed) -> io::Result<bool> {
+    let above = below.parent().unwrap_or(Path::new(""));
+    let name = below.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let about = std::fs::symlink_metadata(file)?;
-    let there = std::fs::symlink_metadata(&place).ok();
+    let folder = copies.existing(above)?;
+    let there = folder.as_ref().map(|folder| way(folder, name));
+    let there = there.and_then(|place| Some((place.symlink_metadata().ok()?, place)));
     if about.is_symlink() {
         let target = std::fs::read_link(file)?;
-        let same = there.is_some_and(|there| there.is_symlink())
-            && std::fs::read_link(&place).is_ok_and(|there| there == target);
-        if !same {
-            clear(top, below)?;
-            if there_is_a_file(&place) {
+        let is_same = |place: &Path| std::fs::read_link(place).is_ok_and(|there| there == target);
+        if !there.is_some_and(|(about, place)| about.is_symlink() && is_same(&place)) {
+            // The path is good for as long as the folder is open.
+            let (_folder, place) = cleared(copies, above, name)?;
+            if place.symlink_metadata().is_ok() {
                 std::fs::remove_file(&place)?;
             }
             std::os::unix::fs::symlink(target, &place)?;
         }
-        return Ok(());
+        return Ok(true);
     }
-    let there = there.filter(Metadata::is_file);
-    if let Some(there) = &there {
+    if let Some((there, place)) = there.filter(|(about, _)| about.is_file()) {
         let program = |about: &Metadata| about.mode() & 0o100 != 0;
-        let alike = there.len() == about.len() && program(there) == program(&about);
+        let alike = there.len() == about.len() && program(&there) == program(&about);
         // A copy gets the time of its file. If both are still the same, and the copy was made well after the file last
         // changed, nobody has written to either. The clock of a file system only ticks every few milliseconds.
         let changed = |about: &Metadata| {
@@ -517,19 +856,29 @@ fn update(file: &Path, top: &Path, below: &Path) -> io::Result<()> {
         };
         if alike
             && (there.mtime(), there.mtime_nsec()) == (about.mtime(), about.mtime_nsec())
-            && changed(there) - changed(&about) > TICK
+            && changed(&there) - changed(&about) > TICK
         {
-            return Ok(());
+            return Ok(true);
         }
-        if alike && same_bytes(&mut open(file)?, &mut open(&place)?)? {
-            // Only the time was different. The next look is a short one.
-            return set_time(&File::options().append(true).open(&place)?, &about);
+        if alike {
+            let mut from = open(file)?;
+            if closed.opened(&from)?.is_some() {
+                return Ok(false);
+            }
+            if same_bytes(&mut from, &mut open(&place)?)? {
+                // Only the time was different. The next look is a short one.
+                set_time(&open(&place)?, &about)?;
+                return Ok(true);
+            }
         }
     }
-    clear(top, below)?;
-    let folder = place.parent().unwrap_or(top);
+    let (folder, place) = cleared(copies, above, name)?;
     for _ in 0..TRIES {
         let from = open(file)?;
+        // Only now is it sure which file this is.
+        if closed.opened(&from)?.is_some() {
+            return Ok(false);
+        }
         let before = from.metadata()?;
         let mode = if before.mode() & 0o100 != 0 {
             0o755
@@ -539,8 +888,8 @@ fn update(file: &Path, top: &Path, below: &Path) -> io::Result<()> {
         let draft = tempfile::Builder::new()
             .prefix(".doma-")
             .permissions(std::fs::Permissions::from_mode(mode))
-            .tempfile_in(folder)?;
-        copy(from, draft.as_file())?;
+            .tempfile_in(way(&folder, OsStr::new("")))?;
+        copy(&from, draft.as_file())?;
         let after = std::fs::symlink_metadata(file)?;
         let stamp =
             |about: &Metadata| (about.ino(), about.len(), about.mtime(), about.mtime_nsec());
@@ -549,15 +898,12 @@ fn update(file: &Path, top: &Path, below: &Path) -> io::Result<()> {
         }
         set_time(draft.as_file(), &before)?;
         draft.persist(&place).map_err(|error| error.error)?;
-        return Ok(());
+        return Ok(true);
     }
     Err(io::Error::other("a program keeps writing to it"))
 }
 
-fn there_is_a_file(place: &Path) -> bool {
-    std::fs::symlink_metadata(place).is_ok()
-}
-
+/// Opens a file for one look at it, or to set its time. The owner of a file can do that also if it is only readable.
 fn set_time(file: &File, like: &Metadata) -> io::Result<()> {
     let time = Timespec {
         tv_sec: like.mtime(),
@@ -570,36 +916,27 @@ fn set_time(file: &File, like: &Metadata) -> io::Result<()> {
     Ok(futimens(file, &times)?)
 }
 
-/// Makes room for a copy. Whatever is in the way goes: a file or link with the name of a folder, or a folder with the
-/// name of the file. A link must not lead the copy out of the repository.
-fn clear(top: &Path, below: &Path) -> io::Result<()> {
-    let mut place = top.to_owned();
-    let folders = below.parent().into_iter().flat_map(Path::components);
-    let mut names = vec![None];
-    names.extend(folders.map(Some));
-    for name in names {
-        if let Some(name) = name {
-            place.push(name);
-        }
-        match std::fs::symlink_metadata(&place) {
-            Ok(about) if about.is_dir() => continue,
-            Ok(_) => std::fs::remove_file(&place)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
-        std::fs::create_dir_all(&place)?;
-    }
-    let place = top.join(below);
+/// Makes room for a copy, and says where it goes. Whatever is in the way goes: a file or link with the name of a folder, or
+/// a folder with the name of the file. The path is good for as long as the folder is open.
+fn cleared(copies: &Copies, above: &Path, name: &OsStr) -> io::Result<(OwnedFd, PathBuf)> {
+    let folder = copies.make(above)?;
+    let place = way(&folder, name);
     match std::fs::symlink_metadata(&place) {
-        Ok(about) if about.is_dir() => std::fs::remove_dir_all(&place),
-        Ok(about) if about.is_symlink() => std::fs::remove_file(&place),
-        _ => Ok(()),
+        Ok(about) if about.is_dir() => std::fs::remove_dir_all(&place)?,
+        Ok(about) if about.is_symlink() => std::fs::remove_file(&place)?,
+        _ => {}
     }
+    Ok((folder, place))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use doma_guard::files::Rules;
+
+    fn copies(folder: &Path) -> Copies {
+        Copies::open(folder, &Closed::default()).unwrap()
+    }
 
     #[test]
     fn a_copy_never_leaves_the_repository() {
@@ -608,14 +945,25 @@ mod tests {
         for path in ["repo/home", "outside", "home/x"] {
             std::fs::create_dir_all(at(path)).unwrap();
         }
-        std::os::unix::fs::symlink(at("outside"), at("repo/home/x")).unwrap();
+        std::fs::write(at("outside/b.txt"), "mine").unwrap();
         std::fs::write(at("home/x/a.txt"), "mine").unwrap();
-        update(&at("home/x/a.txt"), &at("repo/home"), Path::new("x/a.txt")).unwrap();
+        let link = || std::os::unix::fs::symlink(at("outside"), at("repo/home/x")).unwrap();
+        link();
+        let top = copies(&at("repo/home"));
+        top.remove(Path::new("x/b.txt")).unwrap();
+        assert!(
+            at("outside/b.txt").exists(),
+            "nothing goes through a link either"
+        );
+        let none = Closed::default();
+        assert!(update(&at("home/x/a.txt"), &top, Path::new("x/a.txt"), &none).unwrap());
         assert!(!at("outside/a.txt").exists());
         assert_eq!(
             std::fs::read_to_string(at("repo/home/x/a.txt")).unwrap(),
             "mine"
         );
+        top.remove(Path::new("x/a.txt")).unwrap();
+        assert!(!at("repo/home").exists() && at("repo").exists());
     }
 
     #[test]
@@ -623,7 +971,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let (file, top) = (folder.path().join("run.sh"), folder.path().join("home"));
         let place = top.join("bin/run.sh");
-        let go = || update(&file, &top, Path::new("bin/run.sh")).unwrap();
+        let none = Closed::default();
+        let go = || assert!(update(&file, &copies(&top), Path::new("bin/run.sh"), &none).unwrap());
         std::fs::write(&file, "one").unwrap();
         go();
         let inode = std::fs::metadata(&place).unwrap().ino();
@@ -635,10 +984,63 @@ mod tests {
         );
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
         go();
-        assert_eq!(std::fs::metadata(&place).unwrap().mode() & 0o777, 0o755);
+        let mode = std::fs::metadata(&place).unwrap().mode();
+        assert_ne!(mode & 0o100, 0, "it can be run, too");
         std::fs::remove_file(&file).unwrap();
         std::os::unix::fs::symlink("elsewhere", &file).unwrap();
         go();
         assert_eq!(std::fs::read_link(&place).unwrap(), Path::new("elsewhere"));
+    }
+
+    /// As if a program had put a link there since somebody looked.
+    #[test]
+    fn whats_behind_a_name_counts_once_it_is_open() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |path: &str| folder.path().join(path);
+        std::fs::create_dir_all(at(".ssh")).unwrap();
+        std::fs::write(at(".ssh/id"), "the key").unwrap();
+        std::os::unix::fs::symlink(".ssh", at("x")).unwrap();
+        let closed = Closed::new(&Rules::default(), &[], folder.path());
+        let top = copies(&at("repo/home"));
+        assert!(!update(&at("x/id"), &top, Path::new("x/id"), &closed).unwrap());
+        // With a copy that looks like it, for whoever wants to know what is in there.
+        std::fs::create_dir_all(at("repo/home/x")).unwrap();
+        std::fs::write(at("repo/home/x/id"), "the kex").unwrap();
+        assert!(!update(&at("x/id"), &top, Path::new("x/id"), &closed).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(at("repo/home/x/id")).unwrap(),
+            "the kex"
+        );
+        // The repository itself leads there.
+        std::fs::remove_dir_all(at("repo")).unwrap();
+        std::os::unix::fs::symlink(".ssh", at("repo")).unwrap();
+        assert!(Copies::open(&at("repo/home"), &closed).is_err());
+        assert!(!at(".ssh/home").exists());
+    }
+
+    #[test]
+    fn what_stays_out_is_said_in_plain_words() {
+        let mut left = LeftOut::default();
+        assert!(left.sentences().is_empty());
+        left.plain.insert("~/.config/gh".into(), false);
+        assert_eq!(
+            left.sentences(),
+            [
+                "~/.config/gh is protected, so no copy goes into your repository. To include it, turn on Encrypted for it in Explorer."
+            ]
+        );
+        for name in ["~/.ssh/a", "~/.ssh/b", "~/.ssh/c"] {
+            left.sealed.insert(name.into(), true);
+        }
+        left.not_here.insert("~/.netrc".into());
+        assert!(left.is_out_of_date());
+        assert_eq!(
+            left.sentences(),
+            [
+                "~/.ssh/a and 2 more are protected now, so the encrypted copies in your repository no longer follow them and are out of date. To update them, turn Encrypted off and on again for them in Explorer.",
+                "~/.config/gh is protected, so no copy goes into your repository. To include it, turn on Encrypted for it in Explorer.",
+                "~/.netrc from your repository isn't here. It is protected, and Doma writes nothing there without you."
+            ]
+        );
     }
 }

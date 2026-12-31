@@ -5,8 +5,11 @@
 //! was reviewed: [`same_desktop`] proves it.
 
 use super::open::chosen_setup;
-use crate::places::{Places, set_local, write_whole};
+use super::place::{folder_in, way};
+use crate::places::{Places, set_local};
 use crate::{Failure, Result};
+use doma_guard::files::Closed;
+use doma_history::Root;
 use doma_profile::{Change, Computers, Profile};
 use doma_snapshot::Snapshot;
 use std::path::{Path, PathBuf};
@@ -24,25 +27,37 @@ pub struct Used {
 
 impl Used {
     /// Puts the profile back as it was.
-    pub fn take_back(&self, profile: &Path) -> Result<()> {
-        put_back(profile, &self.before)
+    pub fn take_back(&self, profile: &Path, closed: &Closed) -> Result<()> {
+        put_back(profile, &self.before, closed)
     }
 }
 
-fn put_back(profile: &Path, before: &Then) -> Result<()> {
+fn put_back(profile: &Path, before: &Then, closed: &Closed) -> Result<()> {
     for (path, bytes) in before {
-        let path = profile.join(path);
+        let path = Path::new(path);
+        let failed = |error| Failure::io(profile.join(path))(error);
+        let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
+            continue;
+        };
+        let folder = folder_in(profile, above, closed).map_err(failed)?;
+        let place = way(&folder, name);
         match bytes {
-            Some(bytes) => write(&path, bytes)?,
-            None => match std::fs::remove_file(&path) {
+            Some(bytes) => write(&place, bytes)?,
+            None => match std::fs::remove_file(&place) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(Failure::io(&path)(error));
+                    return Err(failed(error));
                 }
                 _ => {}
             },
         }
     }
     Ok(())
+}
+
+/// What a change of the build writes: the lock file, and settings. All of it is in the profile.
+fn is_of_the_profile(path: &str) -> bool {
+    let is_inside = |part| matches!(part, std::path::Component::Normal(_));
+    (path == LOCK || path.ends_with(".toml")) && Path::new(path).components().all(is_inside)
 }
 
 /// `taking-over.json`, while another build is written into the profile.
@@ -69,20 +84,33 @@ pub fn is_done(places: &Places) {
 
 /// Puts the profile back as it was if a program was killed while it changed the build. Returns whether it was. The caller
 /// holds the writer.
-pub fn take_back_interrupted(places: &Places) -> Result<bool> {
+///
+/// Every program can write such a note. So it says nothing about files that a change of the build never touches, and `closed` what is protected.
+pub fn take_back_interrupted(places: &Places, closed: impl FnOnce() -> Closed) -> Result<bool> {
     let path = note(places);
-    let text = match std::fs::read(&path) {
+    let text = match places.read_own(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        // A link. Doma makes none.
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+            is_done(places);
+            return Ok(false);
+        }
         Err(error) => return Err(Failure::io(&path)(error)),
     };
-    let Ok(note) = serde_json::from_slice::<Note>(&text) else {
+    let note = serde_json::from_slice::<Note>(&text).ok();
+    let (profile, closed) = (places.active(), closed());
+    let is_there = |path: &str| {
+        let above = Path::new(path).parent().unwrap_or(Path::new(""));
+        is_of_the_profile(path) && folder_in(&profile, above, &closed).is_ok()
+    };
+    let Some(note) = note.filter(|note| note.before.iter().all(|(path, _)| is_there(path))) else {
         // It is written in one piece, so this isn't one of Doma's.
         is_done(places);
         return Ok(false);
     };
     tracing::warn!("Doma was interrupted while it changed the Doma build. The one before is back.");
-    put_back(&places.active(), &note.before)?;
+    put_back(&profile, &note.before, &closed)?;
     set_local(places, "build", note.build.as_deref())?;
     is_done(places);
     Ok(true)
@@ -105,8 +133,10 @@ pub fn use_here(places: &Places, profile: &mut Profile, snapshot: &Snapshot) -> 
     files.push(LOCK.into());
     files.sort();
     files.dedup();
+    // The note lies open, so what is in it comes from the profile itself, and not from where a link leads.
+    let folder = Root::open(&places.active())?;
     let before = files.into_iter().map(|path| {
-        let now = content(&places.active().join(&path))?;
+        let now = folder.read_linked(&path)?;
         Ok((path, now))
     });
     let before: Then = before.collect::<Result<_>>()?;
@@ -115,12 +145,12 @@ pub fn use_here(places: &Places, profile: &mut Profile, snapshot: &Snapshot) -> 
         before: before.clone(),
         build: super::local_build(places),
     })?;
-    write_whole(&note(places), &text)?;
+    places.write_own(&note(places), &text)?;
     let written = replace(&places.active().join(LOCK), &snapshot.folder.join(LOCK))
         .and_then(|()| Ok(edited.save()?));
     if let Err(failure) = written {
         // If that fails, too, the note stays, so whoever writes to the profile next tries again.
-        put_back(&places.active(), &before)?;
+        put_back(&places.active(), &before, &Closed::default())?;
         is_done(places);
         return Err(failure);
     }

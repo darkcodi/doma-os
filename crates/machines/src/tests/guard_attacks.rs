@@ -52,6 +52,41 @@ pub fn test() {
     hears_no("a service", "didn't agree");
     machine().succeed("pkill -x doma-settings; pkill -x doma-services; true");
 
+    subtest("A prompt of Doma that another program has started, and whose starter has ended");
+    // systemd keeps the unit and its group for whatever the first program leaves behind.
+    let programs = "/run/current-system/sw/bin";
+    let folder = "/home/amber/.config/systemd/user/doma-confirm.service.d";
+    machine().succeed(format!(
+        "install -d -o amber -g users /home/amber/.config/systemd/user {folder} && \
+         printf '[Service]\\nExitType=cgroup\\nExecStart=\\nExecStart=/bin/sh %%h/starts\\n' > {folder}/other.conf && \
+         printf '{programs}/doma-confirm &\\necho $! > ~/prompt\\n\
+         until {programs}/busctl --user status os.doma.Confirm; do {programs}/sleep 0.1; done\\n' > /home/amber/starts"
+    ));
+    in_session("systemctl --user daemon-reload");
+    in_session("systemctl --user restart --no-block doma-confirm");
+    let ask =
+        "busctl --user call os.doma.Profile /os/doma/Profile os.doma.Profile1 Allow ss other 1";
+    // Now it is a child of the owner's systemd, in the right group.
+    machine().wait_until_succeeds_within(
+        "test $(ps -o comm= -p $(ps -o ppid= -p $(cat /home/amber/prompt))) = systemd",
+        SOON,
+    );
+    machine().succeed("grep -q '/doma-confirm.service$' /proc/$(cat /home/amber/prompt)/cgroup");
+    let (code, said) = agent(ask);
+    assert!(code != 0 && said.contains("can't ask you"), "{said}");
+    machine().wait_until_succeeds_within(
+        "journalctl -b | grep 'pretends to be Doma.s confirmation prompt'",
+        SOON,
+    );
+    // The real one asks again.
+    machine().succeed(format!("rm -r {folder} /home/amber/starts"));
+    in_session("systemctl --user daemon-reload");
+    in_session("systemctl --user stop doma-confirm");
+    agent_begins(ask);
+    click("confirm", id("confirm.deny"));
+    let (code, said) = agent_says();
+    assert!(code != 0 && said.contains("didn't agree"), "{said}");
+
     subtest("A desktop of its own, that says yes to everything");
     let (code, said) = agent(
         "cd /run/user/1000/doma && mv wayland-shell keep && \

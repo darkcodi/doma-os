@@ -468,7 +468,11 @@ impl Computer {
             .arg(format!(
                 "trap '' XFSZ; ulimit -f {most}; exec \"$0\" \"$@\""
             ))
-            .arg(env!("CARGO_BIN_EXE_doma-profile-service"))
+            .arg(match self.outside("programs/doma-profile-service") {
+                // A test has windows of Doma beside the service, which it believes.
+                own if own.exists() => own,
+                _ => env!("CARGO_BIN_EXE_doma-profile-service").into(),
+            })
             .env_clear()
             .env("PATH", path)
             .env("HOME", self.home(""))

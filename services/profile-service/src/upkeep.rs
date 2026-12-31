@@ -3,6 +3,7 @@
 
 use crate::builds;
 use crate::error::{Failure, Result};
+use crate::held::Held;
 use crate::notes;
 use crate::others::nix;
 use crate::photo;
@@ -12,9 +13,9 @@ use crate::sets;
 use crate::visits::Origin;
 use doma_bus::ActivationProxy;
 use doma_bus::types::Generation;
+use doma_history::Root;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -147,8 +148,8 @@ async fn clear_sets(service: &Arc<Service>, days: u32) -> Result<()> {
         let its = mark.clone();
         let gone = service.apart(move |service| {
             // An empty file, because this is when a disk is full.
-            if let Err(error) = File::create(&its) {
-                tracing::warn!("{}: {error}", its.display());
+            if let Err(error) = service.places.write_own(&its, b"") {
+                tracing::warn!("{error}");
             }
             sets::let_go(&service.places, &old)
         });
@@ -253,21 +254,99 @@ pub async fn tidy(service: &Arc<Service>) -> Result<()> {
                 .filter(|ready| ready.system.exists())
                 .map(|ready| ready.snapshot)
                 .collect();
-            doma_snapshot::collect_garbage(&places.snapshots(), &keep, UNUSED)?;
-            // What earlier versions kept to share a setup. An image had several gigabytes.
-            for left in ["images", "opened", "shared.git"] {
-                let _ = std::fs::remove_dir_all(places.state.join(left));
+            let own = places.own()?;
+            if is_led_away(service, &own) {
+                return Err(Failure::refused(format!(
+                    "{} leads into a protected place.",
+                    places.state.display()
+                )));
             }
-            // What a visit left behind that was interrupted.
-            let visits: PathBuf = places.state.join("visits");
-            for left in std::fs::read_dir(&visits).into_iter().flatten().flatten() {
-                let old = left.metadata().and_then(|about| about.modified());
-                let old = old.ok().and_then(|time| time.elapsed().ok());
-                if old.is_some_and(|age| age > UNUSED) {
-                    let _ = std::fs::remove_dir_all(left.path());
-                }
-            }
-            Ok(())
+            let snapshots = own.way().join("snapshots");
+            doma_snapshot::collect_garbage(&snapshots, &keep, UNUSED)?;
+            clear_left_over(&own)
         })
         .await
+}
+
+/// Whether Doma's own folder is a protected one, because a link has taken its place. Every program can make one.
+fn is_led_away(service: &Service, own: &Root) -> bool {
+    let places = &service.places;
+    let is_usual = || {
+        let inside = places.state.strip_prefix(&places.home).ok()?;
+        let usual = places.home.canonicalize().ok()?.join(inside);
+        Some(std::fs::read_link(own.way()).ok()? == usual)
+    };
+    is_usual() != Some(true) && !matches!(Held::now(service).closed.opened(own), Ok(None))
+}
+
+/// Removes what nobody needs any more in Doma's own folder. A link in there goes itself, and what it leads to stays.
+fn clear_left_over(own: &Root) -> Result<()> {
+    // What earlier versions kept to share a setup. An image had several gigabytes.
+    for left in ["images", "opened", "shared.git"] {
+        own.remove_all(left)?;
+    }
+    // What a visit left behind that was interrupted.
+    let Ok(visits) = own.folder("visits") else {
+        own.remove("visits")?;
+        return Ok(());
+    };
+    let Some(visits) = visits else {
+        return Ok(());
+    };
+    let now = jiff::Timestamp::now().as_second();
+    for left in visits.names()? {
+        let about = visits.stat(&left);
+        if about.is_ok_and(|about| now - about.st_mtime > UNUSED.as_secs() as i64) {
+            visits.remove_all(&left)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::time::SystemTime;
+
+    /// Every program of the owner can put a link into Doma's own folder, and this service may open more than they can.
+    #[test]
+    fn clearing_away_reaches_nothing_behind_a_link() {
+        let folder = tempfile::tempdir().unwrap();
+        let (own, private) = (folder.path().join("doma"), folder.path().join("private"));
+        let old = SystemTime::now() - UNUSED * 2;
+        let age = |path: &Path| fs::File::open(path).unwrap().set_modified(old).unwrap();
+        fs::create_dir_all(private.join("work")).unwrap();
+        fs::create_dir(&own).unwrap();
+        for file in ["id", "work/id"] {
+            fs::write(private.join(file), "private").unwrap();
+        }
+        let all_there = || {
+            for file in ["id", "work/id"] {
+                let text = fs::read_to_string(private.join(file)).ok();
+                assert_eq!(text.as_deref(), Some("private"), "{file}");
+            }
+        };
+        for path in [private.join("work"), private.join("id"), private.clone()] {
+            age(&path);
+        }
+        for name in ["visits", "opened", "images"] {
+            symlink(&private, own.join(name)).unwrap();
+        }
+        clear_left_over(&Root::open(&own).unwrap()).unwrap();
+        all_there();
+        assert_eq!(fs::read_dir(&own).unwrap().count(), 0);
+
+        // What Doma has left there itself goes as before, once it is old enough.
+        for name in ["old", "new"] {
+            fs::create_dir_all(own.join("visits").join(name)).unwrap();
+            symlink(&private, own.join("visits").join(name).join("link")).unwrap();
+        }
+        age(&own.join("visits/old"));
+        clear_left_over(&Root::open(&own).unwrap()).unwrap();
+        all_there();
+        assert!(!own.join("visits/old").exists());
+        assert!(own.join("visits/new").exists());
+    }
 }

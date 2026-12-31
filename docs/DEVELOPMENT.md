@@ -29,17 +29,19 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 
 ## Building Rust on another computer
 
-**On one computer**, open **Control Panel > System and maintenance > Build server**. Turn on **Enable build server**. The first time, **Use the local build server on this computer** is selected. This gives Cargo commands from your terminal, editor or coding agent the same queue, cache and Build Monitor reports as remote jobs. It opens no network port. Choose **Run Cargo normally on this computer** to bypass the server for your own builds.
+**On one computer**, open **Control Panel > System and maintenance > Build server**. Choose **Set up…**, then **Local build server** and **Finish**. This gives Cargo commands from your terminal, editor or coding agent the same queue, cache and Build Monitor reports as remote jobs. It opens no network port. **Turn off** goes back to ordinary Cargo.
 
 **With Doma on two computers**, keep the files on the laptop and compile on the PC. This works for Doma itself and for other Rust projects.
 
-1. On the PC enable **Build server** and **Allow other computers to build and run tests here**. The first start can take a while as Doma downloads the compiler, libraries and tools. Stay signed in on the PC.
+1. On the PC set up the local build server as above and turn on **Allow other computers to build and run tests here**. The first start can take a while, because Doma downloads the compiler, libraries and tools, about 1 GB. It compiles none of them. Build server shows how much has arrived, and until it is ready, Cargo goes on as before. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
-3. On the PC choose **Get a code**. On the laptop enable **Build server** and choose **Add remote build server…**. Enter the PC's Tailscale address and the **One-time code**, then choose **Connect**.
+3. On the PC choose **Get a code**. On the laptop open **Build server** and choose **Set up…**, **Remote build server** and **Next**. Enter the PC's Tailscale address and the **One-time code**, then choose **Finish**. Nothing starts on the laptop, and it downloads no compiler.
 
-![Add remote build server with a Tailscale address in the IP address field](images/builds/address.png)
+![The page for a remote build server in Set Up Build Server, with a Tailscale address in the IP address field](images/builds/address.png)
 
 On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. Use the PC's local IP address and the code. On every network the code works once, for ten minutes. [What each computer can see](SECURITY.md#the-build-server).
+
+**What shows depends on the choice.** The local build server has **Builds from other computers** and the tabs **Build tools**, **Limits** and **Permissions**. With a remote one, that computer uses its own. An older version of Doma could allow builds from other computers with every choice. If that is still on, it shows until you turn it off. **Turn off** and a change to a remote server end builds from other computers, and Doma says so first.
 
 **Try it.** In a Rust project on the laptop, run `cargo build`. Open [Build Monitor](DESIGN.md#build-monitor) on either computer and select the run. Change one source file and build again. Look under **Transfers** to see what the PC already had.
 
@@ -79,8 +81,9 @@ With Cargo 1.100 or later, ordinary development builds, tests, checks and Clippy
 
 **If it doesn't work**
 
+- If the build server on this computer doesn't start, Build server says why and has **Try again**. Its settings and your profile are as they were. **Stop** there ends a download or a start that takes too long. In a terminal, `doma-build-server enable` waits until the server is ready, and Ctrl+C does the same as **Stop**. The messages of the download are in `journalctl --user -u doma-build-tools.service`.
 - If the PC is asleep, signed out or unreachable, the command stops after a few seconds. Doma won't start a local build on its own. Wake the PC, check the address and incoming connections, then try again.
-- To use ordinary Cargo once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To switch back without forgetting the PC, choose a local mode. **Remove** forgets the PC. To stop accepting jobs, clear **Allow other computers to build and run tests here** on the PC.
+- To use ordinary Cargo once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To switch back without forgetting the PC, choose **Turn off**, or **Change…** and the local build server. The way back needs no new code. `doma-build-server disconnect` forgets the PC. To stop accepting jobs, clear **Allow other computers to build and run tests here** on the PC.
 - If an agent builds locally, check `command -v cargo` in its shell. Doma puts its launcher first in the session and its own `nix develop` shell. Calling another Cargo by absolute path or replacing `PATH` can bypass it. `doma-build-server status` shows the chosen computer.
 - Use matching Linux targets. The PC needs a compatible Rust toolchain and the project's native libraries. The laptop needs the libraries the returned program uses. The server rejects `target-cpu=native` in compiler flags because the laptop may lack the PC's instructions.
 - Builds that read Git history, ignored files or private dependencies may need local mode. The same goes for tests that need the network or the laptop's devices. See [what the build can reach](SECURITY.md#the-build-server).
@@ -91,7 +94,7 @@ On the command line, run `doma-build-server enable --incoming` and `doma-build-s
 
 On the computer doing the work, the defaults for development builds are LLVM and mold. A project can choose another backend or linker. Linked worktrees share the project settings. Each package can choose its own backend. An override for an external dependency applies to that source and version only.
 
-Open **Build server > Build tools**. Select **All projects** to change the defaults or select a project the server has seen. Explicit choices appear in bold. A file name beside a choice tells you where the project sets it. Select that row to see its key. On the computer with the checkout, you can open the file in Notepad.
+With the local build server, open **Build server > Build tools**. Select **All projects** to change the defaults or select a project the server has seen. Explicit choices appear in bold. A file name beside a choice tells you where the project sets it. Select that row to see its key. On the computer with the checkout, you can open the file in Notepad.
 
 To use a different backend for an external dependency, select the project, choose **Add dependency override…** and search for the dependency. Check its version, source and which packages use it. Choose a backend and select **Add**. Under **Dependency overrides** you can change the backend or choose **Remove override** to restore the inherited choice. These settings leave the project's manifest and lockfile untouched.
 
@@ -195,17 +198,41 @@ For the second one, it downloads no package. cache.nixos.org has a list of files
 
 **If an app is missing from that list,** it can be installed, and a part of it doesn't work. An app that should ask for permission says that it isn't allowed to, for example. Add its name to the file for those by hand, and run the script again.
 
+## When Rust moves
+
+A new Rust needs three lines: the version in `rust-toolchain.toml`, and in `nix/build-tools.nix` a commit of nixos-unstable with its checksum. The nixpkgs in `flake.lock` has to know that version, too.
+
+**Why there is a second nixpkgs.** cache.nixos.org has Clippy and rustfmt only for the one Rust that a nixpkgs uses for its own packages. The stable nixpkgs in `flake.lock` stays at an older Rust, so whoever took the two from there would compile them, which takes a slow computer very long. The commit in `nix/build-tools.nix` is one in which the new Rust is that one. A build server gets `rustc`, Cargo, Clippy and rustfmt from it, and everything else from `flake.lock`. All four come together, because Clippy works only with the compiler it was built with.
+
+```sh
+rev=$(curl --fail --silent --show-error --location https://channels.nixos.org/nixos-unstable/git-revision)
+echo "$rev"
+nix store prefetch-file --unpack --name source "https://github.com/NixOS/nixpkgs/archive/$rev.tar.gz"   # Prints the checksum
+```
+
+Commit both, and ask the cache:
+
+```sh
+nix/build-tools.sh --check
+```
+
+- **It names what every build server would compile.** It takes a few seconds, and it downloads and builds none of the tools. `nix/programs.sh --check` runs it before a push of `main`.
+- **If nixos-unstable has another Rust than you want,** Nix says so. For an older one, take an earlier commit of that channel. For a newer one, wait: nixos-unstable usually follows some weeks after a new Rust.
+- **After a change of nixpkgs in `flake.lock`,** nothing has to follow here. Only a newer glibc there needs a newer commit, and Nix says that, too.
+- **On a computer with enough power,** `tests/queue.sh nix build --no-link .#checks.x86_64-linux.build-server` downloads the tools and tries them: a small program with a macro, Clippy and rustfmt.
+- **With another build of the compiler,** each build server compiles its projects once more, and some of the finished programs can change.
+
 ## Finished programs
 
 Use the same [Build server](#building-rust-on-another-computer) and the same clean, persistent Git checkout for `main`, system releases and app patches. Commit the source first. Leave the previous `nix/archives.json` in place and keep the full Git history. Avoid editing the checkout while a job waits or runs.
 
-The server runs one locked Cargo build of the Linux programs, including helpers and generators. The development profile keeps the LLVM and Cranelift choices for each package, the selected linker (including mold) and optimized dependencies. The build disables LTO and debug assertions and strips symbols on the server. Keep the checkout, its `target/fast` directory and the server's Cargo cache warm. The aim is five minutes with warm dependencies. The first build, changes to shared code and uploads can take longer.
+The server runs one locked Cargo build of the Linux programs, including helpers and generators. The development profile keeps the LLVM and Cranelift choices for each package, the selected linker (including mold) and optimized dependencies. The build disables LTO and debug assertions and strips symbols on the server. It leaves out the packages that only tests need, because Cargo gives each program the features that all packages of a build want together. They are in `LEFT_OUT` in the [recipe](../services/build-server/src/folder/recipe.rs), and `a_finished_program_has_nothing_that_is_only_for_tests` says when one is missing there. Keep the checkout, its `target/fast` directory and the server's Cargo cache warm. The aim is five minutes with warm dependencies. The first build, changes to shared code and uploads can take longer.
 
 ### Patching an app
 
 An edit to Calculator, Mail or another app follows the same steps as a change to a service. Cargo decides what needs to compile. The packer compares each executable with the previous pin. Identical bytes keep the entire previous entry, including its GitHub location. The first complete list needs every program. Later lists include every program too, so computers can skip versions, but only changed archives go into the upload directory.
 
-For a change only to documentation or other [metadata](../tools/programs/metadata.txt), keep the current version and list. Skip preparation and upload when `nix/programs.sh --check` passes. A new release number still needs a new list. Never rebuild or upload a Nix package cache for a new version. To check the permanent copies of an existing legacy tag, use `nix/programs.sh --check --commit v0.2.6`.
+For a change only to documentation or other [metadata](../tools/programs/metadata.txt), keep the current version and list. Skip preparation and upload when `nix/programs.sh --check` passes. A new release number still needs a new list. Never rebuild or upload a Nix package cache for a new version. To check the permanent copies of a release from 0.3.0 on, use `nix/programs.sh --check --commit v0.3.0`. Older ones [have none](ARCHITECTURE.md#older-sources).
 
 ### Preparing the programs
 
@@ -264,7 +291,7 @@ Run the [offline assembly check](TESTING.md#testing-an-app-archive) with all ref
 
 ### Uploading the programs
 
-Publish the programs before pushing a changed `main`. For a release candidate, wait for [the owner's request and the required checks](#publishing-a-release). Use `gh` authenticated to the official repository. The commands below are for the recorded commit and files. Keep the old `programs-main` and `programs-releases` caches untouched.
+Publish the programs before pushing a changed `main`. For a release candidate, wait for [the owner's request and the required checks](#publishing-a-release). Use `gh` authenticated to the official repository. The commands below are for the recorded commit and files. `programs` is the only entry of this kind on the releases page. The two package caches from before, `programs-releases` and `programs-main`, go once 0.3.0 is out.
 
 New archives start in `programs`. If the additions would bring that entry above 1,000 assets, choose `programs-2`, then `programs-3` and so on **during preparation**. If this requires changing a pin, prepare and check the new commit again. Leave earlier files in their original entries.
 
@@ -289,7 +316,7 @@ jq -e --arg v "$version" '.format == 2 and .version == $v' nix/archives.json
 nix/programs.sh --check
 ```
 
-**Before every push of main, run `nix/programs.sh --check`.** It checks the complete list, the source commit and GitHub's inventories, including retained files, without downloading programs. To have Git check the exact commit that will become `main`, set `git config core.hooksPath tests/hooks` once. The script only checks. It has no build or upload mode.
+**Before every push of main, run `nix/programs.sh --check`.** It checks the complete list, the source commit and GitHub's inventories, including retained files, without downloading programs. It also asks whether cache.nixos.org has [every tool of the build server](#when-rust-moves), and needs Nix for that. To have Git check the exact commit that will become `main`, set `git config core.hooksPath tests/hooks` once. The script only checks. It has no build or upload mode.
 
 ## The list of printers
 

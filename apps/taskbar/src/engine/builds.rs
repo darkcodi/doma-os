@@ -64,7 +64,7 @@ fn shown(record: Record) -> Build {
 }
 
 fn read(state: &State) -> Result<Option<Vec<Build>>> {
-    if !state.enabled() {
+    if !state.settings().is_ok_and(|settings| settings.in_use()) {
         return Ok(None);
     }
     let mut jobs: Vec<_> = state.running()?.into_iter().map(shown).collect();
@@ -177,13 +177,13 @@ mod tests {
         let mut event = event;
         assert_eq!(event().await?, None);
         let settings = state.settings_path();
-        let save = |enabled| -> Result<()> {
+        let save = |words: &str| -> Result<()> {
             let temp = dir.path().join("temp");
-            fs::write(&temp, format!("{{\"enabled\":{enabled}}}"))?;
+            fs::write(&temp, words)?;
             fs::rename(temp, &settings)?;
             Ok(())
         };
-        save(true)?;
+        save(r#"{"enabled":true}"#)?;
         assert_eq!(event().await?, Some(Vec::new()));
         let id = "a".repeat(32);
         let marker = state.history_dir().join("running").join(&id);
@@ -228,7 +228,8 @@ mod tests {
             write(&current)?;
             assert_eq!(event().await?, Some(Vec::new()));
         }
-        save(false)?;
+        // On without a server for anybody is the same as off.
+        save(r#"{"enabled":true,"mode":"Normal"}"#)?;
         assert_eq!(event().await?, None);
         task.abort();
         let _ = task.await;

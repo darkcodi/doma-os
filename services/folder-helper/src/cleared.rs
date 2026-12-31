@@ -9,6 +9,7 @@ use crate::notes::{self, Kind};
 use crate::path::{self, HomePath, Rel};
 use crate::people::Person;
 use crate::place::{Spot, place_with_own_name};
+use crate::protected::Protected;
 use crate::roots::{self, Marker};
 use doma_bus::types::Cleared;
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -163,6 +164,16 @@ impl Helper {
             relative,
             kept,
         })
+    }
+
+    /// Refuses what is protected, for a program that asks without a click.
+    pub fn needs_no_click(&self, person: &Person, id: &str, protected: &Protected) -> Result<()> {
+        let found = self.find(person, id)?;
+        let home = person.open_home(self.root()?)?;
+        if protected.touches(person, &[&home, &found.home], &found.relative) {
+            return Err(Error::denied("Only a click can allow that."));
+        }
+        Ok(())
     }
 
     /// Puts something back where it was, and returns where it is now. A file that is there already stays: the one that

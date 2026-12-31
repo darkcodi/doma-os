@@ -12,7 +12,7 @@ let
     set -eu
     export HOME="$PWD/home"
     mkdir "$HOME"
-    for tool in bwrap cc cargo-clippy cargo-nextest git ld.mold rustc rustdoc sccache; do
+    for tool in bwrap cc cargo-clippy cargo-fmt cargo-nextest git ld.mold rustc rustdoc sccache; do
       command -v "$tool"
     done
     test -f "$LIBCLANG_PATH/libclang.so"
@@ -37,6 +37,20 @@ let
     grep -F "Add a remote build server" log
     cargo build --offline
     test "$(target/debug/sample)" = local
+
+    # The compiler loads a macro that was linked with the other libraries, and
+    # clippy reads what the compiler has written. Both have to fit together.
+    mkdir -p macros/src
+    echo -e '[package]\nname="macros"\nversion="0.1.0"\nedition="2024"\n[lib]\nproc-macro=true' > macros/Cargo.toml
+    echo '#[proc_macro] pub fn word(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "\"macro\"".parse().unwrap() }' > macros/src/lib.rs
+    echo -e '[dependencies]\nmacros={path="macros"}' >> Cargo.toml
+    echo 'fn main() { let word = macros::word!(); println!("{}", word); return; }' > src/main.rs
+    cargo build --offline
+    test "$(target/debug/sample)" = macro
+    cargo clippy --offline 2>log
+    grep -F clippy::needless_return log
+    cargo fmt
+    grep -Fx '    let word = macros::word!();' src/main.rs
   '';
 in
 pkgs.runCommand "doma-build-server-tools" { } ''

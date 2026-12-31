@@ -3,6 +3,7 @@
 //! Every call has a clean environment and settings of its own, so neither the owner's Git settings nor a file in the
 //! repository changes what Doma does: no hooks, no filters, no pager, no editor, no prompt, no helper programs.
 
+use crate::beneath::Root;
 use crate::cancel::Cancel;
 use crate::error::{Error, Result};
 use std::ffi::{OsStr, OsString};
@@ -129,6 +130,38 @@ impl Git {
             work: work.into(),
             dir: dir.into(),
             prefix: None,
+        }
+    }
+
+    /// Git's own folder. `dir` has no links, because Git has followed them.
+    pub(crate) fn folder(&self) -> Result<Root> {
+        Root::exactly(&self.dir)
+    }
+
+    /// The folder that these versions are of. It is the one that has this `.git` in it: where its path leads by now says nothing.
+    pub(crate) fn root(&self) -> Result<Root> {
+        let checkout = self.checkout().work;
+        let root = Root::open(&checkout)?;
+        // The owner may keep Git's files somewhere else, behind a link or a file with the path.
+        let there = match root.read(".git") {
+            Ok(Some(text)) => {
+                let path = text.strip_prefix(b"gitdir: ").unwrap_or_default();
+                OsStr::from_bytes(path.trim_ascii_end()).to_owned()
+            }
+            _ => ".git".into(),
+        };
+        let there = Root::open(&root.way().join(there));
+        if !there.is_ok_and(|there| {
+            self.folder()
+                .and_then(|dir| dir.is(&there))
+                .unwrap_or(false)
+        }) {
+            return Err(Error::KeepsChanging(checkout));
+        }
+        match &self.prefix {
+            Some(prefix) => (root.folder(prefix)?)
+                .ok_or_else(|| crate::error::at(&self.work)(std::io::ErrorKind::NotFound.into())),
+            None => Ok(root),
         }
     }
 

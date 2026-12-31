@@ -2,7 +2,7 @@
 {
   inputs,
   archives ? if builtins.pathExists ./archives.json then ./archives.json else null,
-  # Only older sources and the app-patch pilot name packages in the Nix cache.
+  # Only a source from before 0.3.0 has this list of packages in a Nix cache.
   listed ?
     if builtins.pathExists ./programs.json then
       builtins.fromJSON (builtins.readFile ./programs.json)
@@ -243,8 +243,8 @@ in
         inherit (own) nixpkgs crane;
       };
 
-      # A list of everything that a computer with Doma needs and that takes a compiler, for `nix/programs.sh`. If only one of
-      # them is missing there, every computer downloads a compiler for it. So none of them depends on the packages of a
+      # A list of everything that a computer with Doma needs and that takes a compiler. If only one of
+      # them is missing in the list of finished programs, every computer downloads a compiler for it. So none of them depends on the packages of a
       # profile, and whatever else a system takes from Doma is at cache.nixos.org or needs no compiler. (NixOS itself always
       # makes two starters for Perl on the spot, and gets gcc for them.)
       finished = pkgs.writeText "doma-finished" (toString build.finished);

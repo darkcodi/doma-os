@@ -39,6 +39,8 @@ pub struct Place {
     pub id: FileId,
     pub is_folder: bool,
     pub sockets: bool,
+    /// Nobody but root sees it yet, see [`kept`].
+    pub is_shown: bool,
     /// The folders that it is in, below the owner's home folder or on its drive.
     pub above: Vec<(OwnedFd, FileId)>,
 }
@@ -63,6 +65,8 @@ pub struct Home {
     pub user: u32,
     /// `/run/media`, but for tests.
     pub drives: PathBuf,
+    /// Where the folder helper has the folders that are kept: `/persistent/home/amber`. Only root gets in there.
+    pub kept: PathBuf,
 }
 
 impl Home {
@@ -71,6 +75,7 @@ impl Home {
             path: path.canonicalize().unwrap_or_else(|_| path.into()),
             user,
             drives: "/run/media".into(),
+            kept: Path::new("/persistent/home").join(path.file_name().unwrap_or_default()),
         }
     }
 
@@ -80,6 +85,13 @@ impl Home {
             Some(rest) => self.path.join(rest),
             None => name.into(),
         }
+    }
+
+    /// Where the folder helper has this one, if it or a folder around it is kept.
+    pub fn kept_at(&self, name: &str) -> Option<PathBuf> {
+        let whole = self.whole(name);
+        let rest = whole.strip_prefix(&self.path).ok()?;
+        (!rest.as_os_str().is_empty()).then(|| self.kept.join(rest))
     }
 
     /// The other way round. `None` for a name that nobody can read.
@@ -139,6 +151,21 @@ pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
     }
 }
 
+/// What **Keep after restart** will show in the place of this one, or shows already. **It has to be protected before anybody sees it,**
+/// because every program can ask for that and wait for it.
+pub fn kept(home: &Home, name: &str) -> Found {
+    let Some(place) = home.kept_at(name) else {
+        return Found::Missing;
+    };
+    match single(home, &place, false) {
+        Found::Here(place) => Found::Here(Place {
+            is_shown: false,
+            ..place
+        }),
+        found => found,
+    }
+}
+
 fn is_a_file(held: &OwnedFd) -> bool {
     let about = rustix::fs::fstat(held);
     about.is_ok_and(|about| FileType::from_raw_mode(about.st_mode) == FileType::RegularFile)
@@ -179,6 +206,7 @@ fn place(home: &Home, held: OwnedFd, path: PathBuf) -> Found {
         held,
         path,
         sockets: false,
+        is_shown: true,
         above,
     })
 }
@@ -309,6 +337,8 @@ pub fn trash_of(home: &Home, item: &Path) -> Option<PathBuf> {
 pub struct Expected {
     watch: OwnedFd,
     names: BTreeMap<i32, BTreeSet<OsString>>,
+    /// What [`Expected::is_late`] has said already.
+    late: BTreeSet<(PathBuf, FileId)>,
 }
 
 impl Expected {
@@ -317,6 +347,7 @@ impl Expected {
         Ok(Expected {
             watch: inotify::init(flags)?,
             names: BTreeMap::new(),
+            late: BTreeSet::new(),
         })
     }
 
@@ -379,6 +410,23 @@ impl Expected {
             let _ = inotify::remove_watch(&self.watch, *number);
         }
         self.names = names;
+    }
+
+    /// Whether one of these has come, or is another one, since somebody looked for it. **Ask that after [`Expected::wait_for`],** or nobody looks
+    /// again: what happened before that is no event here. Says it only once for each, because not everything that is there can be found.
+    pub fn is_late(&mut self, seen: &[(PathBuf, Option<FileId>)]) -> bool {
+        let id_of = |path: &Path| {
+            let held = open(path, OFlags::PATH | OFlags::CLOEXEC, Mode::empty()).ok()?;
+            FileId::of(held.as_fd())
+        };
+        let late = seen.iter().filter_map(|(path, was)| {
+            let now = id_of(path).filter(|now| Some(*now) != *was)?;
+            Some((path.clone(), now))
+        });
+        let late: BTreeSet<_> = late.collect();
+        let is_new = !late.is_subset(&self.late);
+        self.late = late;
+        is_new
     }
 
     /// Whether one of them could be there now.
@@ -482,6 +530,7 @@ mod tests {
             path: "/home/sam".into(),
             user: 1000,
             drives: "/run/media".into(),
+            kept: "/persistent/home/sam".into(),
         };
         for (item, is) in [
             ("/home/sam/.local/share/Trash/files/a", true),
@@ -523,6 +572,31 @@ mod tests {
         expected.wait_for(&places[1..], &[]);
         fs::create_dir(home.path.join(".ssh")).unwrap();
         assert!(expected.came());
+    }
+
+    /// An app makes `~/.config` and then its own folder in there, while the guard still looks.
+    #[test]
+    fn a_folder_that_comes_during_the_look() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = home(folder.path());
+        let place = home.whole("~/.config/gh");
+        let mut expected = Expected::new().unwrap();
+        expected.wait_for(std::slice::from_ref(&place), &[]);
+        let missing = [(place.clone(), None)];
+        assert!(!expected.is_late(&missing));
+        fs::create_dir_all(&place).unwrap();
+        expected.wait_for(std::slice::from_ref(&place), &[]);
+        assert!(!expected.came(), "nobody would look again");
+        assert!(expected.is_late(&missing));
+        assert!(!expected.is_late(&missing), "that would never end");
+        let Found::Here(found) = find(&home, "~/.config/gh", true) else {
+            panic!("it isn't there");
+        };
+        assert!(!expected.is_late(&[(place.clone(), Some(found.id))]));
+        // Many programs write a new file and put it in the place of the old one.
+        fs::create_dir(home.path.join("new")).unwrap();
+        fs::rename(home.path.join("new"), &place).unwrap();
+        assert!(expected.is_late(&[(place, Some(found.id))]));
     }
 
     /// Any program can have a link lead somewhere else, and the folder that is behind it now has to be protected as well.

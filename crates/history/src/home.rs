@@ -3,7 +3,7 @@
 //! Nothing here writes to the home folder. That is the profile service's job, and a note on the disk remembers what it
 //! still has to do.
 
-use crate::error::{Result, at};
+use crate::error::{Result, at_os};
 use crate::incoming::{FileChange, Place};
 use crate::layers::{self, Layer, Layers, home_path};
 use crate::merge::{Keep, KeyHolder, question_id};
@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Which files from the home folder one computer has, by the entries under `[files]`.
 #[derive(Debug, Clone, Default)]
@@ -310,6 +311,7 @@ impl HomeFiles<'_> {
             version: version.to_string(),
             encrypted: layers::is_secret(name),
             place,
+            content: entry.id.to_string(),
         };
         Ok(Arriving {
             home: self
@@ -433,9 +435,16 @@ impl HomeFiles<'_> {
             return Ok(None);
         }
         let from = (self.from)(&new.0);
+        let parts = [
+            "home",
+            &secret()?,
+            &new.0.escaped(),
+            &home,
+            new.1.id.as_str(),
+        ];
         let keep = self.answer(
             Question {
-                id: question_id(&["home", &new.0.escaped(), &home, new.1.id.as_str()]),
+                id: question_id(&parts),
                 about: path.into(),
                 here: "The file that is already on this computer".into(),
                 there: format!("The one from {from}"),
@@ -547,22 +556,16 @@ impl Turn<'_> {
     }
 
     pub(crate) fn left(&self) -> Result<Left> {
-        let path = self.repository.own.join(NOTE);
-        match std::fs::read(&path) {
-            // Written in one piece, so it is whole. What a later Doma may have made of it isn't worth stopping for.
-            Ok(note) => Ok(serde_json::from_slice(&note).unwrap_or_default()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Left::default()),
-            Err(e) => Err(at(&path)(e)),
-        }
+        // Written in one piece, so it is whole. What a later Doma may have made of it isn't worth stopping for.
+        let note = self.own.read(NOTE)?;
+        Ok(note
+            .and_then(|note| serde_json::from_slice(&note).ok())
+            .unwrap_or_default())
     }
 
     pub(crate) fn write_left(&self, left: &Left) -> Result<()> {
-        let path = self.repository.own.join(NOTE);
         if left.is_empty() {
-            return match std::fs::remove_file(&path) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(at(&path)(e)),
-                _ => Ok(()),
-            };
+            return self.own.remove(NOTE).map(|_| ());
         }
         self.write_whole(NOTE, left)
     }
@@ -673,6 +676,21 @@ fn hash_all(content: &mut dyn Read) -> std::io::Result<String> {
             Err(e) => return Err(e),
         }
     }
+}
+
+/// For the ID of a question about a file in the home folder. Every program can see that ID, and it isn't made from something that anybody could
+/// work out, because the file may be protected. Another one each time the program starts: then the owner is asked once more.
+fn secret() -> Result<String> {
+    static SECRET: OnceLock<String> = OnceLock::new();
+    if SECRET.get().is_none() {
+        let mut bytes = [0; 32];
+        let got = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())
+            .map_err(at_os("/dev/urandom"))?;
+        debug_assert_eq!(got, bytes.len(), "the kernel gives so few at once");
+        // Somebody else may have been faster.
+        let _ = SECRET.set(hex(&bytes));
+    }
+    Ok(SECRET.get().cloned().unwrap_or_default())
 }
 
 fn hash(bytes: &[u8]) -> String {

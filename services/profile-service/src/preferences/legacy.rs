@@ -321,16 +321,16 @@ pub(super) fn import(service: &Service, state: &Path) -> Result<()> {
         ));
     }
     if !changes.is_empty() {
-        places::write_whole(&marker, pending.as_bytes())?;
+        service.places.write_own(&marker, pending.as_bytes())?;
         own::change_with(&writer, &loaded, &changes, &own::Agreed::ToAll)?;
     }
     // Even a crash during cleanup followed by a rollback must not import again.
     // No old file is touched until the complete batch has reached the disk.
     if !files.is_empty() {
-        places::write_whole(&marker, b"cleanup\n")?;
+        service.places.write_own(&marker, b"cleanup\n")?;
         for file in files {
             file.clean()?;
         }
     }
-    places::write_whole(&marker, b"done\n")
+    service.places.write_own(&marker, b"done\n")
 }

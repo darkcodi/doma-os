@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use doma_explorer::model::{Ask, Properties, Protects, Show, Tab};
+use doma_explorer::model::{Ask, News, NotOpened, Properties, Protects, Show, Tab};
 use doma_guard::files::{Program, Rules, Step};
 use doma_toolkit::{Value, What};
 use std::collections::BTreeSet;
@@ -35,6 +35,62 @@ fn protect(s: &mut Stage, folder: &str, programs: &[&str]) {
 fn tell(s: &mut Stage) {
     let news = s.service.protection();
     s.hears(news);
+}
+
+/// Any program can have Explorer open a file, and give it another name while it works.
+#[test]
+fn what_is_in_a_protected_archive_stays_where_it_is_protected() {
+    let mut s = home();
+    let text = s.text("~/Documents/plan.txt");
+    let archive = |s: &Stage, place: &str| {
+        let out = std::fs::File::create(s.path(place)).unwrap();
+        let items = vec![s.path("~/Documents/plan.txt")];
+        // A thread that packs can do nothing else afterwards.
+        let packed =
+            std::thread::spawn(move || doma_archives::pack(&items, &out, ".", &mut |_| {}));
+        packed.join().unwrap().unwrap();
+    };
+    archive(&s, "~/Documents/own.zip");
+    archive(&s, "~/Scratch/alone.zip");
+    archive(&s, "~/Scratch/open.zip");
+    protect(&mut s, "~/Documents", &[]);
+    protect(&mut s, "~/Scratch/alone.zip", &[]);
+    let opens = |s: &mut Stage, place: &str| {
+        let result = Err(NotOpened::NoApp);
+        s.hears(News::Opened {
+            path: s.path(place),
+            result,
+        });
+    };
+    // From now on, a double-click extracts.
+    opens(&mut s, "~/Scratch/open.zip");
+    let key = s.last().key.clone();
+    s.click(&key, "alert.extract");
+    assert_eq!(s.text("~/Scratch/plan.txt"), text);
+    // In the protected folder it does, too, because that comes out in there.
+    opens(&mut s, "~/Documents/own.zip");
+    assert_eq!(s.message(), None);
+    assert_eq!(s.text("~/Documents/plan 2.txt"), text);
+    // Beside a single file, everybody could read it. So it is a question, and the owner may say yes.
+    opens(&mut s, "~/Scratch/alone.zip");
+    assert_eq!(s.message().unwrap().0, "Extract alone.zip here?");
+    assert!(!s.path("~/Scratch/plan 2.txt").exists());
+    let key = s.last().key.clone();
+    s.click(&key, "alert.extract");
+    assert!(s.path("~/Scratch/plan 2.txt").exists());
+
+    // It was a file like any other until just now.
+    std::fs::remove_file(s.path("~/Scratch/open.zip")).unwrap();
+    std::os::unix::fs::symlink(s.path("~/Documents/own.zip"), s.path("~/Scratch/open.zip"))
+        .unwrap();
+    opens(&mut s, "~/Scratch/open.zip");
+    let (text, more) = s.message().unwrap();
+    assert_eq!(text, "open.zip wasn't extracted.");
+    assert_eq!(
+        more,
+        "It is protected, and Doma isn't sure that it is you. Try again in a moment."
+    );
+    assert!(!s.path("~/Scratch/plan 3.txt").exists());
 }
 
 fn sheet<'a>(s: &'a Stage, key: &str) -> &'a Properties {
@@ -78,11 +134,11 @@ fn a_folder_is_protected_with_a_tick_and_ok() {
     open(&mut s, "~", "Documents", DOCUMENTS);
     let before = shown(&s, DOCUMENTS);
     assert!(!before.tick.on && !before.tick.fixed && before.thing.is_none());
-    assert_eq!(names(&before)[0], ("Notepad", true));
+    assert_eq!(names(&before)[0], ("Doma Keys", true));
     assert!(!s.files.has_wishes(sheet(&s, DOCUMENTS)));
     s.click(DOCUMENTS, "properties.protect");
     // Not Paint.
-    s.click(DOCUMENTS, "properties.protect.who.1");
+    s.click(DOCUMENTS, "properties.protect.who.2");
     assert!(s.files.has_wishes(sheet(&s, DOCUMENTS)));
     assert_eq!(
         s.service.guard.rules(),
@@ -91,7 +147,7 @@ fn a_folder_is_protected_with_a_tick_and_ok() {
     );
     s.click(DOCUMENTS, "properties.apply");
     let programs = s.service.guard.rules().programs("~/Documents");
-    assert_eq!(programs.len(), 4);
+    assert_eq!(programs.len(), 5);
     assert!(!programs.contains(&"doma-paint:bin/doma-paint".into()));
     assert!(!s.files.has_wishes(sheet(&s, DOCUMENTS)));
     let after = shown(&s, DOCUMENTS);
@@ -99,7 +155,7 @@ fn a_folder_is_protected_with_a_tick_and_ok() {
     // One more goes, and then all of it.
     s.click(DOCUMENTS, "properties.protect.who.0");
     s.click(DOCUMENTS, "properties.apply");
-    assert_eq!(s.service.guard.rules().programs("~/Documents").len(), 3);
+    assert_eq!(s.service.guard.rules().programs("~/Documents").len(), 4);
     s.click(DOCUMENTS, "properties.protect");
     s.click(DOCUMENTS, "properties.ok");
     assert_eq!(s.service.guard.rules(), Rules::default());
@@ -225,7 +281,7 @@ fn a_copy_in_the_profile_is_encrypted() {
     assert!(include.encrypted && !include.looks_secret);
     let hints = include.hints();
     assert!(
-        hints[0].starts_with("This is protected, and every program"),
+        hints[0].starts_with("This is protected, so only an encrypted copy"),
         "{hints:?}"
     );
     let window = s.last().key.clone();

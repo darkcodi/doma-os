@@ -5,7 +5,10 @@ mod common;
 use common::{World, path, world};
 use doma_bus::FoldersProxy;
 use doma_bus::types::Cleared;
+use doma_folder_helper::path::encode;
 use doma_folder_helper::service;
+use doma_guard::fake::Fake;
+use doma_guard::files::Step;
 use futures_util::StreamExt;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
@@ -51,8 +54,9 @@ impl Bus {
     <allow receive_type="error"/>
     <allow receive_type="signal"/>
     <allow send_destination="os.doma.Folders"/>
+    <allow send_destination="os.doma.Guard"/>
   </policy>
-  <policy user="{me}"><allow own="os.doma.Folders"/></policy>
+  <policy user="{me}"><allow own="os.doma.Folders"/><allow own="os.doma.Guard"/></policy>
 </busconfig>"#
             ),
         )
@@ -116,6 +120,10 @@ fn runtime() -> tokio::runtime::Runtime {
 
 /// Serves the helper of this world while the test runs, and makes sure that it ends when told to.
 fn serving(w: &World, bus: &Bus, test: impl FnOnce()) {
+    serving_with(w, bus, service::judge(), test);
+}
+
+fn serving_with(w: &World, bus: &Bus, judge: service::Judge, test: impl FnOnce()) {
     let helper = Arc::new(w.helper());
     let (builder, for_helper) = (bus.builder(), bus.builder());
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -125,9 +133,10 @@ fn serving(w: &World, bus: &Bus, test: impl FnOnce()) {
             let watcher = builder.build().await.unwrap();
             let dbus = zbus::fdo::DBusProxy::new(&watcher).await.unwrap();
             let mut owners = dbus.receive_name_owner_changed().await.unwrap();
-            let serving = service::serve(helper, for_helper, async {
+            let stop = async {
                 let _ = stopped.await;
-            });
+            };
+            let serving = service::serve_with(helper, for_helper, stop, PATIENCE, judge);
             tokio::pin!(serving);
             loop {
                 tokio::select! {
@@ -369,5 +378,134 @@ fn ends_by_itself_when_nobody_needs_it() {
             let name = "os.doma.Folders".try_into().unwrap();
             assert!(!dbus.name_has_owner(name).await.unwrap());
         });
+    });
+}
+
+/// What `Cleared` calls something that was at this path in the previous root.
+fn cleared_id(w: &World, relative: &str) -> String {
+    let root = w.previous();
+    let root = root.file_name().unwrap().to_str().unwrap();
+    format!("{root}/{}", encode(relative.as_bytes()))
+}
+
+/// Also after a restart that didn't keep it, and with a new folder in its place.
+#[test]
+fn what_is_protected_comes_out_of_a_previous_root_only_by_a_click() {
+    world(
+        "what_is_protected_comes_out_of_a_previous_root_only_by_a_click",
+        |w| {
+            for file in [".ssh/id", ".config/gh/hosts.yml", ".config/app/x"] {
+                w.put(&format!("~/{file}"), file);
+            }
+            let folders = ["~/.ssh", "~/.config"];
+            for folder in folders {
+                w.keep(folder).unwrap();
+            }
+            w.reboot();
+            w.put("~/Scratch/a", "Scratch/a");
+            for folder in folders {
+                w.helper().stop_keeping(&w.person, &path(folder)).unwrap();
+            }
+            w.reboot();
+            for folder in folders {
+                w.put(&format!("{folder}/new"), "new");
+            }
+            let bus = Bus::start(w);
+            let closed = [
+                ".ssh",
+                ".ssh/id",
+                ".config",
+                ".config/gh",
+                ".config/gh/hosts.yml",
+            ]
+            .map(|item| cleared_id(w, item));
+            let open = [".config/app/x", "Scratch"].map(|item| cleared_id(w, item));
+            serving(w, &bus, || {
+                as_user(w, &bus, w.person.uid, async move |connection| {
+                    let folders = FoldersProxy::new(&connection).await.unwrap();
+                    for id in &closed {
+                        let e = folders.bring_back(id).await.expect_err(id);
+                        assert_eq!(error_name(&e), "os.doma.Error.Denied", "{id}: {e}");
+                        let e = folders.erase(&[&open[1], id]).await.expect_err(id);
+                        assert_eq!(error_name(&e), "os.doma.Error.Denied", "{id}: {e}");
+                    }
+                    for id in &open {
+                        folders.bring_back(id).await.unwrap();
+                    }
+                });
+            });
+            assert!(!w.exists("~/.ssh 2") && !w.exists("~/.config 2"));
+            assert_eq!(w.read("~/Scratch/a"), "Scratch/a");
+            assert_eq!(w.read("~/.config/app/x"), ".config/app/x");
+        },
+    );
+}
+
+#[test]
+fn a_click_brings_back_and_erases_everything() {
+    world("a_click_brings_back_and_erases_everything", |w| {
+        w.put("~/.ssh/id", "key");
+        w.put("~/.config/gh/hosts.yml", "token");
+        w.reboot();
+        w.put("~/.ssh/known_hosts", "new");
+        let [ssh, gh] = [".ssh", ".config/gh"].map(|item| cleared_id(w, item));
+        let bus = Bus::start(w);
+        let click: service::Judge = Arc::new(|_, _| Box::pin(async { true }));
+        serving_with(w, &bus, click, || {
+            as_user(w, &bus, w.person.uid, async move |connection| {
+                let folders = FoldersProxy::new(&connection).await.unwrap();
+                assert_eq!(folders.bring_back(&ssh).await.unwrap(), "~/.ssh 2");
+                folders.erase(&[&gh]).await.unwrap();
+                let e = folders.bring_back(&gh).await.unwrap_err();
+                assert_eq!(error_name(&e), "os.doma.Error.NotFound");
+            });
+        });
+        assert_eq!(w.read("~/.ssh 2/id"), "key");
+    });
+}
+
+#[test]
+fn the_guard_says_what_is_protected() {
+    world("the_guard_says_what_is_protected", |w| {
+        w.put("~/.ssh/id", "key");
+        w.put("~/Taxes/2026", "income");
+        w.reboot();
+        let [ssh, taxes] = [".ssh", "Taxes/2026"].map(|item| cleared_id(w, item));
+        let guard = Fake::default();
+        let steps = [
+            Step::Open {
+                thing: "ssh-keys".into(),
+            },
+            Step::Add {
+                folder: "~/Taxes".into(),
+                programs: Default::default(),
+            },
+        ];
+        for step in steps {
+            assert!(guard.files.does(step));
+        }
+        let bus = Bus::start(w);
+        let address = bus.address.clone();
+        let (ready, is_ready) = std::sync::mpsc::channel();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let guard = std::thread::spawn(move || {
+            runtime().block_on(async {
+                let _there = guard.serve(&address).await.unwrap();
+                ready.send(()).unwrap();
+                let _ = stopped.await;
+            });
+        });
+        is_ready.recv_timeout(PATIENCE).unwrap();
+        serving(w, &bus, || {
+            as_user(w, &bus, w.person.uid, async move |connection| {
+                let folders = FoldersProxy::new(&connection).await.unwrap();
+                assert_eq!(folders.bring_back(&ssh).await.unwrap(), "~/.ssh");
+                let e = folders.bring_back(&taxes).await.unwrap_err();
+                assert_eq!(error_name(&e), "os.doma.Error.Denied", "{e}");
+            });
+        });
+        stop.send(()).unwrap();
+        guard.join().unwrap();
+        assert!(!w.exists("~/Taxes"));
     });
 }

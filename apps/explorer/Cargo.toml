@@ -24,8 +24,7 @@ doma-hardware.workspace = true
 doma-limits.workspace = true
 doma-log.workspace = true
 doma-look.workspace = true
-# Answers that exist only in memory are for virtual screens.
-doma-permission-windows = { workspace = true, features = ["fake"] }
+doma-permission-windows.workspace = true
 doma-permissions.workspace = true
 doma-pictures.workspace = true
 doma-platform.workspace = true

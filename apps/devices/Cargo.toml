@@ -12,8 +12,7 @@ workspace = true
 
 [dependencies]
 doma-bus.workspace = true
-# With the made-up laptop, which a virtual screen shows in place of the computer that it runs on.
-doma-hardware = { workspace = true, features = ["fake"] }
+doma-hardware.workspace = true
 doma-toolkit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -22,4 +21,5 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-hardware = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

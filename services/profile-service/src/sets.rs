@@ -16,7 +16,7 @@
 
 use crate::changes::timestamp;
 use crate::error::{Failure, Result};
-use crate::places::{Places, write_whole};
+use crate::places::Places;
 use doma_profile::NeedsSystem;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -217,7 +217,7 @@ fn lines_path(places: &Places) -> PathBuf {
 }
 
 pub fn lines(places: &Places) -> Lines {
-    let text = std::fs::read(lines_path(places)).unwrap_or_default();
+    let text = places.read_own(&lines_path(places)).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
@@ -229,7 +229,7 @@ fn remember(places: &Places, how: impl FnOnce(&mut Lines)) -> Result<()> {
     how(&mut after);
     match after == before {
         true => Ok(()),
-        false => write_whole(&lines_path(places), &serde_json::to_vec(&after)?),
+        false => places.write_own(&lines_path(places), &serde_json::to_vec(&after)?),
     }
 }
 
@@ -507,7 +507,7 @@ mod tests {
         // An interrupted move has left its draft, and a newer Doma something that this one doesn't know.
         symlink("/nowhere", places.apps.join(".profile-new")).unwrap();
         let mut known: Value =
-            serde_json::from_slice(&std::fs::read(lines_path(places)).unwrap()).unwrap();
+            serde_json::from_slice(&places.read_own(&lines_path(places)).unwrap()).unwrap();
         known[&key]["used"] = "2020-01-01T00:00:00Z".into();
         known[&key]["later"] = 7.into();
         std::fs::write(lines_path(places), known.to_string()).unwrap();

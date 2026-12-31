@@ -536,6 +536,26 @@ fn everybody_keeps_their_own_files() {
     assert_eq!(contents(&opened), film("their film"));
 }
 
+/// The activation helper makes a copy of its own of each snapshot, and takes only one that is the same.
+#[test]
+fn the_copy_of_a_folder_with_git_is_the_same() {
+    let place = Place::new();
+    let profile = place.profile("amber");
+    let source = doma(&place, "doma");
+    let chosen = with_build(&place, &profile, source.to_str().unwrap(), &[]);
+    let revision = chosen.manifest().unwrap().folder_revision;
+    assert!(revision.is_some());
+    let copied = Snapshot::copy(
+        &chosen.id,
+        &place.store(),
+        &place.path("another/store"),
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(copied.id, chosen.id);
+    assert_eq!(copied.manifest().unwrap().folder_revision, revision);
+}
+
 #[test]
 fn folder_history_compares_frozen_files_without_running_git_filters() {
     let place = Place::new();

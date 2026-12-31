@@ -165,6 +165,7 @@ fn reusing_a_vacant_name_does_not_inherit_its_history() {
         "00112233-4455-6677-8899-000000000099\n",
     );
     let new = host(&a, "pc");
+    assert!(matches!(new.versions(0), Err(Error::Replaced)));
     let first = new.commit("Different computer", &[]).unwrap();
     assert_eq!(new.versions(0).unwrap().len(), 1);
     assert_eq!(new.versions(0).unwrap()[0].id, first);
@@ -179,4 +180,160 @@ fn reusing_a_vacant_name_does_not_inherit_its_history() {
         office.read(&old, "home/notes").unwrap().unwrap(),
         b"former owner"
     );
+}
+
+/// Two repositories with a profile at the root of each become one, and only the merge itself gives both computers a
+/// folder. No other commit ever adds their `installation`.
+fn moved_by_a_merge() -> Computer {
+    let a = Computer::empty("pc");
+    for name in ["pc", "laptop"] {
+        a.git(&["checkout", "--quiet", "--orphan", name]);
+        a.write("doma.toml", format!("name = \"{name}\"\n"));
+        a.write("home/notes", format!("{name}, still alone"));
+        a.git(&["add", "--all"]);
+        a.git(&["commit", "--quiet", "--message", &format!("Only {name}")]);
+    }
+    a.git(&["checkout", "--quiet", "-B", "main"]);
+    a.git(&["rm", "--quiet", "-r", "doma.toml", "home"]);
+    for name in ["pc", "laptop"] {
+        setup(&a, name);
+        a.write(&format!("hosts/{name}/home/notes"), name);
+    }
+    merge(&a, ["pc", "laptop"], "Both in one");
+    a
+}
+
+/// Makes the files in the folder a merge of these two, whatever each of them has.
+fn merge(a: &Computer, [first, second]: [&str; 2], message: &str) {
+    a.git(&["add", "--all"]);
+    let tree = a.git(&["write-tree"]);
+    let merged = a.git(&[
+        "commit-tree",
+        "-p",
+        first,
+        "-p",
+        second,
+        "-m",
+        message,
+        &tree,
+    ]);
+    a.git(&["reset", "--quiet", "--hard", &merged]);
+}
+
+/// Somebody else's commit on top of this one, with the same files.
+fn aside(a: &Computer, from: &str) -> String {
+    let files = format!("{from}^{{tree}}");
+    a.git(&["commit-tree", "-p", from, "-m", "Aside", &files])
+}
+
+fn messages(repository: &Repository) -> Vec<String> {
+    let versions = repository.versions(0).unwrap();
+    versions.into_iter().map(|v| v.message).collect()
+}
+
+#[test]
+fn a_computer_that_came_in_with_a_merge_has_a_history() {
+    let a = moved_by_a_merge();
+    let (pc, laptop) = (host(&a, "pc"), host(&a, "laptop"));
+    let began = a.head();
+    for computer in [&pc, &laptop] {
+        assert_eq!(messages(computer), ["Both in one"]);
+        assert!(computer.versions(0).unwrap()[0].current);
+    }
+
+    let before = a.read("hosts/laptop/doma.toml");
+    a.write("hosts/laptop/doma.toml", format!("{before}# later\n"));
+    a.write("hosts/laptop/home/notes", "later");
+    laptop.commit("Write more", &[]).unwrap();
+    assert_eq!(messages(&laptop), ["Write more", "Both in one"]);
+    assert_eq!(messages(&pc), ["Both in one"]);
+    assert_eq!(laptop.setup_prefix(&began).unwrap(), "hosts/laptop/");
+    assert_eq!(
+        laptop.read(&began, "home/notes").unwrap().unwrap(),
+        b"laptop"
+    );
+    laptop.visit(&began).unwrap();
+    assert_eq!(a.read("hosts/laptop/doma.toml"), before);
+    laptop.end_visit().unwrap();
+    assert!(a.read("hosts/laptop/doma.toml").ends_with("# later\n"));
+
+    // One side has these computers already, and the other never had any. Nothing begins there.
+    let stranger = aside(&a, "pc");
+    merge(&a, ["main", &stranger], "Mine first");
+    merge(&a, [&stranger, "main"], "Mine second");
+    assert_eq!(messages(&laptop), ["Write more", "Both in one"]);
+    laptop
+        .rename_host("desk", || panic!("no registry"))
+        .unwrap();
+    let desk = host(&a, "desk");
+    assert_eq!(
+        messages(&desk),
+        ["Rename this computer to desk", "Write more", "Both in one"]
+    );
+    assert_eq!(desk.read(&began, "home/notes").unwrap().unwrap(), b"laptop");
+}
+
+#[test]
+fn a_merge_can_also_replace_or_rename_a_computer() {
+    let a = moved_by_a_merge();
+    let began = a.head();
+    let stranger = aside(&a, "pc");
+    a.write(
+        "hosts/laptop/installation",
+        "00112233-4455-6677-8899-000000000099\n",
+    );
+    merge(&a, ["main", &stranger], "Replace it");
+    let laptop = host(&a, "laptop");
+    assert_eq!(messages(&laptop), ["Replace it", "Both in one"]);
+    assert_eq!(laptop.setup_prefix(&began).unwrap(), "hosts/laptop/");
+
+    // Both sides may know the old name, or only one of them, and that can be either.
+    let mut said = vec!["Replace it", "Both in one"];
+    let mut old = "laptop";
+    for name in ["desk", "office", "attic"] {
+        a.git(&["mv", &format!("hosts/{old}"), &format!("hosts/{name}")]);
+        let sibling = aside(&a, "main");
+        let sides = match name {
+            "desk" => ["main", &sibling],
+            "office" => ["main", &stranger],
+            _ => [stranger.as_str(), "main"],
+        };
+        merge(&a, sides, name);
+        said.insert(0, name);
+        old = name;
+        let renamed = host(&a, name);
+        assert_eq!(messages(&renamed), said);
+        assert_eq!(renamed.setup_prefix(&began).unwrap(), "hosts/laptop/");
+        assert_eq!(
+            renamed.read(&began, "home/notes").unwrap().unwrap(),
+            b"laptop"
+        );
+    }
+}
+
+#[test]
+fn a_replacement_on_a_computer_with_a_slow_clock_keeps_the_history() {
+    let a = Computer::empty("pc");
+    setup(&a, "pc");
+    let pc = host(&a, "pc");
+    let began = pc.commit("Start", &[]).unwrap();
+    let sibling = aside(&a, "main");
+    a.write(
+        "hosts/pc/installation",
+        "00112233-4455-6677-8899-000000000099\n",
+    );
+    a.git(&["add", "--all"]);
+    let tree = a.git(&["write-tree"]);
+    let by = "Amber <amber@example.org> 1000000000 +0000";
+    a.write(
+        "commit",
+        format!("tree {tree}\nparent {began}\nauthor {by}\ncommitter {by}\n\nReplace\n"),
+    );
+    let replaced = a.git(&["hash-object", "-t", "commit", "-w", "commit"]);
+    a.remove("commit");
+    merge(&a, [&replaced, &sibling], "Get changes");
+    assert_eq!(messages(&pc), ["Replace", "Start"]);
+    for version in [&replaced, &began] {
+        assert_eq!(pc.setup_prefix(version).unwrap(), "hosts/pc/");
+    }
 }
