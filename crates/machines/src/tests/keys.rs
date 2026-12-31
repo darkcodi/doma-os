@@ -45,6 +45,108 @@ fn has_saved(value: &str) {
     machine().wait_until_succeeds_within(format!(r#"test "$({look_up})" = {value}"#), SOON);
 }
 
+/// Doma as it was: oo7 had the passwords of apps, in files that the password of the sign-in opens. An update finds them in the home folder.
+fn saved_by_oo7() {
+    machine().succeed("loginctl enable-linger amber");
+    machine().wait_until_succeeds_within("test -S /run/user/1000/bus", SOON);
+    machine().succeed(as_owner(
+        "cd; oo7=$(systemctl --user cat oo7-daemon | grep -o '/nix/store/[^ ]*/libexec/oo7-daemon' | tail -1); \
+         test -x \"$oo7\"; printf amber > secret; \"$oo7\" --login < secret > /dev/null 2>&1 & echo $! > ~/oo7",
+    ));
+    machine().wait_until_succeeds_within(
+        as_owner("busctl --user status org.freedesktop.secrets"),
+        SOON,
+    );
+    machine().succeed(as_owner(
+        "printf from-before | timeout 40 secret-tool store --label=Old application secret-tool",
+    ));
+    machine().succeed("ls /home/amber/.local/share/keyrings/v1/* && kill $(cat /home/amber/oo7)");
+    machine().succeed("rm /home/amber/oo7 /home/amber/secret && loginctl disable-linger amber && loginctl terminate-user amber || true");
+    machine().wait_until_fails_within("systemctl is-active -q user@1000", SOON);
+}
+
+const WINDOW: &str = "pgrep -u doma-question -x doma-question";
+
+/// Waits for the window of the guard, and presses this key until it is gone. In the first moment, keys do nothing there.
+fn answers(key: &str, picture: &str) {
+    machine().wait_until_succeeds_within(WINDOW, SOON);
+    photo(picture);
+    wait_until(SOON, &format!("the window doesn't take {key}"), || {
+        std::thread::sleep(Duration::from_secs(2));
+        if machine().execute(WINDOW).0 == 0 {
+            press(key);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        machine().execute(WINDOW).0 != 0
+    });
+}
+
+/// What the Git host on this computer has.
+fn pushed() -> String {
+    let there =
+        "runuser -u git -- git -C /srv/git/shop.git log --format=%s main 2>/dev/null || true";
+    machine().succeed(there).trim().into()
+}
+
+/// A key for a Git host is in Doma Keys and nowhere else. What the owner types needs no window, and a program has to wait for one.
+fn a_push_with_and_without_a_question() {
+    machine().succeed(as_owner(
+        "cd; mkdir -m 700 -p .ssh; ssh-keygen -q -t ed25519 -N '' -C PC -f .ssh/pc; mkdir -p shop; cd shop; git init -q -b main; \
+         git config user.name Amber; git config user.email amber@example.org; git remote add origin git@localhost:shop.git; \
+         printf 'Host localhost\n  StrictHostKeyChecking accept-new\n' > ~/.ssh/config; \
+         git commit -q --allow-empty -m One",
+    ));
+    machine().succeed(
+        "cp /home/amber/.ssh/pc.pub /run/git-keys && chmod 644 /run/git-keys && cd / && \
+         runuser -u git -- git init -q --bare -b main /srv/git/shop.git",
+    );
+    machine().wait_for_unit("sshd.service");
+    // `ssh-add` puts it in, after a question, because a program has started it here. Then its file goes.
+    let agent = "SSH_AUTH_SOCK=/run/doma-keys/ssh";
+    let begins = |line: &str| {
+        machine().succeed("rm -f /home/amber/code");
+        machine().succeed(as_owner(&format!(
+            "cd ~/shop; ({agent} {line} > ~/said 2>&1; echo $? > ~/code) > /dev/null 2>&1 &"
+        )));
+    };
+    let ends = || {
+        let code = machine().wait_until_succeeds_within("cat /home/amber/code", SOON);
+        (
+            code.trim().to_owned(),
+            machine().succeed("cat /home/amber/said"),
+        )
+    };
+    begins("ssh-add ~/.ssh/pc");
+    answers("ret", "03-a-key-goes-in");
+    let (code, said) = ends();
+    assert_eq!(code, "0", "{said}");
+    machine().succeed("rm /home/amber/.ssh/pc");
+
+    begins("git push -q origin main");
+    answers("esc", "04-a-push");
+    let (code, said) = ends();
+    assert_ne!(code, "0", "a no lets it push: {said}");
+    assert_eq!(pushed(), "");
+    begins("git push -q origin main");
+    answers("ret", "05-the-same-push");
+    let (code, said) = ends();
+    assert_eq!((code.as_str(), pushed().as_str()), ("0", "One"), "{said}");
+
+    // The session has set the agent, so the command is only what somebody types.
+    press("meta_l-t");
+    wait_for_window("terminal");
+    screen_settles();
+    machine()
+        .send_chars("cd ~/shop && git commit -q --allow-empty -m Two && git push -q origin main\n");
+    wait_until(SOON, "what is typed doesn't get there", || {
+        assert_ne!(machine().execute(WINDOW).0, 0, "a typed push asks");
+        pushed() == "Two\nOne"
+    });
+    machine().send_chars("exit\n");
+    let log = in_session("doma keys status");
+    assert!(log.contains("Doma Keys is open."), "{log}");
+}
+
 /// The unit runs something else than the service.
 fn instead(command: &str) {
     machine().succeed(format!(
@@ -106,6 +208,9 @@ pub fn test() {
     machine().start();
     started();
 
+    subtest("Before the update, oo7 has the passwords of apps");
+    saved_by_oo7();
+
     subtest("A wrong password never gets to it, and the right one makes it");
     greeter();
     machine().send_chars("ember\n");
@@ -121,9 +226,20 @@ pub fn test() {
         "sh -c 'printf sesame | secret-tool store --label=Mail account mail'",
     ));
     has_saved("sesame");
+    // The desk has handed over the files of oo7, although nobody else may open them.
+    machine().wait_until_succeeds_within(
+        format!(
+            r#"test "$({})" = from-before"#,
+            as_amber("secret-tool lookup application secret-tool")
+        ),
+        SOON,
+    );
 
     subtest("The window shows what is in it, and changes the profile without a question");
     the_window_is_believed();
+
+    subtest("A push asks if a program wants it, and not if somebody types it");
+    a_push_with_and_without_a_question();
 
     subtest("The screen locks and opens again, and apps go on meanwhile");
     and_it_says("Locked", || press("meta_l-l"));
@@ -178,6 +294,27 @@ pub fn test() {
     });
     and_it_says("Signed out", signs_out);
     and_it_says("Signed in: Open", || sign_in_with("horse"));
+    has_saved("sesame");
+
+    subtest("The computer starts anew, and everything is there");
+    machine().succeed("sync");
+    restart();
+    sign_in_with("horse");
+    wait_for_line(UNIT, "Signed in: Open");
+    has_saved("sesame");
+    let names = in_session("doma keys list");
+    assert!(names.contains("PC"), "{names}");
+
+    subtest(
+        "Turned off in the profile: the ways for programs are gone, and apps keep their passwords",
+    );
+    machine().succeed("/run/current-system/specialisation/off/bin/switch-to-configuration test");
+    machine().succeed("! test -e /run/doma-keys/gh");
+    has_saved("sesame");
+    let names = in_session("doma keys list");
+    assert!(names.contains("PC"), "{names}");
+    machine().succeed("/run/booted-system/bin/switch-to-configuration test");
+    machine().wait_until_succeeds_within("test -e /run/doma-keys/gh", SOON);
     has_saved("sesame");
 
     subtest(

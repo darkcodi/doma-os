@@ -9,14 +9,14 @@ use doma_machines::*;
 const MESSAGE: &str = "Set up my animation studio";
 const WALLPAPER: &str = "doma:harbor";
 
-fn git_host(command: &str) -> String {
+pub fn git_host(command: &str) -> String {
     let git = "runuser -u git -- git -C /srv/git/amber/profile.git";
     let printed = machine_named("home").succeed(format!("{git} {command}"));
     printed.trim().into()
 }
 
 /// Copy in Control Panel, and what people do then on the page of their Git host.
-fn show_git_host_the_key() {
+pub fn show_git_host_the_key() {
     open_page("Git");
     // Doma makes one when it is needed for the first time.
     click("settings", id("settings.git.copy-key"));

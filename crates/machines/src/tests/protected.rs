@@ -229,18 +229,27 @@ pub fn test() {
     works("printf sesame | timeout 20 secret-tool store --label=Mail account mail");
     let look_up = "timeout 20 secret-tool lookup account mail";
     assert_eq!(works(look_up), "sesame");
-    refused("sh -c 'cat .local/share/keyrings/*/* .local/share/keyrings/*'");
-    in_session("systemctl --user restart oo7-daemon");
-    machine().wait_until_succeeds_within("pgrep -x oo7-daemon", SOON);
-    let place = |process: &str| machine().succeed(format!("readlink /proc/{process}/ns/user"));
-    assert_eq!(
-        place("$(pgrep -x oo7-daemon)"),
-        place("1"),
-        "a room of its own"
-    );
+    // Doma Keys has them now. What oo7 had before lies in the home folder for 30 days, and only the part of the desktop that hands it over may
+    // open it. That one looks again whenever it starts.
+    machine().succeed(as_owner(
+        "cd; mkdir -p .local/share/keyrings/v1 && echo old > .local/share/keyrings/v1/login.keyring || true",
+    ));
+    machine().succeed(format!(
+        "f={HOME}/.local/share/keyrings/v1; test -e $f/login.keyring || {{ mkdir -p $f; echo old > $f/login.keyring; chown -R amber $f; }}"
+    ));
+    refused("cat .local/share/keyrings/v1/login.keyring");
+    let desk = machine().succeed("pgrep -x doma-keys-desk");
+    machine().succeed("pkill -KILL -x doma-keys-desk");
+    wait_until(SOON, "the desk of Doma Keys doesn't start again", || {
+        let (code, now) = machine().execute("pgrep -x doma-keys-desk");
+        code == 0 && now != desk
+    });
+    machine().wait_until_succeeds_within(as_owner(&format!("cd; {look_up}")), SOON);
     let list = list(&asks("Refused"));
-    let store = list.iter().find(|one| text(&one["who"]).starts_with("oo7"));
-    assert_eq!(store, None, "the password store was refused");
+    let desk = list
+        .iter()
+        .find(|one| text(&one["who"]).starts_with("doma-keys"));
+    assert_eq!(desk, None, "a part of Doma Keys was refused");
 
     subtest("After the Trash is emptied, the folders above keep their names");
     machine().succeed(format!("rm -r {HOME}/.local/share/Trash/files/Taxes"));
