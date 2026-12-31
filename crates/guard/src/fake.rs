@@ -22,6 +22,7 @@ struct World {
     log: Vec<Entry>,
     allowed: Vec<Grant>,
     looks: Option<String>,
+    names: Vec<String>,
 }
 
 /// Says what it is told to, and without that **Once**.
@@ -36,6 +37,11 @@ impl Fake {
     /// The answer to the next question that has none yet.
     pub fn will_say(&self, answer: Answer) {
         self.world().answers.push_back(answer);
+    }
+
+    /// Programs with these names let nobody but root look into them, and the kernel says only 15 letters of a name.
+    pub fn knows(&self, names: &[&str]) {
+        self.world().names = names.iter().map(|name| (*name).into()).collect();
     }
 
     pub fn asked(&self) -> Vec<Question> {
@@ -151,7 +157,15 @@ impl Fake {
         let reader = doma_who::Reader::default();
         let chain = reader.of_pidfd(who.as_fd());
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
-        crate::client::json(&Who::of(&chain, reader.unit(chain.first().pid)))
+        let mut who = Who::of(&chain, reader.unit(chain.first().pid));
+        let names = self.world().names.clone();
+        for program in who.programs.iter_mut().filter(|one| one.file.is_empty()) {
+            let mut fits = names.iter().filter(|name| name.starts_with(&program.name));
+            if let Some(name) = fits.next().filter(|_| program.name.len() == 15) {
+                program.name.clone_from(name);
+            }
+        }
+        crate::client::json(&who)
     }
 
     /// What a test has put in here.

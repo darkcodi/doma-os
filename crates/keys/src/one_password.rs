@@ -625,6 +625,12 @@ impl OnePassword {
         }
     }
 
+    /// A password from here may take the place of the one at 1Password.
+    pub fn may_change(&self) -> bool {
+        let app = self.app.as_ref();
+        app.is_none_or(|app| app.changes == Changes::All)
+    }
+
     /// The vault that gets a login that is new here.
     pub fn vault_for_new(&self) -> Option<&Vault> {
         self.vaults.iter().find(|vault| vault.takes_new)
@@ -728,6 +734,8 @@ pub struct Preview {
     pub same: usize,
     /// On both sides, and something comes from 1Password. What was here goes into **Earlier values**.
     pub different: usize,
+    /// On both sides, and what is here is newer or missing there. 1Password gets it once Doma may change logins there ([`Changes`]).
+    pub newer: usize,
     /// Deleted here some time ago, and still at 1Password. They go into its archive.
     pub put_away: usize,
     /// From a file of 1Password, and deleted there since. They stay here and don't go there again.

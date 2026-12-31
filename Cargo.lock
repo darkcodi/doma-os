@@ -2099,8 +2099,10 @@ dependencies = [
  "doma-addon-signing",
  "doma-guard",
  "doma-keys",
+ "doma-keys-1password",
  "doma-keys-service",
  "doma-log",
+ "doma-one-password",
  "doma-screens",
  "doma-who",
  "hmac",
@@ -2112,6 +2114,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "tokio",
  "zeroize",
 ]
 
