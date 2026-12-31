@@ -25,8 +25,8 @@ builtins.hashString "sha256" (
     menu = tree ../../crates/boot-menu;
     splash = tree ../../crates/splash;
     artwork = tree ../../crates/look/assets;
-    cargo = file ../../Cargo.toml;
-    lock = file ../../Cargo.lock;
+    cargo = import ./boot-cargo.nix ../..;
+    config = if builtins.pathExists ../../.cargo then tree ../../.cargo else { };
     rust = file ../../rust-toolchain.toml;
   }
 )
