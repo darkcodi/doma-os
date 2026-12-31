@@ -230,11 +230,8 @@ pub fn beside(from: &Path, words: &str) -> Option<PathBuf> {
     for part in from.join(words).components() {
         match part {
             std::path::Component::Normal(name) => out.push(name),
-            std::path::Component::ParentDir => {
-                if !out.pop() {
-                    return None;
-                }
-            }
+            // Goes up one folder. Above the project there is none.
+            std::path::Component::ParentDir if !out.pop() => return None,
             _ => {}
         }
     }
