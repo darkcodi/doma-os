@@ -93,8 +93,8 @@ pub fn test() {
     let wallpaper = id("desktop.wallpaper").is("value", "doma:harbor");
     shows("desktop", wallpaper);
     shortcut_opens_the_app();
-    first_start_is_ready();
-    click("ask", id("ask.start"));
+    // It is new here. What an app may do in a room is in `rooms.rs`.
+    allow_everything();
     wait_for_window("foot");
     photo("02-restored");
 }
