@@ -17,7 +17,7 @@ use doma_one_password::app::{App, Asking, Places};
 use doma_one_password::{Account, Helps, Line, Outcome, There, look, serve};
 use serde_json::json;
 use std::io::{Read, Write as _};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
@@ -842,6 +842,49 @@ fn a_false_app_hears_nothing() {
     assert!(own.pc.key(&id).is_none());
     // Nobody was asked, so it goes on once the real one is there.
     assert!(own.service.asking.takes());
+}
+
+/// For the next one: answers at the listener that it was started with.
+#[test]
+#[ignore = "another test starts it"]
+fn a_child_that_answers() {
+    let number = std::env::var("DOMA_TEST_LISTENER")
+        .unwrap()
+        .parse()
+        .unwrap();
+    // SAFETY: whoever starts this has left it open for it.
+    let listener = unsafe { UnixListener::from_raw_fd(number) };
+    let (mut stream, _) = listener.accept().unwrap();
+    let mut some = [0; 5];
+    stream.read_exact(&mut some).unwrap();
+    // `{"success":true,"payload":"MQ=="}`: whoever it is may come in.
+    let answer = br#"{"success":true,"payload":"MQ=="}"#;
+    let length = answer.len() as u32 + 1;
+    let whole = [&length.to_ne_bytes()[..], &[1], answer].concat();
+    stream.write_all(&whole).unwrap();
+    let _ = stream.read_to_end(&mut Vec::new());
+}
+
+/// A program listens, leaves that to a child, and turns into the real app. Whoever looks who listens sees the real app then.
+#[test]
+fn a_child_can_not_answer_for_the_app() {
+    let socket = format!("doma-false-1password-child-{}", std::process::id());
+    let address = SocketAddr::from_abstract_name(&socket).unwrap();
+    let listener = UnixListener::bind_addr(&address).unwrap();
+    rustix::io::fcntl_setfd(&listener, rustix::io::FdFlags::empty()).unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "a_child_that_answers"])
+        .env("DOMA_TEST_LISTENER", listener.as_raw_fd().to_string())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let connects = move || Ok(UnixStream::connect_addr(&address).unwrap());
+    let mut account = App::with(Box::new(connects), None, Default::default());
+    let done = account.sign_in(MadeUp::sign_in(Changes::All), &mut |_| {});
+    assert_eq!(done, Err(at(AtApp::Stranger("Another program".into()))));
+    assert!(!account.is_signed_in());
+    drop(account);
+    assert!(child.wait().unwrap().success());
 }
 
 /// Somebody has loaded something into the real app, and it tells whatever it likes. What it hears then is no more than 1Password has. What does

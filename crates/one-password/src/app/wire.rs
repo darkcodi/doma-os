@@ -3,6 +3,7 @@
 //! A message goes in pieces. Each has four bytes with its length, one byte that says whether more follow, and at most 499,999 bytes of the
 //! message. **Whoever answers can be anybody,** so nothing here believes a length, and nothing waits without an end.
 
+use doma_keys::door::{Heard, Peer};
 use rustix::event::{PollFd, PollFlags, poll};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsFd;
@@ -26,6 +27,8 @@ pub(super) enum Ended {
     Silent,
     /// Whoever wanted it doesn't any more.
     Stopped,
+    /// Another process answers than the one that listens.
+    Stranger,
     Nonsense,
 }
 
@@ -69,13 +72,16 @@ impl Call<'_> {
         }
     }
 
-    fn fill(&mut self, mut into: &mut [u8]) -> Result<(), Ended> {
+    fn fill(&mut self, from: &Peer, mut into: &mut [u8]) -> Result<(), Ended> {
         while !into.is_empty() {
             self.ready(PollFlags::IN)?;
-            match (&self.stream).read(into) {
+            match Heard::new(&self.stream, from).read(into) {
                 Ok(0) => return Err(Ended::HungUp),
                 Ok(got) => into = &mut into[got..],
                 Err(why) if is_nothing(why.kind()) => {}
+                Err(why) if why.kind() == ErrorKind::PermissionDenied => {
+                    return Err(Ended::Stranger);
+                }
                 Err(_) => return Err(Ended::HungUp),
             }
         }
@@ -95,26 +101,30 @@ impl Call<'_> {
     }
 
     /// Says this and hears the answer.
+    ///
+    /// The guard has looked at the process that listens. **That isn't always who answers:** a bad program can listen, leave that to a child, and turn into
+    /// the real app with `exec`. So the kernel has to say for each piece that it comes from the one that was looked at. What was said by then is lost
+    /// to such a child, so everything begins with a request that has no secret in it.
     pub fn ask(mut self, message: &[u8]) -> Result<Zeroizing<Vec<u8>>, Ended> {
-        self.stream
-            .set_nonblocking(true)
-            .map_err(|_| Ended::HungUp)?;
+        let gone = |_| Ended::HungUp;
+        self.stream.set_nonblocking(true).map_err(gone)?;
+        let from = Peer::of(&self.stream).map_err(gone)?;
         let mut pieces = message.chunks(PIECE).peekable();
         while let Some(piece) = pieces.next() {
             let is_last = pieces.peek().is_none();
             self.put(&head(piece.len(), is_last))?;
             self.put(piece)?;
         }
-        self.hear()
+        self.hear(&from)
     }
 
-    fn hear(&mut self) -> Result<Zeroizing<Vec<u8>>, Ended> {
+    fn hear(&mut self, from: &Peer) -> Result<Zeroizing<Vec<u8>>, Ended> {
         // Each stays where it is until all are there. A buffer that grows would leave copies behind.
         let mut pieces: Vec<Zeroizing<Vec<u8>>> = Vec::new();
         let mut all = 0;
         loop {
             let mut head = [0; 5];
-            self.fill(&mut head)?;
+            self.fill(from, &mut head)?;
             let [a, b, c, d, more] = head;
             let length = u32::from_ne_bytes([a, b, c, d]) as usize;
             let length = length.checked_sub(1).ok_or(Ended::Nonsense)?;
@@ -124,7 +134,7 @@ impl Call<'_> {
                 return Err(Ended::Nonsense);
             }
             let mut piece = Zeroizing::new(vec![0; length]);
-            self.fill(&mut piece)?;
+            self.fill(from, &mut piece)?;
             pieces.push(piece);
             match more {
                 LAST => break,

@@ -187,6 +187,7 @@ impl<'a> Client<'a> {
             Ended::Stopped => Failed::Trouble(Trouble::Stopped),
             Ended::Silent => at_app(AtApp::Silent),
             Ended::HungUp => at_app(AtApp::HungUp),
+            Ended::Stranger => at_app(AtApp::Stranger("Another program".into())),
             Ended::Nonsense => at_app(AtApp::NotUnderstood),
         })?;
         let answer: Answer = serde_json::from_slice(&answer).map_err(not_understood)?;

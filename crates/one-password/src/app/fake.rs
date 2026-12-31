@@ -1,9 +1,8 @@
 //! A made-up app of 1Password, with an account in memory. **Tests use nothing else,** because the real one would ask the owner. It listens at a name
 //! that comes from the test, so it never meets the real one or that of another test.
 //!
-//! It does what its documentation, the issues of its library and the people who use it say about the real one, with everything that is a
-//! nuisance: no version in a list, an archive that nobody can read, a card that can't be changed, digits that are others each time. What
-//! nobody knows is in `docs/DOMA_KEYS.md`.
+//! It does what the documentation of the real one and the people who use it say: no version in a list, an archive that nobody can read, a card that
+//! can't be changed, digits that are others each time. What nobody knows yet is in `docs/STATUS.md`.
 
 use super::client::{Connects, Times};
 use super::items::{list, text};
