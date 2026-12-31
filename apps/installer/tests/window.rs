@@ -813,3 +813,39 @@ fn time_zone_comes_from_the_computer_being_restored() {
     app.click(ids::BACK);
     assert!(app.node(ids::ZONE_PLACE).name.starts_with("London"));
 }
+
+/// After everything was lost: the paper with the 24 words opens the repository and brings the entries of Doma Keys.
+#[test]
+fn the_paper_brings_everything_back() {
+    let (mut app, _) = open(quick("repository"));
+    to_the_versions(&mut app);
+    look(&mut app, "80-without-words");
+    assert!(!app.has(ids::REPOSITORY_KEYS));
+    fill(&mut app, ids::REPOSITORY_WORDS, "harbor lamp");
+    app.press("Return");
+    app.wait();
+    let said = app.node(ids::REPOSITORY_KEYS).name.clone();
+    assert!(said.contains("another paper"), "{said}");
+    look(&mut app, "81-other-words");
+    fill(&mut app, ids::REPOSITORY_WORDS, fake::RECOVERY_KEY);
+    app.click(ids::REPOSITORY_CONNECT);
+    app.wait();
+    let said = app.node(ids::REPOSITORY_KEYS).name.clone();
+    assert_eq!(
+        said,
+        "431 entries, last changed on 29 December 18:05 by maple. They are for maple and thinkpad, and for this computer from now on."
+    );
+    assert_eq!(app.node(ids::REPOSITORY_BRING).checked, Some(true));
+    look(&mut app, "82-words");
+    next(&mut app);
+    app.click(ids::COMPUTER_REPLACE);
+    app.click(&ids::computer("desktop"));
+    next(&mut app);
+    passwords(&mut app);
+    next(&mut app);
+    app.wait();
+    next(&mut app);
+    // The same words have opened the secrets.
+    assert!(app.node(ids::SECRETS_STATE).name.contains("Open."));
+    look(&mut app, "83-open");
+}

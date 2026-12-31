@@ -166,7 +166,7 @@ When a program such as Claude Code wants to use something from [Doma Keys](DOMA_
 
 When a website wants a [passkey](DOMA_KEYS.md#passkeys) from Doma Keys, or wants to make one, this window opens in front of Firefox.
 
-<img src="images/passkey.png" width="438" alt="The window Passkey: Make a passkey for shop.example? Below are the account sam@example.org and the buttons Make passkey, Use a security key and Cancel">
+<img src="images/passkey.png" width="438" alt="The window Passkey: Make a passkey for shop.example? Below are the account sam and the buttons Make passkey, Use a security key and Cancel">
 
 - **The bold sentence has the site,** as Firefox says it: *Sign in at shop.example?*, *Which passkey for shop.example?*, *Make a passkey for shop.example?* Only the name of the account comes from the page.
 - **Several accounts** are a list, the last used one first. A double-click signs in.

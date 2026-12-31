@@ -1,0 +1,60 @@
+# The window about a passkey, with made-up keys. `services/keys-firefox/examples/try.sh` has the real one, with Firefox and a website.
+schema = 1
+title = "A page gets a passkey only after a click in a window of Doma"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish passkey make; do :; done"]
+
+[[step]]
+do = "wait"
+target = { window = "keys-desk", id = "ask.text" }
+until = { name = "Make a passkey for shop.example?" }
+timeout-ms = 20000
+
+# Whoever was typing when it came has answered nothing.
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "keys-desk", id = "passkey.yes" }
+until = { disabled = false }
+timeout-ms = 5000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { window = "keys-desk", id = "passkey.yes" }
+until = { gone = true }
+timeout-ms = 5000
+
+# Another question, and somebody closes it.
+[[step]]
+do = "run"
+command = ["doma-fake", "keys-wish", "passkey", "use"]
+
+[[step]]
+do = "wait"
+target = { window = "keys-desk", id = "ask.text" }
+until = { name = "Which passkey for shop.example?" }
+timeout-ms = 5000
+
+[[step]]
+do = "press"
+keys = "Escape"
+
+[[step]]
+do = "wait"
+target = { window = "keys-desk", id = "ask.text" }
+until = { gone = true }
+timeout-ms = 5000

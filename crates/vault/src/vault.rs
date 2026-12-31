@@ -473,9 +473,26 @@ impl Vault {
             if !is_entry(&path) {
                 return Err(Error::Other("This isn't the name of an entry.".into()));
             }
+            self.can_change(&path)?;
             new.push(self.kept(path, entry)?);
         }
         self.put_kept(new)
+    }
+
+    /// What this Doma can't read, it can't change either without losing something.
+    fn can_change(&self, name: &str) -> Result<()> {
+        if self.newer.contains_key(name) {
+            return Err(Error::Other(
+                "A newer Doma has changed this entry on another computer. Update this one first."
+                    .into(),
+            ));
+        }
+        if self.unreadable.contains(name) {
+            return Err(Error::Other(
+                "This entry can't be read here. Your other computer or an encrypted copy brings it back.".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Changes an entry. The closure gets the time that this change has.
@@ -485,6 +502,7 @@ impl Vault {
         now: u64,
         change: impl FnOnce(&mut Entry, Stamp),
     ) -> Result<()> {
+        self.can_change(name)?;
         let mut entry = self.get(name).ok_or(Error::Gone)?.clone();
         let at = entry.next(now, &self.computer);
         change(&mut entry, at);

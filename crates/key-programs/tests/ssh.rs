@@ -254,6 +254,22 @@ fn an_entry_says_what_its_key_says() {
     tidy(&mut token).unwrap();
 }
 
+/// `ssh-add` can be any program.
+#[test]
+fn a_key_with_numbers_of_any_length_costs_nothing() {
+    use doma_key_programs::wire::Reader;
+    let begin = std::time::Instant::now();
+    for length in [0, 1, 2101, 60_000] {
+        let number = vec![0xff; length];
+        let parts = (0..6).fold(Writer::default().string(b"ssh-rsa"), |all, _| {
+            all.string(&number)
+        });
+        let whole = parts.string(b"name").0;
+        assert!(Key::read(&mut Reader::new(&whole)).is_none(), "{length}");
+    }
+    assert!(begin.elapsed().as_secs() < 20);
+}
+
 #[test]
 fn another_computer_is_told_from_this_one() {
     let place = Place::new();
