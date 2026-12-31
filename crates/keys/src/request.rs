@@ -404,6 +404,9 @@ pub enum Reply {
         /// The owner has deleted them here, so they stay deleted.
         #[serde(default)]
         deleted: usize,
+        /// So many entries of an encrypted copy don't open. They are damaged, or from a newer Doma.
+        #[serde(default)]
+        unread: usize,
     },
     Leaks(Vec<String>),
     Exported {

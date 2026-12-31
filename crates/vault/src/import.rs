@@ -25,6 +25,8 @@ pub struct Imported {
     pub same: usize,
     /// The owner has deleted these here, so they stay deleted.
     pub deleted: usize,
+    /// So many entries of an encrypted copy don't open.
+    pub unread: usize,
     /// The names of the changed ones.
     pub touched: Vec<String>,
 }

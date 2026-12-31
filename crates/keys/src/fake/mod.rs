@@ -37,7 +37,7 @@ use std::time::Duration;
 /// What opens it.
 pub const PASSWORD: &str = "amber";
 
-/// What an encrypted copy of this one is.
+/// What an encrypted copy of this one is. Each letter behind it is an entry that doesn't open.
 const SEALED_COPY: &[u8] = b"DOMA KEYS COPY 1\nmade-up";
 
 /// One value, since when, and from which computer. `None` if the field was taken away.
@@ -1238,22 +1238,24 @@ impl Core for Fake {
                     changed,
                     same,
                     deleted,
+                    unread: 0,
                 });
             }
             Request::BringCopy { file, words } => {
                 if words.reveal().split_whitespace().count() != 24 {
                     return Err(Refusal::WrongWords);
                 }
-                if file.0 != SEALED_COPY {
+                let Some(damage) = file.0.strip_prefix(SEALED_COPY) else {
                     let why = "This isn't an encrypted copy of Doma Keys.";
                     return Err(Refusal::Other(why.into()));
-                }
+                };
                 let same = world.items.len();
                 return Ok(Reply::Imported {
                     new: 0,
                     changed: 0,
                     same,
                     deleted: 0,
+                    unread: damage.len(),
                 });
             }
             Request::Export { how } => {

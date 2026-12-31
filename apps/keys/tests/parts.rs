@@ -420,6 +420,25 @@ fn an_encrypted_copy_comes_back_with_the_words() {
         back.all_words("import")
             .contains("Everything was here already")
     );
+
+    // The drive has damaged a part of it.
+    let mut bad = std::fs::read(&copy).unwrap();
+    bad.push(b'!');
+    std::fs::write(&copy, bad).unwrap();
+    let mut back = self::stage(stage.keys.clone(), import::open);
+    back.picks("import.choose", &copy);
+    back.app.click("import.next");
+    back.app.wait();
+    back.app.click("import.secret");
+    back.app.type_text(&["amber"; 24].join(" "));
+    back.app.click("import.next");
+    back.app.wait();
+    let words = back.all_words("import");
+    assert!(
+        words.contains("1 entry of this copy doesn't open."),
+        "{words}"
+    );
+    assert!(words.contains("Nothing new came in"), "{words}");
 }
 
 #[test]

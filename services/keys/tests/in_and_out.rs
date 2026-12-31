@@ -37,6 +37,7 @@ fn imported(new: usize, same: usize, deleted: usize) -> Reply {
         changed: 0,
         same,
         deleted,
+        unread: 0,
     }
 }
 

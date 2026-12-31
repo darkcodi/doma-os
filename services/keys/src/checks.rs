@@ -210,6 +210,7 @@ fn import(open: &mut Open, entries: &[NewEntry], now: Timestamp) -> Result<Reply
         changed: done.changed,
         same: done.same,
         deleted: done.deleted,
+        unread: done.unread,
     })
 }
 
@@ -267,6 +268,7 @@ pub(crate) mod tests {
             changed,
             same,
             deleted,
+            ..
         } = reply
         else {
             panic!("{reply:?}")
