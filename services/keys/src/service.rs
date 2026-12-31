@@ -1065,6 +1065,10 @@ impl Service {
             Some(Key::new(main))
         });
         let mut inside = self.inside();
+        // Somebody has opened it another way in this moment.
+        if inside.people.is_some() {
+            return Ok(());
+        }
         let main = match main {
             Some(main) => main,
             None => self.begin_with_the_set(&mut inside, &words, sealed.is_some())?,
@@ -1100,15 +1104,9 @@ impl Service {
             }
             Err(_) => return Err(Refusal::WrongWords),
         }
-        let aside = self.disk.put_aside(Timestamp::now().as_second());
-        let aside = aside.map_err(odd)?;
+        let now = Timestamp::now().as_second();
+        let aside = self.disk.put_aside(now, Some(SET)).map_err(odd)?;
         tracing::info!("What no key opens any more is in {}", aside.display());
-        for (path, file) in &files {
-            let path = self.disk.path(SET).join(path);
-            let folder = path.parent().unwrap_or(self.disk.folder());
-            std::fs::create_dir_all(folder).map_err(odd)?;
-            disk::write(&path, file).map_err(odd)?;
-        }
         inside.saved = None;
         inside.slots = Slots::default();
         inside.last = Slots::default();
@@ -1123,9 +1121,15 @@ impl Service {
         let _one = self.trying.lock().unwrap_or_else(PoisonError::into_inner);
         let typed = {
             let mut inside = self.inside();
+            // The owner can have answered minutes later, and somebody has typed the password from before meanwhile.
+            if !inside.is_stuck() {
+                let why =
+                    "Your password opens Doma Keys again, so everything has stayed as it was.";
+                return Err(Refusal::Other(why.into()));
+            }
             inside.saved = None;
             inside.away = Away::default();
-            let aside = self.disk.put_aside(Timestamp::now().as_second());
+            let aside = self.disk.put_aside(Timestamp::now().as_second(), None);
             let aside = aside.map_err(|e| Refusal::Other(disk::why(&e)))?;
             tracing::info!("What nobody could open is in {}", aside.display());
             inside.slots = Slots::default();
@@ -1218,6 +1222,11 @@ impl Inside {
             Some(_) => State::Open,
             None => self.rest,
         }
+    }
+
+    /// Also while somebody else tries a password.
+    fn is_stuck(&self) -> bool {
+        matches!(self.state_after(), State::OtherPassword | State::Damaged)
     }
 
     pub(crate) fn status(&self, computer: &str) -> Status {

@@ -797,3 +797,68 @@ fn whoever_signs_in_without_a_password_is_asked_for_it_once() {
     sign_in(&service, "amber");
     says_nothing(core(&service).desk(Vec::new()));
 }
+
+fn put_aside(computer: &Pc) -> Vec<std::path::PathBuf> {
+    let files = fs::read_dir(computer.path("")).unwrap().flatten();
+    let aside = files.filter(|file| file.file_name().to_string_lossy().starts_with("before-"));
+    aside.map(|file| file.path()).collect()
+}
+
+/// The question about **Start anew** can be open for minutes, and somebody remembers the old password meanwhile.
+#[test]
+fn what_is_open_again_isnt_put_aside() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "horse"), State::OtherPassword);
+    assert_eq!(service.unlock(Typer::Window, b"amber"), State::Open);
+    // Only now comes the yes.
+    let late = core(&service).more(&who(Role::Window), Request::StartAnew);
+    assert!(matches!(late, Err(Refusal::Other(_))), "{late:?}");
+    assert_eq!(put_aside(&computer), Vec::<std::path::PathBuf>::new());
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+    // The same in the moment when the screen is locked again. The old password opens it, so nothing is lost here.
+    service.lock();
+    let late = core(&service).more(&who(Role::Window), Request::StartAnew);
+    assert!(matches!(late, Err(Refusal::Other(_))), "{late:?}");
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+}
+
+/// A full disk or a power cut in the middle must not leave an empty folder. The next sign-in would take that for a new computer, and the words
+/// would find nothing any more.
+#[test]
+fn words_that_come_to_a_full_disk_open_it_once_there_is_room() {
+    let mut computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let id = put_in(&service, login(SECRET));
+    let words = Secret::from(doma_vault::RecoveryKey::generate().words());
+    let typed = |service: &_| {
+        let words = words.clone();
+        ask(service, Role::Window, Request::Words { words })
+    };
+    assert_eq!(typed(&service), Ok(Reply::Done));
+    for name in ["slots.json", "slots.last.json", "for-the-words"] {
+        fs::remove_file(computer.path(name)).unwrap();
+    }
+    // It can be moved and not written, as everything on a full disk: while it is written, its name is too long.
+    let odd = format!("set/entries/{}", "x".repeat(253));
+    fs::write(computer.path(&odd), "").unwrap();
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Damaged);
+    assert!(matches!(typed(&service), Err(Refusal::Other(_))));
+    assert_eq!(put_aside(&computer), Vec::<std::path::PathBuf>::new());
+
+    let service = computer.restarts();
+    assert_eq!(sign_in(&service, "amber"), State::Damaged, "it isn't new");
+    fs::remove_file(computer.path(&odd)).unwrap();
+    assert_eq!(typed(&service), Ok(Reply::Done));
+    assert_eq!(show(&service, &id, field::PASSWORD).unwrap(), SECRET);
+    // What was there is beside it all the same.
+    let aside = put_aside(&computer);
+    assert!(aside.len() == 1 && aside[0].join("set/entries").exists());
+}

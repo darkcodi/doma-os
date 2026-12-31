@@ -71,6 +71,15 @@ pub fn files(folder: &Path) -> io::Result<BTreeMap<String, Vec<u8>>> {
     Ok(all)
 }
 
+fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    for (name, bytes) in files(from)? {
+        let path = to.join(name);
+        fs::create_dir_all(path.parent().unwrap_or(to))?;
+        write(&path, &bytes)?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct Disk {
     folder: PathBuf,
@@ -154,14 +163,25 @@ impl Disk {
 
     /// Puts everything into a folder of its own and deletes nothing. After a power cut in the middle, the rest is still here, and the next
     /// time puts that aside, too.
-    pub fn put_aside(&self, seconds: i64) -> io::Result<PathBuf> {
+    ///
+    /// The folder `stays` is only copied, before anything else moves. **It never leaves its place,** because without it this one would look
+    /// as if nobody had ever had anything in here.
+    pub fn put_aside(&self, seconds: i64, stays: Option<&str>) -> io::Result<PathBuf> {
         let aside = (0..)
             .map(|more| self.path(&format!("{ASIDE}{}", seconds + more)))
             .find(|path| !path.exists())
             .ok_or(ErrorKind::AlreadyExists)?;
         fs::create_dir(&aside)?;
+        if let Some(stays) = stays
+            && let Err(e) = copy(&self.path(stays), &aside.join(stays))
+        {
+            // The disk is full, for example. Nothing has moved yet, and this is only half a copy.
+            let _ = fs::remove_dir_all(&aside);
+            return Err(e);
+        }
         // What opens it goes last. Without the rest beside it, it would open nothing.
         let mut names = self.names()?;
+        names.retain(|path| path.file_name() != stays.map(OsStr::new));
         names.sort_by_key(|path| path.file_name() == Some(OsStr::new("slots.json")));
         for path in names {
             fs::rename(&path, aside.join(path.file_name().unwrap_or_default()))?;
@@ -201,12 +221,39 @@ mod tests {
         disk.write("slots.json", b"{}").unwrap();
         assert!(!disk.path("slots.json.new").exists());
 
-        let aside = disk.put_aside(7).unwrap();
+        let aside = disk.put_aside(7, None).unwrap();
         assert!(disk.is_untouched().unwrap());
         assert_eq!(fs::read(aside.join("apps/0123")).unwrap(), b"sealed");
         assert_eq!(fs::read(aside.join("slots.json")).unwrap(), b"{}");
         disk.write("slots.json", b"again").unwrap();
-        assert_ne!(disk.put_aside(7).unwrap(), aside, "it never writes over it");
+        assert_ne!(
+            disk.put_aside(7, None).unwrap(),
+            aside,
+            "it never writes over it"
+        );
+    }
+
+    #[test]
+    fn what_stays_is_copied_whole_before_anything_moves() {
+        let folder = tempfile::tempdir().unwrap();
+        let disk = Disk::at(folder.path()).unwrap();
+        fs::create_dir_all(disk.path("set/entries/0")).unwrap();
+        fs::write(disk.path("set/entries/0/12"), "sealed").unwrap();
+        fs::write(disk.path("slots.json"), "cut off").unwrap();
+        // A name that is longer than a name can be with what `write` adds to it, so the copy fails in the middle, as on a full disk.
+        let odd = disk.path(&format!("set/entries/{}", "x".repeat(253)));
+        fs::write(&odd, "").unwrap();
+        assert!(disk.put_aside(7, Some("set")).is_err());
+        assert!(!disk.path("before-7").exists());
+        assert_eq!(fs::read(disk.path("slots.json")).unwrap(), b"cut off");
+
+        fs::remove_file(odd).unwrap();
+        let aside = disk.put_aside(7, Some("set")).unwrap();
+        for set in [disk.path("set"), aside.join("set")] {
+            assert_eq!(fs::read(set.join("entries/0/12")).unwrap(), b"sealed");
+        }
+        assert!(!disk.path("slots.json").exists() && aside.join("slots.json").exists());
+        assert!(!disk.is_untouched().unwrap());
     }
 
     #[test]

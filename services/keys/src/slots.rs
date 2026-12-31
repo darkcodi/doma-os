@@ -189,13 +189,6 @@ impl Stretched {
             key,
         })
     }
-
-    /// Whether this is the same password.
-    pub fn is(&self, password: &[u8]) -> bool {
-        self.cost
-            .stretch(password)
-            .is_some_and(|key| key == self.key)
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -336,7 +329,6 @@ mod tests {
         let key = Key::new(random());
         let typed = Stretched::new(b"new");
         let again = Stretched::from_bytes(&typed.to_bytes()).unwrap();
-        assert!(again.is(b"new") && !again.is(b"old"));
         let mut slots = slots(&key, &[("old", "monday")]);
         slots.add(&again, &key, "monday");
         // Written down at the second try, after the disk was full. The one before still opens it.
