@@ -33,17 +33,20 @@ use watch::Watch;
 pub const SHEETS: [&str; 2] = ["userChrome.css", "userContent.css"];
 
 /// Where Firefox may have its profiles: in new homes, and in those from before Firefox 147.
-pub fn places(home: &Path, config: Option<PathBuf>) -> [PathBuf; 4] {
+pub fn places(home: &Path, config: Option<PathBuf>) -> Vec<PathBuf> {
     let config = config.filter(|folder| folder.is_absolute());
     let config = config.unwrap_or_else(|| home.join(".config"));
-    // Isolated, it has a home folder of its own (`services/room`).
-    let own = home.join(profiles::ROOM);
-    [
+    let mut places = vec![
         config.join("mozilla/firefox"),
         home.join(".mozilla/firefox"),
-        own.join(".config/mozilla/firefox"),
-        own.join(".mozilla/firefox"),
-    ]
+    ];
+    // Isolated, it has a home folder of its own (`services/room`).
+    for room in profiles::ROOMS {
+        let own = home.join(room);
+        places.push(own.join(".config/mozilla/firefox"));
+        places.push(own.join(".mozilla/firefox"));
+    }
+    places
 }
 
 /// Gives all profiles in these places the style sheets from the folder `sheets`, also those that come until nothing has
@@ -108,7 +111,7 @@ impl Dresser<'_> {
     /// In the home folder that this place is in.
     fn link_keys(&mut self, place: &Path) {
         let Some((own, keys)) = self.keys else { return };
-        let room = place.ancestors().find(|at| at.ends_with(profiles::ROOM));
+        let room = profiles::room(place);
         let home = room.unwrap_or(own);
         let name = home.display();
         match messenger::link(home, room.is_some(), keys) {
