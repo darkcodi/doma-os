@@ -733,6 +733,31 @@ fn a_changed_password_needs_a_click_that_no_program_can_make() {
     assert!(is("a new one"));
 }
 
+/// The balloon goes over the session bus, where every program can read it, and every program can start a Firefox that says it was at a bank.
+#[test]
+fn the_balloon_names_nobody_whom_the_page_hasnt_named() {
+    let firefox = firefox();
+    let bank = NewEntry::login("Bank", "https://bank.example", "sam-1234", "y".into());
+    firefox.keys.add(bank);
+    firefox.keys.will_click(Some(0));
+    firefox.keys.will_click(None);
+    firefox.signs_in("https://bank.example", 2, "", "a guess");
+    let offers = firefox.offers(2);
+    assert_eq!(whats(&offers[0])[0], Replace);
+    assert_eq!(offers[0].user, "");
+    // The list on the desktop is only for whoever looks at it.
+    assert_eq!(
+        offers[1].choices[0].words().unwrap(),
+        "Replace the password of sam-1234"
+    );
+    // This is a balloon, too.
+    firefox.until(|| firefox.keys.said_not_saved().len() == 1);
+    assert_eq!(
+        firefox.keys.said_not_saved()[0],
+        "bank.example isn't changed in Doma Keys. Firefox has to be in front for that."
+    );
+}
+
 #[test]
 fn nobody_can_try_passwords() {
     let firefox = firefox();

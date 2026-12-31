@@ -1,12 +1,12 @@
 //! `os.doma.Guard1` on the system bus. Anybody can call it, so each method says who may.
 
-use crate::guard::{Guard, is_an_app_of_the_owner, is_of_the_system};
+use crate::guard::{Guard, describe};
 
 use crate::look;
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
 use doma_guard::proof::Connection;
-use doma_guard::{Entry, Kind, Question, Who};
+use doma_guard::{Entry, Kind, Question};
 use doma_starts::shells::sentence;
 use std::os::fd::AsFd;
 use std::sync::Arc;
@@ -126,10 +126,7 @@ impl Interface {
         let chain = reader.of_pidfd(who.as_fd());
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
         let unit = reader.unit(chain.first().pid);
-        let mut who = Who::of(&chain, unit);
-        for (program, own) in who.programs.iter_mut().zip(&chain.programs) {
-            program.of_system = is_of_the_system(own) || is_an_app_of_the_owner(own);
-        }
+        let mut who = describe(&chain, unit);
         let changes = self.guard.changes(&chain).await;
         if !changes.is_empty() {
             who.has_changed(sentence(&changes));

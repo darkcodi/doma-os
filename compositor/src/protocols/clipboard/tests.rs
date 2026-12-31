@@ -343,3 +343,25 @@ fn a_window_kept_by_the_old_proxy_can_still_copy_after_an_update() {
     thread.join().unwrap();
     new_thread.join().unwrap();
 }
+
+/// Every program of the owner can come through the door for the parts. A password that somebody has copied out of Doma Keys must not be there for
+/// whoever looks, and neither may a picture of the window in which it shows.
+#[test]
+fn a_stranger_at_the_door_of_the_parts_reads_no_clipboard_and_sees_no_screen() {
+    const LOOKS: [&str; 5] = [
+        "ext_data_control_manager_v1",
+        "ext_foreign_toplevel_list_v1",
+        "ext_output_image_capture_source_manager_v1",
+        "ext_foreign_toplevel_image_capture_source_manager_v1",
+        "ext_image_copy_capture_manager_v1",
+    ];
+    let session = Session::with(&["800x600"], |_| {});
+    for sees in [false, true] {
+        session.call(move |state| {
+            state.sees_the_screen = if sees { |_| true } else { |_| false };
+        });
+        let app = App::connect(&session.shell_socket());
+        assert!(app.has_global("zwlr_layer_shell_v1"));
+        assert_eq!(LOOKS.map(|name| app.has_global(name)), [sees; 5]);
+    }
+}

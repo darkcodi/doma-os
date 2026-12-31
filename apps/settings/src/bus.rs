@@ -179,12 +179,19 @@ fn done<T>(_: T) -> Result<(), Fault> {
     Ok(())
 }
 
-/// Something secret for the other side to read once. It never passes the bus itself.
+/// Something for the other side to read once. Its text isn't in the message, and whoever listens on the bus could still read it: see [`aside`].
 fn secret(text: &str) -> zbus::Result<OwnedFd> {
     let (reader, mut writer) = std::io::pipe()?;
     // Far less than a pipe holds, so this doesn't wait for a reader.
     writer.write_all(text.as_bytes())?;
     Ok(reader.into())
+}
+
+/// The 24 words. Every program of the owner that listens on the bus gets a copy of each open file, and so of what is in a pipe. So only the place goes
+/// over the bus where the profile service hears them.
+fn aside(words: Zeroizing<String>) -> zbus::Result<OwnedFd> {
+    let is_it = |pid| doma_who::is_fellow_service(pid, "doma-profile-service");
+    secret(&doma_keys::aside::offer(words, is_it)?)
 }
 
 /// What an error on the bus means for the owner.
@@ -302,14 +309,14 @@ impl Service for Bus {
 
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()> {
         self.ask(
-            move |profile| async move { profile.set_recovery_key(secret(&words)?.into()).await },
+            move |profile| async move { profile.set_recovery_key(aside(words)?.into()).await },
             Ok,
         )
     }
 
     fn recover(&self, words: Zeroizing<String>) -> Answer<()> {
         self.ask(
-            move |profile| async move { profile.recover(secret(&words)?.into()).await },
+            move |profile| async move { profile.recover(aside(words)?.into()).await },
             Ok,
         )
     }
@@ -511,6 +518,13 @@ mod tests {
         text
     }
 
+    /// As the profile service does it.
+    fn heard(fd: zbus::Fd<'_>) -> Zeroizing<String> {
+        let place = read(fd).as_bytes().to_vec();
+        let words = doma_keys::aside::hear(Zeroizing::new(place)).unwrap();
+        Zeroizing::new(String::from_utf8(words.to_vec()).unwrap())
+    }
+
     #[zbus::interface(name = "os.doma.Profile1")]
     impl Profile {
         async fn setup(&self) -> Result<String, Error> {
@@ -539,11 +553,11 @@ mod tests {
             text(self.0.secrets().await)
         }
         async fn set_recovery_key(&self, words: zbus::Fd<'_>) -> Result<(), Error> {
-            let answer = self.0.set_recovery_key(read(words));
+            let answer = self.0.set_recovery_key(heard(words));
             answer.await.map_err(error)
         }
         async fn recover(&self, words: zbus::Fd<'_>) -> Result<(), Error> {
-            let answer = self.0.recover(read(words));
+            let answer = self.0.recover(heard(words));
             answer.await.map_err(error)
         }
         async fn git_state(&self) -> Result<String, Error> {
@@ -597,6 +611,49 @@ mod tests {
             .build()
             .await
             .unwrap()
+    }
+
+    /// Every program of the owner can listen on the bus, and gets a copy of each open file. It can look into a pipe without anybody noticing.
+    #[tokio::test]
+    async fn whoever_listens_on_the_bus_hears_no_words() {
+        let test = async {
+            let private = Private::start();
+            let service = zbus::connection::Builder::address(private.address.as_str());
+            // It hears what comes, and reads nothing. Otherwise the two would race.
+            let _service = service.name(PROFILE.bus);
+            let _service = _service.build().await.unwrap();
+            let listens = zbus::connection::Builder::address(private.address.as_str());
+            let listens = listens.build().await.unwrap();
+            let monitor = zbus::fdo::MonitoringProxy::new(&listens).await.unwrap();
+            monitor.become_monitor(&[], 0).await.unwrap();
+            let mut heard = zbus::MessageStream::from(&listens);
+            let bus = Bus::at(&private.address);
+            for wants in ["SetRecoveryKey", "Recover"] {
+                let words = Zeroizing::new("abandon ability able".to_string());
+                let asks = match wants {
+                    "Recover" => bus.recover(words),
+                    _ => bus.set_recovery_key(words),
+                };
+                let asks = tokio::spawn(asks);
+                let message = loop {
+                    let message = heard.next().await.unwrap().unwrap();
+                    let header = message.header();
+                    if header.member().is_some_and(|member| member == wants) {
+                        break message;
+                    }
+                };
+                let body = message.body();
+                let words: zbus::Fd<'_> = body.deserialize().unwrap();
+                let words = read(words);
+                assert!(
+                    words.starts_with("doma-aside:"),
+                    "{wants} says {}",
+                    words.as_str()
+                );
+                asks.abort();
+            }
+        };
+        tokio::time::timeout(DEADLINE, test).await.unwrap();
     }
 
     #[tokio::test]

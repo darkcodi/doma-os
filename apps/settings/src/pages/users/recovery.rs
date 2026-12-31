@@ -134,6 +134,10 @@ impl Recovery {
                 busy: false,
             }),
         };
+        if self.step.is_some() {
+            // Whoever has the words opens everything, and they are in here from now on.
+            doma_toolkit::leaves_no_copy();
+        }
         self.expected = self.step.as_ref().map(|_| self.status.clone());
     }
 
