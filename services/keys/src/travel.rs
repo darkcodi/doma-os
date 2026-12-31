@@ -6,12 +6,13 @@
 
 use crate::core::{Open, id};
 use crate::service::{now, refused};
+use doma_keys::Id;
 use doma_keys::{
     About, AtHost, Bytes, Computer, Files, GoneComputer, Hint, HostKey, Inside, Paper, Refusal,
     Reply, Request, Secret, Travel, Why,
 };
 use doma_vault::{Access, Asked, Notice, RecoveryKey, Set, Stamp};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -26,6 +27,8 @@ pub struct Carried {
     /// The owner wants to be let in without the words.
     pub asks: bool,
     pub hints: Vec<Hint>,
+    /// When this computer has last taken in everything that the repository had.
+    pub took: Option<Timestamp>,
 }
 
 fn time(milliseconds: u64) -> Option<Timestamp> {
@@ -195,6 +198,7 @@ fn exchange(open: &mut Open, there: doma_vault::Files, now: u64) -> Result<Reply
     if answer.is_none() {
         let notices = open.vault.take_in(&there, now).map_err(refused)?;
         note(open, notices);
+        open.here.travel.took = Some(Timestamp::now());
         tidy(open, now);
         answer = open.vault.to_send(&there, now).map_err(refused)?;
     }
@@ -219,10 +223,7 @@ fn note(open: &mut Open, notices: Vec<Notice>) {
             Notice::BecameOne {
                 name,
                 had_another: true,
-            } => Hint {
-                id: id(&name),
-                about: About::HadAnother,
-            },
+            } => had_another_hint(id(&name)),
             Notice::WentBack { .. }
             | Notice::NotWhole
             | Notice::Strange(_)
@@ -232,12 +233,43 @@ fn note(open: &mut Open, notices: Vec<Notice>) {
             },
             Notice::BecameOne { .. } | Notice::Removed | Notice::NotIn => continue,
         };
-        // It has happened again since somebody has ignored it.
-        open.here.ignored.retain(|ignored| *ignored != hint);
-        if !open.here.travel.hints.contains(&hint) {
-            open.here.travel.hints.push(hint);
-        }
+        notes_hint(open, hint);
     }
+}
+
+fn had_another_hint(id: Option<Id>) -> Hint {
+    Hint {
+        id,
+        about: About::HadAnother,
+    }
+}
+
+fn notes_hint(open: &mut Open, hint: Hint) {
+    // It has happened again since somebody has ignored it.
+    open.here.ignored.retain(|ignored| *ignored != hint);
+    if !open.here.travel.hints.contains(&hint) {
+        open.here.travel.hints.push(hint);
+    }
+}
+
+/// The same password was changed here and at 1Password. The one that lost is in **Earlier values**.
+pub(crate) fn had_another(open: &mut Open, id: &Id) {
+    notes_hint(open, had_another_hint(Some(id.clone())));
+}
+
+/// Whether other computers can know something that this one hasn't heard: there is a repository, and nobody has taken in what is there for an
+/// hour.
+pub(crate) fn is_behind(open: &Open, now: Timestamp) -> bool {
+    const LONG_AGO: SignedDuration = SignedDuration::from_mins(60);
+    let has_others = match status(open) {
+        // They are there, and nobody has let this one in yet.
+        Travel::Found { .. } => return true,
+        Travel::Together { .. } => true,
+        Travel::OnlyHere { why } => matches!(why, Why::MayNotSend | Why::NobodyKnows),
+        _ => false,
+    };
+    let took = open.here.travel.took;
+    has_others && took.is_none_or(|took| now.duration_since(took).abs() > LONG_AGO)
 }
 
 /// Lets go of what was deleted 30 days ago. After opening, and after each look.

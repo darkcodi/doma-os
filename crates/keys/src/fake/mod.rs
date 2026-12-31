@@ -194,10 +194,9 @@ struct World {
     clock: Option<Timestamp>,
     /// So many values are left until the minute is over.
     gives: Option<usize>,
-    /// Which values somebody has got: `shop: env/DATABASE_URL`.
     /// Every password that was in the list, also if its line was ignored.
     leaks: Vec<Hint>,
-    ignored: Vec<Hint>,
+    /// Which values somebody has got: `shop: env/DATABASE_URL`.
     revealed: Vec<String>,
     last: u128,
 }

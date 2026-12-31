@@ -9,7 +9,7 @@ use crate::service::{Inside, Service, Typer, now, refused};
 use crate::{checks, disk, one_password, travel};
 use doma_guard::Answer;
 use doma_key_programs::keys::Key as SshKey;
-use doma_keys::firefox::Offer;
+use doma_keys::firefox::{Choice, Offer, What};
 use doma_keys::{
     About, Asker, Code, Compared, Core, Details, Earlier, Event, Feed, Field, Hint, Id, Kept, Kind,
     NewEntry, OldFile, Refusal, Reply, Request, Role, Row, Run, Secret, Status, Travel, Use, Used,
@@ -88,10 +88,16 @@ impl Open {
         let kind = Kind::parse(&entry.kind);
         let get = |name: &str| entry.get(name);
         let made = time(&entry.made);
+        let there = one_password::common(entry);
         Some(Row {
             changed: since.map_or(made, time),
             deleted: entry.deleted().map(time),
             used: self.here.used.get(id.as_str()).cloned(),
+            put_away: there.state == doma_one_password::State::Archived,
+            vault: match there.state {
+                doma_one_password::State::There if there.item.is_some() => there.vault,
+                _ => String::new(),
+            },
             ..Row::of(id.clone(), &kind, &names, get, made)
         })
     }
@@ -355,6 +361,14 @@ impl Service {
     fn tell_change(&self) {
         self.tell_state();
         self.tell(&Event::Send);
+        self.one_password.has_changed();
+    }
+
+    /// Something has come from 1Password. **That is no reason to look there again,** and the other computers get it, too.
+    pub(crate) fn entries_have_come(&self) {
+        self.inside().has_changed();
+        self.tell_state();
+        self.tell(&Event::Send);
     }
 
     fn log(&self, by: &Asker, row: Option<&Row>, what: &Use) {
@@ -446,6 +460,7 @@ impl Service {
                 // Somebody is waiting at the other screen.
                 | Request::LetIn { .. }
         );
+        let is_from_others = matches!(request, Request::Exchange { .. });
         let reply = {
             let mut inside = self.inside();
             let reply = answer(inside.open()?, request)?;
@@ -457,8 +472,12 @@ impl Service {
             reply
         };
         self.tell_state();
+        if is_from_others {
+            self.one_password.others_have_come();
+        }
         if sends {
             self.tell(&Event::Send);
+            self.one_password.has_changed();
         }
         if looks {
             self.tell(&Event::Look);
@@ -890,7 +909,25 @@ impl Core for Service {
     }
 
     fn offer(&self, offer: Offer) -> Option<usize> {
+        let fits =
+            |choice: &Choice| matches!(choice.what, What::Login | What::Passkey | What::Code);
+        if !offer.place.is_balloon() && offer.choices.iter().any(fits) {
+            // What is on the phone can be newer.
+            self.one_password.at_field();
+        }
         self.desk.offer(offer)
+    }
+
+    fn looks_elsewhere(&self, _: &str) -> bool {
+        let looks = self.one_password.looks_for_field();
+        if looks {
+            self.tell(&Event::Status(Service::status(self)));
+        }
+        looks
+    }
+
+    fn link(&self, link: doma_keys::link::Link) {
+        self.one_password.link(link);
     }
 
     fn add_rows(&self, offer: u64, more: Vec<doma_keys::firefox::Choice>) {
