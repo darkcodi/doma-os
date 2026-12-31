@@ -237,7 +237,7 @@ The normal Firefox takes an add-on only if Mozilla has signed it. So a change in
 **For each version:**
 
 1. Give it a higher `version` in `manifest.json`, and try it with `services/keys-firefox/examples/try.sh`.
-2. `doma keys run -- cargo run -p doma-addon-signing -- sign`. It uploads the add-on, waits, compares what comes back with what it has sent, and puts `keys.xpi` and `signed.json` into `services/keys-firefox/signed`. Mozilla can take a day. Start it again then, and it goes on with the same upload.
+2. `doma keys run -- cargo run -p doma-addon-signing -- sign`. It uploads the add-on, waits, compares what comes back with what it has sent, and puts `keys.xpi` and `signed.json` into `services/keys-firefox/signed`. Mozilla can take a day. Start it again then, and it goes on with the same upload, also on another computer.
 3. Commit both files. Nix compares the checksum. From then on, a policy brings the add-on into Firefox, and Firefox itself doesn't offer to save passwords any more.
 
 It goes into Mozilla's channel for add-ons that a policy installs (`enterprise`). If Mozilla says no to that, `--channel unlisted` takes the other one, for add-ons that aren't listed anywhere. The name of the add-on, `keys@doma.os`, stays forever: Firefox takes one with another name for another add-on. Firefox never goes back to an older one. So a new add-on has to work with older versions of Doma, too: only add fields to its messages.
