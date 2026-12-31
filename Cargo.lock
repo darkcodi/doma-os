@@ -2849,6 +2849,7 @@ dependencies = [
  "doma-guard",
  "doma-history",
  "doma-key-finder",
+ "doma-key-programs",
  "doma-keys",
  "doma-keys-service",
  "doma-log",

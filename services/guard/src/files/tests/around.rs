@@ -510,10 +510,7 @@ async fn the_old_protection_stays_while_something_is_hidden() {
 async fn the_old_protection_stays_until_the_new_one_is_whole() {
     let tried = Tried::new(&[".ssh", "Documents"]).await;
     let is_there = || locked(&tried.files.side).before.is_some();
-    until("nobody searches", || {
-        locked(&tried.files.side).searching == 0
-    })
-    .await;
+    tried.rests().await;
     // The kernel doesn't take the keys the first time.
     let changed = doma_protected::Changed {
         some: true,
@@ -795,4 +792,93 @@ async fn a_program_on_the_list_is_the_one_that_runs() {
             "{seen:?}"
         );
     }
+}
+
+/// **Keep after restart** shows a copy of a folder in its place. Every program can ask for that and wait for the copy, so it has to be protected
+/// before anybody sees it.
+#[tokio::test]
+async fn a_folder_that_is_kept_is_protected_before_it_is_shown() {
+    let tried = Tried::new(&[
+        ".ssh",
+        ".config/gh",
+        "dotfiles/tdata",
+        ".local/share/Trash/files/id",
+    ])
+    .await;
+    // What a link leads to and what is in the Trash can be in a folder that is kept, too.
+    fs::create_dir(tried.home(".local/share/TelegramDesktop")).unwrap();
+    link(
+        &tried,
+        ".local/share/TelegramDesktop/tdata",
+        "../../../dotfiles/tdata",
+    );
+    until("what the link leads to", || {
+        tried.thing("dotfiles/tdata").is_some()
+    })
+    .await;
+    tried
+        .trashes("ssh-keys", ".local/share/Trash/files/id")
+        .await;
+    let kept = tried.files.home.kept.clone();
+    let comes = |name: &str| {
+        let copy = kept.with_file_name("copy");
+        fs::create_dir_all(&copy).unwrap();
+        fs::create_dir_all(kept.join(name).parent().unwrap()).unwrap();
+        fs::rename(&copy, kept.join(name)).unwrap();
+    };
+    let in_trash = in_trash(&tried.home(".local/share/Trash/files/id"));
+    for (name, thing) in [
+        (".ssh", "ssh-keys"),
+        (".config/gh", "github-token"),
+        ("dotfiles/tdata", "telegram"),
+        (".local/share/Trash/files/id", in_trash.as_str()),
+    ] {
+        comes(name);
+        // A whole path stays as it is.
+        let place = kept.join(name);
+        until(name, || {
+            tried.thing(place.to_str().unwrap()).as_deref() == Some(thing)
+        })
+        .await;
+        assert_eq!(tried.thing(name).as_deref(), Some(thing));
+    }
+    // It isn't there for the owner before it is shown.
+    fs::remove_dir(tried.home(".ssh")).unwrap();
+    tried.files.refresh().await;
+    assert!(!tried.files.state().rows[0].is_there);
+}
+
+/// The kernel hears of thousands of folders with code after a start, which can take seconds. Whoever moves a folder of the owner would have to
+/// wait for the guard to let go of it, and gets no sign when it does.
+#[tokio::test]
+async fn nobodys_folder_is_held_while_the_kernel_hears_of_code() {
+    let tried = Tried::new(&[".ssh"]).await;
+    let is_held = || {
+        let held = fs::read_dir("/proc/self/fd").unwrap().flatten();
+        let mut places = held.filter_map(|file| fs::read_link(file.path()).ok());
+        places.any(|place| place == tried.home(".ssh"))
+    };
+    tried.rests().await;
+    let new = PathBuf::from("/nix/store/new-driver");
+    tried.files.world().found.code.insert(new.clone());
+    // Telling the kernel takes as long as somebody has this.
+    let (is_over, waits) = std::sync::mpsc::channel::<()>();
+    let (is_busy, begins) = std::sync::mpsc::channel();
+    let kernel = tried.kernel.clone();
+    std::thread::spawn(move || {
+        let _seen = kernel.seen();
+        is_busy.send(()).unwrap();
+        let _ = waits.recv();
+    });
+    begins.recv().unwrap();
+    let files = tried.files.clone();
+    let look = tokio::spawn(async move { files.refresh().await });
+    until("the kernel is told", || {
+        tried.files.side.try_lock().is_err()
+    })
+    .await;
+    assert!(!is_held());
+    drop(is_over);
+    look.await.unwrap();
+    assert!(tried.seen().code.contains(&new));
 }
