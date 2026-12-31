@@ -369,6 +369,35 @@ fn a_code_on_both_screens_lets_a_computer_in() {
     assert_eq!(pc.field(&github, "password").as_deref(), Some("two"));
 }
 
+/// Somebody with the repository has written many questions into it. The owner sits at the new computer now, so the last one is theirs.
+#[test]
+fn what_asks_last_comes_first_among_many_false_questions() {
+    let (host, mut pc, _, _) = two();
+    let mut there = pc.get(&host);
+    let dir = tempfile::tempdir().unwrap();
+    for at in 0..40 {
+        let (folder, own) = (dir.path().join(at.to_string()), Arc::<InMemory>::default());
+        let mut one = Vault::begin(&folder, own, "x").unwrap();
+        let (_, files) = one.ask(&there).unwrap();
+        let list = String::from_utf8(files["secrets/keys.toml"].clone()).unwrap();
+        let list = list.replace("[asking.x]", &format!("[asking.n{at}]"));
+        there.insert("secrets/keys.toml".into(), list.into_bytes());
+    }
+    pc.vault().take_in(&there, START).unwrap();
+    let before = pc.vault().asking().unwrap();
+    assert_eq!(before.len(), 8);
+    let mut third = Computer::begun("third");
+    let (asks, files) = third.vault().ask(&there).unwrap();
+    pc.vault().take_in(&files, START).unwrap();
+    let shown = pc.vault().asking().unwrap();
+    assert_eq!((&*shown[0].computer, &shown[0].code), ("third", &asks.code));
+    pc = pc.reopened();
+    let again = pc.vault().asking().unwrap();
+    assert_eq!(again, shown);
+    // The others stay in their order.
+    assert_eq!(again[1..], before[..7]);
+}
+
 #[test]
 fn a_computer_that_was_turned_away_can_ask_again() {
     let (host, mut pc, _, _) = two();
@@ -389,6 +418,87 @@ fn a_computer_that_was_turned_away_can_ask_again() {
     assert_ne!(first.code, again.code);
     pc.vault().take_in(&files, START).unwrap();
     assert_eq!(pc.vault().asking().unwrap()[0].code, again.code);
+}
+
+/// The tower came in with the words on the old paper, and the PC has made a new one before it heard of that. The laptop knows both, so the tower is on
+/// the list of the PC, which believes nothing of it before the owner has said yes. The tower believes the PC all the time.
+#[test]
+fn two_that_dont_know_each_other_dont_send_in_turns() {
+    let (host, mut pc, mut laptop, old) = two();
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    let (mut tower, _) = Computer::with_words("tower", &host, &old);
+    let router = tower.login("Router", "r", START);
+    tower.exchange(&host, START);
+    laptop.exchange(&host, START);
+    // From here on, the set is one of the laptop, which the PC believes.
+    laptop.login("GitHub", "g", START);
+    laptop.exchange(&host, START);
+    let paper = RecoveryKey::generate();
+    pc.vault().change_words(&paper, START + 1).unwrap();
+    for one in [&mut pc, &mut laptop, &mut tower] {
+        one.exchange(&host, START + 2);
+    }
+    let sets = host.sets();
+    for look in 0..10 {
+        for one in [&mut pc, &mut tower, &mut laptop] {
+            one.exchange(&host, START + 3 + look);
+        }
+    }
+    let more = host.sets() - sets;
+    assert!(more <= 6, "{more} sets that say nothing new");
+
+    // What is new still gets out, and then it is quiet again.
+    let bank = pc.login("Bank", "b", START + 20);
+    let mail = tower.login("Mail", "m", START + 20);
+    let sets = host.sets();
+    for look in 0..10 {
+        for one in [&mut pc, &mut tower, &mut laptop] {
+            one.exchange(&host, START + 21 + look);
+        }
+    }
+    let more = host.sets() - sets;
+    assert!(more <= 8, "{more} sets for two new entries");
+    assert_eq!(laptop.field(&bank, "password").as_deref(), Some("b"));
+
+    // The question is still on the PC, and one yes brings all of them together.
+    let asks = pc.vault().asking().unwrap();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].computer, "tower");
+    pc.vault().allow(&asks[0], START + 50).unwrap();
+    for look in 0..4 {
+        for one in [&mut pc, &mut tower, &mut laptop] {
+            one.exchange(&host, START + 51 + look);
+        }
+    }
+    let sets = host.sets();
+    for one in [&mut pc, &mut tower, &mut laptop] {
+        one.exchange(&host, START + 60);
+        assert!(one.vault().is_together().unwrap(), "{}", one.name);
+        for (name, password) in [(&router, "r"), (&bank, "b"), (&mail, "m")] {
+            assert_eq!(one.field(name, "password").as_deref(), Some(password));
+        }
+        assert_eq!(one.vault().recovery_id().unwrap(), Some(paper.id()));
+    }
+    assert_eq!(host.sets(), sets);
+}
+
+/// Somebody has put an old copy of the repository back. That isn't another computer that disagrees, so what is newer gets there again.
+#[test]
+fn an_old_repository_gets_everything_back() {
+    let (host, mut pc, mut laptop, _) = two();
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    let before = git(host.0.path(), &["rev-parse", "refs/doma/keys"]);
+    let github = pc.login("GitHub", "one", START + 1);
+    pc.exchange(&host, START + 1);
+    git(host.0.path(), &["update-ref", "refs/doma/keys", &before]);
+    for _ in 0..2 {
+        pc.exchange(&host, START + 2);
+    }
+    assert!(pc.vault().is_together().unwrap());
+    laptop.exchange(&host, START + 3);
+    assert_eq!(laptop.field(&github, "password").as_deref(), Some("one"));
 }
 
 /// Whoever carries the files, or has the repository, can do all of this.
@@ -1242,7 +1352,9 @@ fn a_file_that_is_damaged_here_comes_back_from_the_other_computer() {
     let github = pc.login("GitHub", "one", START);
     let bank = pc.login("Bank", "two", START);
     pc.exchange(&host, START);
-    std::fs::write(pc.folder().join(&github), b"half of i").unwrap();
+    for place in [&github, &format!("second/{github}")] {
+        std::fs::write(pc.folder().join(place), b"half of i").unwrap();
+    }
     pc.vault = Some(Vault::open(&pc.folder(), pc.own.clone(), "pc").unwrap());
     assert_eq!(pc.vault().unreadable(), 1);
     assert_eq!(pc.field(&github, "password"), None);
@@ -1435,6 +1547,34 @@ fn nobody_with_the_repository_can_fill_the_list_of_computers() {
     pc.set(&github, "password", "two", START + 1);
     pc.exchange(&host, START + 1);
     assert_eq!(pc.get(&host)[LIST], good[LIST]);
+}
+
+/// The disk has damaged the key that is for all computers. This one has its own copy, and the words have signed the other one.
+#[test]
+fn a_damaged_key_of_the_set_stops_nothing() {
+    let (host, mut pc, mut laptop, _) = two();
+    let github = pc.login("GitHub", "one", START);
+    pc.exchange(&host, START);
+    laptop.exchange(&host, START);
+    pc.exchange(&host, START);
+    let sets = host.sets();
+    for twice in [false, true] {
+        for junk in [&b""[..], b"age-encryption.org/v1\n", b"\xff"] {
+            std::fs::write(pc.folder().join("secrets/vault.age"), junk).unwrap();
+            if twice {
+                std::fs::write(pc.folder().join("second/secrets/vault.age"), junk).unwrap();
+            } else {
+                pc = pc.reopened();
+            }
+            assert_eq!(pc.exchange(&host, START), []);
+            pc = pc.reopened();
+            assert_eq!(pc.exchange(&host, START), []);
+            assert!(!pc.vault().needs_words().unwrap());
+            assert!(pc.vault().is_together().unwrap());
+        }
+    }
+    assert_eq!(host.sets(), sets);
+    assert_eq!(pc.field(&github, "password").as_deref(), Some("one"));
 }
 
 /// The file with the list of computers opens nothing, so without it nobody may lose what is here.

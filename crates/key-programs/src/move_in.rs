@@ -494,7 +494,7 @@ pub fn move_in(
         moved.left = Some(left);
         return Ok(moved);
     }
-    match removed(home, &left) {
+    match removed(keys, home, &left) {
         Ok(gone) => (moved.file_is_gone, moved.said) = (true, format!("{tried} {gone}")),
         Err(why) => moved.said = why,
     }
@@ -518,14 +518,14 @@ pub fn take_away(keys: &mut Client, home: &Path, left: &Left) -> Result<Moved, S
     }
     Ok(Moved {
         id: left.entry.clone(),
-        said: removed(home, left)?,
+        said: removed(keys, home, left)?,
         file_is_gone: true,
         waits_for_words: false,
         left: None,
     })
 }
 
-fn removed(home: &Path, left: &Left) -> Result<String, String> {
+fn removed(keys: &mut Client, home: &Path, left: &Left) -> Result<String, String> {
     let file = short(home, &left.file);
     // Trying it took a while. What is in the file now could be another key, and nobody else would have that one.
     if key_in(&left.file).is_none_or(|now| now != left.was) {
@@ -536,6 +536,8 @@ fn removed(home: &Path, left: &Left) -> Result<String, String> {
     fs::remove_file(&left.file).map_err(|error| {
         format!("The key is in Doma Keys, but {file} can't be removed: {error}.")
     })?;
+    // Without it, `doma hit` finds out later.
+    let _ = keys.left_file(Some(&left.entry), &file);
     Ok(format!(
         "{file} is gone, and {file}.pub stays for your settings."
     ))

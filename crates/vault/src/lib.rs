@@ -39,6 +39,7 @@ mod month;
 mod seal;
 mod set;
 mod take_in;
+pub mod twice;
 mod vault;
 
 pub use circle::{Asked, HostKey, Paper, Removed};
@@ -48,7 +49,7 @@ pub use import::Imported;
 pub use seal::{Closed, VaultKey, is_newer};
 pub use set::{Files, Set, digest_of_all as checksum};
 pub use take_in::Notice;
-pub use vault::Vault;
+pub use vault::{NEEDED, Vault};
 
 pub use doma_secrets::{Access, Asking, Drawer, InMemory, RecoveryKey, names_on};
 

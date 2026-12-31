@@ -63,7 +63,9 @@ impl Vault {
     /// The same for a set that this computer belongs to.
     pub(crate) fn take(&mut self, there: &Files, now: u64) -> Result<Vec<Notice>> {
         self.standing = Standing::In;
-        if digest_of_all(there) == self.seen.there {
+        // With another file for the same key, this computer has had to write its own anew. It takes theirs again.
+        let has_their_key = there.get(KEY) == read(&self.folder.join(KEY)).ok().as_ref();
+        if has_their_key && digest_of_all(there) == self.seen.there {
             return self.took(there, Vec::new());
         }
         let mut notices = Vec::new();
@@ -185,6 +187,14 @@ impl Vault {
 
     fn took(&mut self, there: &Files, notices: Vec<Notice>) -> Result<Vec<Notice>> {
         self.seen.there = digest_of_all(there);
+        self.seen.lies_there = self.says(there);
+        let who = self.secrets.who_asks()?;
+        let asks = &mut self.seen.asks;
+        asks.retain(|one, _| who.contains(one));
+        let now = asks.values().max().map_or(1, |last| last.saturating_add(1));
+        for one in who {
+            asks.entry(one).or_insert(now);
+        }
         if self.is_like(there)? {
             self.seen.together = self.now_here()?;
         }
@@ -466,6 +476,33 @@ impl Vault {
         self.standing == Standing::Waits
     }
 
+    /// What a set says, by its checksum. The mark and the key of the vault are other files each time that somebody writes the same ones again.
+    fn says(&self, files: &Files) -> String {
+        let mut files = files.clone();
+        files.remove(MARK);
+        if let Some(key) = files.get_mut(KEY)
+            && let Some(readers) = doma_secrets::readers_of(key)
+        {
+            let content = self.secrets.decrypt(KEY, key).unwrap_or_default();
+            let readers: Vec<String> = readers.into_iter().collect();
+            *key = format!("{}\n{}", readers.join(" "), hash(&content)).into_bytes();
+        }
+        digest_of_all(&files)
+    }
+
+    /// Whether this computer has something to say that the repository hasn't heard. **Two computers that don't trust each other would send in turns for
+    /// ever:** each finds the set of the other one there, and puts its own back. Neither can know who of them the owner believes.
+    ///
+    /// So one that has nothing new puts the same thing back over the same other thing only once. That is enough if somebody has brought an old
+    /// set, or has taken files away. After that it waits for a change, here or there. Each only counts for itself, and no clock does.
+    pub fn has_news(&self) -> Result<bool> {
+        let Some(own) = self.bare_set()? else {
+            return Ok(false);
+        };
+        let has_said = self.says(&own) == self.seen.said;
+        Ok(!has_said || !self.seen.put_over.contains(&self.seen.lies_there))
+    }
+
     /// The whole set as it should be there, or `None` if it is like that already. After [`Vault::take_in`] of the same set.
     pub fn to_send(&self, there: &Files, now: u64) -> Result<Option<Files>> {
         match self.standing {
@@ -485,7 +522,7 @@ impl Vault {
             }
             Standing::In => {}
         }
-        match self.is_like(there)? {
+        match self.is_like(there)? || !self.has_news()? {
             true => Ok(None),
             false => self.set(now),
         }
@@ -502,6 +539,18 @@ impl Vault {
             matches!(self.access()?, Access::Allowed { computer } if computer == mark.at.by);
         if !is_own || mark.counter <= self.seen.counter {
             return Ok(());
+        }
+        /// Nobody but these computers writes there, so more of them can only be nonsense.
+        const MOST: usize = 100;
+        let says = self.says(files);
+        if self.seen.said != says {
+            self.seen.said = says;
+            self.seen.put_over.clear();
+        } else {
+            self.seen.put_over.insert(self.seen.lies_there.clone());
+            while self.seen.put_over.len() > MOST {
+                self.seen.put_over.pop_first();
+            }
         }
         self.seen.counter = mark.counter;
         self.seen.generation = self.current.generation;

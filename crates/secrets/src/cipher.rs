@@ -114,6 +114,12 @@ pub(crate) fn readers(file: impl BufRead) -> Result<BTreeSet<String>, Closed> {
     Ok(look.0.into_inner().unwrap_or_default())
 }
 
+/// For whom this content is encrypted, by their fingerprints. It is another file each time, also if it has the same content for the same computers.
+/// `None` if it is damaged.
+pub fn readers_of(file: &[u8]) -> Option<BTreeSet<String>> {
+    readers(file).ok()
+}
+
 /// Opens a file with any of these keys. What the result gives is checked piece by piece, so it only counts once it has
 /// been read to the end.
 pub(crate) fn open<R: BufRead>(keys: &[&Own], file: R) -> Result<StreamReader<Checked<R>>, Closed> {

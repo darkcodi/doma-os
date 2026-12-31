@@ -511,6 +511,12 @@ impl Client {
         expect!(self.ask(&Request::Compare { entry }), Compared)
     }
 
+    /// See [`Request::LeftFile`].
+    pub fn left_file(&mut self, id: Option<&Id>, file: &str) -> Result<(), Refusal> {
+        let (id, file) = (id.cloned(), file.to_owned());
+        self.ask(&Request::LeftFile { id, file }).map(drop)
+    }
+
     pub fn rows(&mut self) -> Result<Vec<Row>, Refusal> {
         expect!(self.ask(&Request::Rows { apps: false }), Rows)
     }

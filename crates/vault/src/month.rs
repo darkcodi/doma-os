@@ -3,6 +3,7 @@
 
 use crate::cuts::{Computer, WORDS, two};
 use crate::entry::{Entry, Stamp};
+use crate::vault::Standing;
 use crate::{Files, RecoveryKey, Result, Vault};
 use doma_keys::{NewEntry, Secret, field};
 use std::cell::RefCell;
@@ -10,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
 const START: u64 = 1_800_000_000_000;
-/// By their seeds. On 31 December 2026, the first 200 went well.
+/// By their seeds. On 31 December 2026, the first 200 of each kind went well.
 const STORIES: std::ops::Range<u64> = 0..8;
 
 thread_local! {
@@ -47,6 +48,10 @@ struct Month {
     /// What somebody was told is saved, by the entry.
     saved: BTreeMap<String, Vec<String>>,
     deleted: BTreeSet<String>,
+    /// All that the owner has written down.
+    papers: Vec<RecoveryKey>,
+    /// So many sets were sent.
+    sets: usize,
 }
 
 fn login(title: &str, password: &str, at: Stamp) -> Entry {
@@ -133,6 +138,7 @@ impl Month {
             && breaks != 1
         {
             self.there = files.clone();
+            self.sets += 1;
             if breaks != 2 {
                 vault.sent(&files)?;
             }
@@ -151,9 +157,10 @@ impl Month {
             _ => {
                 let now = self.now(at);
                 tells(format!("{at} gets a new paper"));
-                self.all[at]
-                    .vault
-                    .change_words(&RecoveryKey::generate(), now)
+                let paper = RecoveryKey::generate();
+                let changed = self.all[at].vault.change_words(&paper, now);
+                self.papers.push(paper);
+                changed
             }
         }
     }
@@ -164,7 +171,7 @@ impl Month {
     }
 
     fn goes_on(&mut self, dice: &mut Dice) {
-        let at = dice.roll(3) as usize;
+        let at = dice.roll(self.all.len() as u64) as usize;
         self.time += dice.roll(2 * DAY);
         match dice.roll(20) {
             0 => {
@@ -193,13 +200,62 @@ impl Month {
         }
     }
 
-    fn ends(&mut self) {
-        for at in 0..3 {
+    /// All of them look, again and again, until nobody has anything to say.
+    fn comes_to_rest(&mut self) {
+        for _ in 0..12 {
+            let before = self.sets;
+            for at in 0..self.all.len() {
+                self.exchanges(at, 0).unwrap();
+            }
+            if self.sets == before {
+                return;
+            }
+        }
+        panic!("they send in turns");
+    }
+
+    /// The owner reads the questions, and types the words where nothing else helps.
+    fn owner_helps(&mut self) {
+        for at in 0..self.all.len() {
+            self.exchanges(at, 0).unwrap();
+            let now = self.now(at);
+            let vault = &mut self.all[at].vault;
+            for asking in vault.asking().unwrap() {
+                tells(format!(
+                    "{at} lets in {}: {:?}",
+                    asking.computer, asking.reason
+                ));
+                if let Err(why) = vault.allow(&asking, now) {
+                    tells(format!("  {why}"));
+                }
+            }
+            if vault.standing == Standing::Outside {
+                let there = self.there.clone();
+                let mut papers = self.papers.iter();
+                let paper = papers.find(|paper| crate::Set::open(&there, paper).is_ok());
+                tells(format!("{at} types the words"));
+                vault.enter(Some(paper.unwrap()), &there, now).unwrap();
+            }
+            self.exchanges(at, 0).unwrap();
+        }
+    }
+
+    fn ends(&mut self, strangers: bool) {
+        for at in 0..self.all.len() {
             self.restarts(at);
         }
-        for _ in 0..8 {
-            for at in 0..3 {
-                self.exchanges(at, 0).unwrap();
+        self.comes_to_rest();
+        if strangers {
+            // Whoever isn't with the others says so: with a question there, or with its own words.
+            let is_alone = |one: &One| !one.vault.is_together().unwrap();
+            let is_said = |one: &One| {
+                let vault = &one.vault;
+                vault.standing == Standing::Outside || !vault.asking().unwrap().is_empty()
+            };
+            assert!(!self.all.iter().any(is_alone) || self.all.iter().any(is_said));
+            for _ in 0..3 {
+                self.owner_helps();
+                self.comes_to_rest();
             }
         }
         let first: BTreeMap<&str, &Entry> = self.all[0].vault.entries().collect();
@@ -240,7 +296,8 @@ impl Month {
     }
 }
 
-fn story(seed: u64) {
+/// `strangers`: the tower has come in, and nobody has heard of it.
+fn story(seed: u64, strangers: bool) {
     let dir = tempfile::tempdir().unwrap();
     let (pc, laptop, there) = two(dir.path());
     let tower = Computer::new(dir.path(), "tower");
@@ -255,15 +312,20 @@ fn story(seed: u64) {
         clock: 0,
     };
     let mut month = Month {
-        all: vec![one(pc), one(laptop), one(tower)],
+        // Half of the strangers have nobody between them who knows both.
+        all: match strangers && seed % 2 == 1 {
+            true => vec![one(pc), one(tower)],
+            false => vec![one(pc), one(laptop), one(tower)],
+        },
         there,
         time: START,
         number: 0,
         saved: BTreeMap::new(),
         deleted: BTreeSet::new(),
+        papers: vec![RecoveryKey::parse(&WORDS.words()).unwrap()],
+        sets: 0,
     };
-    // All of them have heard of each other.
-    for at in 0..2 {
+    for at in (0..month.all.len() - 1).filter(|_| !strangers) {
         month.exchanges(at, 0).unwrap();
     }
     let mut dice = Dice(seed);
@@ -271,11 +333,11 @@ fn story(seed: u64) {
     for _ in 0..40 {
         month.goes_on(&mut dice);
     }
-    month.ends();
+    month.ends(strangers);
 }
 
-#[test]
-fn a_month_of_three_computers_loses_nothing() {
+/// Each thread takes some of the stories.
+fn tell_all(strangers: bool) {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |why| {
         STORY.with_borrow(|story| println!("{}", story.join("\n")));
@@ -283,7 +345,22 @@ fn a_month_of_three_computers_loses_nothing() {
     }));
     std::thread::scope(|scope| {
         for first in 0..8 {
-            scope.spawn(move || STORIES.skip(first).step_by(8).for_each(story));
+            scope.spawn(move || {
+                let some = STORIES.skip(first).step_by(8);
+                some.for_each(|seed| story(seed, strangers));
+            });
         }
     });
+}
+
+#[test]
+fn a_month_of_three_computers_loses_nothing() {
+    tell_all(false);
+}
+
+/// One of them doesn't trust another one that trusts it, or neither does, each with a paper of its own. **They come to rest all the same,** and once
+/// the owner has answered, all of them have everything.
+#[test]
+fn a_month_of_computers_that_dont_know_each_other_ends_quietly() {
+    tell_all(true);
 }

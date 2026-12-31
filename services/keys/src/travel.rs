@@ -326,6 +326,11 @@ pub fn tidy(open: &mut Open, now: u64) {
         }
     }
     open.here.deleted = seen;
+    let vault = &open.vault;
+    open.here.was_in.retain(|id, _| {
+        let entry = Id::parse(id).and_then(|id| vault.get(&crate::core::path(&id)));
+        entry.is_some_and(|entry| !entry.is_erased())
+    });
 }
 
 const OTHER_CODE: &str = "This computer doesn't ask any more, or its code is another one now.";
@@ -528,7 +533,8 @@ pub struct Held {
 /// It is about to be locked. Seals what the repository doesn't have yet for the way.
 pub fn closing(open: &mut Open) -> Held {
     let is_done = open.vault.is_together().unwrap_or_default();
-    let files = match is_in(open) && !is_done {
+    let has_news = open.vault.has_news().unwrap_or(true);
+    let files = match is_in(open) && !is_done && has_news {
         true => open.vault.whole(now()).unwrap_or_else(|error| {
             tracing::warn!("What is new here waits for the next sign-in: {error}");
             None

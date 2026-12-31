@@ -15,7 +15,7 @@ use crate::shelf::Shelf;
 use crate::slots::{Halves, Key, Slots, Stretched, Unusable, random, seal, unseal};
 use crate::travel;
 use doma_keys::{AddOn, Event, Feed, Refusal, Runs, Secret, State, Status, Travel};
-use doma_vault::{Access, Drawer, RecoveryKey, Set, Vault, VaultKey};
+use doma_vault::{Access, Drawer, RecoveryKey, Set, Vault, VaultKey, twice};
 use jiff::Timestamp;
 use rustix::fs::FileType;
 use std::collections::VecDeque;
@@ -797,7 +797,12 @@ impl Service {
                 }
                 self.keep_open(&people);
                 self.opened.fetch_add(1, Ordering::Relaxed);
+                if !twice::are_same(self.disk.folder(), FOR_THE_WORDS) {
+                    // The words would find out years later.
+                    people.open.here.for_the_words.clear();
+                }
                 inside.people = Some(people);
+                self.keep_for_the_words(inside);
             }
             Err(problem) => {
                 tracing::error!("The entries can't be opened: {problem}");
@@ -1102,13 +1107,14 @@ impl Service {
         // It says which word is wrong, and never what somebody has typed.
         let words = RecoveryKey::parse(words.reveal());
         let words = words.map_err(|e| Refusal::Other(e.to_string()))?;
-        let sealed = self.disk.read(FOR_THE_WORDS);
-        let sealed = sealed.map_err(|e| Refusal::Other(disk::why(&e)))?;
-        let main = sealed.as_ref().and_then(|sealed| {
+        let main = twice::look(self.disk.folder(), FOR_THE_WORDS, |sealed| {
             let opened = words.open(sealed).ok()?;
             let main: [u8; 32] = opened.as_slice().try_into().ok()?;
             Some(Key::new(main))
         });
+        // One that doesn't open is damaged, or these are other words. [`Service::begin_with_the_set`] knows.
+        let were_typed = !matches!(main, Ok(None));
+        let main = main.ok().flatten().map(|whole| whole.content);
         let mut inside = self.inside();
         // Somebody has opened it another way in this moment.
         if inside.people.is_some() {
@@ -1116,7 +1122,7 @@ impl Service {
         }
         let main = match main {
             Some(main) => main,
-            None => self.begin_with_the_set(&mut inside, &words, sealed.is_some())?,
+            None => self.begin_with_the_set(&mut inside, &words, were_typed)?,
         };
         inside.problem.clear();
         self.open_all(&mut inside, main.clone(), Some(&words));
@@ -1142,12 +1148,9 @@ impl Service {
         words: &RecoveryKey,
         were_typed: bool,
     ) -> Result<Key, Refusal> {
-        let odd = |e: std::io::Error| Refusal::Other(disk::why(&e));
-        let mut files = disk::files(&self.disk.path(SET)).map_err(odd)?;
-        // The set of other computers as a whole can be larger than a file of a set may be.
-        files.remove("found");
+        let files = Vault::files_here(&self.disk.path(SET), words);
         // Before anything is changed.
-        match Set::open(&files, words) {
+        match files.and_then(|files| Set::open(&files, words)) {
             Ok(_) => {}
             Err(doma_vault::Error::NothingThere) if !were_typed => {
                 let why =
@@ -1158,7 +1161,7 @@ impl Service {
         }
         // The set stays where it is. With an empty folder, a power cut now would look like a computer that never had anything.
         let aside = self.disk.put_aside_but(SET, Timestamp::now().as_second());
-        let aside = aside.map_err(odd)?;
+        let aside = aside.map_err(|e| Refusal::Other(disk::why(&e)))?;
         tracing::info!("What no key opens any more is in {}", aside.display());
         inside.saved = None;
         inside.slots = Slots::default();
@@ -1218,7 +1221,7 @@ impl Service {
             return;
         };
         let written = sealed.and_then(|sealed| {
-            let written = self.disk.write(FOR_THE_WORDS, &sealed);
+            let written = twice::write(self.disk.folder(), FOR_THE_WORDS, &sealed, |_| true);
             written.map_err(|e| disk::why(&e))
         });
         match written {
@@ -1253,6 +1256,7 @@ impl Service {
 
 impl People {
     pub(crate) fn write_here(&mut self) -> std::io::Result<()> {
+        self.open.here.twice = true;
         // Enough for most of them, so that it seldom moves.
         let mut text = Zeroizing::new(Vec::with_capacity(64 * 1024));
         serde_json::to_writer(&mut *text, &self.open.here)?;

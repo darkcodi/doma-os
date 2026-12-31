@@ -55,6 +55,8 @@ pub struct Here {
     pub looked: Option<Timestamp>,
     /// How often a password was in the leaks of others, with the time of the value that was looked up.
     pub leaked: BTreeMap<String, (Timestamp, u32)>,
+    /// The files of this computer that an entry was in, by its number, and when it has left them. `None` while nobody has said that.
+    pub was_in: BTreeMap<String, BTreeMap<String, Option<Timestamp>>>,
     /// *Only I can read this repository.*
     pub only_i_read_it: bool,
     pub draft: Option<Secret>,
@@ -62,6 +64,8 @@ pub struct Here {
     pub for_the_words: String,
     /// What this computer and the repository have to do with each other.
     pub travel: travel::Carried,
+    /// The files that nothing could make again have their second copy. An older Doma leaves this out.
+    pub twice: bool,
 }
 
 /// `entries/0/123…`, the name of this entry in the vault.
@@ -93,12 +97,22 @@ impl Open {
         let made = time(&entry.made);
         let there = one_password::common(entry);
         let own = self.vault.computer();
+        // The entry says it for each computer that was the first. What is noted here is also there if another one was in the same file before.
         let was_in = names.iter().filter(|name| name.starts_with(field::WAS_IN));
-        let was_in = was_in.filter_map(|name| {
-            Some(WasIn {
-                file: entry.get(name)?.into(),
-                until: time(entry.since(name).filter(|at| at.by == own)?),
-            })
+        let was_in = was_in.filter(|name| entry.since(name).is_some_and(|at| at.by == own));
+        let was_in = was_in.filter_map(|name| Some((entry.get(name)?.to_owned(), None)));
+        let mut was_in: BTreeMap<String, Option<Timestamp>> = was_in.collect();
+        was_in.extend(
+            self.here
+                .was_in
+                .get(id.as_str())
+                .cloned()
+                .unwrap_or_default(),
+        );
+        let was_in = was_in.into_iter().map(|(file, left)| WasIn {
+            file,
+            until: left.unwrap_or_else(Timestamp::now),
+            still: left.is_none(),
         });
         Some(Row {
             changed: since.map_or(made, time),
@@ -177,6 +191,18 @@ impl Open {
 
     /// Puts in what is new, and adds to what is there.
     fn keep(&mut self, new: &NewEntry, there: Option<&Id>, computer: &str) -> Result<Id, Refusal> {
+        let id = self.put(new, there, computer)?;
+        // From now on it is in there, and [`Request::LeftFile`] says until when.
+        let was_in = new.was_in().map(|file| (file.to_owned(), None));
+        let was_in: BTreeMap<_, _> = was_in.collect();
+        if !was_in.is_empty() {
+            let files = self.here.was_in.entry(id.to_string()).or_default();
+            files.extend(was_in);
+        }
+        Ok(id)
+    }
+
+    fn put(&mut self, new: &NewEntry, there: Option<&Id>, computer: &str) -> Result<Id, Refusal> {
         let now = now();
         let Some(there) = there else {
             let stamp = |time: Option<Timestamp>| {
@@ -1195,6 +1221,20 @@ impl Core for Service {
                 let ignored = &open.here.ignored;
                 hints.retain(|hint| !ignored.contains(hint));
                 Ok(Reply::Hints(hints))
+            }
+            Request::LeftFile { id, file } => {
+                let mut inside = self.inside();
+                let open = inside.open()?;
+                let now = Timestamp::now();
+                let is_in = |row: &Row| row.was_in.iter().any(|was| was.file == file && was.still);
+                let rows = open.rows().into_iter();
+                let rows = rows.filter(|row| id.as_ref().is_none_or(|id| *id == row.id));
+                for row in rows.filter(is_in) {
+                    let files = open.here.was_in.entry(row.id.to_string()).or_default();
+                    files.insert(file.clone(), Some(now));
+                }
+                inside.keep_here();
+                Ok(Reply::Done)
             }
             Request::Ignore { hints } => {
                 {

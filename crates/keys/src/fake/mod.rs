@@ -51,6 +51,8 @@ pub(crate) struct Item {
     made: Timestamp,
     used: Option<Used>,
     deleted: Option<Timestamp>,
+    /// The files that it is gone from.
+    left: BTreeMap<String, Timestamp>,
 }
 
 impl Item {
@@ -62,6 +64,7 @@ impl Item {
             made: entry.made.unwrap_or(at),
             used: None,
             deleted: None,
+            left: BTreeMap::new(),
         };
         for (name, value, until) in entry.earlier {
             item.set(&name, Some(value), until, on);
@@ -108,9 +111,12 @@ impl Item {
             .iter()
             .filter(|(name, _)| name.starts_with(field::WAS_IN));
         let was_in = was_in.filter_map(|(_, values)| {
+            let file = values[0].2.as_ref()?.reveal();
+            let left = self.left.get(file);
             Some(WasIn {
-                file: values[0].2.as_ref()?.reveal().into(),
-                until: values[0].0,
+                file: file.into(),
+                until: left.copied().unwrap_or(Timestamp::MAX),
+                still: left.is_none(),
             })
         });
         Row {
@@ -986,6 +992,9 @@ impl Core for Fake {
             Some(id) => {
                 let now = world.now();
                 let item = world.item_mut(id)?;
+                for file in entry.was_in() {
+                    item.left.remove(file);
+                }
                 for (name, value) in entry.fields {
                     // Its name and note may have changed here.
                     if is_secret(&entry.kind, &name) || item.get(&name).is_none() {
@@ -1306,6 +1315,17 @@ impl Core for Fake {
                 return Ok(Reply::Hints(there.chain(world.hints.clone()).collect()));
             }
             Request::FoundLeaks => return Ok(Reply::Hints(world.leaks.clone())),
+            Request::LeftFile { id, file } => {
+                let now = world.now();
+                let rows: Vec<Row> = world.items.iter().map(Item::row).collect();
+                for row in rows {
+                    let is_meant = id.as_ref().is_none_or(|id| *id == row.id);
+                    let is_in = row.was_in.iter().any(|was| was.file == file && was.still);
+                    if is_meant && is_in {
+                        world.item_mut(&row.id)?.left.insert(file.clone(), now);
+                    }
+                }
+            }
             Request::Ignore { hints } => {
                 world.hints.retain(|other| !hints.contains(other));
                 world.ignored.extend(hints);

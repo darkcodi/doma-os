@@ -250,6 +250,37 @@ fn a_locked_computer_hands_over_what_was_ready_and_nothing_else() {
     pc.never_shows(SECRET);
 }
 
+/// Another computer that this one doesn't know puts its own set there again and again. The same answer to it is worth one commit, also when the
+/// screen locks.
+#[test]
+fn what_was_said_already_isnt_sent_again_and_again() {
+    let (_pc, service, mut there) = first();
+    let other = there.files.clone();
+    put_in(&service, note("New", "x"));
+    carry(&service, &mut there);
+    let sets = there.sets;
+    for _ in 0..5 {
+        there.files = other.clone();
+        carry(&service, &mut there);
+    }
+    assert_eq!(there.sets, sets + 1);
+    service.lock();
+    let exchange = Request::Exchange {
+        there: there.files.clone(),
+    };
+    let answer = ask(&service, Role::Carrier, exchange);
+    assert_eq!(
+        answer,
+        Err(Refusal::Locked),
+        "nothing was sealed for the way"
+    );
+    // Something new gets out over whatever is there.
+    sign_in(&service, "amber");
+    put_in(&service, note("Newer", "y"));
+    carry(&service, &mut there);
+    assert_eq!(there.sets, sets + 2);
+}
+
 #[test]
 fn a_code_on_both_screens_lets_a_computer_in() {
     let (pc, service, mut there) = first();

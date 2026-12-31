@@ -475,6 +475,7 @@ impl Vault {
     }
 
     fn note_paper(&mut self, recovery: &RecoveryKey, now: u64, is_new: bool) -> Result<()> {
+        self.seconds_follow();
         let (line, by) = (recovery.git_key().public(), self.computer.clone());
         self.note(PAPER, "", now, |entry, at| {
             let is_other = entry.get(field::PUBLIC_KEY) != Some(&line);

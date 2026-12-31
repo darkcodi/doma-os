@@ -11,6 +11,7 @@ use crate::trust::{self, Belief, Doubt, Memory};
 use crate::{Error, Reason, RecoveryKey, Result, Secrets};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufReader, Seek};
@@ -343,12 +344,25 @@ impl Secrets {
     ///
     /// Each code takes a noticeable moment, on purpose. Don't call this while something waits for it.
     pub fn asking(&self) -> Result<Vec<Asking>> {
+        self.asking_since(|_| 0)
+    }
+
+    /// The same for whoever knows when each question came, by its number in [`Secrets::who_asks`]. A few of the newest come first, because the owner
+    /// sits at a computer that has just asked.
+    pub fn asking_since(&self, came: impl Fn(&str) -> u64) -> Result<Vec<Asking>> {
         let book = self.book()?;
         if !book.belief.allowed {
             return Ok(Vec::new());
         }
-        let first = self.in_order(&book.belief.doubts);
+        let first = self.in_order(&book.belief.doubts, came);
         Ok(self.questions(&book.keys, first.into_iter().take(MOST_QUESTIONS)))
+    }
+
+    /// A number for each question that there is, also for those that nobody gets to see.
+    pub fn who_asks(&self) -> Result<BTreeSet<String>> {
+        let belief = self.book()?.belief;
+        let doubts = belief.doubts.iter().filter(|_| belief.allowed);
+        Ok(doubts.map(number_of).collect())
     }
 
     /// The questions about this name, with their codes. There are two at most, so however many others are on the list, none of them is left out.
@@ -372,12 +386,21 @@ impl Secrets {
     }
 
     /// Whoever can write to the repository can ask as often as they like, and nothing on the list says which question is a real one. So those about a
-    /// computer that this one knows come first, and what was turned away before comes last. In between, only this computer can say who is next.
-    /// Otherwise a few well-chosen names or keys would always hide the real one.
-    fn in_order<'a>(&self, doubts: &'a [Doubt]) -> Vec<&'a Doubt> {
+    /// computer that this one knows come first, and what was turned away before comes last. In between are a few of the newest, so those that were
+    /// there before hide nothing. After them, only this computer can say who is next. Otherwise a few well-chosen names or keys, or a few new ones
+    /// each time, would always hide the real one.
+    fn in_order<'a>(&self, doubts: &'a [Doubt], came: impl Fn(&str) -> u64) -> Vec<&'a Doubt> {
         let own = self
             .me
             .sign_bytes(b"os.doma secrets, order of the questions, 1");
+        let secret = |doubt: &Doubt| {
+            let about = format!("{own}\n{}\n{}", doubt.computer, doubt.public.fingerprint());
+            <[u8; 32]>::from(Sha256::digest(about))
+        };
+        let is_new = |doubt: &&Doubt| matches!(doubt.reason, Reason::New | Reason::NobodyVouches);
+        let mut newest: Vec<&Doubt> = doubts.iter().filter(is_new).collect();
+        newest.sort_by_cached_key(|doubt| (Reverse(came(&number_of(doubt))), secret(doubt)));
+        newest.truncate(MOST_QUESTIONS / 2);
         let mut order: Vec<&Doubt> = doubts.iter().collect();
         order.sort_by_cached_key(|doubt| {
             let rank = match doubt.reason {
@@ -385,8 +408,8 @@ impl Secrets {
                 Reason::New | Reason::NobodyVouches => 1,
                 Reason::RemovedBefore => 2,
             };
-            let about = format!("{own}\n{}\n{}", doubt.computer, doubt.public.fingerprint());
-            (rank, <[u8; 32]>::from(Sha256::digest(about)))
+            let place = newest.iter().position(|new| new == doubt);
+            (rank, place.unwrap_or(newest.len()), secret(doubt))
         });
         order
     }
@@ -983,6 +1006,12 @@ impl Belief {
     }
 }
 
+/// The same computer with another key is another question.
+fn number_of(doubt: &Doubt) -> String {
+    let about = format!("{}\n{}", doubt.computer, doubt.public.fingerprint());
+    hex::encode(&Sha256::digest(about)[..8])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1010,8 +1039,8 @@ mod tests {
         for _ in 0..64 {
             let root = tempfile::tempdir().unwrap();
             let one = Secrets::open_with(root.path(), Arc::new(InMemory::default())).unwrap();
-            let order = one.in_order(&doubts);
-            assert_eq!(order, one.in_order(&doubts), "the same each time");
+            let order = one.in_order(&doubts, |_| 0);
+            assert_eq!(order, one.in_order(&doubts, |_| 0), "the same each time");
             let first = &order[..MOST_QUESTIONS];
             shown += usize::from(first.iter().any(|doubt| doubt.computer == "new-laptop"));
         }
@@ -1022,7 +1051,12 @@ mod tests {
         doubts.push(doubt("z".into(), Reason::SameName));
         let root = tempfile::tempdir().unwrap();
         let one = Secrets::open_with(root.path(), Arc::new(InMemory::default())).unwrap();
-        let order = one.in_order(&doubts);
+        let order = one.in_order(&doubts, |_| 0);
         assert_eq!((&*order[0].computer, &*order[10].computer), ("z", "b"));
+        // Neither of these ranks changes with the time, and the newest one of the others is the next.
+        let last = number_of(&doubts[3]);
+        let order = one.in_order(&doubts, |number| u64::from(number == last));
+        let names = [0, 1, 10].map(|at| &*order[at].computer);
+        assert_eq!(names, ["z", "a3", "b"]);
     }
 }

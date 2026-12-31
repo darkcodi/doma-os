@@ -157,6 +157,14 @@ impl Move<'_> {
             None => read::remove(&file).map_err(failed)?,
         }
         step(Step::Changed)?;
+        // One out of the middle of a text has no file that it could go back to, and Doma Keys knows of none.
+        let has_file = |entry: &&Entry| !entry.was_in.is_empty();
+        for entry in taken.entries.iter().filter(has_file) {
+            // Without it, `doma hit` counts until somebody looks again.
+            if let Err(why) = vault.left_file(entry) {
+                tracing::warn!("Doma Keys doesn't know when a key has left its file: {why:?}");
+            }
+        }
         let noted = List::change(self.state, |list| {
             list.note_move(self.path, self.what, &to.join(", "))
         });
