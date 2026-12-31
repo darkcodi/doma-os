@@ -144,7 +144,7 @@ When a program wants to run something as root, a window asks first. What you typ
 
 - **It works as [the question about an app](#a-question-about-an-app):** everything behind it goes dark, nothing covers it, and in the first moment nothing in it can be clicked.
 - **The bold sentence names the program that is behind it,** such as Claude Code, a script or a build script of a project, and not the shell in between. **Started by** has the whole way.
-- **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it.
+- **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it. For `systemctl` and others, **What for** says in words what comes of it.
 - **Once** is chosen at the beginning. **Everything it starts, for 15 minutes** is for the program in the bold sentence, and ends early when that program ends.
 - **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
 - **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
