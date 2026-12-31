@@ -380,7 +380,7 @@ The token goes only to `api.github.com` and `uploads.github.com`. A request with
 
 ## Firefox
 
-- **A policy installs the add-on** from `/etc/firefox/doma/keys.xpi`. It is about 440 lines, a third of them for passkeys. It looks at a field only after a real click or Arrow Down, describes it, and fills it in. Rust decides what the field is for and which entries fit.
+- **A policy installs the add-on** from `/etc/firefox/doma/keys.xpi`. It is about 460 lines, more than a third of them for passkeys. It looks at a field only after a real click or Arrow Down, describes it, and fills it in. Rust decides what the field is for and which entries fit.
 - **Only for this site:** Firefox says the address, and the page can't. An entry fits a host and what is below it, never across names that many share, such as `co.uk`, and only with `https` or on this computer itself, where the port belongs to it. A frame gets what fits the frame.
 - **The list is a window of Doma,** so no page can cover or change it. It opens only if the window with the keyboard belongs to the Firefox that asks. Its first line says for which site it is, and a row whose entry belongs to another host names that. **The click in it is the consent.** While it is open, the compositor gives it the arrows, Enter and Escape from the real keyboard. Nothing that a program sends counts, and nothing in its first half second.
 - **It isn't in the way:** in a field where nothing fits, a click opens nothing. Arrow Down and the key in the toolbar always do. After Escape it stays away until the page is loaded again.
