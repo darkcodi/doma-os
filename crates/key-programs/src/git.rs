@@ -173,16 +173,42 @@ pub fn pushes(rest: &[String]) -> Pushes {
     let (mut names, mut takes_away) = (Vec::new(), false);
     let mut words = rest.iter();
     while let Some(word) = words.next() {
-        match word.as_str() {
-            "-f" | "--force" => push.is_forced = true,
-            "--mirror" => (push.is_forced, push.everything) = (true, true),
-            "-d" | "--delete" => (push.is_forced, takes_away) = (true, true),
-            "--all" | "--branches" | "--tags" => push.everything = true,
-            "-o" | "--push-option" | "--receive-pack" | "--exec" => drop(words.next()),
-            "--repo" => push.remote = words.next().cloned(),
-            word if word.starts_with("--force-") => push.is_forced = true,
-            word if word.starts_with('-') => {}
-            word => names.push(word),
+        // Git also takes the beginning of a long name, if there is only one that fits.
+        let is = |name: &str, least: usize| word.len() >= least && name.starts_with(word.as_str());
+        if !word.starts_with('-') {
+            names.push(word.as_str());
+        } else if word == "--force" || word.starts_with("--force-") {
+            push.is_forced = true;
+        } else if is("--mirror", 3) {
+            (push.is_forced, push.everything) = (true, true);
+        } else if is("--prune", 5) {
+            push.is_forced = true;
+        } else if is("--delete", 4) {
+            (push.is_forced, takes_away) = (true, true);
+        } else if is("--all", 4) || is("--branches", 3) || is("--tags", 4) {
+            push.everything = true;
+        } else if is("--push-option", 5) || is("--receive-pack", 5) || is("--exec", 3) {
+            words.next();
+        } else if is("--repo", 5) {
+            push.remote = words.next().cloned();
+        } else if let Some(remote) = word.strip_prefix("--repo=") {
+            push.remote = Some(remote.into());
+        } else if !word.starts_with("--") {
+            // Several short ones can stand together: `-fu`.
+            for (at, letter) in word.char_indices().skip(1) {
+                match letter {
+                    'f' => push.is_forced = true,
+                    'd' => (push.is_forced, takes_away) = (true, true),
+                    // The rest of it is its value, or the next word.
+                    'o' => {
+                        if at + 1 == word.len() {
+                            words.next();
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+            }
         }
     }
     let mut names = names.into_iter();
@@ -408,10 +434,25 @@ mod tests {
         assert_eq!(push.what, [what("main", "next"), what("v1", "v1")]);
         assert!(!push.is_forced && !push.everything);
         assert_eq!(read("git push"), Pushes::default());
-        for forced in ["-f o a", "o +a", "--force-with-lease o a", "--mirror o"] {
+        for forced in [
+            "-f o a",
+            "-fu o a",
+            "-qf o a",
+            "o +a",
+            "--force-with-lease o a",
+            "--mirror o",
+            "--mirr o",
+            "--prune o",
+        ] {
             assert!(read(&format!("git push {forced}")).is_forced, "{forced}");
         }
-        for gone in ["o :old", "-d o old"] {
+        for other in ["-u o a", "-o f o a", "-of o a", "-4q o a"] {
+            let push = read(&format!("git push {other}"));
+            assert!(!push.is_forced, "{other}");
+            assert_eq!(push.what, [what("a", "a")], "{other}");
+        }
+        assert_eq!(read("git push --repo=o").remote.as_deref(), Some("o"));
+        for gone in ["o :old", "-d o old", "-qd o old", "--del o old"] {
             let push = read(&format!("git push {gone}"));
             assert!(push.is_forced);
             assert_eq!(push.what, [what("", "old")], "{gone}");

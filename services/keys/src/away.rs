@@ -95,6 +95,11 @@ impl Away {
         self.covered.get(id).map(|covered| &covered.row)
     }
 
+    /// One of the SSH keys, whose names are no secret.
+    pub fn name(&self, id: &Id) -> Option<&Row> {
+        self.keys.iter().find(|row| row.id == *id)
+    }
+
     pub fn value(&self, id: &Id, field: &str) -> Option<&Secret> {
         self.covered.get(id)?.values.get(field)
     }

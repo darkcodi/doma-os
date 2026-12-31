@@ -401,6 +401,9 @@ impl Service {
         // The session for it is on its way, also if everything was still open from the one before.
         self.opened.fetch_add(1, Ordering::Relaxed);
         self.news.notify_one();
+        if !self.desk.is_there() {
+            self.desk.next_session();
+        }
         self.keep_for_old_files(password);
         let state = self.attempt(password, true);
         match state {
@@ -527,11 +530,9 @@ impl Service {
 
     fn has_tried(&self, state: State) {
         self.tell_state();
-        if std::mem::take(&mut self.inside().locks_soon) {
-            self.lock();
-            return;
-        }
+        let locks = std::mem::take(&mut self.inside().locks_soon);
         match state {
+            State::Open if locks => self.lock(),
             // The other computers may have done something meanwhile.
             State::Open => {
                 self.tell(&Event::Look);
@@ -915,6 +916,7 @@ impl Service {
             self.shelf.take_away(name);
         }
         self.desk.close_all();
+        self.desk.next_session();
         tracing::info!("Signed out");
         self.tell_state();
     }
@@ -967,14 +969,13 @@ impl Service {
     /// service before this one has had it.
     fn waits_for_desk(&self, feed: Option<Arc<Feed>>) {
         let service = self.me();
+        let session = self.desk.session();
         std::thread::spawn(move || {
             if let Some(feed) = &feed {
                 feed.wait_closed();
             }
-            if service
-                .desk
-                .stays_away(feed.as_ref(), service.setup.times.desk)
-            {
+            let patience = service.setup.times.desk;
+            if service.desk.stays_away(feed.as_ref(), session, patience) {
                 tracing::info!("There is no desktop any more.");
                 service.screen_is_locked();
                 service.news.notify_one();

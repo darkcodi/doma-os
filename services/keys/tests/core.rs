@@ -91,8 +91,57 @@ fn an_ssh_key_is_known_by_itself_and_never_leaves() {
         author: "Sam".into(),
         server: None,
     };
-    let used = core(&service).use_it(&who(Role::Program), &kept.id, &sign, &[field::PRIVATE_KEY]);
-    assert_eq!(used, Err(Refusal::Locked));
+    // What the owner types says it in the terminal. For everybody else, a balloon tells the owner later.
+    let desk = core(&service).desk(Vec::new());
+    let typed = Asker {
+        process: who(Role::Program).process,
+        ..chain(&[("ssh-keygen", false), ("git", true), ("bash", false)])
+    };
+    for by in [&typed, &who(Role::Program)] {
+        let used = core(&service).use_it(by, &kept.id, &sign, &[field::PRIVATE_KEY]);
+        assert_eq!(used, Err(Refusal::Locked));
+        let line = computer.guard.logged().pop().unwrap();
+        assert_eq!(
+            (line.program.as_str(), line.answer),
+            ("Sign a commit", Answer::NotAllowed)
+        );
+    }
+    let told = waits_for(&desk, |event| matches!(event, Event::Unanswered { .. }));
+    let said = "Claude Code in shop wanted to sign a commit.".to_owned();
+    assert_eq!(told, Event::Unanswered { said });
+    // The log knows its name also now.
+    let forwarded = Use::Forwarded {
+        server: String::new(),
+        user: String::new(),
+        from: "10.0.0.4".into(),
+    };
+    core(&service).refuse(&who(Role::Program), &kept.id, &forwarded);
+    let line = computer.guard.logged().pop().unwrap();
+    assert_eq!((line.used.as_str(), line.private), ("PC", false));
+}
+
+/// The token of `gh` isn't even found then, and the owner still hears of it.
+#[test]
+fn what_gh_wanted_behind_a_locked_screen_is_told_later() {
+    let (computer, service) = signed_in();
+    put_in(&service, token("gh", github::TOKEN, SECRET));
+    service.lock();
+    let desk = core(&service).desk(Vec::new());
+    let request = Request::GitHubToken {
+        command: "gh pr list".into(),
+        method: "GET".into(),
+        path: "/repos/sam/shop/pulls".into(),
+        query: None,
+    };
+    assert_eq!(ask(&service, Role::GitHub, request), Err(Refusal::Locked));
+    let line = computer.guard.logged().pop().unwrap();
+    assert_eq!(
+        (line.program.as_str(), line.answer),
+        ("gh pr list", Answer::NotAllowed)
+    );
+    let told = waits_for(&desk, |event| matches!(event, Event::Unanswered { .. }));
+    let said = "Terminal in shop wanted to run gh pr list.".to_owned();
+    assert_eq!(told, Event::Unanswered { said });
 }
 
 /// Everything that a program of the owner could ask for, with an owner who says no.
