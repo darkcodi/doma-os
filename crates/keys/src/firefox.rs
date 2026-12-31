@@ -258,6 +258,11 @@ pub enum What {
     Code,
     Open,
     Unlock,
+    /// Nothing fits here, and 1Password is being asked. Nobody can click it, and what comes stands below it.
+    Looks,
+    /// There is an entry for this site from 1Password, and it has neither a password nor a passkey here. There may be a passkey at 1Password.
+    /// It opens the entry.
+    OnlyThere,
     /// A security key, which Firefox asks for itself.
     AnotherWay,
     // The buttons of the balloon.
@@ -341,6 +346,8 @@ impl Choice {
             What::Unlock => "Unlock Doma Keys...".into(),
             What::AnotherWay => "Use a security key".into(),
             What::Save => "Save".into(),
+            What::Looks => "Looking in 1Password...".into(),
+            What::OnlyThere => format!("{name}: no password, maybe a passkey on your phone"),
             What::Replace => "Replace...".into(),
             What::NotForThisSite => "Not for this site".into(),
             What::ReplaceIt if name.is_empty() => "Replace the password".into(),
@@ -355,6 +362,7 @@ impl Choice {
             What::Login | What::Code | What::ReplaceIt => Some("key"),
             What::Passkey | What::NewPasskey | What::HasPasskey => Some("fingerprint"),
             What::Unlock => Some("lock"),
+            What::OnlyThere => Some("fingerprint"),
             _ => None,
         }
     }

@@ -149,6 +149,7 @@ pub fn open(page: Page) -> Option<Box<dyn Part>> {
         Page::Import => crate::import::open(),
         Page::Export => crate::export::open(),
         Page::Generator => crate::generator::open(),
+        Page::OnePassword => crate::one_password::open(),
         Page::PutBack => crate::back::open(),
         Page::Items | Page::Allowed | Page::Log | Page::ToLookAt | Page::Deleted => None,
     }

@@ -6,7 +6,7 @@
 
 use crate::away::Away;
 use crate::service::{Inside, Service, Typer, now, refused};
-use crate::{checks, disk, travel};
+use crate::{checks, disk, one_password, travel};
 use doma_guard::Answer;
 use doma_key_programs::keys::Key as SshKey;
 use doma_keys::firefox::Offer;
@@ -1060,6 +1060,10 @@ impl Core for Service {
                 files
                     .map(Reply::Files)
                     .map_err(|e| Refusal::Other(disk::why(&e)))
+            }
+            Request::OnePassword(wish) => {
+                let state = one_password::more(self, wish)?;
+                Ok(Reply::OnePassword(Box::new(state)))
             }
             Request::LeakQuestions
             | Request::Leaked { .. }

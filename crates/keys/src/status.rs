@@ -40,6 +40,8 @@ pub struct Status {
     pub travel: Travel,
     /// A sentence about what is wrong, such as a full disk. Empty if nothing is.
     pub problem: String,
+    /// Whether it is the same as 1Password. Everybody may know that, and nobody whose account it is.
+    pub one_password: crate::one_password::Standing,
 }
 
 impl Status {

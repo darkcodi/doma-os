@@ -16,6 +16,7 @@
 //! `ssh`, the add-on, apps and the sign-in have sockets of their own, and no way to say any of this. **[`crate::door`] proves for each message that
 //! it comes from the one who was looked at,** and not from another program that holds the same connection.
 
+use crate::one_password::Wish;
 use crate::{Request, Use};
 use doma_guard::{Answer, By, Who};
 use std::os::fd::OwnedFd;
@@ -259,6 +260,11 @@ pub fn may(role: Role, request: &Request) -> May {
             Window => Ask,
             _ => No,
         },
+        // From then on, every login goes to that account.
+        Request::OnePassword(Wish::Begin) => match role {
+            Window => Ask,
+            _ => No,
+        },
         // The first time, `answer` asks: whoever chooses these words can open everything from then on.
         Request::Words { .. } => only(&[Window]),
         Request::Rows { apps: true }
@@ -287,6 +293,7 @@ pub fn may(role: Role, request: &Request) -> May {
         | Request::RemoveComputer { .. }
         | Request::GitKey
         | Request::OnlyIReadIt { .. }
+        | Request::OnePassword(_)
         | Request::LookInside { .. }
         | Request::WasLost { .. }
         | Request::AtHost
@@ -642,9 +649,15 @@ mod tests {
             Request::Export { how: How::Sealed },
             let_in,
             Request::StartAnew,
+            Request::OnePassword(Wish::Begin),
         ] {
             assert_eq!(may(Role::Window, &request), May::Ask);
             assert_eq!(may(Role::Program, &request), May::No);
+        }
+        // Not even whether there is an account is anybody else's business.
+        for role in ROLES {
+            let may = may(role, &Request::OnePassword(Wish::State));
+            assert_eq!(may == May::Yes, role == Role::Window, "{role:?}");
         }
     }
 }
