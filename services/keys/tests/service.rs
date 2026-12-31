@@ -648,3 +648,28 @@ fn nobody_can_try_many_passwords_or_take_out_everything() {
         Err(Refusal::TooOften)
     );
 }
+
+/// The password was another one in the setup, and the owner types the words here. What the setup has left isn't needed any more, and no
+/// sign-in complains about it.
+#[test]
+fn what_the_setup_has_left_goes_once_the_words_are_typed_here() {
+    let computer = Pc::new();
+    let words = doma_vault::RecoveryKey::generate();
+    let own = std::sync::Arc::new(doma_vault::InMemory::default());
+    let set = computer.folder.path().join("setup");
+    let mut vault = doma_vault::Vault::begin(&set, own.clone(), "pc").unwrap();
+    vault.set_words(&words, 2).unwrap();
+    let packed = vault.pack(&*own, b"amber", 2).unwrap();
+    fs::write(computer.path("arrive"), &packed).unwrap();
+    let service = computer.service();
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    let problem = service.status().problem;
+    assert!(problem.contains("Computers…"), "{problem}");
+    let words = Secret::from(words.words());
+    let typed = ask(&service, Role::Window, Request::Words { words });
+    assert_eq!(typed, Ok(Reply::Done));
+    service.lock();
+    assert_eq!(sign_in(&service, "horse"), State::Open);
+    assert_eq!(service.status().problem, "");
+    assert!(!computer.path("arrive").exists());
+}
