@@ -382,11 +382,8 @@ mod tests {
         }
         assert!(both.at(&other.join("note.txt")).is_none());
         // That is why the one of the account counts as well.
-        assert!(
-            closed(&[other.clone()])
-                .at(&other.join("keys/id"))
-                .is_none()
-        );
+        let alone = closed(std::slice::from_ref(&other));
+        assert!(alone.at(&other.join("keys/id")).is_none());
     }
 
     /// Somebody asks the service in the moment when it starts, and the guard hasn't answered yet.

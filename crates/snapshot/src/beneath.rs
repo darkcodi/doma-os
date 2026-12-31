@@ -10,7 +10,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Whether this file may not be copied. See [`never_copy`].
-static CLOSED: OnceLock<Box<dyn Fn(&File) -> bool + Send + Sync>> = OnceLock::new();
+static CLOSED: OnceLock<Question> = OnceLock::new();
+
+type Question = Box<dyn Fn(&File) -> bool + Send + Sync>;
 
 /// For a program that may open more than others, such as protected files: asks this about each file before it is read. What is frozen lies open to
 /// every program. The first one counts, for as long as the program runs.
