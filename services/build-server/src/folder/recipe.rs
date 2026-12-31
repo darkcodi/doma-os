@@ -70,6 +70,8 @@ pub const PROGRAMS: &[&str] = &[
 pub const PROFILE: &[(&str, &str)] = &[
     ("CARGO_PROFILE_DEV_LTO", "off"),
     ("CARGO_PROFILE_DEV_DEBUG", "false"),
+    // In particular, leave out the virtual screen password checker.
+    ("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false"),
     ("CARGO_PROFILE_DEV_STRIP", "symbols"),
 ];
 
@@ -78,7 +80,6 @@ pub fn arguments(include_try: bool) -> Vec<String> {
     args.extend(PROGRAMS.iter().map(|name| format!("--bin={name}")));
     if include_try {
         args.push("--bin=doma-try".into());
-        args.push("--message-format=json-render-diagnostics".into());
     }
     args
 }
