@@ -844,13 +844,7 @@ fn archive_bytes(next: &Value, build: &Build, platform: &str, places: &Places) -
         let sha = entry["sha256"].as_str()?;
         let bucket = entry["bucket"].as_str()?;
         let valid_name = if complete {
-            matches!(name.as_str(), "doma" | "doma-boot-menu.efi")
-                || name.strip_prefix("doma-").is_some_and(|suffix| {
-                    !suffix.is_empty()
-                        && suffix
-                            .bytes()
-                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-                })
+            doma_activation_helper::is_name(name)
         } else {
             matches!(name.as_str(), "doma-calculator" | "doma-mail")
         };

@@ -93,6 +93,17 @@ pub const PROGRAMS: &[&str] = &[
 /// The one that is no program: `sudo` loads it into itself (`crates/sudo-gate`). It has no loader and nowhere to begin.
 pub const LIBRARY: &str = "libdoma_sudo_gate.so";
 
+/// Whether an entry of `nix/archives.json` can have this name: a plain file name in small letters. Docker, Git and `sudo` choose how some of
+/// them begin, and the list of another version can have names that this one doesn't know. The archive tool and Doma Update share this rule.
+/// Which names a version really needs is up to `PROGRAMS` there.
+#[allow(dead_code)] // The build server has no use for it.
+pub fn is_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.'))
+}
+
 // The ordinary development profile keeps the project's compiler choices
 // and the warm incremental directory. Remove symbols on the build machine,
 // before the executables cross the network.
