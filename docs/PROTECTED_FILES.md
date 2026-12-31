@@ -74,6 +74,8 @@ Doma has to be sure that it is the real `ssh`, and that nothing else runs in it.
 
 **A double-click in Explorer doesn't allow the app.** If Documents is protected and LibreOffice isn't on its list, LibreOffice is refused there, and the balloon lets you add it once and for all. Any program can say that it is the one for such files, and any program can have Explorer open something.
 
+**What Explorer extracts from a protected archive** lies beside it. If that place isn't protected, such as for a single file, Explorer asks each time, also if a double-click usually extracts at once. If something else has got the name of the archive meanwhile, it isn't extracted.
+
 **No program can open what was [cleared away](DESIGN.md#explorer) at a restart.** Only your click in Explorer brings back or erases what is protected, or a folder that has something protected in it, such as `~/.config`. If there is a new folder of that name by then, the old one comes back beside it, as `~/.ssh 2`. That one isn't protected, so move what you need into the right one.
 
 **What you delete in Explorer stays protected in the Trash,** with the same list, until you empty it or put it back. That also goes for a protected folder in the one that you have deleted, and for the Trash of a drive, however often you take that out.
