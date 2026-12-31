@@ -167,7 +167,7 @@ mod tests {
         offer.user = "<b>\u{202e}sam</b>\nYour bank".into();
         assert_eq!(
             plain(&words(&offer).1),
-            "&lt;b&gt;sam&lt;/b&gt; Your bank at npmjs.com has another password in Doma Keys."
+            "&lt;b&gt;?sam&lt;/b&gt; Your bank at npmjs.com has another password in Doma Keys."
         );
         offer.user.clear();
         assert!(words(&offer).1.starts_with("npmjs.com has"));
