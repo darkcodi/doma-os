@@ -1,6 +1,6 @@
 use super::*;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Command;
 
 struct Made(tempfile::TempDir);
@@ -32,6 +32,28 @@ impl Made {
         let line = |found: &Found| format!("{}: {}", found.run, found.starts);
         self.look().found.iter().map(line).collect()
     }
+}
+
+/// In a protected folder, the kernel refuses each file. Taken for nothing, a project could bring its hooks that way, and a tool that the owner
+/// allows more would run them.
+#[test]
+fn what_it_may_not_read_is_neither_nothing_nor_the_owners() {
+    let files = [".claude/settings.json", ".git/config", ".git/HEAD"];
+    let made = Made::new(&files.map(|name| (name, "{}")));
+    let is_owners = || whose::is_owners(made.0.path(), &[]);
+    assert!(is_owners());
+    for name in &files[..2] {
+        fs::set_permissions(made.at(name), fs::Permissions::from_mode(0)).unwrap();
+    }
+    // Root may read it all the same.
+    if fs::read(made.at(files[0])).is_ok() {
+        return;
+    }
+    assert_eq!(
+        made.found(),
+        ["claude: .claude/settings.json, which Doma can't read"]
+    );
+    assert!(!is_owners());
 }
 
 #[test]

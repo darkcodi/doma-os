@@ -27,6 +27,9 @@ pub enum Got {
     /// The link leads out of the project, to this place.
     Outside(PathBuf),
     TooLong,
+    /// It is there, and this program may not open it: it is in a protected folder (docs/PROTECTED_FILES.md), or the project has taken the right
+    /// to read it away. A tool that the owner allows more can still open it.
+    Refused,
     Bytes(Vec<u8>),
 }
 
@@ -76,6 +79,7 @@ impl Root {
             Err(Errno::XDEV) => {
                 return Got::Outside(std::fs::read_link(self.path.join(at)).unwrap_or_default());
             }
+            Err(Errno::PERM | Errno::ACCESS) => return Got::Refused,
             Err(_) => return Got::Nothing,
         };
         let is_file = rustix::fs::fstat(&file)

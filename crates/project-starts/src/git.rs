@@ -104,6 +104,12 @@ pub fn repository(root: &Root, own: &Path, at: &Path, is_bare: bool, finds: &mut
             let starts = format!("{}, which is too long to look at", config.display());
             finds.add_plain(at, "git status", starts, &config, Block::Away);
         }
+        // What a clone on this computer has in there is from Git itself.
+        Got::Refused if finds.came_unpacked || is_bare => {
+            let starts = format!("{}, which Doma can't read", config.display());
+            finds.add_plain(at, "git status", starts, &config, Block::Away);
+        }
+        Got::Refused => {}
     }
     for (name, is) in root.list_through(&own.join("hooks"), 200) {
         let file = own.join("hooks").join(&name);

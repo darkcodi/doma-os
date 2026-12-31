@@ -113,6 +113,7 @@ fn files(look: &Look) -> Vec<Value> {
             "This leads out of the project, to {}.",
             clean(&to.to_string_lossy())
         )),
+        Got::Refused => Some("Doma can't read this file.".into()),
         Got::Nothing => None,
     };
     let entry =

@@ -30,6 +30,7 @@ pub fn text(root: &Root, at: &Path) -> Result<Option<String>, String> {
         Got::Nothing => Ok(None),
         Got::Outside(to) => Err(format!("{}, outside of the project", to.display())),
         Got::TooLong => Err(cant(at, "is too long to look at")),
+        Got::Refused => Err(cant(at, "Doma can't read")),
         Got::Bytes(bytes) => {
             let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
             Ok(Some(String::from_utf8_lossy(bytes).into_owned()))

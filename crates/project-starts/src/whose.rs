@@ -121,6 +121,11 @@ fn is_owners_at(root: &Path, accounts: &[Account], depth: usize) -> bool {
     if made(&repository) != Made::Here {
         return false;
     }
+    // In a protected folder, nobody can say where it comes from, and silence isn't a yes.
+    let config = std::fs::File::open(repository.join("config"));
+    if config.is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied) {
+        return false;
+    }
     let Some(origin) = origin(&repository) else {
         // Git writes down where a clone comes from. Without that and without a remote, it began here.
         return !was_cloned(&repository);
