@@ -781,6 +781,22 @@ fn a_full_disk_is_said_and_nothing_is_lost() {
     let _ = Fake::new();
 }
 
+/// Every program of the owner can ask the desktop for the titles of all windows, and read what this one saves.
+#[test]
+fn no_title_and_no_file_has_the_name_of_an_entry() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "Bank");
+    app.click("keys.edit");
+    app.wait();
+    app.close(MAIN);
+    app.press("Alt+W");
+    for window in app.windows() {
+        assert!(!window.title.contains("Bank"), "{}", window.title);
+    }
+    assert!(!app.saved().to_string().contains("Bank"));
+}
+
 #[test]
 fn thousands_of_entries_are_no_burden() {
     let world = World::of_the_pictures();

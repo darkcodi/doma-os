@@ -247,7 +247,7 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 - **Whatever touches an entry that is there** asks and names that one by its own title. A program can't say where an entry belongs, whether it asks or whether it signs, and it hears only after a yes that another value is there. Otherwise it could try passwords.
 - **The window checks the other half:** its connection to the desktop has to come from the session manager, too. It can't be debugged. Menu commands over `desktop.sock` come only from the real Search, so no program can click **Copy** from outside.
 - **Values ask even if the owner typed the command,** because a program that was typed can [turn into another one](SECURITY.md#becoming-root) and read what comes out. For `git push` that would only use a key, and is in the log.
-- **Logins and notes don't exist for programs.** The answer is the same as for a name that nobody has.
+- **Logins and notes don't exist for programs.** The answer is the same as for a name that nobody has. For the same reason, no title of a window has the name of an entry, because every program can ask for those, and what the window remembers for the next time has none either.
 - **A private key never leaves,** except by **Export** or **Copy** in the window.
 
 ## Questions and the log

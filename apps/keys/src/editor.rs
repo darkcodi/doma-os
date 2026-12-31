@@ -316,17 +316,12 @@ impl Editor {
         self.id.as_ref()
     }
 
-    /// `GitHub`, or `New login`.
+    /// `Edit login`, or `New login`. **Never the name of the entry:** every program of the owner can ask for the titles of all windows.
     pub fn title(&self) -> String {
-        match (&self.id, clean(self.text(field::TITLE), 60)) {
-            (Some(_), name) if !name.is_empty() => name,
-            _ => format!(
-                "New {}",
-                rows::a(&self.kind)
-                    .trim_start_matches("an ")
-                    .trim_start_matches("a ")
-            ),
-        }
+        let does = if self.id.is_some() { "Edit" } else { "New" };
+        let kind = rows::a(&self.kind);
+        let kind = kind.split_once(' ').map_or(kind, |(_, kind)| kind);
+        format!("{does} {kind}")
     }
 
     /// What a question calls it.
@@ -879,11 +874,7 @@ fn is_a_name(text: &str) -> bool {
 
 pub fn spec(editor: &Editor) -> WindowSpec {
     let sizes = &Look::built_in().size.keys;
-    let title = match editor.id {
-        Some(_) => format!("Edit {}", editor.title()),
-        None => editor.title(),
-    };
-    WindowSpec::dialog(WINDOW, title, crate::view::MAIN, sizes.editor)
+    WindowSpec::dialog(WINDOW, editor.title(), crate::view::MAIN, sizes.editor)
 }
 
 fn label_of(kind: &Kind, base: &str) -> &'static str {

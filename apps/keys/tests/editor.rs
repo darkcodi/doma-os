@@ -80,7 +80,7 @@ fn a_secret_comes_only_if_somebody_wants_to_see_it() {
     app.press("Alt+Return");
     app.activate_window(WINDOW);
     picture(&mut app, WINDOW, "editor-login");
-    assert_eq!(app.windows()[1].title, "Edit GitHub");
+    assert_eq!(app.windows()[1].title, "Edit login");
     write(&mut app, "keys.editor.user", "sam-too");
     save(&mut app);
     assert!(
@@ -366,7 +366,7 @@ fn what_is_half_typed_is_there_again_after_a_lock() {
         app.windows().iter().any(|window| window.key == WINDOW)
     });
     app.activate_window(WINDOW);
-    assert_eq!(app.windows()[1].title, "Edit GitHub");
+    assert_eq!(app.windows()[1].title, "Edit login");
     app.click("keys.editor.password.show");
     assert_eq!(
         app.node("keys.editor.password").value.as_deref(),

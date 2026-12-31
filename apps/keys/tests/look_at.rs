@@ -32,7 +32,7 @@ fn a_line_says_what_helps_and_goes_there() {
     );
     app.click("keys.look.edit");
     app.wait_until("its window opens", |app| app.windows().len() == 2);
-    assert_eq!(app.windows()[1].title, "Edit crates.io");
+    assert_eq!(app.windows()[1].title, "Edit token");
     app.activate_window("keys.editor");
     app.press("Escape");
     app.click("keys.look-at.2");
