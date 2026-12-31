@@ -417,7 +417,11 @@ You may be on the internet through your phone, so a check only asks. Everything 
 3. It writes the new versions into the profile. Up to here, nothing has changed, and **Stop** works.
 4. It activates the system that was tried out, with a job of its own. Changes that weren't active yet take effect with it. The window has named them, and sends their names along. If there is another one by now, the service leaves this step to the owner.
 
-A window of a newer Doma can meet an earlier service, which only knows `Update`. That ends after step 3, and the window asks for the rest itself. System Properties still uses it in the same way.
+A window of a newer Doma can meet an earlier service, which only knows `Update`. That ends after step 3, and the window asks for the rest itself.
+
+**Changing the source** starts with a review in [Doma Update](DESIGN.md#doma-update). `OpenOn` freezes the candidate. For a folder, `FolderPreview` compares that snapshot with the running one. The snapshot records the local Git commit and whether the frozen files differ from its tree when Doma can tell. Only a known line of commits from the running version to the chosen one gives a count. A file comparison still works with a running Folder snapshot that predates the record of its commit.
+
+**Use this source** sends the reviewed snapshot to `PrepareSource`. The profile service prepares the system and waits. `SourcePreparation` lets a reopened window find the job or the prepared snapshot, even when the two folders have the same profile settings. **Activate** switches to the prepared system.
 
 **Stop** ends the job in the profile service, and with it Git and Nix. Nix's own service notices that nobody waits for it any more, and ends its downloads and builds, too.
 

@@ -57,6 +57,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Doma Explorer.** Doma's app for files and folders. In a sentence, Explorer is enough. Its command, its name in a profile and on the bus are `explorer`.
 
+**Doma Update.** The [window](DESIGN.md#doma-update) for choosing where Doma comes from, looking for updates and installing them. Its program is `doma-updates` and its name in a profile is `updates`.
+
 **Draft.** A text in Notepad that isn't saved yet, kept in Doma's own state. It is there again after a crash or a restart.
 
 **Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.

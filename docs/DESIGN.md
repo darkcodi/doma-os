@@ -603,57 +603,69 @@ Software offers everything in nixpkgs. It opens with a list of apps in the order
 
 ### Doma Update
 
-Doma Update finds security fixes and new versions of what you have. One look is enough: a large sign, a sentence, and one button that does everything.
+Doma Update is the one window for choosing a source, looking for updates and putting them to work. The Start menu, Control Panel and [System Properties](#system-properties) all open it. If it is already open, it comes to the front.
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
 │ Doma Update                                            _ □ × │
 ├──────────────────────────────────────────────────────────────┤
-│  (o)   4 updates are ready                                   │
-│        About 130 MB to download.                             │
-│        A restart may be needed at the end.                   │
-│ ┌──────────────────────────────────────────────────────────┐ │
-│ │ New in Doma 0.2.1                               Read all │ │
-│ │ • Doma has its own Terminal and Calculator now.          │ │
-│ │ • Device Manager shows what is in your computer.         │ │
+│  (o)  Building Doma                            [ Check now ] │
+│       Doma will activate the update when the build finishes. │
+│ ┌ Where updates come from ─────────────────────────────────┐ │
+│ │ [Folder     ▾] [/home/mira/Projects/doma-os  ] [Browse…] │ │
+│ │ Current commit  5ec3c54e        Latest commit  1d81dfff  │ │
+│ │ 3 commits behind                                         │ │
 │ └──────────────────────────────────────────────────────────┘ │
-│ [ Details >> ]                                 [ Install ]   │
+│ What’s new in Doma                              View details │
+│ ┌──────────┬───────────────────────────────────────────────┐ │
+│ │ Commit   │ Changes                                       │ │
+│ │ 1d81dfff │ Pin the activation helper with Steam support  │ │
+│ │ dc4227e8 │ Allow the pinned Steam layouts and links      │ │
+│ │ a541e640 │ Pin the checked Folder update fixes for main  │ │
+│ └──────────┴───────────────────────────────────────────────┘ │
+│ 18 of 30 packages built    Building doma-explorer and 2 more │
+│ [■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                       ] │
+│ You can close this window and come back later. [Stop] [Close]│
 ├──────────────────────────────────────────────────────────────┤
-│ Looked today at 14:00  Look again  │ Doma comes from Offici… │
+│ Checked today at 14:00      │ Build server  •  This computer │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-**It looks by itself when it opens,** unless somebody has looked in the last ten minutes, and Doma also looks once a day. A bar and a sentence show what it asks right now. A look downloads nothing but the answer, because you may be on the internet through your phone. If the daily look finds something new, a balloon says so once, and a click opens the window.
+**It looks by itself when it opens,** unless somebody has looked in the last ten minutes, and Doma also looks once a day. **Check now** asks again. A check for ordinary updates downloads nothing but the answer, because you may be on the internet through your phone. If the daily check finds something new, a balloon says so once, and a click opens the window.
+
+**Where updates come from** shows the [source](INSTALLER.md#where-doma-comes-from) and just the fields it needs. **Browse…** shows folders in place of the list of changes. **Other versions…** uses the same space to choose a release or pin a commit. **Check now** shows what would change, with one warning if the code will run with full rights and Doma cannot verify it as an official release. **Cancel** leaves the source alone. **Use this source** prepares the reviewed version. When it is ready, **Activate** switches to it. You can close Doma Update and come back to the build or the **Activate** button.
 
 **Apps from [Flathub](APP_ISOLATION.md#from-flathub)** are in the same list, with *New version from Flathub.* None is marked as a security fix, because Flathub doesn't say. **Install** gets them beside the old ones and puts all of them into the profile in one step, also if the rest of the system stays as it is. If one can't be had, it keeps its version, the window says why, and the others go on.
 
-**If Doma comes from a folder,** **Look again** compares it with the running version. **Install** builds and activates what is in that folder when you click, including edits you haven’t committed. If you undid the edits since the check, there’s nothing to build. You can also choose **Check now** and **Update** in System Properties. When the folder matches, the next check looks for package updates.
+**For a folder,** **Current commit** is the one the running Doma was built from. **Latest commit** is the one checked out in the folder on this computer. Beside them stands how many commits the running Doma is behind. **+ edits** marks uncommitted changes on either side. Even when the commits are the same, the files can differ. The list shows the new commits, newest first. If the history has split or a commit is unknown, the window says **Count unavailable** and shows the changed files it can find.
+
+**Install** builds and activates what is in the selected folder when you click, including edits and deletions of tracked files. If you undid the edits since the check, there’s nothing to build. When the folder matches, the next check looks for package updates.
 
 **Everything is said before the click,** and never as more certain than it is:
 
-- **How much there is to download.** If only Doma is newer, its size is known: *About 130 MB to download.* With new versions of apps, nobody knows the whole size before, so it says *More than 68 MB*. The bar shows how much has arrived out of the total as soon as it is known. Until then, only the amount received appears. Below that stands the first package on its way and how many others are coming with it.
+- **How much there is to download.** If only Doma is newer, its size is known: *About 130 MB to download.* With new versions of apps, nobody knows the whole size before, so it says *More than 68 MB*. The bar shows how much has arrived out of the total as soon as it is known. Until then, only the amount received appears. Beside it stands the first package on its way and how many others are coming with it.
 - **How it ends.** A new kernel needs a restart. In every other case, only the finished system can tell: *A restart may be needed at the end.*
 - **What comes along.** Changes of yours that aren't active yet take effect together with the update, and it names them. If you change something else while the update is on its way, nothing takes effect by itself. The window says *One step is left*, names your change, and waits for **Finish**.
 
 **Install does everything:** it downloads the new versions, builds them, tries them out on this computer, takes them into your profile and activates them. You can go on working, and also close the window, because the profile service does all of it. If no restart is needed, that was the only click, and your windows stay open. Otherwise the window offers **Restart now** and **Later**, and nothing changes until you restart. While Doma itself is replaced, the window is replaced as well, and comes back with how it ended.
 
-**Compiling Doma** has a bar of its own. It counts the packages built in this step, such as *18 of 30 packages built*. The number can change as more work turns up. Below it stands the first package still being built and how many others are being built alongside it. Until the total is known, only the words appear. Downloading and installing the system have their own progress.
+**While Doma compiles,** the same bar counts the packages built in this step, such as *18 of 30 packages built*. The number can change as more work turns up. Beside the count stands the first package still being built and how many others are being built alongside it. Until the total is known, only the words appear. For a folder, the status bar names the selected [build server](DEVELOPMENT.md#building-rust-on-another-computer).
 
 **Stop** is there until the new versions are in your profile. It ends the work and the download at once, and everything is as before the click. What has arrived completely is still there for the next time, and the window says how much that is.
 
-**What is new in Doma** stands below, and can be read during the download. For a release, these are the lines [In short](DEVELOPMENT.md#in-short) of its page. For a branch on GitHub, they are the titles of the newest commits, five at most, and how many more there are. **Read all** opens the page in the repository that your Doma comes from. Which Doma is offered depends on [where yours comes from](INSTALLER.md#where-doma-comes-from), and the link at the lower right leads to the choice.
+**What is new in Doma** stays in the middle of the window during the download and the build. For a release, these are the lines [In short](DEVELOPMENT.md#in-short) of its page. For a branch on GitHub, they are the titles of the newest commits, five at most, and how many more there are. **Read all** opens the page in the repository that your Doma comes from.
 
-**Details** folds out the list of everything that is newer. New versions are tested together, so they go in together, and nobody can leave one out. The list names what people wrote about the new versions, so now and then one more line shows up after the click. After more than two weeks without a look, it only says since when there is something newer. If you don't like an update, the version before it is in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
+**View details** shows changed files and package updates in the same space. **Back to summary** brings the list of changes back. New versions are tested together, so they go in together, and nobody can leave one out. The list names what people wrote about the new versions, so now and then one more line shows up after the click. After more than two weeks without a look, it only says since when there is something newer. If you don't like an update, the version before it is in [History](#history). Computers that share a profile use the same versions, so an update on one reaches the others with their next **Get changes**.
 
 **Every trouble has one sentence and one button:**
 
 | What it says | What helps |
 | --- | --- |
-| There is no network | **Look again**, once you are connected |
+| There is no network | **Check now**, once you are connected |
 | The download broke off | **Try again**. What has arrived is kept |
 | The disk is full | **Try again**, and a link to Storage in Control Panel |
 | The new versions don't work together yet | **Try again**. It says why, and nothing has changed |
-| The new Doma isn't finished yet | **Look again**. Nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) yet. A link compiles Doma on this computer, which takes long |
+| The new Doma isn't finished yet | **Check now**. Nobody has uploaded [the finished programs](ARCHITECTURE.md#finished-programs) yet. A link compiles Doma on this computer, which takes long |
 
 ### History
 
@@ -744,13 +756,12 @@ System Properties says what this computer is and what runs on it. It is a sheet 
 
 | Tab | What is there |
 | --- | --- |
-| General | The version of Doma, its commit and the NixOS below it. Whose computer this is. Its model, processor, memory and graphics, and since when it has been running. If there is a newer Doma, it says so, and a click leads to **Updates** |
+| General | The version of Doma, its commit and the NixOS below it. Whose computer this is. Its model, processor, memory and graphics, and since when it has been running. A link opens [Doma Update](#doma-update) |
 | Computer name | The name in your profile and the one on the network. A new one goes into the field, and **Rename** takes it |
 | Hardware | What is built in: disks and what is free on them, displays, network, sound, and how much a battery still holds of what it held when it was new. **Device Manager…** shows the rest |
-| Updates | [Where Doma comes from](INSTALLER.md#where-doma-comes-from), and what is newer |
 | Advanced | A group with a button each. **Your profile** has the version that runs, with its commit, and **History…**. **Startup and Recovery** says how to start an [earlier version](#before-the-start) and what the [recovery key](SECURITY.md#secrets) is for, and **Recovery key…** leads to where it is made or typed in. **Problems** has **Event Viewer…** |
 
-A line that nobody knows anything for isn't there. All of this is read once, when the window opens. Search finds the tab Advanced as *Startup and Recovery*, and also by *boot*, *restore* and *earlier version*.
+A line that nobody knows anything for isn't there. All of this is read once, when the window opens. Search finds the tab Advanced as *Startup and Recovery*, and also by *boot*, *restore* and *earlier version*. An old shortcut to `doma:system/updates` opens Doma Update directly.
 
 ### Device Manager
 

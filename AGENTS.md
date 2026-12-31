@@ -172,7 +172,7 @@ What an app decides is in its library and is tested without a window. How it loo
 | --- | --- | --- |
 | `apps/explorer` | `doma-explorer` | Explorer: folders and **Keep after restart**. With `--desktop`, the wallpaper and the icons on it |
 | `apps/settings` | `doma-settings` | Control Panel. A page about devices uses `crates/platform`. `src/pages/display.rs` is Display Properties with its four tabs, `src/pages/saver` the one for the screen saver, and `src/pages/power` Power Options |
-| `apps/software`, `apps/updates` | `doma-software`, `doma-updates-app` | Apps to install, and newer versions |
+| `apps/software`, `apps/updates` | `doma-software`, `doma-updates-app` | Software installs apps. [Doma Update](docs/DESIGN.md#doma-update) manages updates in one window. Its `src/source.rs` handles source changes and Folder comparisons |
 | `apps/changes` | `doma-changes` | Your changes: activate, commit, push, get |
 | `apps/history` | `doma-history-app` | Going back and forth between versions |
 | `apps/about` | `doma-about` | System Properties: what this computer is, which Doma build and profile run, and the way to get everything back from your repository. `src/sheet.rs` has the tabs. It was called About Doma, and `about` is still its name in profiles and on the bus |
