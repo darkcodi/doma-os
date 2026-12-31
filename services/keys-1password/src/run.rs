@@ -17,6 +17,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Stdio};
@@ -235,6 +236,7 @@ fn trouble(code: Option<i32>, why: &str) -> Trouble {
             "session expired",
             "no active session",
             "no accounts configured",
+            "enter your full sign-in address",
             "session token",
             "(401)",
         ])
@@ -340,7 +342,12 @@ impl Terminal {
         unlockpt(&screen)?;
         let name = ptsname(&screen, Vec::new())?;
         let name = std::ffi::OsStr::from_bytes(name.to_bytes());
-        let other = File::options().read(true).write(true).open(name)?;
+        // Not as the terminal of this program: systemd starts it without one, and the end of that terminal would end it, too.
+        let other = File::options()
+            .read(true)
+            .write(true)
+            .custom_flags(OFlags::NOCTTY.bits() as i32)
+            .open(name)?;
         // What goes in must not come out again.
         let mut modes = tcgetattr(&other)?;
         modes.local_modes.remove(LocalModes::ECHO);
