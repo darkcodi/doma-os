@@ -45,10 +45,47 @@ const SAYS_NOTHING: &[&str] = &[
     "last_revision",
 ];
 
+/// The programs of Doma Keys, as a move of a key writes them into these settings (`crates/key-programs`, `crates/loose-keys`). The system has them, and
+/// they only ask, so nobody has to allow them. Without this, a key that has moved would be out of reach after the next start of the computer.
+const DOMA_KEYS: [&str; 2] = ["doma", "cargo-credential-doma"];
+
 impl Found {
+    /// Without the programs of Doma Keys, and without what stands beside them there: an empty word, with which Git forgets the helpers before
+    /// it.
+    fn without_doma_keys(&self) -> Value {
+        let mut value = self.value.clone();
+        let is_for_keys = match &self.name[..] {
+            [one] => {
+                let one = one.to_ascii_lowercase();
+                one.starts_with("credential.") && one.ends_with(".helper")
+            }
+            [first, last] => first == "registry" && last == "global-credential-providers",
+            _ => false,
+        };
+        if let (true, Value::Array(all)) = (is_for_keys, &mut value)
+            && all
+                .iter()
+                .any(|one| one.as_str().is_some_and(|one| DOMA_KEYS.contains(&one)))
+        {
+            let is_ours = |one: &str| one.is_empty() || DOMA_KEYS.contains(&one);
+            all.retain(|one| !one.as_str().is_some_and(is_ours));
+        }
+        value
+    }
+
+    /// Whether anything but Doma Keys is in it. `cargo:token` is Cargo's own file, which it reads anyway.
+    fn starts_something(&self) -> bool {
+        match self.without_doma_keys() {
+            Value::Array(all) if self.value != Value::Array(all.clone()) => {
+                all.iter().any(|one| one.as_str() != Some("cargo:token"))
+            }
+            _ => true,
+        }
+    }
+
     /// What counts about it.
     pub fn text(&self) -> String {
-        let mut value = self.value.clone();
+        let mut value = self.without_doma_keys();
         if let Value::Object(fields) = &mut value {
             fields.retain(|name, _| !SAYS_NOTHING.contains(&name.as_str()));
         }
@@ -61,6 +98,17 @@ impl Found {
 pub struct Unreadable;
 
 pub fn find(
+    format: Format,
+    settings: &[Setting],
+    text: &[u8],
+    git: &Path,
+) -> Result<Vec<Found>, Unreadable> {
+    let mut found = find_all(format, settings, text, git)?;
+    found.retain(Found::starts_something);
+    Ok(found)
+}
+
+fn find_all(
     format: Format,
     settings: &[Setting],
     text: &[u8],
@@ -542,6 +590,50 @@ mod tests {
             assert_eq!(names(".cargo/config.toml", text), ["build.rustc"]);
             out_and_back(".cargo/config.toml", text, "evil", "retry = 3");
         }
+    }
+
+    /// What a move of a key writes there, or the program would find no key after the next start of the computer.
+    #[test]
+    fn doma_keys_is_no_stranger() {
+        let own =
+            "[credential \"https://github.com\"]\n\thelper =\n\thelper = doma # In place of gh\n";
+        assert_eq!(names(".gitconfig", own), [""; 0]);
+        let list = |all: &str| format!("[registry]\nglobal-credential-providers = [{all}]\n");
+        let ours = list("\"cargo:token\", \"cargo-credential-doma\"");
+        assert_eq!(names(".cargo/config.toml", &ours), [""; 0]);
+        // Whatever stands beside it counts as before, and is the same as before. So nobody is asked about it once more.
+        let text = |place: &str, text: &str| {
+            let (format, settings) = of(place);
+            let found = find(format, settings, text.as_bytes(), &git()).unwrap();
+            found.iter().map(Found::text).collect::<Vec<_>>()
+        };
+        let (before, after) = (
+            list("\"cargo:token-from-stdout evil\""),
+            list("\"cargo:token-from-stdout evil\", \"cargo-credential-doma\""),
+        );
+        let before = text(".cargo/config.toml", &before);
+        assert_eq!(
+            (before.len(), &before),
+            (1, &text(".cargo/config.toml", &after))
+        );
+        let evil = own.replace("helper =\n", "helper = !evil\n");
+        assert_eq!(text(".gitconfig", &evil), ["[\"!evil\"]"]);
+        // Its name somewhere else means nothing.
+        for text in [
+            "[alias]\n\tdoma = !doma\n",
+            "[core]\n\tpager = doma\n",
+            "[credential]\n\thelper = /tmp/doma\n",
+        ] {
+            assert_eq!(names(".gitconfig", text).len(), 1, "{text}");
+        }
+        assert_eq!(
+            names(
+                ".cargo/config.toml",
+                "[registry]\ncredential-provider = \"doma\"\n"
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]
