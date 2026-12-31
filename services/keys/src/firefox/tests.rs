@@ -392,6 +392,155 @@ fn a_login_that_comes_meanwhile_is_at_the_end_of_the_list() {
     assert!(firefox.keys.value(&id, field::PASSWORD).is_some());
 }
 
+/// A site without a login here, while Doma Keys is the same as 1Password.
+fn at_a_new_site() -> (Firefox, Arc<Feed>) {
+    let firefox = firefox();
+    firefox.keys.wish("1password same").unwrap();
+    let desk = firefox.keys.desk(Vec::new());
+    firefox.says_at("https://new.example", click());
+    assert_eq!(firefox.hears()["do"], "watch");
+    (firefox, desk)
+}
+
+fn next_offer(desk: &Feed) -> Offer {
+    loop {
+        match desk.next() {
+            Some(Event::Offer(offer)) => return offer,
+            Some(_) => {}
+            None => panic!("no list"),
+        }
+    }
+}
+
+fn from_the_phone(user: &str) -> NewEntry {
+    NewEntry::login("new", "https://new.example", user, "from the phone".into())
+}
+
+fn clicks(firefox: &Firefox, offer: u64, row: usize) {
+    let by = doma_keys::fake::asker(doma_keys::Role::Desk);
+    let row = Some(row);
+    let chosen = doma_keys::Request::Chosen { offer, row };
+    doma_keys::door::answer(&firefox.keys, &by, chosen).unwrap();
+}
+
+#[test]
+fn a_login_that_was_made_on_the_phone_a_moment_ago_comes_into_the_open_list() {
+    let (firefox, desk) = at_a_new_site();
+    let offer = next_offer(&desk);
+    assert_eq!(whats(&offer), [Looks, NotNow]);
+    let words = offer.choices[0].words().unwrap();
+    assert_eq!(words, "Looking in 1Password...");
+    // Something else changes, and the list stays as it is.
+    firefox.keys.add(NewEntry::note("n", "x".into()));
+    firefox.keys.add(from_the_phone("sam-phone"));
+    let Some(Event::Rows {
+        offer: number,
+        more,
+    }) = desk.next()
+    else {
+        panic!("no row");
+    };
+    assert_eq!((number, more.len()), (offer.number, 1));
+    assert_eq!(more[0].words().unwrap(), "sam-phone");
+    // The look is over. The list stays, and says so.
+    firefox.keys.wish("1password same").unwrap();
+    let Some(Event::Rows { more, .. }) = desk.next() else {
+        panic!("nobody says that it is over");
+    };
+    assert!(more.is_empty());
+    clicks(&firefox, offer.number, 2);
+    let filled = firefox.hears();
+    assert_eq!(
+        filled["values"],
+        json!([[0, pack("sam-phone")], [1, pack("from the phone")]])
+    );
+}
+
+#[test]
+fn a_list_that_only_looks_goes_away_without_news() {
+    let (firefox, desk) = at_a_new_site();
+    let offer = next_offer(&desk);
+    firefox.keys.wish("1password same").unwrap();
+    assert_eq!(
+        desk.next(),
+        Some(Event::Gone {
+            offer: offer.number
+        })
+    );
+    firefox.hears_nothing();
+    // A click on what nobody can click is nothing.
+    firefox.says_at("https://new.example", click());
+    firefox.hears();
+    let offer = next_offer(&desk);
+    clicks(&firefox, offer.number, 0);
+    firefox.hears_nothing();
+    assert!(firefox.keys.revealed().is_empty());
+}
+
+#[test]
+fn nobody_looks_in_1password_where_it_would_only_be_in_the_way() {
+    let firefox = firefox();
+    firefox.keys.wish("1password same").unwrap();
+    firefox.keys.will_click(None);
+    firefox.keys.will_click(None);
+    let fields = |fields: Value| json!({ "ask": "field", "fields": fields });
+    // A search, and the code after a sign-in.
+    firefox.says_at("https://new.example", fields(json!([field("text", "q")])));
+    let code =
+        json!({ "type": "text", "autocomplete": "one-time-code", "name": "code", "seen": true });
+    firefox.says_at("https://new.example", fields(json!([code])));
+    firefox.hears_nothing();
+    assert_eq!(firefox.keys.offered().len(), 0);
+    // There is one already, so the list has no line about 1Password.
+    firefox.says(click());
+    firefox.hears();
+    assert_eq!(firefox.offers(1)[0].choices[0].what, Login);
+    // Whoever has no 1Password, or has no network, waits for nothing.
+    for state in ["off", "no-network", "changed-more"] {
+        firefox.keys.wish(&format!("1password {state}")).unwrap();
+        firefox.says_at("https://new.example", click());
+        firefox.hears();
+        firefox.hears_nothing();
+    }
+    assert_eq!(firefox.keys.offered().len(), 1);
+}
+
+#[test]
+fn a_login_whose_passkey_is_only_on_the_phone_says_so() {
+    let (firefox, desk) = at_a_new_site();
+    next_offer(&desk);
+    let mut only_there = from_the_phone("sam");
+    only_there
+        .fields
+        .retain(|(name, _)| name != field::PASSWORD);
+    firefox.keys.add(only_there);
+    let Some(Event::Rows { offer, more }) = desk.next() else {
+        panic!("no row");
+    };
+    assert_eq!(more[0].what, OnlyThere);
+    let words = "sam: no password, maybe a passkey on your phone";
+    assert_eq!(more[0].words().unwrap(), words);
+    clicks(&firefox, offer, 2);
+    loop {
+        match desk.next() {
+            Some(Event::Open { id }) => break assert!(id.is_some()),
+            Some(_) => {}
+            None => panic!("the window doesn't open"),
+        }
+    }
+}
+
+#[test]
+fn what_somebody_else_can_change_names_its_vault() {
+    let firefox = firefox();
+    let shared = NewEntry::login("Films", "https://films.example", "everybody", "x".into());
+    firefox.keys.add(shared.with(field::SHARED, "Family"));
+    firefox.keys.will_click(None);
+    firefox.says_at("https://films.example", click());
+    let words = firefox.offers(1)[0].choices[0].words().unwrap();
+    assert_eq!(words, "everybody, shared in Family");
+}
+
 #[test]
 fn what_is_put_away_in_1password_isnt_offered() {
     let firefox = firefox();

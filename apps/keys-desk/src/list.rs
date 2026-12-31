@@ -1,7 +1,7 @@
 //! The list at a field: where it goes, and what is in it.
 
 use doma_desktop::Front;
-use doma_keys::firefox::{Offer, Place};
+use doma_keys::firefox::{Choice, Offer, Place, What as Row};
 use doma_toolkit::*;
 
 /// As the compositor knows it, which gives it the arrows, Enter and Escape.
@@ -24,8 +24,10 @@ pub struct List {
     width: f32,
     /// How many rows were there when it opened. More of them go where no other one has to move.
     first: usize,
-    /// The marked one, by its number in the offer.
-    pub at: usize,
+    /// The marked one, by its number in the offer. `None` while there is nothing to choose yet.
+    pub at: Option<usize>,
+    /// Nothing more comes from 1Password.
+    pub is_over: bool,
 }
 
 /// The number of a row in the offer.
@@ -73,7 +75,8 @@ impl List {
             is_above: false,
             width: (width as f32).clamp(NARROWEST, WIDEST),
             first: offer.choices.len(),
-            at: 0,
+            at: None,
+            is_over: false,
         };
         let high = f64::from(list.height(offer));
         let (top, bottom) = (top - display.y, bottom - display.y);
@@ -86,13 +89,22 @@ impl List {
         let most = (display.width - f64::from(list.width)).max(0.0);
         // Its words begin where those of the field do.
         list.left = (x - display.x).clamp(0.0, most) as f32;
-        list.at = list.rows(offer).first().copied().unwrap_or_default();
+        list.marks_first(offer);
         Some(list)
     }
 
-    /// Those that show, from top to bottom.
+    /// Those that somebody can choose, from top to bottom.
     fn rows(&self, offer: &Offer) -> Vec<usize> {
-        self.parts(offer).concat()
+        let mut rows = self.parts(offer).concat();
+        rows.retain(|at| offer.choices[*at].is_for_clicks());
+        rows
+    }
+
+    /// `true` if there was nothing to choose before, and now there is.
+    pub fn marks_first(&mut self, offer: &Offer) -> bool {
+        let had = self.at.is_some();
+        self.at = self.at.or_else(|| self.rows(offer).first().copied());
+        !had && self.at.is_some()
     }
 
     /// The accounts, what isn't one, and what has come since it opened. There is a line between them.
@@ -102,13 +114,29 @@ impl List {
             let all = (0..offer.choices.len()).filter(shows);
             all.filter(|at| fits(*at)).collect()
         };
-        let own = those(&|at| at < self.first && !offer.choices[at].is_below());
+        let is_heading = |at: usize| offer.choices[at].what == Row::Looks;
+        let own = |at: usize| at < self.first && !offer.choices[at].is_below();
+        let own = those(&|at| own(at) && !is_heading(at));
         let below = those(&|at| at < self.first && offer.choices[at].is_below());
-        let more = those(&|at| at >= self.first);
-        // It hangs at its lower edge there, so everything above that would move.
+        let mut more = those(&|at| at >= self.first);
+        // It hangs at its lower edge there, so everything above that moves. What has come first stays the lowest.
+        if self.is_above {
+            more.reverse();
+        }
+        // *Looking in 1Password...* stands above what comes from there. Nobody can click it, so it may move.
+        let more = [those(&is_heading), more].concat();
         match self.is_above {
             true => [more, own, below],
             false => [own, below, more],
+        }
+    }
+
+    /// What a row says.
+    fn words(&self, offer: &Offer, choice: &Choice) -> String {
+        let has_more = offer.choices.len() > self.first;
+        match choice.what {
+            Row::Looks if has_more || self.is_over => Choice::looked(has_more).into(),
+            _ => choice.words().unwrap_or_default(),
         }
     }
 
@@ -126,8 +154,9 @@ impl List {
         let Some(count) = isize::try_from(rows.len()).ok().filter(|count| *count > 0) else {
             return;
         };
-        let now = rows.iter().position(|at| *at == self.at).unwrap_or(0) as isize;
-        self.at = rows[(now + by).rem_euclid(count) as usize];
+        let now = rows.iter().position(|at| Some(*at) == self.at);
+        let now = now.unwrap_or(0) as isize;
+        self.at = Some(rows[(now + by).rem_euclid(count) as usize]);
     }
 
     pub fn window(&self) -> WindowSpec {
@@ -163,7 +192,16 @@ impl List {
                 Some(name) => icon(name, 16.0),
                 None => gap(16.0),
             };
-            let words = choice.words().unwrap_or_default();
+            let words = self.words(offer, choice);
+            if !choice.is_for_clicks() {
+                return row([text(words.clone()).soft().grow()])
+                    .role(Kit::Status)
+                    .name(words)
+                    .align(Align::Center)
+                    .paddings(0.0, 4.0, 0.0, 4.0)
+                    .height(HIGH)
+                    .id("keys-desk.looks");
+            }
             row([picture, text(words.clone()).grow()])
                 .role(Kit::ListBoxOption)
                 .name(words)
@@ -173,7 +211,7 @@ impl List {
                 .height(HIGH)
                 // Marked in blue although the keyboard belongs to Firefox, as in a menu.
                 .surface(Part::MenuItem)
-                .selected(*at == self.at)
+                .selected(Some(*at) == self.at)
                 .id(format!("{ROW}{at}"))
                 .with_hover()
                 .clickable()
