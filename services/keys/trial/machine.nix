@@ -41,6 +41,8 @@ in
         owner = "amber";
         uid = 1000;
       };
+      # `nix/modules/starts.nix` says in there what the system starts, and the guard begins anew when that changes.
+      environment.etc."doma/starts.json".text = builtins.toJSON { };
       # A switch in the middle of a session, to a system whose service and guard are other ones.
       specialisation.newer.configuration.systemd.services = {
         doma-keys.environment.DOMA_NEWER = "1";
