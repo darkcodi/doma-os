@@ -59,7 +59,7 @@ fn who(process: Arc<OwnedFd>, shell: i32) -> Option<Asker> {
 
 /// The system of these tests is what is in `PATH`.
 fn is_of_the_system(program: &doma_guard::Program) -> bool {
-    if !["ssh", "git", "ssh-keygen", "ssh-add"].contains(&program.name.as_str()) {
+    if !["ssh", "git", "ssh-keygen", "ssh-add", "scp"].contains(&program.name.as_str()) {
         return false;
     }
     let number = |file: &Path| {
@@ -424,6 +424,14 @@ fn what_is_typed_needs_no_question_and_nothing_else_hides_behind_it() {
     assert_eq!(typed("git pull -q origin main"), free);
     let ssh = format!("ssh {} -p {} 127.0.0.1", place.options(), server.port);
     assert_eq!(typed(&format!("{ssh} true")), free);
+    let copy = format!(
+        "scp -q -O {} -P {} .git/config 127.0.0.1:{}",
+        place.options(),
+        server.port,
+        place.path().join("copied").display()
+    );
+    assert_eq!(typed(&copy), free);
+    assert!(place.path().join("copied").exists());
     // The same words behind something else that somebody has typed.
     let asked = (1, vec![Answer::Once]);
     assert_eq!(typed("bash -c 'git fetch -q; true'"), asked);
