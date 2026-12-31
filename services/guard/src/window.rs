@@ -1,11 +1,10 @@
 //! Shows a question on the owner's desktop, and brings the answer back.
 
-use doma_guard::{Answer, Shown};
+use doma_guard::{Said, Shown};
 use doma_who::{End, Reader};
 use rustix::fd::{AsRawFd, OwnedFd};
 use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::net::sockopt::socket_peercred;
-use serde::Deserialize;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -34,15 +33,9 @@ pub struct Window {
     pub desktop: Desktop,
 }
 
-/// What the window prints.
-#[derive(Deserialize)]
-struct Said {
-    answer: Answer,
-}
-
 impl Window {
-    /// `kind` is `root` or `key`. The window closes as soon as nobody waits for this any more.
-    pub async fn ask(&self, reader: &Reader, kind: &str, shown: &Shown) -> Result<Answer, String> {
+    /// `kind` is `root`, `key` or `file`. The window closes as soon as nobody waits for this any more.
+    pub async fn ask(&self, reader: &Reader, kind: &str, shown: &Shown) -> Result<Said, String> {
         let text = serde_json::to_vec(shown).map_err(|error| error.to_string())?;
         let mut command = Command::new(&self.program);
         command
@@ -101,7 +94,7 @@ impl Window {
         // It has said all it has to say.
         let _ = child.start_kill();
         let _ = child.wait().await;
-        Ok(said.answer)
+        Ok(said)
     }
 }
 

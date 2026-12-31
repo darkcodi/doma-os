@@ -456,6 +456,8 @@ These details needed a first value before anyone could write code. Nobody has re
 | **The list is a file of its own in the profile, and going back in History leaves it as it is.** What it opens is asked about once | Otherwise each visit would open something or ask, and any program could write itself in there | [In your profile](PROTECTED_FILES.md#in-your-profile) |
 | **The GitHub token says `~/.config/gh`, and the passwords say *the password store*,** where the picture has *the keyring* and *the app that saved it* | The picture is true only with Doma Keys. Until then, every program can ask the password store | [What it doesn't stop](PROTECTED_FILES.md#what-it-doesnt-stop) |
 | **If the guard crashes, everything stays protected,** and after the next start of the computer it is open. Root can end it at any time | Nobody may be locked out, and no program may turn it off by making the guard crash | [What happens when](PROTECTED_FILES.md#what-happens-when) |
+| **On a new computer, and right after the update that brings this, nothing is protected for some seconds,** until it is known which programs are the real ones. The same goes when Nix doesn't answer | Otherwise `ssh` and Firefox would be refused as well. From the second start on, it is known at once | [What happens when](PROTECTED_FILES.md#what-happens-when) |
+| **Everything that root has installed counts as code of a program on the list,** and not only what that program needs | Firefox and Telegram load drivers for the graphics card and parts for other languages while they run. They would open nothing for a moment otherwise, and could take their files for gone | [Which program it is](PROTECTED_FILES.md#which-program-it-is) |
 
 ## To evaluate
 

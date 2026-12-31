@@ -15,6 +15,7 @@ pub enum Call {
     Put = 2,
     Remove = 3,
     ThreadAndProcess = 14,
+    ReadMemory = 113,
     TimeSinceStart = 125,
     ReadText = 115,
     Reserve = 131,
@@ -31,6 +32,9 @@ pub enum If {
     /// Some of these bits are set.
     Has = 0x40,
     Not = 0x50,
+    /// Without a sign, like `More`.
+    Less = 0xa0,
+    NotMore = 0xb0,
 }
 
 #[derive(Clone, Copy)]
@@ -79,6 +83,11 @@ impl Code {
         self.add(0x61, to, from, field, 0)
     }
 
+    /// Two bytes.
+    pub fn load_quarter(&mut self, to: Register, from: Register, field: i16) -> &mut Code {
+        self.add(0x69, to, from, field, 0)
+    }
+
     pub fn store(&mut self, to: Register, place: i16, from: Register) -> &mut Code {
         self.add(0x7b, to, from, place, 0)
     }
@@ -112,12 +121,39 @@ impl Code {
         self.add(0x4f, to, other, 0, 0)
     }
 
+    /// The kernel makes a number of eight bytes of this one, so its highest bit has to be 0. Before [`Code::upper_half`], that is lost.
+    pub fn or_number(&mut self, to: Register, number: i32) -> &mut Code {
+        self.add(0x47, to, 0, 0, number)
+    }
+
+    pub fn and(&mut self, to: Register, number: i32) -> &mut Code {
+        self.add(0x57, to, 0, 0, number)
+    }
+
+    pub fn add_register(&mut self, to: Register, other: Register) -> &mut Code {
+        self.add(0x0f, to, other, 0, 0)
+    }
+
+    pub fn divide(&mut self, to: Register, by: i32) -> &mut Code {
+        self.add(0x37, to, 0, 0, by)
+    }
+
+    /// How many instructions there are so far.
+    pub fn length(&self) -> usize {
+        self.all.len()
+    }
+
     pub fn table(&mut self, to: Register, table: &Table) -> &mut Code {
         self.add(0x18, to, 1, 0, table.number()).add(0, 0, 0, 0, 0)
     }
 
     pub fn call(&mut self, what: Call) -> &mut Code {
         self.add(0x85, 0, 0, 0, what as i32)
+    }
+
+    /// A function that the kernel has for such programs, by its number among the types.
+    pub fn call_function(&mut self, number: u32) -> &mut Code {
+        self.add(0x85, 0, 2, 0, number as i32)
     }
 
     /// Looks for what is at this place of the small memory, and has where it is or nothing in register 0.

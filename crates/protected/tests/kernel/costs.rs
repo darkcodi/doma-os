@@ -5,9 +5,9 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use doma_protected::{Protection, with_other_names};
+use doma_protected::Protection;
 
-use crate::common::{AMBER, Home, SECRET, drives, opens, program, sort};
+use crate::common::{AMBER, Home, SECRET, drives, opens, other_names, program, sort};
 
 #[test]
 #[ignore = "runs only in doma-small-vm"]
@@ -78,7 +78,7 @@ fn a_folder_with_twenty_thousand_files() {
         );
         fs::write("/proc/sys/vm/drop_caches", "3").unwrap();
         let start = Instant::now();
-        assert!(with_other_names(&home.ssh).unwrap().is_empty());
+        assert!(other_names(&home.ssh).is_empty());
         println!(
             "  looking for other names of them, read from the disk: {:?}",
             start.elapsed()

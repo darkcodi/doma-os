@@ -10,6 +10,7 @@
 
 mod common;
 mod costs;
+mod names;
 mod service;
 mod ways;
 mod who;

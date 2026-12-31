@@ -7,20 +7,22 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::time::Duration;
 
-use crate::{Hook, Thing};
+use crate::{Doubt, Hook, Thing};
 
 /// For more than a hundred of them. What doesn't fit is refused without a note.
-pub const ROOM: usize = 1 << 16;
+pub const ROOM: usize = 1 << 17;
 
-/// One note: the thing, the hook, then processes, each with its beginning, its number and its name, and then a file.
-pub const SIZE: usize = FILE + FILE_ROOM;
-pub const CHAIN: usize = 16;
+/// One note: the thing, the hook, why it was no clear case, then processes, each with its beginning, its number
+/// and its name, then a file, and the program of the first process.
+pub const SIZE: usize = PROGRAM + FILE_ROOM;
+pub const DOUBT: usize = 16;
+pub const CHAIN: usize = 24;
 pub const PROCESS: usize = 32;
 pub const PROCESSES: usize = 10;
 pub const FILE: usize = CHAIN + PROCESS * PROCESSES;
 pub const FILE_ROOM: usize = 256;
+pub const PROGRAM: usize = FILE + FILE_ROOM;
 
 /// A note begins with its length. These two bits in it mean that it isn't finished, and that it doesn't count.
 const UNFINISHED: u32 = 1 << 31;
@@ -31,27 +33,37 @@ pub struct Refusal {
     /// 0 for the hooks about code and control, which aren't about a file.
     pub thing: Thing,
     pub what: Hook,
+    /// Whether it could be the right program all the same.
+    pub doubt: Doubt,
     /// The process itself, then the one that started it, and so on, up to the first one of the computer at most.
     pub processes: Vec<Process>,
     /// The whole way to the file as that process sees it, or for some hooks only its name. It can be cut off, and it is text
     /// of a stranger.
     pub file: PathBuf,
+    /// The file that the first process runs, as that process sees it. So in a room of its own, it is what somebody wants it to be. Empty if
+    /// the kernel doesn't say it.
+    pub program: PathBuf,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Process {
     pub id: i32,
-    /// How long the computer had been running when it began. With this, nobody takes a later process for it.
-    pub since: Duration,
+    /// When it began, in hundredths of a second since the computer started, as `/proc/PID/stat` has it. With this, nobody takes a later
+    /// process for it.
+    pub since: u64,
     /// At most 15 bytes, and every process can change its own.
     pub name: String,
 }
 
 impl Process {
+    /// Without a thing.
+    pub(crate) fn by_itself(&self) -> [u64; 2] {
+        [self.since, self.id as u64]
+    }
+
     /// As the programs in the kernel look for it.
     pub(crate) fn key(&self, thing: Thing) -> [u64; 2] {
-        let beginning = self.since.as_nanos() as u64;
-        [beginning, u64::from(thing) | (self.id as u64) << 32]
+        [self.since, u64::from(thing) | (self.id as u64) << 32]
     }
 }
 
@@ -158,15 +170,17 @@ fn refusal(note: &[u8]) -> Option<Refusal> {
         }
         processes.push(Process {
             id,
-            since: Duration::from_nanos(number(note, at)?),
+            since: number(note, at)?,
             name: String::from_utf8_lossy(text(note.get(at + 16..at + PROCESS)?)).into_owned(),
         });
     }
     Some(Refusal {
         thing: number(note, 0)? as Thing,
         what: *Hook::ALL.get(number(note, 8)? as usize)?,
+        doubt: Doubt::of(number(note, DOUBT)?),
         processes,
-        file: OsStr::from_bytes(text(note.get(FILE..SIZE)?)).into(),
+        file: OsStr::from_bytes(text(note.get(FILE..PROGRAM)?)).into(),
+        program: OsStr::from_bytes(text(note.get(PROGRAM..SIZE)?)).into(),
     })
 }
 
@@ -175,25 +189,31 @@ fn a_note() {
     let mut note = [0_u8; SIZE];
     note[0] = 7;
     note[8] = 1;
+    note[DOUBT] = 2;
     for (step, (id, name)) in [(300, "cargo"), (200, "claude"), (1, "systemd")]
         .into_iter()
         .enumerate()
     {
         let at = CHAIN + step * PROCESS;
-        note[at..at + 8].copy_from_slice(&5_000_000_000_u64.to_ne_bytes());
+        note[at..at + 8].copy_from_slice(&500_u64.to_ne_bytes());
         note[at + 8..at + 16].copy_from_slice(&u64::to_ne_bytes(id));
         note[at + 16..at + 16 + name.len()].copy_from_slice(name.as_bytes());
     }
     note[FILE..FILE + 3].copy_from_slice(b"/id");
+    note[PROGRAM..PROGRAM + 4].copy_from_slice(b"/cat");
     let refusal = refusal(&note).unwrap();
     assert_eq!((refusal.thing, refusal.what), (7, Hook::Link));
+    assert_eq!(refusal.doubt, Doubt::Code);
     let names: Vec<&str> = refusal
         .processes
         .iter()
         .map(|one| one.name.as_str())
         .collect();
     assert_eq!(names, ["cargo", "claude", "systemd"]);
-    assert_eq!(refusal.processes[0].since, Duration::from_secs(5));
-    assert_eq!(refusal.file, PathBuf::from("/id"));
+    assert_eq!(refusal.processes[0].since, 500);
+    assert_eq!(
+        (refusal.file, refusal.program),
+        ("/id".into(), "/cat".into())
+    );
     assert!(super::refusals::refusal(&note[..100]).is_none());
 }

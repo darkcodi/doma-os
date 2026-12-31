@@ -87,6 +87,8 @@ pub struct Program {
     is_at_home: bool,
     /// The session manager has started it as something else than a part of Doma, see [`MARK`].
     is_marked: bool,
+    /// Its environment says where its tools are, in place of the system.
+    has_other_tools: bool,
     /// It has a user namespace of its own, as a sandbox does. In there, a program can be root for itself, and change even the file that
     /// the kernel names for it.
     is_elsewhere: bool,
@@ -254,6 +256,7 @@ impl Reader {
             is_real: false,
             is_at_home: false,
             is_marked: true,
+            has_other_tools: false,
             // Nobody may know that about a program of somebody else, but root.
             is_elsewhere: fs::read_link(folder.join("ns/user"))
                 .is_ok_and(|other| self.here.as_ref().is_some_and(|here| *here != other)),
@@ -272,11 +275,13 @@ impl Reader {
         let environment = read_up_to(&folder.join("environ"), LONGEST);
         let mut lines = environment.split(|byte| *byte == 0);
         let is_changed = lines.clone().any(|line| line.starts_with(b"LD_"));
+        let has_other_tools = lines.clone().any(|line| line.starts_with(b"DOMA_ROOM"));
         let is_at_home = lines.all(|line| is_usual(line, program.user));
         Program {
             unit: self.unit(program.pid),
             is_at_home,
             is_marked: self.is_marked(folder),
+            has_other_tools,
             is_real: !is_changed
                 && !program.is_elsewhere
                 && self.is_own(&program.name, &folder.join("exe")),
@@ -705,6 +710,13 @@ impl Chain {
             && program.unit == format!("{}.service", program.name)
             && !does_what_others_say(&program.name);
         is_service.then_some(program.name.as_str())
+    }
+
+    /// Whether the first process is the real `doma-room`, which runs an app in a room, with the tools of the system in it. Everybody may
+    /// start it with any app, so this says nothing about what is in the room.
+    pub fn is_room_of_doma(&self) -> bool {
+        let program = self.first();
+        program.name == "doma-room" && program.is_real && !program.has_other_tools
     }
 
     /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma`. This is for a

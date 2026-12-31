@@ -32,6 +32,8 @@ echo "{\"answer\":\"$answer\"}"
 pub struct Computer {
     pub folder: Temporary,
     pub service: Option<Child>,
+    /// Another home folder for the service.
+    pub home: Option<PathBuf>,
     connection: zbus::Connection,
     pub window: Gate,
     pub guard: Guard,
@@ -78,6 +80,7 @@ impl Computer {
         let mut computer = Computer {
             folder,
             service: None,
+            home: None,
             window,
             guard: Guard::on(&connection).await.unwrap(),
             address: bus.address.clone(),
@@ -98,7 +101,11 @@ impl Computer {
             .receive_name_owner_changed_with_args(&[(0, name)])
             .await
             .unwrap();
-        let service = Command::new(env!("CARGO_BIN_EXE_doma-guard-service"))
+        let mut service = Command::new(env!("CARGO_BIN_EXE_doma-guard-service"));
+        if let Some(home) = &self.home {
+            service.env("HOME", home);
+        }
+        let service = service
             .args(["--for-myself", "--bus", &self.address])
             .arg("--socket")
             .arg(self.path("root.sock"))

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use doma_protected::{Hook, Protection, running_for};
+use doma_protected::{Doubt, Hook, Protection, Reach, running_for};
 
 use crate::common::{AMBER, Home, SECRET, drives, program};
 
@@ -97,6 +97,8 @@ fn only_the_right_program() {
     protection.allow(Path::new(REAL), 1, None, true).unwrap();
     let mut refusals = protection.refusals().unwrap();
     println!();
+    // Of the last file that was refused.
+    let doubt = std::cell::Cell::new(Doubt::None);
     let mut look = |name: &str, command: &mut Command| {
         let said = said(command);
         let notes = refusals.read();
@@ -104,6 +106,8 @@ fn only_the_right_program() {
             .first()
             .map(|note| (note.what, note.processes[0].name.clone(), note.file.clone()));
         println!("  {name}: {said:?} {note:?}");
+        let of_file = notes.iter().rfind(|note| note.what == Hook::Open);
+        doubt.set(of_file.map_or(Doubt::None, |note| note.doubt));
         (
             said,
             notes
@@ -124,6 +128,7 @@ fn only_the_right_program() {
         "the same program in another file",
         &mut command(OTHER, "plain", &file),
     ));
+    assert_eq!(doubt.get(), Doubt::None);
     let places = [&*home.beside, Path::new(REAL), Path::new(OTHER)];
     refused(look(
         "in the place of the right one",
@@ -146,23 +151,40 @@ fn only_the_right_program() {
         "the right one, in a room",
         &mut command(REAL, "covered-in-room", &file),
     ));
+    assert_eq!(doubt.get(), Doubt::Room);
 
-    // It starts without the library, and does what it was asked for.
+    // It runs with the library, but as an ordinary program. That library reads the file in its name.
     let mut foreign = command(REAL, "look", &file);
     foreign.env("LD_PRELOAD", &library).env("DOMA_READ", &file);
     let (answer, notes) = look("the right one, with code of somebody else", &mut foreign);
-    assert_eq!(
-        (&*answer, notes.contains(&Hook::LoadCode)),
-        ("14 bytes", true)
-    );
+    assert_eq!(answer, "no");
+    assert!(notes.contains(&Hook::LoadCode) && notes.contains(&Hook::Open));
+    assert_eq!(doubt.get(), Doubt::Code);
+    // It has nothing of that left once it is started without it, also in the same process.
+    let again = format!("unset LD_PRELOAD; exec {REAL} plain {}", file.display());
+    let mut later = Command::new(REAL);
+    later
+        .args(["turns-into", "/usr/bin/bash", "-c", &again])
+        .env("LD_PRELOAD", &library);
+    let (answer, notes) = look("started again without it", &mut later);
+    assert_eq!((&*answer, notes.contains(&Hook::Open)), (SECRET, false));
     let (answer, notes) = look(
         "the right one, started by a debugger",
         command(OTHER, "trace", &file).arg(REAL),
     );
     assert_eq!(
-        (answer.contains("can't start"), &notes[..]),
-        (true, &[Hook::StartControlled][..])
+        (&*answer, notes.contains(&Hook::StartControlled)),
+        ("it runs", true)
     );
+    let (answer, notes) = look(
+        "the right one, which a debugger starts and lets go on",
+        command(OTHER, "traced-reads", &file).arg(REAL),
+    );
+    assert!(
+        !answer.contains(SECRET) && notes.contains(&Hook::Open),
+        "{answer} {notes:?}"
+    );
+    assert_eq!(doubt.get(), Doubt::Controlled);
     let (answer, notes) = look(
         "the right one, and then a debugger",
         command(OTHER, "attach", &file).arg(REAL),
@@ -291,18 +313,24 @@ fn a_process_and_everything_that_it_starts() {
     assert_eq!(process.name, "bash");
 
     let soon = running_for() + Duration::from_millis(1500);
-    protection.allow_family(process, 1, soon).unwrap();
+    protection
+        .allow_process(process, 1, Some(soon), Reach::Family)
+        .unwrap();
     assert_eq!([first.reads(&file), second.reads(&file)], [true, false]);
     assert!(!first.reads(&other));
     std::thread::sleep(soon.saturating_sub(running_for()));
     assert!(!first.reads(&file));
-    protection.allow_family(process, 1, soon * 1000).unwrap();
+    protection
+        .allow_process(process, 1, Some(soon * 1000), Reach::Family)
+        .unwrap();
     assert!(first.reads(&file));
-    protection.take_back_family(process, 1).unwrap();
+    protection.take_back_process(process, 1).unwrap();
     assert!(!first.reads(&file));
     // The same number and another beginning is somebody else.
     let mut later = process.clone();
-    later.since += Duration::from_nanos(1);
-    protection.allow_family(&later, 1, soon * 1000).unwrap();
+    later.since += 1;
+    protection
+        .allow_process(&later, 1, Some(soon * 1000), Reach::Family)
+        .unwrap();
     assert!(!first.reads(&file));
 }

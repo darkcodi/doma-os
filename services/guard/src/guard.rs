@@ -4,7 +4,7 @@ use crate::grants::{Grants, ended};
 use crate::log::Log;
 use crate::proof::Proofs;
 use crate::window::Window;
-use doma_guard::{Answer, By, Entry, Kind, Question, Shown, Verdict, clean};
+use doma_guard::{Answer, By, Entry, Kind, Question, Said, Shown, Verdict, clean};
 use doma_permissions::Patience;
 use doma_who::{Chain, Program, Reader};
 use jiff::Timestamp;
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex as Turn, Notify};
+use tokio::sync::{Mutex as Turn, watch};
 
 /// How long a question is open. An agent goes on without it, and nobody remembers a longer one.
 pub const PATIENCE: Duration = Duration::from_secs(5 * 60);
@@ -25,15 +25,16 @@ const MOST: usize = 16;
 
 /// Rings when the log or the list of permissions has something new.
 #[derive(Clone, Default)]
-pub struct Changed(Arc<Notify>);
+pub struct Changed(Arc<watch::Sender<()>>);
 
 impl Changed {
     pub fn tell(&self) {
-        self.0.notify_one();
+        self.0.send_replace(());
     }
 
-    pub async fn wait(&self) {
-        self.0.notified().await;
+    /// Hears of everything from now on.
+    pub fn listen(&self) -> watch::Receiver<()> {
+        self.0.subscribe()
     }
 }
 
@@ -216,6 +217,40 @@ impl Guard {
         self.patience.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Asks about protected files, which has no **Once**: what was refused is over, and the program has mostly ended by now. `asker` is who
+    /// hears three times no before it has to wait. The caller writes the answer into the log.
+    pub async fn show(&self, shown: &Shown, asker: &str) -> Said {
+        let only = |answer| Said {
+            answer,
+            ..Said::default()
+        };
+        let turned_away = self.patience().pauses(asker, Instant::now()).is_some();
+        if turned_away || self.waiting.load(Ordering::Relaxed) >= MOST {
+            return only(Answer::NotAllowed);
+        }
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        let _waiting = Waiting(&self.waiting);
+        let answer = async {
+            let _turn = self.turn.lock().await;
+            self.window.ask(&self.reader, "file", shown).await
+        };
+        match tokio::time::timeout(self.open, answer).await {
+            Ok(Ok(said)) => {
+                self.patience()
+                    .answered(asker, said.answer.is_yes(), Instant::now());
+                said
+            }
+            Ok(Err(why)) => {
+                tracing::warn!("The owner can't be asked: {why}");
+                only(Answer::Nobody)
+            }
+            Err(_) => {
+                self.patience().nobody_came(asker, Instant::now());
+                only(Answer::Nobody)
+            }
+        }
+    }
+
     async fn decide(&self, question: &Question, chain: &Chain, who: OwnedFd) -> Verdict {
         let only = |answer| Verdict {
             answer,
@@ -263,7 +298,12 @@ impl Guard {
             } else {
                 "root"
             };
-            match self.window.ask(&self.reader, kind, &shown).await {
+            match self
+                .window
+                .ask(&self.reader, kind, &shown)
+                .await
+                .map(|said| said.answer)
+            {
                 Ok(answer @ (Answer::Once | Answer::No)) => only(answer),
                 Ok(Answer::Until) if question.minutes > 0 => {
                     let until = self.grants.give(chain, self.by(chain), question);

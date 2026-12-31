@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use doma_protected::{Hook, Protection, with_other_names};
+use doma_protected::{Hook, Protection};
 
-use crate::common::{AMBER, Home, SECRET, drives, opens, program, run, sort};
+use crate::common::{AMBER, Home, SECRET, drives, opens, other_names, program, run, sort};
 
 struct Way {
     name: &'static str,
@@ -117,7 +117,6 @@ fn ways(home: &Home, holder: &Child) -> Vec<Way> {
         vec![],
     );
     add("covered in a room", "covered-in-room", shown("id"), vec![]);
-    add("listing the folder", "list", shown("id"), vec![]);
     add("a socket", "connect", kept("socket"), vec![]);
     add("a new file", "create", shown("new"), vec![]);
     add("another file in its place", "replace", kept("id"), beside());
@@ -174,12 +173,12 @@ fn every_way_to_a_file() {
         fs::remove_file(home.ssh.join("new")).unwrap();
 
         let mut protection = Protection::start().expect("no protection");
-        let linked = with_other_names(&home.ssh).unwrap();
+        let linked = other_names(&home.ssh);
         // The file that was put in its place has no other name.
         fs::remove_file(home.beside.join("old-link")).unwrap();
         fs::hard_link(home.kept.join("id"), home.beside.join("old-link")).unwrap();
         assert_eq!(linked, Vec::<PathBuf>::new());
-        assert_eq!(with_other_names(&home.ssh).unwrap(), [home.ssh.join("id")]);
+        assert_eq!(other_names(&home.ssh), [home.ssh.join("id")]);
         protection.protect(&home.ssh, 7, true).unwrap();
         protection.protect(&home.ssh.join("id"), 7, true).unwrap();
         let mut refusals = protection.refusals().unwrap();
@@ -214,6 +213,7 @@ fn every_way_to_a_file() {
         assert!(!home.kept.join("new").exists());
         assert_eq!(fs::read_to_string(&other).unwrap(), SECRET);
         // What only looks, and root, go on as before. So does everything else.
+        assert!(opens(AMBER, "list", &home.ssh.join("id"), &[]).is_ok());
         assert_eq!(
             opens(AMBER, "look", &home.ssh.join("id"), &[]).unwrap(),
             "14 bytes"

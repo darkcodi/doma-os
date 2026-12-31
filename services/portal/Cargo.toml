@@ -17,6 +17,7 @@ name = "doma_portal"
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-guard.workspace = true
 doma-explorer = { path = "../../apps/explorer" }
 doma-permissions.workspace = true
 doma-processes.workspace = true

@@ -152,14 +152,15 @@ A path proves nothing: anybody can have Nix build a package that is called `open
 2. Nix has it from a cache that root trusts: `ca` is empty and `ultimate` is false. This holds for `nix develop`, `nix run` and older versions. Signatures in the database of Nix prove nothing, because anybody can add one.
 3. Root works out the path of the app from the running system's own list of apps. This is for the few that are built here, such as those that aren't free software.
 
-The guard looks for them when it starts, after each new system or set of apps, and when a package with such a name comes into the store. **It does the same for the libraries that these programs need,** by their names, such as `openssl`. So `ssh` works at once in a dev shell with an openssl of its own. What is proven once is written down in `/var/lib/doma/guard`, because a folder in the store never changes. If a program is refused and turns out to be the right one a moment later, there is no balloon.
+The guard looks for them when it starts, after each new system or set of apps, and when a package with such a name comes into the store. **It does the same for the libraries that these programs need,** by their names, such as `openssl`. So `ssh` works at once in a dev shell with an openssl of its own. Everything in the running system counts, too, and so do your apps, each of them if it is real: a browser loads the driver of the graphics card only once it runs. What is proven once is written down in `/var/lib/doma/guard`, because a folder in the store never changes. If a program is refused and turns out to be the right one a moment later, there is no balloon.
 
 - **A list names programs without a version:** `openssh*:bin/ssh`, `libreoffice:*` for a whole package, `app:flathub.org.mozilla.firefox` for an app in a room that isn't from nixpkgs.
 - **What an allowed program starts gets nothing.** The right belongs to the file that runs.
-- **Foreign code takes the right away.** If something is loaded into an allowed program that doesn't come from a real folder in the store, as with `LD_PRELOAD`, it goes on as an ordinary program. The guard looks at such a folder at once, and one that is real doesn't count as foreign any more.
+- **Foreign code takes the right away.** If something is loaded into an allowed program that doesn't come from a real folder in the store, as with `LD_PRELOAD`, it goes on as an ordinary program. The guard looks at such a folder at once, and one that is real doesn't count as foreign any more. What a program loads from its own protected files, such as Widevine in the profile of Firefox, doesn't either.
 - **So does a debugger.** An allowed program that `strace` or `gdb` starts goes on as an ordinary one. Nobody but root can look into one that has its right already.
 - **In a user namespace, a program can say that it is anything,** so there its file counts for nothing. A unit of an allowed program must not have an option of systemd that makes one, such as `PrivateUsers=`, `ProtectSystem=` or `PrivateTmp=` in a user unit. The password store comes with some, and `nix/modules/session.nix` takes them away.
 - **Explorer and the profile service count as processes,** not as programs, because anybody can start a second Explorer on a screen of their own. They call `here`, and the guard checks that the session or systemd has started them. What they start gets nothing, but for copies of themselves.
+- **A note about a refusal has the program and all that have started it,** up to ten of them, as they were in that moment. Many programs have ended before anybody could look into `/proc`.
 - **A folder counts for as long as it is there.** The kernel knows a folder by its place in memory, and gives that to another one later. So a small program takes it off the list in the moment when it is gone.
 
 ## Files that count by themselves
@@ -179,7 +180,7 @@ The home of Firefox in its room belongs to Firefox as a whole. Programs in a roo
 - **Your own protected folders** need two things: the app is on the list or you have picked the file, and its [own answers](APP_ISOLATION.md) allow it. `doma-room` opens the files for it, and a balloon names the app and not `doma-room`.
 - **Flathub and downloads** count by their ID. That is weaker, because their files belong to you, and other programs can change them.
 - **`doma-room` says what starts also while nothing is protected,** because it can be turned on while the app runs.
-- **An app that was open before the guard knew of it,** as after the update that brings this, keeps its files: its room stays open to everybody until it is closed, or until the computer starts again. The line in the window says so.
+- **An app that was open before the guard knew of it,** as after the update that brings this, goes on. The guard looks for the rooms that are open when it starts, and reads which app each of them is from what `doma-room` was started with.
 - **If the guard doesn't answer within 5 seconds,** `doma-room` tries to make a file in the home of the app. If that works, nothing is protected, and the app starts. If it is refused, the app doesn't start, and a window says: *Doma's protection isn't answering. Try again in a moment.* Otherwise Firefox would say that its profile is gone.
 
 ## The list and who may change it
@@ -200,7 +201,7 @@ The home of Firefox in its room belongs to Firefox as a whole. Programs in a roo
 | --- | --- |
 | A folder isn't there yet | The guard waits for it to come, and protects it within milliseconds. What somebody has opened in there until then stays open to them |
 | A folder is renamed or deleted | Only Explorer, root and allowed programs can. Explorer sends `Step::Move`. Otherwise the line stays and waits for the folder. An ordinary folder that comes after it isn't mistaken for it |
-| Somebody renames a folder above it, such as `~/.config` | It is refused. Otherwise nobody would find the protected one at the next start |
+| Somebody renames a folder above it, such as `~/.config` | It is refused. Otherwise nobody would find the protected one at the next start. Only Explorer may rename one that a folder of yours is in, and sends `Step::Move` for that, too |
 | A drive with a protected folder is taken out | The line stays. When the drive is back, the folder is protected right after that, and may be open for a moment before |
 | Firefox makes a new profile | It is protected from the first moment, because the folder with all profiles is |
 | A folder is kept or no longer kept after restarts | The folder helper makes a new one, and the guard protects that |
@@ -209,5 +210,6 @@ The home of Firefox in its room belongs to Firefox as a whole. Programs in a roo
 | The guard crashes again and again | The protection stays, and systemd tries again, more and more slowly, but never gives up. Otherwise a program could turn all of it off by making the guard crash. What is new isn't protected meanwhile. After the next start of the computer, everything is open |
 | Root stops the guard | Everything is open again. This is also the way out if something is wrong: `sudo systemctl stop doma-guard-service` |
 | The sign-in comes before the guard is ready | It waits for at most 5 seconds. What isn't proven by then is protected a little later |
+| Nix doesn't answer | What was proven before counts. If that is nothing, nothing is protected yet, because the real programs would be refused as well. The guard asks again a few times, and the window says so |
 | A new kernel doesn't take the programs | Nothing is protected, and the window says so and why |
 | A computer gets this with an update | The six usual things are protected from then on, and one balloon says so. Nobody can know who opened them before, so the list has to be right |

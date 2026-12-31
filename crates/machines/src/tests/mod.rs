@@ -23,6 +23,7 @@ mod boot_menu;
 mod commits;
 mod drivers;
 mod events;
+mod files;
 mod firefox;
 mod first;
 mod from_linux;
@@ -70,6 +71,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     commits
     drivers
     events
+    files
     firefox
     first
     from_linux

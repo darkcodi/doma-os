@@ -108,6 +108,16 @@ impl Program {
             && !found.program().does_what_others_say()
     }
 
+    /// Whether a package can have it, by its name without the version.
+    pub fn fits_package(&self, name: &str) -> bool {
+        matches!(self, Program::Package { package, .. } if fits(package, name))
+    }
+
+    /// Whether one name in a path fits one of a list, in which `*` stands for anything.
+    pub fn part_fits(pattern: &str, name: &str) -> bool {
+        fits(pattern, name)
+    }
+
     /// The part that people know: `ssh`, or `libreoffice` for a whole package.
     pub fn short(&self) -> &str {
         match self {

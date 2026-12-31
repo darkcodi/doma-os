@@ -90,6 +90,10 @@ impl Types {
         Ok(self.find(FUNCTION, name)? as u32)
     }
 
+    pub fn structure(&self, name: &str) -> io::Result<u32> {
+        Ok(self.find(STRUCTURE, name)? as u32)
+    }
+
     /// How many bytes into a structure a field is.
     pub fn field(&self, structure: &str, name: &str) -> io::Result<i16> {
         let number = self.find(STRUCTURE, structure)?;

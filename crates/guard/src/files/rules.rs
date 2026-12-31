@@ -252,7 +252,8 @@ impl Rules {
                     }
                 });
             }
-            Step::Move { from, to } if is_folder(from) && can_be_protected(to).is_ok() => {
+            // It can also be a folder that one of the list is in.
+            Step::Move { from, to } if is_folder(from) && from != to => {
                 let is_moved = |thing: &String| thing == from || below(thing, from).is_some();
                 let moved: Vec<String> = self
                     .things
@@ -260,11 +261,14 @@ impl Rules {
                     .filter(|thing| is_moved(thing))
                     .cloned()
                     .collect();
-                if moved.contains(from) && !self.things.contains_key(to) {
+                let new = |old: &String| format!("{to}{}", &old[from.len()..]);
+                let is_possible = |old: &String| {
+                    can_be_protected(&new(old)).is_ok() && !self.things.contains_key(&new(old))
+                };
+                if moved.iter().all(is_possible) {
                     for old in moved {
                         if let Some(change) = self.things.remove(&old) {
-                            self.things
-                                .insert(format!("{to}{}", &old[from.len()..]), change);
+                            self.things.insert(new(&old), change);
                         }
                     }
                 }
@@ -773,6 +777,24 @@ mod tests {
         };
         assert!(rules.apply(&moved));
         assert_eq!(rules.thing_of("~/Papers/Taxes/x"), Some("~/Papers/Taxes"));
+        // The folder that it is in has another name now.
+        let above = |from: &str, to: &str| Step::Move {
+            from: from.into(),
+            to: to.into(),
+        };
+        assert!(rules.apply(&add("~/Work/Plans/2027", &[])));
+        assert!(rules.apply(&above("~/Work", "~/Old work")));
+        assert_eq!(
+            rules.thing_of("~/Old work/Plans/2027/x"),
+            Some("~/Old work/Plans/2027")
+        );
+        for (from, to) in [
+            ("~/Old work", "~/.ssh"),
+            ("~/none", "~/other"),
+            ("~/Papers", "~/Papers"),
+        ] {
+            assert!(!rules.apply(&above(from, to)), "{from} {to}");
+        }
         assert!(rules.apply(&Step::TurnOff) && rules.thing_of("~/.ssh/id_ed25519").is_none());
     }
 

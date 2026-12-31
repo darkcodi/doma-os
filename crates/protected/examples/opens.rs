@@ -283,6 +283,14 @@ fn open(way: &str, file: &Path, more: &[PathBuf]) -> io::Result<Vec<u8>> {
                 _ => Err(why),
             }
         }
+        "turns-into" => {
+            use std::os::unix::process::CommandExt;
+            Err(Command::new(file).args(more).exec())
+        }
+        "traced-reads" => traced_reads(&beside, file),
+        "rename-to" => fs::rename(file, &beside).map(|()| b"done".to_vec()),
+        "link-to" => fs::hard_link(file, &beside).map(|()| b"done".to_vec()),
+        "family" => family(file),
         "delete" => fs::remove_file(file).map(|()| b"deleted".to_vec()),
         "connect" => {
             let mut stream = std::os::unix::net::UnixStream::connect(file)?;
@@ -331,6 +339,35 @@ fn open(way: &str, file: &Path, more: &[PathBuf]) -> io::Result<Vec<u8>> {
     }
 }
 
+/// Who may read it: this program, a copy of it, another program, and a copy that the other one has started.
+fn family(file: &Path) -> io::Result<Vec<u8>> {
+    _ = fs::read(file);
+    io::stdout().write_all(b"?")?;
+    io::stdout().flush()?;
+    io::stdin().read_exact(&mut [0])?;
+    let own = std::env::current_exe()?;
+    let line = format!("{} plain {}; true", own.display(), file.display());
+    let ways = [
+        fs::read(file).is_ok(),
+        Command::new(&own)
+            .arg("plain")
+            .arg(file)
+            .output()?
+            .status
+            .success(),
+        Command::new("cat").arg(file).output()?.status.success(),
+        !Command::new("bash")
+            .args(["-c", &line])
+            .output()?
+            .stdout
+            .starts_with(b"no"),
+    ];
+    Ok(ways
+        .map(|way| if way { "yes" } else { "no" })
+        .join(" ")
+        .into_bytes())
+}
+
 /// Starts a program that this one controls from its first instruction on.
 fn trace(program: &Path) -> io::Result<Vec<u8>> {
     use std::os::unix::process::CommandExt;
@@ -349,6 +386,27 @@ fn trace(program: &Path) -> io::Result<Vec<u8>> {
     child.kill()?;
     child.wait()?;
     Ok(b"it runs".to_vec())
+}
+
+/// What a program reads that somebody controls, and then lets go.
+fn traced_reads(program: &Path, file: &Path) -> io::Result<Vec<u8>> {
+    use std::os::unix::process::CommandExt;
+    let mut command = Command::new(program);
+    command
+        .arg("plain")
+        .arg(file)
+        .stdout(std::process::Stdio::piped());
+    // SAFETY: These are calls to the kernel and nothing else.
+    unsafe {
+        command.pre_exec(|| {
+            libc::ptrace(libc::PTRACE_TRACEME, 0, 0, 0);
+            Ok(())
+        });
+        let child = command.spawn()?;
+        libc::waitpid(child.id() as i32, std::ptr::null_mut(), 0);
+        libc::ptrace(libc::PTRACE_DETACH, child.id(), 0, 0);
+        Ok(child.wait_with_output()?.stdout)
+    }
 }
 
 fn below(root: &Path, file: &Path) -> PathBuf {
