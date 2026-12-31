@@ -216,7 +216,7 @@ mod tests {
         let (feed, channel) = mpsc::channel();
         let (send, saved) = mpsc::channel();
         let mut app = Harness::new(APP, move |start, cx| {
-            let mut monitor = Monitor::with(start, cx, Ok(state.clone()), |_, _| unreachable!());
+            let mut monitor = Monitor::with(start, cx, Ok(state.clone()), crate::Hands::default());
             feed.send(cx.sender()).unwrap();
             let send = send.clone();
             monitor.preferences.write = Some(Box::new(move |target, _, layout, cx| {

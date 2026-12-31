@@ -1,7 +1,7 @@
 //! Control Panel and Build Monitor open the same property sheet. Its wizard asks where Rust projects are built.
 
 use crate::{Message, Monitor, Settings, outside::Action};
-use doma_build_server::{BuildMode, PORT, Server, Settings as Host};
+use doma_build_server::{BuildMode, PORT, Server, Settings as Host, Wait};
 use doma_toolkit::*;
 
 /// **Set Up Build Server**, while it is open.
@@ -16,9 +16,19 @@ pub(crate) struct Wizard {
 }
 
 impl Settings {
+    /// What is on its way. A server that runs already isn't.
+    pub(super) fn waits(&self) -> Option<Wait> {
+        let on = |wait: &Wait| !matches!(wait, Wait::Failed(_));
+        self.wait.filter(on).filter(|_| !self.is_local())
+    }
+
+    fn is_local(&self) -> bool {
+        self.runs.mode_in_use() == BuildMode::Local
+    }
+
     /// Only the local build server uses the tools, limits and permissions of this computer. A remote one has its own.
     fn pages(&self) -> &'static [&'static str] {
-        if self.host.mode_in_use() == BuildMode::Local {
+        if self.is_local() {
             &["General", "Build tools", "Limits", "Permissions"]
         } else {
             &["General"]
@@ -38,9 +48,9 @@ impl Settings {
     }
 
     pub(super) fn destination(&self) -> String {
-        match self.host.mode_in_use() {
+        match self.runs.mode_in_use() {
             BuildMode::Local => "Local build server".into(),
-            BuildMode::Normal if self.host.shared() => "Normal Cargo".into(),
+            BuildMode::Normal if self.runs.shared() => "Normal Cargo".into(),
             BuildMode::Normal => "Build server off".into(),
             BuildMode::Remote => self.remote.as_ref().map_or_else(
                 || "Remote server unavailable".into(),
@@ -58,12 +68,71 @@ fn address_text(address: std::net::SocketAddr) -> String {
     }
 }
 
+/// The first group of General: a picture, a sentence, what belongs to it, and what somebody can do about it.
+fn told(
+    cx: &ViewCx,
+    picture: &str,
+    title: String,
+    more: impl IntoIterator<Item = View>,
+    foot: Vec<View>,
+) -> View {
+    let sizes = &cx.look().size;
+    let gap = sizes.builds.gap;
+    let words = std::iter::once(paragraph(title).id("builds.where").strong())
+        .chain(more)
+        .chain([buttons(foot).margins(gap, 0.0, 0.0, 0.0)]);
+    group(
+        "builds.jobs",
+        "My Cargo builds and tests",
+        [row([
+            icon(picture, sizes.icon).rigid(),
+            column(words).gap(gap).grow(),
+        ])
+        .align(Align::Start)
+        .gap(sizes.message.icon_gap)],
+    )
+}
+
+/// The local build server is on its way, and nothing has changed yet.
+fn getting_ready(settings: &Settings, wait: Wait, cx: &ViewCx) -> View {
+    const TITLE: &str = "Getting the build server ready";
+    let until = match (settings.runs.mode_in_use(), &settings.remote) {
+        (BuildMode::Remote, Some(server)) => format!(
+            "Until it is ready, your Rust projects are still built on {}.",
+            server.name
+        ),
+        (BuildMode::Remote, None) => {
+            "Until it is ready, Cargo can’t build, because the remote build server has to be paired again.".into()
+        }
+        _ => "Until it is ready, Cargo runs normally on this computer.".into(),
+    };
+    let stop = vec![button("builds.stop-wait", "Stop")];
+    let bar = match wait {
+        Wait::Tools(percent) => Some(percent.map(|percent| f64::from(percent) / 100.0)),
+        Wait::Unmeasured => None,
+        Wait::Server | Wait::Failed(_) => {
+            let title = "The build server is starting".into();
+            let until = paragraph(until).id("builds.until");
+            return told(cx, "builds", title, [until], stop);
+        }
+    };
+    let mut more = vec![
+        paragraph(
+            "Doma is downloading the compiler and its tools. The first time, this can take several minutes.",
+        )
+        .id("builds.where.more"),
+    ];
+    more.extend(bar.map(|share| progress("builds.arriving", TITLE, share)));
+    let close = "You can close this window, and the download goes on.";
+    more.push(paragraph(format!("{until} {close}")).id("builds.until"));
+    told(cx, "builds", TITLE.into(), more, stop)
+}
+
 /// Where Rust projects are built, and the way to change that.
 fn jobs(settings: &Settings, cx: &ViewCx) -> View {
     let sizes = &cx.look().size;
-    let gap = sizes.builds.gap;
-    let shared = settings.host.shared();
-    let (picture, title, more) = match (settings.host.mode_in_use(), &settings.remote) {
+    let shared = settings.runs.shared();
+    let (picture, title, more) = match (settings.runs.mode_in_use(), &settings.remote) {
         (BuildMode::Remote, Some(server)) => (
             "computers",
             format!("Your Rust projects are built on {}.", server.name),
@@ -107,25 +176,24 @@ fn jobs(settings: &Settings, cx: &ViewCx) -> View {
         ),
     };
     let set_up = |words| button("builds.set-up", words).first_focus();
-    let foot = if settings.host.mode_in_use() == BuildMode::Normal {
-        vec![set_up("Set up…")]
-    } else {
-        vec![button("builds.off", "Turn off"), set_up("Change…")]
+    // A profile that has arrived can want a server that couldn't start here.
+    let off = [&settings.runs, &settings.host].map(Host::mode_in_use) == [BuildMode::Normal; 2];
+    let mut foot = match off {
+        true => vec![set_up("Set up…")],
+        false => vec![button("builds.off", "Turn off"), set_up("Change…")],
     };
-    let words = column([
-        paragraph(title).id("builds.where").strong(),
-        paragraph(more).id("builds.where.more"),
-        buttons(foot).margins(gap, 0.0, 0.0, 0.0),
-    ]);
-    group(
-        "builds.jobs",
-        "My Cargo builds and tests",
-        [
-            row([icon(picture, sizes.icon).rigid(), words.gap(gap).grow()])
-                .align(Align::Start)
-                .gap(sizes.message.icon_gap),
-        ],
-    )
+    let mut more = vec![paragraph(more).id("builds.where.more")];
+    if let Some(Wait::Failed(reason)) = settings.wait {
+        let (why, help) = reason.words();
+        let why = format!("The local build server couldn’t start, because {why}. {help}");
+        let row = row([
+            icon("warning", sizes.icon_small).rigid(),
+            paragraph(why).id("builds.failed").grow(),
+        ]);
+        more.push(row.align(Align::Start).gap(sizes.builds.gap));
+        foot.insert(0, button("builds.again", "Try again"));
+    }
+    told(cx, picture, title, more, foot)
 }
 
 /// It belongs to the local build server. An older profile can still have it on with another choice, and then somebody has
@@ -171,14 +239,18 @@ fn incoming(settings: &Settings, cx: &ViewCx) -> View {
 
 fn general(app: &Monitor, cx: &ViewCx, busy: bool) -> View {
     let settings = &app.options;
-    let mut groups = vec![jobs(settings, cx).disabled(busy)];
-    if settings.host.mode_in_use() == BuildMode::Local || settings.host.incoming {
+    let mut groups = match settings.waits() {
+        Some(wait) => vec![getting_ready(settings, wait, cx).disabled(settings.stopping)],
+        None => vec![jobs(settings, cx).disabled(busy)],
+    };
+    // During a wait, there is nothing yet that other computers could use.
+    if settings.is_local() || settings.waits().is_none() && settings.host.incoming {
         groups.push(incoming(settings, cx).disabled(busy));
     }
     if let Some(problem) = &settings.warning {
         groups.push(paragraph(problem).ink(Paint::No));
     }
-    if let Some(note) = app.busy {
+    if let Some(note) = app.busy.filter(|_| settings.waits().is_none()) {
         groups.push(label("builds.wait", note));
     }
     let gap = cx.look().size.builds.gap;
@@ -209,7 +281,7 @@ pub(crate) fn server(app: &Monitor, cx: &ViewCx) -> View {
         button("builds.done", "Close")
             .on_escape()
             .on_return()
-            .disabled(app.busy.is_some()),
+            .disabled(app.busy.is_some() && settings.waits().is_none()),
     );
     sheet(
         "builds.properties",
@@ -429,11 +501,7 @@ impl Monitor {
                 incoming: false,
                 ..host
             },
-            Some(false) => Host {
-                enabled: true,
-                mode: BuildMode::Local,
-                ..host
-            },
+            Some(false) => host.local(),
             None => return,
         };
         options.wizard = None;

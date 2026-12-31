@@ -4,10 +4,11 @@
 mod queue;
 mod real;
 mod tools;
+mod wait;
 
 use doma_build_engine::{Config, Report, Span, Suite, Test, Unit};
 use doma_build_server::{BuildMode, Record, Service, Settings, State, Transfer};
-use doma_builds::{APP, Monitor};
+use doma_builds::{APP, Hands, Monitor};
 use doma_toolkit::{Carried, Harness};
 use std::fs;
 use tempfile::TempDir;
@@ -39,13 +40,21 @@ fn open_with(
     args: &[&str],
     set: fn(&State, &Settings) -> anyhow::Result<()>,
 ) -> Window {
+    let hands = Hands {
+        set,
+        stop_waiting: |_| Ok(()),
+    };
+    open_hands(state, args, hands)
+}
+
+fn open_hands(state: &State, args: &[&str], hands: Hands) -> Window {
     let state = state.clone();
     let mut app = Harness::with(
         APP,
         1.0,
         serde_json::Value::Null,
         args.iter().map(|s| s.to_string()).collect(),
-        move |start, cx| Monitor::with(start, cx, Ok(state.clone()), set),
+        move |start, cx| Monitor::with(start, cx, Ok(state.clone()), hands),
     );
     app.wait();
     app

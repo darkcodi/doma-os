@@ -1110,7 +1110,9 @@ The heading adds up the live **CPU** and **RAM** readings for builds on each com
 
 **Build server** says where your Rust projects are built. **Set up…** or **Change…** opens a wizard. It asks for a remote or a local build server and selects neither. For a remote one, enter its IP address and a one-time code. If this computer is already paired with it, no code is needed. **Turn off** goes back to ordinary Cargo and keeps the pairing.
 
-The other tabs and **Builds from other computers** show only with the local build server. Choose **Limits** to set the number of simultaneous builds, CPU and memory limits, compiler cache size and number of reports to keep. Choose **Apply** to save them together. Under **Permissions**, select a project that has run here. Network access, hardware virtualization and user file systems are separate choices. They start off and apply to subsequent builds from that computer, across worktrees.
+**The first start of a local build server** downloads its compiler and tools. **General** then says *Getting the build server ready*, shows how much has arrived and says where your projects are built until then. Close the window if you like: the download goes on, and a balloon tells you when the server is ready or why it couldn’t start. **Stop** brings back what you had chosen before. After a failure, **General** says the reason and has **Try again**. Later starts take seconds, and the same place says *The build server is starting*.
+
+The other tabs and **Builds from other computers** show only with the local build server, once it is ready. Choose **Limits** to set the number of simultaneous builds, CPU and memory limits, compiler cache size and number of reports to keep. Choose **Apply** to save them together. Under **Permissions**, select a project that has run here. Network access, hardware virtualization and user file systems are separate choices. They start off and apply to subsequent builds from that computer, across worktrees.
 
 ![Build Monitor with a sample test run selected and the time spent at each step](images/builds/overview.png)
 

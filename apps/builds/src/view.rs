@@ -98,7 +98,7 @@ pub(crate) fn main(app: &Monitor, cx: &ViewCx) -> View {
     if app.records.is_empty() {
         let blank = if !app.ready {
             empty("builds.empty", "Opening build history…", "")
-        } else if app.options.host.in_use() {
+        } else if app.options.runs.in_use() {
             empty(
                 "builds.empty",
                 "No builds yet",
