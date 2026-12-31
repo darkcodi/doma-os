@@ -1,4 +1,4 @@
-//! The SSH agent on `/run/doma-keys/ssh`, for `ssh`, `git` and `ssh-keygen`: `doma_key_programs::agent` in front of [`doma_keys::Core`]. Package 5.
+//! The SSH agent on `/run/doma-keys/ssh`, for `ssh`, `git` and `ssh-keygen`: `doma_key_programs::agent` in front of [`doma_keys::Core`].
 //!
 //! **What is certain,** and what a question is about: which server it is, because that has signed the start of the connection. Whether `ssh` is to
 //! push, because the kernel keeps its words. What a commit says, because its text has the checksum that gets signed. **Everything else comes

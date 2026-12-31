@@ -188,7 +188,7 @@ fn status() -> Result<Said> {
             .into();
             text += &match uses {
                 moving::Uses::AFile(file) => format!(
-                    "\n{program} has a token in {file}, where every program can read it. “doma keys move {name}” moves it here."
+                    "\n{program} has a token in {file}. “doma keys move {name}” moves it here."
                 ),
                 moving::Uses::TheKeyring => format!(
                     "\n{program} has a token in the keyring, and sees it. “doma keys move {name}” moves it here."

@@ -1,5 +1,5 @@
 //! Keeps Doma Keys and 1Password the same: when it looks, and what the window sees of it. How two sides become one is in
-//! `crates/one-password`, and what goes over the network does `doma-keys-1password`. Package 10.
+//! `crates/one-password`, and what goes over the network does `doma-keys-1password`.
 //!
 //! [`serve`] is one thread, for as long as the service runs. It sleeps for `doma_one_password::When::next`, or until there is a reason:
 //!

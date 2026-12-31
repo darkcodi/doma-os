@@ -106,6 +106,11 @@ in
             SocketUser = socket.user;
             SocketMode = "0600";
             DirectoryMode = "0755";
+            # Without Doma Keys for programs, nothing may lead to a door that nobody opens. The others stay as long as the service does.
+            RemoveOnStop = !lib.elem name [
+              "owner"
+              "sign-in"
+            ];
           };
         }
       ) cfg.sockets;

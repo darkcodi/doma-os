@@ -1,0 +1,154 @@
+# docs/DOMA_KEYS.md, from the first entry on, with the real service and the real guard: the words of a paper, keys that leave their files, a
+# program that gets one of them after a click, and the lock. On a screen no part of Doma is in a system, so the guard names whatever is around
+# the programs.
+schema = 1
+title = "The first day with Doma Keys"
+fixture = "keys"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys-real"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+until doma-fake keys-wish 'is open'; do :; done
+mkdir -p ~/.cargo ~/.aws ~/Projects/shop
+printf '[registry]\ntoken = "cioMadeUpTokenOfSam1234567890ab"\n' > ~/.cargo/credentials.toml
+key=$(printf 'Made%s' uP1 uP2 uP3 uP4 uP5 uP6)
+printf '[default]\naws_access_key_id = AKIA%s\naws_secret_access_key = %s\n' MADEUPKEYOFSAM22 "${key:0:40}" > ~/.aws/credentials
+printf 'PORT=8080\nSTRIPE_KEY=sk_%s_%s\n' live MadeUpKeyOfSam1234567890 > ~/Projects/shop/.env
+''']
+
+[[step]]
+do = "run"
+command = ["keys", "--page=computers"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "computers.words" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "computers.words" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "words.have" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "words.have" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "words.field" }
+timeout-ms = 10000
+
+[[step]]
+do = "type"
+target = { window = "keys", id = "words.field" }
+text = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "words.next" }
+
+# Whoever chooses these words can open everything from then on, so the guard asks, and not the window.
+[[step]]
+do = "wait"
+target = { window = "ask", id = "question.allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "ask", id = "question.allow" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "words.what" }
+until = { name = "Your 24 words open everything here now" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["loose-keys", "doma:loose-keys/show"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "loose-keys", id = "keys.sum" }
+until = { name = "Doma found 3 keys that every program can read." }
+timeout-ms = 60000
+
+[[step]]
+do = "click"
+target = { window = "loose-keys", id = "keys.row.0" }
+
+[[step]]
+do = "press"
+keys = "Ctrl+A"
+
+[[step]]
+do = "wait"
+target = { window = "loose-keys", id = "keys.move" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "loose-keys", id = "keys.move" }
+
+[[expect]]
+do = "wait"
+target = { window = "loose-keys", id = "keys.sum" }
+until = { name = "Doma found no keys that every program can read." }
+timeout-ms = 30000
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", '''
+set -e
+! test -e ~/.cargo/credentials.toml
+grep -q cargo-credential-doma ~/.cargo/config.toml
+grep -q 'STRIPE_KEY=doma://shop/STRIPE_KEY' ~/Projects/shop/.env
+grep -q 'credential_process = doma-aws-key default' ~/.aws/config
+! grep -rq MadeUp ~/.aws ~/.cargo ~/Projects
+# Nobody finds them in what the service keeps, either.
+! grep -rqa 'MadeUp' ~/.local
+''']
+
+# A program gets the value only after a click, and only for this start.
+[[expect]]
+do = "run"
+command = ["bash", "-c", "cd ~/Projects/shop && (doma keys run -- sh -c 'test ${#STRIPE_KEY} = 32' && touch ~/ran) &"]
+
+[[expect]]
+do = "wait"
+target = { window = "ask", id = "question.allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[expect]]
+do = "click"
+target = { window = "ask", id = "question.allow" }
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", "until test -e ~/ran; do :; done"]
+
+# The session says that the screen is locked, over the bus that the desk has handed on.
+[[expect]]
+do = "run"
+command = ["bash", "-c", '''
+busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Lock
+until doma-fake keys-wish 'is locked'; do :; done 2>/dev/null
+! (cd ~/Projects/shop && doma keys run -- true)
+doma-fake keys-wish 'sign-in amber'
+doma-fake keys-wish 'is open'
+doma keys list | grep crates.io
+''']

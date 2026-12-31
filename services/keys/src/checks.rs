@@ -1,5 +1,5 @@
 //! What the owner should look at: weak passwords, the same one twice, leaked ones, and tokens that end soon. And what goes in and out all at
-//! once. Package 9.
+//! once.
 //!
 //! **Everything is compared in here.** What goes out are numbers of entries, and for the leaks five letters of a checksum.
 

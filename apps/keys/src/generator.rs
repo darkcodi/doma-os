@@ -1,4 +1,4 @@
-//! **Generator…**: a new password by length, digits and signs, with [`doma_keys::generate`]. Package 9.
+//! **Generator…**: a new password by length, digits and signs, with [`doma_keys::generate`].
 
 use crate::part::{self, Msg, Part as Window, Stays};
 use doma_keys::{Recipe, Secret, generate};

@@ -688,7 +688,7 @@ After a sign-in, a balloon says if something [was put away](SECURITY.md#nothing-
 
 Windows 2000 had its Local Security Settings, and Doma has one small window with a line for each piece that protects. All of them are on at first. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the window and its words)
 
-![Security Settings: a line for Protected files that leads to its window, and below that seven boxes, all of them ticked. Ask before a program becomes root, before a new project starts something and before a push with a key in it. Put away what starts by itself. Look for keys in your files and for known holes in packages. Leave out packages that are too new, with a field for the days. Beside each stands whether it counts at once or after an activation, and four have a link to their window](images/security-settings.png)
+![Security Settings: a line for Protected files that leads to its window, and below that eight boxes, all of them ticked. Use Doma Keys in Firefox, SSH, Git and gh. Ask before a program becomes root, before a new project starts something and before a push with a key in it. Put away what starts by itself. Look for keys in your files and for known holes in packages. Leave out packages that are too new, with a field for the days. Beside each stands whether it counts at once or after an activation, and five have a link to their window](images/security-settings.png)
 
 - **A box turns one piece off** and says in a sentence what it does. A click counts for the [profile](PROFILES.md#security) at once, without a question, because it is the owner's computer. For some, a program from outside Doma [needs your yes](SECURITY.md#sensitive-settings).
 - **At the right stands when a change counts:** *Counts at once* or *Counts after an activation*. Once something is changed and waits, it says *Not active yet* instead.
@@ -1007,13 +1007,14 @@ The look starts ten minutes after you sign in, or at one in the afternoon on a c
 
 ### Keys in your files
 
-![The window Keys in your files: Doma found 4 keys that every program can read, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close](images/security-options/keys-in-files.png)
+![The window Keys in your files: Doma found 4 keys that every program can read, each with its place and date. A line says what a move changes. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close](images/security-options/keys-in-files.png)
 
 Doma [looks for keys](SECURITY.md#keys-that-lie-around) that every program can read. The first look comes two days after the first start or the update, so that it isn't one more thing on the first day. A balloon says how many there are. After that, there is a balloon only for new ones. **Show** opens the window, which is in Control Panel and Search, too. It never opens by itself.
 
 - **One row for each kind of key in a file,** the newest first. An SSH key outside of `~/.ssh` that is older than a year is an *Old SSH key*. The list grows with its rows, up to twelve.
 - **The line below the list** says what a move changes for the selected key, such as *After a move, Cargo asks Doma Keys for it.* If it can't move, the line says why, and **Move into Doma Keys** is grey.
-- **Move into Doma Keys** starts at once and asks nothing. Several rows can move together. The keys of one `.env` always do.
+- **Move into Doma Keys** starts at once and asks nothing. Several rows can move together. The keys of one `.env` always do. Those of SSH in `~/.ssh` open **Move in SSH keys** in [Doma Keys](#doma-keys), which tries them at your server.
+- **Before your 24 words are typed,** a window says that the key is in Doma Keys and still in its file, too. **Type the 24 words…** leads there, and **Later** closes it.
 - **Protect the file…** opens a small window of [Protected files](#protected-files) with the programs that need this file, as far as Doma knows them. With **OK**, nobody else can open it, and its row is gone.
 - **Don't warn again** takes the row out of the list, for good. The same key in another file stays quiet, too, and so does a new key of the same kind in this file. `doma keys lying --all` still shows it.
 - **A right-click** has the same, **Show in Explorer**, **Look again** (`F5`) and **Look once a day**, which turns the daily look off.

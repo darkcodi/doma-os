@@ -32,6 +32,7 @@ mod install;
 mod installer_disks;
 mod kept;
 mod keys;
+mod keys_computers;
 mod nobody_there;
 mod password;
 mod pictures;
@@ -82,6 +83,7 @@ pub const ALL: &[(&str, fn())] = tests! {
     installer_disks
     kept
     keys
+    keys_computers
     nobody_there
     password
     pictures

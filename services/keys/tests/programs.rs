@@ -101,6 +101,14 @@ fn a_token_moves_in_and_gh_goes_on_without_it() {
     assert_eq!(fs::read_to_string(&hosts).unwrap(), text);
     let asked = finder.compare(gh(&owner.places).unwrap().entries()[0].clone());
     assert!(asked.unwrap().is_same);
+    // `doma hit` has to know which file it lay in until when, on this computer.
+    let names = finder.names().unwrap();
+    let was_in: Vec<&str> = names[0]
+        .was_in
+        .iter()
+        .map(|was| was.file.as_str())
+        .collect();
+    assert_eq!(was_in, ["~/.config/gh/hosts.yml"]);
 
     // The rest is as if they were.
     let (address, seen) = made_up_github();

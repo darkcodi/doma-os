@@ -1,4 +1,4 @@
-//! **Export…**: an encrypted copy, a table for another password manager, and SSH keys as files. Package 9.
+//! **Export…**: an encrypted copy, a table for another password manager, and SSH keys as files.
 //!
 //! The service asks before it gives everything away at once, in the window of the guard. So nobody is asked here as well. An encrypted copy
 //! comes back with **Import…**.

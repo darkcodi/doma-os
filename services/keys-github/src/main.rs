@@ -7,15 +7,13 @@
 //! systemd starts it with the first `gh`. After ten quiet minutes it ends, and the next `gh` brings it back.
 
 use doma_key_programs::github::{Service, Way, serve};
-use doma_keys::door::folder;
+use doma_keys::door::{self, folder};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::io;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
 
 /// So many requests at the same time. `gh` makes one after the other, and a download takes a while.
 const MOST: usize = 64;
@@ -42,10 +40,11 @@ fn main() -> io::Result<()> {
             Ok(_) => {}
             Err(error) => return Err(error.into()),
         }
-        let (stream, _) = listener.accept()?;
+        // A crowd that takes every open file ends nothing here.
+        let stream = door::next(&listener)?;
         let place = Place::take(&at_work);
         let (keys, way) = (keys.clone(), way.clone());
-        thread::Builder::new().name("gh".into()).spawn(move || {
+        door::begin("gh", move || {
             // Beyond the last place, it hangs up at once.
             if place.1 < MOST
                 && let Err(error) =
@@ -54,7 +53,7 @@ fn main() -> io::Result<()> {
                 tracing::debug!("a request broke off: {error}");
             }
             drop(place);
-        })?;
+        });
     }
 }
 

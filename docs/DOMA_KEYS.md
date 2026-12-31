@@ -145,6 +145,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 - **`gh auth login` and `cargo login`:** the first one puts a new token into a file or the keyring again, `doma keys status` says so, and `doma keys move gh` moves it. The second one puts the new token into Doma Keys, after a question.
 - **A token of `gh` that ends can't move.** Newer versions of `gh` get one for a few hours and renew it themselves. Only one program on one computer can do that, so Doma Keys, which is on both, needs one that stays. `doma keys move gh` says how you get it: `gh auth refresh --expiring=false --hostname github.com`. Nobody who reads your files finds that one.
 - **Git over https** asks Doma Keys only where a server wants a password. Git gets to see that one, so a window asks, also if you typed the command. For GitHub it is the token of `gh`, unless there is one of its own. While Doma Keys is locked, it can't say which servers it knows. Then Git asks your other helpers, or you.
+- **AWS, Docker and Podman** ask Doma Keys once you have moved their keys with [Keys in your files](DESIGN.md#keys-in-your-files). They get to see them, so a window asks. `docker login` puts a new password in, after a question.
 - **`cargo publish`** asks once at crates.io. At a registry of your own it asks twice, because Cargo first wants to read there, and Doma can't know whether everybody may.
 
 - **How many windows?** Up to two for each agent every 4 hours: one for pushing, and one for `gh`. They use two different keys, so one yes doesn't cover both. Three agents for a whole day are up to 12.
@@ -171,7 +172,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 
 `security.doma-keys = false` in the profile removes the add-on, the SSH agent and the way for `gh`, after an activation. The window, `doma keys` and the passwords of apps go on working, because apps have no other place for them. `keys.firefox = false` turns off only the add-on. With `keys.close-with-screen = false`, it stays open while the screen is locked. **Tools › Options…** in the window has these three switches.
 
-**Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place, and the public halves in `~/.ssh` say where each key was on this computer: `id_ed25519` is another key on nearly every one. A key whose name is taken here goes beside it, such as `id_ed25519-laptop`. SSH keys that were never in a file stay, and the window says how many. It never writes over a file, takes nothing out of Doma Keys, and can be done twice. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. Passkeys can't come along, because they work only with Doma Keys. This counts for each of your computers, because the setting travels.
+**Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place, and the public halves in `~/.ssh` say where each key was on this computer: `id_ed25519` is another key on nearly every one. A key whose name is taken here goes beside it, such as `id_ed25519-laptop`. SSH keys that were never in a file stay, and the window says how many. There is no way back for the keys of AWS, Docker, Git, npm, PyPI and Hetzner: `doma keys get` prints each one. It never writes over a file, takes nothing out of Doma Keys, and can be done twice. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. Passkeys can't come along, because they work only with Doma Keys. This counts for each of your computers, because the setting travels.
 
 ### If something is wrong
 
@@ -230,6 +231,8 @@ flowchart LR
 | `doma-key-reader` | the owner, started by the window | Reads one file for an import, without any rights, and ends |
 | `doma-key-look` | the owner, started by the guard | Reads what is about to be pushed or signed. The service can't read the owner's files, and root shouldn't |
 | `git-credential-doma`, `cargo-credential-doma`, `doma keys` | the owner | Small helpers. They ask, and hand on the answer |
+| `docker-credential-doma`, `doma-aws-key` | the owner, started by Docker, Podman or the AWS command | The same for keys that [lay around](SECURITY.md#keys-that-lie-around) |
+| `doma-key-move` | the owner, started by `doma keys` | Moves the token of `gh`. Only this one may open its file while that is [protected](PROTECTED_FILES.md), and it says no value |
 
 | Folder | What is there |
 | --- | --- |
@@ -243,7 +246,8 @@ flowchart LR
 | `services/keys-firefox` | The add-on (`addon/`, the only JavaScript), the messenger, what fields are for, passkeys |
 | `services/keys-github` | The part between `gh` and GitHub |
 | `services/keys-1password` | The part between the service and 1Password, and `doma-keys-link` |
-| `services/keys-commands` | `cargo-credential-doma`, `git-credential-doma` and `doma-key-look` |
+| `services/keys-commands` | `cargo-credential-doma`, `git-credential-doma`, `doma-key-look` and `doma-key-move` |
+| `services/key-helpers`, `crates/loose-keys` | The helpers of AWS and Docker, and [Keys in your files](DESIGN.md#keys-in-your-files), which moves such keys in here |
 | `apps/keys`, `apps/keys-desk` | The window, and the part on the desktop |
 | `nix/modules/doma-keys.nix` | The service: its user, its sockets, and PAM. `doma-keys-commands.nix` has the part between `gh` and GitHub and what Git asks, `doma-keys-ssh.nix` the SSH agent, `doma-keys-1password.nix` the part between the service and 1Password, and `firefox.nix` the policy |
 

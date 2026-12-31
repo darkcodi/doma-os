@@ -1,5 +1,5 @@
 //! **Check for leaked passwords…**: asks a list on the internet, after a click, with five letters of a checksum for each password. The service
-//! compares the answers, so this never knows which one was meant. Package 9.
+//! compares the answers, so this never knows which one was meant.
 
 use crate::part::{self, Msg, Part as Window, Stays};
 use crate::rows::icon;

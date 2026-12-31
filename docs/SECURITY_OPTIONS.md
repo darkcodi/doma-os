@@ -41,7 +41,7 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **Built.** [Protected files](PROTECTED_FILES.md) says what it does and what it doesn't stop, and [Design](DESIGN.md#protected-files) has the windows.
 
-<img src="images/security-options/protected-files.png" width="610" alt="The window Protected files: a list with what is protected, where it is, and the only programs that may open it. SSH keys may be opened by ssh, the GitHub token by gh, Firefox by Firefox, 1Password by 1Password, Telegram by Telegram, and the passwords of apps by the password store. A line below says that all other programs are refused and that your projects stay open">
+<img src="images/security-options/protected-files.png" width="610" alt="The window Protected files: a list with what is protected, where it is, and the only programs that may open it. SSH keys may be opened by ssh, the GitHub token by gh, Firefox by Firefox, 1Password by 1Password, Telegram by Telegram, and the passwords of apps only by the app that saved them. A line below says that all other programs are refused and that your projects stay open">
 
 <img src="images/security-options/refused-key.png" width="490" alt="A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow">
 
@@ -50,7 +50,7 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 - **For:** The strongest piece here. It covers every program on the PC, however it was started, also what you start yourself in an open tab. A bad `build.rs` can't open your keys. Agents and builds work as they do today, because your projects stay open to all.
 - **Against:** An allowed program can be used by others. An agent can't read your SSH key, but it can still run `git push`, and `gh auth token` simply prints the GitHub token. Only [F](#f-doma-keys) closes that. What you haven't protected stays open, such as an old `.env` in a project. [Q](#q-keys-that-lie-around) finds those. A program that is root gets around it, so it needs [B](#b-a-window-for-sudo).
 - **The hours:** A rough guess, because nobody has tried it: a small part of Doma has to run as root and answer the kernel each time somebody opens a protected file. The passwords of apps come over the message bus and need a check of their own.
-- **What turned out differently:** The GitHub token is in `~/.config/gh`, and not in the keyring. The passwords of apps can be opened only by the password store, which gives each of them to every program that asks. So that part is only closed once [Doma Keys](#f-doma-keys) has taken its place. Shells, `git` and the like can only be allowed for 4 hours, because every program can use them. The kernel decides alone, so nothing waits for an answer.
+- **What turned out differently:** The GitHub token is in `~/.config/gh`, and not in the keyring. The passwords of apps are closed only together with [Doma Keys](#f-doma-keys), which gives each of them only to the app that saved it. Shells, `git` and the like can only be allowed for 4 hours, because every program can use them. The kernel decides alone, so nothing waits for an answer.
 - **Before:** The first version of A was the other way round, a wall around a few programs that were named. The owner wanted a list of those that are allowed.
 
 ### B. A window for `sudo`
@@ -191,13 +191,13 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 - **What:** A full app for everything secret, as Olo Passwords and 1Password: logins, passkeys, one-time codes, SSH keys, tokens, the `.env` values of projects, and notes. It opens when you sign in to Doma and needs no second password. Your PC and laptop have the same entries, and 24 words on paper bring them back. An add-on fills in logins in Firefox and offers to save new ones. For programs, there's a window that asks, and a log of who used what.
 - **You notice:** Up to two windows for each agent every 4 hours, one for pushing and one for `gh`, and a list at login fields. One agent makes 2 to 6 a day, three that work all day up to 12.
 - **For:** It can replace 1Password on your computers, and takes over what you have there. `git push` and Git signing use a key without ever seeing it. It also closes what [A](#a-protected-files) leaves open: no program uses a key without your click.
-- **Against:** There is no app for the phone, so there you'd still need 1Password. Passkeys aren't in 1Password's export, so you make them anew on each site. Mozilla has to sign each version of the add-on, which needs an account of the owner. A program that needs a token itself, such as `cargo publish`, still sees it.
-- **Order:** It needs [B](#b-a-window-for-sudo), because root can open everything. Keep 1Password until you trust it.
+- **Against:** There is no app for the phone, so there you still need 1Password. Passkeys aren't in 1Password's export, so you make them anew on each site. Mozilla has to sign each version of the add-on, which needs an account of the owner. A program that needs a token itself, such as `cargo publish`, still sees it.
+- **Order:** It needs [B](#b-a-window-for-sudo), because root can open everything.
 - **The hours:** We expect about 22,000 lines. Mail was built at about 900 lines an hour, which makes 25 hours, and 10 more are for attacks and for joining the parts. One of us says 89. Five agents side by side need about 10 hours for it.
 - **Unless the owner says otherwise:** The entries travel encrypted through your profile repository, and only if it is private. SSH keys go on working while the screen is locked, as long as a permission runs, so agents can work at night. The add-on fills in only after your click.
 - **Instead of oo7:** Doma Keys also keeps the passwords of apps, which [oo7](https://github.com/linux-credentials/oo7) did before. It [takes them over](DOMA_KEYS.md#sign-in-lock-sign-out) at the first sign-in. The owner decided it on 30 December 2026.
 - **With A:** [Protected files](#a-protected-files) stays standalone, as the owner decided on 30 December 2026. It protects more than keys and works also while Doma Keys is locked. The two share one log, the list **Allowed now** and the window that asks. Once Doma Keys is there, your SSH keys and the GitHub token move into it.
-- **The look:** The owner chooses the details of the windows before it gets built.
+- **What turned out differently:** The owner asked for a version that stays the same as [1Password](DOMA_KEYS.md#the-same-as-1password), so 1Password stays on the phone, and Doma follows it. The list in Firefox has a first line, *For shop.example*. Until the 24 words are typed, no key leaves its file. A token of `gh` that ends after some hours can't move. Mozilla hasn't signed the add-on yet, so Firefox doesn't have it.
 
 ### J. Was I hit?
 
@@ -217,9 +217,9 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 **5 agent-hours, second night**
 
-**Built in part.** The daily look, the window, the list and the moves are there, and **Protect the file…** works. **Move into Doma Keys** stays grey until [F](#f-doma-keys) is in Doma, too. [Security](SECURITY.md#keys-that-lie-around) says where it looks and what a move does, and [Design](DESIGN.md#keys-in-your-files) describes the window.
+**Built.** [Security](SECURITY.md#keys-that-lie-around) says where it looks and what a move does, and [Design](DESIGN.md#keys-in-your-files) describes the window.
 
-<img src="images/security-options/keys-in-files.png" width="540" alt="The window Keys in your files: Doma found 4 keys that every program can read, a Cargo token, an AWS key, a Google key and an old SSH key, each with its place and date. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close">
+<img src="images/security-options/keys-in-files.png" width="540" alt="The window Keys in your files: Doma found 4 keys that every program can read, an AWS key, a Cargo token, a Google key and an old SSH key, each with its place and date. A line says what a move changes. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close">
 
 - **What:** Doma looks for keys and tokens in your files and shows them. For each, you choose: move it into [Doma Keys](#f-doma-keys), or protect the file ([A](#a-protected-files)), so that only the programs you name can open it.
 - **You notice:** A balloon once, two days after the start or the update, then only for new ones. It opens the window.

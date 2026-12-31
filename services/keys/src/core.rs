@@ -655,6 +655,7 @@ impl Core for Service {
             Some(_) => None,
             None => {
                 let question = doma_guard::Question {
+                    changed: by.why_not_free(what).unwrap_or_default().into(),
                     again: is_told,
                     ..what.question(Some(&row), &by.program)
                 };

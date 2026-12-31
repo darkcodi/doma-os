@@ -1,7 +1,7 @@
 //! The log: one line of JSON for each entry, in a file that only root can read. It is on the disk as soon as something is decided, and
 //! never grows without end.
 
-use doma_guard::{Entry, Kind};
+use doma_guard::{Answer, Entry, Kind};
 use jiff::{Timestamp, ToSpan};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -77,21 +77,44 @@ impl Log {
         }
     }
 
-    /// Keeps the newest lines, up to so many bytes.
+    /// Keeps the newest lines, up to so many bytes. **What was refused without a question gets a quarter of that at most:** a program can have ten
+    /// thousand of those in a row, and would push out what it did before.
     fn tidy(&self, most: u64) -> io::Result<()> {
         let since = Timestamp::now().saturating_sub((DAYS * 24).hours());
         let since = since.unwrap_or(Timestamp::UNIX_EPOCH);
         let Some(lines) = self.lines()? else {
             return Ok(());
         };
-        let mut left = most as usize;
-        let keeps = |line: &&String| {
-            let entry = serde_json::from_str::<Entry>(line);
-            let fits = left.checked_sub(line.len() + 1);
-            left = fits.unwrap_or(0);
-            fits.is_some() && entry.is_ok_and(|entry| entry.at >= since)
+        let is_refused = |entry: &Entry| entry.answer == Answer::NotAllowed;
+        let read = |line: &String| serde_json::from_str::<Entry>(line).ok();
+        // The newest first, up to the first one that is too old.
+        let known = lines.iter().rev().map(|line| (line, read(line)));
+        let known =
+            known.take_while(|(_, entry)| entry.as_ref().is_none_or(|entry| entry.at >= since));
+        let known: Vec<(&String, bool)> = known
+            .filter_map(|(line, entry)| Some((line, is_refused(&entry?))))
+            .collect();
+        let fits = |refused: bool, mut left: usize| {
+            let own = known.iter().filter(move |(_, is_it)| *is_it == refused);
+            let own = own.take_while(|(line, _)| {
+                let fits = left.checked_sub(line.len() + 1);
+                left = fits.unwrap_or(0);
+                fits.is_some()
+            });
+            let own: Vec<&String> = own.map(|(line, _)| *line).collect();
+            let bytes: usize = own.iter().map(|line| line.len() + 1).sum();
+            (own.len(), bytes)
         };
-        let mut kept: Vec<&String> = lines.iter().rev().take_while(keeps).collect();
+        let (refused, taken) = fits(true, most as usize / 4);
+        let (others, _) = fits(false, most as usize - taken);
+        let mut left = [others, refused];
+        let keeps = |(line, is_refused): &(&String, bool)| {
+            let left = &mut left[usize::from(*is_refused)];
+            let line = (*left > 0).then(|| line.to_string());
+            *left = left.saturating_sub(1);
+            line
+        };
+        let mut kept: Vec<String> = known.iter().filter_map(keeps).collect();
         if kept.len() == lines.len() {
             return Ok(());
         }
@@ -133,7 +156,6 @@ impl Log {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use doma_guard::Answer;
 
     fn entry(what: &str, days_ago: i64) -> Entry {
         let at = Timestamp::now().saturating_sub((days_ago * 24).hours());
@@ -177,6 +199,33 @@ mod tests {
         fs::write(&log.file, [&whole[..], &whole[..20]].concat()).unwrap();
         log.write(entry("two", 0));
         assert_eq!(whats(&log), ["two", "one"]);
+    }
+
+    #[test]
+    fn a_flood_of_refusals_pushes_nothing_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = Log {
+            largest: 20_000,
+            ..Log::new(folder.path())
+        };
+        log.write(entry("read the key", 0));
+        for at in 0..2000 {
+            log.write(Entry {
+                answer: Answer::NotAllowed,
+                ..entry(&format!("noise {at}"), 0)
+            });
+            if at == 1000 {
+                log.write(entry("push", 0));
+            }
+        }
+        let all = whats(&log);
+        assert!(fs::metadata(&log.file).unwrap().len() < 22_000);
+        assert_eq!(all[0], "noise 1999");
+        let yes: Vec<&String> = all
+            .iter()
+            .filter(|what| !what.starts_with("noise"))
+            .collect();
+        assert_eq!(yes, ["push", "read the key"]);
     }
 
     #[test]

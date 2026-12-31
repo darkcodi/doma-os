@@ -13,9 +13,10 @@ The owner chose this on 30 December 2026, by [two pictures](SECURITY_OPTIONS.md#
 | Firefox | Its profiles in `~/.config/mozilla` and `~/.mozilla`, and its [room](APP_ISOLATION_DESIGN.md#the-room) | Firefox |
 | 1Password | `~/.config/1Password` and `~/.config/op` | 1Password and its command `op` |
 | Telegram | `~/.local/share/TelegramDesktop/tdata`, and its room | Telegram |
-| Passwords of apps | `~/.local/share/keyrings` | The password store |
+| Passwords of apps | `~/.local/share/keyrings`, where they were before [Doma Keys](DOMA_KEYS.md#sign-in-lock-sign-out) | The password store, and the part of Doma that hands them over |
 | Your own folders, such as Documents | As you choose | Those that you allow |
 
+- **Two parts of Doma Keys may open what they move:** its window your SSH keys and the token of `gh`, and `doma-key-move`, which `doma keys move gh` starts, only that token. Neither says a value to whoever has started it. `doma` itself isn't on the list, because it shows any file.
 - **All other programs are refused, without a question:** Claude Code, Codex, `cargo`, scripts, and also what you type yourself in Terminal. Your projects stay open to all of them.
 - **You in Explorer may always.** Explorer opens, copies and moves everything. It counts only if your own desktop has started it.
 - **Names stay visible.** `ls`, Search and file dialogs show what is in there. Opening, changing, deleting, renaming and new files are refused.
@@ -106,7 +107,7 @@ allow = ["libreoffice:*", "restic:bin/restic"]
 
 - **Whoever uses an allowed program.** `git push` works for Claude Code, and `gh auth token` prints the token. Nothing of that is in the list of refusals, because nothing was refused.
 - **A program that was written to get around exactly this.** An allowed program does what it is told, whoever starts it, and Linux doesn't look at how that was. Somebody else can start `ssh` with settings of their own, and it signs with your key for them or hands it to a false agent. They can start Firefox so that their program controls it. **So your SSH keys are only safe from such a program in [Doma Keys](SECURITY_OPTIONS.md#f-doma-keys),** because a key never leaves it. Protected files stop everything that collects files, which is what such attacks have done so far.
-- **Passwords of apps over the message bus.** Only the files are protected. Every program can ask the password store for each entry, until Doma Keys has taken its place.
+- **Passwords of apps over the message bus.** Only the files are protected here. [Doma Keys](DOMA_KEYS.md) answers on the bus, and gives an app only what it has saved itself. Every other program needs a click.
 - **What isn't on the list,** such as an old `.env` in a project, or other browsers. You can add their folders.
 - **A key with the name of something that stays open** in `~/.ssh`, such as `config-work` or one that ends in `sock`. Give it another name.
 - **Copies.** What you copy from Documents to a USB drive is open there.

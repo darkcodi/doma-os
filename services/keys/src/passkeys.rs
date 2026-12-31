@@ -1,4 +1,4 @@
-//! Makes a passkey and signs with it, on top of [`doma_keys_firefox::passkeys`]. `firefox.rs` calls everything in here. Package 4.
+//! Makes a passkey and signs with it, on top of [`doma_keys_firefox::passkeys`]. `firefox.rs` calls everything in here.
 //!
 //! A page asks in one of two ways:
 //!
