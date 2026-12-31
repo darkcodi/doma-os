@@ -6,6 +6,7 @@ use doma_keys::{Client, Id, Reply, Request, Role};
 use doma_keys_app::app::{APP, Keys, Own};
 use doma_keys_app::outside::{Guarded, Outside};
 use doma_keys_app::part::{self, Msg};
+use doma_keys_app::profile::Own as Profile;
 use doma_keys_app::view::ROW;
 use doma_toolkit::*;
 use serde_json::Value as Json;
@@ -25,6 +26,8 @@ pub struct Said {
     pub fails: Option<String>,
     /// `site https://github.com`, `take back [1]`
     pub did: Vec<String>,
+    /// The mark of the profile's recovery key. Empty if it has none, and `None` if nobody says so.
+    pub recovery_key: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -71,6 +74,16 @@ impl Outside for Pretended {
 
     fn start(&mut self, app: part::OtherApp, _: &mut Cx<Msg>) {
         self.did(format!("start {app:?}"));
+    }
+
+    fn read_profile(&mut self, cx: &mut Cx<Msg>) {
+        if let Some(mark) = self.0.lock().unwrap().recovery_key.clone() {
+            let own = Profile {
+                mark: Some(mark).filter(|mark| !mark.is_empty()),
+                ..Profile::default()
+            };
+            cx.work(|| Msg::Own(Own::Profile(Ok(own))));
+        }
     }
 }
 

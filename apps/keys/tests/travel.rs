@@ -9,6 +9,7 @@ use doma_keys::{Inside, NewEntry, Role, Secret, Travel, Why, field, github};
 use doma_keys_app::part::{self, Msg, Part, Stays};
 use doma_keys_app::profile::{self, Own, Profile, Took};
 use doma_keys_app::{back, computers, words};
+use doma_secrets::RecoveryKey;
 use doma_toolkit::*;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -48,6 +49,7 @@ impl App for Alone {
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match &message {
             Msg::Site(address) => return self.did.lock().unwrap().push(address.clone()),
+            Msg::App(app) => return self.did.lock().unwrap().push(format!("{app:?}")),
             Msg::GoTo(place) => {
                 return self.did.lock().unwrap().push(format!("{:?}", place.page));
             }
@@ -288,6 +290,62 @@ fn the_paper_of_the_recovery_key_opens_doma_keys_too() {
         !said.contains("recovery key"),
         "nothing else has changed: {said}"
     );
+}
+
+/// Control Panel has made another recovery key, so there are two papers. Whichever the owner keeps opens both afterwards.
+#[test]
+fn of_two_papers_one_opens_everything_again() {
+    let (of_the_profile, of_the_keys) = (RecoveryKey::generate(), RecoveryKey::generate());
+    let mark = |key: &RecoveryKey| words::mark(&key.id());
+    for keeps_the_new_one in [true, false] {
+        let keys = Fake::with_content();
+        keys.has_paper(&of_the_keys.id());
+        let mut stage = stage(keys, Some(&of_the_profile.id()), words::open);
+        let said = stage.all_words("words");
+        for key in [&of_the_profile, &of_the_keys] {
+            assert!(said.contains(&mark(key)), "{said}");
+        }
+        stage.picture("words", "f-two-papers");
+        let other = RecoveryKey::generate();
+        stage.types(&other.words());
+        assert!(stage.says("words.says").contains(&mark(&other)));
+        assert!(stage.keys.asked().is_empty(), "nothing has changed");
+        let kept = match keeps_the_new_one {
+            true => &of_the_profile,
+            false => &of_the_keys,
+        };
+        stage.types(&kept.words());
+        // Other words for Doma Keys need a click in the window of the guard. The profile gets the right ones in any case.
+        let asked = usize::from(keeps_the_new_one);
+        assert_eq!(stage.keys.asked().len(), asked);
+        let handed = stage.profile.0.lock().unwrap().1.clone();
+        assert_eq!(handed, [kept.words().to_string()]);
+    }
+}
+
+/// Nothing leaves this computer then, so a paper alone would promise too much.
+#[test]
+fn without_a_repository_the_last_page_says_what_the_words_cant_do() {
+    let mut stage = stage(no_words(), None, words::open);
+    stage.click("words.make");
+    let sheet = stage.sheet();
+    // What is on the paper tells it from another one.
+    let made = words::mark(&RecoveryKey::parse(&sheet).unwrap().id());
+    assert!(stage.says("words.mark").contains(&made));
+    stage.click("words.written");
+    stage.types(&sheet);
+    stage.click("words.not-now");
+    assert!(!stage.app.has("words.git"));
+    stage.keys.set_travel(Travel::OnlyHere {
+        why: Why::NoRepository,
+    });
+    stage.hears();
+    let said = stage.all_words("words");
+    assert!(said.contains("can’t bring anything back"), "{said}");
+    stage.picture("words", "f-words-without-a-repository");
+    stage.click("words.git");
+    assert_eq!(stage.did.lock().unwrap().last().unwrap(), "Git");
+    assert!(!stage.app.has("words.close"));
 }
 
 fn from_maple(is_vouched: bool, takes_a_place: bool) -> Inside {

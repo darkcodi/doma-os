@@ -15,6 +15,16 @@ const SINGLE: usize = 3;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub hints: Vec<Hint>,
+    around: Around,
+}
+
+/// What the words about the 24 words depend on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Around {
+    /// 1Password has some of the entries, too, so not everything would be lost.
+    pub is_at_1password: bool,
+    /// Somebody has written down words already, for the recovery key of the profile. `None`: nobody knows yet.
+    pub has_paper: Option<bool>,
 }
 
 /// What a button in the lower half does.
@@ -34,6 +44,8 @@ pub enum Does {
     WasLost,
     /// The window about 1Password.
     OnePassword,
+    /// Control Panel, where the repository is chosen.
+    Git,
     Ignore,
 }
 
@@ -51,11 +63,12 @@ impl Does {
             Does::OldPassword => "old-password",
             Does::WasLost => "was-lost",
             Does::OnePassword => "one-password",
+            Does::Git => "git",
             Does::Ignore => "ignore",
         }
     }
 
-    pub const ALL: [Does; 11] = [
+    pub const ALL: [Does; 12] = [
         Does::ShowEntry,
         Does::Edit,
         Does::EarlierValues,
@@ -66,6 +79,7 @@ impl Does {
         Does::OldPassword,
         Does::WasLost,
         Does::OnePassword,
+        Does::Git,
         Does::Ignore,
     ];
 }
@@ -77,7 +91,9 @@ fn place(about: &About) -> Option<(u8, &str)> {
         About::StillAtHost(name) => (1, name),
         About::TookAPlace(name) => (2, name),
         About::NoWords => (2, ""),
+        About::TwoPapers { .. } => (2, "papers"),
         About::OnlyHere(_) => (3, ""),
+        About::NoAddOn => (3, "add-on"),
         About::NotConfirmed => (4, ""),
         About::OldPasswords => (5, ""),
         About::Leaked(_) => (6, ""),
@@ -96,7 +112,7 @@ fn place(about: &About) -> Option<(u8, &str)> {
 }
 
 /// What the list shows. Each sort is a line if there are many of it, and a computer is always one.
-pub fn lines(hints: &[Hint]) -> Vec<Line> {
+pub fn lines(hints: &[Hint], around: Around) -> Vec<Line> {
     let known = hints.iter().filter(|hint| place(&hint.about).is_some());
     let mut known: Vec<&Hint> = known.collect();
     // The order in one sort is that of the service, which knows what is important. Tokens go by their day.
@@ -114,8 +130,9 @@ pub fn lines(hints: &[Hint]) -> Vec<Line> {
             let together = sort.len() > SINGLE
                 || matches!(sort[0].about, About::KnownTo(_) | About::OnePassword(_));
             let size = if together { sort.len() } else { 1 };
-            sort.chunks(size).map(|hints| Line {
+            sort.chunks(size).map(move |hints| Line {
                 hints: hints.iter().copied().cloned().collect(),
+                around,
             })
         })
         .collect()
@@ -223,8 +240,11 @@ impl Line {
             About::TookAPlace(name) => {
                 format!("Your computers had another {} before", clean(name, 40))
             }
+            About::NoWords if self.around.is_at_1password => "The 24 words aren't typed yet".into(),
             About::NoWords => "Your entries are only on this computer".into(),
+            About::TwoPapers { .. } => "Your recovery key has other words than Doma Keys".into(),
             About::OnlyHere(why) => why_only_here(*why).into(),
+            About::NoAddOn => "Doma Keys isn't in Firefox yet".into(),
             About::NotConfirmed if many => {
                 format!("{count} new passwords that nobody has confirmed")
             }
@@ -255,6 +275,7 @@ impl Line {
             About::OnePassword(_) => matters::icon(&self.hints),
             About::Unreadable(_) => "error",
             About::WentBack | About::HadAnother | About::AnotherKey | About::Newer(_) => "info",
+            About::NoAddOn => "info",
             _ => "warning",
         }
     }
@@ -285,7 +306,31 @@ impl Line {
                 "This computer took its place, and the one from before gets nothing new. If it was lost or stolen, say so, and Doma names the passwords to change. If it is this computer, installed again, choose Ignore."
             }
             About::NoWords => {
-                "If this computer is lost, or its password forgotten, they are gone. Type the 24 words of your recovery key once, and they bring everything back."
+                let lost = match self.around.is_at_1password {
+                    true => {
+                        "SSH keys, tokens, notes and passkeys from here aren't at 1Password. If this computer is lost, or its password forgotten, they are gone."
+                    }
+                    false => "If this computer is lost, or its password forgotten, they are gone.",
+                };
+                let helps = match self.around.has_paper {
+                    Some(false) => {
+                        "24 words on paper bring everything back. Doma makes them, and you write them down."
+                    }
+                    _ => {
+                        "Type the 24 words of your recovery key once, and they bring everything back."
+                    }
+                };
+                return format!("{lost} {helps}");
+            }
+            About::TwoPapers { profile, keys } => {
+                return format!(
+                    "The paper with the mark {} opens your profile, and the one with {} opens Doma Keys. Type the words of the one that you keep, and it opens both.",
+                    crate::words::mark(profile),
+                    crate::words::mark(keys)
+                );
+            }
+            About::NoAddOn => {
+                "Mozilla has to sign its add-on first, and an update of Doma brings it then. Until then, Firefox doesn't fill in these logins. If another password manager has an add-on there, keep that one."
             }
             About::OnlyHere(Why::NotPrivate) => {
                 "Doma sends nothing to a repository that strangers can read. Make it private at your Git host. Doma looks again by itself."
@@ -300,7 +345,7 @@ impl Line {
                 "This computer can read your repository and can't write to it. Add its key at your Git host."
             }
             About::OnlyHere(Why::NoRepository) => {
-                "Without a repository, your other computers don't get your entries. Choose one in Control Panel, under Git."
+                "Nothing leaves this computer. If it is lost, the 24 words can't bring anything back, and other computers don't get your entries. Choose a repository in Control Panel, under Git."
             }
             About::OnlyHere(Why::Other) => "Look under Computers.",
             About::NotConfirmed => {
@@ -343,6 +388,9 @@ impl Line {
             }
             About::HadAnother | About::AnotherKey if !many => vec![Does::EarlierValues],
             About::NoWords => vec![Does::Words],
+            // It is there for as long as there are two.
+            About::TwoPapers { .. } => return vec![Does::Words],
+            About::OnlyHere(Why::NoRepository) => vec![Does::Git],
             About::StillAtHost(_) | About::OnlyHere(_) => vec![Does::Computers],
             About::OldPasswords => vec![Does::OldPassword],
             About::TookAPlace(_) => vec![Does::WasLost],
@@ -366,6 +414,7 @@ impl Line {
             },
             Does::Edit => "Edit...",
             Does::EarlierValues => "Earlier values",
+            Does::Words if self.around.has_paper == Some(false) => "Make the words...",
             Does::Words => "Type the words...",
             Does::Computers => "Computers...",
             Does::TookIt => "Use it",
@@ -373,6 +422,7 @@ impl Line {
             Does::OldPassword => "Type it...",
             Does::WasLost => "It was lost",
             Does::OnePassword => "1Password...",
+            Does::Git => "Choose one...",
             Does::Ignore => "Ignore",
         }
     }
@@ -417,7 +467,7 @@ mod tests {
             about: About::StillAtHost("laptop".into()),
         };
         let hints: Vec<Hint> = known.chain([host, hint(3, About::Weak)]).collect();
-        let lines = lines(&hints);
+        let lines = lines(&hints, Around::default());
         let what: Vec<String> = lines.iter().map(|line| line.what(&[], &now())).collect();
         assert_eq!(
             what,
@@ -435,8 +485,8 @@ mod tests {
     #[test]
     fn what_a_newer_doma_says_is_left_out() {
         let hints = [hint(1, About::Other), hint(2, About::Weak)];
-        assert_eq!(lines(&hints).len(), 1);
-        assert!(lines(&hints[..1]).is_empty());
+        assert_eq!(lines(&hints, Around::default()).len(), 1);
+        assert!(lines(&hints[..1], Around::default()).is_empty());
     }
 
     #[test]
@@ -452,6 +502,12 @@ mod tests {
             About::StillAtHost("laptop".into()),
             About::TookAPlace("pc".into()),
             About::NoWords,
+            About::NoAddOn,
+            About::TwoPapers {
+                profile: "3C37ED1B59F2".into(),
+                keys: "55009E82A46D".into(),
+            },
+            About::OnlyHere(Why::NoRepository),
             About::OnlyHere(Why::NotPrivate),
             About::OnlyHere(Why::Other),
             About::NotConfirmed,
@@ -467,17 +523,45 @@ mod tests {
                     id: Some(row.clone()),
                     about: about.clone(),
                 };
-                let line = &lines(&vec![hint; count])[0];
+                let line = &lines(&vec![hint; count], Around::default())[0];
                 assert!(!line.what(&rows, &now()).is_empty(), "{about:?}");
                 assert!(line.advice().ends_with('.'), "{about:?}");
                 assert!(!line.does().is_empty(), "{about:?}");
             }
         }
         let ends = hint(0, About::Ends(jiff::civil::date(2027, 1, 11)));
-        let line = &lines(&[ends])[0];
+        let line = &lines(&[ends], Around::default())[0];
         assert_eq!(
             line.what(&rows, &now()),
             "Ends on 11 January 2027, in 12 days"
         );
+    }
+
+    /// Somebody who comes from 1Password has never heard of the words, and still has their logins on the phone.
+    #[test]
+    fn the_words_are_asked_for_in_words_that_are_true() {
+        let hint = Hint {
+            id: None,
+            about: About::NoWords,
+        };
+        let line = |is_at_1password, has_paper| {
+            let around = Around {
+                is_at_1password,
+                has_paper,
+            };
+            lines(std::slice::from_ref(&hint), around).remove(0)
+        };
+        let all = line(false, Some(true));
+        assert_eq!(
+            all.what(&[], &now()),
+            "Your entries are only on this computer"
+        );
+        assert!(all.advice().contains("of your recovery key"));
+        assert_eq!(all.words(Does::Words, &[]), "Type the words...");
+        let some = line(true, Some(false));
+        assert_eq!(some.what(&[], &now()), "The 24 words aren't typed yet");
+        assert!(some.advice().starts_with("SSH keys, tokens, notes"));
+        assert!(some.advice().ends_with("you write them down."));
+        assert_eq!(some.words(Does::Words, &[]), "Make the words...");
     }
 }

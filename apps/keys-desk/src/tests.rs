@@ -443,6 +443,24 @@ fn a_list_with_other_rows_says_that_nothing_is_new() {
     assert_eq!(heard(&hears), Some(1));
 }
 
+/// Somebody signs up, and the service has **New password...** first.
+#[test]
+fn a_new_password_stands_above_the_accounts_where_one_is_needed() {
+    let mut trial = trial();
+    let mut offer = list();
+    let new = offer.choices.remove(3);
+    offer.choices.insert(0, new);
+    let hears = trial.shows(&offer);
+    let ids = (0..offer.choices.len()).map(|at| format!("keys-desk.row.{at}"));
+    let ids: Vec<String> = ids.filter(|id| trial.desk.has(id)).collect();
+    let places: Vec<f64> = ids.iter().map(|id| trial.desk.node(id).bounds.y).collect();
+    assert!(places.len() > 3 && places.is_sorted(), "{places:?}");
+    assert_eq!(trial.desk.node("keys-desk.row.0").name, "New password...");
+    trial.desk.pass(Duration::from_secs(1));
+    trial.key(ListKey::Enter);
+    assert_eq!(heard(&hears), Some(0));
+}
+
 #[test]
 fn above_a_field_what_comes_first_stays_the_lowest() {
     let mut offer = looks();

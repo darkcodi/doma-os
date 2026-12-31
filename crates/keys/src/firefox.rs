@@ -233,6 +233,9 @@ pub struct Offer {
     /// `sam`, for the balloon.
     #[serde(default)]
     pub user: String,
+    /// The owner uses 1Password on the phone, and it doesn't get what this is about, such as a passkey.
+    #[serde(default)]
+    pub isnt_on_phone: bool,
     /// Each keeps its place, also if somebody older doesn't know it and doesn't show it.
     pub choices: Vec<Choice>,
 }
@@ -346,6 +349,7 @@ impl Offer {
             firefox,
             site: site.into(),
             user: String::new(),
+            isnt_on_phone: false,
             choices,
         }
     }

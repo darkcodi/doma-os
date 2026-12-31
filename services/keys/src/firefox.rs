@@ -306,6 +306,7 @@ fn visit_of(stream: UnixStream, core: Arc<dyn Core>, known: Arc<Known>) -> io::R
         return Ok(());
     };
     let is_driven = greet(&stream, &peer)?.is_driven;
+    core.has_add_on();
     let by = Asker {
         by: By {
             name: "Firefox".into(),
@@ -759,7 +760,12 @@ impl Visit {
         }
         let has_password = |kind: &For| matches!(kind, For::Password | For::NewPassword);
         if !is_code && asks.kinds.iter().any(has_password) {
-            rows.push(Line::new(Does::NewPassword));
+            // The first row is marked. In a field for a new password, nobody wants the user name of an account that they have already.
+            let at = match asks.at {
+                For::NewPassword => 0,
+                _ => rows.len(),
+            };
+            rows.insert(at, Line::new(Does::NewPassword));
         }
         // Only for whoever asks for the list, or it would open at each click there.
         if (is_button || asks.asked.by_key) && self.core.never_saves(&asks.site.short_name()) {
@@ -802,7 +808,8 @@ impl Visit {
             Does::NewPassword => self.fills_new(asks),
             Does::SaveAgain => self.core.save_again(&asks.site.short_name()),
             Does::Show(id) => self.core.open(Some(id.clone())),
-            Does::Open | Does::Unlock => self.core.open(None),
+            Does::Open => self.core.open(None),
+            Does::Unlock => self.core.open_to_unlock(),
             Does::NotNow => {
                 if let Some(field) = left_alone {
                     push(&mut self.known.lock().left_alone, field);

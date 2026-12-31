@@ -10,6 +10,13 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
+/// The window, at nothing in particular.
+const OPENS: Event = opens(None);
+
+const fn opens(id: Option<Id>) -> Event {
+    Event::Open { id, unlocks: false }
+}
+
 #[test]
 fn the_first_sign_in_makes_it_and_the_next_one_opens_it() {
     let mut computer = Pc::new();
@@ -75,7 +82,7 @@ fn a_password_that_was_changed_while_it_was_closed_waits_for_the_old_one() {
     assert!(!status.apps_open && status.is_stuck());
     // The desk opens the window for it, once.
     let desk = core(&service).desk(Vec::new());
-    assert_eq!(desk.next(), Some(Event::Open { id: None }));
+    assert_eq!(desk.next(), Some(OPENS));
     assert_eq!(
         service.unlock(Typer::Window, b"horse"),
         State::OtherPassword
@@ -589,7 +596,7 @@ fn the_end_of_the_desktop_before_doesnt_lock_the_next_sign_in() {
     service.signed_out();
     assert_eq!(sign_in(&service, "horse"), State::OtherPassword);
     let desk = core(&service).desk(Vec::new());
-    assert_eq!(desk.next(), Some(Event::Open { id: None }));
+    assert_eq!(desk.next(), Some(OPENS));
 }
 
 #[test]
@@ -722,8 +729,8 @@ fn what_is_wrong_opens_the_window_once_and_again_only_for_something_new() {
         assert_eq!(service.unlock(typer, b"horse"), State::OtherPassword);
     }
     core(&service).open(Some(id.clone()));
-    assert_eq!(desk.next(), Some(Event::Open { id: None }));
-    assert_eq!(desk.next(), Some(Event::Open { id: Some(id) }));
+    assert_eq!(desk.next(), Some(OPENS));
+    assert_eq!(desk.next(), Some(opens(Some(id))));
 
     assert_eq!(service.unlock(Typer::Window, b"amber"), State::Open);
     service.lock();
@@ -731,7 +738,7 @@ fn what_is_wrong_opens_the_window_once_and_again_only_for_something_new() {
     assert_eq!(service.unlock(Typer::Screen, b"mule"), State::OtherPassword);
     assert_eq!(
         waits_for(&desk, |event| matches!(event, Event::Open { .. })),
-        Event::Open { id: None }
+        OPENS
     );
 }
 
@@ -803,19 +810,14 @@ fn whoever_signs_in_without_a_password_is_asked_for_it_once() {
     let id = put_in(&service, login(SECRET));
     let service = computer.restarts();
     let desk = core(&service).desk(Vec::new());
-    assert_eq!(desk.next(), Some(Event::Open { id: None }));
+    assert_eq!(desk.next(), Some(OPENS));
 
     // Another desk of the same session, and one after a sign-in with the password. Neither is a reason to ask.
     let says_nothing = |desk: std::sync::Arc<Feed>| {
         std::thread::sleep(computer.times.signs_in * 3);
         core(&service).open(Some(id.clone()));
-        let opens = waits_for(&desk, |event| matches!(event, Event::Open { .. }));
-        assert_eq!(
-            opens,
-            Event::Open {
-                id: Some(id.clone())
-            }
-        );
+        let opened = waits_for(&desk, |event| matches!(event, Event::Open { .. }));
+        assert_eq!(opened, opens(Some(id.clone())));
     };
     says_nothing(core(&service).desk(Vec::new()));
     service.signed_out();

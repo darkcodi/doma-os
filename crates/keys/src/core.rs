@@ -156,6 +156,10 @@ pub trait Core: Send + Sync {
 
     /// Opens the window at this place. See [`crate::window`] for programs that aren't the service.
     fn open(&self, id: Option<Id>);
+    /// The same, at the field for the password.
+    fn open_to_unlock(&self);
+    /// The add-on has started Doma's messenger, so it is in Firefox, wherever it came from.
+    fn has_add_on(&self);
 
     /// *Not for this site*, in the balloon after a sign-in.
     fn never_saves(&self, site: &str) -> bool;

@@ -67,6 +67,15 @@ in
     description = "The add-on of Doma Keys for Firefox, as Mozilla has signed it.";
   };
 
+  # So the window doesn't tell anybody to turn off the add-on of another program while nothing of Doma is there.
+  config.systemd.services.doma-keys.environment.DOMA_KEYS_ADD_ON =
+    if fills then
+      "there"
+    else if keysAreOn then
+      "not-yet"
+    else
+      "off";
+
   config.assertions = lib.optional (cfg.addOn == ../../services/keys-firefox/signed/keys.xpi) {
     assertion = builtins.hashFile "sha256" cfg.addOn == signed.sha256;
     message = "services/keys-firefox/signed/keys.xpi isn't the add-on that Mozilla has signed.";

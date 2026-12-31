@@ -154,6 +154,8 @@ pub enum OtherApp {
     OnePassword,
     /// Software, with that app chosen.
     GetOnePassword,
+    /// Control Panel, at the page with the repository.
+    Git,
 }
 
 /// Opens another app. If that doesn't work, the main window says why.
@@ -180,6 +182,7 @@ pub fn open(page: Page) -> Option<Box<dyn Part>> {
     match page {
         Page::Unlock => crate::unlock::open(),
         Page::Computers => crate::computers::open(),
+        Page::Words => crate::words::open(),
         Page::Import => crate::import::open(),
         Page::Export => crate::export::open(),
         Page::Generator => crate::generator::open(),

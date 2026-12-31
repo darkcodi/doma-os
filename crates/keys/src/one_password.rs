@@ -631,6 +631,14 @@ impl OnePassword {
         app.is_none_or(|app| app.changes == Changes::All)
     }
 
+    /// So many entries were changed here, and the phone has what was there before. Nobody signs in with an SSH key there, so those don't count.
+    pub fn differ(&self) -> usize {
+        let there = self.stays.iter();
+        let other = there.filter(|stay| stay.why.is_by_hand() && stay.why != Why::SshKey);
+        let ids: std::collections::BTreeSet<_> = other.map(|stay| &stay.id).collect();
+        ids.len()
+    }
+
     /// The vault that gets a login that is new here.
     pub fn vault_for_new(&self) -> Option<&Vault> {
         self.vaults.iter().find(|vault| vault.takes_new)
@@ -787,6 +795,8 @@ pub struct Stay {
 pub enum Why {
     /// A login without a password. **There may be a passkey, and nobody says so.** Then it works on the phone.
     NoPassword,
+    /// The other way round: Doma has a passkey for it and no password, so there is nothing that a phone could use.
+    OnlyPasskey,
     /// An attached file, by its name.
     File(String),
     /// It was changed here, and 1Password doesn't take changes of such a field, by its name.
@@ -823,11 +833,22 @@ pub enum Why {
 or_newer!(Why, Why::Other);
 
 impl Why {
+    /// The owner has changed it here, and it has to be changed in 1Password, too. Until then, the phone has another one.
+    pub fn is_by_hand(&self) -> bool {
+        matches!(
+            self,
+            Why::Field(_) | Why::SshKey | Why::NotAllowed | Why::ChangeThere
+        )
+    }
+
     /// A sentence for the window.
     pub fn words(&self) -> String {
         match self {
             Why::NoPassword => {
                 "It has no password at 1Password. If it has a passkey there, sign in with your phone.".into()
+            }
+            Why::OnlyPasskey => {
+                "It has only a passkey of Doma. That works on your computers and not on your phone, so 1Password doesn’t have it.".into()
             }
             Why::File(name) => {
                 format!("The file {} stays at 1Password.", doma_guard::clean(name, 60))

@@ -11,9 +11,9 @@ use doma_guard::Answer;
 use doma_key_programs::keys::Key as SshKey;
 use doma_keys::firefox::{Choice, Offer, What};
 use doma_keys::{
-    About, Asker, Code, Compared, Core, Details, Earlier, Event, Feed, Field, Hint, Id, Kept, Kind,
-    NewEntry, OldFile, Refusal, Reply, Request, Role, Row, Run, Secret, Status, Travel, Use, Used,
-    Values, WasIn, door, field, is_secret,
+    About, AddOn, Asker, Code, Compared, Core, Details, Earlier, Event, Feed, Field, Hint, Id,
+    Kept, Kind, NewEntry, OldFile, Refusal, Reply, Request, Role, Row, Run, Secret, Status, Travel,
+    Use, Used, Values, WasIn, door, field, is_secret,
 };
 use doma_vault::{Entry, Stamp, Vault};
 use jiff::Timestamp;
@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// So many entries a minute show a value in the window. Nobody looks at more, and a window that somebody has taken over can't empty it.
@@ -532,6 +533,16 @@ impl Service {
             Travel::OnlyHere { why } => hints.push(about(About::OnlyHere(*why))),
             _ => {}
         }
+        let has_a_login = || {
+            let people = inside.people.as_ref();
+            people.is_some_and(|people| {
+                let mut rows = people.open.rows().into_iter();
+                rows.any(|row| row.kind == Kind::Login && row.deleted.is_none())
+            })
+        };
+        if self.add_on() == AddOn::NotYet && has_a_login() {
+            hints.push(about(About::NoAddOn));
+        }
         hints
     }
 }
@@ -977,6 +988,17 @@ impl Core for Service {
 
     fn open(&self, id: Option<Id>) {
         self.desk.open(id);
+    }
+
+    fn open_to_unlock(&self) {
+        self.desk.open_to_unlock();
+    }
+
+    fn has_add_on(&self) {
+        let was = self.has_add_on.swap(true, Ordering::Relaxed);
+        if !was && self.setup.add_on == AddOn::NotYet {
+            self.tell_state();
+        }
     }
 
     fn never_saves(&self, site: &str) -> bool {

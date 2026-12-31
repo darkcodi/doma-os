@@ -393,6 +393,66 @@ fn how_things_are_has_three_tabs() {
     drop(world);
 }
 
+/// The phone has another password for one of them, so neither the window nor the status bar may say that both are the same.
+#[test]
+fn what_is_different_is_said_first_and_a_click_leads_there() {
+    let (_world, mut app) = with("same-by-app");
+    has_page(&mut app, "1 entry is different");
+    assert!(!all_of(&app, WINDOW).contains("Both are the same"));
+    assert_eq!(app.node("one-password.same").name, "314 entries");
+    picture(&mut app, WINDOW, "f-differences-first");
+    app.click("one-password.close");
+    app.wait();
+    assert_eq!(
+        app.node("keys.status.one-password").name,
+        "1 differs from 1Password"
+    );
+    picture(&mut app, MAIN, "f-differences-status-bar");
+    app.click("keys.status.one-password");
+    app.wait();
+    app.activate_window(WINDOW);
+    assert!(app.has("one-password.differences"), "they are right there");
+    app.click("one-password.difference.1");
+    app.wait();
+    // Doing it once more by hand isn't the only way.
+    assert!(
+        app.node("one-password.why")
+            .name
+            .contains("Or tick Change passwords in 1Password, too")
+    );
+    picture(&mut app, WINDOW, "f-differences-helps");
+}
+
+/// There can be two add-ons in Firefox from now on, or only that of 1Password, and then it has to stay.
+#[test]
+fn after_the_start_it_says_what_to_do_in_firefox() {
+    for (state, words) in [
+        ("there", Some("turn off the add-on of 1Password")),
+        ("not-yet", Some("Keep the add-on of 1Password")),
+        ("off", None),
+    ] {
+        let world = World::of_the_pictures();
+        world.keys.wish(&format!("add-on {state}")).unwrap();
+        world.keys.wish("1password first").unwrap();
+        let mut app = open(&world);
+        assert!(all_of(&app, WINDOW).contains("make new ones on each site"));
+        app.click("one-password.next");
+        has_page(&mut app, "Both are the same");
+        match words {
+            Some(words) => assert!(app.node("one-password.firefox").name.contains(words)),
+            None => assert!(!app.has("one-password.firefox")),
+        }
+        picture(&mut app, WINDOW, &format!("f-after-start-{state}"));
+        // Only once.
+        app.click("one-password.close");
+        app.wait();
+        app.call(&["--page=1password"]);
+        app.wait_until("its window is there", |app| app.has("one-password.whose"));
+        app.activate_window(WINDOW);
+        assert!(!app.has("one-password.firefox"));
+    }
+}
+
 #[test]
 fn turned_off_everything_stays() {
     let (world, mut app) = with("same");
@@ -431,7 +491,7 @@ fn everything_about_the_app_has_a_sentence_and_what_helps() {
     for (state, does) in states {
         wishes(&world, &mut app, &format!("app {state}"));
         app.wait_until(state, |app| {
-            app.node("one-password.title").name != "Both are the same"
+            app.node("one-password.title").name != "1 entry is different"
         });
         picture(&mut app, WINDOW, &format!("f-10-app-{state}"));
         let before = world.guard.has_done().len();
@@ -443,7 +503,7 @@ fn everything_about_the_app_has_a_sentence_and_what_helps() {
         }
         wishes(&world, &mut app, "same-by-app");
         app.wait_until("it is the same", |app| {
-            app.node("one-password.title").name == "Both are the same"
+            app.node("one-password.title").name == "1 entry is different"
         });
     }
     for state in ["said-no", "ran-out"] {
@@ -452,7 +512,7 @@ fn everything_about_the_app_has_a_sentence_and_what_helps() {
         assert_eq!(app.node("one-password.help").name, "Ask again");
         app.click("one-password.help");
         app.wait_until("it goes on", |app| {
-            app.node("one-password.title").name == "Both are the same"
+            app.node("one-password.title").name == "1 entry is different"
         });
     }
     wishes(&world, &mut app, "app no-such-account");

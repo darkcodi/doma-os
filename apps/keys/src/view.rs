@@ -35,6 +35,8 @@ pub const GO: &str = "keys.go.";
 pub const TAB: &str = "keys.tab.";
 /// Makes a new one, with the kind behind.
 pub const NEW: &str = "keys.new";
+/// A menu and a command in it, because another window says where it is.
+pub const MOVE_IN: [&str; 2] = ["File", "Move in SSH keys..."];
 pub const SPLIT: &str = "keys.split";
 pub const BELOW: &str = "keys.split.below";
 /// So high the lower half can get. The divider counts from the other side.
@@ -194,14 +196,25 @@ fn strips(app: &Keys) -> Vec<View> {
             link("keys.refresh", "Try again"),
         ));
     }
-    let there = app.rows.iter().filter(|row| row.deleted.is_none()).count();
     match &status.travel {
-        Travel::NoWords if there > 0 => {
-            let words = "Your entries are only on this computer, and one forgotten password would lose them. Your 24 words bring them back.";
+        // The phone still has what is at 1Password.
+        Travel::NoWords if app.has_something_only_here() => {
+            let around = app.around();
+            let lost = match around.is_at_1password {
+                true => "SSH keys, tokens, notes and passkeys from here are only on this computer.",
+                false => {
+                    "Your entries are only on this computer, and one forgotten password would lose them."
+                }
+            };
+            // Nobody has heard of 24 words who has no recovery key yet.
+            let (helps, does) = match around.has_paper {
+                Some(false) => ("24 words on paper bring them back.", "Make them..."),
+                _ => ("Your 24 words bring them back.", "Type them..."),
+            };
             strips.push(strip(
                 "keys.no-words",
-                words.into(),
-                link("keys.words", "Type them..."),
+                format!("{lost} {helps}"),
+                link("keys.words", does),
             ));
         }
         // Who has written them last is known only once the words are typed.
@@ -314,11 +327,11 @@ fn menus(app: &Keys) -> View {
     menu_bar_with_logo([
         Menu::new(
             "keys.menu.file",
-            "File",
+            MOVE_IN[0],
             [
                 MenuItem::submenu("keys.menu.new", "New", makes),
                 MenuItem::line(),
-                item("keys.move-in", "Move in SSH keys...").enabled(open),
+                item("keys.move-in", MOVE_IN[1]).enabled(open),
                 item("keys.import", "Import...").enabled(open),
                 item("keys.export", "Export...").enabled(open),
                 MenuItem::line(),
@@ -444,8 +457,13 @@ pub fn row_menu(app: &Keys) -> Vec<MenuItem> {
     if app.place == Where::Deleted {
         return more;
     }
+    // The bold one is what a double-click does.
+    let more = more.into_iter().map(|item| match item.id == "keys.edit" {
+        true => item.bold(),
+        false => item,
+    });
     let item = |id: &str, words: &str| MenuItem::new(id, words);
-    let copies = page::copies(&row.kind).map(|words| item("keys.copy", words).bold());
+    let copies = page::copies(&row.kind).map(|words| item("keys.copy", words));
     let user = (!row.user.is_empty()).then(|| item("keys.copy-user", "Copy user name"));
     let code = row
         .has_code
@@ -569,6 +587,7 @@ fn places(app: &Keys, cx: &ViewCx) -> View {
             ])
             .paddings(0.0, 7.0, 0.0, 0.0)
             .id(format!("{PLACE}{}", place.key()))
+            .name(place.title())
             .value(count)
         })
         .bar_when_needed()

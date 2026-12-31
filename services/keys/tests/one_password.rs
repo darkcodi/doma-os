@@ -70,7 +70,11 @@ fn app(name: &str) -> Arc<MadeUp> {
 
 /// Chooses the app, sees what would happen and says yes.
 fn turns_on(service: &Service, feed: &Feed) {
-    let sign_in = MadeUp::sign_in(Changes::All);
+    turns_on_with(service, feed, Changes::All);
+}
+
+fn turns_on_with(service: &Service, feed: &Feed, changes: Changes) {
+    let sign_in = MadeUp::sign_in(changes);
     let now = wish(
         service,
         Wish::SignIn {
@@ -770,6 +774,55 @@ fn a_look_that_has_begun_too_early_isnt_the_one_that_somebody_waits_for() {
     );
     assert_eq!(password(&service, "New"), "from the phone");
     assert_eq!(password(&service, "Shop"), "two");
+}
+
+/// The box **Change passwords in 1Password, too** is off, as it is at first. So the phone keeps the old one, and nobody may think otherwise.
+#[test]
+fn a_password_that_only_changed_here_is_different_right_away() {
+    let pc = Computer::new("pc", app("service-different"));
+    let world = || pc.app.world();
+    let there = world().login("Shop", "https://shop.example", "sam", "one");
+    let (service, feed) = pc.starts();
+    turns_on_with(&service, &feed, Changes::Trial);
+    assert_eq!(state(&service).differ(), 0);
+
+    // **New password...** on the page where somebody signs up, and nothing else yet.
+    let new = NewEntry::new(Kind::Login, "New")
+        .with(field::WEBSITE, "https://new.example")
+        .with_secret(field::NEW_PASSWORD, Secret::new("made here"));
+    let new = put_in(&service, new);
+    let id = one(&service, "Shop");
+    types(&service, &id, field::PASSWORD, "typed here");
+    let now = until(&service, &feed, "it says so by itself", |now| {
+        now.differ() > 0
+    });
+    let whys: Vec<_> = now.stays.iter().map(|stay| &stay.why).collect();
+    assert_eq!(whys, [&Why::ChangeThere]);
+    assert_eq!(world().value(&there, "password"), "one");
+    assert_eq!(world().things.len(), 1, "an item without a password");
+
+    // They click **Save**, and it is on the phone with everything in it.
+    let fields = [
+        (field::USER, Some("sam")),
+        (field::PASSWORD, Some("made here")),
+        (field::NEW_PASSWORD, None),
+    ];
+    let change = Request::Change {
+        id: new,
+        fields: fields
+            .map(|(name, text)| (name.into(), text.map(Secret::new)))
+            .into(),
+    };
+    ask(&service, Role::Window, change).unwrap();
+    let begun = Instant::now();
+    while world().things.len() < 2 {
+        assert!(begun.elapsed() < Duration::from_secs(30), "it never goes");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let keys: Vec<_> = world().things.keys().cloned().collect();
+    let made = keys.iter().find(|key| **key != there).unwrap();
+    assert_eq!(world().value(made, "password"), "made here");
+    assert_eq!(world().value(made, "username"), "sam");
 }
 
 /// Somebody changes a password on the phone and signs in here right after it. The last look was a few seconds ago, and it isn't good enough.

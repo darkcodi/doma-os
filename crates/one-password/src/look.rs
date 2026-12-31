@@ -120,6 +120,33 @@ pub struct Short {
     /// On this computer.
     pub is_own: bool,
     pub is_deleted: bool,
+    /// Only for a login.
+    pub instead: Option<Instead>,
+}
+
+/// What a login has in place of a password, if a phone can do nothing with it. **Such a login doesn't go to 1Password.** It would be an item
+/// with no more than a name in it, and the password that comes a moment later would be a change of it, which waits for the owner ([`Trouble::ChangeThere`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instead {
+    /// [`field::NEW_PASSWORD`]: Doma has made it for a site, and nobody has said yet that the site took it.
+    NewPassword,
+    /// 1Password takes none from others.
+    Passkey,
+}
+
+impl Instead {
+    /// `names` are those of the fields with something in them.
+    pub fn of<'a>(names: impl Iterator<Item = &'a str>) -> Option<Instead> {
+        let names: BTreeSet<&str> = names.collect();
+        match () {
+            () if names.contains(field::PASSWORD) || names.contains(field::CODE) => None,
+            () if names.contains(field::NEW_PASSWORD) => Some(Instead::NewPassword),
+            () if names.iter().any(|name| name.starts_with(field::PASSKEY)) => {
+                Some(Instead::Passkey)
+            }
+            () => None,
+        }
+    }
 }
 
 /// What an entry gets. **Everything in it has the same time on every computer,** so two of them that look at the same change don't send each
@@ -1104,6 +1131,10 @@ impl Look<'_> {
                 entry.is_own || is_back || self.now.duration_since(entry.made) > OTHERS_AFTER;
             match entry.kind {
                 Kind::Login if was_deleted => up.stays.push((entry.id.clone(), Why::NotThere)),
+                Kind::Login if entry.instead == Some(Instead::NewPassword) => {}
+                Kind::Login if entry.instead == Some(Instead::Passkey) => {
+                    up.stays.push((entry.id.clone(), Why::OnlyPasskey));
+                }
                 Kind::Login if is_ripe || !self.known.has_begun => up.go.push(entry.id.clone()),
                 Kind::Login => {}
                 _ if entry.item_state == State::PutAway => {
@@ -1518,9 +1549,10 @@ fn draft(entry: &Entry, vaults: &BTreeSet<String>) -> Draft {
 }
 
 fn preview(work: &[Work], up: &Up) -> Preview {
+    let was_there = up.stays.iter().filter(|(_, why)| *why != Why::OnlyPasskey);
     let mut first = Preview {
         go: up.go.len(),
-        only_here: up.stays.len(),
+        only_here: was_there.count(),
         ..Preview::default()
     };
     // Names and tags aren't worth a word.

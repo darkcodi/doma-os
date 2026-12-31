@@ -8,7 +8,8 @@ use doma_keys::one_password::{
 };
 use doma_keys::{Id, Kind, Secret, field};
 use doma_one_password::{
-    Applied, Common, Entry, Field, Here, Kept, Known, Outcome, Short, State, Step, There, look,
+    Applied, Common, Entry, Field, Here, Instead, Kept, Known, Outcome, Short, State, Step, There,
+    look,
 };
 use doma_vault::Stamp;
 use jiff::Timestamp;
@@ -670,6 +671,7 @@ impl Here for Pc {
                 made: clock(&entry.made),
                 is_own: entry.made.by == self.name,
                 is_deleted: entry.deleted().is_some(),
+                instead: Instead::of(entry.names()),
             }
         };
         Ok(self.entries.iter().map(short).collect())

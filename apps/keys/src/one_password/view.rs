@@ -3,6 +3,7 @@
 use super::{KEY, Page, SameAs, Way, words};
 use crate::when;
 use doma_guard::clean;
+use doma_keys::AddOn;
 use doma_keys::one_password::{
     AtApp, Button, Changes, Many, Now, OnePassword, Preview, TRIAL, Trouble,
 };
@@ -421,7 +422,7 @@ fn what_happens(same: &SameAs, state: &OnePassword, first: &Preview, cx: &ViewCx
             text("With these vaults:").margins(4.0, 0.0, -4.0, 0.0),
             vaults(same, state, cx).grow(),
             paragraph(
-                "From then on, each new login goes there, too. SSH keys, tokens, projects and notes from here stay here. Doma asks you once more in a window of its own, because your logins leave this computer.",
+                "From then on, each new login goes there, too. SSH keys, tokens, projects and notes from here stay here, and passkeys stay on each side: 1Password gives them to nobody, so make new ones on each site. Doma asks you once more in a window of its own, because your logins leave this computer.",
             ),
             says(same),
         ]),
@@ -609,7 +610,11 @@ fn general(same: &SameAs, state: &OnePassword, cx: &ViewCx) -> View {
         .unwrap_or_else(|| "Not yet".into());
     let mut facts = vec![
         fact("Account:", "whose", words::account(state)),
-        fact("The same:", "same", words::entries(state.same)),
+        fact(
+            "The same:",
+            "same",
+            words::entries(state.same.saturating_sub(state.differ())),
+        ),
         fact("Looked last:", "last", last),
     ];
     if state.waits > 0 {
@@ -656,6 +661,24 @@ fn general(same: &SameAs, state: &OnePassword, cx: &ViewCx) -> View {
         })
     });
     let line = || separator().margins(2.0, 0.0, 2.0, 0.0);
+    // Once, right after it has begun.
+    let firefox = same.has_just_begun.then_some(()).and(match same.add_on {
+        AddOn::There => Some(
+            "In Firefox, both would now offer your passwords. So turn off the add-on of 1Password there, or keep Doma Keys out under Tools, Options.",
+        ),
+        AddOn::NotYet => Some(
+            "Keep the add-on of 1Password in Firefox. Doma Keys isn’t there yet, because Mozilla has to sign its add-on first.",
+        ),
+        AddOn::Off | AddOn::Unknown => None,
+    });
+    let firefox = firefox.map(|words| {
+        row([
+            icon("browser", 16.0),
+            paragraph(words).id("one-password.firefox").grow(),
+        ])
+        .gap(6.0)
+        .align(Align::Start)
+    });
     column(
         [
             head,
@@ -663,6 +686,7 @@ fn general(same: &SameAs, state: &OnePassword, cx: &ViewCx) -> View {
             form(facts).label_width(Track::Fit).gap(12.0).line_gap(4.0),
         ]
         .into_iter()
+        .chain(firefox)
         .chain(changes.map(|changes| changes.margins(6.0, 0.0, 0.0, 0.0)))
         .chain(password)
         .chain([
@@ -730,7 +754,7 @@ fn differences_page(same: &SameAs, state: &OnePassword, cx: &ViewCx) -> View {
     let lines = cx.look().size.keys_parts.difference;
     body([
         list,
-        column([paragraph(stay.why.words()).id("one-password.why")])
+        column([paragraph(words::why(state, stay)).id("one-password.why")])
             .align(Align::Stretch)
             .height(lines)
             .rigid(),

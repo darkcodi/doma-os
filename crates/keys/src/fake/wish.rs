@@ -4,7 +4,7 @@ use super::Fake;
 use crate::entry::NewEntry;
 use crate::firefox::{Choice, Offer, Place, What};
 use crate::request::Inside;
-use crate::status::{About, Hint, State, Travel, Why};
+use crate::status::{About, AddOn, Hint, State, Travel, Why};
 use crate::{Core, Secret};
 use doma_guard::Answer;
 
@@ -17,6 +17,7 @@ pub const WISHES: &str = "\
   wants-in NAME                          Another computer asks to be let in
   answer ANSWER                          Of the owner to the next question: once, until, no or nobody
   hint WHAT                              still-at-host, took-a-place, not-confirmed, went-back, newer or old-passwords
+  add-on STATE                           The add-on for Firefox: there, not-yet or off
   list                                   The list at a field of shop.example, at the pointer
   list-late                              The same while nothing fits and 1Password is asked. Rows come after 2 seconds
   save                                   The balloon after a sign-in at npmjs.com
@@ -67,6 +68,16 @@ impl Fake {
                     is_vouched: true,
                     takes_a_place: false,
                 });
+            }
+            ("add-on", state) => {
+                let state = serde_json::from_value(state.into()).map_err(|_| odd())?;
+                if state == AddOn::Unknown {
+                    return Err(odd());
+                }
+                self.set_add_on(state);
+                if state == AddOn::NotYet {
+                    self.hint(About::NoAddOn);
+                }
             }
             ("only-here", why) => {
                 let why: Why = serde_json::from_value(why.into()).map_err(|_| odd())?;

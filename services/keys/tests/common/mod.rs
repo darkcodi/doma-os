@@ -7,7 +7,9 @@
 use doma_guard::Guard;
 use doma_guard::fake::Fake as MadeUpGuard;
 use doma_keys::fake::asker;
-use doma_keys::{Asker, Core, Event, Feed, NewEntry, Refusal, Reply, Request, Role, Secret, door};
+use doma_keys::{
+    AddOn, Asker, Core, Event, Feed, NewEntry, Refusal, Reply, Request, Role, Secret, door,
+};
 use doma_keys_service::guard::Asks;
 use doma_keys_service::service::{Service, Setup, Times};
 use doma_keys_service::shelf::Shelf;
@@ -38,6 +40,7 @@ pub struct Pc {
     pub guard: MadeUpGuard,
     pub times: Times,
     pub closes_with_screen: bool,
+    pub add_on: AddOn,
     pub held: Held,
     boot: u32,
     asks: (tokio::runtime::Handle, Guard),
@@ -126,6 +129,7 @@ impl Pc {
             guard,
             held,
             closes_with_screen: true,
+            add_on: AddOn::There,
             times: Times {
                 drafts: Duration::from_millis(100),
                 desk: Duration::from_millis(100),
@@ -182,6 +186,7 @@ impl Pc {
             boot: self.boot.to_string(),
             folder: self.folder.path().join("keys"),
             closes_with_screen: self.closes_with_screen,
+            add_on: self.add_on,
             times: self.times,
         };
         let (runtime, guard) = self.asks.clone();

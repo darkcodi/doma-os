@@ -4,7 +4,7 @@ use super::*;
 use doma_keys::door::{greet_back, receive};
 use doma_keys::fake::{Fake, chain, content};
 use doma_keys::firefox::What::*;
-use doma_keys::{State, Status};
+use doma_keys::{AddOn, State, Status};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::sync::atomic::AtomicU64;
@@ -342,6 +342,27 @@ fn while_it_is_locked_the_list_leads_to_the_window() {
     firefox.keys.will_click(None);
     firefox.says(click());
     assert_eq!(whats(&firefox.offers(1)[0]), [Unlock, NotNow]);
+    // At the field for the password, and not at a window with another button.
+    let desk = firefox.keys.desk(Vec::new());
+    firefox.keys.will_click(Some(0));
+    firefox.says(click());
+    let mut events = std::iter::from_fn(|| desk.next());
+    let open = events.find(|event| matches!(event, Event::Open { .. }));
+    let there = Event::Open {
+        id: None,
+        unlocks: true,
+    };
+    assert_eq!(open, Some(there));
+}
+
+/// Whoever has it in a Firefox that takes more than what Mozilla has signed hears nothing about a missing one.
+#[test]
+fn an_add_on_that_speaks_is_there() {
+    let keys = keys();
+    keys.set_add_on(AddOn::NotYet);
+    let firefox = start(&keys, in_firefox(), false);
+    firefox.hears_nothing();
+    assert_eq!(keys.status().add_on, AddOn::There);
 }
 
 #[test]
@@ -524,7 +545,7 @@ fn a_login_whose_passkey_is_only_on_the_phone_says_so() {
     clicks(&firefox, offer, 2);
     loop {
         match desk.next() {
-            Some(Event::Open { id }) => break assert!(id.is_some()),
+            Some(Event::Open { id, .. }) => break assert!(id.is_some()),
             Some(_) => {}
             None => panic!("the window doesn't open"),
         }
@@ -569,9 +590,9 @@ fn a_new_password_goes_to_nobody_else_by_itself() {
     firefox.keys.will_click(None);
     firefox.signs_in(BANK, 2, "sam", "of the owner");
     firefox.offers(1);
-    firefox.keys.will_click(Some(1));
+    firefox.keys.will_click(Some(0));
     firefox.says_at(BANK, new());
-    assert_eq!(whats(&firefox.offers(2)[1])[1], NewPassword);
+    assert_eq!(whats(&firefox.offers(2)[1])[0], NewPassword);
     firefox.until(|| firefox.keys.rows().iter().any(has));
     let row = |id: &Id| {
         let rows = firefox.keys.rows();
@@ -1295,13 +1316,15 @@ fn a_new_password_goes_to_the_account_that_was_used_last() {
     let bot = known.iter().find(|row| row.user == "sam-bot").unwrap();
     let password = firefox.keys.value(&bot.id, field::PASSWORD).unwrap();
     firefox.signs_in("https://shop.example", 2, "Sam-Bot", password.reveal());
-    firefox.keys.will_click(Some(2));
+    firefox.keys.will_click(Some(0));
     let fields = json!([
         { "type": "password", "autocomplete": "current-password", "seen": true },
         { "type": "password", "autocomplete": "new-password", "seen": true },
     ]);
     firefox.says(json!({ "ask": "field", "at": 1, "fields": fields }));
-    assert_eq!(whats(&firefox.offers(2)[1])[2], NewPassword);
+    // It is the first one, and Enter takes that.
+    let rows = [NewPassword, Login, Login, Open, NotNow];
+    assert_eq!(whats(&firefox.offers(2)[1]), rows);
     let has = |row: &Row| firefox.keys.value(&row.id, field::NEW_PASSWORD).is_some();
     firefox.until(|| firefox.keys.rows().iter().any(has));
     let all = firefox.keys.rows();

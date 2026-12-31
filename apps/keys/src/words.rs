@@ -5,13 +5,13 @@
 //! window before they count for the first time.
 
 use crate::host::{self, Host};
-use crate::part::{self, Msg, Part as Window, Stays};
+use crate::part::{self, Msg, OtherApp, Part as Window, Stays};
 use crate::profile::{self, Own, Took};
 use crate::when;
 use doma_guard::clean;
 use doma_keys::{
     About, AtHost, Event as Happened, Hint, HostKey, Inside, Paper, Refusal, Reply, Request,
-    Secret, State, Travel, github,
+    Secret, State, Travel, Why, github,
 };
 use doma_secrets::RecoveryKey;
 use doma_toolkit::*;
@@ -45,6 +45,9 @@ enum For {
     Again,
     /// Another paper takes the place of the old one.
     New,
+    /// The recovery key of the profile has a paper of its own, such as after Control Panel has made another one. The owner types the words of
+    /// the one that they keep, and it opens both.
+    Both,
     /// They are typed long ago, and should be able to read the repository now.
     Paper,
 }
@@ -79,6 +82,12 @@ pub struct Words {
     trouble: String,
     /// What it waits for. Nothing can be clicked then.
     busy: &'static str,
+    /// The mark of the words that are on the sheet, or of those that open the entries now.
+    mark: String,
+    /// Where the entries go. The words bring back only what has left this computer.
+    travel: Travel,
+    /// The profile service has answered.
+    knows_profile: bool,
     computer: String,
     others: Vec<String>,
     own: Own,
@@ -94,6 +103,9 @@ fn with(step: Step, what_for: For) -> Words {
         typed: Secret::default(),
         trouble: String::new(),
         busy: "",
+        mark: String::new(),
+        travel: Travel::default(),
+        knows_profile: false,
         computer: String::new(),
         others: Vec::new(),
         own: Own::default(),
@@ -115,7 +127,8 @@ pub(crate) fn for_the_paper() -> Words {
     with(Step::Waits, For::Paper)
 }
 
-struct Made(Zeroizing<String>);
+/// The words, and their mark.
+struct Made(Zeroizing<String>, String);
 struct FromProfile(Result<Own, String>);
 struct FromTaking(Result<Took, String>);
 struct Added(Result<(), String>);
@@ -131,7 +144,7 @@ pub(crate) fn listed(names: &[String]) -> String {
 }
 
 /// `7C42 9B16 D830`
-pub(crate) fn mark(mark: &str) -> String {
+pub fn mark(mark: &str) -> String {
     let parts = mark.as_bytes().chunks(4);
     let parts: Vec<&str> = parts
         .map(|part| std::str::from_utf8(part).unwrap_or_default())
@@ -162,7 +175,10 @@ impl Words {
     fn make(&mut self, cx: &mut Cx<Msg>) {
         self.trouble.clear();
         self.busy = "Making the words…";
-        cx.work(|| Words::done(MADE, Box::new(Made(RecoveryKey::generate().words()))));
+        cx.work(|| {
+            let key = RecoveryKey::generate();
+            Words::done(MADE, Box::new(Made(key.words(), key.id())))
+        });
     }
 
     fn is_known(&mut self, travel: &Travel, cx: &mut Cx<Msg>) {
@@ -208,7 +224,12 @@ impl Words {
                 Ok(false) => "These are other words than those on the sheet.".into(),
                 Err(error) => error.to_string(),
             };
+            // Whoever has mistyped one goes on typing.
+            cx.focus(KEY, FIELD);
             return;
+        }
+        if self.what_for == For::Both {
+            return self.keeps(typed, cx);
         }
         self.typed = typed.clone();
         self.busy = "Looking at the words…";
@@ -218,17 +239,34 @@ impl Words {
         }
     }
 
+    /// There are two papers, and the owner has typed the words of the one that they keep.
+    fn keeps(&mut self, typed: Secret, cx: &mut Cx<Msg>) {
+        let key = RecoveryKey::parse(typed.reveal());
+        self.typed = typed.clone();
+        self.trouble = match key.map(|key| key.id()) {
+            // Doma Keys has them, and the profile gets them now.
+            Ok(id) if id == self.mark => return self.was_typed(cx),
+            Ok(id) if Some(&id) == self.own.mark.as_ref() => return self.set(typed, cx),
+            Ok(id) => format!(
+                "These words have the mark {}, and that is another paper.",
+                mark(&id)
+            ),
+            Err(error) => error.to_string(),
+        };
+        cx.focus(KEY, FIELD);
+    }
+
     /// From now on they count.
     fn set(&mut self, words: Secret, cx: &mut Cx<Msg>) {
         self.busy = match self.what_for {
             // The first time, somebody could choose words of their own and open everything with them later.
-            For::First | For::New => "Doma asks you in a window of its own…",
+            For::First | For::New | For::Both => "Doma asks you in a window of its own…",
             For::Enter => "Bringing both together…",
             For::Again | For::Paper => "Signing with the words…",
         };
         self.typed = words.clone();
         let request = match self.what_for {
-            For::New => Request::NewWords { words },
+            For::New | For::Both => Request::NewWords { words },
             _ => Request::Words { words },
         };
         part::ask(cx, KEY, TYPED, request);
@@ -273,6 +311,12 @@ impl Words {
         let Some(paper) = at.paper else {
             return self.turn(Step::Done, cx);
         };
+        self.mark.clone_from(&paper.mark);
+        let is_other = self.own.mark.as_deref() != Some(&paper.mark);
+        if self.what_for == For::Again && self.knows_profile && !self.own.is_closed && is_other {
+            self.what_for = For::Both;
+            return self.turn(Step::Type, cx);
+        }
         let is_open = paper.is_at_host != Some(true) && self.host().page_for_one().is_some();
         let next = match (self.what_for, is_open) {
             (For::Again, _) | (For::Paper, false) => Step::Set(paper),
@@ -353,6 +397,25 @@ impl Words {
                     .to_owned(),
                 None,
             ),
+            For::Both => {
+                let own = mark(&self.mark);
+                let (what, more) = match &self.own.mark {
+                    Some(other) => (
+                        "Type the 24 words of the paper that you keep",
+                        format!(
+                            "There are two papers. Your recovery key has the one with the mark {}, and Doma Keys the one with {own}. From then on, one of them opens both.",
+                            mark(other)
+                        ),
+                    ),
+                    None => (
+                        "Type the 24 words of Doma Keys",
+                        format!(
+                            "They are on the paper with the mark {own}. Your profile has no recovery key yet, and from then on they open that, too."
+                        ),
+                    ),
+                };
+                (what.into(), more, Some(link("words.make", "I don’t have the paper. Make new words")))
+            }
             _ => {
                 let where_from = match &self.own.mark {
                     Some(own) => format!(
@@ -579,15 +642,36 @@ impl Words {
         let apps = (self.what_for == For::Enter).then_some(
             "Passwords that apps have saved aren’t among them. Mail and others ask you to sign in once more.".to_owned(),
         );
-        let lines = profile
-            .into_iter()
-            .chain(apps)
-            .chain(["Keep the paper away from this computer.".to_owned()]);
+        let stays = match self.travel {
+            Travel::OnlyHere {
+                why: Why::NoRepository,
+            } => Some(
+                "Nothing leaves this computer yet, because your profile has no repository. If it is lost, the words can’t bring anything back."
+                    .to_owned(),
+            ),
+            _ => None,
+        };
+        let is_here = stays.is_some();
+        let keep = match self.mark.is_empty() {
+            true => "Keep the paper away from this computer.".to_owned(),
+            false => format!(
+                "The paper has the mark {}. Keep it away from this computer.",
+                mark(&self.mark)
+            ),
+        };
+        let lines = stays.into_iter().chain(profile).chain(apps).chain([keep]);
         let lines = lines.map(|line| paragraph(line).margins(6.0, 0.0, 0.0, 0.0));
+        let close = button("words.close", "Close").on_escape();
         dialog(
-            "ok",
+            if is_here { "warning" } else { "ok" },
             [Words::title(what)].into_iter().chain(lines),
-            [button("words.close", "Close").on_return().on_escape()],
+            match is_here {
+                true => vec![
+                    button("words.git", "Choose a repository…").on_return(),
+                    close,
+                ],
+                false => vec![close.on_return()],
+            },
         )
     }
 }
@@ -634,6 +718,12 @@ impl Window for Words {
                 [
                     Words::title("Write these words down, in this order"),
                     sheet(words),
+                    paragraph(format!(
+                        "Write this mark below them, so you can tell this paper from another one: {}",
+                        mark(&self.mark)
+                    ))
+                    .id("words.mark")
+                    .margins(6.0, 0.0, 0.0, 0.0),
                     paragraph("Use paper, and no photo and no file. Whoever has them can open everything.")
                         .soft()
                         .margins(6.0, 0.0, 0.0, 0.0),
@@ -686,7 +776,7 @@ impl Window for Words {
             ("words.next", What::Activate) => self.send(cx),
             ("words.have", What::Activate) if is_free => self.turn(Step::Type, cx),
             ("words.make", What::Activate) if is_free => {
-                if matches!(self.step, Step::Set(_)) {
+                if matches!(self.step, Step::Set(_)) || self.what_for == For::Both {
                     self.what_for = For::New;
                 }
                 self.make(cx);
@@ -724,6 +814,10 @@ impl Window for Words {
                     cx.copy(paper.line.as_str());
                 }
             }
+            ("words.git", What::Activate) => {
+                part::app(cx, OtherApp::Git);
+                return Stays::Closes;
+            }
             ("words.page", What::Activate) => {
                 if let Some(page) = self.host().page_for_one() {
                     part::site(cx, &page);
@@ -754,6 +848,7 @@ impl Window for Words {
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) -> Stays {
         match message {
             Msg::Happened(Happened::Status(status)) => {
+                self.travel.clone_from(&status.travel);
                 if status.state == State::Open {
                     self.is_known(&status.travel, cx);
                 }
@@ -762,8 +857,10 @@ impl Window for Words {
             Msg::Done { what, done, .. } => match what {
                 PROFILE => {
                     if let Ok(read) = done.downcast::<FromProfile>() {
+                        self.knows_profile = read.0.is_ok();
                         self.own = read.0.unwrap_or_default();
-                        if self.took.is_some() || self.what_for == For::Paper {
+                        let is_typed = matches!(self.what_for, For::Paper | For::Again);
+                        if self.took.is_some() || is_typed {
                             part::ask(cx, KEY, AT_HOST, Request::AtHost);
                         } else if matches!(self.step, Step::Waits) {
                             let next = match self.own.mark {
@@ -776,6 +873,7 @@ impl Window for Words {
                 }
                 MADE => {
                     if let Ok(made) = done.downcast::<Made>() {
+                        self.mark = made.1;
                         self.turn(Step::Sheet(Arc::new(made.0)), cx);
                     }
                 }
@@ -827,6 +925,7 @@ impl Words {
         match (what, answer) {
             (STATUS, Ok(Reply::Status(status))) => {
                 self.computer.clone_from(&status.computer);
+                self.travel.clone_from(&status.travel);
                 match status.is_open() {
                     true => self.is_known(&status.travel, cx),
                     false => self.trouble = "Doma Keys is locked.".into(),
@@ -862,7 +961,8 @@ impl Words {
                 let is_needed = hints.iter().any(|hint| hint.about == About::NoWords);
                 match is_needed {
                     true => self.turn(Step::Type, cx),
-                    false => part::ask(cx, KEY, AT_HOST, Request::AtHost),
+                    // The profile can have another paper by now.
+                    false => Words::read_profile(cx),
                 }
             }
             (SAID, Ok(Reply::Text(_))) => {

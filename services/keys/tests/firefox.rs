@@ -48,5 +48,5 @@ fn a_row_can_come_while_the_list_is_open() {
     let next = waits_for(&desk, |event| {
         matches!(event, Event::Rows { .. } | Event::Open { .. })
     });
-    assert_eq!(next, Event::Open { id: None });
+    assert!(matches!(next, Event::Open { id: None, .. }));
 }

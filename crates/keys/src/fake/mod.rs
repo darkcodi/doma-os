@@ -480,6 +480,19 @@ impl Fake {
         world.changed();
     }
 
+    /// The words on the paper have this mark.
+    pub fn has_paper(&self, mark: &str) {
+        if let Some(paper) = &mut self.world().at_host.paper {
+            paper.mark = mark.into();
+        }
+    }
+
+    pub fn set_add_on(&self, add_on: AddOn) {
+        let mut world = self.world();
+        world.status.add_on = add_on;
+        world.changed();
+    }
+
     /// The files of oo7 that came with the desk.
     pub fn old(&self) -> Vec<OldFile> {
         self.world().old.clone()
@@ -1112,8 +1125,22 @@ impl Core for Fake {
 
     fn open(&self, id: Option<Id>) {
         if let Some(desk) = &self.world().desk {
-            desk.send(Event::Open { id });
+            desk.send(Event::Open { id, unlocks: false });
         }
+    }
+
+    fn open_to_unlock(&self) {
+        if let Some(desk) = &self.world().desk {
+            let event = Event::Open {
+                id: None,
+                unlocks: true,
+            };
+            desk.send(event);
+        }
+    }
+
+    fn has_add_on(&self) {
+        self.world().status.add_on = AddOn::There;
     }
 
     fn never_saves(&self, site: &str) -> bool {

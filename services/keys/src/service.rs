@@ -14,14 +14,14 @@ use crate::saved::Saved;
 use crate::shelf::Shelf;
 use crate::slots::{Halves, Key, Slots, Stretched, Unusable, random, seal, unseal};
 use crate::travel;
-use doma_keys::{Event, Feed, Refusal, Runs, Secret, State, Status, Travel};
+use doma_keys::{AddOn, Event, Feed, Refusal, Runs, Secret, State, Status, Travel};
 use doma_vault::{Access, Drawer, RecoveryKey, Set, Vault, VaultKey};
 use jiff::Timestamp;
 use rustix::fs::FileType;
 use std::collections::VecDeque;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -61,6 +61,8 @@ pub struct Setup {
     pub folder: PathBuf,
     /// `keys.close-with-screen`
     pub closes_with_screen: bool,
+    /// What this system has for Firefox.
+    pub add_on: AddOn,
     pub times: Times,
 }
 
@@ -175,6 +177,8 @@ pub struct Service {
     buses: UnboundedSender<OwnedFd>,
     /// How often somebody has signed in or opened it.
     opened: AtomicU64,
+    /// The add-on has been here since this has started.
+    pub(crate) has_add_on: AtomicBool,
     /// Keeps it the same as 1Password.
     pub one_password: Part,
     me: Weak<Service>,
@@ -277,6 +281,7 @@ impl Service {
         let service = Arc::new_cyclic(|me| Service {
             me: me.clone(),
             opened: AtomicU64::new(0),
+            has_add_on: AtomicBool::new(false),
             one_password,
             buses,
             covers: Notify::new(),
@@ -416,10 +421,19 @@ impl Service {
     pub fn status(&self) -> Status {
         let mut status = self.inside().status(&self.setup.computer);
         status.one_password = self.one_password.standing();
+        status.add_on = self.add_on();
         if status.problem.is_empty() && self.guard.is_away() {
             status.problem = NO_GUARD.into();
         }
         status
+    }
+
+    /// Somebody can have put it into a Firefox that takes others, too.
+    pub(crate) fn add_on(&self) -> AddOn {
+        match self.setup.add_on {
+            AddOn::NotYet if self.has_add_on.load(Ordering::Relaxed) => AddOn::There,
+            add_on => add_on,
+        }
     }
 
     // ---- Opening ----

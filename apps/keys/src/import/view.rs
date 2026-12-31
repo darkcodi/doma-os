@@ -2,7 +2,7 @@
 
 use super::{Comes, Done, Import, KEY, Needs, Page};
 use doma_key_import::Source;
-use doma_keys::{KINDS, Kind};
+use doma_keys::{AddOn, KINDS, Kind};
 use doma_toolkit::*;
 
 const LIST: &str = "import.list";
@@ -269,12 +269,24 @@ fn after(import: &Import, done: &Done) -> View {
         }
     };
     say(&mut all, rest(done));
-    let stay_out = || {
-        check_box(
-            "import.stay-out",
-            "Keep Doma Keys out of Firefox for now",
-            import.stays_out,
-        )
+    // Two add-ons in Firefox. **Never the advice to turn off the only one that fills in passwords there.** `if_both` is what to do about both.
+    let two = |all: &mut Vec<View>, whose: &str, if_both: &str| match import.status.add_on {
+        AddOn::NotYet => say(
+            all,
+            format!(
+                "Doma Keys isn't in Firefox yet, because Mozilla has to sign its add-on first. Keep {whose} there until an update of Doma \
+             brings it."
+            ),
+        ),
+        AddOn::Off => {}
+        AddOn::There | AddOn::Unknown => {
+            say(all, if_both.into());
+            all.push(check_box(
+                "import.stay-out",
+                "Keep Doma Keys out of Firefox for now",
+                import.stays_out,
+            ));
+        }
     };
     match done.source {
         Some(Source::OnePassword) => {
@@ -290,18 +302,19 @@ fn after(import: &Import, done: &Done) -> View {
                 "1Password can stay on your phone, and from now on, both can always have the same:".into(),
             );
             all.push(row([button("import.same", "Keep them the same…").enabled(import.busy.is_empty())]));
-            say(&mut all,
-                "In Firefox, both would now offer your passwords. So turn off the add-on of 1Password there, or let Doma Keys wait:"
-                    .into(),
+            two(
+                &mut all,
+                "the add-on of 1Password",
+                "In Firefox, both would now offer your passwords. So turn off the add-on of 1Password there, or let Doma Keys wait:",
             );
-            all.push(stay_out());
         }
         Some(Source::Table) => {
-            say(&mut all,
+            two(
+                &mut all,
+                "the add-on of the other program",
                 "If the other program has an add-on in Firefox, both would now offer your passwords. Turn that one off, or let \
-                 Doma Keys wait:".into(),
+                 Doma Keys wait:",
             );
-            all.push(stay_out());
         }
         Some(Source::Firefox) => say(&mut all,
             "Firefox still has these passwords itself. Once Doma Keys fills them in there, you can remove them in the \
@@ -314,9 +327,10 @@ fn after(import: &Import, done: &Done) -> View {
             import.name()
         )),
         Some(Source::SshKey) => say(&mut all, format!(
-            "{} stays where it is. For the keys in ~/.ssh, use Move in SSH keys… in the menu Tools. It tries each key and then \
-             takes its file away.",
-            import.name()
+            "{} stays where it is. For the keys in ~/.ssh, use {} in the menu {}. It tries each key and then takes its file away.",
+            import.name(),
+            crate::view::MOVE_IN[1],
+            crate::view::MOVE_IN[0]
         )),
         None => say(&mut all, "What was changed here after that copy still counts.".into()),
     }

@@ -21,7 +21,7 @@ use doma_keys::one_password::{
     AtApp, Button, ByApp, Changes, Now, OnePassword, SignIn, Trouble, Wish,
 };
 use doma_keys::window::{Page as Window, Place};
-use doma_keys::{Event as Happened, Id, Refusal, Reply, Request, Secret};
+use doma_keys::{AddOn, Event as Happened, Id, Refusal, Reply, Request, Secret};
 use doma_toolkit::{Cx, Event, Key, Value, View, ViewCx, What, WindowSpec};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
@@ -31,6 +31,7 @@ const KEY: &str = "one-password";
 const STATE: u32 = 1;
 const ROWS: u32 = 2;
 const DID: u32 = 3;
+const STATUS: u32 = 4;
 
 /// Three ways lead to the same account. The first one is the usual one, because nothing secret is kept for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,10 +104,22 @@ pub struct SameAs {
     chosen: usize,
     /// The chosen vault.
     vault: usize,
+    /// Whether Firefox offers passwords of Doma Keys, too.
+    add_on: AddOn,
+    /// The owner has clicked **Start** in this window.
+    has_just_begun: bool,
 }
 
 pub fn open() -> Option<Box<dyn Part>> {
     Some(Box::new(SameAs::new()))
+}
+
+/// The same, at the list of what isn't the same.
+pub fn open_at_differences() -> Option<Box<dyn Part>> {
+    Some(Box::new(SameAs {
+        tab: 2,
+        ..SameAs::new()
+    }))
 }
 
 impl SameAs {
@@ -129,6 +142,8 @@ impl SameAs {
             tab: 0,
             chosen: 0,
             vault: 0,
+            add_on: AddOn::Unknown,
+            has_just_begun: false,
         }
     }
 
@@ -326,6 +341,8 @@ impl SameAs {
     }
 
     fn heard(&mut self, new: OnePassword) {
+        let had_begun = self.state.as_ref().map(|state| state.has_begun);
+        self.has_just_begun |= had_begun == Some(false) && new.has_begun;
         // Somebody has said yes, so there is nothing to look at any more.
         let waits = matches!(new.now, Now::Asks(_) | Now::WantsPassword);
         if self.wants == Some(Wants::State) && !waits {
@@ -485,6 +502,7 @@ impl Part for SameAs {
 
     fn opened(&mut self, cx: &mut Cx<Msg>) {
         self.read(cx);
+        part::ask(cx, KEY, STATUS, Request::Status);
     }
 
     fn view(&self, cx: &ViewCx) -> View {
@@ -571,6 +589,7 @@ impl Part for SameAs {
                     };
                     self.names = rows.into_iter().map(named).collect();
                 }
+                (STATUS, Ok(Reply::Status(status))) => self.add_on = status.add_on,
                 (DID, answer) => self.did(answer, cx),
                 // It says so itself in a moment, and then this window closes.
                 (_, Err(Refusal::Locked | Refusal::NotThere)) => {}

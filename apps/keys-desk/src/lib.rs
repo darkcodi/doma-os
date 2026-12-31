@@ -236,7 +236,8 @@ impl Desk {
                 self.shown.take_if(|shown| shown.offer.number == offer);
                 self.balloon.take_if(|balloon| balloon.offer == offer);
             }
-            Event::Open { id } => {
+            Event::Open { unlocks: true, .. } => self.link.open(Goes::page(Page::Unlock), cx),
+            Event::Open { id, .. } => {
                 self.link.open(id.map(Goes::entry).unwrap_or_default(), cx);
             }
             Event::Unanswered { said } => balloon::unanswered(said, cx),

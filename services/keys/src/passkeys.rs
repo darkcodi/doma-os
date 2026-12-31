@@ -12,6 +12,7 @@
 //! **The page hears of a new passkey only once it is on the disk.** Otherwise a site could have one that nobody else has.
 
 use doma_keys::firefox::{Ask, Choice, FromPage, Offer, Place, ToPage, What};
+use doma_keys::one_password::Standing;
 use doma_keys::{
     Asker, Core, Id, Kind, NewEntry, Passkey, PasskeyRow, Refusal, Row, Secret, State, Travel, Use,
     field,
@@ -164,7 +165,11 @@ impl Question<'_> {
         let last = choices.len() - 1;
         // Firefox has started the messenger, and the guard has looked at both.
         let firefox = self.by.who.programs.get(1).map_or(0, |one| one.pid);
-        let offer = Offer::new(Place::Window, firefox, &self.site, choices);
+        let is_new = choices.iter().any(|one| one.what == What::NewPasskey);
+        let offer = Offer {
+            isnt_on_phone: is_new && self.core.status().one_password != Standing::Off,
+            ..Offer::new(Place::Window, firefox, &self.site, choices)
+        };
         {
             let mut waiting = waiting();
             let own = waiting.iter_mut().find(|one| one.name == self.name);
@@ -191,7 +196,7 @@ impl Question<'_> {
             State::Opening => {}
             State::Locked | State::OtherPassword => {
                 self.choose(vec![Choice::new(What::Unlock)])?;
-                self.core.open(None);
+                self.core.open_to_unlock();
             }
             // Nobody can say that there is a passkey, so a security key is all that helps.
             State::New | State::Damaged | State::Other => return Err(End::NotOurs),

@@ -133,17 +133,21 @@ impl List {
         !had && self.at.is_some()
     }
 
-    /// The accounts, what isn't one, and what has come since it opened. There is a line between them.
-    fn parts(&self, offer: &Offer) -> [Vec<usize>; 3] {
+    /// The accounts, what isn't one, and what has come since it opened. There is a line between them. **New password...** stands above all of
+    /// that if the service has it first, because somebody is in a field for one.
+    fn parts(&self, offer: &Offer) -> [Vec<usize>; 4] {
         let those = |fits: &dyn Fn(usize) -> bool| -> Vec<usize> {
             let shows = |at: &usize| offer.choices[*at].words().is_some();
             let all = (0..offer.choices.len()).filter(shows);
             all.filter(|at| fits(*at)).collect()
         };
         let is_heading = |at: usize| offer.choices[at].what == Row::Looks;
+        let is_new = |at: usize| at == 0 && offer.choices[at].what == Row::NewPassword;
+        let new = those(&is_new);
         let own = |at: usize| at < self.first && !offer.choices[at].is_below();
         let own = those(&|at| own(at) && !is_heading(at));
-        let below = those(&|at| at < self.first && offer.choices[at].is_below());
+        let below = |at: usize| at < self.first && offer.choices[at].is_below();
+        let below = those(&|at| below(at) && !is_new(at));
         let mut more = those(&|at| at >= self.first);
         // It hangs at its lower edge there, so everything above that moves. What has come first stays the lowest.
         if self.is_above {
@@ -152,8 +156,8 @@ impl List {
         // *Looking in 1Password...* stands above what comes from there. Nobody can click it, so it may move.
         let more = [those(&is_heading), more].concat();
         match self.is_above {
-            true => [more, own, below],
-            false => [own, below, more],
+            true => [more, new, own, below],
+            false => [new, own, below, more],
         }
     }
 

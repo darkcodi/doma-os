@@ -1,7 +1,7 @@
 //! `doma-keys-service`: started by systemd when somebody connects to one of its sockets, as a system user of its own.
 
-use doma_keys::Asker;
 use doma_keys::door::Peer;
+use doma_keys::{AddOn, Asker};
 use doma_keys_service::guard::Asks;
 use doma_keys_service::service::{Service, Setup, Times};
 use doma_keys_service::shelf::{self, Shelf};
@@ -51,6 +51,13 @@ fn setup() -> Result<Setup, Box<dyn Error>> {
         boot: boot.trim().into(),
         folder: variable("STATE_DIRECTORY")?.into(),
         closes_with_screen: variable("DOMA_KEYS_STAY_OPEN").is_err(),
+        // `nix/modules/firefox.nix` knows it.
+        add_on: match variable("DOMA_KEYS_ADD_ON").as_deref() {
+            Ok("there") => AddOn::There,
+            Ok("not-yet") => AddOn::NotYet,
+            Ok("off") => AddOn::Off,
+            _ => AddOn::Unknown,
+        },
         times: Times::default(),
     })
 }
