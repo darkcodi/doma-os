@@ -285,6 +285,7 @@ sizes! {
     KeysPartsSize {
         import: [f32; 2], name: f32, kind: f32, about: f32, left_out: f32, export: f32, indent: f32, keys: f32,
         generator: f32, password: f32, count: f32, leaks: f32, leaked: [f32; 3], leaked_list: f32,
+        words: f32, computers_window: f32, computers: f32, last_change: f32, back_window: f32, back: [f32; 2], back_list: f32,
     }
     /// Event Viewer.
     EventsSize {

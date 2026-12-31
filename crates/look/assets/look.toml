@@ -1202,6 +1202,13 @@ count = 20                  # the number behind the slider
 leaks = 440
 leaked = [128, 92, 116]     # the columns of what was published: Name, For, how often
 leaked-list = 108
+words = 504                 # The 24 Words. Four columns, and the longest word has 8 letters
+computers-window = 500      # Computers
+computers = 82              # how high its list is
+last-change = 130
+back-window = 540           # Put Everything Back
+back = [190, 104]           # Goes to, and what came of it
+back-list = 148
 
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer

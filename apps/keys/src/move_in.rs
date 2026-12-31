@@ -83,7 +83,6 @@ pub fn with(mover: Arc<dyn Mover>) -> Box<dyn Part> {
 }
 
 impl MoveIn {
-
     fn waiting(&self) -> impl Iterator<Item = (usize, &Key)> {
         let keys = self.keys.iter().flatten().enumerate();
         keys.filter(|(_, key)| key.takes && !matches!(key.done, Some(Ok(_))))

@@ -11,7 +11,6 @@ use std::sync::{Mutex, PoisonError};
 
 /// What slow work sends back to the app.
 pub enum Msg {
-
     /// Something has happened in the service. Every open part hears it.
     Happened(doma_keys::Event),
     /// The answer to [`ask`]. `to` is the [`Part::key`] of whoever has asked, or `keys` for the main window, and `what` is theirs.
@@ -150,6 +149,7 @@ pub fn open(page: Page) -> Option<Box<dyn Part>> {
         Page::Import => crate::import::open(),
         Page::Export => crate::export::open(),
         Page::Generator => crate::generator::open(),
+        Page::PutBack => crate::back::open(),
         Page::Items | Page::Allowed | Page::Log | Page::ToLookAt | Page::Deleted => None,
     }
 }
