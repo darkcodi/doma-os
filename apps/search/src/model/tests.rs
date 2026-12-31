@@ -114,7 +114,7 @@ fn a_tab_of_system_properties_is_found_by_what_it_is_for() {
     ] {
         desktop.search_for(typed);
         assert!(
-            desktop.rows().contains(&row.to_string()),
+            desktop.rows().iter().any(|shown| shown == row),
             "{typed}: {:?}",
             desktop.rows()
         );

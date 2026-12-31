@@ -31,6 +31,7 @@ struct Line {
 
 fn main() -> ExitCode {
     let line = Line::parse();
+    doma_who::settle();
     doma_log::start("info");
     let usual = Pace::default();
     let or = |seconds: Option<u64>, usual| seconds.map_or(usual, Duration::from_secs);

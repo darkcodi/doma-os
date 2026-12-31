@@ -50,24 +50,28 @@ pub trait Permissions: Send + Sync + 'static {
     fn watch(&self, tell: Tell) -> Pin<Box<dyn Future<Output = ()> + Send>>;
 }
 
-/// The real service. On a virtual screen with `DOMA_PERMISSIONS=made-up`, answers that exist only in memory.
-#[cfg(feature = "fake")]
+/// The real service. In a build for tests, on a virtual screen with `DOMA_PERMISSIONS=made-up`, answers that exist only in memory.
 pub fn here() -> Arc<dyn Permissions> {
     made_up().unwrap_or_else(|| Arc::new(Bus::default()))
 }
 
 /// The same over a connection that is there already.
-#[cfg(feature = "fake")]
 pub fn over(connection: Connection) -> Arc<dyn Permissions> {
     made_up().unwrap_or_else(|| Arc::new(Bus::over(connection)))
 }
 
-#[cfg(feature = "fake")]
+#[cfg(any(feature = "fake", debug_assertions))]
 fn made_up() -> Option<Arc<dyn Permissions>> {
     let on_a_screen = std::env::var_os("DOMA_SCREEN").is_some();
     let made_up = std::env::var_os("DOMA_PERMISSIONS").is_some_and(|what| what == "made-up");
     let fake = || Arc::new(crate::fake::Fake::as_in_the_pictures()) as Arc<dyn Permissions>;
     (on_a_screen && made_up).then(fake)
+}
+
+/// A finished program always asks the real one.
+#[cfg(not(any(feature = "fake", debug_assertions)))]
+fn made_up() -> Option<Arc<dyn Permissions>> {
+    None
 }
 
 /// Whoever says nothing for this long won't.

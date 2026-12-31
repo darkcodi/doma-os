@@ -1,10 +1,9 @@
 //! Shows a question on the owner's desktop, and brings the answer back.
 
 use doma_guard::{Said, Shown};
-use doma_who::{End, Reader};
-use rustix::fd::{AsRawFd, OwnedFd};
+use doma_who::{Reader, other_end};
+use rustix::fd::{AsFd, AsRawFd, OwnedFd};
 use rustix::io::{FdFlags, fcntl_setfd};
-use rustix::net::sockopt::socket_peercred;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -104,14 +103,9 @@ fn connect(reader: &Reader, socket: &PathBuf) -> Result<OwnedFd, String> {
     let nobody = |error: std::io::Error| format!("nobody is signed in: {error}");
     let connection = UnixStream::connect(socket).map_err(nobody)?;
     // Whoever has made the socket. The compositor gets it from there.
-    let peer = socket_peercred(&connection).map_err(|error| error.to_string())?;
-    let chain = reader.of_pid(peer.pid.as_raw_nonzero().get());
-    let is_real = chain.is_some_and(|chain| {
-        chain.end == End::Desktop
-            && chain.programs.len() == 1
-            && chain.first().name == "doma-session-manager"
-    });
-    if !is_real {
+    let maker = other_end(connection.as_fd()).map_err(|error| error.to_string())?;
+    let chain = reader.of_pidfd(maker.as_fd());
+    if !chain.is_some_and(|chain| chain.is_the_session()) {
         return Err(format!(
             "another program than Doma's session manager listens on {}",
             socket.display()

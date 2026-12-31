@@ -1,6 +1,7 @@
 //! Pictures that apps bring along.
 
 use doma_toolkit::Picture;
+use resvg::{tiny_skia, usvg};
 use std::path::Path;
 
 /// Larger files are no icons.
@@ -27,16 +28,14 @@ pub fn read(path: &Path) -> Option<Picture> {
 }
 
 fn drawing(svg: &[u8]) -> Option<Picture> {
-    let tree = resvg::usvg::Tree::from_data(
-        svg,
-        &resvg::usvg::Options::default(),
-        &resvg::usvg::Resolvers::default(),
-    )
-    .ok()?;
+    // An icon never loads other files.
+    let mut resolvers = usvg::Resolvers::default();
+    resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
+    let tree = usvg::Tree::from_data(svg, &usvg::Options::default(), &resolvers).ok()?;
     let (width, height) = (tree.size().width(), tree.size().height());
     let scale = SIZE as f32 / width.max(height);
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(SIZE, SIZE)?;
-    let place = resvg::tiny_skia::Transform::from_scale(scale, scale).post_translate(
+    let mut pixmap = tiny_skia::Pixmap::new(SIZE, SIZE)?;
+    let place = tiny_skia::Transform::from_scale(scale, scale).post_translate(
         (SIZE as f32 - width * scale) / 2.0,
         (SIZE as f32 - height * scale) / 2.0,
     );
@@ -100,5 +99,24 @@ mod tests {
         }
         assert!(read(folder.path()).is_none());
         assert!(read(&folder.path().join("missing.svg")).is_none());
+    }
+
+    /// An app that somebody has downloaded brings its own icon, and that can name any file. One like `/dev/zero` never ends.
+    #[test]
+    fn an_icon_gets_no_other_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let beside = folder.path().join("beside.svg");
+        let red = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#;
+        std::fs::write(&beside, red).unwrap();
+        let svg = folder.path().join("a.svg");
+        for name in [beside.to_str().unwrap(), "beside.svg"] {
+            let drawing = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="8" height="8"><image xlink:href="{name}" width="8" height="8"/></svg>"#
+            );
+            std::fs::write(&svg, drawing).unwrap();
+            // Nothing is in the picture, or there is none.
+            let is_empty = |picture: Picture| picture.pixels.iter().all(|pixel| *pixel == [0; 4]);
+            assert!(read(&svg).is_none_or(is_empty), "{name}");
+        }
     }
 }

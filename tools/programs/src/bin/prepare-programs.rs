@@ -110,6 +110,19 @@ fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path, system: bool) ->
     for line in messages.split(|b| *b == b'\n').filter(|s| !s.is_empty()) {
         let msg: Value = serde_json::from_slice(line)?;
         ensure!(!finished, "messages after the end of the build");
+        if msg["package_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("path+"))
+        {
+            let features = msg["features"].as_array().into_iter().flatten();
+            let mut features = features.filter_map(Value::as_str);
+            if let Some(feature) = features.find(|name| !recipe::FEATURES.contains(name)) {
+                bail!(
+                    "{} has the feature {feature}, which is only for tests",
+                    msg["package_id"]
+                );
+            }
+        }
         match msg["reason"].as_str() {
             Some("compiler-artifact") if msg["target"]["kind"][0] == "bin" => {
                 let name = msg["target"]["name"]
@@ -387,6 +400,15 @@ mod tests {
         };
         assert!(check(format!("{artifact}\n{done}")).is_ok());
         assert!(check(format!("{artifact}\n{done}\n{done}")).is_err());
+        // With stand-ins for tests in the same build, a library has more than the programs may have.
+        let keys = |feature: &str| {
+            serde_json::json!({
+                "reason": "compiler-artifact", "package_id": "path+file:///doma/crates/keys#doma-keys@1.2.3",
+                "target": {"kind":["lib"],"name":"doma_keys"}, "features": ["default", feature]
+            })
+        };
+        assert!(check(format!("{}\n{artifact}\n{done}", keys("bus"))).is_ok());
+        assert!(check(format!("{}\n{artifact}\n{done}", keys("fake"))).is_err());
         artifact["profile"]["debug_assertions"] = true.into();
         assert!(check(format!("{artifact}\n{done}")).is_err());
         let library = |file: &str| {

@@ -19,6 +19,7 @@ use doma_portal::{
 const REST: Duration = Duration::from_secs(30);
 
 fn main() -> ExitCode {
+    doma_who::settle();
     match std::env::args().nth(1).as_deref() {
         Some(dialogs::DIALOG) => return dialogs::view::run(),
         Some("clipboard") => return clipboard(),
