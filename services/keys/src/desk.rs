@@ -25,6 +25,8 @@ struct Inside {
     buses: VecDeque<Vec<OwnedFd>>,
     /// The window was opened for something that the owner should know, and it waits for a desk.
     opens: bool,
+    /// It was opened for that already.
+    has_said: bool,
     /// Another number for each sign-in. The desk of the one before says nothing about the next.
     session: u64,
     has_ended: bool,
@@ -66,7 +68,9 @@ impl Desk {
 
     /// Somebody has signed out, or signs in. The desk for the next session is still on its way.
     pub fn next_session(&self) {
-        self.inside().session += 1;
+        let mut inside = self.inside();
+        inside.session += 1;
+        (inside.opens, inside.has_said) = (false, false);
         self.rings.notify_all();
     }
 
@@ -205,15 +209,25 @@ impl Desk {
         }
     }
 
-    /// Opens the window now, or once somebody has signed in and the desk is there.
+    /// Opens the window for something that the owner should know, now or once the desk is there. **Only once,** until they sign in again or
+    /// [`Desk::is_right`]: whoever has closed that window knows it.
     pub fn open_soon(&self) {
         let mut inside = self.inside();
+        if std::mem::replace(&mut inside.has_said, true) {
+            return;
+        }
         match &inside.feed {
             Some(desk) => {
                 desk.send(Event::Open { id: None });
             }
             None => inside.opens = true,
         }
+    }
+
+    /// Nothing is wrong any more.
+    pub fn is_right(&self) {
+        let mut inside = self.inside();
+        (inside.opens, inside.has_said) = (false, false);
     }
 }
 
