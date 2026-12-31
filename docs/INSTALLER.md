@@ -11,8 +11,8 @@ From 0.2.7 on, only versions ending in `.0` bring a new image and new copies of 
 Whatever you committed and pushed is in your [private repository](PROFILES.md): apps, services, shortcuts and settings, the [files you included](PROFILES.md#files-in-your-repository), your [secrets](SECURITY.md#secrets), and the whole history. So a computer that is erased, broken or lost isn't the end of your setup. You need two things for it: a way into your Git host, and your **recovery key**.
 
 1. Install Doma, on the same computer or on another one, and choose **your own profile repository** where the installer asks what to start with. [Installing](#installing) has the steps.
-2. Add the SSH key that the installer shows to your Git host, and enter the address of the repository.
-3. Select **Replace a computer in my repository**, choose its name and type its recovery key. It opens passwords and encrypted files. Without it, everything else comes back, and Doma works without the secrets until something opens them.
+2. Enter the address of the repository, and the 24 words of your recovery key below it. If you have let [the paper read the repository](DOMA_KEYS.md#the-24-words), nothing else is needed. Otherwise add the SSH key that the installer shows to your Git host first.
+3. Select **Replace a computer in my repository**, choose its name and type its recovery key, if you haven't typed the 24 words already. It opens passwords and encrypted files. Without it, everything else comes back, and Doma works without the secrets until something opens them.
 
 **Have you installed Doma already?** On a computer that has no profile yet, **Get your setup back** in the window **Getting started** does the same after the first sign-in. **Restore…** asks for the address, shows what comes back and where it is from, and begins once you say so.
 
@@ -131,6 +131,8 @@ The other Linux loads the whole image into memory, closes all programs and hands
 ## Installing
 
 The installer is a wizard: one question on each page, with **Back**, **Next** and **Cancel**. It starts from the profile on the drive. It can also start from your own profile repository: connect to a network, add the new computer's SSH key to your Git host and choose a revision. Your secrets are in there too, encrypted.
+
+**The 24 words** have a field below the address. They can open the repository, if you have told your Git host about the key that follows from them. They show how many entries [Doma Keys](DOMA_KEYS.md) has there, who has changed them last, and which computers they are for. With **Bring the entries of Doma Keys**, those are on the new computer after the first sign-in. The same words then also open your secrets, without a second typing.
 
 In your own repository, you can [set up a new computer or replace one](PROFILES.md#one-setup-for-one-computer). **Set up a new computer** is selected first. Give it an unused name to start with the desktop on the drive. **Replace a computer in my repository** opens the list of existing computers. A replacement gets the name, apps, settings and included files from the selected folder. The other folders keep their hardware, files and keys.
 

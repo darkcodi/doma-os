@@ -6,6 +6,9 @@
 //!
 //! It takes no arguments and always asks about whoever runs it. So there is nothing to gain by starting it from elsewhere,
 //! except to try passwords, which `su` offers as well.
+//!
+//! After a yes, it hands the password to Doma Keys, which was closed while the screen was locked. **Nobody waits for that longer than 3
+//! seconds, and nobody asks how it went.** The service only listens if the real lock screen has started this program.
 
 mod pam;
 // These two files and not the whole library, which would bring a toolkit into the one process that has to stay small.
@@ -19,19 +22,23 @@ mod talk;
 use secret::Secret;
 use std::io::{BufRead, Read, Write};
 use std::process::ExitCode;
+use std::time::Duration;
 use talk::{Answer, LONGEST_LINE, Say};
 
 /// The PAM service. NixOS sets it up as `security.pam.services.doma-lock`.
 const SERVICE: &str = "doma-lock";
 /// Every system has this one. It asks for the same password.
 const INSTEAD: &str = "login";
+/// How long Doma Keys may take to listen.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 fn main() -> ExitCode {
     // `no_new_privs` has to stay off. Only root can read the stored passwords, so PAM starts a small setuid program for that,
     // `unix_chkpwd`, which answers for the account that runs it and for no other.
     secret::keep_out();
+    let mut pipe = Pipe::default();
     let verdict = match account() {
-        Some(account) => pam::check(&pam::Stack::new(service()), &account, &mut Pipe),
+        Some(account) => pam::check(&pam::Stack::new(service()), &account, &mut pipe),
         None => Say::Failed {
             text: "Doma can't find out whose session this is.".into(),
         },
@@ -39,14 +46,37 @@ fn main() -> ExitCode {
     let granted = verdict == Say::Granted;
     // Without the line, 0 would count for nothing. A pipe that is gone means that nobody asks any more.
     if say(&verdict) && granted {
+        if let Some(password) = pipe.password.take() {
+            open_doma_keys(password);
+        }
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
 }
 
+/// The lock screen has its yes already, and only waits for the end of this program.
+fn open_doma_keys(password: Secret) {
+    std::thread::spawn(|| {
+        std::thread::sleep(PATIENCE);
+        std::process::exit(0);
+    });
+    // The service answers at once, and opens the entries afterwards.
+    let opened = doma_keys::Client::connect()
+        .and_then(|mut keys| keys.unlock(doma_keys::Secret::new(password.expose())));
+    match opened {
+        // Control Panel starts this, too, to try a new password. That opens nothing.
+        Ok(_) | Err(doma_keys::Refusal::NotForYou) => {}
+        Err(e) => eprintln!("Doma Keys stays locked: {e}"),
+    }
+}
+
 /// The conversation goes through the pipe to the lock screen.
-struct Pipe;
+#[derive(Default)]
+struct Pipe {
+    /// The first hidden answer. A code from a phone would come after it.
+    password: Option<Secret>,
+}
 
 impl pam::Person for Pipe {
     fn ask(&mut self, text: String, hidden: bool) -> Option<Secret> {
@@ -64,7 +94,11 @@ impl pam::Person for Pipe {
             _ => None,
         };
         zeroize::Zeroize::zeroize(&mut line);
-        answer.map(|mut answer| Secret::new(std::mem::take(&mut answer.answer)))
+        let answer = answer.map(|mut answer| Secret::new(std::mem::take(&mut answer.answer)))?;
+        if hidden && self.password.is_none() {
+            self.password = Some(Secret::new(answer.expose()));
+        }
+        Some(answer)
     }
 
     fn tell(&mut self, text: String, wrong: bool) {

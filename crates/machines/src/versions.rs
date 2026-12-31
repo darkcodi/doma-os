@@ -302,6 +302,13 @@ pub fn commit(message: &str) {
     click("taskbar", id("taskbar.changes"));
     write_into("changes", id("changes.message"), message);
     click("changes", id("changes.commit"));
+    // The first commit in a profile asks who makes it.
+    let author = "runuser -u amber -- git -C /home/amber/.config/doma config user.email";
+    if machine().execute(author).0 != 0 {
+        write_into("changes", id("author.name"), "Amber");
+        write_into("changes", id("author.email"), "amber@example.org");
+        click("changes", id("author.save"));
+    }
     let subject = "runuser -u amber -- git -C /home/amber/.config/doma log -1 --format=%s";
     machine()
         .wait_until_succeeds_within(format!("{subject} | grep -Fx {}", quote(message)), PATIENCE);

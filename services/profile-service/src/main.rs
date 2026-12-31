@@ -51,6 +51,7 @@ fn main() -> ExitCode {
         return doma_downloads::help(arguments);
     }
     let line = Line::parse();
+    leave_doma_keys_alone();
     doma_log::start("info");
     match serve(line) {
         Ok(()) => ExitCode::SUCCESS,
@@ -58,6 +59,16 @@ fn main() -> ExitCode {
             tracing::error!("{failure}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// `ssh` of this program uses the key that stands in a file. Doma Keys would ask the owner, who doesn't have to be there when this looks for
+/// changes. An agent that the owner has started themselves goes on.
+fn leave_doma_keys_alone() {
+    const AGENT: &str = "SSH_AUTH_SOCK";
+    if std::env::var_os(AGENT).is_some_and(|agent| agent == "/run/doma-keys/ssh") {
+        // SAFETY: there is no other thread yet that could read it.
+        unsafe { std::env::remove_var(AGENT) };
     }
 }
 
@@ -116,6 +127,7 @@ fn serve(line: Line) -> Result<()> {
         tokio::spawn(doma_profile_service::automatic::follow(Arc::clone(
             &service,
         )));
+        tokio::spawn(doma_profile_service::carrier::follow(Arc::clone(&service)));
         let emitter = zbus::object_server::SignalEmitter::new(&bus, name.path)?.into_owned();
         tokio::spawn(speak(Arc::clone(&service), emitter, news));
         tokio::spawn(folders::follow(Arc::clone(&service)));
@@ -127,12 +139,16 @@ fn serve(line: Line) -> Result<()> {
             }
         });
         tokio::spawn(arrivals::follow(Arc::clone(&service)));
+        tokio::spawn(doma_profile_service::protected::follow(Arc::clone(
+            &service,
+        )));
         tokio::spawn(upkeep::follow(Arc::clone(&service)));
         tokio::spawn(others::updates::follow(Arc::clone(&service)));
         tokio::spawn(builds::follow(Arc::clone(&service)));
         tokio::spawn(apps::follow(Arc::clone(&service)));
         tokio::spawn(names::follow(Arc::clone(&service)));
         tokio::spawn(notes::follow(Arc::clone(&service)));
+        tokio::spawn(doma_profile_service::written::follow(Arc::clone(&service)));
         tokio::spawn(start::follow(Arc::clone(&service)));
         let watching = tokio::spawn(watch::follow(Arc::clone(&service)));
         tokio::spawn(async move {

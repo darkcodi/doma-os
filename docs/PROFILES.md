@@ -56,6 +56,7 @@ hosts/thinkpad/
     hardware.toml     disks, displays and drivers
     flake.lock        versions of all inputs, including Doma
     permissions.toml  what each app may do
+    protected-files.toml  which files only some programs may open
     installation      identifies this installation
     assets/           wallpaper, photos and other files the setup needs
     home/             included files
@@ -126,6 +127,8 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | Apps | `system` | `profile` | `live`, or `rebuild` for the few that [need a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) |
 | Apps from Flathub | `system` | `profile` | `live` |
 | Services and how they start, drivers for printers | `system` | `profile` | `rebuild` |
+| [How old a package has to be](#how-old-a-package-has-to-be), and exceptions | `system` | `profile` | `rebuild`, and `live` for exceptions |
+| [What Doma asks and looks for](#security) | `system` | `profile` | `live` or `rebuild`, see there |
 | Kernel | `system` | `profile` | `reboot` |
 | Folders to keep | `system` | `profile` | `live` |
 | What may go at a restart without a warning | `private` | `profile` | `live` |
@@ -173,7 +176,7 @@ Remove a choice and the app uses its usual value again. A missing table gives th
 
 | Tables under `[preferences]` | What follows the profile |
 | --- | --- |
-| `terminal`, `notepad`, `calculator` | Terminal colors, cursor, font size and scrollback limit, Notepad's text and status bar options, digit grouping |
+| `terminal`, `notepad`, `calculator` | Terminal colors, cursor, font size, scrollback limit, the marks for root and other computers and `checks-paste` for [risky pastes](SECURITY.md#a-paste-into-terminal), Notepad's text and status bar options, digit grouping |
 | `explorer`, `dialogs` | New windows, the folder tree, columns, archive handling, the view of My Computer, each folder's view, sort order, hidden files and icon positions, and how file dialogs show files |
 | `paint` | Tool, colors, palette, drawing and text options, grid and how to mark a screenshot |
 | `tasks`, `watcher`, `services`, `events`, `devices` | Tabs, columns, grouping, filters, log choice, refresh speed, disabled startup entries, automatic priority lowering and the apps it leaves alone |
@@ -201,7 +204,7 @@ The key `Office` stays the same even if the name on screen changes. Restoring th
 
 ### Mail and Rust builds
 
-**Mail** keeps the account addresses in order, the selected address and the divider under `[mail]`. `mail.logos` lists the receiving accounts that look up sender logos automatically. The default is an empty list. The logo cache stays on this computer. Under `[mail.pictures]`, each receiving account has a list of sender addresses for automatic picture downloads. An older `[mail.render]` list only concerned offline formatting. It never grants a download. Anyone who can read the profile repository can see those addresses, including earlier choices in Git history. The keyring keeps sign-ins. On a new computer, sign in again. Messages, picture URLs, attachments and drafts never go into the profile.
+**Mail** keeps the account addresses in order, the selected address and the divider under `[mail]`. `mail.logos` lists the receiving accounts that look up sender logos automatically. The default is an empty list. The logo cache stays on this computer. Under `[mail.pictures]`, each receiving account has a list of sender addresses for automatic picture downloads. An older `[mail.render]` list only concerned offline formatting. It never grants a download. Anyone who can read the profile repository can see those addresses, including earlier choices in Git history. [Doma Keys](DOMA_KEYS.md) keeps sign-ins, and only on this computer. On a new one, sign in again. Messages, picture URLs, attachments and drafts never go into the profile.
 
 **Build Monitor** keeps the pane divider and log wrapping in `[build-monitor]`. History uses `columns` for its widths and sort order. The list of current jobs uses `live-columns`. Measurements and build records stay on the computer. **Build server** keeps its mode, incoming switch, remote destination, limits and project permissions in `[build-server]`. The compiler and linker choices for the computer, its projects and their packages are in `[build-tools]`. The repository contains no connection keys. On a restored computer, pair again with the saved address. Until then a command aimed at that computer stops.
 
@@ -256,6 +259,30 @@ app.blender.internet = "ask"
 - **You can edit it by hand** while you are signed in, and that counts at once. To take an answer away, take its line out. If you delete the whole file, Doma writes it again.
 - **What Doma can't read gives no app more.** If a line about an app is wrong, only what refuses that app something still counts. If the file isn't TOML, that goes for all of them. Then Doma writes it anew with what counts on this computer. A link in its place, or a file of more than 1 MB, says nothing.
 - **Apps from before isolation aren't in here,** because nobody has answered that. Neither are files that you chose in a dialog.
+
+### Which files are protected
+
+`protected-files.toml`, in the folder of this computer, has what differs from [Doma's own list](PROTECTED_FILES.md#what-is-protected). So most computers don't have it.
+
+```toml
+# Which files only some programs may open. Doma writes this.
+
+[ssh-keys]
+refuse = ["openssh*:bin/ssh-add"]
+
+[telegram]
+open = true
+
+["~/Documents"]
+allow = ["libreoffice:*", "restic:bin/restic"]
+```
+
+- **The names of the usual six** are `ssh-keys`, `github-token`, `firefox`, `1password`, `telegram` and `passwords`. With `open = true`, every program can open one of them. A folder is protected if it has a table.
+- **`allow` and `refuse`** name programs without a version: the package, and then the file in it. A `*` stands for anything within a name, and `libreoffice:*` is all of the package.
+- **`on = false`** in the first line turns all of it off.
+- **Editing it opens nothing.** What is stricter counts at once. For everything that opens something, Doma asks first. After **Don't allow**, the file says again what counts.
+- **Your changes** and History say it in words: *Protected files: protect ~/Documents*. The name that Doma suggests for a version is only *Protected files*.
+- **Going back in History leaves it alone,** as with what each app may do.
 
 ## Folders to keep
 
@@ -565,6 +592,81 @@ show-layout = true          # The two letters in the taskbar, if there is more t
 ```
 
 A [shortcut](#shortcuts) of your own with `Super+Space` comes before the next layout. With `next-layout = "caps-lock"`, that key changes over, whatever `caps-lock` says, and writes capitals with Shift.
+
+## Security
+
+Doma asks before a few things happen, puts away what would start by itself, and looks through your files once a day. Each of these has a line that turns it off. If your profile says nothing, all of them are on:
+
+```toml
+[security]
+doma-keys = true            # Firefox, SSH, Git and gh get their passwords and keys from Doma Keys
+ask-for-root = true         # Asks before a program becomes root
+new-projects = true         # Asks before a project of somebody else starts something
+nothing-by-itself = true    # After a restart, puts away what would start by itself and that you haven't allowed
+keys-in-pushes = true       # Asks before a push takes a key or a password along
+keys-in-files = true        # Looks once a day for keys that every program can read
+known-holes = true          # Looks once a day for known holes in the packages of your projects
+```
+
+| Line | What it turns off | Counts |
+| --- | --- | --- |
+| `doma-keys` | What [Doma Keys](#doma-keys) does for Firefox, `ssh`, Git and `gh` | After a build |
+| `ask-for-root` | [The window](SECURITY.md#becoming-root) for `sudo` and every other way to root | After a build |
+| `new-projects` | [The window](SECURITY.md#projects-of-somebody-else), and the settings for Git, Claude Code, npm and pnpm that belong to it | After a build |
+| `nothing-by-itself` | The look at the start of the computer for what [starts by itself](SECURITY.md#nothing-starts-by-itself) from your home folder | After a build |
+| `keys-in-pushes` | [The look at each push](SECURITY.md#keys-in-a-push), for every project | At once |
+| `keys-in-files` | The daily look for [keys that lie around](SECURITY.md#keys-that-lie-around) | At once |
+| `known-holes` | The daily look for [known holes](SECURITY.md#known-holes-in-packages) | At once |
+
+- **A box for each** is in Control Panel, in [Security Settings](DESIGN.md#security-settings), with one for [how old a package has to be](#how-old-a-package-has-to-be).
+- **The first five are [sensitive settings](SECURITY.md#sensitive-settings).** A program from outside Doma can't turn them off without your yes.
+- **Look once a day** in the windows [Keys in your files](DESIGN.md#keys-in-your-files) and [Known holes](DESIGN.md#known-holes) writes the last two.
+- **[Protected files](SECURITY.md#protected-files) has a file of its own,** [`protected-files.toml`](#which-files-are-protected), because it is about one computer. `on = false` in there turns it off, and so does the box **Protect these files** in [its window](DESIGN.md#protected-files).
+- **What you have answered isn't in here,** and neither is what was found. That is about files and projects of one computer, and stays there. It is in `~/.local/state/doma`, and what may start by itself is where only root can change it.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
+
+### Doma Keys
+
+```toml
+[security]
+doma-keys = true
+
+[keys]
+firefox = true
+close-with-screen = true
+```
+
+All three are on, also if the lines are missing, and each needs a build and an activation. [Doma Keys](DOMA_KEYS.md) says what it does.
+
+- **`security.doma-keys`** gives Firefox, `ssh`, Git and `gh` their passwords and keys from Doma Keys. Off, they work as on any other Linux. The window and the passwords of apps stay, because apps have no other place for them.
+- **`firefox`** is only the add-on in Firefox.
+- **`close-with-screen`** closes Doma Keys when the screen locks. Off, it stays open until you sign out, and whoever takes over the computer meanwhile gets everything out of its memory. It is one of the [sensitive settings](SECURITY.md#sensitive-settings), too.
+
+## How old a package has to be
+
+Cargo and other tools for programmers only choose versions that have been [public for a few days](SECURITY.md#no-package-younger-than-7-days).
+
+```toml
+[packages]
+minimum-days = 7            # From 0 to 365. 0 turns it off
+
+[packages.exceptions]       # For Cargo: a version that may be younger, and why
+"zbus@6.10.0" = "Fixes a known hole"
+```
+
+- **`minimum-days`** needs a build. The value here is the one that counts if the profile says nothing. Taking fewer days than before is a [sensitive setting](SECURITY.md#sensitive-settings). [Security Settings](DESIGN.md#security-settings) in Control Panel has a field for it.
+- **`exceptions`** count at once. You or an agent can write one with a command, and then take the version:
+
+  ```sh
+  doma profile set packages.exceptions.zbus@6.10.0 'Fixes a known hole'
+  cargo update zbus --precise 6.10.0
+  ```
+
+- **An old exception does no harm.** Once the version is old enough, the line makes no difference, and you can delete it.
+- **The other tools don't read the exceptions.** Security has [the option for each](SECURITY.md#no-package-younger-than-7-days).
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the names of the keys)
 
 ## Files in your repository
 

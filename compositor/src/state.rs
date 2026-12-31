@@ -92,6 +92,8 @@ pub struct State {
     pub(crate) whole: Whole,
     /// See [`Options::app_proxy`].
     pub(crate) app_proxy: Option<i32>,
+    /// What a program that comes through the door for the parts may see. Tests have an answer of their own.
+    pub(crate) sight: fn(i32) -> doma_who::Sight,
     pub(crate) left: clients::Left,
     /// Sockets that programs connect to. They are closed first when the compositor stops.
     pub(crate) listeners: Vec<RegistrationToken>,
@@ -147,6 +149,7 @@ impl State {
             greeter: options.greeter,
             whole: Whole::new(options.whole_within),
             app_proxy: options.app_proxy,
+            sight: doma_who::sight,
             left: clients::Left::default(),
             listeners: Vec::new(),
             backdrop: Color32F::new(red, green, blue, 1.0),

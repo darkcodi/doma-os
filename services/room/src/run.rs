@@ -6,9 +6,10 @@ use crate::gate::{Held, RoomGate};
 use crate::inside::{FromRoom, Start, ToRoom};
 use crate::lines::{self, Lines};
 use crate::stage::{self, Made, Order};
-use crate::{Extras, INSIDE, Room, bus, programs, sound, store, wayland, x11};
+use crate::{Extras, INSIDE, Room, bus, guarded, programs, sound, store, wayland, x11};
 use anyhow::{Context, Result, anyhow, bail};
 use doma_bus::PermissionsProxy;
+use doma_guard::files::InRoom;
 use doma_permissions::{FileRule, Kind, Level, May, Source, Started, written};
 use rustix::fs::{FlockOperation, flock};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
@@ -312,7 +313,11 @@ async fn first(
         let _ = fs::remove_dir_all(&folder);
         drop(lock);
         // Without a room, it is as if this program had never been there.
-        let problem = Command::new(&wanted.program).args(&wanted.arguments).exec();
+        let mut app = Command::new(&wanted.program);
+        if doma_who::electron::runs_in(&wanted.program) {
+            app.arg(doma_who::electron::KEEPS_PASSWORDS);
+        }
+        let problem = app.args(&wanted.arguments).exec();
         bail!("Its program doesn't start: {problem}.");
     }
     let found = looking.await??;
@@ -327,6 +332,8 @@ async fn first(
 
     let rooms = home.join(".local/share/doma/rooms").join(&wanted.app);
     let own_home = rooms.join("home");
+    // Before anything in there is touched.
+    guarded::says(&in_room(&wanted, &found.program), &own_home).await?;
     for folder in [".config", ".cache", ".local"] {
         DirBuilder::new()
             .recursive(true)
@@ -371,6 +378,19 @@ async fn first(
     let _ = fs::remove_dir_all(&folder);
     drop(lock);
     ended
+}
+
+/// For the guard of protected files.
+fn in_room(wanted: &Wanted, program: &Path) -> InRoom {
+    let trees = [&wanted.root, &wanted.app_dir];
+    InRoom {
+        app: wanted.app.clone(),
+        name: wanted.name.clone(),
+        icon: wanted.icon.clone(),
+        program: program.into(),
+        package: wanted.package(),
+        trees: trees.into_iter().flatten().cloned().collect(),
+    }
 }
 
 /// A browser is there for the internet, so a new one from nixpkgs starts with a yes for that. An app from Flathub says itself what it
@@ -512,6 +532,7 @@ impl Opening {
                 x11 = Some(x11::open(&room, Some(opened.socket()), &mut extras).await?);
                 screen = Some(opened);
             }
+            crate::keys::open(&room, &mut extras);
             let sound = sound::open(&room, &mut extras).await?;
             let programs = Arc::new(programs::open(&room, &mut extras).await?);
             parts = Some((bus, screen, x11, sound, programs));
@@ -604,7 +625,8 @@ impl Opening {
             folder: std::env::current_dir().unwrap_or_else(|_| "/".into()),
             files: Some(limit),
         };
-        let mut watch = Watch::new(room.clone(), to_room, started)?;
+        let asked = in_room(&wanted, &found.program);
+        let mut watch = Watch::new(room.clone(), asked, to_room, started)?;
         let ready = async {
             tokio::select! {
                 ready = watch.ready() => ready,
@@ -822,6 +844,8 @@ fn listen(stage: Socket, programs: Option<Arc<programs::Programs>>, room: Arc<Ro
 /// The programs in the room, and whoever waits for them.
 struct Watch {
     room: Arc<Room>,
+    /// What the guard of protected files has heard.
+    asked: InRoom,
     to_room: OwnedWriteHalf,
     from_room: mpsc::UnboundedReceiver<FromRoom>,
     /// The app itself, until the room is ready.
@@ -841,7 +865,7 @@ struct Watch {
 }
 
 impl Watch {
-    fn new(room: Arc<Room>, socket: Socket, first: Start) -> Result<Watch> {
+    fn new(room: Arc<Room>, asked: InRoom, socket: Socket, first: Start) -> Result<Watch> {
         socket.set_nonblocking(true)?;
         let (mut from, to_room) = UnixStream::from_std(socket)?.into_split();
         let (tell, from_room) = mpsc::unbounded_channel();
@@ -860,6 +884,7 @@ impl Watch {
         let (joining, joined) = mpsc::unbounded_channel();
         Ok(Watch {
             room,
+            asked,
             to_room,
             from_room,
             pattern: Start {
@@ -1011,14 +1036,28 @@ impl Watch {
         let own = &self.room.closure.own;
         let is_here = store::item(&join.program).is_none_or(|item| own.contains(&item));
         let mut environment = self.pattern.environment.clone();
-        environment.extend(join.environment);
+        // Whoever has sent this can be any program, so its environment is looked at once more.
+        let theirs = join.environment.into_iter();
+        environment.extend(etc::taken(theirs.map(|(name, value)| (name.into(), value))));
+        let program = if is_here {
+            join.program
+        } else {
+            self.pattern.program.clone()
+        };
+        let asked = InRoom {
+            program: program.clone(),
+            ..self.asked.clone()
+        };
+        if let Err(why) = guarded::says(&asked, &self.room.own_home).await {
+            let mut line = Vec::new();
+            let why = format!("{why:#}");
+            lines::send(&mut line, &FromRoom::Failed { id: self.next, why })?;
+            let _ = socket.write_all(&line).await;
+            return Ok(());
+        }
         let start = Start {
             id: self.next,
-            program: if is_here {
-                join.program
-            } else {
-                self.pattern.program.clone()
-            },
+            program,
             arguments: join.arguments,
             environment,
             folder: join.folder,

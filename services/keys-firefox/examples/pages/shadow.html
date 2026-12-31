@@ -1,0 +1,12 @@
+<!doctype html><title>Closed shadow roots</title><script src="/remote.js"></script><sign-in></sign-in>
+<script>
+  customElements.define("sign-in", class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: "closed" });
+      root.innerHTML = '<div><input id="user" name="user"></div><my-field></my-field>';
+      const inner = root.querySelector("my-field").attachShadow({ mode: "closed" });
+      inner.innerHTML = '<input id="password" type="password">';
+      window.fields = [root.getElementById("user"), inner.getElementById("password")];
+    }
+  });
+</script>

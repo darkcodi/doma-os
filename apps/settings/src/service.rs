@@ -93,6 +93,9 @@ pub trait Service: Send + Sync + 'static {
     fn secrets(&self) -> Answer<Secrets>;
     fn set_recovery_key(&self, words: Zeroizing<String>) -> Answer<()>;
     fn recover(&self, words: Zeroizing<String>) -> Answer<()>;
+    /// Whether 24 words open Doma Keys. **There is one paper for everything,** so new words are made there then, and the profile gets them from
+    /// there. `false` also if it is locked or isn't there.
+    fn keys_have_words(&self) -> Answer<bool>;
 
     fn git(&self) -> Answer<GitState>;
     fn git_author(&self) -> Answer<GitAuthor>;

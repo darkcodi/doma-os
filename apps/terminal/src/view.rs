@@ -5,17 +5,20 @@ use std::rc::Rc;
 use doma_toolkit::*;
 
 use crate::{
-    app::{Asking, FIND, MAIN, Msg, SCREEN, TABS, Terminal},
+    address,
+    app::{Asking, FIND, MAIN, Msg, Pasting, SCREEN, Script, TABS, Terminal},
     colors::Ground,
     feed::Call,
     find::Search,
     links::{self, Target},
     open::Wish,
     pane::{Did, Pane, Raster, cursor},
+    risk::Risk,
     screen::Light,
     session::Session,
     settings::{KEPT, SIZES, Settings, Shape},
     shell::{Order, Room},
+    who::Who,
     words,
 };
 
@@ -144,6 +147,7 @@ impl Terminal {
             total: seen.total,
             opens,
             ours: self.ours.clone(),
+            is_root: matches!(tab.who(), Who::Root(_)),
         };
         let mut view = View::of(SCREEN, Kit::Terminal, pane)
             .name(tab.name())
@@ -214,14 +218,25 @@ impl Terminal {
                 id: format!("terminal.tab.{}", tab.number),
                 text: tab.name(),
                 marked: tab.rang.get(),
+                sign: sign_of(&tab.who()),
             });
             open_tabs(TABS, self.front, names, screen).margins(4.0, 0.0, 0.0, 0.0)
         } else {
             screen
         };
+        let content = match self.left_out {
+            0 => content,
+            count => with_sign(content, left_out(count)),
+        };
+        let mut menus = self.menus();
+        // One tab alone has no name but in the title.
+        if let Some(sign) = sign_of(&tab.who()).filter(|_| self.tabs.len() == 1) {
+            let own = sign.beside_menus("terminal.who", tab.name());
+            menus = row([menus.grow(), own]).align(Align::Start);
+        }
         let search = tab.search.borrow();
         let finder = search.as_ref().map(|search| self.finder(search));
-        column([self.menus(), content].into_iter().chain(finder))
+        column([menus, content].into_iter().chain(finder))
     }
 
     fn question(&self, asking: &Asking) -> View {
@@ -256,31 +271,7 @@ impl Terminal {
                     ],
                 )
             }
-            Asking::Paste(_, text) => {
-                let count = text.trim_end_matches('\n').lines().count();
-                let question = match count {
-                    1 => "Paste this line?".to_string(),
-                    count => format!("Paste {count} lines?"),
-                };
-                let shown = text
-                    .lines()
-                    .take(8)
-                    .map(|line| self::text(words::plain(line, 60)).text(Type::Mono));
-                let shown = shown.chain((count > 8).then(|| self::text("…")));
-                dialog("warn", [
-                    paragraph(question.as_str()).id("terminal.asks-paste.question"),
-                    paragraph("The program in this tab takes every line for a command, and runs it at once.")
-                        .id("terminal.asks-paste.more")
-                        .margins(8.0, 0.0, 8.0, 0.0),
-                    column(shown).padding(6.0).surface(Part::Sunk).clip(),
-                ], [
-                    button("terminal.asks-paste.cancel", "Cancel").on_escape(),
-                    button("terminal.asks-paste.confirm", "Paste").on_return(),
-                ])
-                .id("terminal.asks-paste")
-                .name(question)
-                .role(Kit::AlertDialog)
-            }
+            Asking::Paste(own) => paste_question(own),
         }
     }
 
@@ -334,11 +325,28 @@ impl Terminal {
                     check_box("terminal.settings.blinks", "The cursor blinks", own.blinks),
                 ),
                 line(
+                    "Pasting:",
+                    check_box(
+                        "terminal.settings.checks-paste",
+                        "Ask when it is risky",
+                        own.checks_paste,
+                    )
+                    .tooltip("Asks before something from the internet runs,\nand leaves out letters that nobody can see"),
+                ),
+                line(
                     "Lines to keep:",
                     drop_down(
                         "terminal.settings.kept",
                         KEPT.iter().position(|kept| *kept == own.kept),
                         KEPT.map(lines),
+                    ),
+                ),
+                line(
+                    "",
+                    check_box(
+                        "terminal.settings.marks",
+                        "Mark root and other computers",
+                        own.marks,
                     ),
                 ),
             ])
@@ -375,6 +383,11 @@ impl Terminal {
                 ..own
             },
             ("blinks", Value::Bool(on)) => Settings { blinks: on, ..own },
+            ("checks-paste", Value::Bool(on)) => Settings {
+                checks_paste: on,
+                ..own
+            },
+            ("marks", Value::Bool(on)) => Settings { marks: on, ..own },
             _ => own,
         };
         self.set(new);
@@ -480,16 +493,197 @@ impl Terminal {
                 Some(Asking::Close(None, _)) => self.tabs.clear(),
                 other => self.asking = other,
             },
+            "terminal.asks-paste.open" => self.open_script(cx),
             "terminal.asks-paste.confirm" => {
-                if let Some(Asking::Paste(number, text)) = self.asking.take() {
-                    if let Some(at) = self.place(number) {
-                        self.tabs[at].paste(&text);
+                if let Some(Asking::Paste(own)) = self.asking.take() {
+                    if let Some(at) = self.place(own.tab) {
+                        self.tabs[at].paste(&own.text);
                     }
                     self.typed(cx);
                 }
             }
             _ => {}
         }
+    }
+}
+
+/// How many lines of a paste show. Whoever pastes more knows what it is.
+const MOST_LINES: usize = 8;
+
+fn left_out(count: usize) -> String {
+    match count {
+        1 => "1 hidden character was left out.".into(),
+        count => format!("{count} hidden characters were left out."),
+    }
+}
+
+/// Something that happened, in the lower right corner until the next key. Nothing in the program moves for it.
+fn with_sign(content: View, words: String) -> View {
+    let sign = row([text(words).id("terminal.left-out")])
+        .surface(Part::Tip)
+        .paddings(1.0, 6.0, 1.0, 6.0);
+    stack([content, sign.pinned(Len::Auto, Len::Auto, 20.0, 4.0)]).grow()
+}
+
+/// Several lines of a paste, and the middle of it only if there is room.
+fn pasted_lines(text: &str) -> View {
+    let lines: Vec<&str> = text.trim_end_matches('\n').lines().collect();
+    let shown = |line: &&str| self::text(words::short(line, 60)).text(Type::Mono);
+    let mut views: Vec<View> = lines.iter().take(MOST_LINES).map(shown).collect();
+    if lines.len() > MOST_LINES {
+        // The last one is what runs in the end.
+        views.truncate(MOST_LINES - 2);
+        views.push(self::text("…"));
+        views.extend(lines.last().map(shown));
+    }
+    column(views).padding(6.0).surface(Part::Sunk).clip()
+}
+
+fn paste_question(own: &Pasting) -> View {
+    let hidden =
+        (own.hidden > 0).then(|| paragraph(left_out(own.hidden)).id("terminal.asks-paste.hidden"));
+    if let Some(risk) = &own.risk {
+        return risky_paste(own, risk, hidden);
+    }
+    let count = own.text.trim_end_matches('\n').lines().count();
+    let question = match count {
+        1 => "Paste this line?".to_string(),
+        count => format!("Paste {count} lines?"),
+    };
+    let more =
+        paragraph("The program in this tab takes every line for a command, and runs it at once.")
+            .id("terminal.asks-paste.more")
+            .margins(8.0, 0.0, 8.0, 0.0);
+    let words = [
+        paragraph(question.as_str()).id("terminal.asks-paste.question"),
+        more,
+        pasted_lines(&own.text),
+    ];
+    let hidden = hidden.map(|words| words.margins(8.0, 0.0, 0.0, 0.0));
+    dialog(
+        "warn",
+        words.into_iter().chain(hidden),
+        [
+            button("terminal.asks-paste.cancel", "Cancel").on_escape(),
+            button("terminal.asks-paste.confirm", "Paste").on_return(),
+        ],
+    )
+    .id("terminal.asks-paste")
+    .name(question)
+    .role(Kit::AlertDialog)
+}
+
+/// Before a paste that runs something which it doesn't show.
+fn risky_paste(own: &Pasting, risk: &Risk, hidden: Option<View>) -> View {
+    let question = match risk.from.is_empty() {
+        true => "This runs something without showing it to you.",
+        false => "This runs a program from the internet without showing it to you.",
+    };
+    let mut words = vec![
+        paragraph(question)
+            .id("terminal.asks-paste.question")
+            .strong(),
+    ];
+    let command = risk.command.trim_end();
+    words.push(
+        match command.contains('\n') {
+            true => pasted_lines(command),
+            false => {
+                let command = words::short(command, 300);
+                paragraph(words::breakable(&command)).name(command)
+            }
+        }
+        .id("terminal.asks-paste.command"),
+    );
+
+    let hosts: Vec<Option<address::Host>> = risk
+        .from
+        .iter()
+        .map(|own| address::host(own.host()))
+        .collect();
+    let mut facts = Vec::new();
+    if let Some(decoded) = &risk.decoded {
+        let decoded = words::short(decoded, 300);
+        let view = paragraph(words::breakable(&decoded)).name(decoded);
+        facts.push((text("Decoded:"), view.id("terminal.asks-paste.decoded")));
+    }
+    for (at, host) in hosts.iter().take(3).enumerate() {
+        let view = match host {
+            Some(host) => rich("", host.marked()).wrapped(),
+            None => paragraph("An address that this doesn’t say."),
+        };
+        let what = if at == 0 { "From:" } else { "" };
+        facts.push((
+            text(what),
+            view.id(format!("terminal.asks-paste.from.{at}")),
+        ));
+    }
+    if !facts.is_empty() {
+        let cells = facts
+            .into_iter()
+            .flat_map(|(what, is)| [what.align_self(Align::Start), is]);
+        let columns = [Track::Fit, Track::Share(1.0, 0.0.into())];
+        words.push(grid(columns, cells).gap(12.0).line_gap(5.0));
+    }
+    let warning = hosts.iter().flatten().find_map(address::Host::warning);
+    words.extend(warning.map(|warning| {
+        paragraph(warning)
+            .id("terminal.asks-paste.warning")
+            .strong()
+    }));
+    words.extend(hidden);
+    let all = own.text.trim().lines().count();
+    if all > command.lines().count() {
+        words.push(
+            paragraph(format!("There are {all} lines in this paste."))
+                .id("terminal.asks-paste.lines"),
+        );
+    }
+    let said = match &own.script {
+        Script::Closed => None,
+        Script::Loading => Some("Loading the script. Nothing runs.".to_string()),
+        Script::Open => Some("The script is open in Notepad. Nothing has run.".to_string()),
+        Script::Failed(why) => Some(format!("The script can’t be opened. {why}")),
+    };
+    words.extend(said.map(|said| paragraph(said).id("terminal.asks-paste.said")));
+
+    let can_open = risk.decoded.is_some() || risk.from.iter().any(|own| own.whole().is_some());
+    let open = can_open.then(|| {
+        button("terminal.asks-paste.open", "Open the script")
+            .on_return()
+            .disabled(own.script == Script::Loading)
+    });
+    let cancel = button("terminal.asks-paste.cancel", "Cancel").on_escape();
+    let rest = [
+        button("terminal.asks-paste.confirm", "Paste"),
+        cancel.when(!can_open, View::on_return),
+    ];
+    let mut view = dialog(
+        "terminal",
+        [column(words).gap(9.0)],
+        open.into_iter().chain(rest),
+    )
+    .id("terminal.asks-paste")
+    .name(question)
+    .role(Kit::AlertDialog);
+    view.sound = Some("question");
+    view
+}
+
+/// The mark of a tab. Its shape says it, too, for whoever can't tell the colors apart.
+fn sign_of(who: &Who) -> Option<TabSign> {
+    match who {
+        Who::Person => None,
+        Who::Root(_) => Some(TabSign {
+            glyph: "terminal-root",
+            paint: Paint::Root,
+            says: "This runs as root, who may change everything on this computer.".into(),
+        }),
+        Who::Away(computer) => Some(TabSign {
+            glyph: "terminal-away",
+            paint: Paint::Away,
+            says: format!("What you type goes to another computer: {computer}"),
+        }),
     }
 }
 
@@ -546,9 +740,15 @@ impl App for Terminal {
             let title = match asking {
                 Asking::Close(Some(_), _) => "Close tab",
                 Asking::Close(None, _) => "Close window",
+                Asking::Paste(own) if own.risk.is_some() => "Terminal",
                 Asking::Paste(..) => "Paste",
             };
-            windows.push(WindowSpec::dialog("asks", title, MAIN, sizes.width + 60.0));
+            let width = match asking {
+                // As in the approved picture.
+                Asking::Paste(own) if own.risk.is_some() => 430.0,
+                _ => sizes.width + 60.0,
+            };
+            windows.push(WindowSpec::dialog("asks", title, MAIN, width));
         }
         if self.trouble.is_some() {
             windows.push(WindowSpec::alert("trouble", "Terminal", MAIN));
@@ -685,15 +885,14 @@ impl App for Terminal {
             }
             Msg::LookInside(number) => {
                 self.looking.retain(|own| *own != number);
-                match self.place(number) {
-                    Some(at) if at == self.front => _ = self.tabs[at].look_inside(),
-                    Some(at) => self.tabs[at].look_from_behind(),
-                    None => {}
-                }
+                self.look_inside(number, 0, cx);
             }
+            Msg::LookAgain(number, waited) => self.look_again(number, waited, cx),
             Msg::Blink => self.blink(cx),
             Msg::IsFile { tab, word, file } => self.found_file(tab, &word, file),
             Msg::Ask(wish) => self.ask(wish, cx),
+            Msg::Read(number, wish) => self.read_script(number, wish, cx),
+            Msg::Script(number, opened) => self.opened_script(number, opened),
             Msg::Trouble(Some(trouble)) => self.trouble = Some(trouble),
             Msg::Trouble(None) => {}
         }

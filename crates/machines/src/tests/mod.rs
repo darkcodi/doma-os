@@ -24,20 +24,25 @@ mod boot_hang;
 mod boot_menu;
 mod commits;
 mod from_linux;
+mod guard;
 mod install;
 mod installer_disks;
 mod kept;
+mod keys;
+mod keys_computers;
 mod password;
 mod pictures;
 mod power;
 mod power_cut;
 mod printing;
+mod protected;
 mod radios;
 mod real_update;
 mod replace;
 mod rooms;
 mod root_reset;
 mod sign_in;
+mod starts;
 mod story;
 mod switch;
 mod system;
@@ -60,20 +65,25 @@ pub const ALL: &[(&str, fn())] = tests! {
     boot_menu
     commits
     from_linux
+    guard
     install
     installer_disks
     kept
+    keys
+    keys_computers
     password
     pictures
     power
     power_cut
     printing
+    protected
     radios
     real_update
     replace
     rooms
     root_reset
     sign_in
+    starts
     story
     switch
     system

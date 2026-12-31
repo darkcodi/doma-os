@@ -1038,6 +1038,160 @@ mod ask {
     }
 }
 
+/// The list at a field of Firefox. It never has the keyboard, and what is chosen in it gives a password away.
+mod keys_list {
+    use super::*;
+    use doma_desktop::ListKey;
+
+    /// In the corner at the top left.
+    fn list() -> Spot {
+        Spot {
+            keeps_free: -1,
+            ..Spot::new(Layer::Overlay, (200, 100)).at(Anchor::Top | Anchor::Left)
+        }
+    }
+
+    /// Firefox with a field that somebody works in, the list there, and the program behind the list.
+    fn opened() -> (Session, App, Part, Desk) {
+        let session = start(&["800x600"]);
+        let mut app = session.app();
+        app.window("Firefox", (500, 400), RED);
+        session.put("Firefox", 0, 0);
+        session.click(400.0, 300.0);
+        app.until("the click arrives", |app| {
+            app.saw(&Seen::Button(LEFT, false))
+        });
+        let desk = Desk::of(&session, "keys-desk");
+        let mut part = Part::connect(&session.shell_socket());
+        part.layer("keys-list", list(), WHITE);
+        session.rest();
+        app.take();
+        (session, app, part, desk)
+    }
+
+    fn heard(desk: &mut Desk) -> Vec<ListKey> {
+        desk.sync();
+        let keys = desk.lines.iter().filter_map(|line| match line {
+            ToProgram::ListKey { key } => Some(*key),
+            _ => None,
+        });
+        let keys = keys.collect();
+        desk.lines.clear();
+        keys
+    }
+
+    fn typed(app: &mut App) -> Vec<u32> {
+        app.roundtrip();
+        let keys = app.take().into_iter().filter_map(|seen| match seen {
+            Seen::Key(key, true) => Some(key),
+            _ => None,
+        });
+        keys.collect()
+    }
+
+    #[test]
+    fn it_gets_the_arrows_and_the_field_keeps_the_keyboard() {
+        let (session, mut app, _part, mut desk) = opened();
+        for key in [keys::DOWN_ARROW, keys::UP_ARROW, keys::RETURN, keys::ESC] {
+            session.tap(key);
+        }
+        assert_eq!(
+            heard(&mut desk),
+            [ListKey::Down, ListKey::Up, ListKey::Enter, ListKey::Escape]
+        );
+        assert_eq!(typed(&mut app), [0_u32; 0], "Firefox hears nothing of it");
+        assert_eq!(pixel(&session, 100, 50), WHITE);
+    }
+
+    #[test]
+    fn whoever_goes_on_typing_has_all_keys_again() {
+        let (session, mut app, _part, mut desk) = opened();
+        session.tap(keys::A);
+        session.tap(keys::RETURN);
+        session.tap(keys::DOWN_ARROW);
+        assert_eq!(heard(&mut desk), [ListKey::Away]);
+        assert_eq!(typed(&mut app), [keys::A, keys::RETURN, keys::DOWN_ARROW]);
+    }
+
+    #[test]
+    fn a_shortcut_with_an_arrow_isnt_for_it() {
+        let (session, mut app, _part, mut desk) = opened();
+        session.inputs([key_down(keys::SHIFT)]);
+        session.tap(keys::DOWN_ARROW);
+        session.inputs([key_up(keys::SHIFT)]);
+        assert_eq!(heard(&mut desk), [ListKey::Away]);
+        assert!(typed(&mut app).contains(&keys::DOWN_ARROW));
+    }
+
+    #[test]
+    fn a_click_beside_it_and_another_window_end_it() {
+        let (session, mut app, _part, mut desk) = opened();
+        // On the list itself, it goes on.
+        session.click(100.0, 50.0);
+        assert_eq!(heard(&mut desk), []);
+        session.click(400.0, 300.0);
+        assert_eq!(heard(&mut desk), [ListKey::Away]);
+        drop((session, app));
+
+        let (session, app2, _part, mut desk) = opened();
+        app = app2;
+        app.window("Other", (100, 100), GREEN);
+        session.rest();
+        assert_eq!(heard(&mut desk), [ListKey::Away]);
+    }
+
+    /// `/dev/uinput`
+    #[test]
+    fn a_keyboard_that_a_program_has_made_chooses_nothing() {
+        let (session, mut app, _part, mut desk) = opened();
+        session.call(|state| state.next_key_is_by_program(true));
+        session.tap(keys::RETURN);
+        assert_eq!(heard(&mut desk), []);
+        assert_eq!(typed(&mut app), [keys::RETURN]);
+        session.call(|state| state.next_key_is_by_program(false));
+        session.tap(keys::RETURN);
+        assert_eq!(heard(&mut desk), [ListKey::Enter]);
+    }
+
+    /// The window about a passkey is an ordinary one, and Enter in it signs somebody in at a website.
+    #[test]
+    fn a_keyboard_that_a_program_has_made_answers_no_question_about_a_passkey() {
+        let session = start(&["800x600"]);
+        let mut part = App::connect(&session.shell_socket());
+        part.window("keys-desk", (400, 200), WHITE);
+        session.rest();
+        part.take();
+        session.call(|state| state.next_key_is_by_program(true));
+        session.tap(keys::RETURN);
+        assert_eq!(typed(&mut part), [0_u32; 0]);
+        session.call(|state| state.next_key_is_by_program(false));
+        session.tap(keys::RETURN);
+        assert_eq!(typed(&mut part), [keys::RETURN]);
+        // Tools that give keys another meaning go on working everywhere else, also in a program that only calls itself that.
+        let mut other = session.app();
+        other.window("keys-desk", (300, 200), RED);
+        session.rest();
+        other.take();
+        session.call(|state| state.next_key_is_by_program(true));
+        session.tap(keys::RETURN);
+        assert_eq!(typed(&mut other), [keys::RETURN]);
+    }
+
+    #[test]
+    fn it_can_ask_what_is_in_front() {
+        let (session, _app, _part, mut desk) = opened();
+        session.input(motion(123.0, 45.0));
+        let request = desk.client.ask(|request| ToCompositor::Front { request });
+        let front: doma_desktop::Front =
+            serde_json::from_value(desk.answer(request).unwrap()).unwrap();
+        let window = front.window.unwrap();
+        assert_eq!((window.title.as_str(), window.active), ("Firefox", true));
+        assert_eq!(window.pid, Some(std::process::id()));
+        assert_eq!((front.pointer, front.scale), ((123.0, 45.0), 1.0));
+        assert_eq!((front.display.width, front.display.height), (800.0, 600.0));
+    }
+}
+
 mod nobody {
     use super::{
         lock::{busy, covered},

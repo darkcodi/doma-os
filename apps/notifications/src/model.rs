@@ -5,6 +5,8 @@
 //! them have the place while no other one needs it.
 
 use crate::markup::{self, Span};
+use crate::refused;
+use crate::starts::ALLOW;
 use doma_bus::types::{Missed, MissedButton};
 use doma_taskbar::model::apps::Icon;
 use doma_taskbar::model::plain;
@@ -49,6 +51,8 @@ pub struct Asked {
     pub timeout: i32,
     /// The app plays something itself, or wants silence.
     pub silent: bool,
+    /// What the button [`ALLOW`] lets start. Nobody can send this, see [`crate::starts`].
+    pub allows: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -105,6 +109,10 @@ pub struct Notice {
     transient: bool,
     resident: bool,
     pub picture: Picture,
+    /// See [`Asked::allows`]. It isn't saved, because any program can write to that file.
+    allows: Vec<String>,
+    /// It has just come up, so **Allow** can't be used yet.
+    pub is_fresh: bool,
     timeout: i32,
     /// When it came, RFC 3339.
     pub time: String,
@@ -116,10 +124,20 @@ impl Notice {
         self.default || self.address.is_some() || self.entry.is_some()
     }
 
+    /// Whether a click in it lets something start.
+    pub fn allows(&self) -> bool {
+        !self.allows.is_empty()
+    }
+
     /// Its app is gone, or was told that this is over. Nobody hears a button any more. Those that are an address don't need
     /// anybody.
     fn let_go(&mut self) {
-        self.buttons.retain(|button| app_of(&button.key).is_some());
+        // The list of what may start and the guard are asked anew about these.
+        let allows = !self.allows.is_empty();
+        let stays = |key: &str| {
+            app_of(key).is_some() || refused::is_button(key) || (allows && key == ALLOW)
+        };
+        self.buttons.retain(|button| stays(&button.key));
         self.default = false;
         self.sender.clear();
     }
@@ -186,6 +204,10 @@ pub enum Effect {
         id: u32,
         key: String,
     },
+    /// The owner has clicked **Allow** beside something that wanted to start by itself.
+    AllowStart(Vec<String>),
+    /// The guard asks how far something that was refused may go, by its number.
+    AllowFile(u64),
     /// Shows the app that a notification came from, or an address in one of Doma's.
     Open { app: String, files: Vec<String> },
     /// The list of missed ones is different.
@@ -624,7 +646,12 @@ impl Notices {
                     text: saved.text,
                     ..Span::default()
                 }],
-                buttons: saved.buttons,
+                // Whoever can write to that file could put any words beside this one.
+                buttons: (saved.buttons.into_iter())
+                    .filter(|button| button.key != ALLOW)
+                    .collect(),
+                allows: Vec::new(),
+                is_fresh: false,
                 default: saved.default,
                 urgency: saved.urgency,
                 transient: saved.transient,
@@ -664,7 +691,16 @@ fn answer(notice: &mut Notice, key: &str) -> Vec<Effect> {
         key => notice.buttons.iter().any(|button| button.key == key),
     };
     let key = if key.is_empty() { "default" } else { key };
-    let first = if let Some(app) = app_of(key).filter(|_| known) {
+    if key == ALLOW && known && !notice.allows.is_empty() {
+        // Once is enough.
+        notice.buttons.retain(|button| button.key != ALLOW);
+        return vec![Effect::AllowStart(std::mem::take(&mut notice.allows))];
+    }
+    let first = if let Some(number) = refused::number_in(key).filter(|_| known) {
+        // Once is enough.
+        notice.buttons.retain(|button| button.key != key);
+        Some(Effect::AllowFile(number))
+    } else if let Some(app) = app_of(key).filter(|_| known) {
         Some(Effect::Open {
             app,
             files: vec![key.to_owned()],
@@ -744,6 +780,8 @@ fn check(asked: Asked, id: u32, time: String) -> Notice {
         address: asked
             .address
             .filter(|address| address.len() <= 5000 && app_of(address).is_some()),
+        allows: asked.allows,
+        is_fresh: false,
         timeout: asked.timeout,
         time,
     }
@@ -1172,6 +1210,43 @@ mod tests {
         let actions: Vec<_> = history.iter().filter(|m| m.title == "f").collect();
         assert_eq!(actions.len(), 2);
         assert!(actions.iter().all(|m| !m.new && m.buttons.len() == 1));
+    }
+
+    #[test]
+    fn only_domas_own_balloon_can_let_something_start() {
+        let button = |allows: Vec<String>| Asked {
+            actions: vec![(ALLOW.into(), "Allow".into())],
+            allows,
+            ..with_actions("Something wanted to start by itself")
+        };
+        let mut desk = Desk::new();
+        // Somebody else's button with this name is a button of theirs.
+        let id = desk.notify(button(Vec::new()));
+        let effects = desk.notices.choose(id, ALLOW);
+        assert!(matches!(&effects[0], Effect::Chosen { sender, .. } if sender == ":1.5"));
+
+        // Whoever has sent the real one is gone at once, and its button stays, also on the list.
+        let id = desk.notify(button(vec!["a".into(), "b".into()]));
+        desk.notices.left(":1.5");
+        desk.after(3600);
+        let all = desk.notices.missed();
+        assert_eq!(
+            all.iter().find(|one| one.id == id).unwrap().buttons.len(),
+            1
+        );
+        let saved = desk.notices.save();
+        let effects = desk.notices.answer(id, ALLOW).unwrap();
+        assert_eq!(effects[0], Effect::AllowStart(vec!["a".into(), "b".into()]));
+        let again = desk.notices.answer(id, ALLOW).unwrap();
+        assert!(
+            !again
+                .iter()
+                .any(|effect| matches!(effect, Effect::AllowStart(_)))
+        );
+
+        // Any program can write to the file with the saved ones.
+        let restored = Notices::restore(saved, Instant::now(), any);
+        assert!(restored.missed().iter().all(|one| one.buttons.is_empty()));
     }
 
     #[test]

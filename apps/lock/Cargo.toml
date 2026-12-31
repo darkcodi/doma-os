@@ -14,6 +14,7 @@ workspace = true
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-keys.workspace = true
 doma-layouts.workspace = true
 doma-look.workspace = true
 doma-pictures.workspace = true
@@ -33,6 +34,7 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-keys = { workspace = true, features = ["fake"] }
 doma-picture-reader.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["async-await-macro", "std"] }
 tempfile.workspace = true

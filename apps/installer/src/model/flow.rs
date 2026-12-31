@@ -204,6 +204,24 @@ impl Model {
         self.known.as_deref().and_then(|name| self.computer(name))
     }
 
+    /// Somebody has typed the 24 words since the last connection.
+    pub fn has_new_words(&self) -> bool {
+        !self.words.is_empty() && matches!(self.keys, Load::Idle)
+    }
+
+    /// Whether the entries of Doma Keys come along, if there are some. Those that a stranger could have made only if the owner says so.
+    pub fn wants_keys(&self) -> bool {
+        let there = self.keys.ready().and_then(Option::as_ref);
+        self.brings_them
+            .unwrap_or(there.is_none_or(|there| there.is_vouched))
+    }
+
+    pub(super) fn brings_keys(&self) -> bool {
+        self.source == Source::Repository
+            && self.wants_keys()
+            && matches!(self.keys.ready(), Some(Some(_)))
+    }
+
     pub fn locked_secrets(&self) -> bool {
         self.selected().map_or_else(
             || {
@@ -362,6 +380,13 @@ impl Model {
             Page::Keyboard => return None,
             Page::Network if self.is_online() => return None,
             Page::Network => "Connect to a network first.".into(),
+            Page::Repository
+                if self.versions.ready().is_some()
+                    && !self.words.is_empty()
+                    && self.keys.ready().is_none() =>
+            {
+                "Connect with your 24 words, or leave them empty.".into()
+            }
             Page::Repository => match (&self.versions, &self.offer) {
                 (Load::Ready(versions), _) if versions.is_empty() => {
                     "This repository has no versions yet.".into()

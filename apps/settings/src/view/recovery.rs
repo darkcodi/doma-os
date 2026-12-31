@@ -140,7 +140,7 @@ pub fn recovery(step: &Step) -> View {
             [say("Making your key")],
             [next("Make a new key").disabled(true), cancel()],
         ),
-        Step::Words { words } => dialog(
+        Step::Words { words, .. } => dialog(
             "key",
             [
                 row([

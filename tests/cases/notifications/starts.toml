@@ -1,0 +1,26 @@
+# A service that a program has planted is put away at the next start of the computer, and one click in the balloon brings it back.
+# `doma-fake starts --boot` stands in for that start.
+schema = 1
+title = "Something wanted to start by itself"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "doma-fake starts --boot && mkdir -p ~/.config/systemd/user && printf '[Service]\nExecStart=true\n' > ~/.config/systemd/user/nix-update.service && doma-fake starts --boot && test ! -e ~/.config/systemd/user/nix-update.service && doma-starts tell"]
+
+# Nobody has read it in its first moment, so the button waits.
+[[step]]
+do = "wait"
+target = { role = "button", name = "Allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Allow" }
+
+[[expect]]
+do = "file"
+path = "~/.config/systemd/user/nix-update.service"
+contains = "ExecStart=true"
+timeout-ms = 20000

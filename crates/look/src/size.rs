@@ -51,7 +51,7 @@ sizes! {
         solitaire: SolitaireSize,
         mail: MailSize, builds: BuildsSize,
         panel: PanelSize, sheets: SheetsSize, sign_in: SignInSize, calculator: CalculatorSize, events: EventsSize, open: OpenSize,
-        system: SystemSize, devices: DevicesSize, printers: PrintersSize, services: ServicesSize, graph: GraphSize, tasks: TasksSize,
+        system: SystemSize, devices: DevicesSize, loose_keys: LooseKeysSize, printers: PrintersSize, services: ServicesSize, known_holes: KnownHolesSize, keys: KeysSize, keys_parts: KeysPartsSize, graph: GraphSize, tasks: TasksSize,
         minesweeper: MinesweeperSize, paint: PaintSize, viewer: ViewerSize, print: PrintSize,
     }
     SharingSize { edge: f32, height: f32, width: f32, group_width: f32, stop: f32, group_stop: f32, side: f32 }
@@ -117,7 +117,7 @@ sizes! {
     }
     /// Property sheets.
     SheetSize {
-        tab_least: f32, tab_most: f32, tab_close: f32, tab_mark: f32,
+        tab_least: f32, tab_most: f32, tab_close: f32, tab_mark: f32, tab_sign: f32,
         tab: f32, tab_padding: f32, tab_front: f32, tabs_left: f32, page: f32, around: [f32; 2],
     }
     /// Scroll bars.
@@ -195,7 +195,7 @@ sizes! {
     }
     /// The cells of Terminal.
     TerminalSize {
-        letter: f32, wide: f32, high: f32, line: f32, rule: f32, inset: [f32; 2],
+        letter: f32, wide: f32, high: f32, line: f32, rule: f32, inset: [f32; 2], root: f32,
     }
     /// Control Panel.
     SettingsSize {
@@ -212,7 +212,7 @@ sizes! {
         wifi: [f32; 2], bluetooth: [f32; 2], tailscale: [f32; 2], display: [f32; 2], time: [f32; 2],
         shortcuts: [f32; 2], services: [f32; 2], storage: [f32; 2], power: [f32; 2], users: [f32; 2],
         git: [f32; 2], sound: [f32; 2], volume: [f32; 2], mouse: [f32; 2], keyboard: [f32; 2], region: [f32; 2],
-        permissions: [f32; 2], app: [f32; 2],
+        permissions: [f32; 2], protected: [f32; 2], security: [f32; 2], app: [f32; 2],
     }
     /// Signing in and the lock screen.
     SignInSize {
@@ -242,6 +242,10 @@ sizes! {
     DevicesSize {
         sum: f32, label: f32, fact: f32,
     }
+    /// Keys in your files.
+    LooseKeysSize {
+        width: f32, list: f32, most: f32, what: f32, place: [f32; 2], since: f32,
+    }
     /// Printers.
     PrintersSize {
         found: f32, makers: f32, models: f32, name: f32,
@@ -269,10 +273,30 @@ sizes! {
         window: [f32; 2], least: [f32; 2], inbox: f32, narrow: f32, reading: f32, letter: f32,
         account: f32, reply: [f32; 2], conflict: f32, status: f32,
     }
+    /// Known holes.
+    KnownHolesSize {
+        package: f32, what: f32, fixed: f32, project: f32, about: f32,
+    }
+    /// Doma Keys.
+    KeysSize {
+        window: [f32; 2], least: [f32; 2], side: f32, side_apps: f32, side_range: [f32; 2], below: f32, below_log: f32, below_look: f32,
+        below_range: [f32; 2], status: f32, around: f32, strip: f32, list_least: f32,
+        items: [f32; 4], log: [f32; 5], used_time: f32, allowed: [f32; 5], look_at: [f32; 2], earlier: [f32; 4],
+        button: f32, clock: f32, long_shown: f32, editor: f32, label: f32, note: f32, long: f32, lines: f32, unlock: f32, words: f32,
+        options: f32, move_in_window: f32, move_in: [f32; 3], move_in_list: f32, move_in_about: f32,
+    }
+    /// The smaller windows of Doma Keys: Import, Export, Generator and leaked passwords.
+    KeysPartsSize {
+        import: [f32; 2], name: f32, kind: f32, about: f32, left_out: f32, export: f32, indent: f32, keys: f32,
+        generator: f32, password: f32, count: f32, leaks: f32, leaked: [f32; 3], leaked_list: f32,
+        words: f32, computers_window: f32, computers: f32, last_change: f32, back_window: f32, back: [f32; 2], back_list: f32,
+        one_password: [f32; 2], vaults: [f32; 2], difference: f32,
+    }
     /// Event Viewer.
     EventsSize {
         tree: f32, kind: f32, date: f32, time: f32, source: f32, message: f32, gap: f32, strip: [f32; 2], filter: f32, field: f32,
         row: f32, description: f32, help: f32, text: f32,
+        root_time: f32, root_program: f32, root_by: f32, root_answer: f32,
     }
     /// The size of a new window, without its frame.
     OpenSize {
@@ -283,6 +307,6 @@ sizes! {
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
         notepad: [f32; 2],
-        devices: [f32; 2], printers: [f32; 2], services: [f32; 2], service: [f32; 2], queue: [f32; 2], printer: [f32; 2], add_printer: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
+        devices: [f32; 2], printers: [f32; 2], services: [f32; 2], service: [f32; 2], known_holes: [f32; 2], queue: [f32; 2], printer: [f32; 2], add_printer: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
     }
 }

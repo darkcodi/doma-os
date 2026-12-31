@@ -1,0 +1,26 @@
+[package]
+name = "doma-question"
+description = "The windows that ask before a program becomes root, uses a key or starts something of a project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Its frame, the wait before the first click, and the words for names of strangers.
+doma-ask = { path = "../ask" }
+doma-guard.workspace = true
+doma-toolkit.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+doma-keys = { workspace = true, features = ["fake"] }
+jiff.workspace = true
+tempfile.workspace = true

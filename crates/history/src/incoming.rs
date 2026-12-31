@@ -201,7 +201,9 @@ impl Turn<'_> {
             mut tree,
             mut questions,
             mut decided,
+            notes,
         } = merge.run()?;
+        plan.notes.extend(notes);
 
         // Every setting is fine by itself, but together they make no sense.
         if questions.is_empty()

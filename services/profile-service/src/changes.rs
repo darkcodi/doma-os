@@ -488,6 +488,34 @@ fn start_push(
     }))
 }
 
+/// The same look as for every other push on this computer: `services/push-check`. Doma's own pushes run no hooks, so it is called here.
+pub(crate) fn look_for_keys(push: &doma_history::Outgoing<'_>) -> std::result::Result<(), String> {
+    use doma_push_check::{Check, Verdict, git::Git, leaving::Leaving, place::Place};
+    let git = Git::at(push.git, push.folder);
+    let check = Check {
+        git: &git,
+        place: Place::of(push.address),
+        leaving: Leaving {
+            new: vec![push.newest.into()],
+            there: push.there.map(String::from).into_iter().collect(),
+            known: Vec::new(),
+        },
+        limits: Default::default(),
+        github: "https://github.com",
+        gone: push.cancel.closes().ok(),
+        is_git_push: false,
+    };
+    match check.run() {
+        Verdict::Go(note) => {
+            if let Some(note) = note {
+                tracing::info!("{note}");
+            }
+            Ok(())
+        }
+        Verdict::Stop(why) => Err(why),
+    }
+}
+
 /// Lets Git make its own files smaller, in a quiet moment and at most once while the service runs.
 fn tidy_later(service: &Arc<Service>) {
     static DONE: AtomicBool = AtomicBool::new(false);
@@ -631,6 +659,7 @@ pub(crate) fn take_back(
         }
         writer.reload();
         crate::answers::settle_after_a_click(&writer)?;
+        service.protected.after_a_click();
         service.tell(News::Status);
         return Ok(None);
     }

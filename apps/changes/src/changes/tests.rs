@@ -1300,3 +1300,36 @@ fn state_from_another_version_is_read_as_far_as_it_goes() {
         }
     );
 }
+
+/// Somebody turns Doma Keys off. Programs would look for their keys in files that are gone.
+#[test]
+fn putting_the_keys_back_comes_before_doma_keys_goes() {
+    let mut world = World::studio();
+    world.edit_all(|setup| setup.security.doma_keys = false);
+    world.wait_for("security.doma-keys", PendingState::Built);
+    let (mut bench, mut changes) = open(world);
+    act(&mut bench, &mut changes, Action::Activate);
+    let alert = changes.alert().expect("it says what is about to happen");
+    assert_eq!(alert.text, "This turns Doma Keys off.");
+    let activates = |bench: &Bench| {
+        let mut calls = bench.calls.iter();
+        calls.any(|call| matches!(call, Call::Activate(_)))
+    };
+    assert!(!activates(&bench));
+    act(
+        &mut bench,
+        &mut changes,
+        Action::Choose(Choice::PutKeysBack),
+    );
+    let opens = Call::OpenApp("keys", vec!["--page=put-back".into()]);
+    assert!(bench.calls.contains(&opens));
+    assert!(!activates(&bench));
+    // Later on, and without a second question.
+    act(&mut bench, &mut changes, Action::Activate);
+    act(
+        &mut bench,
+        &mut changes,
+        Action::Choose(Choice::WithoutKeys),
+    );
+    assert!(activates(&bench));
+}

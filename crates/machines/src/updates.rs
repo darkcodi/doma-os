@@ -1,7 +1,7 @@
 //! Versions that are on the disk already, and what the boot menu knows about them. `nix/tests/lib/updates.nix` has the computers
 //! for tests that are only about starting.
 
-use crate::boots::{PATIENCE, activation};
+use crate::boots::PATIENCE;
 use crate::run::machine;
 use crate::versions::{boot_menu, counters};
 use std::collections::BTreeMap;
@@ -42,14 +42,21 @@ fn chosen() -> u32 {
     number.unwrap_or_else(|| panic!("{PROFILE} leads to {link}"))
 }
 
-/// Goes to a version whose build is done, `now` or at the `next-boot`. Doma's helper does that, as it does for Activate.
+/// Goes to a version whose build is done, `now` or at the `next-boot`. Doma's helper does that, as it does for Activate. Root asks for
+/// it here, because a program of the owner would need a click first (`tests/guard.rs`).
 /// Returns its number.
 pub fn install(system: &str, when: &str) -> u32 {
     let before = chosen();
     machine().succeed(format!("nix-env -p {PROFILE} --set {system}"));
     let number = chosen();
     machine().succeed(format!("nix-env -p {PROFILE} --switch-generation {before}"));
-    activation("GoTo", "ts", &[&number.to_string(), when]);
+    machine().succeed_within(
+        format!(
+            "busctl --system --timeout=600 call os.doma.Activation /os/doma/Activation os.doma.Activation1 \
+             GoTo ts {number} {when}"
+        ),
+        PATIENCE,
+    );
     assert_eq!(
         machine().succeed(format!("readlink -f {PROFILE}")).trim(),
         system

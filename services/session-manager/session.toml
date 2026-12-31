@@ -69,6 +69,17 @@ socket = "shell"
 # From then on, a second Explorer hands over what it should open. Two of them would save their windows over each other's.
 ready = { bus = "os.doma.App.explorer" }
 
+# Shows what Doma Keys asks at a field in Firefox, and lends it the session bus for the passwords of apps. Without Doma Keys, it sleeps.
+[[part]]
+name = "keys-desk"
+program = "doma-keys-desk"
+socket = "shell"
+
+# Makes the connections to the app of 1Password for Doma Keys. The app takes them only from a program of the owner. It sleeps until then.
+[[part]]
+name = "keys-link"
+program = "doma-keys-link"
+
 # Notices apps that are stuck. It sleeps until the kernel says that one has been busy for a minute.
 [[part]]
 name = "watcher"
@@ -134,6 +145,10 @@ name = "devices"
 program = "doma-devices"
 
 [[app]]
+name = "loose-keys"
+program = "doma-loose-keys"
+
+[[app]]
 name = "minesweeper"
 program = "doma-minesweeper"
 
@@ -164,6 +179,20 @@ program = "doma-tasks"
 [[app]]
 name = "installer"
 program = "doma-installer"
+
+# Without a window: what the buttons of a balloon of the daily looks lead to. Copying needs the shell socket.
+[[app]]
+name = "lookout"
+program = "doma-lookout"
+socket = "shell"
+
+[[app]]
+name = "keys"
+program = "doma-keys"
+
+[[app]]
+name = "known-holes"
+program = "doma-known-holes"
 
 [[app]]
 name = "welcome"

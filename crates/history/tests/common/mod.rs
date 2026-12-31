@@ -383,6 +383,10 @@ impl KeyHolder for Backwards {
         Some(lines.join("\n") + "\n")
     }
 
+    fn is_usable(&self, keys: &str) -> bool {
+        !keys.contains("junk")
+    }
+
     fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>> {
         let text = std::str::from_utf8(encrypted).ok()?;
         let content = text.split_once(':')?.1;

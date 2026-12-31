@@ -282,13 +282,18 @@ pub fn shown(address: &str) -> String {
     let Some(host) = host(address).filter(|host| !host.is_ascii()) else {
         return address.to_string();
     };
+    let name = host.split(':').next().unwrap_or(host);
+    address.replacen(name, &looked_up(name), 1)
+}
+
+/// The name of a computer in that form.
+pub fn looked_up(name: &str) -> String {
     let label = |label: &str| match label.is_ascii() {
         true => label.to_string(),
         false => format!("xn--{}", punycode(&label.to_lowercase())),
     };
-    let name = host.split(':').next().unwrap_or(host);
     let labels: Vec<String> = name.split('.').map(label).collect();
-    address.replacen(name, &labels.join("."), 1)
+    labels.join(".")
 }
 
 /// [RFC 3492](https://www.rfc-editor.org/rfc/rfc3492#section-6.3), with the numbers that names of computers have.

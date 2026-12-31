@@ -38,6 +38,8 @@ fn to_compositor() -> Vec<String> {
         r#"{"type":"token","request":5,"app":"blender"}"#,
         r#"{"type":"lock","request":3}"#,
         r#"{"type":"preview","request":3}"#,
+        r#"{"type":"look","request":3}"#,
+        r#"{"type":"proven","request":4,"number":"5e0c"}"#,
         r#"{"type":"lock-screen","pid":4711}"#,
         r#"{"type":"night-light","warmth":3400}"#,
         r#"{"type":"night-light"}"#,

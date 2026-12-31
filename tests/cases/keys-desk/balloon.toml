@@ -1,0 +1,32 @@
+# After a sign-in in Firefox, with made-up keys.
+schema = 1
+title = "A balloon offers to save a login"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish save; do :; done"]
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", name = "Not for this site" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { window = "notifications.1", name = "Save" }
+until = { disabled = false }
+
+[[step]]
+do = "click"
+target = { window = "notifications.1", name = "Not for this site" }
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", name = "Not for this site" }
+until = { gone = true }
+timeout-ms = 5000

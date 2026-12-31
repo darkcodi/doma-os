@@ -46,6 +46,7 @@ fn begin(items: Vec<String>, cx: &mut Cx<Msg>) -> Orders {
                     .ok()?,
             };
             if let Some((bus, home)) = receiver {
+                tokio::spawn(engine::refused::follow(bus.clone()));
                 let downloads = home.join("Downloads");
                 tokio::spawn(received::follow(bus, system.tailscale.clone(), downloads));
             }

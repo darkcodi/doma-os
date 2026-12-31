@@ -89,6 +89,8 @@ pub struct Service {
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::answers`].
     pub answers: crate::answers::Seen,
+    /// The state of [`crate::protected`].
+    pub protected: crate::protected::Turn,
     /// The state of [`crate::others`].
     pub others: Others,
     /// The state of [`crate::builds`].
@@ -106,6 +108,7 @@ pub struct Service {
     /// The last answer about what isn't committed, pushed or active.
     pub keeper: Keeper,
     pub automatic: crate::automatic::Automatic,
+    pub carrier: crate::carrier::Carrier,
     tell: Teller,
     /// Set once the service is on the bus.
     session: OnceLock<zbus::Connection>,
@@ -269,6 +272,7 @@ impl Service {
             places,
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),
+            protected: crate::protected::Turn::default(),
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),
@@ -278,6 +282,7 @@ impl Service {
             known_systems: crate::visits::Known::default(),
             keeper: Keeper::default(),
             automatic: crate::automatic::Automatic::default(),
+            carrier: crate::carrier::Carrier::default(),
             tell,
             session: OnceLock::new(),
             system: OnceCell::new(),
@@ -415,6 +420,9 @@ impl Service {
                 author,
                 home: Some(self.places.home.clone()),
                 key,
+                before_push: Some(doma_history::BeforePush(Arc::new(
+                    crate::changes::look_for_keys,
+                ))),
                 ..doma_history::Options::default()
             },
         )?);
@@ -531,6 +539,10 @@ impl Service {
                 .map_err(zbus::Error::from)?
                 .iter()
                 .any(is_it);
+        if there && [doma_bus::ACTIVATION.bus, doma_bus::STARTS.bus].contains(&name.bus) {
+            // They obey only this service, and have to know which connection that is.
+            doma_guard::prove(bus, doma_guard::proof::Bus::System).await;
+        }
         Ok(there.then(|| bus.clone()))
     }
 }
@@ -654,6 +666,10 @@ impl Writer<'_> {
                 service.folders_changed.notify_one();
             }
             service.settings_changed.notify_one();
+            if let Now::Good(now) = &now {
+                let repository = now.setup.git.private.as_deref();
+                service.carrier.address_matters(repository);
+            }
             service.tell(News::Changed(keys));
         }
         if news {

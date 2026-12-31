@@ -31,6 +31,11 @@ pub trait KeyHolder {
     /// Puts together who can read the secrets, the text of `secrets/keys.toml`. `None` if it can't be read.
     fn merge_keys(&self, base: &str, here: &str, there: &str) -> Option<String>;
 
+    /// Whether a computer could go on with this text of `secrets/keys.toml`.
+    fn is_usable(&self, _keys: &str) -> bool {
+        true
+    }
+
     /// What is in an encrypted file. `None` if this computer can't open it.
     fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>>;
 }
@@ -79,6 +84,8 @@ pub(crate) struct Merged {
     pub questions: Vec<Question>,
     /// What was decided, by place: a file, or a file and a key.
     pub decided: BTreeMap<String, Keep>,
+    /// Something the owner should know.
+    pub notes: Vec<String>,
 }
 
 pub(crate) struct Merge<'a> {
@@ -117,7 +124,18 @@ impl Merge<'_> {
                 self.there.get(name),
             );
             let stays = taken_out && own.as_ref().is_some_and(|own| name.is_in(own));
-            let entry = if here == there || there == base || stays {
+            let is_damaged = name.as_str() == Some(KEYS)
+                && here != there
+                && there != base
+                && self.only_theirs_is_damaged(here, there)?;
+            if is_damaged {
+                merged.notes.push(
+                    "The list of who can read your secrets is damaged in your repository. This computer keeps its \
+                     own. Commit and push to put that one there again."
+                        .into(),
+                );
+            }
+            let entry = if here == there || there == base || stays || is_damaged {
                 here.cloned()
             } else if here == base {
                 there.cloned()
@@ -141,6 +159,20 @@ impl Merge<'_> {
         self.turn
             .keep_named(self.store, &mut merged.tree, &[self.here, self.there])?;
         Ok(merged)
+    }
+
+    /// Whether the other side has a list of who can read the secrets that nobody could use, in place of a good one. With it, this computer would open
+    /// no secret any more.
+    fn only_theirs_is_damaged(&self, here: Option<&Entry>, there: Option<&Entry>) -> Result<bool> {
+        let (Some(here), Some(there)) = (here, there) else {
+            return Ok(false);
+        };
+        let texts = self.store.read(&[&here.id, &there.id])?;
+        let is_usable = |at: usize| {
+            let text = texts.get(at).map(|text| String::from_utf8_lossy(text));
+            text.is_some_and(|text| self.holder.is_usable(&text))
+        };
+        Ok(is_usable(0) && !is_usable(1))
     }
 
     /// One side changed a file from the home folder, and the other one encrypted or opened it, or gave this computer one
@@ -325,10 +357,14 @@ impl Merge<'_> {
                     &conflict.ours.to_string(),
                     &conflict.theirs.to_string(),
                 ]),
-                about: layers::is_answers(name)
-                    .then(|| crate::answers::label(&conflict.key))
-                    .flatten()
-                    .unwrap_or_else(|| label(&address)),
+                about: match () {
+                    () if layers::is_answers(name) => crate::answers::label(&conflict.key),
+                    () if layers::is_protected(name) => {
+                        Some(crate::protected::label(&conflict.key))
+                    }
+                    () => None,
+                }
+                .unwrap_or_else(|| label(&address)),
                 here: words(&address, &conflict.ours),
                 there: words(&address, &conflict.theirs),
                 from: (self.from)(name),
@@ -487,6 +523,15 @@ pub(crate) fn label(address: &Address) -> String {
         "changes.automatic" => "Get changes without a click",
         "changes.auto-commit" => "Commit changes automatically",
         "changes.auto-push" => "Push commits automatically",
+        "security.known-holes" => "Look for known holes in packages",
+        "security.keys-in-files" => "Look for keys in your files",
+        "security.nothing-by-itself" => "Put away what starts by itself",
+        "security.ask-for-root" => "Ask before a program becomes root",
+        "security.keys-in-pushes" => "Ask before a push with a key in it",
+        "security.new-projects" => "Ask before a new project starts something",
+        "security.doma-keys" => "Use Doma Keys in Firefox, SSH, Git and gh",
+        "keys.firefox" => "Fill in passwords in Firefox from Doma Keys",
+        "keys.close-with-screen" => "Close Doma Keys when the screen locks",
         "away.picture" => "When the screen saver comes",
         "away-on-battery.picture" => "When the screen saver comes on battery",
         "away.password" => "When the password is needed",
@@ -530,6 +575,7 @@ pub(crate) fn label(address: &Address) -> String {
         "trackpoint.on" => "TrackPoint",
         "trackpoint.speed" => "Speed of the TrackPoint",
         "trackpoint.middle-button" => "Middle button of the TrackPoint",
+        "packages.minimum-days" => "Minimum age of new packages",
         _ => "",
     };
     let item = address.item.as_deref();
@@ -542,6 +588,7 @@ pub(crate) fn label(address: &Address) -> String {
         ("start-menu", Some(app)) => format!("{app} in the Start menu"),
         ("open-with", Some(kind)) => format!("{} open with", files_called(kind)),
         ("service-start", Some(unit)) => format!("How {unit} starts"),
+        ("packages.exceptions", Some(package)) => format!("{package} may be new"),
         ("display", Some(name)) => format!("Display {name}"),
         ("nix.caches", Some(url)) => format!("Package cache {url}"),
         (_, None) if !known.is_empty() => known.into(),
@@ -580,7 +627,9 @@ fn words(address: &Address, value: &Json) -> String {
         Json::String(app) if key == "open-with" => app_title(app),
         Json::String(way) if key == "service-start" => way.replace('-', " "),
         Json::Number(kelvin) if key == "night-light.warmth" => format!("{kelvin} K"),
-        Json::Number(days) if key.starts_with("storage.") => format!("{days} days"),
+        Json::Number(days) if key.starts_with("storage.") || key == "packages.minimum-days" => {
+            format!("{days} days")
+        }
         Json::Array(values) => values.iter().map(text).collect::<Vec<_>>().join(", "),
         Json::Object(fields) => {
             let field = |name: &str| fields.get(name).and_then(Json::as_str);

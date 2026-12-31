@@ -258,6 +258,15 @@ pub fn click(window: &str, target: Target) {
     button("left");
 }
 
+pub fn right_click(window: &str, target: Target) {
+    machine().log(&format!(
+        "clicks {window} {} with the right button",
+        Value::from(target.find.clone())
+    ));
+    point(place(window, target));
+    button("right");
+}
+
 /// Keys at the same time, by QEMU's names, such as `meta_l-q`.
 pub fn press(keys: &str) {
     machine().send_key(keys);

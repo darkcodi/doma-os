@@ -2,11 +2,14 @@
 //! list independent of the source a Folder client sends. The archive tool
 //! shares it, and Nix checks the set against the actual workspace manifests.
 pub const PROGRAMS: &[&str] = &[
+    "cargo-credential-doma",
+    "docker-credential-doma",
     "doma",
     "doma-about",
     "doma-activation-helper",
     "doma-app-proxy",
     "doma-ask",
+    "doma-aws-key",
     "doma-build-server",
     "doma-build-worker",
     "doma-builds",
@@ -15,6 +18,7 @@ pub const PROGRAMS: &[&str] = &[
     "doma-catalog",
     "doma-changes",
     "doma-check-password",
+    "doma-claude-policy",
     "doma-compositor",
     "doma-confirm",
     "doma-devices",
@@ -24,9 +28,24 @@ pub const PROGRAMS: &[&str] = &[
     "doma-firefox-look",
     "doma-folder-helper",
     "doma-greeter",
+    "doma-guard-service",
     "doma-history",
     "doma-installer",
+    "doma-key-look",
+    "doma-key-move",
+    "doma-key-reader",
+    "doma-keys",
+    "doma-keys-1password",
+    "doma-keys-desk",
+    "doma-keys-firefox",
+    "doma-keys-github",
+    "doma-keys-link",
+    "doma-keys-service",
+    "doma-keys-sign-in",
+    "doma-known-holes",
     "doma-lock",
+    "doma-lookout",
+    "doma-loose-keys",
     "doma-mail",
     "doma-minesweeper",
     "doma-notepad",
@@ -40,9 +59,13 @@ pub const PROGRAMS: &[&str] = &[
     "doma-print",
     "doma-printers",
     "doma-profile-service",
+    "doma-project",
+    "doma-push-check",
+    "doma-question",
     "doma-radio-keeper",
     "doma-room",
     "doma-room-bring",
+    "doma-script-shell",
     "doma-search",
     "doma-services",
     "doma-session-manager",
@@ -52,6 +75,7 @@ pub const PROGRAMS: &[&str] = &[
     "doma-solitaire",
     "doma-splash",
     "doma-start-words",
+    "doma-starts",
     "doma-taskbar",
     "doma-tasks",
     "doma-terminal",
@@ -62,7 +86,12 @@ pub const PROGRAMS: &[&str] = &[
     "doma-vm-init",
     "doma-watcher",
     "doma-welcome",
+    "git-credential-doma",
+    "libdoma_sudo_gate.so",
 ];
+
+/// The one that is no program: `sudo` loads it into itself (`crates/sudo-gate`). It has no loader and nowhere to begin.
+pub const LIBRARY: &str = "libdoma_sudo_gate.so";
 
 // The ordinary development profile keeps the project's compiler choices
 // and the warm incremental directory. Remove symbols on the build machine,
@@ -83,19 +112,29 @@ pub const PROFILE: &[(&str, &str)] = &[
 /// Apply the exceptions to every shipped build, including app-only patches.
 pub fn build_arguments() -> Vec<String> {
     let mut args: Vec<_> = [
+        "age",
+        "argon2",
+        "blake2",
         "doma-archives",
         "filtra_kernels",
         "half",
         "hpke",
         "image",
         "jxl-color",
+        "jxl-grid",
         "jxl-modular",
+        "jxl-render",
+        "keccak",
         "ml-kem",
         "moxcms",
         "oo7",
         "poly1305",
         "resvg",
+        "salsa20",
+        "scrypt",
+        "sha2",
         "sha3",
+        "shake",
         "tiny-skia",
         "x-wing",
         "zip",
@@ -110,7 +149,10 @@ pub fn build_arguments() -> Vec<String> {
 pub fn arguments(include_try: bool) -> Vec<String> {
     let mut args = build_arguments();
     args.push("--workspace".into());
-    args.extend(PROGRAMS.iter().map(|name| format!("--bin={name}")));
+    // Cargo can't name one library, so it makes those of all packages. The programs need nearly all of them anyway.
+    args.push("--lib".into());
+    let programs = PROGRAMS.iter().filter(|name| **name != LIBRARY);
+    args.extend(programs.map(|name| format!("--bin={name}")));
     if include_try {
         args.push("--bin=doma-try".into());
     }

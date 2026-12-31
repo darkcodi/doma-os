@@ -1,0 +1,97 @@
+# On some days, everything that looks after the owner speaks in the same minute: what was put away at the start, a known hole and keys
+# in files. Meanwhile a build script wants the SSH keys. One balloon follows the other, none is lost, and each still does what its button says.
+schema = 1
+title = "Four balloons about security come one after the other"
+fixture = "loose-keys"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+set -e
+doma-fake starts --boot
+mkdir -p ~/.config/systemd/user ~/Projects/bus ~/.local/state/doma/lookout ~/list
+printf '[Service]\nExecStart=true\n' >~/.config/systemd/user/nix-update.service
+doma-fake starts --boot
+printf '[[package]]\nname = "zbus"\nversion = "6.8.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n' >~/Projects/bus/Cargo.lock
+printf '%s' '{"id": "RUSTSEC-2026-0740", "published": "2026-12-29T12:00:00Z",
+  "summary": "One message can cut a program off from D-Bus or use up its memory", "affected": [{
+  "package": {"ecosystem": "crates.io", "name": "zbus"},
+  "ranges": [{"type": "SEMVER", "events": [{"introduced": "6.0.0-0"}, {"fixed": "6.10.0"}]}]}]}' >~/list/1.json
+tar -czf ~/.local/state/doma/lookout/rustsec.tar.gz -C ~ list
+touch ~/.local/state/doma/lookout/rustsec.tag
+doma-starts tell
+DOMA_KNOWN_HOLES=http://127.0.0.1:1/ doma-lookout holes --now
+mkdir -p ~/.ssh ~/bin
+mkfifo ~/open
+echo secret >~/.ssh/id_ed25519
+cp "$(command -v doma-fake)" ~/bin/backup
+doma-fake guard-wish wait ssh-keys
+! ~/bin/backup guard-wish open ~/.ssh/id_ed25519
+doma-lookout keys --now
+# Allow… is only there for as long as somebody can get it.
+read -r line <~/open
+''']
+
+[[step]]
+do = "wait"
+target = { role = "button", name = "Allow" }
+until = { disabled = false }
+timeout-ms = 60000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Allow" }
+
+[[step]]
+do = "wait"
+target = { role = "button", name = "Ignore this one" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Ignore this one" }
+
+[[step]]
+do = "wait"
+target = { name = "Refused: your SSH keys" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Allow…" }
+
+# In the first moment, nothing can be clicked there.
+[[step]]
+do = "wait"
+target = { id = "question.deny" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "question.deny" }
+
+[[step]]
+do = "wait"
+target = { name = "2 keys lie in your files" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Show" }
+
+[[expect]]
+do = "wait"
+target = { id = "keys.sum" }
+until = { name = "Doma found 2 keys that every program can read." }
+timeout-ms = 30000
+
+[[expect]]
+do = "file"
+path = "~/.config/systemd/user/nix-update.service"
+contains = "ExecStart=true"
+timeout-ms = 20000
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", "doma holes --offline | grep -i ignore"]

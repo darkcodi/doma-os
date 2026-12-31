@@ -159,8 +159,7 @@ fn request(secrets: &Secrets, computer: &str, code: &str) -> Result<doma_secrets
             .filter(char::is_ascii_digit)
             .collect::<String>()
     };
-    let mut asking = secrets.asking().map_err(failure)?;
-    asking.retain(|asking| asking.computer == computer);
+    let asking = secrets.asking_as(computer).map_err(failure)?;
     if asking.is_empty() {
         return Err(Failure::not_found(format!(
             "{computer} doesn't ask to read your secrets any more."
@@ -182,6 +181,21 @@ pub fn decline(here: Here, computer: &str, code: &str) -> Result<Renewed> {
     let secrets = open(here)?;
     let request = request(&secrets, computer, code)?;
     secrets.decline(&request).map_err(failure)
+}
+
+/// The 24 words that a window sends. Over the bus comes only where it says them, because every program of the owner hears what goes over that
+/// bus. **Whoever has them opens everything,** so a crash leaves no copy of this program from now on.
+pub fn read_words(from: OwnedFd) -> Result<Zeroizing<Vec<u8>>> {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+    let quietly = Rlimit {
+        current: Some(1),
+        maximum: Some(1),
+    };
+    if let Err(error) = setrlimit(Resource::Core, quietly) {
+        tracing::warn!("A crash would leave a copy of the words: {error}");
+    }
+    doma_keys::aside::hear(read(from)?)
+        .map_err(|error| Failure::refused(format!("The words didn't arrive: {error}.")))
 }
 
 fn recovery_key(words: &[u8]) -> Result<RecoveryKey> {
@@ -236,6 +250,7 @@ pub fn open_files(here: Here) -> Result<Vec<String>> {
     for path in secrets.files().map_err(failure)? {
         match secrets.open_file(&here.places.home, &path, Replace::Never) {
             Ok(doma_secrets::Opened::Differs) => differ.push(path),
+            Ok(doma_secrets::Opened::Written) => crate::written::note(&path),
             Ok(_) => {}
             // One that can't be opened yet is no reason to leave out the others.
             Err(error) => tracing::warn!("{path} stays closed: {error}"),
@@ -315,6 +330,9 @@ pub fn key_holder(here: Here) -> Box<dyn KeyHolder + Send + Sync> {
         }
         fn merge_keys(&self, base: &str, here: &str, there: &str) -> Option<String> {
             doma_secrets::merge_keys(base, here, there).ok()
+        }
+        fn is_usable(&self, keys: &str) -> bool {
+            doma_secrets::is_usable(keys)
         }
         fn open(&self, encrypted: &[u8]) -> Option<Vec<u8>> {
             // The path is only for a message that nobody sees.

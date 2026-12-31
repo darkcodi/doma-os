@@ -5,6 +5,7 @@ use std::{
     collections::HashMap,
     io,
     path::PathBuf,
+    rc::Rc,
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -18,6 +19,7 @@ use alacritty_terminal::{
     vte::ansi::{Processor, StdSyncHandler},
 };
 use doma_toolkit::{CellRow, KeyPress, Mods};
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 
 use crate::{
     colors::Palette,
@@ -28,7 +30,8 @@ use crate::{
     mouse,
     screen::{self, Light, Over, Shown},
     settings::Settings,
-    shell::{Inside, Order, Room, Shell},
+    shell::{self, Inside, Order, Room, Shell},
+    who::{Facts, Seen, Who},
     words,
 };
 
@@ -100,6 +103,12 @@ pub struct Session {
     title: RefCell<Option<(String, Option<String>)>>,
     /// What is in front there, and in which folder.
     front: RefCell<(Option<String>, Option<PathBuf>)>,
+    facts: Rc<Facts>,
+    /// Whether that is root or on another computer. Nobody, if the person doesn't want to know.
+    who: RefCell<Seen>,
+    marks: Cell<bool>,
+    /// How often somebody has looked since `sudo` began to wait for the password. 0 if it doesn't.
+    pub waited: Cell<u32>,
     /// It rang, and nobody has looked since.
     pub rang: Cell<bool>,
     pub search: RefCell<Option<Search>>,
@@ -115,6 +124,7 @@ impl Session {
         order: &Order,
         settings: &Settings,
         palette: &Palette,
+        facts: Rc<Facts>,
         call: impl Fn(Call) + Send + Sync + 'static,
     ) -> io::Result<Session> {
         // The window says how large it is before anything is drawn.
@@ -147,6 +157,10 @@ impl Session {
             over: Cell::new(false),
             title: RefCell::default(),
             front: RefCell::default(),
+            facts,
+            who: RefCell::default(),
+            marks: Cell::new(settings.marks),
+            waited: Cell::new(0),
             rang: Cell::new(false),
             search: RefCell::default(),
             link: RefCell::default(),
@@ -162,6 +176,9 @@ impl Session {
         *self.colors.lock().unwrap_or_else(PoisonError::into_inner) =
             screen::answers(palette.clone());
         self.term.lock().set_options(settings.for_emulation());
+        if self.marks.replace(settings.marks) != settings.marks {
+            self.look_inside();
+        }
     }
 
     // --- Looking ----------------------------------------------------------------------------------------------------
@@ -365,13 +382,38 @@ impl Session {
         self.look_inside();
     }
 
-    /// Asks the kernel what is in front, for the name of the tab. True if that is something else than before.
-    pub fn look_inside(&self) -> bool {
-        let front = (self.inside.busy_with(), self.inside.folder());
-        let mut old = self.front.borrow_mut();
-        let differs = *old != front;
-        *old = front;
-        differs
+    /// Asks the kernel what is in front, for the name and the mark of the tab.
+    pub fn look_inside(&self) {
+        self.front
+            .replace((self.inside.busy_with(), self.inside.folder()));
+        let seen = match self.marks.get() {
+            true => self.inside.who(&self.facts),
+            false => Seen::default(),
+        };
+        let old = self.who.replace(seen.clone());
+        if old.until != seen.until {
+            // Whoever ends without a word is noticed, too, and without asking again and again.
+            let process = seen.until.and_then(Pid::from_raw);
+            let process = process.and_then(|pid| pidfd_open(pid, PidfdFlags::NONBLOCK).ok());
+            self.way.watch(process);
+        }
+    }
+
+    /// What is watched has ended, and the next one may have the same number.
+    pub fn is_gone(&self) {
+        self.who.borrow_mut().until = None;
+    }
+
+    /// `sudo` or one like it waits for the password.
+    pub fn asks(&self) -> bool {
+        self.who.borrow().asks
+    }
+
+    pub fn who(&self) -> Who {
+        match self.is_over() {
+            true => Who::Person,
+            false => self.who.borrow().who.clone(),
+        }
     }
 
     /// The number of its shell, or of what it was opened for.
@@ -416,6 +458,12 @@ impl Session {
     pub fn name(&self) -> String {
         if let Some(given) = self.given.as_ref().filter(|_| self.is_over()) {
             return given.clone();
+        }
+        match self.who() {
+            Who::Root(None) => return "root".into(),
+            Who::Root(Some(program)) => return format!("root: {program}"),
+            Who::Away(computer) => return computer,
+            Who::Person => {}
         }
         let front = self.front.borrow();
         if let Some((title, by)) = &*self.title.borrow()
@@ -570,13 +618,22 @@ impl Session {
             });
     }
 
-    /// Whether this text could do something in there that nobody has seen: it has several lines or signs that nobody sees,
-    /// and the program would take each line for a command.
-    pub fn needs_question(&self, text: &str) -> bool {
+    /// Whether the program in there takes each line of a paste for something that was typed, and runs it at once.
+    pub fn runs_each_line(&self) -> bool {
         !self.mode().contains(TermMode::BRACKETED_PASTE)
-            && text
-                .chars()
-                .any(|sign| sign != '\t' && !words::is_plain(sign))
+    }
+
+    /// Whether a shell gets what is pasted. An editor or Claude Code only takes it as a text.
+    pub fn feeds_shell(&self) -> bool {
+        if self.runs_each_line() {
+            return true;
+        }
+        let Some(name) = self.inside.busy_with() else {
+            return true;
+        };
+        // Behind `ssh`, something that fills the screen is no shell.
+        let fills = self.mode().contains(TermMode::ALT_SCREEN);
+        shell::leads_to_shell(&name) && (!fills || shell::is_many(&name))
     }
 
     /// The link at this place, if there is one.

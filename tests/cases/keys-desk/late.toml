@@ -1,0 +1,45 @@
+# docs/DOMA_KEYS.md, "The same as 1Password": a login that was made on the phone a moment ago comes into the list that is open already.
+schema = 1
+title = "A login from the phone comes into the open list"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["notepad"]
+wait-ready = true
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish list-late; do :; done"]
+
+[[step]]
+do = "wait"
+target = { window = "keys-list", id = "keys-desk.looks" }
+until = { name = "Looking in 1Password..." }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "keys-list", id = "keys-desk.row.2" }
+until = { name = "sam-phone" }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "keys-list", id = "keys-desk.looks" }
+until = { name = "From 1Password:" }
+
+# Whoever goes on typing closes it.
+[[step]]
+do = "type"
+text = "a"
+
+[[expect]]
+do = "wait"
+target = { window = "keys-list", id = "keys-desk.site" }
+until = { gone = true }
+timeout-ms = 5000

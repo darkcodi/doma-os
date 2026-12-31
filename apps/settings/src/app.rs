@@ -4,10 +4,6 @@ use crate::frame::{Frame, Msg};
 use crate::page::{self, AnyPage, Wish};
 use crate::pages::display;
 use crate::pages::power::Power;
-use crate::pages::users::{
-    Users,
-    recovery::{RECOVERY, Step},
-};
 use crate::panel::{self, ITEMS, Opens, State, Typed, Where};
 use crate::places;
 use crate::service::Service;
@@ -98,6 +94,7 @@ impl ControlPanel {
                 Wish::Block(work) => cx.work(work),
                 Wish::After(time, message) => cx.after(time, message),
                 Wish::Copy(text) => cx.copy(text),
+                Wish::CopyPrivate(text) => cx.copy_private(&text),
                 Wish::Focus { window, id } => cx.focus(window, id),
                 Wish::Raise(window) => cx.raise(window),
                 Wish::Menu { window, id } => cx.open_menu(window, id),
@@ -513,15 +510,6 @@ impl App for ControlPanel {
             self.state.front = event.window.clone();
         }
         match (event.id.as_str(), &event.what) {
-            (crate::view::recovery::COPY, What::Activate) if event.window == RECOVERY => {
-                if let Some(Step::Words { words }) = self
-                    .frame
-                    .page::<Users>()
-                    .and_then(|page| page.recovery.step())
-                {
-                    cx.copy_private(words);
-                }
-            }
             (parts::CHANGES, What::Activate) => self.follow(Opens::App("changes"), cx),
             ("settings.about", What::Activate) => self.follow(Opens::App("about"), cx),
             (parts::TRY_AGAIN, What::Activate) => {

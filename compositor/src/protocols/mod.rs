@@ -46,7 +46,7 @@ use smithay::{
     },
 };
 
-use crate::{clients::is_part, state::State};
+use crate::{clients::may_look, state::State};
 
 /// Smithay's state for every protocol that is always there.
 #[derive(Debug)]
@@ -87,8 +87,8 @@ impl Protocols {
             output_manager: OutputManagerState::new_with_xdg_output::<State>(display),
             data_device: DataDeviceState::new::<State>(display),
             primary_selection: PrimarySelectionState::new::<State>(display),
-            // Only for Doma's own parts. An app could read whatever anybody copies.
-            data_control: DataControlState::new::<State, _>(display, None, is_part),
+            // Only for real parts of Doma, whichever door a program takes. An app could read whatever anybody copies.
+            data_control: DataControlState::new::<State, _>(display, None, may_look),
             helpers: clipboard::Helpers::new(),
             paste: paste::Paste::default(),
             drag: None,

@@ -50,7 +50,7 @@ Three processes make it (`services/room/src/lib.rs`): `doma-room run` outside, a
 - **The Nix store** has only what the app needs, as Nix knows it, and what every app needs of the system, such as fonts and graphics drivers (`store.rs`). The list is kept in `~/.cache/doma/closures`.
 - **Paths are the same as outside.** Home has its usual path, with two things put together: the app's own home, `~/.local/share/doma/rooms/<id>/home`, and the owner's folders, which are [asked for](#files). `.config`, `.cache` and the other folders with a dot are the app's own, and nothing stands between it and them.
 - **`/etc` and the environment** have what is on a short list, and nothing else (`etc.rs`). The computer is called `doma` in every room, and has another machine ID in each.
-- **The message bus** goes through `xdg-dbus-proxy`. The list in `bus.rs` has the portal, balloons, the tray, and keeping the screen on. Doma's services, systemd and the passwords of other apps aren't there.
+- **The message bus** goes through `xdg-dbus-proxy`. The list in `bus.rs` has the portal, balloons, the tray, and keeping the screen on. Doma's services, systemd and the passwords of other apps aren't there. For its own passwords, an app asks the portal for a key (`Secret`), which is another one for each room and which [Doma Keys](DOMA_KEYS.md) keeps.
 - **The kernel** refuses what no app needs (`seccomp.rs`), about as strictly as Flatpak. Namespaces stay, because browsers and Electron apps make sandboxes of their own with them.
 - **Devices:** the drawing half of the graphics card. `/dev/video*` only if **Camera** is on **Yes** at the start.
 

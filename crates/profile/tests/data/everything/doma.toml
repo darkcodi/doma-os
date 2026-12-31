@@ -164,6 +164,19 @@ name = "Café"
 [changes]
 automatic = true
 
+[security]
+known-holes = false
+keys-in-files = false
+nothing-by-itself = false
+ask-for-root = false
+keys-in-pushes = false
+new-projects = false
+doma-keys = false
+
+[keys]
+firefox = false
+close-with-screen = false
+
 [software.flathub]
 "org.gimp.GIMP" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
@@ -205,7 +218,7 @@ settings = { shape = "list", show-each-battery = false }
 printers = { shape = "details" }
 updates = { details = true }
 software = { only-installed = true }
-terminal = { ground = "black", size = 15, cursor = "line", blinks = true, kept = 20000 }
+terminal = { ground = "black", size = 15, cursor = "line", blinks = true, kept = 20000, marks = false, checks-paste = false }
 notepad = { wrap = true, even = true, size = 18, status = false }
 services = { system = true, columns = { widths = { name = 60.0 } } }
 tasks = { tab = "startup", speed = "high", more = ["user"], off = [{ open = "calculator" }] }

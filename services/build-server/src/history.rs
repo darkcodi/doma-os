@@ -43,6 +43,13 @@ pub struct Record {
     pub project_key: String,
     pub branch: String,
     pub commit: String,
+    /// Who started it, such as `Claude Code`, or `you` if the owner typed it. Only in the reports of the computer where that was.
+    /// `doma hit` tells it when a package turns out to be bad.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    /// Where that was, for the same purpose. The other computer never gets to know it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
     pub client: String,
     pub server: String,
     /// Local jobs and incoming builds share one computer. Outgoing jobs

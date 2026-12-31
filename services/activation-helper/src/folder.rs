@@ -50,9 +50,10 @@ fn digest(bytes: &[u8]) -> bool {
     bytes.len() == 64 && bytes.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn linux(header: &[u8], length: u64) -> bool {
+fn linux(name: &str, header: &[u8], length: u64) -> bool {
     // ELF64, little endian, Linux or System V, x86-64. Check the executable
     // header and the extent of its program headers without loading anything.
+    // Only a library has nowhere to begin.
     let word = |i| u16::from_le_bytes([header[i], header[i + 1]]);
     let offset = u64::from_le_bytes(header[32..40].try_into().unwrap());
     let count = word(56);
@@ -61,7 +62,7 @@ fn linux(header: &[u8], length: u64) -> bool {
         && matches!(word(16), 2 | 3)
         && word(18) == 62
         && header[20..24] == 1u32.to_le_bytes()
-        && header[24..32] != [0; 8]
+        && (header[24..32] != [0; 8] || name == recipe::LIBRARY)
         && word(52) == 64
         && word(54) == 56
         && count > 0
@@ -111,7 +112,7 @@ async fn receive(mut wire: impl AsyncRead + Unpin, staged: &Path) -> Result<()> 
             let count = left.min(buffer.len() as u64) as usize;
             let bytes = &mut buffer[..count];
             wire.read_exact(bytes).await.map_err(failed)?;
-            if left == entry.size && !linux(bytes, left) {
+            if left == entry.size && !linux(name, bytes, left) {
                 return Err(invalid());
             }
             hash.update(&*bytes);
@@ -233,7 +234,7 @@ pub fn installed(places: &Places, flake: &Path, platform: &str, server: bool) ->
             let size = file.metadata().map_err(failed)?.len();
             left = left.checked_sub(size).ok_or_else(invalid)?;
             file.read_exact_at(&mut header, 0).map_err(failed)?;
-            if !linux(&header, size) {
+            if !linux(name, &header, size) {
                 return Err(invalid());
             }
             files::copy_new(&source, &staged.join(name))?;
@@ -397,7 +398,11 @@ mod tests {
             if i == 24 {
                 broken[i] = 0;
             }
-            assert!(!linux(&broken, broken.len() as u64), "{i}");
+            assert!(!linux("doma", &broken, broken.len() as u64), "{i}");
+            assert_eq!(
+                linux(recipe::LIBRARY, &broken, broken.len() as u64),
+                i == 24
+            );
         }
         let tmp = tempfile::tempdir().unwrap();
         let flake = tmp.path().join("flake");

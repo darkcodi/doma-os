@@ -3,13 +3,16 @@
 use crate::cipher::{self, Closed};
 use crate::content::{Copy, copy};
 use crate::disk::{Found, Over};
-use crate::key::{self, Own, Public, Role};
+use crate::key::{Own, Public, Role};
 use crate::keys::{Entry, Keys, check_computer};
+use crate::pair::MOST_QUESTIONS;
 use crate::place::Place;
 use crate::trust::{self, Belief, Doubt, Memory};
 use crate::{Error, Reason, RecoveryKey, Result, Secrets};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use sha2::{Digest, Sha256};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufReader, Seek};
 use std::os::unix::fs::MetadataExt;
@@ -92,13 +95,21 @@ impl Secrets {
     pub(crate) fn book(&self) -> Result<Book> {
         let keys = Keys::load(&self.root)?;
         let me = &self.me.public;
-        let belief = match Memory::load(&self.state, &self.memory_name)? {
+        let belief = match self.private.memory()? {
             None if keys.computers.values().any(|entry| entry.is(me)) => trust::forgotten(&keys),
-            memory => trust::judge(&keys, &memory.unwrap_or_default(), me),
+            memory => {
+                let memory = memory.unwrap_or_default();
+                match self.is_pair() && !memory.knows_somebody() {
+                    true => Belief::nobody(&keys, &memory),
+                    false => trust::judge(&keys, &memory, me),
+                }
+            }
         };
         // For a computer that isn't one of the readers, the list says nothing about whom to trust.
         if belief.allowed {
-            self.remember(belief.memory())?;
+            // With a full disk, everything still opens. Whoever changes the list has to write this down first ([`Secrets::save`]), and the next
+            // look at it finds the same.
+            let _ = self.remember(belief.memory());
         }
         Ok(Book { keys, belief })
     }
@@ -117,7 +128,7 @@ impl Secrets {
 
     /// The keys that were removed, as far as this computer remembers.
     fn removed(&self) -> Result<BTreeSet<String>> {
-        let memory = Memory::load(&self.state, &self.memory_name)?;
+        let memory = self.private.memory()?;
         Ok(memory.unwrap_or_default().removed)
     }
 
@@ -125,7 +136,7 @@ impl Secrets {
         // Whether this computer itself is on the list is for the list to say. Otherwise a line that somebody added by
         // mistake would lock it out for good, even after the line is gone again.
         memory.removed.remove(&self.me.public.fingerprint());
-        memory.save(&self.state, &self.memory_name)
+        self.private.keep_memory(&memory)
     }
 
     /// The same, but only if this computer can read the secrets. `what` is what the owner wants to open.
@@ -163,7 +174,7 @@ impl Secrets {
         Ok(match book.keys.asking.iter().find(|(_, e)| e.is(me)) {
             Some((name, _)) => Access::Asking {
                 computer: name.clone(),
-                code: self.code().to_owned(),
+                code: self.code_of(&book.keys, name, me),
             },
             None => Access::NotAsked,
         })
@@ -208,7 +219,7 @@ impl Secrets {
             notices.push(format!(
                 "{} is missing. It says which computers this one trusts, so Doma opens no secrets before you type in \
                  your recovery key.",
-                self.state.path_of(&self.memory_name).display()
+                self.private.memory_name()
             ));
         }
         let locked = self.locked_here(&belief)?;
@@ -222,11 +233,23 @@ impl Secrets {
                 crate::describe(first)
             ));
         }
-        for name in belief.unreadable {
+        if belief.allowed && belief.doubts.len() > MOST_QUESTIONS {
             notices.push(format!(
-                "secrets/keys.toml has an entry that can't be read: {}. Doma ignores it.",
-                name.escape_debug()
+                "secrets/keys.toml has questions from {} computers. Somebody else may have written them. If yours isn't \
+                 among those that you see, bring back an earlier version of the file, and ask again there.",
+                belief.doubts.len()
             ));
+        }
+        if let Some((first, others)) = belief.unreadable.split_first() {
+            let first: String = first.escape_debug().take(63).collect();
+            notices.push(match others.len() {
+                0 => format!(
+                    "secrets/keys.toml has an entry that can't be read: {first}. Doma ignores it."
+                ),
+                n => format!(
+                    "secrets/keys.toml has entries that can't be read: {first} and {n} more. Doma ignores them."
+                ),
+            });
         }
         let id = belief
             .recovery
@@ -293,7 +316,7 @@ impl Secrets {
         keys.save(&self.root)?;
         Ok(Asking {
             computer: computer.to_owned(),
-            code: self.code().to_owned(),
+            code: self.code_of(&keys, computer, me),
             public_key: me.key.clone(),
             signer: me.signer.clone(),
             reason: Reason::New,
@@ -302,7 +325,7 @@ impl Secrets {
 
     fn renew_key(&mut self) -> Result<()> {
         let new = Own::generate();
-        key::write(&self.key_path, &new, Over::Anything)?;
+        self.private.keep_key(&new)?;
         self.me = new;
         self.my_code = OnceLock::new();
         Ok(())
@@ -321,26 +344,78 @@ impl Secrets {
     ///
     /// Each code takes a noticeable moment, on purpose. Don't call this while something waits for it.
     pub fn asking(&self) -> Result<Vec<Asking>> {
+        self.asking_since(|_| 0)
+    }
+
+    /// The same for whoever knows when each question came, by its number in [`Secrets::who_asks`]. A few of the newest come first, because the owner
+    /// sits at a computer that has just asked.
+    pub fn asking_since(&self, came: impl Fn(&str) -> u64) -> Result<Vec<Asking>> {
         let book = self.book()?;
         if !book.belief.allowed {
             return Ok(Vec::new());
         }
-        Ok(book
-            .belief
+        let first = self.in_order(&book.belief.doubts, came);
+        Ok(self.questions(&book.keys, first.into_iter().take(MOST_QUESTIONS)))
+    }
+
+    /// A number for each question that there is, also for those that nobody gets to see.
+    pub fn who_asks(&self) -> Result<BTreeSet<String>> {
+        let belief = self.book()?.belief;
+        let doubts = belief.doubts.iter().filter(|_| belief.allowed);
+        Ok(doubts.map(number_of).collect())
+    }
+
+    /// The questions about this name, with their codes. There are two at most, so however many others are on the list, none of them is left out.
+    pub fn asking_as(&self, computer: &str) -> Result<Vec<Asking>> {
+        let Book { keys, mut belief } = self.book()?;
+        belief
             .doubts
-            .iter()
-            .map(|doubt| Asking {
-                computer: doubt.computer.clone(),
-                code: doubt.public.code(),
-                public_key: doubt.public.key.clone(),
-                signer: doubt.public.signer.clone(),
-                reason: doubt.reason,
-            })
-            .collect())
+            .retain(|doubt| belief.allowed && doubt.computer == computer);
+        Ok(self.questions(&keys, belief.doubts.iter()))
+    }
+
+    fn questions<'a>(&self, keys: &Keys, doubts: impl Iterator<Item = &'a Doubt>) -> Vec<Asking> {
+        let ask = |doubt: &Doubt| Asking {
+            computer: doubt.computer.clone(),
+            code: self.code_of(keys, &doubt.computer, &doubt.public),
+            public_key: doubt.public.key.clone(),
+            signer: doubt.public.signer.clone(),
+            reason: doubt.reason,
+        };
+        doubts.map(ask).collect()
+    }
+
+    /// Whoever can write to the repository can ask as often as they like, and nothing on the list says which question is a real one. So those about a
+    /// computer that this one knows come first, and what was turned away before comes last. In between are a few of the newest, so those that were
+    /// there before hide nothing. After them, only this computer can say who is next. Otherwise a few well-chosen names or keys, or a few new ones
+    /// each time, would always hide the real one.
+    fn in_order<'a>(&self, doubts: &'a [Doubt], came: impl Fn(&str) -> u64) -> Vec<&'a Doubt> {
+        let own = self
+            .me
+            .sign_bytes(b"os.doma secrets, order of the questions, 1");
+        let secret = |doubt: &Doubt| {
+            let about = format!("{own}\n{}\n{}", doubt.computer, doubt.public.fingerprint());
+            <[u8; 32]>::from(Sha256::digest(about))
+        };
+        let is_new = |doubt: &&Doubt| matches!(doubt.reason, Reason::New | Reason::NobodyVouches);
+        let mut newest: Vec<&Doubt> = doubts.iter().filter(is_new).collect();
+        newest.sort_by_cached_key(|doubt| (Reverse(came(&number_of(doubt))), secret(doubt)));
+        newest.truncate(MOST_QUESTIONS / 2);
+        let mut order: Vec<&Doubt> = doubts.iter().collect();
+        order.sort_by_cached_key(|doubt| {
+            let rank = match doubt.reason {
+                Reason::SameName | Reason::KeyChanged => 0,
+                Reason::New | Reason::NobodyVouches => 1,
+                Reason::RemovedBefore => 2,
+            };
+            let place = newest.iter().position(|new| new == doubt);
+            (rank, place.unwrap_or(newest.len()), secret(doubt))
+        });
+        order
     }
 
     /// The request the owner has looked at, if it is still the same.
-    fn find<'a>(&self, belief: &'a Belief, asking: &Asking) -> Result<&'a Doubt> {
+    fn find<'a>(&self, keys: &Keys, belief: &'a Belief, asking: &Asking) -> Result<&'a Doubt> {
         belief
             .doubts
             .iter()
@@ -348,7 +423,7 @@ impl Secrets {
                 doubt.computer == asking.computer
                     && doubt.public.key == asking.public_key
                     && doubt.public.signer == asking.signer
-                    && doubt.public.code() == asking.code
+                    && self.code_of(keys, &doubt.computer, &doubt.public) == asking.code
             })
             .ok_or_else(|| {
                 if belief.doubts.iter().any(|d| d.computer == asking.computer) {
@@ -371,7 +446,7 @@ impl Secrets {
             mut keys,
             mut belief,
         } = self.allowed("your secrets")?;
-        let public = self.find(&belief, asking)?.public.clone();
+        let public = self.find(&keys, &belief, asking)?.public.clone();
         let name = asking.computer.as_str();
         if self.name(&belief).as_deref() == Some(name) {
             return Err(Error::Other(format!(
@@ -387,7 +462,7 @@ impl Secrets {
         .filter(|old| *old != public)
         {
             keys.removed.insert(old.fingerprint());
-            belief.removed.insert(old.fingerprint());
+            belief.turn_out(&old);
         }
         // The owner has the last word, also about a computer that was removed once.
         keys.removed.remove(&public.fingerprint());
@@ -408,7 +483,7 @@ impl Secrets {
             mut keys,
             mut belief,
         } = self.allowed("your secrets")?;
-        let doubt = self.find(&belief, asking)?.clone();
+        let doubt = self.find(&keys, &belief, asking)?.clone();
         keys.asking.retain(|_, entry| !entry.is(&doubt.public));
         keys.computers.retain(|_, entry| !entry.is(&doubt.public));
         // Somebody may have put this entry in the place of a good one. Put that back.
@@ -424,7 +499,7 @@ impl Secrets {
             .any(|known| *known == doubt.public)
         {
             keys.removed.insert(doubt.public.fingerprint());
-            belief.removed.insert(doubt.public.fingerprint());
+            belief.turn_out(&doubt.public);
         }
         self.change(keys, belief, &[&self.me])
     }
@@ -441,18 +516,18 @@ impl Secrets {
         } = self.allowed("your secrets")?;
         let listed = keys.computers.remove(computer);
         let known = belief.computers.remove(computer);
-        let gone: BTreeSet<String> = listed
+        let mut gone: Vec<Public> = listed
             .and_then(|entry| entry.public())
             .into_iter()
             .chain(known)
-            // Unless the same key is there under another name as well.
-            .filter(|public| !belief.computers.values().any(|other| other == public))
-            .map(|public| public.fingerprint())
             .collect();
+        // Unless the same key is there under another name as well.
+        gone.retain(|public| !belief.computers.values().any(|other| other == public));
+        gone.iter().for_each(|public| belief.turn_out(public));
+        let gone: BTreeSet<String> = gone.iter().map(Public::fingerprint).collect();
         // Before anything is encrypted again.
         let could_read = self.read_by(&gone, computer)?;
-        keys.removed.extend(gone.iter().cloned());
-        belief.removed.extend(gone);
+        keys.removed.extend(gone);
         belief.doubts.retain(|doubt| doubt.computer != computer);
         belief.allowed = self.name(&belief).is_some();
         Ok(Renewed {
@@ -579,6 +654,9 @@ impl Secrets {
             others.extend(belief.computers.clone());
         }
 
+        let mut memory = belief.memory();
+        memory.removed.remove(&recovery.public.fingerprint());
+
         let me = self.me.public.clone();
         let already = self.name(&belief);
         let name = already.as_deref().unwrap_or(computer);
@@ -586,6 +664,7 @@ impl Secrets {
             && old != me
         {
             keys.removed.insert(old.fingerprint());
+            memory.removed.insert(old.fingerprint());
         }
         // One key, one name.
         keys.computers
@@ -594,12 +673,9 @@ impl Secrets {
         keys.asking.retain(|_, entry| !entry.is(&me));
         trust::vouch_for(&mut keys, &others, recovery);
 
-        let mut memory = if belief.allowed {
-            belief.memory()
-        } else {
-            Memory::default()
-        };
-        memory.removed = removed.union(&keys.removed).cloned().collect();
+        if !belief.allowed {
+            memory.computers = BTreeMap::new();
+        }
         memory.recovery = Some(Entry::new(&recovery.public));
         let belief = trust::judge(&keys, &memory, &me);
         trust::vouch_for_all(&mut keys, &belief, &self.me);
@@ -638,7 +714,7 @@ impl Secrets {
         .filter(|old| old != new)
         {
             keys.removed.insert(old.fingerprint());
-            belief.removed.insert(old.fingerprint());
+            belief.turn_out(&old);
         }
         belief.recovery = Some(new.clone());
         belief.recovery_replaced = true;
@@ -707,6 +783,52 @@ impl Secrets {
         };
         entry.proofs.insert(by.vouch(Role::Computer, name, public));
         keys.computers.insert(name.to_owned(), entry);
+    }
+
+    /// What another list adds to the one here, see [`add_keys`](crate::add_keys). If it has another key for a name, that one counts only if
+    /// somebody vouches for it whom this computer trusts: the computer was installed again, or another one has taken its place. Nobody
+    /// takes the place of this computer.
+    ///
+    /// Nothing gets in that nobody has signed, and a question that isn't there any more is over.
+    pub fn with_added(&self, theirs: &str) -> Result<String> {
+        let Book { keys: ours, belief } = self.book()?;
+        let there = Keys::parse_from_others(theirs)?;
+        let mut both = Keys::parse(&crate::add_keys(&ours.text()?, theirs)?)?;
+        let memory = belief.memory();
+        both.asking
+            .retain(|name, _| there.asking.contains_key(name));
+        for (name, entry) in there.computers {
+            let (Some(old), Some(new)) = (
+                both.computers.get(&name).and_then(Entry::public),
+                entry.public(),
+            ) else {
+                continue;
+            };
+            if old == new || old == self.me.public || belief.is_removed(&new) {
+                continue;
+            }
+            let mut tried = both.clone();
+            tried.removed.insert(old.fingerprint());
+            tried.computers.insert(name.clone(), entry);
+            let believed = trust::judge(&tried, &memory, &self.me.public);
+            if believed.computers.get(&name) == Some(&new) {
+                both = tried;
+            }
+        }
+        let belief = trust::judge(&both, &memory, &self.me.public);
+        trust::only_signed(&mut both, &ours, &belief);
+        both.text()
+    }
+
+    /// Only the question of this computer, out of a list with it.
+    pub fn own_question(&self, list: &str) -> Result<String> {
+        let mut asking = Keys::parse(list)?.asking;
+        asking.retain(|_, entry| entry.is(&self.me.public));
+        let keys = Keys {
+            asking,
+            ..Keys::default()
+        };
+        keys.text()
     }
 
     /// Finishes a change to the list. Signs whatever a computer that trusts only this one couldn't check otherwise.
@@ -881,5 +1003,60 @@ impl Belief {
         };
         readers.push(self.recovery.clone()?);
         Some(readers)
+    }
+}
+
+/// The same computer with another key is another question.
+fn number_of(doubt: &Doubt) -> String {
+    let about = format!("{}\n{}", doubt.computer, doubt.public.fingerprint());
+    hex::encode(&Sha256::digest(about)[..8])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::InMemory;
+    use std::sync::Arc;
+
+    fn doubt(computer: String, reason: Reason) -> Doubt {
+        let public = Own::generate().public;
+        Doubt {
+            computer,
+            public,
+            reason,
+            asks: true,
+        }
+    }
+
+    /// Eight false questions were enough to hide each real one, on every computer, by names that come first.
+    #[test]
+    fn nobody_else_can_say_which_questions_come_first() {
+        let mut doubts: Vec<Doubt> = (0..8)
+            .map(|at| doubt(format!("a{at}"), Reason::New))
+            .collect();
+        doubts.push(doubt("new-laptop".into(), Reason::New));
+        let mut shown = 0;
+        for _ in 0..64 {
+            let root = tempfile::tempdir().unwrap();
+            let one = Secrets::open_with(root.path(), Arc::new(InMemory::default())).unwrap();
+            let order = one.in_order(&doubts, |_| 0);
+            assert_eq!(order, one.in_order(&doubts, |_| 0), "the same each time");
+            let first = &order[..MOST_QUESTIONS];
+            shown += usize::from(first.iter().any(|doubt| doubt.computer == "new-laptop"));
+        }
+        // Eight of nine on average.
+        assert!(shown > 32, "{shown} of 64");
+
+        doubts.push(doubt("b".into(), Reason::RemovedBefore));
+        doubts.push(doubt("z".into(), Reason::SameName));
+        let root = tempfile::tempdir().unwrap();
+        let one = Secrets::open_with(root.path(), Arc::new(InMemory::default())).unwrap();
+        let order = one.in_order(&doubts, |_| 0);
+        assert_eq!((&*order[0].computer, &*order[10].computer), ("z", "b"));
+        // Neither of these ranks changes with the time, and the newest one of the others is the next.
+        let last = number_of(&doubts[3]);
+        let order = one.in_order(&doubts, |number| u64::from(number == last));
+        let names = [0, 1, 10].map(|at| &*order[at].computer);
+        assert_eq!(names, ["z", "a3", "b"]);
     }
 }

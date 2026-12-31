@@ -19,22 +19,19 @@ fn change(old: &str, new: &str) {
     machine().wait_until_tty_matches(1, "status 0");
 }
 
-/// Waits until oo7 hands out what an app has saved. It opens its files with the password of the sign-in.
-fn mail_opens() {
-    let look_up = as_owner("timeout 20 secret-tool lookup account mail");
-    machine().wait_until_succeeds_within(format!(r#"test "$({look_up})" = sesame"#), SOON);
+/// Doma Keys has the passwords of apps, and the password of the sign-in opens it. Waits until it has, so many times since the start.
+fn keys_are_open(times: usize) {
+    wait_until(SOON, "Doma Keys doesn't open", || {
+        let said = journal("doma-keys.service");
+        said.matches("Signed in: Open").count() >= times
+    });
 }
 
 pub fn test() {
     machine().start();
     started();
-    // Every profile keeps it. The passwords of apps are in there.
-    amber("mkdir -p .local/share");
-    keep("~/.local/share");
     sign_in_at_the_terminal("amber");
-    machine().succeed(as_owner(
-        "printf sesame | timeout 20 secret-tool store --label=Mail account mail",
-    ));
+    keys_are_open(1);
     let on_disk = || machine().succeed(format!("cat {HASH}"));
     let old = on_disk();
 
@@ -52,7 +49,7 @@ pub fn test() {
     cut_the_power();
     sign_in_at_the_terminal("amber");
     // The disk has neither of the two, so they still belong together.
-    mail_opens();
+    keys_are_open(1);
 
     subtest("The second time, the disk has it, and the new one opens what apps have saved");
     change("amber", NEW);
@@ -63,5 +60,5 @@ pub fn test() {
     // The greeter has cleared the terminal, and asks again.
     machine().wait_until_fails_within("grep -qa 'status 0' /dev/vcs1", SOON);
     sign_in_at_the_terminal(NEW);
-    mail_opens();
+    keys_are_open(2);
 }

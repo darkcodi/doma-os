@@ -6,7 +6,7 @@
 use crate::cancel::Cancel;
 use crate::error::{Error, Result, at, at_os};
 use crate::git::{Output, without_passwords};
-use crate::repository::{Options, Repository, Turn, refs};
+use crate::repository::{BeforePush, Options, Outgoing, Repository, Turn, refs};
 use crate::step::Step;
 use crate::tree::Id;
 use doma_bus::types::{IncomingFrom, SharedFile};
@@ -24,16 +24,22 @@ pub enum Pushed {
 
 /// An address that Git can use, and the name of the server for messages.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Address<'a> {
-    whole: &'a str,
+pub(crate) struct Address<'a> {
+    pub(crate) whole: &'a str,
     host: String,
     ssh: bool,
+}
+
+impl Address<'_> {
+    pub(crate) fn host(&self) -> &str {
+        &self.host
+    }
 }
 
 /// What Git may speak. Everything else would start another program.
 const PROTOCOLS: &str = "https:http:ssh:git:file";
 
-fn parse(address: &str) -> Result<Address<'_>> {
+pub(crate) fn parse(address: &str) -> Result<Address<'_>> {
     let bad = || Error::BadAddress(without_passwords(address));
     if address.is_empty() || address.starts_with('-') || address.chars().any(char::is_control) {
         return Err(bad());
@@ -93,7 +99,11 @@ fn ssh_command(options: &Options) -> String {
     let path = |path: &std::path::Path| quoted(&path.to_string_lossy().replace('%', "%%"));
     let mut command = quoted(&options.ssh.to_string_lossy());
     if let Some(key) = &options.key {
-        command.push_str(&format!(" -i {} -o IdentitiesOnly=yes", path(key)));
+        // No agent: Doma Keys would ask the owner, who may not be there.
+        command.push_str(&format!(
+            " -i {} -o IdentitiesOnly=yes -o IdentityAgent=none",
+            path(key)
+        ));
     }
     if let Some(known) = &options.known_hosts {
         let known = known.to_string_lossy().replace('%', "%%");
@@ -125,7 +135,12 @@ fn ssh_command(options: &Options) -> String {
 }
 
 /// What went wrong with the network, in words that help.
-fn explain(repository: &Repository, doing: &str, address: &Address, output: &Output) -> Error {
+pub(crate) fn explain(
+    repository: &Repository,
+    doing: &str,
+    address: &Address,
+    output: &Output,
+) -> Error {
     let host = address.host.clone();
     let says = |words: &[&str]| words.iter().any(|word| output.said.contains(word));
     if says(&[
@@ -183,7 +198,7 @@ impl Repository {
         Ok(lock)
     }
 
-    fn on_the_network<'a>(
+    pub(crate) fn on_the_network<'a>(
         &'a self,
         doing: &'a str,
         address: &Address,
@@ -304,14 +319,15 @@ impl Repository {
     ) -> Result<Pushed> {
         const DOING: &str = "push your versions";
         let address = parse(address)?;
-        let (head, branch, versions) = {
+        let (head, there, branch, versions) = {
             let turn = self.turn()?;
             let Some(head) = turn.head()? else {
                 return Ok(Pushed::Done { versions: 0 });
             };
-            let there = turn.there()?.map(|id| format!("^{id}"));
+            let there = turn.there()?;
+            let known_there = there.as_ref().map(|id| format!("^{id}"));
             let mut range = vec![head.as_str()];
-            range.extend(there.as_deref());
+            range.extend(known_there.as_deref());
             let outgoing = turn.log(&range, &[])?;
             if let Some(known) = known {
                 if outgoing.is_empty() {
@@ -329,10 +345,27 @@ impl Repository {
             }
             (
                 head,
+                there,
                 turn.branch()?,
                 u32::try_from(outgoing.len()).unwrap_or(u32::MAX),
             )
         };
+        // It can ask somebody, so nothing else waits for it.
+        if let Some(BeforePush(check)) = self.options.before_push.as_ref().filter(|_| versions > 0)
+        {
+            check(&Outgoing {
+                git: &self.options.git,
+                folder: &self.git.dir,
+                address: address.whole,
+                newest: head.as_str(),
+                there: there.as_ref().map(|id| id.as_str()),
+                cancel,
+            })
+            .map_err(Error::Held)?;
+            if cancel.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+        }
         let _network = self.network()?;
         let output = self
             .on_the_network(DOING, &address, cancel)?
@@ -456,7 +489,7 @@ impl Repository {
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Where a browser would find the same repository.
-fn web_address(address: &str, parsed: &Address) -> Option<String> {
+pub(crate) fn web_address(address: &str, parsed: &Address) -> Option<String> {
     if parsed.host.starts_with('/') || parsed.host.is_empty() {
         return None;
     }

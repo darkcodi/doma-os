@@ -129,6 +129,20 @@ impl Server {
         self.send(id, &ToProgram::Done(Done::new(request, answer)));
     }
 
+    /// Expects a number back from the process at the other end, together with one end of a connection. **Look at that process before this,** see
+    /// [`crate::sight`].
+    pub fn expect_proof(&mut self, id: ProgramId) -> io::Result<String> {
+        let gone = || io::Error::from(io::ErrorKind::NotConnected);
+        let Program { link, pid } = self.programs.get_mut(&id).ok_or_else(gone)?;
+        link.expect_proof(i32::try_from(*pid).map_err(io::Error::other)?)
+    }
+
+    /// For [`ToCompositor::Proven`]: the connection that came with it. `None` if somebody else has sent it, or the number is wrong. Only once.
+    pub fn proven(&mut self, id: ProgramId) -> Option<UnixStream> {
+        let own = self.programs.get_mut(&id)?.link.handed()?;
+        Some(own.into())
+    }
+
     /// Ends a connection. [`ServerEvent::Gone`] still comes.
     pub fn hang_up(&mut self, id: ProgramId) {
         if let Some(Program { link, .. }) = self.programs.get_mut(&id) {

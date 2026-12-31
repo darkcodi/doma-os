@@ -232,7 +232,11 @@ fn push_checks_each_archive_at_the_pushed_commit_without_nix() {
     assert!(pc.calls().is_empty());
     pc.write(PIN, "uncommitted changes");
     assert!(pre_push(&packed, "main").status.success());
-    for (file, name) in [("retained", "doma"), ("changed", "doma-activation-helper")] {
+    // The first one in each list.
+    for (file, name) in [
+        ("retained", recipe::PROGRAMS[0]),
+        ("changed", "doma-activation-helper"),
+    ] {
         let path = pc.0.path().join(file);
         let original = fs::read_to_string(path).unwrap();
         for (field, bad) in [
@@ -303,4 +307,41 @@ fn only_an_explicit_legacy_tag_checks_the_permanent_nix_cache() {
         &format!("NarHash: sha256:bad\nURL: {}.nar.zst\n", "a".repeat(64)),
     );
     pc.check("--commit v0.1.0", false);
+}
+
+/// `nix/package.nix` makes a program of each file in `src/bin`, named as the file, and of what is on the list in `Cargo.toml`. Cargo goes by that
+/// list, and by `src/main.rs`.
+#[test]
+fn a_file_in_src_bin_has_the_name_of_its_program() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut seen = 0;
+    for folder in ["apps", "crates", "services"] {
+        for package in fs::read_dir(root.join(folder)).unwrap() {
+            let folder = package.unwrap().path();
+            let file = folder.join("Cargo.toml");
+            let text = fs::read_to_string(&file).unwrap();
+            let manifest: toml::Table = text.parse().unwrap();
+            let programs = manifest.get("bin").and_then(toml::Value::as_array);
+            // Cargo adds `src/main.rs` to a list that doesn't have it, and the package would go without.
+            if let Some(programs) = programs.filter(|_| folder.join("src/main.rs").exists()) {
+                let own = &manifest["package"]["name"];
+                let has_main = programs.iter().any(|program| match program.get("path") {
+                    Some(path) => path.as_str() == Some("src/main.rs"),
+                    None => program.get("name") == Some(own),
+                });
+                assert!(has_main, "{}", file.display());
+            }
+            for program in programs.into_iter().flatten() {
+                let Some(path) = program.get("path").and_then(toml::Value::as_str) else {
+                    continue;
+                };
+                if let Some(own) = path.strip_prefix("src/bin/") {
+                    let name = own.trim_end_matches("/main.rs").trim_end_matches(".rs");
+                    assert_eq!(Some(name), program["name"].as_str(), "{}", file.display());
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 0);
 }

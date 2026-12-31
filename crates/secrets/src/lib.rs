@@ -90,6 +90,7 @@
 //!
 //! - **A computer that has just been let in** knows nothing but the list. It trusts whoever signed its entry, so somebody
 //!   who controls the repository at that moment can pretend to be your other computer. The recovery key rules that out.
+//!   Doma Keys does, too: there both sides show a code for both, see `pair.rs`.
 //!   Either way, it can't know about a removal that somebody has erased from the list. The computers that were there
 //!   before do.
 //! - **Removing a computer doesn't take back what it has read.** Change those passwords.
@@ -122,28 +123,36 @@ mod compare;
 mod computers;
 mod content;
 mod disk;
+mod drawer;
 mod error;
 mod key;
 mod keys;
+mod pair;
 mod place;
 mod recovery;
+mod sign;
+pub mod stops;
 mod trust;
 
 pub use agenix::{AGENIX_LIST, ForAgenix};
+pub use cipher::readers_of;
 pub use compare::{Changed, Merged, Version, What};
 pub use computers::{Access, Asking, Renewed};
 pub use content::{Opened, Replace, Secret};
 pub use disk::is_leftover;
+pub use drawer::{COMPUTER, Drawer, InMemory, TRUSTS, forget_damaged};
 pub use error::{Error, Result};
-pub use keys::merge_keys;
+pub use keys::{add_keys, is_usable, merge_keys};
 pub use place::{For, describe, is_secret};
 pub use recovery::RecoveryKey;
+pub use sign::{Circle, GitKey, names_on};
 pub use trust::Reason;
 
 use disk::Folder;
+use drawer::Private;
 use key::Own;
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 use trust::Memory;
 
 /// The secrets of one profile repository, as this computer sees them.
@@ -152,14 +161,11 @@ use trust::Memory;
 /// it can stay open while files change. Open it again if the folder of the repository itself was replaced.
 pub struct Secrets {
     root: Folder,
-    /// The folder with this computer's key.
-    state: Folder,
-    key_path: PathBuf,
-    /// The name of the file with the trusted keys, next to the key.
-    memory_name: String,
+    private: Private,
     me: Own,
     /// Its code, once somebody has asked for it.
     my_code: OnceLock<String>,
+    codes: pair::Codes,
 }
 
 impl std::fmt::Debug for Secrets {
@@ -196,11 +202,27 @@ impl Secrets {
         let (state, name) = key::split(key)?;
         Ok(Secrets {
             root: folder,
-            state,
-            key_path: key.to_owned(),
-            memory_name: memory(&name),
+            private: Private::Files {
+                state,
+                key: key.to_owned(),
+                memory: memory(&name),
+            },
             me,
             my_code: OnceLock::new(),
+            codes: pair::Codes::default(),
+        })
+    }
+
+    /// The same with the key of this computer in a [`Drawer`] and not in a file.
+    pub fn open_with(root: &Path, drawer: Arc<dyn Drawer>) -> Result<Secrets> {
+        let root = Folder::open(root)?;
+        let (private, me) = Private::in_drawer(drawer)?;
+        Ok(Secrets {
+            root,
+            private,
+            me,
+            my_code: OnceLock::new(),
+            codes: pair::Codes::default(),
         })
     }
 }

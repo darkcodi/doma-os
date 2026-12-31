@@ -1,0 +1,18 @@
+<!doctype html><title>Two steps, without a form and without a new page</title><script src="/remote.js"></script>
+<div id="app"><input id="user" autocomplete="username webauthn"><button id="next">Next</button></div>
+<script>
+  // As React does it: the page has its own way to notice a change of `value`.
+  const watch = (field, changed) => {
+    const real = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    let known = "";
+    Object.defineProperty(field, "value", { get() { return real.get.call(this); }, set(value) { known = value; real.set.call(this, value); } });
+    field.addEventListener("input", () => { if (field.value !== known) { known = field.value; changed(known); } });
+  };
+  const state = window.state = {};
+  watch(user, (value) => state.user = value);
+  next.onclick = () => {
+    app.innerHTML = '<input id="password" type="password"><button id="go">Sign in</button>';
+    watch(password, (value) => state.password = value);
+    go.onclick = () => { app.innerHTML = "Welcome"; };
+  };
+</script>

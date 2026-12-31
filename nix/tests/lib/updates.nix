@@ -37,6 +37,8 @@ let
         package = doma;
         # Only needed to work out another version.
         sources = lib.mkForce [ ];
+        # The test switches as a program of the owner's, and nobody sits there who could click (`nix/vm-tests.nix`).
+        guard.asksForRoot = false;
       };
     };
   # Only a version for the disk of a computer, so nobody has to make a disk for it.

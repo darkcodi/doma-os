@@ -280,6 +280,7 @@ impl Desk<'_> {
             app: String::new(),
             title: String::new(),
             bounds: rect(listed.place),
+            shadow: None,
             title_bar: Rect::default(),
             active: has_keyboard,
             visible: true,
@@ -297,6 +298,7 @@ impl Desk<'_> {
             What::Window(info) => Window {
                 app: info.app.to_string(),
                 title: info.title.to_string(),
+                shadow: None,
                 title_bar: rect(from_rect(info.title_bar)),
                 // Search can have the keyboard while a window stays the active one for its app.
                 active: has_keyboard || (info.active && focus.is_none() && !covered),

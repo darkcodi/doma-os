@@ -327,3 +327,92 @@ fn services_leads_to_the_lines_of_one_service() {
     app.wait();
     assert!(!app.has("events.only-service"));
 }
+
+#[test]
+fn what_was_refused_has_a_list_of_its_own() {
+    let mut app = open();
+    app.click("events.log.protected-files");
+    app.wait();
+    assert_eq!(status(&app), "5 events");
+    let first = app.node("events.line.0");
+    assert_eq!(first.name, "build-script-build ~/.ssh/id_ed25519");
+    assert_eq!(first.value.as_deref(), Some("Refused 12 times"));
+    assert!(words(&first).contains("A build script of the project shop"));
+    let allowed = app.node("events.allowed").name;
+    // The clock of this window isn't that of the made-up lines.
+    let ends = "everything that Claude Code in shop starts may open your SSH keys.";
+    assert!(
+        allowed.starts_with("Until ") && allowed.ends_with(ends),
+        "{allowed}"
+    );
+    picture(&mut app, "protected-files");
+    app.double_click("events.line.3");
+    let facts = words(&app.node("events.facts"));
+    assert!(
+        facts.contains("runs with code from ~/miniconda3/lib"),
+        "{facts}"
+    );
+    picture(&mut app, "protected-files-properties");
+    app.press("Escape");
+    // Many of these bring no balloon, so they can be allowed from here, as long as the guard knows them.
+    assert!(!app.has("events.allow"));
+    app.double_click("events.line.1");
+    assert!(words(&app.node("events.facts")).contains("cat"));
+    picture(&mut app, "protected-files-allow");
+    app.click("events.allow");
+    app.wait();
+    app.press("Escape");
+    app.click("events.log.as-root");
+    app.wait();
+    assert_eq!(status(&app), "9 events");
+    // The balloon leads here.
+    app.call(&["doma:events/protected-files"]);
+    app.wait();
+    assert_eq!(status(&app), "5 events");
+}
+
+#[test]
+fn what_has_become_root_has_a_list_of_its_own() {
+    let mut app = open();
+    app.click("events.log.as-root");
+    app.wait();
+    assert_eq!(status(&app), "9 events");
+    let first = app.node("events.line.0");
+    assert_eq!(first.name, "systemctl restart tailscaled");
+    assert_eq!(first.value.as_deref(), Some("Allowed once"));
+    assert!(words(&first).contains("Claude Code in doma-os"));
+    assert!(words(&first).contains("14:02"), "today needs no day");
+    let typed = app.node("events.line.3");
+    assert!(words(&typed).contains("You") && typed.value.as_deref() == Some("Typed"));
+    picture(&mut app, "as-root");
+
+    // The other way round, and back.
+    app.click("events.list.column.time");
+    assert_eq!(app.node("events.line.0").name, "fwupdmgr update");
+    app.click("events.list.column.time");
+
+    app.double_click("events.line.1");
+    let facts = words(&app.node("events.facts"));
+    assert!(
+        facts.contains("Codex in shop") && facts.contains("codex › bash › sudo"),
+        "{facts}"
+    );
+    assert!(app.node("events.above").disabled || !app.node("events.below").disabled);
+    app.click("events.below");
+    assert!(words(&app.node("events.facts")).contains("Claude Code"));
+    picture(&mut app, "as-root-properties");
+    app.press("Escape");
+
+    app.click("events.filter");
+    search(&mut app, "codex");
+    app.press("Return");
+    assert_eq!(status(&app), "4 events");
+    app.click("events.log.system");
+    app.wait();
+    assert!(
+        status(&app).starts_with("500 events"),
+        "the filter was for the other list"
+    );
+    // Nobody finds only this list the next time, because the profile remembers a log.
+    assert_eq!(app.preferences()["log"], "system");
+}

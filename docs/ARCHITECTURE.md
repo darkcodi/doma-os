@@ -50,9 +50,12 @@ flowchart TB
 | Folder helper | Root | Moves and mounts kept folders. Checks every path, because the list comes from a file you can edit |
 | Radio keeper | Root | Remembers which radios are off, whoever has turned them off, and turns them off again at the next start |
 | Start words | Root | Says while the computer starts what everything waits for, if that takes long |
+| Look at what starts by itself (`doma-starts`) | Root | Puts away [what nobody has declared](SECURITY.md#nothing-starts-by-itself), at the start of the computer and before the sign-in |
+| Guard | Root | Decides [who else becomes root](SECURITY.md#becoming-root) and has a window ask you, whose program is a user of its own. Gives the kernel the list of your [protected files](PROTECTED_FILES.md) |
+| Doma Keys (`doma-keys-service`) | Its own system user | Keeps [everything secret](DOMA_KEYS.md), and is the only one that opens an entry. [Its other parts](DOMA_KEYS.md#the-parts) are small programs with one job each |
 | Login service, which is [greetd](https://sr.ht/~kennylevinsen/greetd/) | Root | Checks a sign-in from the greeter and starts your session |
 
-Five pieces run as root. Each has one job and no window of its own.
+Seven pieces run as root. Each has one job and no window of its own.
 
 Doma has its own compositor, session manager, greeter, lock screen, taskbar, notifications and core apps, all written in Rust. The compositor is built on [Smithay](https://github.com/Smithay/smithay), and the interface is drawn with [a toolkit of Doma's own](#the-toolkit).
 
@@ -123,7 +126,7 @@ Third-party apps run through Wayland and XWayland. Browsers, editors and chat ap
 | Notifications | Doma's balloons, through the [standard interface](https://specifications.freedesktop.org/notification-spec/latest/) |
 | A way to keep the computer awake | Four of them, see [When nobody is there](#when-nobody-is-there) |
 | A tray icon | A place in the tray, through [StatusNotifierItem](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/) |
-| Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/). [oo7](https://github.com/linux-credentials/oo7) provides one without GNOME or KDE. Doma uses it until [Doma Keys](SECURITY_OPTIONS.md#f-doma-keys) is built and replaces it. An app in a room can't reach it, because it has the passwords of all apps |
+| Somewhere to store passwords | A [Secret Service](https://specifications.freedesktop.org/secret-service/latest/), which [Doma Keys](DOMA_KEYS.md#sign-in-lock-sign-out) answers. An app gets what it has saved itself, and another one asks you. An app in a room can't reach it. It gets one key from the portal, with which it seals its passwords in its own folder. Apps made for Flatpak know that way. Chromium 159 fetches the key and doesn't seal its cookies with it yet, and apps that only know libsecret don't ask for it. Both keep their passwords as before, in their own folder. Apps in Electron, such as Signal, know only the names of other desktops, so outside of a room Doma starts them with `--password-store=gnome-libsecret`. In a terminal you add that yourself. Without it, Signal says that its keyring is another one, and loses nothing |
 | An input method, for languages such as Japanese | The Wayland protocols that existing input methods use |
 
 **1Password copies through a second Wayland connection.** Doma recognizes the executable beside the system package’s launcher and checks that the connection and the window with the keyboard belong to the same running process. For an app behind the proxy, only a proxy started by the session manager from an installed system can vouch for that process. An older proxy can still vouch for windows it kept open across an update. An X11 window or a helper in another process does not qualify.
@@ -619,8 +622,9 @@ If the running session manager is too old for this, or the new one can't go on, 
 | 2 | [Doma's menu](DESIGN.md#before-the-start), `EFI/doma/menu.efi`. It shows a picture for one second, and the versions if somebody presses `Space` | The firmware goes on with systemd-boot, which comes right after it on the list |
 | 3 | systemd-boot. It starts the system that was chosen or the newest one, and counts the starts of a new one | The next system, see [When something fails](#when-something-fails) |
 | 4 | The kernel, and the [unlock screen](DESIGN.md#unlocking-the-disk) | |
-| 5 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
-| 6 | The greeter | The next system, as in step 3 |
+| 5 | `doma-starts-boot.service`. It [puts away](SECURITY.md#nothing-starts-by-itself) what would start by itself from the home folder and that nobody has declared | Nothing waits for it for more than 25 seconds. Nothing is put away then, and Control Panel says so |
+| 6 | `doma-arrival.service`. It goes to [the version that was chosen](#from-the-menu-before-the-start), and moves the link to its apps | Nothing waits for it for more than 25 seconds. The profile and the apps stay as they are |
+| 7 | The greeter | The next system, as in step 3 |
 
 **Doma's menu decides nothing.** It tells systemd-boot which system to start, for this one start, and systemd-boot does the rest as it does without the menu. The menu loads systemd-boot before it draws anything, so there is always something to hand over to.
 
@@ -728,6 +732,8 @@ The NixOS and Home Manager modules come with the Doma build and never from a pro
 | A new compositor doesn't start | The previous one is started again, with the same windows |
 | A display layout is unusable | The previous layout returns without any input |
 | Power is lost while a folder is being kept | Every file is complete, in the kept folder or in the previous root |
+| Power is lost while something is put away | It is in its place or in `~/.local/state/doma/put-away`, and complete. The next start finishes |
+| The list of what may start is broken | It begins anew, and everything that is there counts as allowed. The broken one stays beside it |
 | The profile was edited by hand | Doma picks up the edit and never overwrites it |
 | The profile can't be read at sign-in | The session starts with the copy recorded in the running generation, and says so. The apps stay as they are |
 | The permission service crashes | No app ends, and none may do more than before. The next one goes on with the apps that run |

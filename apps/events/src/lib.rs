@@ -7,10 +7,12 @@
 //! | [`journal`] | Asks `journalctl` for one page after the other |
 //! | [`rows`] | What the list shows: the same line many times in a row is one row |
 //! | [`help`] | The text for whoever helps, and what is left out of it |
+//! | [`as_root`] | **As root** and **Protected files**: what the guard has written down |
 //! | [`app`], [`view`] | What the windows know and do, and how they look |
 //! | [`pretend`] | A made-up journal, which a virtual screen shows in place of the real one |
 
 pub mod app;
+pub mod as_root;
 pub mod help;
 pub mod journal;
 pub mod known;

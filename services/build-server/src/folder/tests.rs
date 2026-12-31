@@ -49,7 +49,7 @@ fn server(state: &State) -> Result<Service> {
             artifacts.push(Artifact {
                 relative,
                 source: None,
-                executable: true,
+                executable: name != recipe::LIBRARY,
                 debug_assertions: Some(false),
             });
             units.push(Unit {
@@ -435,6 +435,9 @@ fn folder_cargo_rejects_stale_debug_missing_and_linked_outputs() -> Result<()> {
     artifact.debug_assertions = Some(false);
     fs::set_permissions(dir.join("doma"), fs::Permissions::from_mode(0o755))?;
     check(std::slice::from_ref(&artifact))?;
+    artifact.executable = false;
+    assert!(check(std::slice::from_ref(&artifact)).is_err());
+    artifact.executable = true;
     fs::remove_file(dir.join("doma"))?;
     assert!(check(std::slice::from_ref(&artifact)).is_err());
     symlink("/etc/passwd", dir.join("doma"))?;

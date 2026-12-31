@@ -12,6 +12,8 @@ assert (manifestFile == null) != (folder == null);
 let
   inherit (pkgs) lib;
   firmware = "doma-boot-menu.efi";
+  # What `sudo` loads into itself. The recipe of the build server calls it `LIBRARY`.
+  gate = "libdoma_sudo_gate.so";
   local = folder != null;
   wanted = names ++ [ firmware ] ++ lib.optional (!local && lib.hasSuffix ".0" version) "doma-try";
   manifest = import ./manifest.nix {
@@ -127,6 +129,11 @@ let
               }
               export pam=${lib.getLib pkgs.pam}/lib
               ${builtins.readFile ./runtime.sh}
+            ''
+            + lib.optionalString (program == gate) ''
+              mkdir "$out/lib"
+              mv "$file" "$out/lib/$program"
+              rmdir "$out/bin"
             ''
         )
       );

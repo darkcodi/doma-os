@@ -191,6 +191,10 @@ pub struct Visit {
     /// That it needs a restart, and why, as a sentence. For [`Reach::Restart`].
     #[serde(default)]
     pub restart: Option<String>,
+    /// This computer has Doma Keys, and that version is from before it or has it turned off. Programs then look for their keys in files
+    /// that are gone by now.
+    #[serde(default)]
+    pub leaves_doma_keys: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -903,6 +907,57 @@ impl GitAuthor {
         }
         None
     }
+}
+
+/// What starts by itself from the home folder, and what was put away (`services/starts`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Starts {
+    /// Nobody looks if this is off.
+    pub on: bool,
+    /// Nobody could look at the last start of the computer.
+    pub trouble: bool,
+    pub away: Vec<Start>,
+    pub allowed: Vec<Start>,
+}
+
+/// One thing for people. It can be more than one file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Start {
+    pub ids: Vec<String>,
+    /// `nix-update.service`, `A hook of Claude Code`
+    pub name: String,
+    /// `A service`
+    pub about: String,
+    /// Where it belongs, with `~`. For reading.
+    pub path: String,
+    /// Where it is now.
+    pub file: Option<String>,
+    /// So many other files belong to it.
+    pub more: u32,
+    /// It was changed, and isn't new.
+    pub changed: bool,
+    /// When it was put away or allowed, RFC 3339.
+    pub when: String,
+    /// It is still in its place, and this is why.
+    pub failed: Option<String>,
+    /// Who has allowed it: `before`, `owner` or `doma`.
+    pub by: String,
+}
+
+/// A balloon about it. The words come from root, so that no program can put others beside the button.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct StartsNews {
+    pub title: String,
+    pub text: String,
+    /// The words of the button that leads to the list.
+    pub show: String,
+    /// What it is about.
+    pub ids: Vec<String>,
+    /// What a click on **Allow** allows. Empty if one click would be about more than one thing.
+    pub allow: Vec<String>,
 }
 
 /// The Doma source on disk compared with what was built. Missing Git history never means zero changes.

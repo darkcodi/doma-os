@@ -11,6 +11,14 @@ use std::{fs, iter};
 /// to be there.
 const POLKIT: &str = "nix/modules/session.nix";
 
+/// The other one: the add-on of Doma Keys, because Firefox takes add-ons in nothing else, and the pages that it is tried on, with the
+/// script that lets Doma look into them. The owner allows it in these two folders and not beside them. Python and all the rest stay out
+/// of them, too.
+const WITH_JAVASCRIPT: [&str; 2] = [
+    "services/keys-firefox/addon/",
+    "services/keys-firefox/examples/",
+];
+
 /// These examples.
 const HERE: &str = "crates/fakes/tests/only_rust.rs";
 
@@ -71,13 +79,17 @@ fn files(root: &Path) -> Vec<String> {
 /// What is wrong with a file, and in which line.
 fn problems<'a>(name: &'a str, text: &'a str) -> impl Iterator<Item = (usize, &'static str)> + 'a {
     let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
-    let whole = ENDINGS.contains(&ending).then_some((1, "another language"));
+    let may = WITH_JAVASCRIPT
+        .iter()
+        .any(|folder| name.starts_with(folder));
+    let is_another = ENDINGS.contains(&ending) && !(may && ending == "js");
+    let whole = is_another.then_some((1, "another language"));
     let mut rules = usize::from(name == POLKIT);
     let in_lines = text.lines().zip(1..).filter_map(move |(line, number)| {
         let what = match ending {
             _ if starts(line) => "starts Python or JavaScript",
-            _ if has_a_handler(line) => "JavaScript in a page",
-            "html" | "htm" | "svg" if has_a_script(line) => "a script in a page",
+            _ if !may && has_a_handler(line) => "JavaScript in a page",
+            "html" | "htm" | "svg" if !may && has_a_script(line) => "a script in a page",
             "nix" if line.contains("testScript") => {
                 "a test in Python: `test` and crates/machines/src/tests take its place"
             }
@@ -187,6 +199,31 @@ fn it_is_found_wherever_it_hides() {
         ("nix/a.nix", "polkit.addRule(function(action, subject) {"),
     ] {
         assert_eq!(found(name, text), 1, "{name}: {text}");
+    }
+    // The add-on and its pages, and nothing beside them.
+    for folder in WITH_JAVASCRIPT {
+        for (name, text) in [
+            ("a.js", "let a = 1"),
+            ("pages/a.html", "<script>a()</script>"),
+            ("pages/a.html", "<p onclick=\"a()\">"),
+        ] {
+            assert_eq!(found(&format!("{folder}{name}"), text), 0, "{name}");
+            let folder = folder.trim_end_matches('/');
+            for other in [
+                format!("{folder}-{name}"),
+                format!("services/keys-firefox/{name}"),
+            ] {
+                assert_eq!(found(&other, text), 1, "{other}: {text}");
+            }
+        }
+        for (name, text) in [
+            ("a.py", ""),
+            ("a.ts", ""),
+            ("a.sh", "node a.js"),
+            ("a.nix", "  path = [ pkgs.nodejs ];"),
+        ] {
+            assert_eq!(found(&format!("{folder}{name}"), text), 1, "{name}: {text}");
+        }
     }
     let rule = "polkit.addRule(function (action, subject) {\n";
     assert_eq!(found(POLKIT, rule), 0);

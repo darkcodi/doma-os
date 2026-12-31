@@ -198,6 +198,8 @@ pub enum Format {
     FileKind,
     /// Which version of an app from Flathub: the checksum that names it there.
     Commit,
+    /// A version of a Rust package, as Cargo writes it: `zbus@6.10.0`.
+    CrateVersion,
     /// An app by the ID of its desktop file, without `.desktop`, or one of Doma's own.
     Opener,
     /// A service of systemd, without `.service`.
@@ -724,6 +726,19 @@ fn current() -> Schema {
         system("keyboard.show-layout", Live, Kind::Switch).starts_as(keys.show_layout),
         // Links in the set of apps. Some apps need a build all the same: `activation_of` knows which.
         system("software.apps", Live, list(text(Format::App))),
+        // `nix/modules/packages.nix` tells the package tools. Zero turns it off.
+        system("packages.minimum-days", Rebuild, integer(0, 365))
+            .starts_as(crate::Packages::default().minimum_days)
+            .sensitive(),
+        // The launcher of Cargo reads them when it needs them, so they need no build.
+        system(
+            "packages.exceptions",
+            Live,
+            Kind::Map {
+                keys: Format::CrateVersion,
+                of: Box::new(text(Format::Line)),
+            },
+        ),
         // Beside the set of apps. The profile service gets them.
         system(
             "software.flathub",
@@ -985,6 +1000,32 @@ fn current() -> Schema {
         each("changes.automatic", Kind::Switch, false.into()),
         each("changes.auto-commit", Kind::Switch, true.into()),
         each("changes.auto-push", Kind::Switch, true.into()),
+        system("security.known-holes", Live, Kind::Switch)
+            .starts_as(crate::Security::default().known_holes),
+        system("security.keys-in-files", Live, Kind::Switch)
+            .starts_as(crate::Security::default().keys_in_files),
+        // A part of the system, so that no program can turn it off by changing a file.
+        system("security.nothing-by-itself", Rebuild, Kind::Switch)
+            .starts_as(crate::Security::default().nothing_by_itself)
+            .sensitive(),
+        // `nix/modules/guard.nix` puts it into the system.
+        system("security.ask-for-root", Rebuild, Kind::Switch)
+            .starts_as(crate::Security::default().ask_for_root)
+            .sensitive(),
+        system("security.keys-in-pushes", Live, Kind::Switch)
+            .starts_as(crate::Security::default().keys_in_pushes)
+            .sensitive(),
+        system("security.new-projects", Rebuild, Kind::Switch)
+            .starts_as(crate::Security::default().new_projects)
+            .sensitive(),
+        // `nix/modules/doma-keys.nix` puts these three into the system.
+        system("security.doma-keys", Rebuild, Kind::Switch)
+            .starts_as(crate::Security::default().doma_keys)
+            .sensitive(),
+        system("keys.firefox", Rebuild, Kind::Switch).starts_as(crate::Keys::default().firefox),
+        system("keys.close-with-screen", Rebuild, Kind::Switch)
+            .starts_as(crate::Keys::default().close_with_screen)
+            .sensitive(),
     ]);
 
     let hardware = vec![
@@ -1213,6 +1254,7 @@ impl Format {
                 "a folder of the Start menu such as \"Work\" or \"Work/Drawing\", or \"\" for none"
             }
             Format::Commit => "the commit of an app on Flathub, which has 64 digits",
+            Format::CrateVersion => "a Rust package and its version, such as \"zbus@6.10.0\"",
             Format::FileKind => "a kind of file such as \"text/plain\" or \"image/png\"",
             Format::Opener => "the name of an app such as \"gimp\" or \"org.inkscape.Inkscape\"",
             Format::ServiceName => "the name of a service such as \"docker\"",
@@ -1322,6 +1364,16 @@ impl Format {
                         && only(part, "!#$&-^_.+")
                 };
                 text.len() <= 255 && is_part(group) && is_part(name)
+            }),
+            // Both go on the command line of Cargo.
+            Format::CrateVersion => text.split_once('@').is_some_and(|(name, version)| {
+                name.len() <= 64
+                    && name.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && only(name, "-_")
+                    && version.len() <= 64
+                    && version.starts_with(|c: char| c.is_ascii_digit())
+                    && version.split('.').count() >= 3
+                    && only(version, ".-+")
             }),
             // The same as `doma_units::is_name`. It becomes a name in a NixOS module.
             Format::ServiceName => {
@@ -2265,6 +2317,7 @@ mod tests {
                 "away-on-battery.password",
                 "power.lid",
                 "power-on-battery.lid",
+                "packages.minimum-days",
                 "mail",
                 "build-server",
                 "build-tools",
@@ -2277,6 +2330,12 @@ mod tests {
                 "shortcut",
                 "startup",
                 "account.name",
+                "security.nothing-by-itself",
+                "security.ask-for-root",
+                "security.keys-in-pushes",
+                "security.new-projects",
+                "security.doma-keys",
+                "keys.close-with-screen",
             ]
         );
     }

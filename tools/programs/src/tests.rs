@@ -185,6 +185,13 @@ fn complete_system_reuses_every_unchanged_archive_and_pins_firmware() -> Result<
     for name in linux("1.0.0") {
         fs::copy(dir.join(CALC), bin.join(name))?;
     }
+    // A real library, which every test has loaded.
+    let maps = fs::read_to_string("/proc/self/maps")?;
+    let library = maps
+        .split_whitespace()
+        .find(|word| word.contains("/libgcc_s.so"))
+        .unwrap();
+    let library = fs::read(library)?;
     let mut pe = vec![0; 256];
     pe[..2].copy_from_slice(b"MZ");
     pe[60] = 64;
@@ -216,6 +223,9 @@ fn complete_system_reuses_every_unchanged_archive_and_pins_firmware() -> Result<
     firmware(SHA, b"wrong")?;
     assert!(pack_system(&full).is_err());
     firmware(SHA, &pe)?;
+    // `sudo` can't load a program.
+    assert!(pack_system(&full).is_err());
+    fs::write(bin.join(recipe::LIBRARY), &library)?;
     let pin = pack_system(&full)?;
     assert!(pin.programs.contains_key("doma-try"));
     let first_pin = first.join("programs.json");

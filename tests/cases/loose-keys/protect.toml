@@ -1,0 +1,65 @@
+# docs/DESIGN.md, "Keys in your files": a key that has to stay in its file can be protected there. The guard is the real one. A program that
+# asks it as the kernel would is refused from then on.
+schema = 1
+title = "A password in ~/.netrc is protected, and leaves the list of keys"
+fixture = "loose-keys"
+
+[[step]]
+do = "run"
+command = ["loose-keys", "doma:loose-keys/show"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "loose-keys", id = "keys.sum" }
+until = { name = "Doma found 2 keys that every program can read." }
+timeout-ms = 60000
+
+[[step]]
+do = "click"
+target = { window = "loose-keys", name = "Password" }
+
+[[step]]
+do = "wait"
+target = { window = "loose-keys", id = "keys.protect" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "loose-keys", id = "keys.protect" }
+
+# Nothing is protected before this one.
+[[step]]
+do = "wait"
+target = { id = "settings.protected-files.ok" }
+timeout-ms = 30000
+
+[[step]]
+do = "click"
+target = { id = "settings.protected-files.ok" }
+
+[[expect]]
+do = "wait"
+target = { window = "loose-keys", id = "keys.sum" }
+until = { name = "Doma found a key that every program can read." }
+timeout-ms = 20000
+
+[[expect]]
+do = "wait"
+target = { window = "loose-keys", id = "keys.row.0" }
+until = { value = "~/Projects/shop/.env" }
+timeout-ms = 10000
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", '''
+set -e
+! doma-fake guard-wish open ~/.netrc
+doma-fake guard-wish open ~/Projects/shop/.env | grep SHOP_TOKEN
+# An editor writes a new file and puts it in the place of the old one.
+cp ~/.netrc ~/new
+mv ~/new ~/.netrc
+doma-fake guard-wish wait '~/.netrc'
+until ! doma-fake guard-wish open ~/.netrc >/dev/null; do :; done
+''']

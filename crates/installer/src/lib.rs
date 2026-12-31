@@ -50,6 +50,7 @@ mod identity;
 pub mod image;
 mod installer;
 mod job;
+mod keys;
 pub mod live;
 mod places;
 pub mod plan;
@@ -71,5 +72,6 @@ pub use installer::{
     Account, Confirmed, Desktop, Drive, Installed, Installer, Order, Step, Version, Wanted,
 };
 pub use job::{Job, Progress, Report};
+pub use keys::KeysThere;
 pub use places::{Devices, Owner, Places};
 pub use secret::Secret;

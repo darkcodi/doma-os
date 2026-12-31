@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=os.doma.Starts
+Exec=doma-fake starts

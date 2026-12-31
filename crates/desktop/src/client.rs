@@ -34,6 +34,8 @@ impl ConnectError {
 }
 
 /// What [`Client::dispatch`] found.
+// Nearly every event is a line, so making the others smaller would save nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientEvent {
     /// Never [`ToProgram::Unknown`]. If the line is a question, the program has to answer it, also when it can't do that:
@@ -122,6 +124,11 @@ impl Client {
         Ok(client)
     }
 
+    /// The process at the other end, or the one that has made the socket. The kernel says that.
+    pub fn peer(&self) -> Option<i32> {
+        self.link.as_ref()?.peer()
+    }
+
     /// Sends what is waiting and returns everything that has arrived.
     pub fn dispatch(&mut self) -> Vec<ClientEvent> {
         let Some(link) = &mut self.link else {
@@ -159,6 +166,19 @@ impl Client {
         self.last += 1;
         self.send(&question(self.last));
         self.last
+    }
+
+    /// The same with an open file that travels in the same message, see [`crate::sight`].
+    pub(crate) fn ask_with(
+        &mut self,
+        beside: OwnedFd,
+        question: impl FnOnce(u64) -> ToCompositor,
+    ) -> io::Result<u64> {
+        self.last += 1;
+        let gone = || io::Error::from(io::ErrorKind::NotConnected);
+        let link = self.link.as_mut().ok_or_else(gone)?;
+        link.send_with(&question(self.last), beside)?;
+        Ok(self.last)
     }
 
     /// Answers a question: `Ok(())`, `Ok` with a result such as [`Counts`](crate::Counts), or why not.

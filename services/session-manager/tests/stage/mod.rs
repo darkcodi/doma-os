@@ -1025,6 +1025,10 @@ impl LoginSession {
     fn set_locked_hint(&self, locked: bool) {
         report(&self.tell, "logind", "locked-hint", json!(locked));
     }
+
+    fn set_idle_hint(&self, idle: bool) {
+        report(&self.tell, "logind", "idle-hint", json!(idle));
+    }
 }
 
 struct Timedate {

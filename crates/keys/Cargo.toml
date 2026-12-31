@@ -1,0 +1,34 @@
+[package]
+name = "doma-keys"
+description = "Doma Keys, as its programs talk about it: entries, who may ask for what, messages, and a made-up service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A made-up Doma Keys in memory, with the content of the approved pictures, for tests and virtual screens.
+fake = []
+
+[dependencies]
+# Without the message bus, because small helpers such as the one for Cargo need only the types.
+doma-guard = { path = "../guard", default-features = false }
+base64 = "0.23"
+libc.workspace = true
+# The one-time codes.
+hmac = "0.13"
+jiff.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "rand", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.11"
+sha2.workspace = true
+zeroize = "1.9"
+
+[dev-dependencies]
+doma-keys = { path = ".", features = ["fake"] }
+tempfile.workspace = true

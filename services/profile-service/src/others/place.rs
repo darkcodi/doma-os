@@ -89,6 +89,7 @@ impl Home {
         }
         let draft = Draft::new(&folder, content).map_err(at)?;
         if draft.take(name).map_err(at)? {
+            crate::written::note(path);
             return Ok(Placed::There);
         }
         for number in 1..MOST_NAMES {

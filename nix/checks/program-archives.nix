@@ -245,5 +245,13 @@ pkgs.runCommandLocal "doma-program-archives" { base = original; } ''
     esac
     test "$(patchelf --print-rpath "$file")" = "$libraries:$expected"
   done
+  # What `sudo` loads is a library, and a program can't take its name.
+  program=libdoma_sudo_gate.so
+  file=$PWD/$program
+  install -m600 ${lib.getLib pkgs.stdenv.cc.cc}/lib/libgcc_s.so.1 "$file"
+  (set -euo pipefail; source ${../archives/runtime.sh})
+  test "$(patchelf --print-rpath "$file")" = "$libraries"
+  install -m600 ${pkgs.hello}/bin/hello "$file"
+  if (set -euo pipefail; source ${../archives/runtime.sh}); then echo "Accepted a program" >&2; exit 1; fi
   touch "$out"
 ''

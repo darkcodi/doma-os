@@ -35,7 +35,8 @@ pub(super) fn manifest(
             artifacts.iter().any(|item| {
                 item.relative == relative
                     && item.source.is_none()
-                    && item.executable
+                    // Cargo calls only a program an executable.
+                    && (item.executable || name == recipe::LIBRARY)
                     && item.debug_assertions == Some(false)
             }),
             "Cargo did not produce a system build of {name}."

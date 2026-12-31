@@ -42,7 +42,10 @@ use smithay::{
         allocator::{dmabuf::Dmabuf, gbm::GbmDevice},
         drm::{DrmDeviceFd, DrmEvent, DrmEventMetadata, DrmEventTime, DrmNode},
         egl::{EGLDevice, EGLDisplay},
-        input::{InputEvent, Switch, SwitchState, SwitchToggleEvent},
+        input::{
+            ButtonState, InputEvent, KeyState, KeyboardKeyEvent as _, PointerButtonEvent as _,
+            Switch, SwitchState, SwitchToggleEvent,
+        },
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::pixman::PixmanRenderer,
         session::{
@@ -81,7 +84,7 @@ use super::{Backend, BackendError, Drawing, same};
 use crate::{
     displays::geometry,
     input::{
-        devices::{Devices, Settings},
+        devices::{Devices, Settings, is_made_up},
         translate::{Area, translate},
     },
     options::{Options, Renderer},
@@ -860,6 +863,24 @@ fn is_said_by_the_kernel(event: &KeyboardKeyEvent) -> bool {
     event.key() == WAKEUP && event.device().keyboard_has_key(SPACE) == Ok(false)
 }
 
+/// Whether this could answer a question and comes from a device that a program has made. What was pressed before may still be let go.
+fn answers_by_itself(event: &InputEvent<LibinputInputBackend>) -> bool {
+    let device = match event {
+        InputEvent::Keyboard { event } if event.state() == KeyState::Pressed => event.device(),
+        InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed => {
+            event.device()
+        }
+        InputEvent::PointerMotion { event } => event.device(),
+        InputEvent::PointerMotionAbsolute { event } => event.device(),
+        InputEvent::TouchDown { event } => event.device(),
+        InputEvent::TabletToolTip { event } => event.device(),
+        InputEvent::TabletToolAxis { event } => event.device(),
+        InputEvent::TabletToolProximity { event } => event.device(),
+        _ => return false,
+    };
+    smithay::backend::input::Device::syspath(&device).is_some_and(|place| is_made_up(&place))
+}
+
 /// Something came from a mouse, a keyboard or another device.
 fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) {
     let used = match &event {
@@ -910,7 +931,13 @@ fn happened<W: Way>(state: &mut State, event: InputEvent<LibinputInputBackend>) 
             });
         }
         InputEvent::Keyboard { event } if is_said_by_the_kernel(&event) => {}
+        event if state.is_asking() && answers_by_itself(&event) => {}
+        // Whoever uses a pen or a mouse that a program has made can still click beside it.
+        event if state.is_answer_under_pointer(&event) && answers_by_itself(&event) => {}
         event => {
+            if matches!(event, InputEvent::Keyboard { .. }) {
+                state.next_key_is_by_program(answers_by_itself(&event));
+            }
             let inputs = with::<W, _>(state, |drm, state| {
                 translate(event, |device| drm.area(state, device))
             });

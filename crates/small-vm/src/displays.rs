@@ -59,7 +59,7 @@ impl Displays {
         }
         machine.plug("virtio-keyboard-pci");
         machine.plug("virtio-mouse-pci");
-        machine.share(&shared);
+        machine.share(&shared)?;
         if let Some(seatd) = &self.seatd {
             machine.share_folder("nix", &seatd.join("nix"), true);
         }

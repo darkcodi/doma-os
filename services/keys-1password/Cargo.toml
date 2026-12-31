@@ -1,0 +1,61 @@
+[package]
+name = "doma-keys-1password"
+description = "Between Doma Keys and 1Password: through its app or with op, and does what the service says"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A made-up `op`. For tests only.
+fake = ["doma-one-password/fake"]
+
+# nix/package.nix takes only what is on this list and what is in `src/bin`.
+[[bin]]
+name = "doma-keys-1password"
+path = "src/main.rs"
+
+# For tests only. It is in no package and no image.
+[[bin]]
+name = "doma-keys-fake-op"
+path = "src/bin/doma-keys-fake-op.rs"
+required-features = ["fake"]
+
+[[example]]
+name = "try_op"
+required-features = ["fake"]
+
+[dependencies]
+base64 = "0.22"
+doma-download.workspace = true
+doma-guard = { path = "../../crates/guard", default-features = false }
+doma-keys.workspace = true
+doma-log.workspace = true
+doma-one-password.workspace = true
+hex.workspace = true
+jiff.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "pty", "stdio", "termios"] }
+serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+zeroize = "1.9"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+doma-keys-1password = { path = ".", features = ["fake"] }
+doma-key-import.workspace = true
+doma-key-programs.workspace = true
+doma-keys = { workspace = true, features = ["fake"] }
+doma-guard = { workspace = true, features = ["fake"] }
+doma-keys-service = { path = "../keys" }
+doma-one-password = { workspace = true, features = ["fake"] }
+doma-who.workspace = true
+doma-vault.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+zbus.workspace = true

@@ -17,6 +17,7 @@ workspace = true
 alacritty_terminal = { git = "https://github.com/alacritty/alacritty", rev = "407c3980a89f5e938d0bc3facfa2222fe0af2a79", default-features = false }
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-download.workspace = true
 doma-toolkit.workspace = true
 libc.workspace = true
 memchr = "2"
@@ -24,6 +25,8 @@ rustix = { workspace = true, features = ["event", "fs", "process", "pty", "stdio
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+# To wait for a download in an answer, as the toolkit runs them.
+tokio.workspace = true
 tracing.workspace = true
 unicode-width = "0.2"
 zbus.workspace = true

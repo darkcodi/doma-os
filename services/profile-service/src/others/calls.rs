@@ -772,7 +772,7 @@ pub async fn decline(service: &Arc<Service>, computer: &str, code: &str) -> Resu
 }
 
 pub async fn set_recovery_key(service: &Arc<Service>, words: OwnedFd) -> Result<()> {
-    let words = service.apart(move |_| secrets::read(words)).await?;
+    let words = service.apart(move |_| secrets::read_words(words)).await?;
     changing(service, move |here| {
         secrets::set_recovery_key(here, &words).map(drop)
     })
@@ -780,7 +780,7 @@ pub async fn set_recovery_key(service: &Arc<Service>, words: OwnedFd) -> Result<
 }
 
 pub async fn recover(service: &Arc<Service>, words: OwnedFd) -> Result<()> {
-    let words = service.apart(move |_| secrets::read(words)).await?;
+    let words = service.apart(move |_| secrets::read_words(words)).await?;
     let known = Arc::clone(service);
     changing(service, move |here| {
         // Asked for before anything is encrypted again. Every look into the repository puts back what the other computer

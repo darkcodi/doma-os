@@ -1,0 +1,42 @@
+[package]
+name = "doma-key-programs"
+description = "How ssh, git, gh, cargo and any command get what Doma Keys keeps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The cryptography that rustls already brings along.
+# `unstable` has signatures with a context, for the keys that also hold against a quantum computer.
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "alloc", "unstable"] }
+base64 = "0.22"
+doma-beside.workspace = true
+doma-bus.workspace = true
+doma-guard = { path = "../guard", default-features = false }
+doma-key-finder.workspace = true
+doma-keys.workspace = true
+doma-who.workspace = true
+httparse = "1.10"
+libc.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "termios"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-native-certs = "0.8"
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml_edit.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+zeroize = { version = "1.9", features = ["serde"] }
+
+[dev-dependencies]
+doma-changes = { path = "../../apps/changes", features = ["fake"] }
+doma-key-finder = { path = "../key-finder", features = ["fake"] }
+doma-keys = { path = "../keys", features = ["fake"] }

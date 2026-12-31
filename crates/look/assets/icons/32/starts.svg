@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<defs><linearGradient id="starts-32-1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF6C4"/><stop offset="0.35" stop-color="#FFDC70"/><stop offset="0.7" stop-color="#EFB32C"/><stop offset="1" stop-color="#C08A22"/></linearGradient><linearGradient id="starts-32-2" x1="0" y1="0" x2="1" y2="1"><stop offset="0.4" stop-color="#9C6E12"/><stop offset="0.6" stop-color="#4A3000"/></linearGradient><linearGradient id="starts-32-3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8FDB8F"/><stop offset="0.5" stop-color="#3E9B46"/><stop offset="1" stop-color="#1F6B2A"/></linearGradient></defs>
+<path d="M16 1.5C13 4 8 5.5 3.5 5.5V15C3.5 22.5 8.500 27.5 16 30.500C23.500 27.500 28.500 22.500 28.500 15V5.500C24 5.500 19 4 16 1.500Z" fill="url(#starts-32-1)" stroke="url(#starts-32-2)"/>
+<path d="M16 2.800C13 5 8.500 6.500 4.500 6.500V15C4.500 19 6 22 8.500 24.500" fill="none" stroke="#FFFFFF" opacity="0.8"/>
+<path d="M12.500 8.500V21.500L22.500 15Z" fill="url(#starts-32-3)" stroke="#0E4417" stroke-linejoin="round"/>
+<path d="M13.500 10.500V17" fill="none" stroke="#D8F5D0" opacity="0.9"/>
+</svg>

@@ -131,6 +131,7 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
     if let Err(failure) = crate::answers::settle_after_a_click(&writer) {
         tracing::warn!("Not every app may do yet what your repository says: {failure}");
     }
+    service.protected.after_a_click();
     let after = service.loaded()?;
     let computers = after.profile.computers();
     included::open_secrets(Here {
@@ -243,7 +244,10 @@ pub fn open_waiting(places: &Places, arriving: &[FileChange]) -> Result<()> {
             continue;
         }
         match secrets.open_file(&places.home, &file.path, Replace::Always) {
-            Ok(_) => drop(seen.waiting.remove(&file.path)),
+            Ok(_) => {
+                crate::written::note(&file.path);
+                seen.waiting.remove(&file.path);
+            }
             Err(error) => tracing::warn!("{} isn't here yet: {error}", file.path),
         }
     }
@@ -262,6 +266,7 @@ fn receive(places: &Places, repository: &Repository, file: &FileChange) -> Resul
         secrets::open_at(places)?
             .open_file(&places.home, to, Replace::Always)
             .map_err(secrets::failure)?;
+        crate::written::note(to);
         return Ok(true);
     }
     let gone = || Failure::not_found("Its content isn't in the repository.");
@@ -315,6 +320,7 @@ pub fn back_in_place(places: &Places, path: &str, stored: &str) -> Result<()> {
         secrets::open_at(places)?
             .open_file(&places.home, path, Replace::Always)
             .map_err(secrets::failure)?;
+        crate::written::note(path);
         return Ok(());
     }
     let copy = places.active().join(stored);
@@ -351,6 +357,7 @@ fn put(places: &Places, path: &str, content: Content) -> Result<bool> {
                 let _ = std::fs::remove_file(&draft);
                 Failure::io(&place)(error)
             })?;
+            crate::written::note(path);
             Ok(true)
         }
     }
@@ -402,6 +409,7 @@ pub async fn follow(service: Arc<Service>) {
                     missed = look_quietly(&service).await;
                     apps::network_changed(&service).await;
                     service.automatic.retry();
+                    service.carrier.woke_up();
                 }
             }
             Some(Ok(message)) = networks.next() => {
@@ -412,6 +420,7 @@ pub async fn follow(service: Arc<Service>) {
                     }
                     apps::network_changed(&service).await;
                     service.automatic.retry();
+                    service.carrier.retry();
                 }
             }
             else => return,

@@ -52,6 +52,7 @@ let
     ../nix/modules/boot-menu.nix
     ../nix/modules/keep-password.sh
     ../nix/modules/root-reset.sh
+    ../nix/modules/projects.bash
     ../nix/programs.sh
     ../tools/programs/metadata.txt
     ../nix/modules/wifi-secret.sh
@@ -325,11 +326,13 @@ let
         !lib.elem "fn main() {}" (
           lib.splitString "\n" (builtins.readFile (crate + "/${bin.path or "src/main.rs"}"))
         );
+      # Such as a made-up `op`.
+      isForTests = bin: lib.elem "fake" (bin.required-features or [ ]);
     in
     map (bin: {
       inherit package;
       inherit (bin) name;
-    }) (lib.filter isWritten bins);
+    }) (lib.filter (bin: isWritten bin && !isForTests bin) bins);
   # greetd does the job of the login service, and Try Doma is for other systems (nix/try).
   programs = lib.filter (
     program:
@@ -352,6 +355,8 @@ let
   asRoot = {
     "os.doma.Activation" = "doma-activation-helper";
     "os.doma.Folders" = "doma-folder-helper";
+    "os.doma.Starts" = "doma-starts";
+    "os.doma.Guard" = "doma-guard-service";
   };
 
   # What is beside the programs. The same in every build, so changing one of these files compiles nothing.
@@ -544,7 +549,7 @@ let
     }).overrideAttrs
       {
         postInstall = ''
-          for name in ask-screen fill-folder hold-console look-at use-bluetooth use-tailscale; do ln -s doma-inside $out/bin/$name; done
+          for name in ask-screen fill-folder hold-console look-at turn-into use-bluetooth use-tailscale; do ln -s doma-inside $out/bin/$name; done
         '';
       };
   # A page for a browser, and an app that asks to see a window, both for `nix/tests/third-party.nix`. They use nothing of Doma,
@@ -815,6 +820,30 @@ let
     )
   );
 
+  # What `sudo` loads into itself, see nix/modules/guard.nix. It is no program, so it isn't among the others.
+  sudoGate =
+    if assembled then
+      artifacts.binaries."libdoma_sudo_gate.so"
+    else
+      craneLib.buildPackage (
+        common
+        // lighter
+        // {
+          pname = "doma-sudo-gate";
+          src = sourceOf [ "doma-sudo-gate" ];
+          # As in `drawing`: nothing has to be built to work out a system.
+          cargoTomlContents = builtins.readFile ../Cargo.toml;
+          cargoArtifacts = releaseDeps;
+          env.CARGO_PROFILE = "release";
+          cargoExtraArgs = "--locked --package doma-sudo-gate --lib";
+          doCheck = false;
+          installPhaseCommand = ''
+            install -Dm555 -t $out/lib target/release/libdoma_sudo_gate.so
+          '';
+          meta = about;
+        }
+      );
+
   # What `nix/try` packs for other Linux systems.
   tryWith =
     deps: profile:
@@ -860,6 +889,7 @@ in
     bootMenu
     splash
     dress
+    sudoGate
     onDemand
     artifacts
     ;
@@ -871,6 +901,7 @@ in
       "doma-pointers"
       "doma-splash"
       "doma-tunes"
+      "libdoma_sudo_gate.so"
     ]
   );
 
@@ -919,6 +950,7 @@ in
     splash.draw
     dress
     bootMenu.program
+    sudoGate
   ]
   ++ lib.attrValues released;
 
@@ -940,6 +972,7 @@ in
     splash.draw
     dress
     bootMenu.program
+    sudoGate
   ];
 
   # A pinned test exercises exactly the programs to be installed. Only
@@ -974,9 +1007,13 @@ in
           "doma-activation-helper"
           "doma-firefox-look"
           "doma-folder-helper"
+          "doma-guard-service"
+          "doma-keys-service"
+          "doma-question"
           "doma-radio-keeper"
           "doma-session-manager"
           "doma-start-words"
+          "doma-starts"
         ]
       ) programs;
     in

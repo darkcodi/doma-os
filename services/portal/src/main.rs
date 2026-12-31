@@ -51,8 +51,8 @@ fn clipboard() -> ExitCode {
     }
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
     let desktop = std::path::Path::new(&runtime).join("doma/wayland-shell");
-    let shared = std::os::unix::net::UnixStream::connect(&desktop)
-        .map_err(|error| format!("{} doesn't answer: {error}", desktop.display()))
+    let shared = doma_portal::screen::door(&desktop)
+        .map_err(|error| error.to_string())
         .and_then(|desktop| clipboard::run(desktop, clipboard::open_port));
     match shared {
         Ok(()) => ExitCode::SUCCESS,

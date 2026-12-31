@@ -1,0 +1,56 @@
+[package]
+name = "doma-keys-service"
+description = "Keeps everything secret: opens with the sign-in, and has the passwords of apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23"
+doma-bus.workspace = true
+doma-guard.workspace = true
+doma-key-programs.workspace = true
+doma-keys.workspace = true
+doma-keys-firefox = { path = "../keys-firefox" }
+doma-log.workspace = true
+doma-one-password.workspace = true
+doma-secrets.workspace = true
+doma-vault.workspace = true
+doma-who.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+jiff.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "net", "process", "rand"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+# Makes a password expensive to guess.
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+# Same version as age.
+chacha20poly1305 = "0.11"
+hex.workspace = true
+# The list of leaked passwords goes by it.
+sha1 = "0.11"
+# Two keys out of one. age has it, too.
+hkdf = "0.13"
+# How apps and the Secret Service agree on a key, and what the service before this one has written.
+oo7 = { version = "0.7", features = ["unstable"] }
+zeroize = { version = "1.9", features = ["serde"] }
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["pty", "stdio"] }
+doma-guard = { workspace = true, features = ["fake"] }
+doma-key-import.workspace = true
+doma-keys = { workspace = true, features = ["fake"] }
+doma-keys-firefox = { path = "../keys-firefox", features = ["fake"] }
+doma-one-password = { workspace = true, features = ["fake"] }
+doma-who.workspace = true
+tempfile.workspace = true

@@ -9,9 +9,10 @@ use doma_units::table;
 use std::path::{Path, PathBuf};
 
 /// The one program that may ask: it is the one that asks the owner first.
-const ASKS_FIRST: &str = "doma-profile-service";
+pub const ASKS_FIRST: &str = "doma-profile-service";
 /// This program serves the request, so it can't wait for its own end.
 const OWN: &str = "doma-activation-helper";
+const GUARD: &str = "doma-guard-service";
 
 /// Root may, and otherwise only the profile service of this Doma. `user` and `process` are what the bus knows about the caller, who
 /// can't choose them.
@@ -65,6 +66,12 @@ pub async fn act(bus: &zbus::Connection, name: &str, act: &str) -> Result<()> {
     };
     if name == OWN && act != Act::Start {
         return Err(Error::refused("This one ends by itself in a moment."));
+    }
+    if name == GUARD && act != Act::Start {
+        // Whoever could stop it for a moment could do things meanwhile that need a click.
+        return Err(Error::refused(
+            "This one asks you before a program becomes root. Your profile can turn that off: ask-for-root = false, under [security].",
+        ));
     }
     if act != Act::Stop && !table::can_be_started(name, false) {
         return Err(Error::refused(format!(

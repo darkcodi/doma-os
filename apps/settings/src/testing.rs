@@ -69,6 +69,7 @@ pub struct World {
     pub status: Status,
     pub access: Access,
     pub secrets: Secrets,
+    pub keys_have_words: bool,
     pub git: GitState,
     pub author: GitAuthor,
     pub repositories: HashMap<String, Repository>,
@@ -128,6 +129,7 @@ impl Fake {
                 recovery_id: Some("7C429B16D830".into()),
                 ..Secrets::default()
             },
+            keys_have_words: false,
             author: GitAuthor::default(),
             git: GitState {
                 pushed: Some(Pushed {
@@ -354,6 +356,10 @@ impl Service for Fake {
         })
     }
 
+    fn keys_have_words(&self) -> Answer<bool> {
+        self.call("keys_have_words", "", |world| Ok(world.keys_have_words))
+    }
+
     fn git_author(&self) -> Answer<GitAuthor> {
         self.call("git_author", "", |world| Ok(world.author.clone()))
     }
@@ -577,6 +583,7 @@ impl Bench {
                 }
                 Wish::After(wait, message) => self.timers.push((wait, message)),
                 Wish::Copy(text) => self.copied.push(text),
+                Wish::CopyPrivate(text) => self.copied.push(text.to_string()),
                 Wish::Focus { id, .. } => self.focused = Some(id),
                 Wish::Reveal { row, .. } => self.revealed = Some(row),
                 Wish::Menu { .. } | Wish::Raise(_) => {}

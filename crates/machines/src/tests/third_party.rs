@@ -126,6 +126,11 @@ pub fn test() {
     machine().send_chars("Hello from Doma\n");
     said(PAGE, &["typed", "Hello from Doma"]);
     wait_until(SOON, "it looks like Mozilla's", has_the_look_of_doma);
+    // It also finds the messenger of Doma Keys, which its add-on may start.
+    let link = amber("readlink ~/.mozilla/native-messaging-hosts/os.doma.keys.json");
+    assert_eq!(link, "/etc/firefox/doma/keys.json\n");
+    let messenger = json(&machine().succeed("cat /etc/firefox/doma/keys.json"));
+    machine().succeed(format!("test -x {}", text(&messenger["path"])));
     machine().screenshot("01-firefox");
 
     subtest("It gets a file through Doma's dialog, which stays in front of it");

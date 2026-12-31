@@ -21,7 +21,7 @@ use std::{
     process::ExitCode,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -87,6 +87,8 @@ enum Problem {
     Desktop(#[from] doma_desktop::ConnectError),
     #[error("There is no Wayland desktop to show windows on: {0}")]
     Connect(#[from] wayland_client::ConnectError),
+    #[error("This desktop doesn't belong to the session, so it could click by itself.")]
+    Stranger,
     #[error("The desktop lacks something every window needs: {0}")]
     Global(String),
     #[error("{0}")]
@@ -99,7 +101,7 @@ impl Problem {
     fn code(&self) -> ExitCode {
         match self {
             // As for `doma screen` and all other commands of Doma.
-            Problem::Desktop(_) | Problem::Connect(_) => ExitCode::from(9),
+            Problem::Desktop(_) | Problem::Connect(_) | Problem::Stranger => ExitCode::from(9),
             _ => ExitCode::FAILURE,
         }
     }
@@ -124,6 +126,49 @@ impl Problem {
 pub fn run<A: App>(info: AppInfo, make: impl FnOnce(Start, &mut Cx<A::Msg>) -> A) -> ExitCode {
     doma_log::start(doma_log::APPS);
     run_with(info, make, |_| Ok(()))
+}
+
+static ONLY_IN_THE_SESSION: AtomicBool = AtomicBool::new(false);
+
+/// For a program in which a click gives something away that is secret. Call this before [`run`].
+///
+/// Every program of the owner could put a desktop of its own in the place of the real one, and click there by itself. So this one ends
+/// unless a real part of Doma is at the other end. No debugger gets into it either.
+///
+/// Where the program itself isn't a part of an installed system, as on a virtual screen, there is nothing to compare with.
+pub fn only_in_the_session() {
+    only_on_the_real_desktop();
+    let hidden = rustix::process::DumpableBehavior::NotDumpable;
+    if let Err(error) = rustix::process::set_dumpable_behavior(hidden) {
+        tracing::warn!("Other programs can look into this one: {error}");
+    }
+}
+
+/// The same for a program that only knows names which nobody else may hear, such as Search. The rest of the desktop still sees which program it
+/// is: the compositor takes a choice in a window only from the real Search.
+pub fn only_on_the_real_desktop() {
+    ONLY_IN_THE_SESSION.store(true, Ordering::Relaxed);
+    leaves_no_copy();
+}
+
+/// For a program with something secret in it: from now on, a crash leaves no copy of its memory. Every program of the owner could make it crash, and read
+/// what systemd keeps of it.
+pub fn leaves_no_copy() {
+    use rustix::process::{Resource, Rlimit};
+    // With 0, systemd would hear of it all the same.
+    let quietly = Rlimit {
+        current: Some(1),
+        maximum: Some(1),
+    };
+    if let Err(error) = rustix::process::setrlimit(Resource::Core, quietly) {
+        tracing::warn!("A crash would leave a copy of this program: {error}");
+    }
+}
+
+/// Who is at the other end. For a socket that waits, the kernel names the one who has made it.
+fn peer(socket: std::os::fd::BorrowedFd<'_>) -> Option<i32> {
+    let peer = rustix::net::sockopt::socket_peercred(socket).ok()?;
+    Some(peer.pid.as_raw_nonzero().get())
 }
 
 /// With something else that the loop listens to.
@@ -299,6 +344,14 @@ impl Link {
     fn new(app: &str) -> Result<Link, Problem> {
         let client = doma_desktop::Client::connect(app, env!("CARGO_PKG_VERSION"))?;
         let conn = connect()?;
+        if ONLY_IN_THE_SESSION.load(Ordering::Relaxed) {
+            let lines = client.as_ref().map(|client| client.peer());
+            let pictures = peer(conn.backend().poll_fd());
+            let mut both = lines.into_iter().chain([pictures]);
+            if !both.all(|pid| pid.is_some_and(|pid| doma_who::is_fellow_part(pid, None))) {
+                return Err(Problem::Stranger);
+            }
+        }
         let (globals, queue) =
             registry_queue_init(&conn).map_err(|error| Problem::Global(error.to_string()))?;
         Ok(Link {
@@ -732,6 +785,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn whoever_only_belongs_to_the_real_desktop_leaves_no_copy_of_its_memory() {
+        use rustix::process::{DumpableBehavior, Resource, dumpable_behavior, getrlimit};
+        only_on_the_real_desktop();
+        // The limit goes up for nobody again, and 1 is the one with which the kernel tells nobody.
+        let limit = getrlimit(Resource::Core);
+        assert_eq!((limit.current, limit.maximum), (Some(1), Some(1)));
+        // The compositor still sees which program it is.
+        assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::Dumpable);
+    }
 
     #[test]
     fn state_is_written_whole_and_read_back() {

@@ -115,9 +115,13 @@ impl Own {
         text_of(&self.seed)
     }
 
+    pub fn sign_bytes(&self, statement: &[u8]) -> String {
+        hex::encode(self.signer.sign(statement).to_bytes())
+    }
+
     /// Vouches that this name belongs to this key.
     pub fn vouch(&self, role: Role, name: &str, public: &Public) -> String {
-        hex::encode(self.signer.sign(&statement(role, name, public)).to_bytes())
+        self.sign_bytes(&statement(role, name, public))
     }
 }
 
@@ -160,6 +164,10 @@ impl Public {
 
     /// Whether this key vouched for that one.
     pub fn vouched(&self, role: Role, name: &str, public: &Public, proof: &str) -> bool {
+        self.has_signed(&statement(role, name, public), proof)
+    }
+
+    pub fn has_signed(&self, statement: &[u8], proof: &str) -> bool {
         let Some(bytes) = hex::decode(proof)
             .ok()
             .and_then(|b| <[u8; 64]>::try_from(b).ok())
@@ -167,10 +175,7 @@ impl Public {
             return false;
         };
         self.verifier
-            .verify_strict(
-                &statement(role, name, public),
-                &Signature::from_bytes(&bytes),
-            )
+            .verify_strict(statement, &Signature::from_bytes(&bytes))
             .is_ok()
     }
 
@@ -189,23 +194,21 @@ impl Public {
     /// Whoever controls the Git host could try keys until one has the same code, and then swap it in. Twelve digits and
     /// a deliberately slow function put that out of reach: at 50 ms each, a trillion tries take over a thousand years.
     pub fn code(&self) -> String {
-        let mut out = [0; 16];
-        let done = scrypt::Params::new(15, 8, 1).is_ok_and(|params| {
-            let input = format!("{}\n{}", self.key, self.signer);
-            scrypt::scrypt(
-                input.as_bytes(),
-                b"os.doma secrets, code, 1",
-                &params,
-                &mut out,
-            )
-            .is_ok()
-        });
-        // A code that is the same for everyone would be worse than none.
-        assert!(done, "the parameters are fixed and valid");
-        let number = u128::from_be_bytes(out) % 1_000_000_000_000;
-        let digits = format!("{number:012}");
-        format!("{} {} {}", &digits[..4], &digits[4..8], &digits[8..])
+        let about = format!("{}\n{}", self.key, self.signer);
+        slow_digits(&about, b"os.doma secrets, code, 1")
     }
+}
+
+/// Twelve digits that say what this is, and take a noticeable moment.
+pub(crate) fn slow_digits(about: &str, for_what: &[u8]) -> String {
+    let mut out = [0; 16];
+    let done = scrypt::Params::new(15, 8, 1)
+        .is_ok_and(|params| scrypt::scrypt(about.as_bytes(), for_what, &params, &mut out).is_ok());
+    // A code that is the same for everyone would be worse than none.
+    assert!(done, "the parameters are fixed and valid");
+    let number = u128::from_be_bytes(out) % 1_000_000_000_000;
+    let digits = format!("{number:012}");
+    format!("{} {} {}", &digits[..4], &digits[4..8], &digits[8..])
 }
 
 /// Reads this computer's key, or makes one if there is none yet. `first` is done before there is a new key.
@@ -260,17 +263,27 @@ fn load(path: &Path) -> Result<Option<Own>> {
     file.take(16 * 1024)
         .read_to_string(&mut text)
         .map_err(|e| Error::io(path, e))?;
-    text.lines()
-        .map(str::trim)
+    first_key(&text).map(Some).ok_or_else(|| {
+        Error::Other(format!(
+            "{0} doesn't hold a key that Doma can read. Move it away, and Doma makes a new key.",
+            path.display()
+        ))
+    })
+}
+
+/// The key in the text of such a file.
+pub(crate) fn first_key(text: &str) -> Option<Own> {
+    let mut lines = text.lines().map(str::trim);
+    lines
         .find(|line| !line.is_empty() && !line.starts_with('#'))
         .and_then(Own::parse)
-        .map(Some)
-        .ok_or_else(|| {
-            Error::Other(format!(
-                "{0} doesn't hold a key that Doma can read. Move it away, and Doma makes a new key.",
-                path.display()
-            ))
-        })
+}
+
+pub(crate) fn content(own: &Own) -> Zeroizing<String> {
+    Zeroizing::new(format!(
+        "# The key of this computer. It opens your secrets, so never copy it anywhere.\n{}\n",
+        *own.text()
+    ))
 }
 
 fn make_folder(path: &Path) -> Result<()> {
@@ -288,12 +301,8 @@ fn make_folder(path: &Path) -> Result<()> {
 pub(crate) fn write(path: &Path, own: &Own, over: Over) -> Result<bool> {
     let (folder, name) = split(path)?;
     let mut draft = folder.draft(&name, 0o600, 0o700)?;
-    let text = Zeroizing::new(format!(
-        "# The key of this computer. It opens your secrets, so never copy it anywhere.\n{}\n",
-        *own.text()
-    ));
     draft
-        .write_all(text.as_bytes())
+        .write_all(content(own).as_bytes())
         .map_err(|e| Error::io(path, e))?;
     draft.place(over)
 }

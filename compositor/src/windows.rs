@@ -100,6 +100,12 @@ impl Windows {
         self.entries.iter().find(|entry| entry.id == Some(id))
     }
 
+    /// See `doma_screens::protocol::Window::shadow`.
+    pub(crate) fn shadow(&self, id: WindowId) -> Option<(f64, f64)> {
+        let at = self.entry(id)?.window.geometry().loc;
+        (at.x != 0 || at.y != 0).then(|| (at.x.into(), at.y.into()))
+    }
+
     pub(crate) fn toplevel(&self, id: WindowId) -> Option<&ToplevelSurface> {
         self.entry(id)?.toplevel()
     }

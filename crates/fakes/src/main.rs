@@ -4,16 +4,20 @@
 //! | --- | --- |
 //! | `activation` | The activation helper, which is root and switches the system |
 //! | `folders` | The folder helper, which is root and mounts |
+//! | `starts` | The service that puts away what would start by itself, os.doma.Starts |
 //! | `confirm` | The owner, who answers when a program from outside Doma wants a change |
 //! | `login` | greetd, which needs PAM and a display |
 //! | `nix` | Nix, for the apps that the profile service gets. Every made-up system has it as `sw/bin/nix` |
+//! | `guard` | Root, for the guard. It becomes the real one, which can stop nobody here. `guard-wish open FILE` is a program that asks first |
 //! | `systemd` | The list of services that Services shows |
+//! | `keys` | Doma Keys and the guard, with the entries and the log of somebody called Sam. `keys-wish` lets something happen in it, such as `lock` |
+//! | `keys-real` | Root and systemd, for the real service of Doma Keys. It begins empty and is open. `keys-wish sign-in amber` opens it again |
 //! | `cups` | The print service. `cups-wish` lets something happen in it, such as `empty canon` |
 //! | `app` | A third-party app that is installed in the version that runs |
 //! | `computer` | Nothing. It makes the system and the apps that a screen begins with |
 //! | `home` | Nothing. It fills a home folder for `tests/run-screen.sh`, and does the same as `computer` |
 //!
-//! The bus of a screen starts the first three, through the service files in `data/`. Everything else on a screen is the real
+//! The bus of a screen starts the first three and the guard, through the service files in `data/`. Everything else on a screen is the real
 //! program. It is never part of a package or an image, and refuses to work anywhere but on a virtual screen.
 //!
 //! Every call is written to `fake-calls.jsonl` in Doma's folder for state, and `fake.toml` there says what should go wrong
@@ -25,11 +29,15 @@ mod calls;
 mod confirm;
 mod cups;
 mod folders;
+mod guard;
 mod home;
+mod keys;
 mod login;
 mod moves;
 mod nix;
+mod real_keys;
 mod screen;
+mod starts;
 mod store;
 mod systemd;
 mod wishes;
@@ -61,6 +69,12 @@ enum Part {
     },
     /// The folder helper: moves kept folders below DOMA_PERSISTENT and links to them
     Folders,
+    /// What starts by itself from the home folder, os.doma.Starts
+    Starts {
+        /// Do what the start of the computer does, and end
+        #[arg(long)]
+        boot: bool,
+    },
     /// The prompt: answers yes or no, as DOMA_CONFIRM says
     Confirm,
     /// The login service at GREETD_SOCK. User and password are amber
@@ -77,6 +91,22 @@ enum Part {
     },
     /// systemd, with services that nobody has
     Systemd,
+    /// Doma Keys, with entries that open nothing
+    Keys,
+    /// The real service of Doma Keys, empty and open
+    KeysReal,
+    /// Lets something happen in the made-up Doma Keys, such as: lock. Anything else names all of them
+    KeysWish {
+        #[arg(required = true)]
+        words: Vec<String>,
+    },
+    /// The guard, the real one. Without root it protects nothing
+    Guard,
+    /// A program that lets the guard stop it, such as: open ~/.ssh/id_ed25519
+    GuardWish {
+        #[arg(required = true)]
+        words: Vec<String>,
+    },
     /// Lets something happen in the made-up print service, such as: print hp 5 Shot list.pdf
     CupsWish {
         #[arg(required = true)]
@@ -116,6 +146,7 @@ fn run(part: Part) -> Result<ExitCode, String> {
     let screen = Screen::here()?;
     match &part {
         Part::Confirm => confirm::become_the_real_one(&screen)?,
+        Part::Guard => guard::become_the_real_one(&screen)?,
         Part::Home { fixture } => {
             let line = home::fill(&screen, fixture)?;
             install(&screen)?;
@@ -153,11 +184,25 @@ fn run(part: Part) -> Result<ExitCode, String> {
                 serve(doma_bus::CONFIRM, on_session, confirm::Prompt::new(screen)).await?;
             }
             Part::Systemd => systemd::serve().await?,
+            Part::Keys => keys::serve(screen.now()).await?,
+            Part::KeysReal => real_keys::serve(&screen).await?,
+            Part::KeysWish { words } => keys::wish(&words.join(" "))?,
+            Part::GuardWish { words } => {
+                if !guard::wish(&screen, &words).await? {
+                    return Ok(ExitCode::FAILURE);
+                }
+            }
+            Part::Starts { boot: true } => starts::boot(&screen)?,
+            Part::Starts { boot: false } => starts::serve(&screen).await?,
             Part::Cups { world } => cups::serve(cups::world(&world)?).await?,
             Part::CupsWish { words } => cups::wish(&words.join(" ")).await?,
             Part::Login { greeter } => return login::run(&screen, &greeter).await,
             // Done above, without a bus.
-            Part::Home { .. } | Part::App { .. } | Part::Computer | Part::Nix { .. } => {}
+            Part::Home { .. }
+            | Part::App { .. }
+            | Part::Computer
+            | Part::Guard
+            | Part::Nix { .. } => {}
         }
         Ok(ExitCode::SUCCESS)
     };

@@ -1,0 +1,5 @@
+{
+  "question": { "kind": "root", "wants": "run this as root", "command": "systemctl restart tailscaled", "minutes": 15 },
+  "by": { "name": "Claude Code", "place": "doma-os", "line": "claude › bash › sudo" },
+  "folder": "~/Projects/doma-os"
+}

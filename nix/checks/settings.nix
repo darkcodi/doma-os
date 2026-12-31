@@ -53,6 +53,37 @@ let
       more
     ]).config;
   plain = configWith { };
+
+  # The rules of PAM from the one that checks the password on.
+  withKeys =
+    config: service: kind:
+    let
+      text = config.security.pam.services.${service}.text;
+      rules = lib.filter (lib.hasPrefix "${kind} ") (lib.splitString "\n" text);
+      isLast = rule: lib.hasInfix "pam_unix.so" rule && !lib.hasInfix "unix-early" rule;
+    in
+    lib.foldl' (
+      after: rule: if after != [ ] || isLast rule then after ++ [ rule ] else after
+    ) [ ] rules;
+  # `optional pam_exec.so quiet program`, without folders, the words that are the same everywhere and what NixOS notes behind it.
+  rule =
+    text:
+    let
+      words = lib.splitString " " (lib.head (lib.splitString " # " text));
+      isUsual =
+        word:
+        lib.elem word [
+          ""
+          "likeauth"
+          "nullok"
+          "try_first_pass"
+          "yescrypt"
+        ]
+        || lib.hasInfix "minlen=" word
+        || lib.hasInfix "rounds=" word;
+      short = word: if lib.hasPrefix "/nix/store/" word then baseNameOf word else word;
+    in
+    lib.concatStringsSep " " (map short (lib.filter (word: !isUsual word) (lib.tail words)));
   full = configWith {
     setup = {
       account.full-name = "Amber \"$(id)\" Lee";
@@ -1023,6 +1054,235 @@ let
         "/persistent/doma/accounts/amber.hash"
       ];
     };
+    # A wrong password ends at `deny`, and a right one jumps over it. So whatever stands behind it hears only of right ones.
+    a-wrong-password-never-gets-to-doma-keys = {
+      expr = map rule (withKeys plain "login" "auth");
+      expected = [
+        "[success=1 default=ignore] pam_unix.so"
+        "requisite pam_deny.so"
+        "optional pam_exec.so expose_authtok quiet quiet_log doma-keys-sign-in"
+        "required pam_permit.so"
+      ];
+    };
+    # Other ways to sign in stand between the two, such as Kerberos at a university. One of them too few, and `deny` would refuse everybody.
+    a-right-password-jumps-over-every-other-way =
+      let
+        after =
+          more:
+          let
+            rules = withKeys (configWith { inherit more; }) "login" "auth";
+            jump = lib.head (builtins.match ".*success=([0-9]+) .*" (lib.head rules));
+          in
+          rule (lib.elemAt rules (lib.toInt jump + 1));
+      in
+      {
+        expr = map after [
+          { }
+          { security.krb5.enable = true; }
+          { services.sssd.enable = true; }
+        ];
+        expected = lib.genList (
+          _: "optional pam_exec.so expose_authtok quiet quiet_log doma-keys-sign-in"
+        ) 3;
+      };
+    # It hears of a new one only once the account has it, and costs as much to guess as in Doma Keys.
+    a-new-password-gets-to-doma-keys = {
+      expr = map rule (withKeys plain "passwd" "password");
+      expected = [
+        "requisite pam_unix.so"
+        "optional pam_oo7.so"
+        "optional pam_exec.so seteuid expose_authtok quiet quiet_log doma-keys-sign-in"
+      ];
+    };
+    # The lock screen has the same rules as before, and an account without a password isn't asked for one.
+    without-doma-keys-everything-signs-in-as-before =
+      let
+        noPassword = configWith {
+          more.users.users.amber = {
+            hashedPasswordFile = lib.mkForce null;
+            hashedPassword = "";
+          };
+        };
+        has = config: service: lib.hasInfix "doma-keys" config.security.pam.services.${service}.text;
+      in
+      {
+        expr = [
+          (has plain "doma-lock")
+          (has plain "sudo")
+          (has plain "su")
+          (has noPassword "login")
+          (has noPassword "passwd")
+        ];
+        expected = [
+          false
+          false
+          false
+          false
+          false
+        ];
+      };
+    # Only root can say that somebody has signed in, and the switch takes away the ways of Firefox and SSH, but not the service.
+    the-doors-of-doma-keys =
+      let
+        doors =
+          config:
+          lib.mapAttrs' (
+            name: socket:
+            lib.nameValuePair (lib.removePrefix "doma-keys-" name) "${socket.socketConfig.SocketUser} ${socket.socketConfig.SocketMode} ${socket.socketConfig.ListenStream}"
+          ) (lib.filterAttrs (name: _: lib.hasPrefix "doma-keys-" name) config.systemd.sockets);
+        off = configWith { setup.security.doma-keys = false; };
+        always = {
+          owner = "amber 0600 /run/doma-keys/owner";
+          sign-in = "root 0600 /run/doma-keys/sign-in";
+        };
+        stays = configWith { setup.keys.close-with-screen = false; };
+        # What the window says about Firefox.
+        addOn = config: config.systemd.services.doma-keys.environment.DOMA_KEYS_ADD_ON;
+        kept =
+          config:
+          map (
+            folder: folder.directory or folder
+          ) config.environment.persistence."/persistent/system".directories;
+      in
+      {
+        expr = [
+          (removeAttrs (doors plain) [
+            "1password"
+            "github"
+            "gh"
+          ])
+          (doors off)
+          (plain.systemd.services.doma-keys.environment ? DOMA_KEYS_STAY_OPEN)
+          (stays.systemd.services.doma-keys.environment ? DOMA_KEYS_STAY_OPEN)
+          (lib.elem "/var/lib/doma-keys" (kept plain))
+          (addOn plain)
+          (addOn off)
+          (addOn (configWith {
+            setup.keys.firefox = false;
+          }))
+        ];
+        expected = [
+          (
+            always
+            // {
+              ssh = "amber 0600 /run/doma-keys/ssh";
+              firefox = "amber 0600 /run/doma-keys/firefox/socket";
+            }
+          )
+          always
+          false
+          true
+          true
+          (if builtins.pathExists ../../services/keys-firefox/signed/keys.xpi then "there" else "not-yet")
+          "off"
+          "off"
+        ];
+      };
+    # Nobody but the service gets to the part between it and 1Password, and the program of 1Password is in no system.
+    "1password-only-hears-doma-keys" =
+      let
+        off = configWith { setup.security.doma-keys = false; };
+        proxy = configWith { setup.network.proxy = "http://proxy.example:3128"; };
+        unit = plain.systemd.services.doma-keys-1password;
+        socket = plain.systemd.sockets.doma-keys-1password.socketConfig;
+        says = unit.environment;
+      in
+      {
+        expr = [
+          "${socket.SocketUser} ${socket.SocketMode} ${socket.ListenStream}"
+          unit.serviceConfig.User
+          (lib.hasPrefix "https://cache.agilebits.com/dist/1P/op2/pkg/v" says.DOMA_OP_ADDRESS)
+          (lib.hasPrefix "sha256-" says.DOMA_OP_HASH)
+          (builtins.hasContext (says.DOMA_OP_ADDRESS + says.DOMA_OP_HASH))
+          proxy.systemd.services.doma-keys-1password.environment.https_proxy
+          plain.boot.kernel.sysctl."kernel.yama.ptrace_scope"
+          (off.systemd.services ? doma-keys-1password || off.systemd.sockets ? doma-keys-1password)
+          (off.users.users ? doma-keys-1password)
+        ];
+        expected = [
+          "doma-keys 0600 /run/doma-keys/1password"
+          "doma-keys-1password"
+          true
+          true
+          false
+          "http://proxy.example:3128"
+          1
+          false
+          false
+        ];
+      };
+    # `gh` gets only to the part between it and GitHub, and nobody but that part gets to the door with the token. All of it goes with the
+    # switch, and Git's own settings stay.
+    gh-and-git-ask-doma-keys =
+      let
+        off = configWith { setup.security.doma-keys = false; };
+        proxy = configWith { setup.network.proxy = "http://proxy.example:3128"; };
+        own = configWith {
+          more.programs.git = {
+            enable = true;
+            config.credential.helper = "store";
+          };
+        };
+        socket =
+          config: name:
+          let
+            inherit (config.systemd.sockets."doma-keys-${name}") socketConfig;
+          in
+          "${socketConfig.SocketUser} ${socketConfig.SocketMode} ${socketConfig.ListenStream}";
+        runs = config: config.systemd.services.doma-keys-gh;
+        git = config: lib.hasInfix "bin/git-credential-doma" config.environment.etc.gitconfig.text;
+      in
+      {
+        expr = [
+          (socket plain "gh")
+          (socket plain "github")
+          (runs plain).serviceConfig.User
+          (toString plain.systemd.services.doma-keys.serviceConfig.RestrictAddressFamilies)
+          (runs proxy).environment.https_proxy
+          (git plain)
+          (off.systemd.services ? doma-keys-gh || off.systemd.sockets ? doma-keys-gh)
+          (off.users.users ? doma-keys-github)
+          (git off)
+          (git own)
+        ];
+        expected = [
+          "amber 0600 /run/doma-keys/gh"
+          "doma-keys-github 0600 /run/doma-keys/github"
+          "doma-keys-github"
+          "AF_UNIX"
+          "http://proxy.example:3128"
+          true
+          false
+          false
+          false
+          false
+        ];
+      };
+    # A switch stops services of the owner that the new system doesn't have, and in the session in which Doma Keys arrives, oo7 has the
+    # passwords of all apps. So its unit is there, and nothing starts it.
+    apps-keep-their-passwords-while-oo7-leaves = {
+      expr =
+        let
+          user = plain.systemd.user;
+          starts = unit: unit.wantedBy ++ unit.requiredBy;
+        in
+        [
+          (starts user.services.oo7-daemon)
+          user.services.oo7-daemon.restartIfChanged
+          (lib.any (lib.hasInfix "oo7-server") (map toString plain.systemd.packages))
+          plain.security.pam.services.login.oo7.enable
+          (starts user.services.doma-keys-apps)
+          user.services.doma-keys-apps.unitConfig.ConditionUser
+        ];
+      expected = [
+        [ ]
+        false
+        true
+        false
+        [ ]
+        "amber"
+      ];
+    };
     a-profile-without-an-account = {
       expr =
         refused
@@ -1054,6 +1314,60 @@ let
         true
       ];
     };
+    # Which of these files counts for whom, and that nothing in a home folder is touched.
+    no-young-packages =
+      let
+        # What each tool reads. Turned off, only the empty file for Cargo is left.
+        reads = config: {
+          cargo = builtins.readFile config.systemd.tmpfiles.settings.doma."/.cargo/config.toml"."L+".argument;
+          etc = lib.mapAttrs (_: file: file.text) (
+            lib.filterAttrs (
+              name: _:
+              lib.elem name [
+                "npmrc"
+                "pip.conf"
+                "uv/uv.toml"
+              ]
+            ) config.environment.etc
+          );
+          npm = config.environment.sessionVariables.NPM_CONFIG_GLOBALCONFIG or null;
+        };
+      in
+      {
+        expr = {
+          usual = reads plain;
+          longer =
+            (reads (configWith {
+              setup.packages.minimum-days = 14;
+            })).cargo;
+          off = reads (configWith {
+            setup.packages.minimum-days = 0;
+          });
+          # Whoever has a file of their own in Nix code keeps it.
+          own =
+            (reads (configWith {
+              more.environment.etc.npmrc.text = "own";
+            })).etc.npmrc;
+        };
+        expected = {
+          usual = {
+            cargo = "# From Doma. ~/.cargo/config.toml goes first.\n[registry]\nglobal-min-publish-age = \"7 days\"\n";
+            etc = {
+              npmrc = "min-release-age=7\n";
+              "pip.conf" = "[global]\nuploaded-prior-to = P7D\n";
+              "uv/uv.toml" = "[pip]\nexclude-newer = \"7 days\"\n";
+            };
+            npm = "/etc/npmrc";
+          };
+          longer = "# From Doma. ~/.cargo/config.toml goes first.\n[registry]\nglobal-min-publish-age = \"14 days\"\n";
+          off = {
+            cargo = "# Turned off in the profile: packages.minimum-days\n";
+            etc = { };
+            npm = null;
+          };
+          own = "own";
+        };
+      };
     build-server-is-opt-in = {
       expr =
         let
@@ -1082,6 +1396,34 @@ let
         true
         true
         false
+      ];
+    };
+    # A look goes last, and its timer waits until somebody has settled in.
+    a-look-once-a-day = {
+      expr =
+        let
+          unit = plain.systemd.user.services.doma-lookout-holes;
+          timer = plain.systemd.user.timers.doma-lookout-holes;
+        in
+        [
+          unit.unitConfig.ConditionUser
+          unit.serviceConfig.CPUSchedulingPolicy
+          unit.serviceConfig.IOSchedulingClass
+          (unit.serviceConfig.ExecStart == "${plain.doma.package}/bin/doma-lookout holes")
+          unit.wantedBy
+          timer.wantedBy
+          timer.timerConfig.OnActiveSec
+          timer.timerConfig.OnCalendar
+        ];
+      expected = [
+        "amber"
+        "idle"
+        "idle"
+        true
+        [ ]
+        [ "doma-session.target" ]
+        "10min"
+        "*-*-* 13:00:00"
       ];
     };
     who-goes-first = {
@@ -1119,6 +1461,96 @@ let
         [ "root" ]
       ];
     };
+    # Protected files: the guard is there before anybody signs in, is never given up, and isn't stopped by an update. The kernel asks its
+    # programs, and the password store runs outside of a room, where the kernel can tell which program it is.
+    protected-files =
+      let
+        guard = plain.systemd.services.doma-guard-service;
+        store = plain.systemd.user.services.oo7-daemon.serviceConfig;
+      in
+      {
+        expr = [
+          (lib.elem "bpf" plain.security.lsm)
+          guard.before
+          guard.stopIfChanged
+          guard.serviceConfig.Restart
+          guard.startLimitIntervalSec
+          guard.serviceConfig.RuntimeDirectoryPreserve
+          (guard.serviceConfig.FileDescriptorStoreMax >= 2 * 18)
+          (lib.filter (name: (store.${name} or null) != false) [
+            "PrivateDevices"
+            "PrivateNetwork"
+            "PrivateTmp"
+            "PrivateUsers"
+            "ProtectClock"
+            "ProtectControlGroups"
+            "ProtectKernelModules"
+            "ProtectKernelTunables"
+            "ProtectSystem"
+          ])
+        ];
+        expected = [
+          true
+          [ "greetd.service" ]
+          false
+          "always"
+          0
+          "restart"
+          true
+          [ ]
+        ];
+      };
+    # What the owner types needs nothing, and a program needs a click, through `sudo` and through polkit. One switch turns off both.
+    a-program-has-to-ask-for-root =
+      let
+        both = config: [
+          (config.environment.etc ? "sudo.conf")
+          (lib.hasInfix "doma-guard-service" config.security.polkit.extraConfig)
+          (lib.hasInfix "--polkit" config.systemd.services.doma-guard-service.serviceConfig.ExecStart)
+        ];
+      in
+      {
+        expr = both plain;
+        expected = [
+          true
+          true
+          true
+        ];
+      };
+
+    # `ssh` asks Doma Keys, in a session and in services. Whoever has an agent keeps it, and one switch turns it off.
+    ssh-asks-doma-keys =
+      let
+        all = config: [
+          (lib.hasInfix "SSH_AUTH_SOCK=\"/run/doma-keys/ssh\"" config.environment.extraInit)
+          (config.environment.etc."environment.d/60-doma-keys.conf".text or "")
+          (lib.hasInfix "path = \"/run/doma-keys-git/config\"" config.environment.etc.gitconfig.text)
+        ];
+      in
+      {
+        expr = map all [
+          plain
+          (configWith { more.programs.ssh.startAgent = true; })
+          (configWith { setup.security.doma-keys = false; })
+        ];
+        expected = [
+          [
+            true
+            "SSH_AUTH_SOCK=\${SSH_AUTH_SOCK:-/run/doma-keys/ssh}\n"
+            true
+          ]
+          [
+            false
+            ""
+            false
+          ]
+          [
+            false
+            ""
+            false
+          ]
+        ];
+      };
 
     disk = {
       expr = [
@@ -1314,6 +1746,32 @@ let
       ];
     };
 
+    # Every push goes past `services/push-check`, and what the owner has set for Git stays.
+    git-looks-for-keys = {
+      expr =
+        let
+          text = config: config.environment.etc.gitconfig.text;
+          has = part: config: lib.hasInfix part (text config);
+          own = configWith {
+            more.programs.git = {
+              enable = true;
+              config.init.defaultBranch = "trunk";
+            };
+          };
+          hook = has ''
+            [hook "doma-keys"]
+            	command = "test ! -x '';
+        in
+        {
+          plain = hook plain && has "event = \"pre-push\"" plain;
+          own = hook own && has "defaultBranch = \"trunk\"" own;
+        };
+      expected = {
+        plain = true;
+        own = true;
+      };
+    };
+
     # The journal is in persistent storage, so something has to say how large it may be.
     the-journal-has-a-limit = {
       expr = {
@@ -1433,6 +1891,90 @@ let
         ];
       };
     };
+    # The add-on and Firefox's own offer to save passwords belong together: always one of the two, and never both.
+    firefox-has-doma-keys-or-saves-passwords-itself = {
+      expr =
+        let
+          signed.doma.keys.addOn = ./settings.nix;
+          of =
+            config:
+            let
+              config' = configWith config;
+              inherit (config'.environment) etc;
+              inherit (builtins.fromJSON etc."firefox/policies/policies.json".text) policies;
+            in
+            {
+              add-on = policies.ExtensionSettings or null;
+              offers = policies.OfferToSaveLoginsDefault or true;
+              has-messenger = etc ? "firefox/doma/keys.json";
+              has-file = etc ? "firefox/doma/keys.xpi";
+              links = lib.hasInfix "--keys /etc/firefox/doma/keys.json" config'.systemd.user.services.doma-firefox-look.serviceConfig.ExecStart;
+            };
+        in
+        {
+          signed = of { more = signed; };
+          # Firefox would refuse it, and only its log would say so.
+          unsigned = of { more.doma.keys.addOn = null; };
+          without-firefox = of {
+            more = signed;
+            setup.keys.firefox = false;
+          };
+          without-keys = of {
+            more = signed;
+            setup.security.doma-keys = false;
+          };
+          messenger =
+            let
+              inherit (plain.environment) etc;
+              manifest = builtins.fromJSON (
+                builtins.unsafeDiscardStringContext etc."firefox/doma/keys.json".text
+              );
+            in
+            [
+              manifest.name
+              manifest.allowed_extensions
+              (lib.hasSuffix "/bin/doma-keys-firefox" manifest.path)
+            ];
+        };
+      expected =
+        let
+          off = {
+            add-on."keys@doma.os".installation_mode = "blocked";
+            offers = true;
+            has-messenger = false;
+            has-file = false;
+            links = false;
+          };
+        in
+        {
+          signed = {
+            add-on."keys@doma.os" = {
+              installation_mode = "normal_installed";
+              install_url = "file:///etc/firefox/doma/keys.xpi";
+              private_browsing = true;
+              default_area = "navbar";
+            };
+            offers = false;
+            has-messenger = true;
+            has-file = true;
+            links = true;
+          };
+          unsigned = {
+            add-on = null;
+            offers = true;
+            has-messenger = true;
+            has-file = false;
+            links = true;
+          };
+          without-firefox = off;
+          without-keys = off;
+          messenger = [
+            "os.doma.keys"
+            [ "keys@doma.os" ]
+            true
+          ];
+        };
+    };
     # With NixOS's own module for it, what the owner says there goes first.
     firefox-looks-as-the-owner-says = {
       expr =
@@ -1480,6 +2022,8 @@ let
           "doma-arrival"
           "doma-folder-helper"
           "doma-folders-boot"
+          "doma-starts"
+          "doma-starts-boot"
           "greetd"
         ] (name: plain.systemd.services.${name}.restartIfChanged)
       );
@@ -1516,6 +2060,53 @@ let
         TimeoutStartSec = 20;
         TimeoutStopSec = 5;
         User = "amber";
+      };
+    };
+    # The same goes for what is put away. Nothing of the owner runs before that, and the order of all units is in `units.nix`.
+    putting-away-cant-keep-the-greeter = {
+      expr =
+        let
+          unit = plain.systemd.services.doma-starts-boot;
+          needs = other: other.requires ++ other.requisite ++ other.bindsTo;
+        in
+        {
+          inherit (unit) after requiredBy wantedBy;
+          before = lib.sort lib.lessThan unit.before;
+          who-needs-it = lib.attrNames (
+            lib.filterAttrs (_: other: lib.elem "doma-starts-boot.service" (needs other)) (
+              plain.systemd.services // plain.systemd.targets
+            )
+          );
+          a-failure-counts = !lib.hasPrefix "-" unit.serviceConfig.ExecStart;
+          looks =
+            map
+              (
+                config:
+                lib.last (lib.splitString " " config.systemd.services.doma-starts-boot.serviceConfig.ExecStart)
+              )
+              [
+                plain
+                (configWith { setup.security.nothing-by-itself = false; })
+              ];
+          inherit (unit.serviceConfig) TimeoutStartSec TimeoutStopSec;
+        };
+      expected = {
+        after = [ "doma-folders-boot.service" ];
+        requiredBy = [ ];
+        wantedBy = [ "multi-user.target" ];
+        before = [
+          "doma-arrival.service"
+          "greetd.service"
+          "systemd-user-sessions.service"
+        ];
+        who-needs-it = [ ];
+        a-failure-counts = false;
+        looks = [
+          "boot"
+          "off"
+        ];
+        TimeoutStartSec = 20;
+        TimeoutStopSec = 5;
       };
     };
     # The folder helper mounts for everyone, and refuses to start when it can't.
@@ -1682,7 +2273,8 @@ let
       ++ plain.boot.plymouth.themePackages
       ++ [ plain.doma.build.splash.draw ]
       ++ lib.filter (package: lib.getName package == "doma-dress") plain.fonts.packages
-      ++ lib.optional (lib.elem "${plain.doma.build.bootMenu.program}/doma-boot-menu.efi" (lib.splitString " " plain.doma.bootMenu.install)) plain.doma.build.bootMenu.program;
+      ++ lib.optional (lib.elem "${plain.doma.build.bootMenu.program}/doma-boot-menu.efi" (lib.splitString " " plain.doma.bootMenu.install)) plain.doma.build.bootMenu.program
+      ++ [ plain.doma.build.sudoGate ];
       expected = finished;
     };
     # Doma's selection of firmware isn't there, so anything made from it would be made on every computer.
@@ -1707,6 +2299,7 @@ let
         "desktop"
         true
         [
+          "Cargo.lock"
           "apps"
           "cargo/bin/cargo"
           "flake.lock"
@@ -1724,6 +2317,66 @@ let
         true
       ];
     };
+    # Doma looks at projects of somebody else, and one line turns all of that off.
+    projects-of-somebody-else =
+      let
+        state =
+          setup:
+          let
+            config = configWith { inherit setup; };
+            inherit (config.environment) etc;
+            git = etc.gitconfig.text;
+            claude = etc."claude-code/managed-settings.d/50-doma.json" or null;
+          in
+          {
+            git = lib.hasInfix "bareRepository = \"explicit\"" git;
+            hooks = lib.filter (event: lib.hasInfix "event = \"${event}\"" git) [
+              "post-checkout"
+              "post-merge"
+              "post-rewrite"
+            ];
+            claude = claude != null && lib.hasInfix "/bin/doma-claude-policy\"" claude.text;
+            npm = lib.filter (lib.hasSuffix "_CONFIG_SCRIPT_SHELL") (
+              lib.attrNames config.environment.sessionVariables
+            );
+            shell = lib.hasInfix "__doma_entered" config.programs.bash.interactiveShellInit;
+            day = lib.elem "/var/lib/doma/projects" (kept config);
+            on = etc ? "doma/new-projects.json";
+          };
+      in
+      {
+        expr = {
+          usual = state { };
+          off = state { security.new-projects = false; };
+        };
+        expected = {
+          usual = {
+            git = true;
+            hooks = [
+              "post-checkout"
+              "post-merge"
+              "post-rewrite"
+            ];
+            claude = true;
+            npm = [
+              "NPM_CONFIG_SCRIPT_SHELL"
+              "PNPM_CONFIG_SCRIPT_SHELL"
+            ];
+            shell = true;
+            day = true;
+            on = true;
+          };
+          off = {
+            git = false;
+            hooks = [ ];
+            claude = false;
+            npm = [ ];
+            shell = false;
+            day = false;
+            on = false;
+          };
+        };
+      };
     a-newer-profile = {
       expr = refused (fromFolder ./folders/newer).nixosConfigurations.doma.config.i18n.defaultLocale;
       expected = true;

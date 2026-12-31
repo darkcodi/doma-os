@@ -1,0 +1,43 @@
+[package]
+name = "doma-keys-firefox"
+description = "Carries messages between the Firefox add-on of Doma Keys and the service with the keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A made-up website that checks passkeys, for the tests of others.
+fake = []
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.23"
+doma-keys.workspace = true
+hmac = "0.13"
+jiff.workspace = true
+p256 = { version = "0.14", features = ["ecdsa"] }
+psl = "2.1"
+rustix = { workspace = true, features = ["process"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zeroize = "1.9"
+
+[dev-dependencies]
+doma-addon-signing = { path = "../../crates/addon-signing" }
+doma-guard = { workspace = true, features = ["fake"] }
+doma-keys = { workspace = true, features = ["fake"] }
+doma-keys-1password = { path = "../keys-1password", features = ["fake"] }
+doma-keys-service = { path = "../keys" }
+doma-log.workspace = true
+doma-one-password = { workspace = true, features = ["fake"] }
+doma-screens.workspace = true
+doma-who.workspace = true
+rustix.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

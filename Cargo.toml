@@ -13,6 +13,30 @@ backend = "cranelift"
 "registry+https://github.com/rust-lang/crates.io-index#vello_cpu@0.5.0" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#vello_common@0.5.0" = "llvm"
 "registry+https://github.com/rust-lang/crates.io-index#curve25519-dalek@5.1.0" = "llvm"
+# Encryption: keccak and poly1305 with AVX2, and what compiles their code into itself.
+"registry+https://github.com/rust-lang/crates.io-index#age@0.13.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#hpke@0.15.3" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#keccak@0.2.4" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#ml-kem@0.3.8" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#poly1305@0.9.1" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#sha3@0.12.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#shake@0.1.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#x-wing@0.1.1" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#argon2@0.6.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#blake2@0.11.0" = "llvm"
+# Slow on purpose, and five times slower without LLVM.
+"registry+https://github.com/rust-lang/crates.io-index#scrypt@0.12.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#salsa20@0.11.0" = "llvm"
+# Every virtual screen works out the checksum of its programs, which are some gigabytes. This way it takes seconds and not minutes.
+"registry+https://github.com/rust-lang/crates.io-index#sha2@0.11.3" = "llvm"
+# Pictures: what decodes JPEG and JPEG XL, turns colors into those of the display and makes a picture smaller.
+"registry+https://github.com/rust-lang/crates.io-index#filtra_kernels@0.1.1" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#jxl-color@0.11.0" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#jxl-grid@0.6.2" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#jxl-modular@0.11.3" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#jxl-render@0.12.4" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#moxcms@0.8.2" = "llvm"
+"registry+https://github.com/rust-lang/crates.io-index#zune-jpeg@0.5.19" = "llvm"
 
 [workspace.package]
 version = "0.2.6"
@@ -28,12 +52,20 @@ doma-beside = { path = "crates/beside" }
 doma-tunes = { path = "crates/tunes" }
 doma-bus = { path = "crates/bus" }
 doma-desktop = { path = "crates/desktop" }
+doma-keys = { path = "crates/keys" }
+doma-key-import = { path = "crates/key-import" }
+doma-key-programs = { path = "crates/key-programs" }
+doma-key-finder = { path = "crates/key-finder" }
+doma-known-holes = { path = "crates/known-holes" }
 doma-layouts = { path = "crates/layouts" }
 doma-limits = { path = "crates/limits" }
 doma-log = { path = "crates/log" }
+doma-lookout = { path = "services/lookout" }
+doma-loose-keys = { path = "crates/loose-keys" }
 doma-look = { path = "crates/look" }
 doma-switches = { path = "crates/switches" }
 doma-toolkit = { path = "crates/toolkit" }
+doma-vault = { path = "crates/vault" }
 doma-updates = { path = "crates/updates" }
 doma-dev = { path = "crates/dev" }
 doma-download = { path = "crates/download" }
@@ -45,22 +77,32 @@ doma-inside = { path = "crates/inside" }
 doma-installer = { path = "crates/installer" }
 doma-platform = { path = "crates/platform" }
 doma-numbers = { path = "crates/numbers" }
+doma-keys-1password = { path = "services/keys-1password" }
+doma-one-password = { path = "crates/one-password" }
 doma-picture-reader = { path = "services/picture-reader" }
 doma-permission-windows = { path = "crates/permission-windows" }
+doma-protected-windows = { path = "crates/protected-windows" }
 doma-permissions = { path = "crates/permissions" }
 doma-room-files = { path = "crates/room-files" }
 doma-room-net = { path = "crates/room-net" }
 doma-vm = { path = "crates/vm" }
+doma-guard = { path = "crates/guard" }
+doma-protected = { path = "crates/protected" }
+doma-who = { path = "crates/who" }
+doma-packages = { path = "crates/packages" }
 doma-pages = { path = "crates/pages" }
 doma-pictures = { path = "crates/pictures" }
 doma-pointers = { path = "crates/pointers" }
 doma-preview = { path = "crates/preview" }
 doma-printing = { path = "crates/printing" }
+doma-push-check = { path = "services/push-check" }
 doma-units = { path = "crates/units" }
 doma-profile = { path = "crates/profile" }
+doma-project = { path = "services/project" }
 doma-screens = { path = "crates/screens" }
 doma-secrets = { path = "crates/secrets" }
 doma-snapshot = { path = "crates/snapshot" }
+doma-project-starts = { path = "crates/project-starts" }
 
 age = { version = "0.13", features = ["armor"] }
 anyhow = "1"

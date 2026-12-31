@@ -1,0 +1,911 @@
+//! All of it with made-up programs in a made-up store, a home folder of its own, and a kernel that only remembers.
+
+use super::kernel::{Pretended, Seen};
+use super::run::begin;
+use super::store::tests::{Computer, From};
+use super::*;
+use crate::guard;
+use crate::window::{Desktop, Window};
+use doma_guard::Answer;
+use doma_guard::files::{InProfile, MINUTES, Rules, Why};
+use doma_guard::{By, Question};
+use doma_protected::{Doubt, Hook, Process, Refusal};
+use doma_who::Reader;
+use doma_who::fake::{self, Made};
+use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::MutexGuard;
+
+/// Prints what the file beside it says, after it has written down what it was asked.
+const WINDOW: &str = "#!/bin/sh\nhere=${0%/*}\n{ echo \"$1\"; cat; } >> \"$here/asked\"\necho >> \"$here/asked\"\n[ -e \"$here/answer\" ] && cat \"$here/answer\"\n";
+
+struct Tried {
+    computer: Computer,
+    kernel: Pretended,
+    files: Arc<Files>,
+}
+
+/// A program that runs until the test is over.
+struct Runs(Child);
+
+impl Runs {
+    fn new() -> Runs {
+        Runs(
+            Command::new("sleep")
+                .arg("600")
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    fn key(&self) -> Key {
+        let pid = self.0.id() as i32;
+        Reader::default().of_pid(pid).unwrap().first().key()
+    }
+}
+
+impl Drop for Runs {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Tried {
+    /// With the usual programs, and these folders in the home folder.
+    async fn new(folders: &[&str]) -> Tried {
+        let computer = Computer::new();
+        computer.has(
+            "openssh-10.6p2",
+            From::Cache,
+            &["bin/ssh", "bin/ssh-add", "bin/ssh-keygen", "bin/scp"],
+            &[],
+        );
+        computer.has("firefox-162.0", From::Cache, &["lib/firefox/firefox"], &[]);
+        computer.has("restic-0.18", From::Cache, &["bin/restic"], &[]);
+        computer.has(
+            "doma-explorer-0.3.0",
+            From::Cache,
+            &["bin/doma-explorer"],
+            &[],
+        );
+        for folder in folders {
+            fs::create_dir_all(computer.folder.path().join("sam").join(folder)).unwrap();
+        }
+        fs::write(computer.folder.path().join("window"), WINDOW).unwrap();
+        fs::set_permissions(
+            computer.folder.path().join("window"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        Tried::start(computer, Reader::default()).await
+    }
+
+    async fn start(computer: Computer, reader: Reader) -> Tried {
+        let root = computer.folder.path().to_owned();
+        let kernel = Pretended::default();
+        let files = Arc::new(Files::new(Setup {
+            guard: Arc::new(Guard::new(guard::Setup {
+                reader,
+                folder: root.join("log"),
+                home: root.join("sam"),
+                window: Window {
+                    program: root.join("window"),
+                    desktop: Desktop::Own,
+                },
+                patience: Duration::from_secs(20),
+                shells: None,
+            })),
+            owner: "sam".into(),
+            home: Home::new(&root.join("sam"), rustix::process::getuid().as_raw()),
+            store: computer.store(),
+            kept: root.join("files.json"),
+            running: root.join("run.json"),
+        }));
+        fs::create_dir_all(root.join("log")).unwrap();
+        let end = tokio::time::Instant::now() + Duration::from_secs(30);
+        begin(&files, Ok(Box::new(kernel.clone())), Before::default(), end).await;
+        Tried {
+            computer,
+            kernel,
+            files,
+        }
+    }
+
+    /// The next service, with what this one has left on the disk.
+    async fn again(self) -> Tried {
+        let Tried { computer, .. } = self;
+        Tried::start(computer, Reader::default()).await
+    }
+
+    fn home(&self, name: &str) -> PathBuf {
+        self.files.home.path.join(name)
+    }
+
+    fn seen(&self) -> MutexGuard<'_, Seen> {
+        self.kernel.seen()
+    }
+
+    /// The number of the thing that this belongs to for the kernel, with the folders around it.
+    fn number(&self, name: &str) -> Option<u32> {
+        let seen = self.seen();
+        self.home(name).ancestors().find_map(|place| {
+            let about = fs::metadata(place).ok()?;
+            seen.protected.get(&(about.dev(), about.ino())).copied()
+        })
+    }
+
+    /// The thing that this belongs to.
+    fn thing(&self, name: &str) -> Option<String> {
+        let number = self.number(name)?;
+        locked(&self.files.side)
+            .told
+            .name_of(number)
+            .map(String::from)
+    }
+
+    /// Who may open this, by the ends of their names.
+    fn programs(&self, name: &str) -> Vec<String> {
+        let number = self.number(name);
+        let seen = self.seen();
+        let of = seen
+            .allowed
+            .iter()
+            .filter(|(_, thing)| Some(*thing) == number);
+        of.map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn processes(&self, name: &str) -> Vec<(Key, u8)> {
+        let number = self.number(name);
+        let seen = self.seen();
+        let of = seen
+            .processes
+            .iter()
+            .filter(|((_, thing), _)| Some(*thing) == number);
+        of.map(|((who, _), (_, reach))| (*who, *reach)).collect()
+    }
+
+    fn will_answer(&self, answer: &str) {
+        fs::write(
+            self.computer.folder.path().join("answer"),
+            format!("{answer}\n"),
+        )
+        .unwrap();
+    }
+
+    /// The questions so far.
+    fn questions(&self) -> Vec<Question> {
+        let text =
+            fs::read_to_string(self.computer.folder.path().join("asked")).unwrap_or_default();
+        let lines = text.lines().filter(|line| line.starts_with('{'));
+        lines
+            .map(|line| {
+                serde_json::from_str::<doma_guard::Shown>(line)
+                    .unwrap()
+                    .question
+            })
+            .collect()
+    }
+}
+
+/// What somebody could try to get around it.
+mod around;
+
+/// Waits for something that happens by itself.
+async fn until(what: &str, is: impl Fn() -> bool) {
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while !is() {
+        assert!(std::time::Instant::now() < end, "never happened: {what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+fn step(kind: &str, thing: &str) -> Step {
+    let thing = thing.to_owned();
+    match kind {
+        "add" => Step::Add {
+            folder: thing,
+            programs: BTreeSet::new(),
+        },
+        "open" => Step::Open { thing },
+        _ => Step::Close { thing },
+    }
+}
+
+fn allow(thing: &str, program: &str) -> Step {
+    Step::Allow {
+        thing: thing.into(),
+        program: program.into(),
+    }
+}
+
+#[tokio::test]
+async fn the_usual_things_are_protected() {
+    let tried = Tried::new(&[".ssh/work", ".config/gh", ".config/other", "Documents"]).await;
+    assert_eq!(tried.thing(".ssh/work").as_deref(), Some("ssh-keys"));
+    assert_eq!(tried.thing(".config/gh").as_deref(), Some("github-token"));
+    assert_eq!(tried.thing(".config/other"), None);
+    assert_eq!(tried.programs(".ssh"), ["ssh", "ssh-add", "ssh-keygen"]);
+    let number = tried.number(".ssh").unwrap();
+    assert!(tried.seen().open.contains(&(number, "*.pub".into())));
+    // `~/.config` keeps its name, and nobody but root can change that.
+    assert!(tried.seen().above.values().any(|(_, only_root)| *only_root));
+    assert_eq!(tried.seen().guarded.len(), 1);
+    let state = tried.files.state();
+    assert_eq!(state.began_with, ["github-token", "ssh-keys"]);
+    let there: Vec<bool> = state.rows.iter().map(|row| row.is_there).collect();
+    assert_eq!(there, [true, true, false, false, false, false]);
+
+    // Telegram is installed now.
+    fs::create_dir_all(tried.home(".local/share/TelegramDesktop/tdata")).unwrap();
+    until("the folder of Telegram", || {
+        tried.number(".local/share/TelegramDesktop/tdata").is_some()
+    })
+    .await;
+    assert_eq!(tried.files.state().began_with.len(), 2);
+
+    // For `doma hit`: since when nobody else could open it.
+    let since = || tried.files.state().rows[0].since;
+    let first = since();
+    assert!(first.is_some_and(|at| at <= jiff::Timestamp::now()));
+    assert!(tried.files.apply(&[step("open", "telegram")]).await);
+    assert_eq!(tried.files.state().rows[4].since, None);
+    assert!(tried.files.apply(&[step("close", "telegram")]).await);
+    assert_eq!(since(), first);
+
+    // The one switch, and back.
+    assert!(tried.files.apply(&[Step::TurnOff]).await);
+    assert!(
+        tried.seen().protected.is_empty()
+            && tried.seen().allowed.is_empty()
+            && tried.seen().above.is_empty()
+    );
+    assert_eq!(since(), None);
+    assert!(tried.files.apply(&[Step::TurnOn]).await);
+    assert_eq!(tried.programs(".ssh"), ["ssh", "ssh-add", "ssh-keygen"]);
+    let again = since();
+    assert!(again > first);
+    // The next service knows it, too.
+    let tried = tried.again().await;
+    assert_eq!(tried.files.state().rows[0].since, again);
+}
+
+#[tokio::test]
+async fn a_folder_of_the_owner() {
+    let tried = Tried::new(&["Documents/Taxes", "Documents/letters", ".ssh"]).await;
+    let outside = tried.home("copy");
+    fs::write(&outside, "").unwrap();
+    fs::hard_link(&outside, tried.home("Documents/letters/a")).unwrap();
+    fs::hard_link(&outside, tried.home(".ssh/config")).unwrap();
+    assert!(
+        tried
+            .files
+            .apply(&[
+                step("add", "~/Documents"),
+                allow("~/Documents", "restic:bin/restic")
+            ])
+            .await
+    );
+    assert_eq!(tried.programs("Documents/letters"), ["restic"]);
+    until("the other name", || {
+        tried.thing("copy").as_deref() == Some("~/Documents")
+    })
+    .await;
+    // The inner one has a list of its own.
+    assert!(tried.files.apply(&[step("add", "~/Documents/Taxes")]).await);
+    assert_eq!(
+        tried.thing("Documents/Taxes").as_deref(),
+        Some("~/Documents/Taxes")
+    );
+    assert!(tried.programs("Documents/Taxes").is_empty());
+    // It moves with Explorer.
+    fs::rename(tried.home("Documents"), tried.home("Papers")).unwrap();
+    let moved = Step::Move {
+        from: "~/Documents".into(),
+        to: "~/Papers".into(),
+    };
+    assert!(tried.files.apply(&[moved]).await);
+    assert_eq!(tried.thing("Papers/letters").as_deref(), Some("~/Papers"));
+    assert_eq!(
+        tried.thing("Papers/Taxes").as_deref(),
+        Some("~/Papers/Taxes")
+    );
+    assert!(tried.files.apply(&[step("open", "~/Papers")]).await);
+    assert_eq!(tried.thing("Papers/letters"), None);
+    assert_eq!(tried.thing("copy"), None);
+    assert_eq!(
+        tried.thing("Papers/Taxes").as_deref(),
+        Some("~/Papers/Taxes")
+    );
+    // A link to something that everybody needs protects nothing.
+    fs::rename(tried.home("Papers"), tried.home("old")).unwrap();
+    std::os::unix::fs::symlink("/usr", tried.home("Papers")).unwrap();
+    assert!(tried.files.apply(&[step("add", "~/Papers")]).await);
+    assert_eq!(tried.thing("Papers"), None);
+    let row = tried.files.state().rows.pop();
+    assert!(
+        row.is_some_and(|row| !row.trouble.is_empty())
+            || tried
+                .files
+                .state()
+                .rows
+                .iter()
+                .any(|row| !row.trouble.is_empty())
+    );
+}
+
+/// What the owner reads when an app doesn't start.
+fn says(entered: Result<bool, No>) -> String {
+    match entered {
+        Err(No::Says(no)) => no,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_app_in_its_room() {
+    let home = ".local/share/doma/rooms/firefox/home";
+    let tried = Tried::new(&[home, "Documents"]).await;
+    let (first, second, third) = (Runs::new(), Runs::new(), Runs::new());
+    let store = |name: &str| Path::new("/nix/store").join(Computer::name(name));
+    let firefox = |program: PathBuf| InRoom {
+        app: "firefox".into(),
+        name: "Firefox".into(),
+        package: Some(store("firefox-162.0")),
+        program,
+        ..InRoom::default()
+    };
+    let real = firefox(store("firefox-162.0").join("bin/firefox"));
+    let is_real = |room: &InRoom| run::is_real(&tried.files.store, room) == Proof::Real;
+    assert!(is_real(&real));
+    assert_eq!(
+        tried.files.enters(first.key(), real.clone(), Proof::Real),
+        Ok(true)
+    );
+    assert_eq!(tried.processes(home), [(first.key(), Reach::Family as u8)]);
+    // Something else in the same room.
+    for other in ["/nix/store/x/bin/cat", "/home/sam/cat"]
+        .map(PathBuf::from)
+        .into_iter()
+        .chain([store("restic-0.18").join("bin/restic")])
+    {
+        let other = firefox(other);
+        assert!(!is_real(&other), "{other:?}");
+        let no = says(tried.files.enters(second.key(), other, Proof::Not));
+        assert!(no.contains("Firefox"), "{no}");
+    }
+    let shell = InRoom {
+        package: None,
+        ..firefox(store("restic-0.18").join("bin/restic"))
+    };
+    assert!(is_real(&shell), "it is what it says");
+    assert!(says(tried.files.enters(second.key(), shell, Proof::Real)).contains("Only Firefox"));
+    assert_eq!(tried.processes(home).len(), 1);
+    // Another app may start, and opens nothing.
+    let gimp = InRoom {
+        app: "download.gimp.1".into(),
+        name: "GIMP".into(),
+        program: "/opt/gimp".into(),
+        ..InRoom::default()
+    };
+    assert_eq!(tried.files.enters(third.key(), gimp, Proof::Not), Ok(false));
+    assert!(
+        tried
+            .files
+            .apply(&[
+                step("add", "~/Documents"),
+                allow("~/Documents", "app:download.gimp.1")
+            ])
+            .await
+    );
+    assert_eq!(
+        tried.processes("Documents"),
+        [(third.key(), Reach::Itself as u8)]
+    );
+
+    // The next service knows the rooms, and a program that has ended has nothing.
+    let key = first.key();
+    let next = tried.again().await;
+    assert_eq!(next.processes(home), [(key, Reach::Family as u8)]);
+    drop(first);
+    until("the end of the room", || next.processes(home).is_empty()).await;
+}
+
+#[tokio::test]
+async fn picked_and_in_the_trash() {
+    let tried = Tried::new(&["Documents", ".local/share/Trash/files", ".ssh"]).await;
+    for name in ["Documents/a.pdf", "Documents/b.pdf", "other.pdf", ".ssh/id"] {
+        fs::write(tried.home(name), "").unwrap();
+    }
+    let app = Runs::new();
+    assert!(
+        tried
+            .files
+            .apply(&[
+                step("add", "~/Documents"),
+                allow("~/Documents", "restic:bin/restic")
+            ])
+            .await
+    );
+    let files = [
+        "Documents/a.pdf",
+        "other.pdf",
+        "Documents",
+        "Documents/none",
+    ]
+    .map(|name| tried.home(name));
+    tried
+        .files
+        .are_picked(files.into(), app.key(), Reach::Family)
+        .await;
+    assert_eq!(
+        tried.processes("Documents/a.pdf"),
+        [(app.key(), Reach::Family as u8)]
+    );
+    assert_eq!(tried.programs("Documents/a.pdf"), ["restic"]);
+    assert!(tried.processes("Documents/b.pdf").is_empty());
+    assert_eq!(tried.thing("other.pdf"), None);
+
+    // It keeps its list in the Trash, also for the next service.
+    let item = tried.home(".local/share/Trash/files/id");
+    fs::rename(tried.home(".ssh/id"), &item).unwrap();
+    tried
+        .files
+        .is_trashed("ssh-keys".into(), item.clone())
+        .await;
+    let trash = ".local/share/Trash/files/id";
+    assert_eq!(tried.programs(trash), ["ssh", "ssh-add", "ssh-keygen"]);
+    let key = app.key();
+    let next = tried.again().await;
+    assert_eq!(next.programs(trash), ["ssh", "ssh-add", "ssh-keygen"]);
+    assert_eq!(
+        next.processes("Documents/a.pdf"),
+        [(key, Reach::Family as u8)]
+    );
+    drop(app);
+    until("the end of the app", || {
+        next.processes("Documents/a.pdf").is_empty()
+    })
+    .await;
+    assert_eq!(
+        next.thing("Documents/a.pdf").as_deref(),
+        Some("~/Documents")
+    );
+    // It was put back.
+    fs::rename(&item, next.home(".ssh/id")).unwrap();
+    next.files.refresh().await;
+    assert!(next.files.world().kept.in_trash.is_empty());
+    assert_eq!(next.thing(".ssh/id").as_deref(), Some("ssh-keys"));
+}
+
+/// `cat` that Claude Code has started, for the kernel.
+fn note(number: u32, pid: i32, file: &Path) -> Refusal {
+    Refusal {
+        thing: number,
+        what: Hook::Open,
+        doubt: Doubt::None,
+        processes: vec![Process {
+            id: pid,
+            since: pid as u64,
+            name: "cat".into(),
+        }],
+        file: file.into(),
+        program: PathBuf::new(),
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_becomes_a_line_and_a_balloon() {
+    let tried = Tried::new(&[".ssh", ".config/gh"]).await;
+    let Tried { computer, .. } = tried;
+    let program = |pid, file| Made {
+        pid,
+        parent: fake::CLAUDE + 1,
+        file,
+        words: &["cat"],
+        ..Made::default()
+    };
+    let store = |name: &str| format!("/nix/store/{}", Computer::name(name));
+    let (cat, restic, ssh) = (
+        "/nix/store/c-coreutils/bin/cat",
+        store("restic-0.18") + "/bin/restic",
+        store("openssh-10.6p3") + "/bin/ssh",
+    );
+    computer.has("openssh-10.6p3", From::Built, &["bin/ssh"], &[]);
+    let mut all = fake::claude(4000);
+    all.extend([
+        program(5001, cat),
+        program(5002, &restic),
+        program(5003, &ssh),
+    ]);
+    let reader = Reader::new(fake::proc(computer.folder.path(), &all), vec![]);
+    let tried = Tried::start(computer, reader).await;
+    let (keys, token) = (
+        tried.number(".ssh").unwrap(),
+        tried.number(".config/gh").unwrap(),
+    );
+    let id = tried.home(".ssh/id_ed25519");
+    for _ in 0..50 {
+        tried.files.heard(vec![note(keys, 5001, &id)]).await;
+    }
+    tried
+        .files
+        .heard(vec![
+            note(token, 5001, &tried.home(".config/gh/hosts.yml")),
+            note(99, 5001, &id),
+        ])
+        .await;
+    let refused = tried.files.refused();
+    assert_eq!(refused.len(), 2);
+    assert_eq!(
+        (refused[1].times, refused[1].sentence().as_str()),
+        (
+            50,
+            "cat wanted to open ~/.ssh/id_ed25519. Claude Code had started it."
+        )
+    );
+    assert!(refused[1].can_allow);
+    // The first balloon, and none for the second thing.
+    let balloon = || {
+        tokio::time::timeout(
+            Duration::from_millis(50),
+            tried.files.wakes.refused.notified(),
+        )
+    };
+    assert!(balloon().await.is_ok() && balloon().await.is_err());
+    let log = tried.files.guard.log.read(Some(Kind::File)).unwrap();
+    let lines: Vec<(&str, &str, Answer)> = log
+        .iter()
+        .map(|line| (line.program.as_str(), line.what.as_str(), line.answer))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("cat", "~/.config/gh/hosts.yml", Answer::NotAllowed),
+            ("cat", "~/.ssh/id_ed25519", Answer::NotAllowed)
+        ]
+    );
+
+    // One that can be on the list, and one that only seems to be.
+    tried
+        .files
+        .heard(vec![note(keys, 5002, &id), note(keys, 5003, &id)])
+        .await;
+    until("both of them", || tried.files.refused().len() == 4).await;
+    let refused = tried.files.refused();
+    let of = |name: &str| refused.iter().find(|one| one.who == name).unwrap();
+    assert_eq!(
+        (of("restic").why, of("ssh").why),
+        (Why::NotListed, Why::BuiltHere)
+    );
+
+    // The question, and what comes of it.
+    tried.will_answer(r#"{"answer":"no"}"#);
+    assert_eq!(
+        tried.files.allows(refused[3].id).await.unwrap().answer,
+        Answer::No
+    );
+    let question = tried.questions().pop().unwrap();
+    assert_eq!(
+        (question.for_good.as_str(), question.for_now.as_str()),
+        ("", "Claude Code")
+    );
+}
+
+/// Firefox starts it each time it closes. It is refused, because it hands any file to a server on this computer, and nobody has to hear of it.
+#[tokio::test]
+async fn what_sends_the_reports_of_firefox_is_no_news() {
+    let tried = Tried::new(&[".config/mozilla/firefox/a.default"]).await;
+    let Tried { computer, .. } = tried;
+    let own = "firefox-unwrapped-162.0.2";
+    computer.has(own, From::Cache, &["lib/firefox/pingsender"], &[]);
+    computer.has("ping-1.0", From::Cache, &["bin/pingsender"], &[]);
+    let of = |name: &str, file: &str| format!("/nix/store/{}/{file}", Computer::name(name));
+    let (real, other) = (
+        of(own, "lib/firefox/pingsender"),
+        of("ping-1.0", "bin/pingsender"),
+    );
+    let program = |pid, file| Made {
+        pid,
+        parent: fake::CLAUDE + 1,
+        file,
+        words: &["pingsender"],
+        ..Made::default()
+    };
+    let mut all = fake::claude(4000);
+    all.extend([program(5001, &real), program(5002, &other)]);
+    let reader = Reader::new(fake::proc(computer.folder.path(), &all), vec![]);
+    let tried = Tried::start(computer, reader).await;
+    let firefox = tried.number(".config/mozilla/firefox").unwrap();
+    let report = tried.home(".config/mozilla/firefox/a.default/report");
+    tried.files.heard(vec![note(firefox, 5001, &report)]).await;
+    until("it is in the list", || !tried.files.refused().is_empty()).await;
+    assert_eq!(tried.files.refused()[0].balloon, None);
+    tried.files.heard(vec![note(firefox, 5002, &report)]).await;
+    until("the other one, too", || tried.files.refused().len() == 2).await;
+    assert!(
+        tried.files.refused()[0].balloon.is_some(),
+        "only the name is the same"
+    );
+}
+
+/// A build script that takes less time than a look into `/proc`.
+#[tokio::test]
+async fn one_that_has_ended_still_has_its_name() {
+    let tried = Tried::new(&[".ssh"]).await;
+    let Tried { computer, .. } = tried;
+    let cargo = Made {
+        pid: 5001,
+        parent: fake::CLAUDE + 1,
+        file: "/nix/store/c-cargo-1.93/bin/cargo",
+        words: &["cargo", "build"],
+        ..Made::default()
+    };
+    // This one is about to end. The kernel still has its number, and nothing else.
+    let ending = Made {
+        pid: 6001,
+        parent: 5001,
+        name: "build-script-bu",
+        ..Made::default()
+    };
+    let mut all = fake::claude(4000);
+    all.extend([cargo, ending]);
+    let reader = Reader::new(fake::proc(computer.folder.path(), &all), vec![]);
+    let tried = Tried::start(computer, reader).await;
+    let keys = tried.number(".ssh").unwrap();
+    for (pid, project) in [(6000, "shop"), (6001, "site")] {
+        let mut gone = note(keys, pid, &tried.home(".ssh/id_ed25519"));
+        gone.processes[0].name = "build-script-bu".into();
+        gone.processes.push(Process {
+            id: 5001,
+            since: 5001,
+            name: "cargo".into(),
+        });
+        gone.program = format!(
+            "/home/amber/{project}/target/debug/build/ring-0123456789abcdef/build-script-build"
+        )
+        .into();
+        tried.files.heard(vec![gone]).await;
+        let refused = tried.files.refused().remove(0);
+        assert_eq!(
+            refused.sentence(),
+            format!(
+                "A build script of the project {project} wanted to open ~/.ssh/id_ed25519. Claude Code had started cargo there."
+            )
+        );
+        assert!(refused.can_allow, "Claude Code is there");
+    }
+}
+
+#[tokio::test]
+async fn allowed_for_good_or_for_a_while() {
+    let tried = Tried::new(&[".ssh", ".config/gh"]).await;
+    let runs = Runs::new();
+    let key = runs.key();
+    let case = |thing: &str, for_good: Option<&str>| refusals::Case {
+        program: "restic".into(),
+        for_good: for_good.map(Program::from),
+        above: vec![((1 << 22, 1), "gone".into()), (key, "Claude Code".into())],
+        who: key,
+        by: By::default(),
+        refused: Refused {
+            thing: thing.into(),
+            who: "restic".into(),
+            file: "~/.ssh/id".into(),
+            ..Refused::default()
+        },
+        ..refusals::Case::default()
+    };
+    let add = |case| {
+        tried
+            .files
+            .world()
+            .refusals
+            .add(case, std::time::Instant::now())
+            .id
+    };
+    let first = add(case("ssh-keys", Some("restic:bin/restic")));
+    add(case("github-token", Some("restic:bin/restic")));
+    // It ticks a box that wasn't there, too.
+    tried.will_answer(r#"{"answer":"always","also":["github-token","firefox"]}"#);
+    assert_eq!(
+        tried.files.allows(first).await.unwrap().answer,
+        Answer::Always
+    );
+    let question = tried.questions().pop().unwrap();
+    assert_eq!(
+        (question.for_good.as_str(), question.for_now.as_str()),
+        ("restic", "Claude Code")
+    );
+    assert_eq!(
+        question.also,
+        [("github-token".into(), "your GitHub token".into())]
+    );
+    let log = tried.files.guard.log.read(Some(Kind::File)).unwrap();
+    let of: BTreeSet<&str> = log.iter().map(|line| line.item.as_str()).collect();
+    assert_eq!(of, BTreeSet::from(["github-token", "ssh-keys"]));
+    assert!(!question.note.is_empty(), "it copies files to anywhere");
+    assert!(tried.programs(".ssh").contains(&"restic".into()));
+    assert_eq!(tried.programs(".config/gh"), ["restic"]);
+    let firefox = tried.files.world().kept.rules.programs("firefox");
+    assert!(!firefox.contains(&"restic:bin/restic".into()));
+
+    // For a while, for whoever is still there.
+    let other = add(refusals::Case {
+        program: "bash".into(),
+        ..case("ssh-keys", None)
+    });
+    tried.will_answer(r#"{"answer":"until"}"#);
+    let verdict = tried.files.allows(other).await.unwrap();
+    assert!(verdict.until.is_some());
+    assert_eq!(tried.processes(".ssh"), [(key, Reach::Family as u8)]);
+    let until_when = tried.seen().processes.values().next().unwrap().0.unwrap();
+    let left = until_when.saturating_sub(doma_protected::running_for());
+    assert!(
+        left <= Duration::from_secs(60 * u64::from(MINUTES))
+            && left > Duration::from_secs(60 * u64::from(MINUTES) - 60)
+    );
+    assert_eq!(tried.files.guard.grants.list().len(), 1);
+    // The answer that isn't offered counts for nothing.
+    tried.will_answer(r#"{"answer":"always"}"#);
+    assert_eq!(
+        tried.files.allows(other).await.unwrap().answer,
+        Answer::Nobody
+    );
+
+    // It outlives the service, and can be taken back.
+    let next = tried.again().await;
+    assert_eq!(next.processes(".ssh"), [(key, Reach::Family as u8)]);
+    let grant = next.files.guard.grants.list().pop().unwrap();
+    assert_eq!((grant.kind, grant.item.as_str()), (Kind::File, "ssh-keys"));
+    next.files.guard.grants.take_back(grant.id);
+    until("nothing is allowed", || next.processes(".ssh").is_empty()).await;
+    assert!(matches!(
+        next.files.allows(first).await,
+        Err(doma_bus::Error::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn the_profile_never_waits_and_opens_nothing_in_silence() {
+    let tried = Tried::new(&[".ssh", "Documents"]).await;
+    let profile = |steps: &[Step], was_seen| {
+        let mut rules = Rules::default();
+        for step in steps {
+            assert!(rules.apply(step));
+        }
+        InProfile {
+            rules: Some(rules),
+            was_seen,
+        }
+    };
+    let new = profile(
+        &[
+            step("add", "~/Documents"),
+            allow("ssh-keys", "restic:bin/restic"),
+            step("open", "telegram"),
+        ],
+        false,
+    );
+    // No window comes to an answer.
+    let settled = tried.files.settles(new.clone()).await;
+    assert!(
+        settled.waits
+            && settled.rules.protects("~/Documents")
+            && settled.rules.protects("telegram")
+    );
+    until("the question", || tried.questions().len() == 1).await;
+    until("the end of it", || !tried.files.world().is_settling).await;
+    let question = tried.questions().pop().unwrap();
+    assert!(
+        !question.for_good.is_empty() && question.for_now.is_empty() && question.facts.len() == 1,
+        "{question:?}"
+    );
+    assert_eq!(tried.programs(".ssh"), ["ssh", "ssh-add", "ssh-keygen"]);
+
+    // The next sign-in asks again.
+    let next = tried.again().await;
+    next.will_answer(r#"{"answer":"always"}"#);
+    assert!(next.files.settles(new.clone()).await.waits);
+    until("the click", || {
+        next.programs(".ssh").contains(&"restic".into())
+    })
+    .await;
+    until("the end of it", || !next.files.world().is_settling).await;
+    let settled = next.files.settles(new).await;
+    assert!(!settled.waits && !settled.rules.protects("telegram"));
+    // An older Doma has written the file anew. Nobody is asked, and only what makes it stricter counts.
+    let settled = next.files.settles(profile(&[], false)).await;
+    assert!(
+        !settled.waits
+            && settled.rules.protects("telegram")
+            && settled.rules.protects("~/Documents")
+    );
+    assert_eq!(next.questions().len(), 2);
+}
+
+/// Off and on again, and the profile service has written the first of these in between.
+#[tokio::test]
+async fn the_profile_is_late_and_the_last_click_counts() {
+    let tried = Tried::new(&[".ssh", "Documents"]).await;
+    let says = |rules: Option<Rules>| InProfile {
+        rules,
+        was_seen: false,
+    };
+    for (first, second) in [
+        (Step::TurnOff, Step::TurnOn),
+        (step("add", "~/Documents"), step("open", "~/Documents")),
+    ] {
+        assert!(tried.files.apply(&[first]).await);
+        let heard = tried.files.settles(says(None)).await.rules;
+        assert_ne!(heard, Rules::default());
+        assert!(tried.files.apply(&[second]).await);
+        let settled = tried.files.settles(says(Some(heard))).await;
+        assert!(!settled.waits && settled.rules == Rules::default());
+    }
+    assert!(tried.questions().is_empty());
+}
+
+#[tokio::test]
+async fn a_full_disk_and_a_damaged_file() {
+    let tried = Tried::new(&[".ssh", "Documents"]).await;
+    let kept = tried.computer.folder.path().join("files.json");
+    fs::create_dir(kept.with_extension("new")).unwrap();
+    assert!(tried.files.apply(&[step("add", "~/Documents")]).await);
+    assert_eq!(
+        tried.thing("Documents").as_deref(),
+        Some("~/Documents"),
+        "it counts all the same"
+    );
+    assert!(tried.files.state().trouble.contains("disk"));
+    fs::remove_dir(kept.with_extension("new")).unwrap();
+    assert!(tried.files.apply(&[step("open", "~/Documents")]).await);
+    assert_eq!(tried.files.state().trouble, "");
+    fs::write(&kept, "nonsense").unwrap();
+    let next = tried.again().await;
+    assert_eq!(next.thing(".ssh").as_deref(), Some("ssh-keys"));
+    // What failed once is tried again.
+    next.seen().fails = true;
+    assert!(next.files.apply(&[step("add", "~/Documents")]).await);
+    next.files.refresh().await;
+    assert_eq!(next.thing("Documents").as_deref(), Some("~/Documents"));
+}
+
+/// Nothing is told to the kernel when nothing has changed, and nobody is woken.
+#[tokio::test]
+async fn at_rest_nothing_happens() {
+    let tried = Tried::new(&[".ssh"]).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let before = format!("{:?}", tried.seen());
+    let changed = tokio::time::timeout(Duration::from_millis(500), async {
+        // The one from the start.
+        tried.files.wakes.changed.notified().await;
+        tried.files.wakes.changed.notified().await;
+    });
+    assert!(changed.await.is_err());
+    tried.files.refresh().await;
+    assert_eq!(format!("{:?}", tried.seen()), before);
+}
+
+/// Without Nix nobody can tell the real programs from others. Then the owner's own programs aren't locked out.
+#[tokio::test]
+async fn nix_doesnt_answer() {
+    let tried = Tried::new(&[".ssh"]).await;
+    let Tried { computer, .. } = tried;
+    computer.nix.0.lock().unwrap().is_silent = true;
+    // What was proven before is known.
+    let tried = Tried::start(computer, Reader::default()).await;
+    assert_eq!(tried.programs(".ssh"), ["ssh", "ssh-add", "ssh-keygen"]);
+    let Tried { computer, .. } = tried;
+    fs::remove_file(computer.folder.path().join("proven.json")).unwrap();
+    let tried = Tried::start(computer, Reader::default()).await;
+    assert_eq!(tried.thing(".ssh"), None);
+    assert!(!tried.files.state().trouble.is_empty());
+    tried.computer.nix.0.lock().unwrap().is_silent = false;
+    until("it is protected", || tried.programs(".ssh").len() == 3).await;
+    assert_eq!(tried.files.state().trouble, "");
+}

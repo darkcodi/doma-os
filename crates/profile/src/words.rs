@@ -291,7 +291,10 @@ const OWN: &[(&str, &str)] = &[
     ("services", "Services"),
     ("tasks", "Task Manager"),
     ("explorer", "Explorer"),
+    ("loose-keys", "Keys in your files"),
     ("history", "History"),
+    ("keys", "Doma Keys"),
+    ("known-holes", "Known holes"),
     ("minesweeper", "Minesweeper"),
     ("notepad", "Notepad"),
     ("search", "Search"),
@@ -328,6 +331,8 @@ mod rank {
     pub const USER: u8 = 5;
     pub const LOCK: u8 = 6;
     pub const LID: u8 = 7;
+    /// Doma no longer asks about something that could do harm.
+    pub const ASK: u8 = 8;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
     pub const SERVICE: u8 = 11;
@@ -404,6 +409,7 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     apps(old, new, titles, out);
     services(old, new, out);
     service_start(old, new, out);
+    packages(old, new, out);
     printer_drivers(old, new, out);
     shortcuts(old, new, titles, out);
     startup(old, new, titles, out);
@@ -709,6 +715,40 @@ fn service_start(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         out.push(Said::new(
             format!("service-start.{name}"),
             rank::SERVICE,
+            what,
+        ));
+    }
+}
+
+fn packages(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (old, new) = (&old.packages, &new.packages);
+    if old.minimum_days != new.minimum_days {
+        let days = match new.minimum_days {
+            0 => "any age".into(),
+            1 => "1 day".into(),
+            days => format!("{days} days"),
+        };
+        // To wait longer than before opens nothing.
+        let rank = if new.minimum_days < old.minimum_days {
+            rank::COMMAND
+        } else {
+            rank::SYSTEM
+        };
+        out.push(
+            Said::new("packages.minimum-days", rank, "Minimum age of new packages")
+                .then(": ", days),
+        );
+    }
+    let names: BTreeSet<&String> = old.exceptions.keys().chain(new.exceptions.keys()).collect();
+    for name in names {
+        let what = match (old.exceptions.get(name), new.exceptions.get(name)) {
+            (None, Some(why)) => format!("{} may be new: {}", plain(name), plain(why)),
+            (Some(_), None) => format!("{} has to be old enough again", plain(name)),
+            _ => continue,
+        };
+        out.push(Said::new(
+            format!("packages.exceptions.{name}"),
+            rank::SYSTEM,
             what,
         ));
     }
@@ -1672,6 +1712,78 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             "Get changes without a click",
         );
         out.push(said.then(": ", on_or_off(new.changes.automatic)));
+    }
+    // Without those that ask, something happens that wouldn't have happened. The others only say something or save a few letters.
+    let (was, is) = (&old.security, &new.security);
+    for (key, without, title, before, now) in [
+        (
+            "security.doma-keys",
+            rank::ASK,
+            "Use Doma Keys in Firefox, SSH, Git and gh",
+            was.doma_keys,
+            is.doma_keys,
+        ),
+        (
+            "keys.close-with-screen",
+            rank::ASK,
+            "Close Doma Keys when the screen locks",
+            old.keys.close_with_screen,
+            new.keys.close_with_screen,
+        ),
+        (
+            "keys.firefox",
+            rank::OWNER,
+            "Fill in passwords in Firefox from Doma Keys",
+            old.keys.firefox,
+            new.keys.firefox,
+        ),
+        (
+            "security.ask-for-root",
+            rank::ASK,
+            "Ask before a program becomes root",
+            was.ask_for_root,
+            is.ask_for_root,
+        ),
+        (
+            "security.new-projects",
+            rank::ASK,
+            "Ask before a new project starts something",
+            was.new_projects,
+            is.new_projects,
+        ),
+        (
+            "security.nothing-by-itself",
+            rank::ASK,
+            "Put away what starts by itself",
+            was.nothing_by_itself,
+            is.nothing_by_itself,
+        ),
+        (
+            "security.keys-in-pushes",
+            rank::ASK,
+            "Ask before a push with a key in it",
+            was.keys_in_pushes,
+            is.keys_in_pushes,
+        ),
+        (
+            "security.keys-in-files",
+            rank::OWNER,
+            "Look for keys in your files",
+            was.keys_in_files,
+            is.keys_in_files,
+        ),
+        (
+            "security.known-holes",
+            rank::OWNER,
+            "Look for known holes in packages",
+            was.known_holes,
+            is.known_holes,
+        ),
+    ] {
+        if before != now {
+            let rank = if now { rank::OWNER } else { without };
+            out.push(Said::new(key, rank, title).then(": ", on_or_off(now)));
+        }
     }
 }
 

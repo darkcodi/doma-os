@@ -1,0 +1,32 @@
+[package]
+name = "doma-keys-desk"
+description = "What Doma Keys shows on the desktop: the list at a field, and balloons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The frame of a question, and the wait before its first click.
+doma-ask = { path = "../ask" }
+doma-bus.workspace = true
+doma-desktop.workspace = true
+doma-guard.workspace = true
+doma-keys.workspace = true
+doma-limits.workspace = true
+doma-toolkit.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+rustix = { workspace = true, features = ["event", "fs"] }
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+doma-keys = { workspace = true, features = ["fake"] }
+doma-screens.workspace = true
+tempfile.workspace = true

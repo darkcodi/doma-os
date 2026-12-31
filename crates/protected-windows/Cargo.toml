@@ -1,0 +1,31 @@
+[package]
+name = "doma-protected-windows"
+description = "What the windows about protected files share: the guard, who may open something, and the window that picks a program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A list that exists only in memory, for the tests of these windows.
+fake = ["doma-guard/fake"]
+
+[dependencies]
+doma-bus.workspace = true
+doma-guard.workspace = true
+# Its library knows which apps are installed and where their programs are.
+doma-taskbar = { path = "../../apps/taskbar" }
+doma-look.workspace = true
+doma-toolkit.workspace = true
+futures-util = { version = "0.3", default-features = false }
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+doma-protected-windows = { path = ".", features = ["fake"] }
+tempfile.workspace = true

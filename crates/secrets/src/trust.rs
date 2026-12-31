@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 
+/// So many removed keys get remembered that this computer never knew. Hundreds of computers have fewer. Without an end, everybody with the
+/// repository could make that file longer with each new list, until nobody can read it any more, and then an earlier list is no help.
+const MOST_REMOVED: usize = 4_000;
+
 /// What this computer remembers. Kept next to its private key.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
@@ -51,14 +55,29 @@ impl Memory {
         file.take(1 << 20)
             .read_to_string(&mut text)
             .map_err(|e| Error::io(&folder.path_of(name), e))?;
+        Memory::parse(&text, &folder.path_of(name).display().to_string()).map(Some)
+    }
+
+    /// `name`: what a sentence calls it.
+    pub fn parse(text: &str, name: &str) -> Result<Memory> {
         // Not repaired in silence: without it, this computer doesn't know whom to believe.
-        toml::from_str(&text).map(Some).map_err(|_| {
+        toml::from_str(text).map_err(|_| {
             Error::Other(format!(
-                "{} is damaged. It says which computers this one trusts. Move it away, and then type in your \
-                 recovery key.",
-                folder.path_of(name).display()
+                "{name} is damaged. It says which computers this one trusts. Move it away, and then type in your \
+                 recovery key."
             ))
         })
+    }
+
+    pub fn text(&self) -> Result<String> {
+        let text = toml::to_string(self).map_err(|e| {
+            Error::Other(format!(
+                "The list of trusted computers can't be written: {e}."
+            ))
+        })?;
+        Ok(format!(
+            "# The computers that this one trusts with your secrets. Doma writes this file.\n{text}"
+        ))
     }
 
     pub fn save(&self, folder: &Folder, name: &str) -> Result<()> {
@@ -69,14 +88,9 @@ impl Memory {
     }
 
     fn write(&self, folder: &Folder, name: &str, over: Over) -> Result<()> {
-        let text = toml::to_string(self)
-            .map_err(|e| Error::Other(format!("{name} can't be written: {e}.")))?;
         let mut draft = folder.draft(name, 0o600, 0o700)?;
         draft
-            .write_all(
-                format!("# The computers that this one trusts with your secrets. Doma writes this file.\n{text}")
-                    .as_bytes(),
-            )
+            .write_all(self.text()?.as_bytes())
             .map_err(|e| Error::io(&folder.path_of(name), e))?;
         draft.place(over)?;
         Ok(())
@@ -151,6 +165,8 @@ pub(crate) struct Belief {
     /// Entries that can't be read at all.
     pub unreadable: Vec<String>,
     pub removed: BTreeSet<String>,
+    /// Those among them that count only for as long as the list has them.
+    pub fleeting: BTreeSet<String>,
     /// This computer is on the list, but no longer knows whom it trusts. Then it believes nobody.
     pub forgotten: bool,
 }
@@ -160,9 +176,43 @@ impl Belief {
         self.removed.contains(&public.fingerprint())
     }
 
+    /// The owner takes this key away, so it is always remembered.
+    pub fn turn_out(&mut self, public: &Public) {
+        let fingerprint = public.fingerprint();
+        self.fleeting.remove(&fingerprint);
+        self.removed.insert(fingerprint);
+    }
+
+    /// Nobody is believed. What was removed stays removed.
+    pub fn nobody(keys: &Keys, memory: &Memory) -> Belief {
+        let known = memory.recovery.iter().chain(memory.computers.values());
+        let known: BTreeSet<String> = known
+            .filter_map(Entry::public)
+            .map(|public| public.fingerprint())
+            .collect();
+        let mut room = MOST_REMOVED.saturating_sub(memory.removed.len());
+        let is_fingerprint = |text: &str| {
+            text.len() == 32
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        };
+        let new = keys.removed.difference(&memory.removed);
+        let fleeting = new.filter(|one| {
+            let has_room = is_fingerprint(one) && room > 0;
+            room -= usize::from(has_room);
+            !has_room && !known.contains(*one)
+        });
+        Belief {
+            fleeting: fleeting.cloned().collect(),
+            removed: keys.removed.union(&memory.removed).cloned().collect(),
+            ..Belief::default()
+        }
+    }
+
     pub fn memory(&self) -> Memory {
         Memory {
-            removed: self.removed.clone(),
+            removed: self.removed.difference(&self.fleeting).cloned().collect(),
             recovery: self.recovery.as_ref().map(Entry::new),
             computers: self
                 .computers
@@ -265,6 +315,43 @@ fn reach(
     }
 }
 
+/// Takes away what `others` have brought and nobody has signed whom this computer trusts. Otherwise everybody with the repository could fill the list
+/// of this computer until nobody can read it any more. What was on `ours` stays.
+pub(crate) fn only_signed(both: &mut Keys, ours: &Keys, belief: &Belief) {
+    let signers = belief.recovery.iter().chain(belief.computers.values());
+    let signers: Vec<&Public> = signers.collect();
+    both.computers.retain(|name, entry| {
+        let own = ours.computers.get(name);
+        let own = own.filter(|own| own.same_key(entry));
+        let Some(public) = entry.public() else {
+            return own.is_some();
+        };
+        if own.is_none() && belief.computers.get(name) != Some(&public) {
+            return false;
+        }
+        let has_signed = |name: &str, proof: &str| {
+            // In capital letters, the same signature would be another one each time.
+            !proof.bytes().any(|letter| letter.is_ascii_uppercase())
+                && signers
+                    .iter()
+                    .any(|signer| signer.vouched(Role::Computer, name, &public, proof))
+        };
+        let mut names = std::mem::take(&mut entry.formerly);
+        names.retain(|name| {
+            let is_signed = || entry.proofs.iter().any(|proof| has_signed(name, proof));
+            own.is_some_and(|own| own.formerly.contains(name))
+                || check_computer(name).is_ok() && is_signed()
+        });
+        entry.proofs.retain(|proof| {
+            own.is_some_and(|own| own.proofs.contains(proof))
+                || has_signed(name, proof)
+                || names.iter().any(|name| has_signed(name, proof))
+        });
+        entry.formerly = names;
+        true
+    });
+}
+
 /// The computers on the list that follow from the recovery key alone.
 pub(crate) fn follow(
     keys: &Keys,
@@ -304,9 +391,8 @@ pub(crate) fn forgotten(keys: &Keys) -> Belief {
     candidates(keys, &mut unreadable);
     Belief {
         unreadable,
-        removed: keys.removed.clone(),
         forgotten: true,
-        ..Belief::default()
+        ..Belief::nobody(keys, &Memory::default())
     }
 }
 
@@ -314,7 +400,7 @@ pub(crate) fn forgotten(keys: &Keys) -> Belief {
 pub(crate) fn judge(keys: &Keys, memory: &Memory, me: &Public) -> Belief {
     let mut unreadable = Vec::new();
     let candidates = candidates(keys, &mut unreadable);
-    let removed: BTreeSet<String> = keys.removed.union(&memory.removed).cloned().collect();
+    let mut belief = Belief::nobody(keys, memory);
     let remembered = |c: &Candidate| match c.role {
         Role::Recovery => memory.recovery.as_ref().is_some_and(|e| e.is(&c.public)),
         Role::Computer => memory
@@ -340,13 +426,8 @@ pub(crate) fn judge(keys: &Keys, memory: &Memory, me: &Public) -> Belief {
             .into_iter()
             .collect()
     };
-    let believed = reach(&candidates, signers, remembered, &removed);
-
-    let mut belief = Belief {
-        unreadable,
-        removed,
-        ..Belief::default()
-    };
+    let believed = reach(&candidates, signers, remembered, &belief.removed);
+    belief.unreadable = unreadable;
     for (candidate, believed) in candidates.iter().zip(believed) {
         if !believed {
             continue;

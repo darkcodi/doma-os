@@ -38,6 +38,18 @@ pub enum Error {
     Failed(String),
 }
 
+impl Error {
+    /// The sentence for the owner, without the name that the error has on the bus.
+    pub fn sentence(&self) -> String {
+        match self {
+            Error::Bus(error) => error.to_string(),
+            own => zbus::DBusError::description(own)
+                .unwrap_or_default()
+                .to_owned(),
+        }
+    }
+}
+
 /// The profile service, on the session bus. The only code that writes a profile.
 pub const PROFILE: Name = Name {
     bus: "os.doma.Profile",
@@ -61,6 +73,18 @@ pub const FOLDERS: Name = Name {
     bus: "os.doma.Folders",
     path: "/os/doma/Folders",
     interface: "os.doma.Folders1",
+};
+/// The guard, on the system bus. Runs as root. Asks the owner when a program wants root or a key, and keeps the log of that.
+pub const GUARD: Name = Name {
+    bus: "os.doma.Guard",
+    path: "/os/doma/Guard",
+    interface: "os.doma.Guard1",
+};
+/// What starts by itself from the home folder, on the system bus. Runs as root.
+pub const STARTS: Name = Name {
+    bus: "os.doma.Starts",
+    path: "/os/doma/Starts",
+    interface: "os.doma.Starts1",
 };
 /// Doma's notifications, on the session bus, beside the standard interface `org.freedesktop.Notifications` that apps use.
 pub const NOTIFICATIONS: Name = Name {
@@ -339,11 +363,12 @@ pub trait Profile {
     /// The owner has changed everything that this removed computer could read. It isn't mentioned again.
     fn secrets_replaced(&self, computer: &str) -> zbus::Result<()>;
     /// Makes these words the recovery key, in place of the one before. The owner has written them down and typed them
-    /// back. They travel as a descriptor, like a password.
+    /// back. The descriptor only says where to hear them: see `doma_keys::aside`.
     fn set_recovery_key(&self, words: zbus::Fd<'_>) -> zbus::Result<()>;
     /// Lets this computer read the secrets with the recovery key, without asking another one.
     fn recover(&self, words: zbus::Fd<'_>) -> zbus::Result<()>;
-    /// Stores a password. It travels as a descriptor, so that nothing listening on the bus sees it.
+    /// Stores a password. It travels as a descriptor, so it is in no message. Whoever listens on the bus gets the descriptor, too, but the owner's
+    /// programs can read these passwords anyway.
     fn set_secret(&self, name: &str, value: zbus::Fd<'_>) -> zbus::Result<()>;
 
     /// Reads the profile in the owner's repository, for a computer that has none yet. Runs nothing. Returns [`types::Opened`].
@@ -562,6 +587,114 @@ pub trait Folders {
     ) -> zbus::Result<()>;
 }
 
+/// The types are in `doma-guard`, as JSON.
+#[zbus::proxy(
+    interface = "os.doma.Guard1",
+    default_service = "os.doma.Guard",
+    default_path = "/os/doma/Guard"
+)]
+pub trait Guard {
+    /// Asks the owner, if nothing allows it yet. Takes `Question` and the process that wants it, and returns `Verdict`. It ends as soon as
+    /// that process does. Only for root, and for the vault of Doma Keys.
+    fn ask(&self, question: &str, who: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// Adds an `Entry` to the log. For the same ones.
+    fn write(&self, entry: &str) -> zbus::Result<()>;
+    /// Returns `Who`: which program this process is, and who has started it. For the same ones.
+    fn who(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// For a process that looks typed: why it doesn't count as that, such as `~/.bashrc has changed since you signed in.` Empty if it does. The
+    /// owner can ask that, too.
+    fn changed(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// Whether a service of Doma has proven that this connection is its own: `Connection` of `doma_guard::proof` as JSON.
+    fn proven(&self, connection: &str) -> zbus::Result<bool>;
+    /// What this program of the owner is about to do, as JSON of `doma-key-look`, which this starts as the owner. For the same ones. Nobody
+    /// may take it for proof, because the owner's programs say it.
+    fn look(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
+    /// Returns a list of `Entry`, the newest first. `kind` is one of `Kind`, or empty for all.
+    fn log(&self, kind: &str) -> zbus::Result<String>;
+    /// Returns a list of `Grant`: what is allowed right now.
+    fn allowed(&self) -> zbus::Result<String>;
+    fn take_back(&self, id: u64) -> zbus::Result<()>;
+    /// The log or what is allowed has something new.
+    #[zbus(signal)]
+    fn guard_changed(&self) -> zbus::Result<()>;
+}
+
+/// Protected files, on the same service. The types are in `doma_guard::files`, as JSON.
+///
+/// systemd starts the guard with the computer, and again if it ends. So the bus never has to: Explorer and the balloons ask again as soon as it
+/// is gone, and if that started it, root could not stop it.
+#[zbus::proxy(
+    interface = "os.doma.GuardFiles1",
+    default_service = "os.doma.Guard",
+    default_path = "/os/doma/Guard"
+)]
+pub trait GuardFiles {
+    /// Returns `State`: the list, and whether it is on. Only for the owner, like everything here.
+    #[zbus(no_autostart)]
+    fn state(&self) -> zbus::Result<String>;
+    /// Takes a `Step` and changes the list. For everybody but Control Panel and Explorer, the owner is asked first.
+    #[zbus(no_autostart)]
+    fn change(&self, step: &str) -> zbus::Result<()>;
+    /// Returns `Seen`: whether this app or program can be allowed for good. Takes a whole path, or `app:` and the ID of an app in a room.
+    #[zbus(no_autostart)]
+    fn look(&self, program: &str) -> zbus::Result<String>;
+    /// Returns a list of `Seen`: who has something open in this folder right now.
+    #[zbus(no_autostart)]
+    fn using(&self, folder: &str) -> zbus::Result<String>;
+    /// Returns a list of `Refused`, the newest first.
+    #[zbus(no_autostart)]
+    fn refused(&self) -> zbus::Result<String>;
+    /// Asks the owner how far one of them is allowed from now on, and does it. Returns `Verdict`.
+    #[zbus(no_autostart)]
+    fn allow(&self, refused: u64) -> zbus::Result<String>;
+    /// Takes `InProfile` and returns `Settled`, without waiting for the owner. Only for the profile service.
+    #[zbus(no_autostart)]
+    fn settle(&self, profile: &str) -> zbus::Result<String>;
+    /// Takes `InRoom` and returns `RoomSaid`. Only for `doma-room`.
+    #[zbus(no_autostart)]
+    fn room(&self, room: &str) -> zbus::Result<String>;
+    /// Only for Explorer and the profile service: they may open what is protected from now on.
+    #[zbus(no_autostart)]
+    fn here(&self) -> zbus::Result<()>;
+    /// Takes a list of whole paths that the owner has picked in the file dialog, and the process that they are for. Only for `doma-portal`.
+    #[zbus(no_autostart)]
+    fn picked(&self, files: &str, who: zbus::Fd<'_>) -> zbus::Result<()>;
+    /// Keeps something protected that Explorer has moved to the Trash. Takes the thing it was from and where it is now. Only for Explorer.
+    #[zbus(no_autostart)]
+    fn trashed(&self, thing: &str, item: &str) -> zbus::Result<()>;
+    /// The list has changed.
+    #[zbus(signal)]
+    fn files_changed(&self) -> zbus::Result<()>;
+    /// A program was refused, and the owner should hear of it.
+    #[zbus(signal)]
+    fn refused_something(&self) -> zbus::Result<()>;
+}
+
+#[zbus::proxy(
+    interface = "os.doma.Starts1",
+    default_service = "os.doma.Starts",
+    default_path = "/os/doma/Starts"
+)]
+pub trait Starts {
+    /// Returns [`types::Starts`].
+    fn list(&self) -> zbus::Result<String>;
+    /// Returns [`types::StartsNews`], or `null` if there is nothing that the owner hasn't seen a balloon about.
+    fn news(&self) -> zbus::Result<String>;
+    /// The owner has seen it.
+    fn told(&self, ids: Vec<String>) -> zbus::Result<()>;
+    /// Brings these back and lets them start from now on. If this isn't a click in a part of Doma, the owner is asked.
+    fn allow(&self, ids: Vec<String>) -> zbus::Result<()>;
+    /// Puts away something that was allowed. Only for parts of Doma, and for the owner in a terminal.
+    fn take_back(&self, ids: Vec<String>) -> zbus::Result<()>;
+    /// The owner has changed these files in a window of Doma, so nobody has to ask about them. For parts of Doma.
+    fn declare(&self, paths: Vec<String>) -> zbus::Result<()>;
+    /// The guard has asked the owner, and they have changed these files themselves. Takes a list of `doma_starts::kept::Vouched`. Only for root.
+    fn vouch(&self, all: &str) -> zbus::Result<()>;
+    /// The list is another one.
+    #[zbus(signal)]
+    fn starts_changed(&self) -> zbus::Result<()>;
+}
+
 #[zbus::proxy(
     interface = "os.doma.Confirm1",
     default_service = "os.doma.Confirm",
@@ -570,6 +703,8 @@ pub trait Folders {
 pub trait Confirm {
     /// Takes [`types::Ask`], shows it and waits for the click. Returns `yes` or `no`. Closing the prompt means `no`.
     fn ask(&self, ask: &str) -> zbus::Result<String>;
+    /// Has it prove to the guard that this connection is its own, see `doma_guard::proof`. Any program can take its name.
+    fn prove(&self) -> zbus::Result<()>;
 }
 
 /// Notification Center in the taskbar.

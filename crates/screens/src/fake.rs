@@ -200,6 +200,7 @@ impl FakeScreen {
             app: app.into(),
             title: title.into(),
             bounds,
+            shadow: None,
             title_bar: Rect {
                 x,
                 y: y - TAB,

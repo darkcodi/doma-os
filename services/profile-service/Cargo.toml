@@ -24,14 +24,18 @@ doma-beside.workspace = true
 doma-bus.workspace = true
 doma-build-server = { path = "../build-server" }
 doma-downloads.workspace = true
+doma-guard.workspace = true
 doma-history.workspace = true
+doma-keys.workspace = true
 doma-permissions.workspace = true
 doma-pictures.workspace = true
 doma-printing.workspace = true
 doma-profile.workspace = true
+doma-push-check.workspace = true
 doma-secrets.workspace = true
 doma-snapshot.workspace = true
 doma-units.workspace = true
+doma-who.workspace = true
 doma-updates.workspace = true
 futures-util = { version = "0.3", default-features = false }
 hex.workspace = true
@@ -51,6 +55,10 @@ zbus.workspace = true
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-guard = { workspace = true, features = ["fake"] }
+doma-keys = { workspace = true, features = ["fake"] }
+doma-keys-service = { path = "../keys" }
+doma-key-finder = { workspace = true, features = ["fake"] }
 doma-printing = { workspace = true, features = ["fake"] }
 doma-explorer = { path = "../../apps/explorer" }
 doma-picture-reader.workspace = true

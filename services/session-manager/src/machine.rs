@@ -257,6 +257,8 @@ pub enum Effect {
     Startup,
     PartChanged(types::Part),
     LockedChanged(bool),
+    /// Nobody touches the computer any more, or somebody does again.
+    IdleChanged(bool),
     BuildChanged(PathBuf),
     /// Something the owner should know.
     Notice {
@@ -390,6 +392,7 @@ pub struct Machine {
     effects: Vec<Effect>,
     reported: Vec<types::Part>,
     reported_locked: bool,
+    reported_idle: bool,
 }
 
 /// A new build is up, but hasn't been for long.
@@ -572,6 +575,7 @@ impl Machine {
             effects: Vec::new(),
             reported: Vec::new(),
             reported_locked: false,
+            reported_idle: false,
         }
     }
 
@@ -1918,6 +1922,11 @@ impl Machine {
         if self.reported_locked != self.lock.locked {
             self.reported_locked = self.lock.locked;
             self.effects.push(Effect::LockedChanged(self.lock.locked));
+        }
+        // Whoever only locks the screen may sit there, and that is the locked hint.
+        if self.reported_idle != self.lock.picture {
+            self.reported_idle = self.lock.picture;
+            self.effects.push(Effect::IdleChanged(self.lock.picture));
         }
     }
 }

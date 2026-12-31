@@ -66,6 +66,8 @@ tip-edge = "#000000"
 pane-top = "#cfdff4"      # the side pane begins with this and becomes white
 version = "#f0b429"       # what isn't committed yet, on the line of History
 version-edge = "#9a6a08"
+root = "#c8281e"          # a tab of Terminal in which root runs something: its mark and the line below the tabs
+away = "#2f62b8"          # one that is on another computer
 
 # What takes up the disk, in Control Panel
 storage-apps = "#2f62b8"
@@ -736,6 +738,7 @@ tab-least = 34            # tabs of what is open get narrower if there are many
 tab-most = 160
 tab-close = 13            # the box that closes one
 tab-mark = 11             # the sign that something happened in there, and the room behind it
+tab-sign = 13             # the sign of who is in there, and the room behind it
 tab = 20
 tab-padding = 9
 tab-front = 2             # the front one is this much higher and wider on each side
@@ -950,6 +953,7 @@ high = 1.3
 line = 1.025              # where the letters stand, from the top of the cell
 rule = 1                  # how thick lines are at this size: those around tables, and below words
 inset = [2, 4]            # between the edge and the cells: above and below, left and right
+root = 3                  # the line above a tab that is root
 
 [size.graph]
 step = 2                  # from one value to the next
@@ -977,6 +981,14 @@ fact = 72                 # "Started by:", before its value
 sum = 176                 # "1 device has a problem", at the bottom
 label = 76                # "Location:", before its value
 fact = 112                # the column with the names of facts
+
+[size.loose-keys]           # Keys in your files
+width = 532               # and the frame around it, which makes 540
+list = 112                # with room for four keys
+most = 12                 # so many rows it grows to
+what = 140                # its columns
+place = [240, 180]        # the least, once a bar needs room
+since = 110
 
 [size.settings]
 padding = [8, 8]          # above and below, left and right
@@ -1016,6 +1028,8 @@ users = [378, 238]
 keyboard = [372, 330]
 region = [372, 290]
 permissions = [584, 240]
+protected = [566, 176]
+security = [484, 280]
 app = [480, 420]          # the properties of an app, with everything around them
 
 [size.paint]
@@ -1131,6 +1145,10 @@ row = 474
 description = 92
 help = 530
 text = 220                 # how high the text for help is
+root-time = 92              # the columns of the list As root
+root-program = 92
+root-by = 152
+root-answer = 116
 
 [size.services]             # Services
 name = 180                  # its columns
@@ -1143,6 +1161,75 @@ total = 130
 label = 76                  # "What it does:", before its value
 time = 54                   # before a line of the journal
 line = 16                   # how high such a line is
+
+[size.known-holes]          # Known holes
+package = 110               # its columns
+what = 220
+fixed = 62
+project = 104
+about = 132                 # how high the text about the chosen one is
+
+[size.keys]                 # Doma Keys
+window = [752, 498]
+least = [640, 373]
+side = 158                  # the tree at the left
+side-apps = 168             # and with the passwords of apps
+side-range = [100, 300]
+below = 221                 # the lower half for an entry
+below-log = 134             # for a line of the log
+below-look = 160            # and for something to look at
+below-range = [90, 460]
+status = 214                # the panel about 1Password in the status bar
+around = 74                 # the menus, the tools and the status bar
+strip = 42                  # a line above the list that says something
+list-least = 66
+items = [158, 134, 118, 130]           # the columns: Name, For, Used last, By
+log = [62, 152, 154, 76, 100]          # Time, Program, What, Entry, Answer
+used-time = 108             # the same for one entry, where the day stands before the time
+allowed = [140, 180, 84, 76, 80]       # Program, May, Entry, Since, Until
+look-at = [320, 120]                   # What, Entry
+earlier = [104, 100, 100, 70]          # What, From, Until, On
+button = 62                 # Show, Copy
+clock = 13                  # how much of the time of a code is left
+long-shown = 96             # a secret of several lines
+editor = 460
+label = 100                 # before each field of the editor
+note = 48
+long = 200                  # the text of a note
+lines = 330                 # the fields of the editor, if there are many
+unlock = 390
+words = 78                  # the field for the 24 words, four lines
+move-in-window = 520
+options = 400
+move-in = [178, 86, 150]               # Key, Sort, Where it is
+move-in-list = 148
+move-in-about = 62
+
+[size.keys-parts]           # the smaller windows of Doma Keys
+import = [500, 384]
+name = 180                  # the columns of its list: Name, Kind, For
+kind = 72
+about = 130
+left-out = 58               # how high the list of what is left out is
+export = 430
+indent = 20                 # the words below a choice
+keys = 76                   # how high the list of SSH keys is
+generator = 400
+password = 46               # two lines of a long one
+count = 20                  # the number behind the slider
+leaks = 440
+leaked = [128, 92, 116]     # the columns of what was published: Name, For, how often
+leaked-list = 108
+words = 504                 # The 24 Words. Four columns, and the longest word has 8 letters
+computers-window = 500      # Computers
+computers = 82              # how high its list is
+last-change = 130
+back-window = 560           # Put Everything Back
+back = [184, 104]           # Goes to, and what came of it
+back-list = 148
+one-password = [500, 408]    # 1Password
+vaults = [116, 56]           # the columns of its vaults: Who can change it, Entries
+difference = 42              # how high the sentence about something that stays different is
 
 [size.printers]             # Printers
 found = 112                # the list of what is switched on, in Add Printer
@@ -1166,7 +1253,7 @@ explorer = [744, 413]
 properties = [404, 417]
 software = [722, 519]
 solitaire = [728, 560]
-control-panel = [772, 616] # five groups of large icons
+control-panel = [772, 736] # six groups of large icons
 history = [552, 403]
 changes = [440, 303]
 diff = [560, 420]
@@ -1184,6 +1271,7 @@ devices = [440, 420]      # Device Manager
 printers = [492, 345]      # Printers
 services = [914, 442]      # Services
 service = [402, 448]       # the properties of one
+known-holes = [600, 440]   # Known holes
 queue = [632, 190]         # what waits for a printer
 printer = [320, 345]       # the properties of a printer
 add-printer = [388, 345]

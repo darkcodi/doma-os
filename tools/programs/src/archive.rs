@@ -1,6 +1,6 @@
 //! The only member is a plain executable. Check the exact header and padding we
 //! wrote, so verification never has to interpret archive paths or links.
-use crate::{EFI, Program, guard, manifest::LIMIT};
+use crate::{EFI, Program, guard, manifest::LIMIT, recipe::LIBRARY};
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -35,14 +35,15 @@ fn size(path: &Path, max: u64) -> Result<u64> {
     Ok(info.len())
 }
 
-fn elf(input: &mut impl Read) -> Result<[u8; 64]> {
+// Only a library has nowhere to begin.
+fn elf(name: &str, input: &mut impl Read) -> Result<[u8; 64]> {
     let mut h = [0; 64];
     input.read_exact(&mut h)?;
     ensure!(
         &h[..7] == b"\x7fELF\x02\x01\x01"
             && matches!(u16::from_le_bytes([h[16], h[17]]), 2 | 3)
             && h[18..20] == [62, 0]
-            && h[24..32] != [0; 8],
+            && (h[24..32] != [0; 8] || name == LIBRARY),
         "expected an x86-64 ELF executable"
     );
     Ok(h)
@@ -82,8 +83,8 @@ pub fn check_firmware(path: &Path, expected: &str) -> Result<String> {
 
 // Inspect the loader, search paths and shared libraries without running any code
 // in the candidate. The Nix builder checks this again on the receiving end.
-fn runtime(path: &Path) -> Result<Vec<String>> {
-    elf(&mut File::open(path)?)?;
+fn runtime(name: &str, path: &Path) -> Result<Vec<String>> {
+    elf(name, &mut File::open(path)?)?;
     let result = Command::new("readelf")
         .env("LC_ALL", "C")
         .args(["-Wld", "--"])
@@ -110,12 +111,10 @@ fn runtime(path: &Path) -> Result<Vec<String>> {
         })
         .map(str::to_owned)
         .collect();
+    let has = |word| lines.iter().any(|l| l.contains(word));
     ensure!(
-        lines
-            .iter()
-            .any(|l| l.contains("Requesting program interpreter"))
-            && lines.iter().any(|l| l.contains("(NEEDED)")),
-        "missing dynamic loader or libraries"
+        has("Requesting program interpreter") != (name == LIBRARY) && has("(NEEDED)"),
+        "wrong dynamic loader or missing libraries"
     );
     Ok(lines)
 }
@@ -149,9 +148,9 @@ pub(crate) fn prepare(
     );
     let original_len = size(input, 2 * 1024 * 1024 * 1024)?;
     let base_len = size(base, LIMIT)?;
-    let required = runtime(base)?;
+    let required = runtime(name, base)?;
     ensure!(
-        runtime(input)? == required,
+        runtime(name, input)? == required,
         "different loader or libraries in {name}"
     );
     let base_hash = digest(File::open(base)?)?;
@@ -174,7 +173,7 @@ pub(crate) fn prepare(
     );
     let unpacked_size = size(&binary, LIMIT)?;
     ensure!(
-        runtime(&binary)? == required,
+        runtime(name, &binary)? == required,
         "strip changed the runtime of {name}"
     );
     let binary_sha256 = digest(guard::executable(name, File::open(&binary)?))?;
@@ -213,7 +212,7 @@ pub(crate) fn system(
     } else {
         let hash = digest(guard::executable(name, File::open(binary)?))?;
         if old.is_none_or(|p| p.binary_sha256 != hash) {
-            runtime(binary)?;
+            runtime(name, binary)?;
         }
         hash
     };
@@ -278,7 +277,7 @@ pub(crate) fn verify(name: &str, program: &Program, dir: &Path) -> Result<()> {
     let h = if name == EFI {
         firmware(&mut binary)?
     } else {
-        elf(&mut binary)?.to_vec()
+        elf(name, &mut binary)?.to_vec()
     };
     ensure!(
         digest(guard::executable(name, h.as_slice().chain(&mut binary)))? == program.binary_sha256

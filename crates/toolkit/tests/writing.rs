@@ -289,6 +289,56 @@ fn a_password_stays_where_it_is() {
     is_drawn_well(&mut app, "fields");
 }
 
+/// **Show** beside a password makes it a usual field with the same ID. The dots before were three times as long as the letters.
+#[test]
+fn a_password_can_be_shown_while_somebody_types_it() {
+    struct Form {
+        text: String,
+        shows: bool,
+    }
+    impl App for Form {
+        type Msg = ();
+        fn windows(&self) -> Vec<WindowSpec> {
+            vec![WindowSpec::new("form", "form", 300.0, 200.0).min_size(300.0, 200.0)]
+        }
+        fn view(&self, _: &str, _: &ViewCx) -> View {
+            let field = match self.shows {
+                true => text_field("form.password", self.text.as_str()),
+                false => password_field("form.password", self.text.as_str()),
+            };
+            column([field.name("Password"), button("form.show", "Show")])
+        }
+        fn event(&mut self, event: Event, _: &mut Cx<()>) {
+            match (event.id.as_str(), event.what) {
+                ("form.password", What::Change(Value::Text(text))) => self.text = text,
+                ("form.show", What::Activate) => self.shows = !self.shows,
+                _ => {}
+            }
+        }
+    }
+    let info = AppInfo {
+        id: "form",
+        name: "Form",
+    };
+    let mut app = Harness::new(info, |_, _| Form {
+        text: String::new(),
+        shows: false,
+    });
+    app.click("form.password");
+    app.type_text("half a horse");
+    for value in ["half a horse", "hidden", "half a horse"] {
+        app.click("form.show");
+        assert_eq!(app.node("form.password").value.as_deref(), Some(value));
+    }
+    app.click("form.password");
+    app.press("End");
+    app.type_text("!");
+    assert_eq!(
+        app.node("form.password").value.as_deref(),
+        Some("half a horse!")
+    );
+}
+
 #[test]
 fn the_menu_of_a_field_works_on_its_text() {
     let mut app = writing_in("writing.name");

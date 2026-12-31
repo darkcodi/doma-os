@@ -6,10 +6,12 @@
 //! - `hold-console CONSOLE` leaves a console as Plymouth does: in graphics mode, and with nobody who lets go of it.
 //! - `use-bluetooth on|off|state` turns Bluetooth on or off as Doma does it, and prints what it is then.
 //! - `use-tailscale WHAT...` does something with Tailscale as Doma does it, and prints what is known then.
+//! - `turn-into FILE PROGRAM...` does what a bad program could do to pass for a part of Doma (`src/turn_into.rs`).
 //! - `doma-compositor` starts the compositor, which then answers `ask-screen` (`nix/tests/lib/seen.nix`).
 
 mod bluetooth;
 mod tailscale;
+mod turn_into;
 
 use doma_inside::{fill, look};
 use rustix::fs::{Mode, OFlags};
@@ -37,6 +39,7 @@ fn main() -> ExitCode {
         Some("hold-console") => hold_console(&words),
         Some("use-bluetooth") => bluetooth::command(&words),
         Some("use-tailscale") => tailscale::command(&words),
+        Some("turn-into") => turn_into::command(&words),
         Some("doma-compositor") => Err(start_compositor(&called, &words)),
         _ => Err(io::Error::other(
             "Nobody calls this program by its own name.",

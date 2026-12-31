@@ -106,6 +106,22 @@ pub const ITEMS: &[Item] = &[
         ],
     ),
     item(
+        ("keys", "Doma Keys", "key"),
+        Opens::App("keys"),
+        "Your passwords, SSH keys and tokens, and which program may use them.",
+        &[
+            "passwords",
+            "password manager",
+            "logins",
+            "credentials",
+            "ssh",
+            "keyring",
+            "passkeys",
+            "1password",
+            "two-factor",
+        ],
+    ),
+    item(
         ("updates", "Doma Update", "updates"),
         Opens::App("updates"),
         "Newer versions of your apps and of Doma.",
@@ -141,6 +157,25 @@ pub const ITEMS: &[Item] = &[
             "repeat",
             "text services",
         ],
+    ),
+    item(
+        ("loose-keys", "Keys in your files", "key-file"),
+        Opens::App("loose-keys"),
+        "Keys and passwords that every program can read, and the way into Doma Keys.",
+        &[
+            "security",
+            "secrets",
+            "tokens",
+            "passwords",
+            "credentials",
+            ".env",
+        ],
+    ),
+    item(
+        ("known-holes", "Known holes", "shield-warning"),
+        Opens::App("known-holes"),
+        "Packages in your projects that somebody has found a hole in.",
+        &["security", "vulnerabilities", "rustsec", "cve", "crates"],
     ),
     item(
         ("mouse", "Mouse Properties", "mouse"),
@@ -194,6 +229,19 @@ pub const ITEMS: &[Item] = &[
         &["printers and faxes", "print", "add printer", "print queue"],
     ),
     item(
+        ("protected-files", "Protected files", "protected-files"),
+        Opens::Page("protected-files"),
+        "Your SSH keys, Firefox and others, and the only programs that may open them.",
+        &[
+            "security",
+            "ssh keys",
+            "passwords",
+            "tokens",
+            "protect a folder",
+            "refused",
+        ],
+    ),
+    item(
         ("region", "Regional Options", "internet"),
         Opens::Page("region"),
         "The language of your apps, and how numbers, times and dates look.",
@@ -203,6 +251,19 @@ pub const ITEMS: &[Item] = &[
             "regional and language options",
             "country",
             "formats",
+        ],
+    ),
+    item(
+        ("security", "Security Settings", "security"),
+        Opens::Page("security"),
+        "What Doma asks about, looks for and puts away, and how to turn it off.",
+        &[
+            "security center",
+            "local security policy",
+            "administrative tools",
+            "root",
+            "sudo",
+            "turn off",
         ],
     ),
     item(
@@ -245,6 +306,12 @@ pub const ITEMS: &[Item] = &[
             "headphones",
             "speakers",
         ],
+    ),
+    item(
+        ("starts", "Starts by Itself", "starts"),
+        Opens::Page("starts"),
+        "What was put away because nobody declared it, and what may start from your home folder.",
+        &["security", "startup", "autostart", "put away", "virus"],
     ),
     item(
         ("storage", "Storage", "storage"),
@@ -319,6 +386,17 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "services",
             "storage",
             "system",
+        ],
+    ),
+    (
+        "Security",
+        &[
+            "security",
+            "protected-files",
+            "keys",
+            "loose-keys",
+            "known-holes",
+            "starts",
         ],
     ),
 ];

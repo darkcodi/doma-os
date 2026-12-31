@@ -9,10 +9,13 @@ use crate::disk::{self, drives::Drive};
 use crate::home::Home;
 use crate::model::{Answers, Ask, News, NotOpened, Rights, Sent};
 use doma_bus::{FoldersProxy, ProfileProxy, SessionProxy, types};
+use doma_guard::files::Files;
 use doma_permission_windows::{Permissions, words};
 use doma_platform::drives::{Access, Drives, DrivesState, FakeDrives, Sort, UDisks, Volume};
 use doma_platform::tailscale::{FakeTailscale, Tailscale, Tailscaled};
 use doma_profile::Setup;
+use doma_protected_windows::service::in_words;
+use doma_protected_windows::{Guard, Protection as _, picker};
 use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
@@ -38,6 +41,8 @@ pub struct Services {
     tailscale: OnceCell<Arc<dyn Tailscale>>,
     /// What apps may do.
     permissions: OnceCell<Arc<dyn Permissions>>,
+    /// Which files are protected.
+    guard: OnceCell<Guard>,
     /// Stops what is being sent, by the number of the work.
     sending: Mutex<HashMap<u64, oneshot::Sender<()>>>,
 }
@@ -57,6 +62,7 @@ impl Services {
             drives: OnceCell::new(),
             tailscale: OnceCell::new(),
             permissions: OnceCell::new(),
+            guard: OnceCell::new(),
             sending: Mutex::default(),
         }
     }
@@ -117,6 +123,26 @@ impl Services {
                 Ok(Arc::new(Tailscaled::start(bus).await) as Arc<dyn Tailscale>)
             })
             .await
+    }
+
+    async fn guard(&self) -> Said<&Guard> {
+        let over = || async { Guard::over(self.system_bus().await?).await };
+        self.guard.get_or_try_init(over).await
+    }
+
+    /// What was in a protected folder stays protected in the Trash.
+    async fn say_trashed(&self, trashed: Vec<(String, PathBuf)>) -> Said<()> {
+        let files = Files::on(self.system_bus().await?)
+            .await
+            .map_err(in_words)?;
+        let problems = files.all_trashed(&trashed).await.into_iter();
+        let problems: Vec<String> = problems
+            .map(|(item, why)| format!("{}: {}", item.display(), in_words(why)))
+            .collect();
+        match problems.is_empty() {
+            true => Ok(()),
+            false => Err(problems.join(", ")),
+        }
     }
 
     async fn permissions(&self) -> Said<&Arc<dyn Permissions>> {
@@ -304,6 +330,42 @@ impl Services {
                 result: self.answers().await.map(Box::new),
             },
             Ask::ChangeApps(rights) => News::AppsChanged(self.change_apps(*rights).await),
+            Ask::Protect(steps) => News::Protected(match self.guard().await {
+                Ok(guard) => guard.change(steps).await,
+                Err(why) => Err(why),
+            }),
+            Ask::Using { folder, turn } => {
+                let using = match self.guard().await {
+                    Ok(guard) => guard.using(folder).await,
+                    Err(why) => Err(why),
+                };
+                // Without an answer, there are only fewer suggestions.
+                let using = using.unwrap_or_default();
+                News::Using { turn, using }
+            }
+            Ask::Programs => {
+                let apps = tokio::task::spawn_blocking(picker::Apps::from_env).await;
+                News::Programs(Arc::new(apps.ok()?))
+            }
+            Ask::LookAt {
+                window,
+                turn,
+                apps,
+                wanted,
+            } => News::LookedAt {
+                window,
+                turn,
+                seen: match self.guard().await {
+                    Ok(guard) => picker::look(apps, Arc::new(guard.clone()), wanted).await,
+                    Err(why) => Err(why),
+                },
+            },
+            Ask::Trashed(trashed) => {
+                if let Err(why) = self.say_trashed(trashed).await {
+                    tracing::warn!("Something in the Trash isn't protected any more: {why}");
+                }
+                return None;
+            }
             Ask::RestartApp(app) => News::AppsChanged(match self.permissions().await {
                 Ok(permissions) => {
                     let done = permissions.restart(app).await;
@@ -521,6 +583,7 @@ impl Services {
             self.listen_to_profile(tell.clone()),
             self.listen_to_drives(tell.clone()),
             self.listen_to_rights(tell.clone()),
+            self.listen_to_guard(tell.clone()),
             self.listen_to_devices(tell)
         );
     }
@@ -579,6 +642,52 @@ impl Services {
                 }
             };
             tokio::join!(watch, pass_on);
+        }
+    }
+
+    /// Says to the guard that Explorer is here, which may open everything, and learns what is protected. A guard that was replaced has to hear
+    /// it again.
+    async fn listen_to_guard(&self, tell: impl Fn(News)) {
+        let files = match self.system_bus().await {
+            Ok(bus) => Files::on(bus).await.map_err(in_words),
+            Err(why) => Err(why),
+        };
+        let files = match files {
+            Ok(files) => files,
+            Err(why) => return tell(News::Protection(Err(why))),
+        };
+        let streams = tokio::join!(
+            files.proxy().receive_files_changed(),
+            files.proxy().inner().receive_owner_changed()
+        );
+        let (Ok(mut changed), Ok(mut owner)) = streams else {
+            tracing::warn!("Changes of what is protected don't show by themselves.");
+            return;
+        };
+        let look = async || {
+            let state = files.state().await;
+            tell(News::Protection(state.map(Box::new).map_err(in_words)));
+        };
+        let here = async || {
+            if let Err(why) = files.here().await {
+                tracing::warn!("The guard doesn't know Explorer: {why}");
+            }
+        };
+        // The bus starts it on a virtual screen, and an ordinary computer has it always.
+        here().await;
+        look().await;
+        loop {
+            tokio::select! {
+                Some(_) = changed.next() => look().await,
+                Some(new) = owner.next() => {
+                    // The first one only says who is there now.
+                    if new.is_some() {
+                        here().await;
+                    }
+                    look().await;
+                }
+                else => return,
+            }
         }
     }
 

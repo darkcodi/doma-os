@@ -22,6 +22,7 @@ use crate::outside::bus::{self, Call, Services};
 use crate::outside::{Hands, Work};
 use doma_desktop::{ToCompositor, ToProgram, Topic};
 use doma_platform::awake;
+use doma_protected_windows::picker::Done;
 use doma_taskbar::pictures::{self, Pictures};
 use doma_toolkit::*;
 use field::{Said, own_form};
@@ -767,6 +768,10 @@ impl<W: World> ExplorerApp<W> {
             Show::Choose(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 330.0),
             Show::OpenWith(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 360.0),
             Show::Right(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 340.0),
+            Show::Pick(_) => {
+                let wide = doma_protected_windows::picker::WIDE;
+                WindowSpec::dialog(key, title, parent.unwrap_or_default(), wide).icon("programs")
+            }
             Show::Properties(sheet) => {
                 let [width, height] = properties::size(&self.files, sheet);
                 WindowSpec {
@@ -792,6 +797,21 @@ impl<W: World> ExplorerApp<W> {
     }
 
     /// A command, with what it means for the clipboard of all programs.
+    /// Something in the window **Allow a program**. Returns whether it was that window.
+    fn pick_event(&mut self, window: &str, id: &str, what: &What) -> bool {
+        let Some(pick) = self.files.pick_mut(window) else {
+            return false;
+        };
+        let apps = pick.apps.clone();
+        match pick.picker.event(id, what, apps.as_deref()) {
+            Done::Look(turn, wanted) => self.files.look_at_program(window, turn, wanted),
+            Done::Taken(seen) => self.files.take_program(window, &seen),
+            Done::Closed => self.files.close(window),
+            Done::Nothing => {}
+        }
+        true
+    }
+
     fn click(&mut self, window: &str, id: &str, cx: &mut Cx<Msg>) {
         if id == "explorer.paste" && self.files.pastes_from_others() {
             // They come as `What::PasteFiles`.
@@ -931,6 +951,9 @@ impl<W: World> App for ExplorerApp<W> {
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
         let (window, id) = (self.key_of(&event.window), event.id.as_str());
+        if self.pick_event(window, id, &event.what) {
+            return self.carry_out(Some(window), cx);
+        }
         match event.what {
             What::Close => self.files.close(window),
             // Something may have changed how full the disks are, and nobody asks while they aren't looked at.

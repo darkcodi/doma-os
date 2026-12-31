@@ -8,12 +8,15 @@ use doma_toolkit::*;
 use crate::{
     colors::Palette,
     feed::Call,
+    hidden,
     links::{self, Target},
     open::{Ask, Wish},
     pane::Did,
+    risk::{self, Risk},
     session::Session,
     settings::Settings,
     shell::Order,
+    who::Facts,
     words,
 };
 
@@ -35,6 +38,8 @@ const MOST_BLINKS: u32 = 19;
 const REST: Duration = Duration::from_millis(100);
 /// After something was written, the name of the tab is looked up once, and not for each line.
 const SOON: Duration = Duration::from_millis(250);
+/// While `sudo` waits for the password, somebody looks again after twice as long each time, which makes a minute in all.
+const MOST_WAITED: u32 = 7;
 
 pub enum Msg {
     Call(u64, Call),
@@ -44,6 +49,8 @@ pub enum Msg {
     Listen(u64),
     /// Time to look what runs in a tab.
     LookInside(u64),
+    /// The same if nobody has looked since, and `sudo` still waited at the time.
+    LookAgain(u64, u32),
     Blink,
     /// A word under the pointer is the name of a file, or not.
     IsFile {
@@ -54,14 +61,39 @@ pub enum Msg {
     Ask(Wish),
     /// Something couldn't be opened, or could.
     Trouble(Option<String>),
+    /// The script of this paste is wanted.
+    Read(u64, Wish),
+    /// The script of this paste is open in Notepad, or can't be.
+    Script(u64, Result<(), String>),
 }
 
 /// What the window asks before it does something.
 pub enum Asking {
     /// These programs would end: the tab, or `None` for all of them.
     Close(Option<u64>, Vec<String>),
-    /// Into this tab.
-    Paste(u64, String),
+    Paste(Box<Pasting>),
+}
+
+/// A paste that waits for an answer.
+pub struct Pasting {
+    /// Tells it from others.
+    pub number: u64,
+    /// Into this one.
+    pub tab: u64,
+    pub text: String,
+    /// How many letters that nobody can see were left out of it.
+    pub hidden: usize,
+    pub risk: Option<Risk>,
+    pub script: Script,
+}
+
+/// How far **Open the script** is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Script {
+    Closed,
+    Loading,
+    Open,
+    Failed(String),
 }
 
 pub struct Terminal {
@@ -73,9 +105,13 @@ pub struct Terminal {
     pub(crate) settings: Settings,
     /// The rest of the desktop.
     outside: Ask,
+    facts: Rc<Facts>,
     pub(crate) palette: Rc<Palette>,
     pub(crate) asking: Option<Asking>,
     pub(crate) trouble: Option<String>,
+    /// So many letters that nobody can see were left out of the last paste. Until something is typed.
+    pub(crate) left_out: usize,
+    pastes: u64,
     pub(crate) setting: bool,
     pub(crate) ctrl: bool,
     /// The window has the keyboard, and the screen in it.
@@ -111,6 +147,11 @@ const KEYS: [&str; 14] = [
 impl Terminal {
     /// A window with one tab.
     pub fn new(order: Order, ask: Ask, cx: &mut Cx<Msg>) -> Terminal {
+        Terminal::knowing(Facts::here(), order, ask, cx)
+    }
+
+    /// The same with other facts about what runs.
+    pub fn knowing(facts: Facts, order: Order, ask: Ask, cx: &mut Cx<Msg>) -> Terminal {
         let settings = cx.preferences_as::<Settings>().checked();
         let palette = Rc::new(Palette::new(settings.ground, Look::built_in()));
         let mut own = Terminal {
@@ -121,9 +162,12 @@ impl Terminal {
             next: 1,
             settings,
             outside: ask,
+            facts: Rc::new(facts),
             palette,
             asking: None,
             trouble: None,
+            left_out: 0,
+            pastes: 0,
             setting: false,
             ctrl: false,
             active: false,
@@ -143,7 +187,8 @@ impl Terminal {
         self.next += 1;
         let call = move |call| sender.send(Msg::Call(number, call));
         let palette = self.palette.clone();
-        match Session::start(number, order, &self.settings, &palette, call) {
+        let facts = self.facts.clone();
+        match Session::start(number, order, &self.settings, &palette, facts, call) {
             Ok(session) => {
                 self.ask(Wish::Group(session.shell()), cx);
                 let at = (self.front + 1).min(self.tabs.len());
@@ -173,6 +218,7 @@ impl Terminal {
             old.focus(false);
         }
         self.front = at;
+        self.left_out = 0;
         let tab = &self.tabs[at];
         tab.rang.set(false);
         if self.active {
@@ -196,9 +242,12 @@ impl Terminal {
     pub(crate) fn drop_tab(&mut self, number: u64, cx: &mut Cx<Msg>) {
         let Some(at) = self.place(number) else { return };
         self.tabs.remove(at);
-        if let Some(Asking::Close(Some(asked), _) | Asking::Paste(asked, _)) = &self.asking
-            && *asked == number
-        {
+        let asked = match &self.asking {
+            Some(Asking::Close(tab, _)) => *tab,
+            Some(Asking::Paste(own)) => Some(own.tab),
+            None => None,
+        };
+        if asked == Some(number) {
             self.asking = None;
         }
         let was_front = at == self.front;
@@ -235,16 +284,82 @@ impl Terminal {
         }
     }
 
+    /// Every way to paste a text ends here. There is one question at most, and the one about a risk goes first.
     pub(crate) fn paste(&mut self, text: String, cx: &mut Cx<Msg>) {
-        let Some(tab) = self.tab() else { return };
-        if tab.needs_question(&text) {
-            // Both signs are the key Return for whoever gets them.
-            let text = text.replace("\r\n", "\n").replace('\r', "\n");
-            self.asking = Some(Asking::Paste(tab.number, text));
+        let Some(tab) = self.tab().cloned() else {
+            return;
+        };
+        // Both signs are the key Return for whoever gets them.
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let checks = self.settings.checks_paste;
+        let (text, hidden) = if checks {
+            hidden::without(&text)
+        } else {
+            (text, 0)
+        };
+        let risk = (checks && tab.feeds_shell())
+            .then(|| risk::of(&text))
+            .flatten();
+        // Something in it could run that nobody has seen.
+        let is_odd = |sign: char| sign == '\n' || !checks && sign != '\t' && !words::is_plain(sign);
+        if risk.is_some() || tab.runs_each_line() && text.chars().any(is_odd) {
+            self.pastes += 1;
+            self.asking = Some(Asking::Paste(Box::new(Pasting {
+                number: self.pastes,
+                tab: tab.number,
+                text,
+                hidden,
+                risk,
+                script: Script::Closed,
+            })));
             return;
         }
         tab.paste(&text);
         self.typed(cx);
+        self.left_out = hidden;
+    }
+
+    /// Loads what the paste would run, and shows it in Notepad.
+    pub(crate) fn open_script(&mut self, cx: &mut Cx<Msg>) {
+        let Some(Asking::Paste(own)) = &mut self.asking else {
+            return;
+        };
+        let Some(risk) = own.risk.as_ref().filter(|_| own.script != Script::Loading) else {
+            return;
+        };
+        let (number, risk) = (own.number, risk.clone());
+        own.script = Script::Loading;
+        cx.activation_token(move |token| {
+            let from = risk
+                .from
+                .into_iter()
+                .filter(|source| source.whole().is_some());
+            Msg::Read(
+                number,
+                Wish::Read {
+                    from: from.collect(),
+                    decoded: risk.decoded,
+                    token,
+                },
+            )
+        });
+    }
+
+    pub(crate) fn opened_script(&mut self, number: u64, opened: Result<(), String>) {
+        if let Some(Asking::Paste(own)) = &mut self.asking
+            && own.number == number
+        {
+            own.script = match opened {
+                Ok(()) => Script::Open,
+                Err(why) => Script::Failed(why),
+            };
+        }
+    }
+
+    /// Fulfills the wish of [`Terminal::open_script`].
+    pub(crate) fn read_script(&mut self, number: u64, wish: Wish, cx: &mut Cx<Msg>) {
+        let answer = (self.outside)(wish);
+        cx.spawn(async move { Msg::Script(number, answer.await) });
     }
 
     pub(crate) fn typed(&mut self, cx: &mut Cx<Msg>) {
@@ -301,6 +416,34 @@ impl Terminal {
         }
     }
 
+    /// Finds out what runs in a tab. `waited` says how often that was done for a `sudo` that waits.
+    pub(crate) fn look_inside(&mut self, number: u64, waited: u32, cx: &mut Cx<Msg>) {
+        let Some(at) = self.place(number) else { return };
+        let tab = &self.tabs[at];
+        if at == self.front {
+            tab.look_inside();
+        } else {
+            tab.look_from_behind();
+        }
+        // With the right password, a program can start without a word.
+        let waited = if tab.asks() && waited < MOST_WAITED {
+            waited + 1
+        } else {
+            0
+        };
+        tab.waited.set(waited);
+        if waited > 0 {
+            cx.after(SOON * (1 << waited), Msg::LookAgain(number, waited));
+        }
+    }
+
+    pub(crate) fn look_again(&mut self, number: u64, waited: u32, cx: &mut Cx<Msg>) {
+        let tab = self.place(number).map(|at| &self.tabs[at]);
+        if tab.is_some_and(|tab| tab.waited.get() == waited) {
+            self.look_inside(number, waited, cx);
+        }
+    }
+
     pub(crate) fn called(&mut self, number: u64, call: Call, cx: &mut Cx<Msg>) {
         let Some(at) = self.place(number) else { return };
         if call == Call::Output {
@@ -308,6 +451,11 @@ impl Terminal {
             if at == self.front {
                 self.wake_cursor(cx);
             }
+            return;
+        }
+        if call == Call::Gone {
+            self.tabs[at].is_gone();
+            self.look_soon(number, cx);
             return;
         }
         cx.after(REST, Msg::Listen(number));
@@ -389,7 +537,10 @@ impl Terminal {
 
     pub(crate) fn event_of_screen(&mut self, did: Did, cx: &mut Cx<Msg>) {
         match did {
-            Did::Typed => self.wake_cursor(cx),
+            Did::Typed => {
+                self.left_out = 0;
+                self.wake_cursor(cx);
+            }
             // The next picture shows it.
             Did::Marked => {}
             Did::MarkedAll => {
@@ -418,6 +569,8 @@ impl Terminal {
                 }
                 if let Some(tab) = self.tab().filter(|_| has) {
                     tab.rang.set(false);
+                    // Perhaps a window about `sudo` was in front, and has its answer.
+                    self.look_soon(tab.number, cx);
                 }
                 self.wake_cursor(cx);
             }

@@ -23,14 +23,23 @@ mod power_tests;
 pub mod program;
 #[cfg(test)]
 mod program_tests;
+pub mod protected;
+#[cfg(test)]
+mod protected_tests;
 pub mod recovery;
 pub mod region;
 pub mod saver;
+pub mod security;
+#[cfg(test)]
+mod security_tests;
 pub mod shortcuts;
 pub mod sound;
 pub mod sound_events;
 #[cfg(test)]
 mod sound_tests;
+pub mod starts;
+#[cfg(test)]
+mod starts_tests;
 pub mod storage;
 pub mod tailscale;
 #[cfg(test)]

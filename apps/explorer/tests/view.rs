@@ -1031,6 +1031,45 @@ fn the_apps_of_a_folder_look_like_the_picture() {
 }
 
 #[test]
+fn a_folder_is_protected_in_its_properties() {
+    let mut s = home("protected");
+    s.menu("explorer.item.Scratch", "explorer.properties");
+    s.click("properties.2");
+    s.look("free");
+    s.click("properties.protect");
+    s.click("properties.protect.who.1");
+    s.click("properties.protect.allow");
+    // The list has only the parts of Doma here.
+    s.click("protected.pick.other");
+    s.app.type_text("bash");
+    s.app.wait();
+    assert!(s.app.node("protected.pick.ok").disabled);
+    s.look("no-shell");
+    s.app.press("Ctrl+A");
+    s.app.type_text("restic");
+    s.app.wait();
+    s.look("careful");
+    s.app.press("Return");
+    s.app.wait();
+    assert_eq!(s.app.node("properties.protect.who.5").name, "restic");
+    for scale in [1.0, 1.5, 2.0] {
+        s.app.set_scale(scale);
+        s.look(&format!("folder-{scale}"));
+    }
+    s.click("properties.ok");
+    let programs = s.service().guard.rules().programs("~/Scratch");
+    assert_eq!(programs.len(), 5);
+    // The computer has no guard that answers.
+    s.service().guard_is_gone = Some(doma_protected_windows::service::GONE.into());
+    let gone = s.service().protection();
+    s.hears(gone);
+    s.menu("explorer.item.Scratch", "explorer.properties");
+    s.click("properties.2");
+    assert!(s.app.node("properties.protect").disabled);
+    s.look("gone");
+}
+
+#[test]
 fn drives_and_the_trash_have_a_sheet_too() {
     let mut s = home("sheets");
     s.hears(News::Drives(vec![Drive {

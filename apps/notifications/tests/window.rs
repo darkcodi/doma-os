@@ -151,6 +151,24 @@ fn clicks_go_where_they_belong() {
 }
 
 #[test]
+fn three_buttons_stand_beside_each_other() {
+    let mut screen = Screen::new();
+    let names = ["Show", "Copy for the agent", "Ignore this one"];
+    let id = screen.notify(asked(
+        "A package you use has a known hole",
+        "zbus",
+        "shield-warning",
+        &names,
+    ));
+    screen.save("three-buttons");
+    let high = names.map(|name| {
+        let button = format!("notifications.action.{id}.{}", name.to_lowercase());
+        screen.app.node(&button).bounds.y
+    });
+    assert_eq!(high, [high[0]; 3]);
+}
+
+#[test]
 fn long_words_stay_inside() {
     let mut screen = Screen::new();
     let id = screen.notify(asked(

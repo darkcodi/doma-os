@@ -17,6 +17,11 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 | `doma dev` | Takes one change from a failing case to a commit | This page |
 | `doma profile` | Shows, checks and changes a profile, as the GUI does | [Profiles](PROFILES.md#how-doma-edits-a-profile) |
 | `doma include`, `doma exclude` | Puts files into the repository, encrypted if you like, or takes them out | [Profiles](PROFILES.md#files-in-your-repository) |
+| `doma keys` | Says how [Doma Keys](DOMA_KEYS.md) is, starts commands with values from there, and moves tokens in and out | [Doma Keys](DOMA_KEYS.md#in-a-terminal) |
+| `doma keys lying` | Says which keys lie around in your files, without the keys themselves. With `--now` it looks through all files first | [Security](SECURITY.md#keys-that-lie-around) |
+| `doma holes` | Says which packages in your projects are on the public list of known holes | [Security](SECURITY.md#known-holes-in-packages) |
+| `doma hit` | Says whether a bad package was ever on this computer | [Security](SECURITY.md#was-i-hit) |
+| `doma look` | Says what a project starts by itself, and allows or blocks it if you type that | [Security](SECURITY.md#projects-of-somebody-else) |
 | `doma test` | Boots a profile and a Doma build together and runs a case | [Testing](TESTING.md#boot-the-exact-change) |
 | `doma screen` | Opens a virtual screen, reads it and acts on it | [Testing](TESTING.md#virtual-screens) |
 | `doma replay` | Runs a recorded failure again | [Testing](TESTING.md#when-a-test-fails) |
@@ -105,7 +110,7 @@ A backend override applies to the whole run, replacing saved exceptions. A packa
 
 Cargo configuration applies to the build, the tests and the documentation tests. For example, `cargo test --config 'env.TZDIR="/usr/share/zoneinfo"'` keeps the selected linker and individual test timings. A linker or linker flag for this target leaves linking to Cargo. A custom runner leaves testing to Cargo. Configuration files must be part of the files sent with the project.
 
-The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for `vello_cpu`, `vello_common` and `curve25519-dalek`. Both Vello crates need LLVM because drawing text can run AVX-512 instructions in `vello_common`. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
+The server reads development preferences from `[workspace.metadata.doma]` in the root `Cargo.toml`. Ordinary stable Cargo ignores them. Doma's own workspace prefers Cranelift with LLVM for `vello_cpu`, `vello_common` and what encrypts, such as `age` and `curve25519-dalek`. They use instructions of the processor that Cranelift doesn't have, and a program ends when it comes to one. On the build computer, install the matching [nightly backend](https://github.com/rust-lang/rustc_codegen_cranelift#usage) with `rustup toolchain install nightly --profile minimal --component rustc-codegen-cranelift-preview --component clippy`. If that optional toolchain is absent, Doma reports the fallback to LLVM. An explicit request for a missing tool fails with instructions. Release builds, other profiles and explicit targets keep the project's usual tools.
 
 The [shared Cargo command](../services/build-server/src/folder/recipe.rs) for finished programs, app patches and **Folder** selects LLVM for the packages where Cranelift can replace an instruction with a trap. This includes code for drawing, images, archives and encryption. A build can succeed and still abort on the first request to the profile service. When a dependency changes, check the programs and the compiled libraries for unsupported instructions. An inlined function can put the trap in the package that calls it. These exceptions apply only to that command and leave the saved choices alone.
 
@@ -296,6 +301,25 @@ cargo run -p doma-printing --example models -- $packages > models.tsv && mv mode
 ```
 
 HP's package is only needed for one file in it, and no computer with Doma gets it.
+
+## The add-on of Doma Keys
+
+The normal Firefox takes an add-on only if Mozilla has signed it. So a change in `services/keys-firefox/addon` reaches people only after that, and **only the owner can start it,** because it takes an account at Mozilla. A change in Rust needs none of this. The add-on should change once or twice a year.
+
+**Once:**
+
+1. Make an account at [addons.mozilla.org](https://addons.mozilla.org), turn on two-factor authentication, and accept the agreement.
+2. Make an API key there, under **Tools › Manage API Keys**, and put its two values into Doma Keys as a project in the folder of this repository: `WEB_EXT_API_KEY` (the issuer) and `WEB_EXT_API_SECRET`.
+
+**For each version:**
+
+1. Give it a higher `version` in `manifest.json`, and try it with `services/keys-firefox/examples/try.sh`. That is the whole way from a click in a page to Doma Keys and back, on a virtual screen, in the Developer Edition of Firefox, which takes an add-on without a signature. Its head says what to build before. For a look by hand, `tests/queue.sh cargo run -p doma-addon-signing -- pack /tmp/keys.xpi` makes a file for that Firefox, once `xpinstall.signatures.required` is off in `about:config`.
+2. `doma keys run -- cargo run -p doma-addon-signing -- sign`. It uploads the add-on, waits, compares what comes back with what it has sent, and puts `keys.xpi` and `signed.json` into `services/keys-firefox/signed`. Mozilla can take a day. Start it again then, and it goes on with the same upload, also on another computer.
+3. Commit both files. Nix compares the checksum. From then on, a policy brings the add-on into Firefox, and Firefox itself doesn't offer to save passwords any more.
+
+It goes into Mozilla's channel for add-ons that a policy installs (`enterprise`). If Mozilla says no to that, `--channel unlisted` takes the other one, for add-ons that aren't listed anywhere. The name of the add-on, `keys@doma.os`, stays forever: Firefox takes one with another name for another add-on. Firefox never goes back to an older one. So a new add-on has to work with older versions of Doma, too: only add fields to its messages.
+
+**Nobody has tried this with the real Mozilla.** The test has a made-up one.
 
 ## Release pages
 

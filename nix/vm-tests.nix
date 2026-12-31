@@ -27,6 +27,8 @@ let
     _module.args = { inherit (package) inside; };
     doma = {
       inherit package;
+      # Tests change the system without anybody in front of it. `guard.nix` has a hand on the mouse.
+      guard.asksForRoot = lib.mkDefault false;
       # Only needed to work out another version.
       sources = lib.mkForce [ ];
     };

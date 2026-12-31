@@ -114,6 +114,8 @@ pub struct Changes {
     trouble: Option<Failure>,
     /// The address of the owner's repository. The outer `None` means that nobody knows yet.
     address: Option<Option<String>>,
+    /// The profile has turned Doma Keys off.
+    has_no_keys: bool,
     /// Look for new versions as soon as the address is known. Once, when the window opens.
     look_first: bool,
     /// The owner clicked **Get changes**, so show them once some are found.
@@ -251,12 +253,11 @@ impl Changes {
                     self.build(&mut asks);
                 }
             }
-            Action::Activate => {
-                let built = self.built();
-                if let Some(snapshot) = built.filter(|_| !self.activating()) {
-                    asks.push(self.service.call(Call::Activate(snapshot)));
-                }
+            Action::Activate if self.leaves_keys() => {
+                let text = "This turns Doma Keys off.";
+                self.alert = Some(Alert::without_keys(text, "Activate anyway"));
             }
+            Action::Activate => self.activate(&mut asks),
             Action::Undo(key) => {
                 if !self.service.busy(|call| matches!(call, Call::Undo(_))) {
                     // The change is known by its ID while it isn't committed, and by its key afterwards.
@@ -678,10 +679,25 @@ impl Changes {
         alert::begin_restart(&mut self.service, asks);
     }
 
+    fn activate(&mut self, asks: &mut Vec<Ask>) {
+        let built = self.built();
+        if let Some(snapshot) = built.filter(|_| !self.activating()) {
+            asks.push(self.service.call(Call::Activate(snapshot)));
+        }
+    }
+
+    /// The next activation turns Doma Keys off.
+    fn leaves_keys(&self) -> bool {
+        let mut pending = self.pending().iter();
+        self.has_no_keys && pending.any(|pending| pending.difference.key == "security.doma-keys")
+    }
+
     fn choose(&mut self, choice: Choice, asks: &mut Vec<Ask>) {
         self.alert = None;
         match choice {
             Choice::Nothing => {}
+            Choice::PutKeysBack => asks.push(self.service.call(alert::put_keys_back())),
+            Choice::WithoutKeys => self.activate(asks),
             Choice::GetChanges => self.get_changes(asks),
             Choice::PushAnyway => {
                 self.checked = self.address.clone().flatten();
@@ -847,6 +863,7 @@ impl Changes {
         match (call, result) {
             (Call::Status, result) => self.has_status(result, asks),
             (Call::Setup, Ok(Reply::Setup(setup))) => {
+                self.has_no_keys = !setup.security.doma_keys;
                 let address = setup
                     .git
                     .private

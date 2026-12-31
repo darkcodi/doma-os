@@ -3,6 +3,7 @@
 //! The journal is read when the window opens, when somebody scrolls to its end, and when they ask for it: **Refresh**, another
 //! log or another filter. It isn't followed, as in Windows 2000, so no line moves away under the pointer.
 
+use crate::as_root::{self, AsRoot, Said};
 use crate::help::{self, About, Help};
 use crate::journal::{End, Journal, Limit, PAGE, Page, Query, Unit};
 use crate::line::{Line, Log};
@@ -137,6 +138,12 @@ pub enum Msg {
     Helped(u64, Result<Help, String>),
     Listed(String, Result<Vec<Entry>, Failure>),
     Saved(Result<String, String>),
+    /// What has become root, for the question with this number.
+    Rooted(u64, Result<Said, String>),
+    /// Nobody may be root any more because of that permission, or it can't be taken back.
+    TakenBack(Result<(), String>),
+    /// The guard has asked about a refusal, or can't.
+    Allowed(Result<(), String>),
     Opened(Option<&'static str>),
 }
 
@@ -145,6 +152,8 @@ pub struct Viewer {
     sender: Sender<Msg>,
     /// `None` is all of them.
     pub(crate) log: Option<Log>,
+    /// **As root** in place of a log.
+    pub(crate) root: Option<AsRoot>,
     /// A link from Services searches all logs without changing this choice.
     preferred_log: Option<Log>,
     pub(crate) filter: Filter,
@@ -194,6 +203,7 @@ impl Viewer {
             journal,
             sender: cx.sender(),
             log,
+            root: None,
             preferred_log: log,
             filter: Filter::default(),
             columns: preferences.columns(),
@@ -228,6 +238,17 @@ impl Viewer {
 
     /// `doma:events/service/docker` shows the lines of that service, from all logs. Returns whether it was such an address.
     fn go_to(&mut self, args: &[String]) -> bool {
+        // The lists of the guard.
+        for (address, place) in [
+            ("doma:events/as-root", view::Place::AsRoot),
+            ("doma:events/protected-files", view::Place::Protected),
+        ] {
+            if args.iter().any(|word| word == address) {
+                self.root = place.kept().map(AsRoot::of);
+                self.filter = Filter::default();
+                return true;
+            }
+        }
         let place = args
             .iter()
             .find_map(|word| word.strip_prefix("doma:events/service/"));
@@ -237,6 +258,7 @@ impl Viewer {
         let own = place.strip_prefix("session/");
         let (name, session) = (own.unwrap_or(place).to_owned(), own.is_some());
         self.log = None;
+        self.root = None;
         self.filter = Filter {
             unit: Some(Unit { name, session }),
             ..Filter::default()
@@ -294,6 +316,11 @@ impl Viewer {
         self.stop = Arc::default();
         self.number += 1;
         self.reading = true;
+        if let Some(kind) = self.root.as_ref().map(|root| root.kind) {
+            let (journal, number, now) = (self.journal, self.number, cx.now().clone());
+            let read = as_root::read(journal, kind, now);
+            return cx.spawn(async move { Msg::Rooted(number, read.await) });
+        }
         let (journal, number, stop) = (self.journal, self.number, self.stop.clone());
         let query = self.query(cx.now());
         let after = self.page.as_ref().and_then(|page| page.cursor.clone());
@@ -390,11 +417,20 @@ impl Viewer {
             .position(|row| row.lines.contains(&line));
     }
 
+    /// What shows, and which row of it is selected.
+    fn selection(&mut self) -> (usize, &mut Option<usize>) {
+        match &mut self.root {
+            Some(root) => (root.rows.len(), &mut root.row),
+            None => (self.rows.all.len(), &mut self.row),
+        }
+    }
+
     fn step(&mut self, down: bool, cx: &mut Cx<Msg>) {
-        let Some(row) = self.row else { return };
+        let (count, selected) = self.selection();
+        let Some(row) = *selected else { return };
         let to = if down { row + 1 } else { row.saturating_sub(1) };
-        if to < self.rows.all.len() {
-            self.row = Some(to);
+        if to < count {
+            *selected = Some(to);
             cx.reveal(view::MAIN, view::LIST, to);
         }
     }
@@ -412,6 +448,19 @@ impl Viewer {
         if let Some(line) = line {
             self.select_line(line);
         }
+    }
+
+    /// Whether a row is selected that has properties.
+    pub(crate) fn has_row(&self) -> bool {
+        match &self.root {
+            Some(root) => root.entry().is_some(),
+            None => self.line().is_some(),
+        }
+    }
+
+    /// The refusal in the selected row that the guard can still ask about.
+    pub(crate) fn can_allow(&self) -> Option<u64> {
+        self.root.as_ref()?.can_allow()
     }
 
     // --- Copy for help --------------------------------------------------------------------------------------------------
@@ -499,13 +548,22 @@ impl Viewer {
     fn write(&mut self, path: String, cx: &mut Cx<Msg>) {
         let zone = cx.now().time_zone().clone();
         let (journal, query) = (self.journal, self.query(cx.now()));
+        let root = self.root.as_ref().filter(|_| self.saving == Saving::List);
+        let root = root.map(|root| {
+            let entries = (0..root.rows.len()).filter_map(|row| root.at(row));
+            let lines = entries.map(|entry| as_root::as_row(entry, &zone));
+            let lines = std::iter::once(as_root::heads(root.kind)).chain(lines);
+            lines.collect::<Vec<_>>().join("\n") + "\n"
+        });
         let text = match (self.saving, &self.help) {
+            _ if root.is_some() => root,
             (Saving::Help, Some(Ok(help))) => Some(help.text.clone()),
             (Saving::Help, _) => return,
             (Saving::List, _) => None,
         };
         self.note = Some("Saving...".into());
-        if text.is_some() {
+        let is_help = self.saving == Saving::Help;
+        if is_help {
             self.dialog = None;
         }
         cx.work(move || {
@@ -521,7 +579,10 @@ impl Viewer {
                 if let Some(text) = text {
                     file.write_all(text.as_bytes())?;
                     file.flush()?;
-                    return Ok(format!("The text is in {path}"));
+                    return Ok(match is_help {
+                        true => format!("The text is in {path}"),
+                        false => format!("The list is in {path}"),
+                    });
                 }
                 let mut count = 0;
                 writeln!(file, "Type\tDate\tTime\tSource\tLog\tMessage")?;
@@ -561,6 +622,9 @@ impl Viewer {
     /// Something in the filter is different.
     fn filter(&mut self, change: impl FnOnce(&mut Filter), cx: &mut Cx<Msg>) {
         change(&mut self.filter);
+        if let Some(root) = &mut self.root {
+            return root.arrange(&self.filter, cx.now());
+        }
         self.again = self.line().cloned();
         self.read_anew(cx);
     }
@@ -685,19 +749,37 @@ impl App for Viewer {
             What::Close | What::Cancel if event.window == view::DIALOG => self.close_dialog(),
             What::Close => cx.quit(),
             What::Select(rows) if id == view::TREE => {
-                if let Some(log) = rows
-                    .single()
-                    .and_then(|row| view::places().get(row).copied())
-                    && log != self.log
+                let place = rows.single();
+                let place = place.and_then(|row| view::places().get(row).copied());
+                let kept = place.and_then(view::Place::kept);
+                if let Some(kind) = kept {
+                    if self.root.as_ref().is_some_and(|root| root.kind == kind) {
+                        return;
+                    }
+                    self.root = Some(AsRoot::of(kind));
+                    self.filter = Filter::default();
+                    self.close_dialog();
+                    self.read_anew(cx);
+                } else if let Some(view::Place::Log(log)) = place
+                    && (log != self.log || self.root.is_some())
                 {
+                    if self.root.take().is_some() {
+                        self.filter = Filter::default();
+                    }
                     self.log = log;
                     self.preferred_log = log;
                     cx.preferences_changed();
                     self.read_anew(cx);
                 }
             }
-            What::Select(rows) if id == view::LIST => self.row = rows.single(),
+            What::Select(rows) if id == view::LIST => *self.selection().1 = rows.single(),
             What::Open(_) if id == view::LIST => self.dialog = Some(Dialog::Properties),
+            What::Columns(columns) if id == view::LIST && self.root.is_some() => {
+                if let Some(root) = &mut self.root {
+                    root.columns = columns;
+                    root.arrange(&self.filter, cx.now());
+                }
+            }
             What::Columns(columns) if id == view::LIST => {
                 let before = self.is_oldest_first();
                 self.columns = columns;
@@ -735,7 +817,7 @@ impl App for Viewer {
                 _ => {}
             },
             What::Activate => match id {
-                "events.properties" if self.line().is_some() => {
+                "events.properties" if self.has_row() => {
                     self.dialog = Some(Dialog::Properties);
                 }
                 "events.filter" => self.dialog = Some(Dialog::Filter),
@@ -760,8 +842,13 @@ impl App for Viewer {
                 "events.above" => self.step(false, cx),
                 "events.below" => self.step(true, cx),
                 "events.copy" => {
-                    if let Some(line) = self.line() {
-                        cx.copy(view::as_text(line, cx.now().time_zone()));
+                    let zone = cx.now().time_zone();
+                    let text = match &self.root {
+                        Some(root) => root.entry().map(|entry| as_root::as_text(entry, zone)),
+                        None => self.line().map(|line| view::as_text(line, zone)),
+                    };
+                    if let Some(text) = text {
+                        cx.copy(text);
                     }
                 }
                 "events.save" => self.choose_file(Saving::List, cx),
@@ -774,9 +861,26 @@ impl App for Viewer {
                         self.close_dialog();
                     }
                 }
+                "events.allow" => {
+                    if let Some(id) = self.can_allow() {
+                        let journal = self.journal;
+                        cx.spawn(async move { Msg::Allowed(as_root::allow(journal, id).await) });
+                    }
+                }
                 "events.close-dialog" => self.close_dialog(),
                 "events.quit" => cx.quit(),
                 "events.about" => self.open("about", cx),
+                _ if id.starts_with(view::TAKE_BACK) => {
+                    let grant = id
+                        .strip_prefix(view::TAKE_BACK)
+                        .and_then(|id| id.parse().ok());
+                    if let (Some(grant), Some(root)) = (grant, &self.root) {
+                        let (journal, kind) = (self.journal, root.kind);
+                        cx.spawn(async move {
+                            Msg::TakenBack(as_root::take_back(journal, kind, grant).await)
+                        });
+                    }
+                }
                 _ => {
                     let row = id.strip_prefix(view::FOLD).and_then(|row| row.parse().ok());
                     if let Some(row) = row {
@@ -792,7 +896,23 @@ impl App for Viewer {
         match message {
             Msg::Read(number, lines, page) if number == self.number => self.read(lines, page, cx),
             Msg::Helped(number, help) if number == self.helps => self.help = Some(help),
-            Msg::Read(..) | Msg::Helped(..) => {}
+            Msg::Rooted(number, said) if number == self.number => {
+                self.reading = false;
+                let said = said.unwrap_or_else(|error| {
+                    self.trouble = Some(("The guard of Doma doesn't answer", error));
+                    Said::default()
+                });
+                if let Some(root) = &mut self.root {
+                    root.hears(said, &self.filter, cx.now());
+                }
+            }
+            Msg::TakenBack(Ok(())) => self.read_on(cx),
+            Msg::TakenBack(Err(why)) => {
+                self.trouble = Some(("The permission can't be taken back", why));
+            }
+            Msg::Allowed(Ok(())) => self.read_on(cx),
+            Msg::Allowed(Err(why)) => self.trouble = Some(("It couldn't be allowed", why)),
+            Msg::Read(..) | Msg::Helped(..) | Msg::Rooted(..) => {}
             Msg::More => {
                 if !self.reading && self.has_more() {
                     self.read_on(cx);
@@ -833,6 +953,10 @@ impl App for Viewer {
 
     fn row_of(&self, _: &str, list: &str, name: &str) -> Option<usize> {
         let row = name.strip_prefix(view::ROW)?.parse().ok()?;
-        (list == view::LIST && row < self.rows.all.len()).then_some(row)
+        let count = match &self.root {
+            Some(root) => root.rows.len(),
+            None => self.rows.all.len(),
+        };
+        (list == view::LIST && row < count).then_some(row)
     }
 }

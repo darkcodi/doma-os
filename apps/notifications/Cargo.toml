@@ -12,10 +12,12 @@ workspace = true
 
 [dependencies]
 doma-bus.workspace = true
+doma-guard.workspace = true
 # Its library knows which apps are installed and how their pictures are read.
 doma-taskbar = { path = "../taskbar" }
 doma-look.workspace = true
 doma-toolkit.workspace = true
+doma-who.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff.workspace = true
 serde.workspace = true
@@ -26,4 +28,5 @@ tracing.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
+doma-guard = { workspace = true, features = ["fake"] }
 tempfile.workspace = true

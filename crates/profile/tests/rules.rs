@@ -1335,6 +1335,51 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[security]\nknown-holes = false",
+                "Look for known holes in packages: off",
+            ),
+            (
+                "",
+                "[security]\nkeys-in-files = false",
+                "Look for keys in your files: off",
+            ),
+            (
+                "[security]\nnothing-by-itself = false",
+                "",
+                "Put away what starts by itself: on",
+            ),
+            (
+                "[security]\nask-for-root = false",
+                "",
+                "Ask before a program becomes root: on",
+            ),
+            (
+                "[security]\nkeys-in-pushes = false",
+                "",
+                "Ask before a push with a key in it: on",
+            ),
+            (
+                "[security]\nnew-projects = false",
+                "",
+                "Ask before a new project starts something: on",
+            ),
+            (
+                "[security]\ndoma-keys = false",
+                "",
+                "Use Doma Keys in Firefox, SSH, Git and gh: on",
+            ),
+            (
+                "",
+                "[keys]\nfirefox = false",
+                "Fill in passwords in Firefox from Doma Keys: off",
+            ),
+            (
+                "[keys]\nclose-with-screen = false",
+                "",
+                "Close Doma Keys when the screen locks: on",
+            ),
+            (
+                "",
                 "[git]\nprivate = \"git@example.org:amber/doma.git\"",
                 "Private repository: git@example.org:amber/doma.git",
             ),
@@ -1474,6 +1519,7 @@ mod differences_in_plain_words {
             "[keyboard]\nrepeat-after = 250\nrepeats-per-second = 20\nnum-lock = true\ncaps-lock = \"esc\"\nnext-layout = \"none\"\nshow-layout = false",
             "[night-light]\non = true\nwarmth = 3000\nfrom = \"21:00\"\nto = \"06:00\"",
             "[software]\napps = [\"kdePackages.kate\"]",
+            "[packages]\nminimum-days = 14\n[packages.exceptions]\n\"zbus@6.10.0\" = \"Fixes a known hole\"",
             "[services]\nprinting = true\ntailscale = true",
             "[system]\nkernel = \"latest\"\nlanguage = \"de_DE.UTF-8\"\nformats = \"el_GR.UTF-8\"\nkeyboard = \"de\"\ntime-zone = \"Europe/Berlin\"\nautomatic-time = false",
             "[network]\nopen-ports = [22]\ndns = [\"9.9.9.9\"]\nproxy = \"http://a.example:1\"\ncertificates = [\"assets/a.pem\"]",
@@ -1486,6 +1532,14 @@ mod differences_in_plain_words {
             "[git]\nprivate = \"git@a.example:b\"",
             "[[wifi]]\nname = \"a.b\"",
             "[changes]\nautomatic = true",
+            "[security]\nknown-holes = false",
+            "[security]\nnothing-by-itself = false",
+            "[security]\nask-for-root = false",
+            "[security]\nkeys-in-pushes = false",
+            "[security]\nnew-projects = false",
+            "[security]\ndoma-keys = false",
+            "[keys]\nfirefox = false",
+            "[keys]\nclose-with-screen = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
             let list = differences(&setup(), &with(rest));
@@ -1546,6 +1600,7 @@ mod differences_in_plain_words {
                 "away-on-battery.password" => with("[away-on-battery]\npassword = 60"),
                 "power.lid" => with("[power]\nlid = \"nothing\""),
                 "power-on-battery.lid" => with("[power-on-battery]\nlid = \"nothing\""),
+                "packages.minimum-days" => with("[packages]\nminimum-days = 0"),
                 "mail" => with("[mail.pictures]\n\"reader@example.org\" = [\"news@example.org\"]"),
                 "build-server" => with("[build-server]\nenabled = true\nincoming = true"),
                 "build-tools" => with("[build-tools.defaults]\nbackend = \"cranelift\""),
@@ -1558,7 +1613,13 @@ mod differences_in_plain_words {
                 }
                 "shortcut" => with("[[shortcut]]\nkeys = \"Super+B\"\nrun = \"x\""),
                 "startup" => with("[[startup]]\nrun = \"x\""),
+                "security.nothing-by-itself" => with("[security]\nnothing-by-itself = false"),
                 "account.name" => with("[account]\nname = \"eve\""),
+                "security.ask-for-root" => with("[security]\nask-for-root = false"),
+                "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
+                "security.new-projects" => with("[security]\nnew-projects = false"),
+                "security.doma-keys" => with("[security]\ndoma-keys = false"),
+                "keys.close-with-screen" => with("[keys]\nclose-with-screen = false"),
                 key => match key.strip_prefix("services.") {
                     Some(service) => {
                         // One of them is on from the start.
@@ -1594,6 +1655,13 @@ mod differences_in_plain_words {
             ("[system]\nautomatic-time = false", Activation::Live),
             ("[keep]\nfolders = [\"~/Sample\"]", Activation::Live),
             ("[storage]\nversions-days = 30", Activation::Live),
+            ("[security]\nknown-holes = false", Activation::Live),
+            ("[security]\nnothing-by-itself = false", Activation::Rebuild),
+            ("[security]\nask-for-root = false", Activation::Rebuild),
+            ("[security]\nkeys-in-pushes = false", Activation::Live),
+            ("[security]\nnew-projects = false", Activation::Rebuild),
+            ("[security]\ndoma-keys = false", Activation::Rebuild),
+            ("[keys]\nclose-with-screen = false", Activation::Rebuild),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),
             ("[account]\nname = \"amber\"", Activation::Rebuild),

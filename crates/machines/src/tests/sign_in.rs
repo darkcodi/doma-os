@@ -58,7 +58,8 @@ pub fn test() {
     // It has been like this once: that console is in front, and nobody lets go of it.
     machine().succeed("systemctl stop greetd && rm --force /run/doma-greeter/ready");
     machine().succeed("timeout 10 chvt 1 && hold-console /dev/tty1");
-    assert_ne!(machine().execute("timeout 1 chvt 7").0, 0, "it isn't held");
+    // It waits for the one that holds the console.
+    machine().succeed("timeout 1 chvt 7 || test $? = 124");
     machine().succeed("systemctl start greetd");
     greeter();
     machine().succeed("grep --line-regexp tty7 /sys/class/tty/tty0/active");

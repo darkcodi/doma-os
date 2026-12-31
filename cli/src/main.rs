@@ -4,6 +4,10 @@ mod builds;
 mod dev;
 mod error;
 mod files;
+mod hit;
+mod holes;
+mod keys;
+mod look;
 mod mcp;
 mod nix;
 mod output;
@@ -57,6 +61,14 @@ enum Command {
     Include(files::Include),
     /// Leave files out of your repository
     Exclude(files::Exclude),
+    /// Say which packages in your projects are on the public list of known holes
+    Holes(holes::Args),
+    /// Say whether a bad package was ever on this computer, when, and what it could read
+    Hit(hit::Args),
+    /// Say what a project starts without telling you, such as hooks of Claude Code
+    Look(look::Look),
+    /// Keys and passwords: whether they are open, their names, and commands that need them
+    Keys(keys::Args),
     /// Open a virtual screen, read it and act on it. Always prints JSON
     Screen(screen::Args),
     /// Run cases with a profile and a Doma build. Always prints JSON
@@ -89,7 +101,12 @@ fn main() -> ExitCode {
         Command::Status(place) => profile::run(profile::Args::status(place)),
         Command::Include(args) => files::include(args),
         Command::Exclude(args) => files::exclude(args),
+        Command::Holes(args) => holes::run(&args),
+        Command::Hit(args) => hit::run(&args),
+        Command::Look(args) => look::look(&args),
+        Command::Keys(args) => keys::run(args),
         Command::Screen(args) => screen::run(args),
+
         Command::Test(args) => testing::test(&args),
         Command::Replay(args) => testing::replay(&args),
         Command::Dev(args) => dev::run(args, json),

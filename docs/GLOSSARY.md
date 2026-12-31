@@ -61,15 +61,25 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Draft.** A text in Notepad that isn't saved yet, kept in Doma's own state. It is there again after a crash or a restart.
 
+**Doma Keys.** Keeps [everything secret](DOMA_KEYS.md): logins, passkeys, SSH keys, tokens, values of projects and notes. Its window is the program `doma-keys`, and only its service `doma-keys-service` ever opens an entry.
+
+**Earlier value.** What a field of an entry in Doma Keys had before. The last ten stay.
+
+**Entry.** One thing in Doma Keys, such as a login or an SSH key, with its fields. Doma says "item" on screen where it counts them.
+
 **Entry point.** The TOML file Doma reads first. `doma.toml`, unless you name another.
 
 **Event Viewer.** What the system, Doma and apps have written, line by line, from the journal of systemd. Its program is `doma-events`.
+
+**Exception.** A version of a package that may be [younger than 7 days](SECURITY.md#no-package-younger-than-7-days). It is a line in the profile, with the reason.
 
 **Fixture.** The prepared state a test starts from, such as a temporary home with a folder named Sample.
 
 **Flathub.** Where many makers publish their apps for Linux. Software [finds those](APP_ISOLATION.md#from-flathub) that nixpkgs doesn't have. The program that gets them is `flatpak`.
 
 **Frame.** The edge and the title bar around every window. The compositor draws it, also for third-party apps.
+
+**Guard.** The service that decides as root [what a program may do](SECURITY.md#becoming-root) with your consent, such as becoming root. It shows the window for that, and keeps the list **As root**.
 
 **Hardware settings.** The disks, displays and drivers of one computer. Another computer has its own.
 
@@ -83,9 +93,13 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Kept, or persistent.** Survives a restart. Doma says "kept" on screen, and tests check for `persistent`.
 
+**Keys in your files.** The list of [keys that lie around](SECURITY.md#keys-that-lie-around) in plain files, and the window that shows it. Its program is `doma-loose-keys`.
+
+**Known hole.** A mistake in a published package that somebody can use against you, and that is on a public list. [Known holes](SECURITY.md#known-holes-in-packages) says how Doma finds them.
+
 **Link to your apps.** It says which app set counts.
 
-**Lock file.** `flake.lock`, which records the exact version of every input.
+**Lock file.** `flake.lock`, which records the exact version of every input. In a project, the file that does the same for its packages, such as `Cargo.lock`.
 
 **Mail.** Doma's app for reading and answering Gmail. Its program is `doma-mail`.
 
@@ -93,9 +107,13 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Mock.** A picture of a design that clicks. It contains none of Doma's code. The approved design is in `design/`, as pictures of Doma itself.
 
+**New project.** A project of somebody else that Doma sees for the first time. If it [starts programs by itself](SECURITY.md#projects-of-somebody-else), a window asks. Its program is `doma-project`.
+
 **Note.** What the profile service writes down about a version: its number, and the system and the app set that it had here. The menu before the start has a line for each.
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
+
+**Permission for a while.** What you allow a program with **Everything it starts, for 4 hours**. **Allowed now** in Doma Keys lists those for its entries, and takes them back.
 
 **Permission service.** Keeps [what each app may do](APP_ISOLATION.md) and has you asked. Its program is `doma-permission-service`, and the windows with the questions are `doma-ask`.
 
@@ -104,6 +122,9 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 **Printers.** The folder with the printers and what waits for them. Its program is `doma-printers`. The print service behind it is CUPS.
 
 **Profile repository.** The Git repository that holds your profile. It is meant for you alone.
+
+**Protected files.** What [only the programs on a short list](PROTECTED_FILES.md) may open: your SSH keys, the passwords of apps, and folders and files that you choose. Linux itself refuses all others.
+**Put away.** Taken out of its place at the start of the computer, because it would [start by itself](SECURITY.md#nothing-starts-by-itself) and nobody has declared it. It is in `~/.local/state/doma/put-away`, and comes back with **Allow**. The program is `doma-starts`.
 
 **Question at the first touch.** An app that opens a file or folder of yours by itself [has to wait](APP_ISOLATION.md#an-app-wants-a-file) until you have answered.
 
@@ -116,6 +137,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 **Run ID.** Identifies one test run.
 
 **Secret.** An encrypted file or password in your repository. Nobody else can read it.
+
+**Security Settings.** The window in Control Panel with a box for each piece of Doma that [protects](DESIGN.md#security-settings), such as the question before a program becomes root.
 
 **Services.** What runs in the background, with a plain name for each. systemd runs them. Its program is `doma-services`.
 
@@ -140,6 +163,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 **Try Doma.** The app that starts Doma out of another Linux. It isn't in Doma itself. Its program is `doma-try`.
 
 **Usual Linux.** The libraries that [apps from files](APP_ISOLATION.md#from-a-file) expect around them, as Ubuntu or Fedora have them.
+
+**Vault.** A part of an account at 1Password, such as *Personal*. One that others can change, too, is a [shared one](DOMA_KEYS.md#the-same-as-1password), and Doma names it wherever something from it could be mistaken for yours. What Doma Keys has itself is never called so on screen.
 
 **VM.** On screen, the small virtual machine that a downloaded app can be [opened in](APP_ISOLATION.md#in-a-vm). Its program is `doma-vm`.
 

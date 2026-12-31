@@ -83,11 +83,12 @@ impl Around for Live {
         });
     }
 
-    fn files(&mut self, effect: Effect, _: &mut Cx<Msg>) {
+    fn files(&mut self, effect: Effect, cx: &mut Cx<Msg>) {
         match effect {
             Effect::Index(true) => self.index(),
             Effect::Index(false) => self.files = None,
             Effect::Opened => {
+                cx.work(|| crate::keys::read().map_or(Msg::Done, Msg::In));
                 if let Some(files) = &self.files {
                     files.opened();
                 }

@@ -5,12 +5,15 @@ use crate::desk::Desk;
 use crate::page::{Cx, Latest};
 use crate::service::Fault;
 use doma_bus::types::{Access, Secrets};
+use doma_keys::window::{self, Place};
 use doma_secrets::RecoveryKey;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use zeroize::Zeroizing;
 
 /// The window of the steps.
 pub const RECOVERY: &str = "users.recovery";
+/// So long copied words stay in the clipboard, as those of Doma Keys do.
+const MINUTE: Duration = Duration::from_secs(60);
 
 /// The recovery key, step by step. The words are only ever in memory, and are wiped with it.
 pub enum Step {
@@ -21,7 +24,9 @@ pub enum Step {
     Making,
     /// To write down.
     Words {
-        words: Arc<Zeroizing<String>>,
+        words: Zeroizing<String>,
+        /// The clipboard only borrows it, and has it for as long as it is here.
+        copied: Option<Arc<Zeroizing<String>>>,
     },
     /// Typed back, so that a mistake shows now and not when the key is needed.
     Repeat {
@@ -58,12 +63,15 @@ impl std::fmt::Debug for Step {
 }
 
 pub enum Msg {
-    Status(u64, Result<(Access, Secrets), Fault>),
+    /// The last one says whether [the words are those of Doma Keys](crate::service::Service::keys_have_words).
+    Status(u64, Result<(Access, Secrets, bool), Fault>),
     /// The words of a new recovery key.
     Made(u64, Zeroizing<String>),
     /// What was typed is a key, or why not.
     Read(u64, Result<Zeroizing<String>, String>),
     Saved(u64, Result<(), Fault>),
+    /// The minute of a copy is over.
+    Over(u64),
 }
 
 #[derive(Default, Debug, Clone, PartialEq)]
@@ -79,10 +87,13 @@ pub enum Status {
 #[derive(Default)]
 pub struct Recovery {
     status: Status,
+    /// New words are made in Doma Keys, so that one paper goes on opening everything.
+    keys_have_words: bool,
     notices: Vec<String>,
     reads: Latest,
     step: Option<Step>,
     steps: Latest,
+    copies: Latest,
     /// The key (or absence of one) that the owner saw when starting.
     expected: Option<Status>,
     saving: bool,
@@ -96,10 +107,11 @@ impl Recovery {
         }
         let asked = self.reads.next();
         let (access, secrets) = (desk.service().access(), desk.service().secrets());
+        let keys = desk.service().keys_have_words();
         self.status = Status::Checking;
         self.notices.clear();
         cx.ask(async move {
-            let result = futures_util::future::try_join(access, secrets).await;
+            let result = futures_util::future::try_join3(access, secrets, keys).await;
             super::Msg::Recovery(Msg::Status(asked, result))
         });
     }
@@ -120,9 +132,12 @@ impl Recovery {
     }
 
     /// **Recovery Key…** Not before it is clear what it would do.
-    pub fn open(&mut self) {
+    pub fn open(&mut self, cx: &mut Cx<super::Msg>) {
         if self.saving {
             return;
+        }
+        if self.keys_have_words && matches!(self.status, Status::Missing | Status::Allowed(_)) {
+            return cx.open(window::APP, Place::page(window::Page::Words).arguments());
         }
         self.step = match &self.status {
             Status::Checking | Status::Failed(_) => None,
@@ -134,6 +149,10 @@ impl Recovery {
                 busy: false,
             }),
         };
+        if self.step.is_some() {
+            // Whoever has the words opens everything, and they are in here from now on.
+            doma_toolkit::leaves_no_copy();
+        }
         self.expected = self.step.as_ref().map(|_| self.status.clone());
     }
 
@@ -167,9 +186,9 @@ impl Recovery {
                     super::Msg::Recovery(Msg::Made(number, RecoveryKey::generate().words()))
                 });
             }
-            Some(Step::Words { words }) => {
+            Some(Step::Words { words, .. }) => {
                 self.step = Some(Step::Repeat {
-                    words: Arc::unwrap_or_clone(words),
+                    words,
                     typed: Zeroizing::default(),
                     problem: None,
                     busy: false,
@@ -213,13 +232,24 @@ impl Recovery {
         }
     }
 
+    /// **Copy to clipboard.** They are there for a minute at most, and go with this step before that. A newer copy stays.
+    pub fn copy(&mut self, cx: &mut Cx<super::Msg>) {
+        if let Some(Step::Words { words, copied }) = &mut self.step {
+            let text = copied.insert(Arc::new(words.clone()));
+            cx.copy_private(text);
+            let over = Msg::Over(self.copies.next());
+            cx.after(MINUTE, super::Msg::Recovery(over));
+        }
+    }
+
     /// Back to the words, to look at them once more.
     pub fn back(&mut self) {
         self.step = match self.step.take() {
             Some(Step::Repeat {
                 words, busy: false, ..
             }) => Some(Step::Words {
-                words: Arc::new(words),
+                words,
+                copied: None,
             }),
             other => other,
         };
@@ -277,8 +307,9 @@ impl Recovery {
             Msg::Status(asked, result) if self.reads.is(asked) => {
                 self.status = match result {
                     Err(fault) => Status::Failed(fault.text),
-                    Ok((Access::Asking { .. } | Access::NotAllowed, _)) => Status::Locked,
-                    Ok((access, secrets)) => {
+                    Ok((Access::Asking { .. } | Access::NotAllowed, ..)) => Status::Locked,
+                    Ok((access, secrets, keys_have_words)) => {
+                        self.keys_have_words = keys_have_words;
                         self.notices = secrets.notices;
                         if access == Access::NotSetUp {
                             Status::Missing
@@ -310,7 +341,8 @@ impl Recovery {
             Msg::Made(number, words) => {
                 if self.steps.is(number) && matches!(self.step, Some(Step::Making)) {
                     self.step = Some(Step::Words {
-                        words: Arc::new(words),
+                        words,
+                        copied: None,
                     });
                 }
             }
@@ -344,7 +376,12 @@ impl Recovery {
                     }
                 }
             }
-            Msg::Status(..) | Msg::Read(..) => {}
+            Msg::Over(number) if self.copies.is(number) => {
+                if let Some(Step::Words { copied, .. }) = &mut self.step {
+                    *copied = None;
+                }
+            }
+            Msg::Status(..) | Msg::Read(..) | Msg::Over(_) => {}
         }
     }
 }
@@ -399,7 +436,7 @@ mod tests {
 
     fn words(bench: &Bench) -> String {
         match page(bench).step() {
-            Some(Step::Words { words }) => words.to_string(),
+            Some(Step::Words { words, .. }) => words.to_string(),
             other => panic!("no words: {other:?}"),
         }
     }
@@ -411,7 +448,7 @@ mod tests {
     #[test]
     fn a_new_recovery_key_has_to_be_typed_back() {
         let mut bench = bench();
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(matches!(
             page(&bench).step(),
             Some(Step::Replace(Some(id))) if id == "7C42 9B16 D830"
@@ -461,12 +498,39 @@ mod tests {
         assert!(!bench.frame.save().to_string().contains(&right));
     }
 
+    /// Otherwise there would be two papers, and the one that opens Doma Keys could be in the bin.
+    #[test]
+    fn once_the_words_open_doma_keys_new_ones_are_made_there() {
+        for access in [Access::Allowed, Access::NotSetUp] {
+            let fake = Fake::new();
+            fake.world().keys_have_words = true;
+            fake.world().access = access;
+            let mut bench = bench_with(fake);
+            act(&mut bench, |page, _, cx| page.open(cx));
+            assert!(page(&bench).step().is_none());
+            assert!(bench.fake.sent("set_recovery_key").is_empty());
+            let opened = bench.fake.sent("open");
+            assert_eq!(opened.len(), 1);
+            assert!(
+                opened[0].contains("keys") && opened[0].contains("--page=words"),
+                "{opened:?}"
+            );
+        }
+        // A new computer still needs them typed here.
+        let fake = Fake::new();
+        fake.world().keys_have_words = true;
+        fake.world().access = Access::NotAllowed;
+        let mut bench = bench_with(fake);
+        act(&mut bench, |page, _, cx| page.open(cx));
+        assert!(matches!(page(&bench).step(), Some(Step::Use { .. })));
+    }
+
     #[test]
     fn a_key_that_cant_be_saved_can_be_tried_again() {
         let fake = Fake::new();
         fake.world().access = Access::NotSetUp;
         let mut bench = bench_with(fake);
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(matches!(page(&bench).step(), Some(Step::Start)));
         act(&mut bench, |page, _, cx| page.next(cx));
         let right = words(&bench);
@@ -489,7 +553,7 @@ mod tests {
     #[test]
     fn recovery_id_is_read_again_when_saving_fails_after_the_list_changed() {
         let mut bench = bench();
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         act(&mut bench, |page, _, cx| page.next(cx));
         let right = words(&bench);
         act(&mut bench, |page, _, cx| page.next(cx));
@@ -516,7 +580,7 @@ mod tests {
     fn a_changed_recovery_key_invalidates_the_warning_and_the_words() {
         let mut bench = bench();
         for (new_id, make_words) in [("AAAAAAAAAAAA", false), ("BBBBBBBBBBBB", true)] {
-            act(&mut bench, |page, _, _| page.open());
+            act(&mut bench, |page, _, cx| page.open(cx));
             assert!(matches!(page(&bench).step(), Some(Step::Replace(_))));
             act(&mut bench, Recovery::read);
             if make_words {
@@ -533,7 +597,7 @@ mod tests {
     #[test]
     fn a_recovery_key_being_saved_cannot_be_replaced_again_before_the_reply() {
         let mut bench = bench();
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         act(&mut bench, |page, _, cx| page.next(cx));
         let right = words(&bench);
         act(&mut bench, |page, _, cx| page.next(cx));
@@ -545,7 +609,7 @@ mod tests {
         act(&mut bench, |page, desk, cx| {
             page.close();
             page.read(desk, cx);
-            page.open();
+            page.open(cx);
             page.next(cx);
         });
         assert!(matches!(
@@ -569,18 +633,18 @@ mod tests {
         bench.fake.refuse("secrets", "Could not read the key list.");
         act(&mut bench, Recovery::read);
         assert!(matches!(page(&bench).status(), Status::Failed(_)));
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(page(&bench).step().is_none());
         bench.fake.world().secrets.recovery_id = None;
         act(&mut bench, Recovery::read);
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(matches!(page(&bench).step(), Some(Step::Replace(None))));
     }
 
     #[test]
     fn closing_throws_the_words_away() {
         let mut bench = bench();
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         bench.on::<Users>(|page, _, cx| page.recovery.next(cx));
         bench.on::<Users>(|page, _, _| page.recovery.close());
         bench.settle();
@@ -593,7 +657,7 @@ mod tests {
         fake.world().access = Access::NotAllowed;
         let mut bench = bench_with(fake);
         assert_eq!(page(&bench).status(), &Status::Locked);
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         let key = RecoveryKey::generate().words();
         act(&mut bench, |page, _, cx| {
             page.type_words(typed("nonsense"));
@@ -623,7 +687,7 @@ mod tests {
         fake.hold("access");
         let mut bench = bench_with(fake);
         assert_eq!(page(&bench).status(), &Status::Checking);
-        act(&mut bench, |page, _, _| page.open());
+        act(&mut bench, |page, _, cx| page.open(cx));
         assert!(page(&bench).step().is_none());
     }
 }

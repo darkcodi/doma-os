@@ -1,0 +1,27 @@
+[package]
+name = "doma-key-helpers"
+description = "Gives AWS and Docker their keys out of Doma Keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "doma_key_helpers"
+
+# Each file has the name of its program, or nix/package.nix takes it for one more.
+[[bin]]
+name = "doma-aws-key"
+path = "src/bin/doma-aws-key.rs"
+
+# Docker chooses the start of this name.
+[[bin]]
+name = "docker-credential-doma"
+path = "src/bin/docker-credential-doma.rs"
+
+[dependencies]
+doma-loose-keys.workspace = true

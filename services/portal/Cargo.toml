@@ -17,7 +17,9 @@ name = "doma_portal"
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-guard.workspace = true
 doma-explorer = { path = "../../apps/explorer" }
+doma-keys.workspace = true
 doma-permissions.workspace = true
 doma-processes.workspace = true
 doma-profile.workspace = true
@@ -37,8 +39,10 @@ doma-log.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 zbus.workspace = true
+zeroize = "1.9"
 
 [dev-dependencies]
 doma-compositor = { path = "../../compositor" }
+doma-keys = { workspace = true, features = ["fake"] }
 doma-screens.workspace = true
 tempfile.workspace = true

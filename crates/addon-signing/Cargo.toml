@@ -1,0 +1,30 @@
+[package]
+name = "doma-addon-signing"
+description = "Has Mozilla sign the Firefox add-on of Doma Keys. A tool for releases, in no system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64 = "0.22"
+clap.workspace = true
+doma-download.workspace = true
+doma-keys.workspace = true
+hex.workspace = true
+hmac = "0.13"
+jiff.workspace = true
+rustix = { workspace = true, features = ["rand"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+zip = { version = "9.10", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true

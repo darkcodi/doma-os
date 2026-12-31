@@ -849,3 +849,41 @@ fn answers_about_apps_are_put_together_and_shown_first() {
     assert_eq!(answers.apps["blender"]["internet"], "no");
     assert_eq!(answers.apps["gimp"]["internet"], "yes");
 }
+
+/// Everybody with the repository can damage the list of who can read the secrets, or fill it until nobody can use it. With such a one, no computer
+/// would open a secret any more.
+#[test]
+fn a_damaged_list_of_keys_there_closes_nothing_here() {
+    let (shared, desktop, thinkpad) = two_computers();
+    desktop.write("secrets/keys.toml", "a = 1\n");
+    desktop.commit("Secrets");
+    desktop.push(&shared);
+    thinkpad.get(&shared);
+    let get = || {
+        thinkpad.look(&shared);
+        match thinkpad.repository.get_changes(&[], &Backwards).unwrap() {
+            Outcome::Got(got) => got.notes,
+            other => panic!("{other:?}"),
+        }
+    };
+    // Once with nothing new here, and once with a change of its own.
+    for round in 1..3 {
+        desktop.write("secrets/keys.toml", format!("junk {round}\n"));
+        desktop.write("assets/new.jpg", format!("{round}"));
+        desktop.commit("Junk");
+        desktop.push(&shared);
+        let good = thinkpad.read("secrets/keys.toml");
+        let notes = get();
+        assert!(notes[0].contains("keeps its own"), "{notes:?}");
+        assert_eq!(thinkpad.read("secrets/keys.toml"), good);
+        assert_eq!(thinkpad.read("assets/new.jpg"), round.to_string());
+        thinkpad.write("secrets/keys.toml", format!("a = 1\nb = {round}\n"));
+        thinkpad.commit("The list again");
+    }
+    // It goes back there, and nobody asks anything.
+    thinkpad.push(&shared);
+    desktop.look(&shared);
+    let outcome = desktop.repository.get_changes(&[], &Backwards).unwrap();
+    assert!(matches!(outcome, Outcome::Got(_)), "{outcome:?}");
+    assert_eq!(desktop.read("secrets/keys.toml"), "a = 1\nb = 2\n");
+}

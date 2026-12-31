@@ -1,6 +1,7 @@
 //! How the windows look: those of the Event Viewer of Windows 2000.
 
 use crate::app::{Dialog, FROM, TO, Viewer};
+use crate::as_root;
 use crate::journal::End;
 use crate::line::{Kind, Line, Log};
 use doma_toolkit::*;
@@ -16,6 +17,8 @@ pub const LIST: &str = "events.list";
 pub const ROW: &str = "events.line.";
 /// The box that opens one.
 pub const FOLD: &str = "events.fold.";
+/// The link that ends a permission, with its number behind.
+pub const TAKE_BACK: &str = "events.take-back.";
 
 pub fn spec() -> WindowSpec {
     let [width, height] = Look::built_in().size.open.events;
@@ -93,11 +96,18 @@ pub fn as_text(line: &Line, zone: &TimeZone) -> String {
 
 pub fn main(app: &Viewer, cx: &ViewCx) -> View {
     let gap = cx.look().size.events.gap;
-    let list = column(strip(app, cx).into_iter().chain([list(app, cx).grow()]));
+    let (strips, list) = match &app.root {
+        Some(root) => (
+            as_root::strips(root, cx, |parts| one_strip(cx, parts)),
+            as_root::list(app, root, cx),
+        ),
+        None => (strip(app, cx), list(app, cx)),
+    };
+    let list = column(strips.into_iter().chain([list.grow()]));
     column([
         menus(app),
         tools(app),
-        row([tree(cx, app.log), doma_toolkit::gap(gap), list.grow()])
+        row([tree(cx, app), doma_toolkit::gap(gap), list.grow()])
             .align(Align::Stretch)
             .grow(),
         status(app, cx),
@@ -105,25 +115,31 @@ pub fn main(app: &Viewer, cx: &ViewCx) -> View {
 }
 
 fn menus(app: &Viewer) -> View {
-    let none = app.line().is_none();
+    let none = !app.has_row();
+    let mut action = vec![
+        MenuItem::new("events.properties", "Properties")
+            .keys("Alt+Return")
+            .disabled(none),
+        MenuItem::new("events.copy", "Copy")
+            .keys("Ctrl+C")
+            .disabled(none),
+    ];
+    if app
+        .root
+        .as_ref()
+        .is_some_and(|root| root.kind == doma_guard::Kind::File)
+    {
+        action.push(allow_item(app));
+    }
+    action.extend([
+        MenuItem::line(),
+        MenuItem::new("events.save", "Save as..."),
+        MenuItem::new("events.help", "Copy for help..."),
+        MenuItem::line(),
+        MenuItem::new("events.quit", "Close").keys("Alt+W"),
+    ]);
     menu_bar([
-        Menu::new(
-            "events.menu.action",
-            "Action",
-            [
-                MenuItem::new("events.properties", "Properties")
-                    .keys("Alt+Return")
-                    .disabled(none),
-                MenuItem::new("events.copy", "Copy")
-                    .keys("Ctrl+C")
-                    .disabled(none),
-                MenuItem::line(),
-                MenuItem::new("events.save", "Save as..."),
-                MenuItem::new("events.help", "Copy for help..."),
-                MenuItem::line(),
-                MenuItem::new("events.quit", "Close").keys("Alt+W"),
-            ],
-        ),
+        Menu::new("events.menu.action", "Action", action),
         Menu::new(
             "events.menu.view",
             "View",
@@ -132,7 +148,9 @@ fn menus(app: &Viewer) -> View {
                 MenuItem::new("events.show-all", "Show all")
                     .disabled(app.filter == Default::default()),
                 MenuItem::line(),
-                MenuItem::new("events.fold", "One row for the same line").checked(app.folds),
+                MenuItem::new("events.fold", "One row for the same line")
+                    .checked(app.folds)
+                    .disabled(app.root.is_some()),
                 MenuItem::line(),
                 MenuItem::new("events.refresh", "Refresh").keys("F5"),
             ],
@@ -141,8 +159,26 @@ fn menus(app: &Viewer) -> View {
     ])
 }
 
+/// As in the balloon. It allows nothing yet.
+pub const ALLOW_WORDS: &str = "Allow...";
+
+fn allow_item(app: &Viewer) -> MenuItem {
+    MenuItem::new("events.allow", ALLOW_WORDS).disabled(app.can_allow().is_none())
+}
+
 /// What a right-click on a row offers.
 pub fn row_menu(app: &Viewer) -> Vec<MenuItem> {
+    if app.root.is_some() {
+        if !app.has_row() {
+            return Vec::new();
+        }
+        let allow = app.can_allow().map(|_| allow_item(app));
+        let items = [
+            MenuItem::new("events.properties", "Properties").bold(),
+            MenuItem::new("events.copy", "Copy"),
+        ];
+        return items.into_iter().chain(allow).collect();
+    }
     let row = app.row.and_then(|row| Some((row, app.rows.all.get(row)?)));
     let (Some((at, row)), Some(line)) = (row, app.line()) else {
         return Vec::new();
@@ -168,7 +204,7 @@ fn tools(app: &Viewer) -> View {
     tool_bar([
         tool("events.properties", "properties")
             .words("Properties")
-            .disabled(app.line().is_none()),
+            .disabled(!app.has_row()),
         tool("events.filter", "eye")
             .words("Filter")
             .on(app.filter != Default::default()),
@@ -178,28 +214,62 @@ fn tools(app: &Viewer) -> View {
     ])
 }
 
-/// The rows of the tree. The first one is all logs together.
-pub fn places() -> Vec<Option<Log>> {
-    std::iter::once(None).chain(Log::ALL.map(Some)).collect()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// `None` is all logs together.
+    Log(Option<Log>),
+    AsRoot,
+    Protected,
 }
 
-fn tree(cx: &ViewCx, log: Option<Log>) -> View {
+impl Place {
+    /// What the guard calls the list, if it keeps it.
+    pub fn kept(self) -> Option<doma_guard::Kind> {
+        match self {
+            Place::Log(_) => None,
+            Place::AsRoot => Some(doma_guard::Kind::Root),
+            Place::Protected => Some(doma_guard::Kind::File),
+        }
+    }
+}
+
+/// The rows of the tree.
+pub fn places() -> Vec<Place> {
+    vec![
+        Place::Log(None),
+        Place::Log(Some(Log::Apps)),
+        Place::AsRoot,
+        Place::Log(Some(Log::Doma)),
+        Place::Protected,
+        Place::Log(Some(Log::Security)),
+        Place::Log(Some(Log::System)),
+    ]
+}
+
+fn tree(cx: &ViewCx, app: &Viewer) -> View {
     let places = places();
+    let shown = match app.root.as_ref().map(|root| root.kind) {
+        Some(doma_guard::Kind::File) => Place::Protected,
+        Some(_) => Place::AsRoot,
+        None => Place::Log(app.log),
+    };
     let (rows, branches) = tree_rows(
-        [None],
-        |place| place.is_none().then(|| Log::ALL.map(Some).to_vec()),
+        [Place::Log(None)],
+        |place| (*place == Place::Log(None)).then(|| self::places()[1..].to_vec()),
         |_| true,
     );
     List::new(TREE, rows.len())
         .name("Logs")
         .selection(&Selection::maybe(
-            places.iter().position(|place| *place == log),
+            places.iter().position(|place| *place == shown),
         ))
         .tree(&branches)
         .show(cx, |at| {
             let (picture, name) = match rows[at] {
-                None => ("computer", "This computer"),
-                Some(log) => ("text", log.word()),
+                Place::Log(None) => ("computer", "This computer"),
+                Place::Log(Some(log)) => ("text", log.word()),
+                Place::AsRoot => ("text", "As root"),
+                Place::Protected => ("text", "Protected files"),
             };
             named(picture, name, false).id(format!(
                 "events.log.{}",
@@ -213,17 +283,20 @@ fn tree(cx: &ViewCx, log: Option<Log>) -> View {
         .rigid()
 }
 
+/// A line above the list.
+fn one_strip(cx: &ViewCx, parts: Vec<View>) -> View {
+    let [above, left] = cx.look().size.events.strip;
+    row(parts)
+        .gap(6.0)
+        .surface(Part::Tip)
+        .paddings(above, left, above, left)
+        .margins(0.0, 0.0, cx.look().size.events.gap, 0.0)
+        .rigid()
+}
+
 /// What one has to know about the list: that something isn't in it.
 fn strip(app: &Viewer, cx: &ViewCx) -> Vec<View> {
-    let [above, left] = cx.look().size.events.strip;
-    let strip = |parts: Vec<View>| {
-        row(parts)
-            .gap(6.0)
-            .surface(Part::Tip)
-            .paddings(above, left, above, left)
-            .margins(0.0, 0.0, cx.look().size.events.gap, 0.0)
-            .rigid()
-    };
+    let strip = |parts: Vec<View>| one_strip(cx, parts);
     let mut strips = Vec::new();
     if !app.is_whole {
         let words = "This is only what your own programs have written, because the rest is for administrators.";
@@ -319,6 +392,7 @@ fn status(app: &Viewer, cx: &ViewCx) -> View {
     let count = events(app.lines.len());
     let words = match (&app.note, &app.page) {
         (Some(note), _) => note.clone(),
+        _ if app.root.is_some() => app.root.as_ref().map(as_root::status).unwrap_or_default(),
         (_, None) => "Reading...".into(),
         _ if app.has_more() => {
             let last = app.lines.last().map(|line| line.when(cx.now().time_zone()));
@@ -346,17 +420,12 @@ fn status(app: &Viewer, cx: &ViewCx) -> View {
 
 /// The chosen line alone, with arrows to the one above and below it.
 pub fn properties(app: &Viewer, cx: &ViewCx) -> View {
+    if let Some(root) = &app.root {
+        return as_root::properties(root, cx);
+    }
     let (Some(line), Some(at)) = (app.line(), app.row) else {
         return View::new();
     };
-    let arrow = |id: &str, icon: &str, tip: &str| icon_button(id, icon, "").compact().tooltip(tip);
-    let arrows = column([
-        arrow("events.above", "arrow-up", "The one above").disabled(at == 0),
-        arrow("events.below", "arrow-down", "The one below").disabled(at + 1 >= app.rows.all.len()),
-        arrow("events.copy", "copy", "Copy"),
-    ])
-    .gap(4.0)
-    .rigid();
     let zone = cx.now().time_zone();
     let when = line.when(zone);
     let (date, time) = (
@@ -398,24 +467,42 @@ pub fn properties(app: &Viewer, cx: &ViewCx) -> View {
     if times > 1 {
         known.push(("Written:", &same));
     }
-    let description = long_text("events.description", line.text.as_str())
+    let ends = (at == 0, at + 1 >= app.rows.all.len());
+    event_sheet(cx, known, "Description:", line.text.as_str(), ends, None)
+}
+
+/// The sheet with one event, and arrows to those above and below it. `ends`: there is none above, and none below.
+pub fn event_sheet(
+    cx: &ViewCx,
+    known: Vec<(&str, &str)>,
+    title: &str,
+    words: &str,
+    ends: (bool, bool),
+    more: Option<View>,
+) -> View {
+    let arrow = |id: &str, icon: &str, tip: &str| icon_button(id, icon, "").compact().tooltip(tip);
+    let arrows = column([
+        arrow("events.above", "arrow-up", "The one above").disabled(ends.0),
+        arrow("events.below", "arrow-down", "The one below").disabled(ends.1),
+        arrow("events.copy", "copy", "Copy"),
+    ])
+    .gap(4.0)
+    .rigid();
+    let description = long_text("events.description", words)
         .name("Description")
         .wrapped()
         .height(cx.look().size.events.description);
     let page = column([
         row([facts(known).id("events.facts").grow(), arrows]).align(Align::Start),
-        column([
-            text("Description:").margins(0.0, 0.0, 2.0, 0.0),
-            description,
-        ]),
+        column([text(title).margins(0.0, 0.0, 2.0, 0.0), description]),
     ])
     .gap(9.0);
-    let foot = [
-        button("events.help", "Copy for help..."),
-        button("events.close-dialog", "Close")
-            .on_return()
-            .on_escape(),
-    ];
+    let close = button("events.close-dialog", "Close")
+        .on_return()
+        .on_escape();
+    let foot = more
+        .into_iter()
+        .chain([button("events.help", "Copy for help..."), close]);
     sheet("events.sheet", 0, ["Event"], page, foot)
 }
 
@@ -440,32 +527,36 @@ pub fn filter(app: &Viewer) -> View {
             .position(|one| one == source)
             .map(|at| at + 1)
     });
-    let page = column([
-        group("events.kinds", "Types", [column(kinds).gap(4.0)]),
-        form([
-            line(
-                "Source:",
-                drop_down("events.source", chosen, sources)
-                    .unchosen(source.map_or("", String::as_str))
-                    .width(sizes.field),
-            ),
-            line(
-                "Contains:",
-                search_field("events.contains", filter.words.as_str())
-                    .first_focus()
-                    .width(sizes.field),
-            ),
-            line(
-                "From:",
-                drop_down("events.from", Some(filter.from), FROM).width(sizes.field),
-            ),
-            line(
-                "To:",
-                drop_down("events.to", Some(filter.to), TO).width(sizes.field),
-            ),
-        ])
-        .label_width(Track::Fit),
-    ])
+    // What has become root has neither.
+    let is_log = app.root.is_none();
+    let kinds = is_log.then(|| group("events.kinds", "Types", [column(kinds).gap(4.0)]));
+    let source = is_log.then(|| {
+        let source = drop_down("events.source", chosen, sources)
+            .unchosen(source.map_or("", String::as_str))
+            .width(sizes.field);
+        line("Source:", source)
+    });
+    let page = column(
+        kinds.into_iter().chain([form(
+            source.into_iter().chain([
+                line(
+                    "Contains:",
+                    search_field("events.contains", filter.words.as_str())
+                        .first_focus()
+                        .width(sizes.field),
+                ),
+                line(
+                    "From:",
+                    drop_down("events.from", Some(filter.from), FROM).width(sizes.field),
+                ),
+                line(
+                    "To:",
+                    drop_down("events.to", Some(filter.to), TO).width(sizes.field),
+                ),
+            ]),
+        )
+        .label_width(Track::Fit)]),
+    )
     .gap(10.0);
     let foot = [
         button("events.show-all", "Show all").disabled(*filter == Default::default()),

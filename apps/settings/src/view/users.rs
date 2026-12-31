@@ -464,11 +464,12 @@ pub fn event(page: &mut Users, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         (CLOSE_PICTURES, What::Activate) => page.choose(false),
         (users_photo::BROWSE, What::Activate) => page.browse(cx),
         (CHANGE_PASSWORD, What::Activate) => page.change_password(),
-        (recovery::KEY, What::Activate) => page.recovery.open(),
+        (recovery::KEY, What::Activate) => page.recovery.open(cx),
         ("settings.recovery.cancel" | "settings.recovery.done", What::Activate) => {
             page.recovery.close()
         }
         ("", What::Close | What::Cancel) if event.window == RECOVERY => page.recovery.close(),
+        (recovery::COPY, What::Activate) => page.recovery.copy(cx),
         ("settings.recovery.back", What::Activate) => page.recovery.back(),
         ("settings.recovery.next", What::Activate) | (recovery::TYPED, What::Submit) => {
             page.recovery.next(cx)

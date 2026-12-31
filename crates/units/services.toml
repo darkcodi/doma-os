@@ -373,11 +373,32 @@ needs = "base"
 without = "a folder that is being moved right now stays where it was"
 
 [[service]]
+unit = "doma-starts"
+name = "Starts by itself"
+about = "Brings back what was put away at the start of the computer"
+needs = "base"
+without = "what was put away can't come back"
+
+[[service]]
 unit = "doma-radio-keeper"
 name = "Radios"
 about = "Remembers which radios are off"
 needs = "base"
 without = "Wi-Fi and Bluetooth are on again after a restart"
+
+[[service]]
+unit = "doma-keys"
+name = "Doma Keys"
+about = "Keeps your passwords and keys, and those of apps"
+needs = "system"
+without = "apps can't reach the passwords that they have saved"
+
+[[service]]
+unit = "doma-keys-1password"
+name = "Doma Keys and 1Password"
+about = "Keeps the two the same, if you want that"
+needs = "system"
+without = "what is new on your phone doesn't get here"
 
 [[service]]
 unit = "doma-tidy"
@@ -420,10 +441,18 @@ session = true
 
 [[service]]
 unit = "oo7-daemon"
-name = "Saved passwords"
-about = "Keeps the passwords that apps have saved"
+name = "Saved passwords from before"
+about = "Kept the passwords of apps until Doma Keys came"
 needs = "system"
-without = "apps can't reach the passwords that they have saved"
+without = "apps may not reach the passwords that they have saved"
+session = true
+
+[[service]]
+unit = "doma-keys-apps"
+name = "Apps waiting for Doma Keys"
+about = "Lets an app wait that is faster than the desktop"
+needs = "system"
+without = "an app that starts early may not find its passwords"
 session = true
 
 [[service]]
@@ -431,6 +460,13 @@ unit = "doma-clipboard"
 name = "Clipboard"
 about = "Remembers what you have copied"
 needs = "system"
+session = true
+
+[[service]]
+unit = "doma-lookout-holes"
+name = "Known holes"
+about = "Looks for known holes in your projects, once a day"
+icon = "shield-warning"
 session = true
 
 # --- The rest -------------------------------------------------------------------------------------------------------------
@@ -446,6 +482,7 @@ closed = [
   "systemd-exit", "systemd-suspend*", "systemd-hibernate*", "systemd-hybrid-sleep", "systemd-factory-reset*", "factory-reset*",
   "systemd-tpm2-clear", "systemd-sysupdate*", "systemd-firstboot", "systemd-repart", "systemd-volatile-root", "initrd-*", "sysroot-*",
   "prepare-kexec", "system-update-cleanup", "doma-boot-*", "doma-folders-boot", "doma-root-reset",
+  "doma-starts-boot",
 ]
 # The computer can't start or be repaired without these.
 base = [

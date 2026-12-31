@@ -261,6 +261,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "argon2"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "134c52ddac6d63c576bef8168db10c83c49c26444ecbc68060fef078925a901c"
+dependencies = [
+ "base64ct",
+ "blake2",
+ "cpufeatures",
+ "password-hash",
+ "zeroize",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -408,6 +421,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bcrypt-pbkdf"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e573728da132683b9488acd528274c790e07fc06ff81ee29f9d8f8b1041e0"
+dependencies = [
+ "blowfish",
+ "pbkdf2",
+ "sha2",
+ "zeroize",
+]
+
+[[package]]
 name = "bech32"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -536,6 +561,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "710f1dd022ef4e93f8a438b4ba958de7f64308434fa6a87104481645cc30068b"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "blowfish"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62ce3946557b35e71d1bbe07ec385073ce9eda05043f95de134eb578fcf1a298"
+dependencies = [
+ "byteorder",
+ "cipher",
 ]
 
 [[package]]
@@ -1113,6 +1148,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
 dependencies = [
  "const-oid",
+ "pem-rfc7468",
  "zeroize",
 ]
 
@@ -1166,6 +1202,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "doma-bus",
+ "doma-guard",
  "doma-log",
  "doma-profile",
  "doma-snapshot",
@@ -1184,6 +1221,27 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "doma-addon-signing"
+version = "0.2.6"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "clap",
+ "doma-download",
+ "doma-keys",
+ "hex",
+ "hmac",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
+ "zip",
 ]
 
 [[package]]
@@ -1290,8 +1348,10 @@ dependencies = [
  "doma-build-engine",
  "doma-bus",
  "doma-profile",
+ "doma-who",
  "flate2",
  "hex",
+ "jiff",
  "libc",
  "memchr",
  "ring",
@@ -1300,6 +1360,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "snow",
+ "tar",
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
@@ -1391,11 +1452,21 @@ dependencies = [
  "doma-bus",
  "doma-dev",
  "doma-downloads",
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-known-holes",
  "doma-log",
+ "doma-lookout",
+ "doma-loose-keys",
+ "doma-packages",
  "doma-profile",
  "doma-profile-service",
+ "doma-project-starts",
  "doma-screens",
  "doma-snapshot",
+ "doma-who",
+ "flate2",
  "futures-util",
  "jiff",
  "notify",
@@ -1403,11 +1474,13 @@ dependencies = [
  "serde",
  "serde_json",
  "strsim",
+ "tar",
  "tempfile",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -1428,6 +1501,7 @@ dependencies = [
  "doma-screens",
  "doma-session-manager",
  "doma-toolkit",
+ "doma-who",
  "drm-ffi",
  "image",
  "libc",
@@ -1459,6 +1533,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-changes",
+ "doma-guard",
  "doma-profile",
  "doma-toolkit",
  "futures-util",
@@ -1571,6 +1646,7 @@ version = "0.2.6"
 dependencies = [
  "doma-about",
  "doma-bus",
+ "doma-guard",
  "doma-hardware",
  "doma-profile",
  "doma-screens",
@@ -1593,6 +1669,7 @@ dependencies = [
  "doma-bus",
  "doma-desktop",
  "doma-downloads",
+ "doma-guard",
  "doma-hardware",
  "doma-limits",
  "doma-log",
@@ -1603,6 +1680,7 @@ dependencies = [
  "doma-pictures",
  "doma-platform",
  "doma-profile",
+ "doma-protected-windows",
  "doma-taskbar",
  "doma-toolkit",
  "futures-util",
@@ -1625,13 +1703,18 @@ dependencies = [
  "doma-activation-helper",
  "doma-boot-menu",
  "doma-bus",
+ "doma-guard",
+ "doma-keys",
+ "doma-keys-service",
  "doma-look",
  "doma-printing",
  "doma-profile",
  "doma-screens",
  "doma-snapshot",
+ "doma-starts",
  "doma-toolkit",
  "doma-units",
+ "doma-who",
  "futures-util",
  "jiff",
  "rustix 1.1.7",
@@ -1695,6 +1778,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-guard"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-changes",
+ "doma-guard",
+ "doma-who",
+ "futures-util",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "doma-guard-service"
+version = "0.2.6"
+dependencies = [
+ "clap",
+ "doma-beside",
+ "doma-bus",
+ "doma-guard",
+ "doma-log",
+ "doma-permissions",
+ "doma-protected",
+ "doma-starts",
+ "doma-who",
+ "futures-util",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-hardware"
 version = "0.2.6"
 dependencies = [
@@ -1708,6 +1835,7 @@ name = "doma-history"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-permissions",
  "doma-profile",
  "rustix 1.1.7",
@@ -1758,7 +1886,9 @@ dependencies = [
  "doma-profile",
  "doma-secrets",
  "doma-snapshot",
+ "doma-vault",
  "hex",
+ "jiff",
  "rustix 1.1.7",
  "serde",
  "serde_json",
@@ -1767,6 +1897,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "toml 1.2.3+spec-1.1.0",
+ "tracing",
  "ureq",
  "walkdir",
  "yescrypt",
@@ -1790,6 +1921,309 @@ dependencies = [
  "tokio",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "doma-key-finder"
+version = "0.2.6"
+dependencies = [
+ "aho-corasick",
+ "doma-key-finder",
+ "hex",
+ "sha2",
+ "tempfile",
+ "walkdir",
+]
+
+[[package]]
+name = "doma-key-helpers"
+version = "0.2.6"
+dependencies = [
+ "doma-loose-keys",
+]
+
+[[package]]
+name = "doma-key-import"
+version = "0.2.6"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "bcrypt-pbkdf",
+ "doma-beside",
+ "doma-keys",
+ "doma-limits",
+ "ed25519-dalek",
+ "hex",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "doma-key-programs"
+version = "0.2.6"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "doma-beside",
+ "doma-bus",
+ "doma-changes",
+ "doma-guard",
+ "doma-key-finder",
+ "doma-keys",
+ "doma-who",
+ "httparse",
+ "libc",
+ "rustix 1.1.7",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "toml_edit",
+ "tracing",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
+name = "doma-keys"
+version = "0.2.6"
+dependencies = [
+ "base64 0.23.1",
+ "doma-guard",
+ "doma-keys",
+ "hmac",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
+name = "doma-keys-1password"
+version = "0.2.6"
+dependencies = [
+ "base64 0.22.1",
+ "doma-download",
+ "doma-guard",
+ "doma-key-import",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-keys-1password",
+ "doma-keys-service",
+ "doma-log",
+ "doma-one-password",
+ "doma-vault",
+ "doma-who",
+ "hex",
+ "jiff",
+ "rustix 1.1.7",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ureq",
+ "zbus",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "doma-keys-app"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "doma-bus",
+ "doma-desktop",
+ "doma-download",
+ "doma-guard",
+ "doma-key-import",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-keys-service",
+ "doma-one-password",
+ "doma-portal",
+ "doma-profile",
+ "doma-screens",
+ "doma-secrets",
+ "doma-toolkit",
+ "doma-who",
+ "futures-util",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "doma-keys-commands"
+version = "0.2.6"
+dependencies = [
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-who",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "doma-keys-desk"
+version = "0.2.6"
+dependencies = [
+ "doma-ask",
+ "doma-bus",
+ "doma-desktop",
+ "doma-guard",
+ "doma-keys",
+ "doma-limits",
+ "doma-screens",
+ "doma-toolkit",
+ "futures-util",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "doma-keys-firefox"
+version = "0.2.6"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "doma-addon-signing",
+ "doma-guard",
+ "doma-keys",
+ "doma-keys-1password",
+ "doma-keys-service",
+ "doma-log",
+ "doma-one-password",
+ "doma-screens",
+ "doma-who",
+ "hmac",
+ "jiff",
+ "p256",
+ "psl",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "doma-keys-github"
+version = "0.2.6"
+dependencies = [
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-log",
+ "libc",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "doma-keys-service"
+version = "0.2.6"
+dependencies = [
+ "argon2",
+ "base64 0.23.1",
+ "chacha20poly1305",
+ "doma-bus",
+ "doma-guard",
+ "doma-key-import",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-keys-firefox",
+ "doma-log",
+ "doma-one-password",
+ "doma-secrets",
+ "doma-vault",
+ "doma-who",
+ "futures-util",
+ "hex",
+ "hkdf",
+ "jiff",
+ "oo7",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+ "zeroize",
+]
+
+[[package]]
+name = "doma-known-holes"
+version = "0.2.6"
+dependencies = [
+ "doma-download",
+ "doma-log",
+ "doma-packages",
+ "flate2",
+ "jiff",
+ "semver",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tracing",
+ "ureq",
+]
+
+[[package]]
+name = "doma-known-holes-app"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-known-holes",
+ "doma-lookout",
+ "doma-profile",
+ "doma-toolkit",
+ "flate2",
+ "futures-util",
+ "jiff",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -1823,6 +2257,7 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
+ "doma-keys",
  "doma-layouts",
  "doma-look",
  "doma-picture-reader",
@@ -1873,6 +2308,77 @@ dependencies = [
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+]
+
+[[package]]
+name = "doma-lookout"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-download",
+ "doma-guard",
+ "doma-known-holes",
+ "doma-limits",
+ "doma-log",
+ "doma-loose-keys",
+ "doma-packages",
+ "flate2",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ureq",
+ "wayland-client",
+ "wayland-protocols",
+ "zbus",
+]
+
+[[package]]
+name = "doma-loose-keys"
+version = "0.2.6"
+dependencies = [
+ "base64 0.22.1",
+ "doma-guard",
+ "doma-key-finder",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-loose-keys",
+ "doma-packages",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.24",
+ "toml_edit",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
+name = "doma-loose-keys-app"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-limits",
+ "doma-loose-keys",
+ "doma-profile",
+ "doma-protected-windows",
+ "doma-toolkit",
+ "jiff",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
@@ -1988,9 +2494,11 @@ name = "doma-notifications"
 version = "0.2.6"
 dependencies = [
  "doma-bus",
+ "doma-guard",
  "doma-look",
  "doma-taskbar",
  "doma-toolkit",
+ "doma-who",
  "futures-util",
  "jiff",
  "serde",
@@ -2010,6 +2518,46 @@ dependencies = [
  "num-integer",
  "num-rational",
  "num-traits",
+]
+
+[[package]]
+name = "doma-one-password"
+version = "0.2.6"
+dependencies = [
+ "base64 0.22.1",
+ "doma-guard",
+ "doma-key-import",
+ "doma-keys",
+ "doma-one-password",
+ "doma-vault",
+ "doma-who",
+ "hex",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "doma-packages"
+version = "0.2.6"
+dependencies = [
+ "flate2",
+ "jiff",
+ "memchr",
+ "rustix 1.1.7",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
@@ -2174,6 +2722,8 @@ dependencies = [
  "doma-compositor",
  "doma-desktop",
  "doma-explorer",
+ "doma-guard",
+ "doma-keys",
  "doma-log",
  "doma-look",
  "doma-permissions",
@@ -2195,6 +2745,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "zbus",
+ "zeroize",
 ]
 
 [[package]]
@@ -2292,7 +2843,11 @@ dependencies = [
  "doma-bus",
  "doma-downloads",
  "doma-explorer",
+ "doma-guard",
  "doma-history",
+ "doma-key-finder",
+ "doma-keys",
+ "doma-keys-service",
  "doma-log",
  "doma-permission-service",
  "doma-permissions",
@@ -2300,10 +2855,12 @@ dependencies = [
  "doma-pictures",
  "doma-printing",
  "doma-profile",
+ "doma-push-check",
  "doma-secrets",
  "doma-snapshot",
  "doma-units",
  "doma-updates",
+ "doma-who",
  "futures-util",
  "hex",
  "image",
@@ -2320,6 +2877,90 @@ dependencies = [
  "walkdir",
  "zbus",
  "zeroize",
+]
+
+[[package]]
+name = "doma-project"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "doma-log",
+ "doma-project-starts",
+ "rustix 1.1.7",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "doma-project-starts"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "hex",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+]
+
+[[package]]
+name = "doma-protected"
+version = "0.2.6"
+dependencies = [
+ "libc",
+ "rustix 1.1.7",
+]
+
+[[package]]
+name = "doma-protected-windows"
+version = "0.2.6"
+dependencies = [
+ "doma-bus",
+ "doma-guard",
+ "doma-look",
+ "doma-protected-windows",
+ "doma-taskbar",
+ "doma-toolkit",
+ "futures-util",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "doma-push-check"
+version = "0.2.6"
+dependencies = [
+ "doma-beside",
+ "doma-key-finder",
+ "doma-log",
+ "doma-profile",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "doma-question"
+version = "0.2.6"
+dependencies = [
+ "doma-ask",
+ "doma-guard",
+ "doma-keys",
+ "doma-toolkit",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -2344,10 +2985,13 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
+ "doma-guard",
+ "doma-keys",
  "doma-log",
  "doma-permissions",
  "doma-room-files",
  "doma-room-net",
+ "doma-who",
  "futures-util",
  "hex",
  "libc",
@@ -2411,6 +3055,8 @@ dependencies = [
  "doma-bus",
  "doma-desktop",
  "doma-explorer",
+ "doma-guard",
+ "doma-keys",
  "doma-look",
  "doma-numbers",
  "doma-profile",
@@ -2440,6 +3086,7 @@ version = "0.2.6"
 dependencies = [
  "age",
  "age-core",
+ "base64 0.23.1",
  "bech32",
  "bip39",
  "ed25519-dalek",
@@ -2488,6 +3135,7 @@ dependencies = [
  "doma-processes",
  "doma-profile",
  "doma-tunes",
+ "doma-who",
  "futures-util",
  "jiff",
  "libc",
@@ -2513,7 +3161,9 @@ dependencies = [
  "doma-changes",
  "doma-desktop",
  "doma-devices",
+ "doma-guard",
  "doma-hardware",
+ "doma-keys",
  "doma-layouts",
  "doma-limits",
  "doma-lock",
@@ -2525,10 +3175,12 @@ dependencies = [
  "doma-platform",
  "doma-pointers",
  "doma-profile",
+ "doma-protected-windows",
  "doma-screens",
  "doma-secrets",
  "doma-taskbar",
  "doma-toolkit",
+ "doma-who",
  "futures-util",
  "image",
  "jiff",
@@ -2646,6 +3298,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-starts"
+version = "0.2.6"
+dependencies = [
+ "clap",
+ "doma-bus",
+ "doma-changes",
+ "doma-guard",
+ "doma-key-programs",
+ "doma-keys",
+ "doma-log",
+ "doma-loose-keys",
+ "doma-who",
+ "hex",
+ "jiff",
+ "libc",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml_edit",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
+name = "doma-sudo-gate"
+version = "0.2.6"
+dependencies = [
+ "doma-guard",
+ "doma-who",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "doma-switches"
 version = "0.2.6"
 dependencies = [
@@ -2714,6 +3403,7 @@ dependencies = [
  "alacritty_terminal",
  "doma-bus",
  "doma-desktop",
+ "doma-download",
  "doma-toolkit",
  "libc",
  "memchr",
@@ -2721,6 +3411,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "unicode-width",
  "zbus",
@@ -2742,6 +3433,7 @@ dependencies = [
  "doma-picture-reader",
  "doma-pictures",
  "doma-screens",
+ "doma-who",
  "image",
  "jiff",
  "memchr",
@@ -2866,6 +3558,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-vault"
+version = "0.2.6"
+dependencies = [
+ "argon2",
+ "chacha20poly1305",
+ "doma-history",
+ "doma-key-import",
+ "doma-keys",
+ "doma-secrets",
+ "ed25519-dalek",
+ "hex",
+ "jiff",
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "doma-viewer"
 version = "0.2.6"
 dependencies = [
@@ -2955,6 +3670,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-who"
+version = "0.2.6"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3019,7 +3743,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
  "der",
+ "digest",
  "elliptic-curve",
+ "rfc6979",
  "signature",
  "spki",
  "zeroize",
@@ -3067,6 +3793,7 @@ dependencies = [
  "group",
  "hkdf",
  "hybrid-array",
+ "pem-rfc7468",
  "pkcs8",
  "rand_core 0.10.1",
  "sec1",
@@ -5294,6 +6021,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
+ "sha2",
 ]
 
 [[package]]
@@ -5405,6 +6133,9 @@ name = "password-hash"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aab41826031698d6ffcd9cff78ef56ef998e39dc7e5067cdfebe373842d4723b"
+dependencies = [
+ "phc",
+]
 
 [[package]]
 name = "paste"
@@ -5420,6 +6151,15 @@ checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
 dependencies = [
  "digest",
  "hmac",
+]
+
+[[package]]
+name = "pem-rfc7468"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
+dependencies = [
+ "base64ct",
 ]
 
 [[package]]
@@ -5440,6 +6180,16 @@ name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
+
+[[package]]
+name = "phc"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44dc769b75f93afdddd8c7fa12d685292ddeff1e66f7f0f3a234cf1818afe892"
+dependencies = [
+ "base64ct",
+ "ctutils",
+]
 
 [[package]]
 name = "pico-args"
@@ -6028,6 +6778,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rfc6979"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
+dependencies = [
+ "crypto-bigint",
+ "hmac",
+]
+
+[[package]]
 name = "rgb"
 version = "0.8.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6553,6 +7313,7 @@ version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
 dependencies = [
+ "digest",
  "rand_core 0.10.1",
 ]
 

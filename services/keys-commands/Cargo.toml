@@ -1,0 +1,40 @@
+[package]
+name = "doma-keys-commands"
+description = "Small programs between Doma Keys and Git, Cargo and the guard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-key-programs.workspace = true
+doma-keys.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+doma-guard = { path = "../../crates/guard", default-features = false }
+doma-keys = { path = "../../crates/keys", features = ["fake"] }
+doma-who.workspace = true
+tempfile.workspace = true
+
+# Each is started by another program under exactly this name.
+[[bin]]
+name = "cargo-credential-doma"
+path = "src/bin/cargo-credential-doma.rs"
+
+[[bin]]
+name = "git-credential-doma"
+path = "src/bin/git-credential-doma.rs"
+
+[[bin]]
+name = "doma-key-look"
+path = "src/bin/doma-key-look.rs"
+
+[[bin]]
+name = "doma-key-move"
+path = "src/bin/doma-key-move.rs"

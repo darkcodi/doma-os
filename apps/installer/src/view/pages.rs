@@ -156,7 +156,8 @@ fn own_button(model: &Model) -> Option<&'static str> {
     match model.page() {
         Page::Network if model.can_join() => Some(ids::NETWORK_JOIN),
         Page::Repository
-            if model.versions.ready().is_none() && !model.address.trim().is_empty() =>
+            if (model.versions.ready().is_none() || model.has_new_words())
+                && !model.address.trim().is_empty() =>
         {
             Some(ids::REPOSITORY_CONNECT)
         }
@@ -476,13 +477,16 @@ fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
         _ => "Making a key…".into(),
     };
     let waiting = model.versions.is_waiting();
-    let mut parts = vec![
+    // The words have opened the repository, so nobody has to add this key right now.
+    let is_open = model.versions.ready().is_some() && !model.words.is_empty();
+    let own_key = (!is_open).then(|| {
         group(
             "installer.key",
             "Key of this computer",
             [
                 paragraph(
-                    "Your Git host lets this computer in once it knows this key. Add it to your account there.",
+                    "Your Git host lets this computer in once it knows this key. Add it to your account there, or type your 24 words \
+                     if they may read the repository.",
                 ),
                 row([
                     icon("key", 32.0),
@@ -501,7 +505,9 @@ fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
                 ])
                 .gap(10.0),
             ],
-        ),
+        )
+    });
+    let mut parts = vec![
         row([
             text("Address:").rigid(),
             text_field(ids::REPOSITORY_ADDRESS, model.address.as_str())
@@ -516,7 +522,18 @@ fn repository(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {
             .enabled(!waiting && !model.address.trim().is_empty()),
         ])
         .gap(10.0),
+        row([
+            text("24 words:").rigid(),
+            password_field(ids::REPOSITORY_WORDS, model.words.expose())
+                .name("24 words")
+                .hint("From your paper, if you have it here. They bring the entries of Doma Keys, too")
+                .when(waiting, View::read_only)
+                .grow(),
+        ])
+        .gap(10.0),
     ];
+    parts.splice(0..0, own_key);
+    parts.extend(keys_there(model));
     if let Some(trouble) = trouble(ids::REPOSITORY_STATE, &model.versions)
         .or_else(|| trouble(ids::REPOSITORY_STATE, model.repository_offer()))
     {
@@ -924,6 +941,47 @@ fn drive(model: &Model) -> Parts {
         parts.push(group("installer.push", "Your repository", [push]));
     }
     (above, parts)
+}
+
+/// What the words have shown of Doma Keys.
+fn keys_there(model: &Model) -> Vec<View> {
+    let state = |words: String| label(ids::REPOSITORY_KEYS, words).wrapped();
+    match &model.keys {
+        Load::Idle => Vec::new(),
+        Load::Waiting(..) => vec![state("Looking for the entries of Doma Keys…".into()).soft()],
+        Load::Failed(_) => trouble(ids::REPOSITORY_KEYS, &model.keys)
+            .into_iter()
+            .collect(),
+        Load::Ready(None) => {
+            vec![state("This repository has no entries of Doma Keys.".into()).soft()]
+        }
+        Load::Ready(Some(there)) => {
+            let mut said = count(there.entries, "entry", "entries");
+            if !there.when.is_empty() {
+                said.push_str(&format!(", last changed on {} by {}", there.when, there.by));
+            }
+            let computers: Vec<&str> = there.computers.iter().map(String::as_str).collect();
+            let computers = format!(
+                "{said}. They are for {}, and for this computer from now on.",
+                some_of(&computers, 4)
+            );
+            let bring = check_box(
+                ids::REPOSITORY_BRING,
+                "These computers are all mine. Bring the entries of Doma Keys",
+                model.wants_keys(),
+            );
+            let stranger = (!there.is_vouched).then(|| {
+                paragraph(
+                    "None of these computers has made this set. It could be from somebody else.",
+                )
+                .ink(Paint::Warn)
+            });
+            [state(computers), bring]
+                .into_iter()
+                .chain(stranger)
+                .collect()
+        }
+    }
 }
 
 fn disk(model: &Model, tables: &Tables, cx: &ViewCx) -> Parts {

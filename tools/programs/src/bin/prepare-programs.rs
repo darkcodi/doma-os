@@ -125,6 +125,24 @@ fn check_artifacts(messages: &[u8], apps: &Apps, target: &Path, system: bool) ->
                     "unexpected executable reported by Cargo: {name}"
                 );
             }
+            // Dependencies make such libraries, too. Only this one is for the system.
+            Some("compiler-artifact")
+                if msg["target"]["name"]
+                    .as_str()
+                    .is_some_and(|name| format!("lib{name}.so") == recipe::LIBRARY) =>
+            {
+                let file = target.join("debug").join(recipe::LIBRARY);
+                let files = msg["filenames"].as_array().into_iter().flatten();
+                ensure!(
+                    files
+                        .filter_map(Value::as_str)
+                        .any(|own| Path::new(own) == file)
+                        && apps.contains(recipe::LIBRARY)
+                        && found.insert(recipe::LIBRARY.to_owned())
+                        && msg["profile"]["debug_assertions"] == false,
+                    "unexpected library reported by Cargo"
+                );
+            }
             Some("build-finished") => {
                 ensure!(msg["success"] == true, "unsuccessful Cargo build");
                 finished = true;
@@ -371,11 +389,36 @@ mod tests {
         assert!(check(format!("{artifact}\n{done}\n{done}")).is_err());
         artifact["profile"]["debug_assertions"] = true.into();
         assert!(check(format!("{artifact}\n{done}")).is_err());
+        let library = |file: &str| {
+            let artifact = serde_json::json!({
+                "reason": "compiler-artifact", "target": {"kind":["cdylib","rlib"],"name":"doma_sudo_gate"},
+                "profile":{"test":false,"debug_assertions":false},"executable":null,"filenames":[file]
+            });
+            check_artifacts(
+                format!("{artifact}\n{done}").as_bytes(),
+                &Apps::from([recipe::LIBRARY]),
+                Path::new("/new"),
+                true,
+            )
+        };
+        assert!(library("/new/debug/libdoma_sudo_gate.so").is_ok());
+        assert!(library("/old/debug/libdoma_sudo_gate.so").is_err());
+        // That of a dependency stays where it is.
+        let other = serde_json::json!({
+            "reason": "compiler-artifact", "target": {"kind":["cdylib","rlib"],"name":"sevenz_rust2"},
+            "profile":{"test":false,"debug_assertions":false},"executable":null,
+            "filenames":["/new/debug/build/sevenz-rust2/out/libsevenz_rust2.so"]
+        });
+        artifact["profile"]["debug_assertions"] = false.into();
+        assert!(check(format!("{other}\n{artifact}\n{done}")).is_ok());
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false")));
         assert!(recipe::PROFILE.contains(&("CARGO_PROFILE_DEV_LTO", "off")));
         let args = recipe::arguments(false);
         assert!(args.iter().any(|s| s == "--locked"));
         assert!(args.iter().any(|s| s == "--bin=doma-compositor"));
+        assert!(args.iter().any(|s| s == "--bin=docker-credential-doma"));
+        assert!(args.iter().any(|s| s == "--lib"));
+        assert!(!args.iter().any(|s| s.contains(".so")));
         assert!(
             args.iter()
                 .all(|s| !matches!(s.as_str(), "--bin=doma-try" | "--release"))

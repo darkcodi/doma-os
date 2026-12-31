@@ -1,0 +1,33 @@
+# A push at night, with made-up keys.
+schema = 1
+title = "A balloon says what nobody has answered"
+fixture = "temporary-home"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+# The made-up one tells only a desk that has come. The second one takes the place of the first.
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish unanswered; do :; done"]
+
+[[step]]
+do = "wait"
+target = { name = "Nobody answered" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { name = "Allow" }
+until = { gone = true }
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Close" }
+
+[[step]]
+do = "wait"
+target = { name = "Nobody answered" }
+until = { gone = true }
+timeout-ms = 5000

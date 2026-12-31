@@ -177,14 +177,16 @@ impl Manifest {
                 check_name(name)?;
             } else {
                 ensure!(
+                    // Docker, Git and `sudo` choose how some of them begin.
                     name == crate::EFI
-                        || name == "doma"
-                        || name.strip_prefix("doma-").is_some_and(|suffix| {
-                            !suffix.is_empty()
-                                && suffix.bytes().all(|b| {
-                                    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'
-                                })
-                        }),
+                        || name == crate::recipe::LIBRARY
+                        || name.split('-').any(|part| part == "doma")
+                            && name.split('-').all(|part| {
+                                !part.is_empty()
+                                    && part
+                                        .bytes()
+                                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                            }),
                     "invalid program name"
                 );
             }

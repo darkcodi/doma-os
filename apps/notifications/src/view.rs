@@ -2,6 +2,7 @@
 
 use crate::markup::Span;
 use crate::model::{Notice, Urgency};
+use crate::starts::ALLOW;
 use doma_taskbar::app::BESIDE;
 use doma_taskbar::view::{SIGN, cross};
 use doma_toolkit::*;
@@ -12,6 +13,8 @@ use std::sync::Arc;
 
 /// The text is as wide as this at most. A short one makes a small balloon, but there is always room for the name of the app.
 const WIDTH: f32 = 300.0;
+/// With three buttons, so that those stand beside each other.
+const WIDE: f32 = 320.0;
 const LEAST: f32 = 190.0;
 /// Longer text has a button that shows all of it.
 const MOST_LINES: f32 = 5.0;
@@ -82,6 +85,11 @@ pub fn notice(
 ) -> View {
     let look = cx.look();
     let size = look.size.icon_small;
+    let width = if notice.buttons.len() == 3 {
+        WIDE
+    } else {
+        WIDTH
+    };
     let drawing = match picture {
         Some(picture) => image(picture, Fit::Whole).size(size, size),
         None => icon(look_icon, size),
@@ -106,7 +114,7 @@ pub fn notice(
     // A title that can go on in a second line asks for no room. A bold letter is about 7.5 px wide.
     let said = if is_said { "" } else { notice.app.as_str() };
     let letters = notice.title.chars().count() as f32 * 7.5 + said.chars().count() as f32 * 7.0;
-    let room = (letters + 32.0).clamp(LEAST, WIDTH);
+    let room = (letters + 32.0).clamp(LEAST, width);
     let mut lines = vec![first.min_width(room)];
     if !notice.text.is_empty() {
         let measured = View::of("", Role::None, text_height).pinned(0.0, 0.0, 0.0, 0.0);
@@ -133,7 +141,7 @@ pub fn notice(
     if more.is_some() || !notice.buttons.is_empty() {
         let own = notice.buttons.iter().map(|choice| {
             let id = format!("notifications.action.{}.{}", notice.id, choice.key);
-            button(id, choice.text.as_str())
+            button(id, choice.text.as_str()).enabled(choice.key != ALLOW || !notice.is_fresh)
         });
         let buttons = more.into_iter().chain(own);
         lines.push(
@@ -145,7 +153,7 @@ pub fn notice(
                 .margins(8.0, 0.0, 1.0, 0.0),
         );
     }
-    let lines = lines.into_iter().map(|line| line.max_width(WIDTH));
+    let lines = lines.into_iter().map(|line| line.max_width(width));
     let id = format!("notifications.item.{}", notice.id);
     let balloon = balloon_with(id, drawing, notice.title.as_str(), lines)
         .tail_at(SIGN - BESIDE)

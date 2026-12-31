@@ -25,9 +25,12 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | [Profiles](PROFILES.md) | The file format, what a profile holds, folders to keep, snapshots |
 | [Installer](INSTALLER.md) | Bootable images, the live desktop and installation |
 | [Security](SECURITY.md) | What each step can reach, what could go wrong and what prevents it |
+| [Doma Keys](DOMA_KEYS.md) | Passwords, SSH keys and tokens: what you get, and how it works inside |
 | [App isolation](APP_ISOLATION.md) | Apps that ask before they get what is yours, what you can rely on, and where apps come from |
 | [App isolation inside](APP_ISOLATION_DESIGN.md) | How that works, part by part, and what was left out |
 | [App isolation: the options](APP_ISOLATION_OPTIONS.md) | Every window that was shown, also those that weren't chosen, and what other systems do |
+| [Protected files](PROTECTED_FILES.md) | Which files only some programs may open, what happens when another one tries, and how it works inside |
+| [Security options](SECURITY_OPTIONS.md) | The twelve pieces of security in 0.3.0, with pictures: what each is good for, what speaks against it, and what turned out differently |
 | [Performance](PERFORMANCE.md) | Budgets for CPU, memory and speed, and how they are kept |
 
 ## How Doma gets built
@@ -45,7 +48,6 @@ Doma OS is being built. These docs describe it in the present tense, also the pa
 | --- | --- |
 | [Fast changes](FAST_CHANGES.md) | Four steps to apps, services and settings that need no build, and whether Doma still needs NixOS after that. The first one is built |
 | [What apps did to your files](FILE_HISTORY.md) | A plan for later: which app made, changed or deleted a file, and how to undo it |
-| [Security options](SECURITY_OPTIONS.md) | Twelve chosen ways to make Doma safer, with pictures and hours. Nothing is built yet |
 | [Pure Rust](PURE_RUST.md) | A plan for later: building Doma with nothing but rustup, and programs that use no C library |
 
 ## How to read them

@@ -5,7 +5,7 @@ use crate::app::MAIN;
 use crate::panel::{GROUPS, ITEMS, Opens};
 use crate::service::Fault;
 use crate::testing::Fake;
-use crate::view::panel::ADDRESS;
+use crate::view::panel::{ADDRESS, LIST};
 
 fn open(address: &str) -> Screen {
     let mut screen = Screen::at(Fake::new(), address);
@@ -21,7 +21,7 @@ impl Screen {
 }
 
 #[test]
-fn classic_view_opens_with_all_five_groups() {
+fn classic_view_opens_with_all_six_groups() {
     let mut screen = open("");
     assert_eq!(screen.app.windows()[0].title, "Control Panel");
     screen.picture("panel");
@@ -44,6 +44,10 @@ fn every_icon_opens_a_window_of_its_own() {
     let mut screen = open("");
     for item in ITEMS {
         screen.app.activate_window(MAIN);
+        // The last group is below the lower edge of the window.
+        let is_low = GROUPS[GROUPS.len() - 1].1.contains(&item.key);
+        let way = if is_low { 10_000.0 } else { -10_000.0 };
+        screen.app.scroll(LIST, way);
         screen.app.double_click(&item.id());
         screen.app.wait();
         match item.opens {

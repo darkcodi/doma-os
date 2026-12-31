@@ -136,6 +136,87 @@ When an app wants something of yours that you haven't decided about, it waits, a
 
 ([Proposed](DECISIONS.md#app-isolation), but for the dark desktop, the smallest yes and the questions that the owner [chose](DECISIONS.md#the-product))
 
+### A program that wants root
+
+When a program wants to run something as root, a window asks first. What you type yourself in Terminal runs at once. [Security](SECURITY.md#becoming-root) says what counts as typed.
+
+<img src="images/security-options/root-question.png" width="438" alt="The window Root: Claude Code wants to run systemctl restart tailscaled as root. Below are the folder and what has started it, the choices Once and Everything it starts, for 15 minutes, and the buttons Allow and Don't allow">
+
+- **It works as [the question about an app](#a-question-about-an-app):** everything behind it goes dark, nothing covers it, and in the first moment nothing in it can be clicked.
+- **The bold sentence names the program that is behind it,** such as Claude Code, a script or a build script of a project, and not the shell in between. **Started by** has the whole way.
+- **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it. For `systemctl` and others, **What for** says in words what comes of it.
+- **Once** is chosen at the beginning. **Everything it starts, for 15 minutes** is for the program in the bold sentence, and ends early when that program ends.
+- **If you have typed it yourself** and the window comes anyway, it says *Your shell wants to run this as root*, and a line **Why** has the reason: *~/.bashrc has changed since you signed in.* In place of the 15 minutes, you can choose **From now on, because I have changed it myself**. Terminal says the same in one line while it waits.
+- **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
+- **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again. If more of them wait, the window says how many.
+- **A key from Doma Keys, a project that starts something and a key in a commit** ask in a window of the same kind.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the line **Why**, and the choice that belongs to it)
+
+### A program that wants a key
+
+When a program such as Claude Code wants to use something from [Doma Keys](DOMA_KEYS.md#git-gh-and-ssh), the same kind of window asks.
+
+<img src="images/security-options/key-question.png" width="438" alt="The window Key for GitHub: Claude Code wants to push to GitHub. Below are 3 commits to fix-tray in darkcodi/doma-os, the key PC, which stays here, and what has started it, the choices Once and Everything it starts, for 4 hours, and the buttons Allow and Don't allow">
+
+- **The title and the bold sentence have only what is certain:** who asks, what for, and a server that has proven who it is. If nobody knows the server, the sentence says *a server*, the line **Server** says what the program calls it, and there is only **Once**.
+- **What** is what the program says about it: which branch, how many commits, which command.
+- **New** is there the first time that this key goes to this server.
+- **Key** says which one it is, and whether it stays here or the program gets to see it.
+- **After 100 seconds** it closes, because a server hangs up then. A balloon *Nobody answered* says what was wanted, and stays in the list of missed ones.
+
+### A passkey
+
+When a website wants a [passkey](DOMA_KEYS.md#passkeys) from Doma Keys, or wants to make one, this window opens in front of Firefox.
+
+<img src="images/passkey.png" width="438" alt="The window Passkey: Make a passkey for shop.example? Below are the account sam and the buttons Make passkey, Use a security key and Cancel">
+
+- **The bold sentence has the site,** as Firefox says it: *Sign in at shop.example?*, *Which passkey for shop.example?*, *Make a passkey for shop.example?* Only the name of the account comes from the page.
+- **Several accounts** are a list, the last used one first. A double-click signs in.
+- **It is an ordinary window,** so you can look at another one before you answer. In the first moment nothing in it can be clicked. `Return` is the first button, and `Esc` and the × are a no.
+- **It closes by itself** when the page doesn't wait any more, and after 2 minutes.
+- **While Doma Keys is locked,** it has **Unlock Doma Keys...** After that, it comes back with your accounts.
+
+### A key in a push
+
+When a `git push` or **Push** in [Your changes](#your-changes) would take [a key or a password](SECURITY.md#keys-in-a-push) along, it waits, and Doma asks.
+
+<img src="images/security-options/key-in-a-commit.png" width="438" alt="A window before a push to GitHub: this commit has a key in it, in src/config.rs, line 12, on its way to a public repository. The buttons are Don't push, Show the line and Push anyway">
+
+- **It looks like [a question about an app](#a-question-about-an-app):** in front of everything, with everything behind it dark, and its buttons grey for a moment.
+- **`Return`, `Esc` and the × don't push.** Only **Push anyway** does, and then Doma doesn't ask about this key again.
+- **Show the line** opens [Notepad](#notepad) at the line. If the key is only in the commit any more, Notepad shows the file as the commit has it. The question then becomes an ordinary window, so that it doesn't cover the text. It waits for the answer beside it.
+- **Several keys are one window with a list.** **Show the line** shows the one that is chosen in it.
+- **The key itself never shows,** only its first letters.
+- When the push ends, for example with `Ctrl+C`, the window goes, too. After half an hour without an answer, nothing is pushed.
+
+([Proposed](DECISIONS.md#filled-in-by-these-docs): the list, and the ordinary window after **Show the line**)
+
+### A new project
+
+When you clone or open a project of somebody else that starts programs by itself, one window says which. [Security](SECURITY.md#projects-of-somebody-else) says what it knows and what it can block.
+
+![A window: shop starts programs by itself. When you run claude, git status or npm install, a script of the project starts, too. AGENTS.md has 41 characters that you can't see, and Doma always blocks what git status would start here. The buttons are Show the files, Allow for this project and Block all](images/security-options/project-starts-things.png)
+
+- **On the left what you type, on the right what then starts, too,** word for word. For a folder inside of the project, it says `npm install in web`. More than 10 lines scroll.
+- **Below that is what else you should know:** characters that you can't see, what Doma always blocks, and what it can't block.
+- **Show the files** goes through the files one by one in the same window: those that name the programs, and the scripts themselves. Hidden characters are visible there, in square brackets. After the last file, **Back** leads to the list.
+- **Allow for this project** and **Block all** count until the project brings something new. If you close the window, nothing is decided. It comes back when Claude Code, npm or pnpm is about to start something.
+- **If you have answered before,** it says *shop starts something new by itself* and lists only that.
+- **The terminal says the same as text,** also where no window can open, such as over SSH. `doma look --allow` and `--block` answer there, if you type them yourself. An agent can't.
+
+### A login in Firefox
+
+A click in a field to sign in with opens a list right below it, in the look of a drop-down. It is a window of Doma, so no page can cover or change it. How it works is in [Doma Keys](DOMA_KEYS.md#firefox).
+
+- **The first line says for which site it is:** *For shop.example*, in soft letters. Compare it with what is in front of you. Below are your logins with a key, passkeys with a fingerprint, and after a line **New password…** and **Open Doma Keys**. A login of a site above has that in brackets: *sam (example.org)*.
+- **The first row is marked,** and Enter takes it. The arrows go through the list, and the pointer marks what is below it. The field keeps the keyboard: whoever types on doesn't have to close anything.
+- **Without room below the field,** the list is above it. With the key in the toolbar, it opens at the pointer.
+- **In a field for a new password,** the list opens also if you have no login there, and **New password…** is its first row, above your accounts.
+- **While Doma Keys is locked,** it has one row: **Unlock Doma Keys…** It opens the field for the password, and once that is right, the page is in front again.
+
+**After a sign-in,** a balloon asks *Save this login?*, with **Save** and **Not for this site**: *sam at npmjs.com, in Doma Keys. Firefox fills it in next time.* If another password is there, it asks *Change this login?*, and **Replace…** opens a list at the pointer with one row, *Replace the password of sam*. If something can't be saved after the click, a balloon *Not saved* says what and why.
+
 ### Keys with a picture
 
 Keys do what their picture shows, on a laptop as on any other keyboard. They work in an app that fills the screen and while a menu is open.
@@ -239,6 +320,7 @@ Tap `Super` and type, or choose **Search** in the Start menu. Search finds:
 - commands in the menus of the app in front
 - settings, which open at the right place
 - files and folders
+- entries of [Doma Keys](#doma-keys) by their names, which then open there. Search never has what is secret, and which one you chose isn't written down
 - the result of a sum
 
 An app that isn't installed is never among them, also not if nothing else fits: [Doma suggests no app](DECISIONS.md#settled). Software is an app like any other, and *install* finds it.
@@ -333,7 +415,7 @@ Archives can come from anybody. So nothing is written outside of the new folder 
 
 Files from your other devices land in Downloads. A balloon says so, and a click on it shows the file. Nothing there is ever replaced: the second `notes.txt` is called `notes 2.txt`. Tailscale doesn't tell which device a file came from, so Doma can't say it either.
 
-**Properties** has all of it on one sheet, with a line below each check box that says what it does. For a folder, the tab **Apps** says [which apps can reach it](APP_ISOLATION.md#the-properties-of-a-folder), and can close it to all of them. The last tab, **Earlier versions**, lists the versions of an included file, each with its date, its computer and the message of its commit. You can look at one, copy it or put it back.
+**Properties** has all of it on one sheet, with a line below each check box that says what it does. For a folder, the tab **Apps** says [which apps can reach it](APP_ISOLATION.md#the-properties-of-a-folder), and can close it to all of them, and the tab **Protected** says [which programs may open what is in it](#protected-files). The last tab, **Earlier versions**, lists the versions of an included file, each with its date, its computer and the message of its commit. You can look at one, copy it or put it back.
 
 ```text
 ┌────────────────────────────────────────────────┐
@@ -357,25 +439,28 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 
 ### Control Panel
 
-[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under five headings.
+[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under six headings.
 
 - **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts and Sounds and Multimedia.
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
 - **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
+- **Security** has Security Settings, Protected files, Doma Keys, Keys in your files, Known holes and Starts by Itself.
 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
 - **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. Only the properties of an app have them, as those of a file do. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
-- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
+- **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Doma Keys, Keys in your files, Known holes, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
 | Page | What you set |
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
 | App Permissions | [What each app may reach](APP_ISOLATION.md#app-permissions-in-control-panel), sorted by what it is about, with a search. The camera and the microphone can be turned off for all apps |
+| Security Settings | [What Doma asks about, looks for and puts away](#security-settings), with a box for each |
+| Starts by Itself | [What was put away](#starts-by-itself) at the start of the computer, and what may start |
 | Tailscale | The [private network](#tailscale) of your devices: signing in, its devices, and the way to the internet through one of them |
 | Build server | Let your other computers build Rust projects here, or [choose another computer](DEVELOPMENT.md#building-rust-on-another-computer) by its IP address |
 | Display Properties | One window with the tabs **Background**, **Screen saver**, **Night light** and **Settings**, as in Windows 2000. Screen saver has what shows when nobody is there, when it comes and when the password is needed, and [a line of time](#when-nobody-is-there) says what happens when. Search finds each tab also as Appearance, Lock screen and Displays |
@@ -454,7 +539,7 @@ The window has the name and the parts of the one in Windows 2000. That one had a
 - **Choosing one of the drawings,** also the one from before, takes the photo out of the profile. As long as there is a photo, a line below the drawings says that, and that earlier versions in your repository still have it. [Profiles](PROFILES.md#a-photo-of-your-own) says what is stored.
 - **Change Password…** opens a dialog with **OK** and **Cancel**, the only one in Control Panel: half a password can't count at once. It asks for the old one and twice for the new one, shows the keyboard layout and Caps Lock, and says how good the new one is. That is only a hint, and a weak one is allowed. What you type shows only while the tick is set at **Show what I type**. The old one and the new one can be pasted, and nothing can be copied. The new one has to be typed the second time, because nothing can be pasted at the sign-in.
 - **At every moment, one of the two passwords works,** and [Security](SECURITY.md#a-new-password) says how. The dialog says when both have to be remembered, and that the change is done only when the new one signs you in and is stored for the next start. If a step fails, it says which password counts now.
-- **Recovery key** says when the [key](SECURITY.md#secrets) is set up and shows its public ID in three groups of four. **Replace Recovery Key…** shows the same ID again, with a warning to keep the old words for earlier versions. **Cancel** is selected. On a new installation, **Use Recovery Key…** lets you type in the words instead.
+- **Recovery key** says when the [key](SECURITY.md#secrets) is set up and shows its public ID in three groups of four. **Replace Recovery Key…** shows the same ID again, with a warning to keep the old words for earlier versions. **Cancel** is selected. Once the words open [Doma Keys](#doma-keys), too, the button leads to **The 24 words** there. On a new installation, **Use Recovery Key…** lets you type in the words instead.
 
 The passphrase of the disk is another secret and stays as it is. Starting without a password isn't there yet. The box of `Ctrl+Alt+Del` has no **Change Password…**: it is for when something is stuck.
 
@@ -585,6 +670,31 @@ The page has one thing to do at a time: **Turn on**, **Your changes** until that
 - **The exit node** is the device through which everything goes to the internet, or **None**. If it goes offline, nothing reaches the internet, and the page says that. Printers and others in the local network can stay reachable meanwhile. This computer can offer itself as one, but not while it uses another. An admin of the network has to allow that first, and those words lead to the page of Tailscale for it. It also only works if the other devices may connect to this computer, and the page says so if not.
 - **The tab This computer** has what this one is for the others: whether it offers itself as an exit node, and whether they may connect to it.
 - **Let the other devices connect to this computer** is part of the profile, as is the switch that turns Tailscale on. Everything else stays with Tailscale on this computer, and so does the sign-in.
+
+#### Starts by Itself
+
+After a sign-in, a balloon says if something [was put away](SECURITY.md#nothing-starts-by-itself). It stays for 30 seconds, and after that it is in Notification Center with both buttons.
+
+![A balloon with a yellow shield: Something wanted to start by itself. nix-update.service in your home folder isn't declared. It was put away. The buttons are Show it and Allow](images/security-options/started-by-itself.png)
+
+- **One thing, one click.** A service, the link that turns it on and the script that it starts are one thing, and so are all changed settings of one file. **Allow** lets it start from the next sign-in on.
+- **More than one:** the balloon names the first and counts the others, and its only button is **Show them**. Nobody allows something unseen.
+- **Allow does nothing in the first 0.7 seconds,** so a click that was meant for something else allows nothing.
+- **Show it** opens **Starts by Itself** in Control Panel. **Put Away** has what went, with **Allow**, **Show it** in Explorer, and the check box that turns all of it off. **Allowed** has what may start, and **Put away** for each.
+
+![Starts by Itself in Control Panel. A list with the alias st of Git, nix-update.service and ~/.bashrc, what each is and when it was put away. Below it, where the selected one belongs, and the buttons Show it and Allow. The check box Put away what isn't declared is on](images/starts-by-itself.png)
+
+#### Security Settings
+
+Windows 2000 had its Local Security Settings, and Doma has one small window with a line for each piece that protects. All of them are on at first. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the window and its words)
+
+![Security Settings: a line for Protected files that leads to its window, and below that eight boxes, all of them ticked. Use Doma Keys in Firefox, SSH, Git and gh. Ask before a program becomes root, before a new project starts something and before a push with a key in it. Put away what starts by itself. Look for keys in your files and for known holes in packages. Leave out packages that are too new, with a field for the days. Beside each stands whether it counts at once or after an activation, and five have a link to their window](images/security-settings.png)
+
+- **A box turns one piece off** and says in a sentence what it does. A click counts for the [profile](PROFILES.md#security) at once, without a question, because it is the owner's computer. For some, a program from outside Doma [needs your yes](SECURITY.md#sensitive-settings).
+- **At the right stands when a change counts:** *Counts at once* or *Counts after an activation*. Once something is changed and waits, it says *Not active yet* instead.
+- **A link leads to the window of a piece,** with what it has found: Protected files, Doma Keys, Starts by Itself, Keys in your files and Known holes. Their own boxes change the same line. **Protected files has no box here,** because its switch isn't in `doma.toml`: **Protect these files** in its own window turns it off.
+- **How old a package has to be** is a number from 1 to 365. It counts when you leave the field, so nobody goes through 1 day on the way to 14. Without the tick the number is grey, and a new tick brings it back as long as Control Panel is open.
+- **The question before a risky paste** isn't in here. It belongs to [Terminal](SECURITY.md#a-paste-into-terminal), in its own settings.
 
 ### Software
 
@@ -821,6 +931,8 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 | Log | What is in it |
 | --- | --- |
 | Apps | What your own programs have written, and that one of them has crashed |
+| As root | What has become root, and who allowed it. [Below](#as-root) |
+| Protected files | Which program was refused [what is protected](#protected-files), how often, and what you have allowed. As for root, what is allowed right now stands above the list, with **Take back**. **Allow...** for a selected refusal opens the same window as in the balloon |
 | Doma | Doma's desktop, apps and services |
 | Security | Signing in and out, wrong passwords, `sudo`, and what the kernel watches |
 | System | The kernel and all other services |
@@ -834,6 +946,18 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 - **Refresh** shows what is new. As in Windows 2000, the list doesn't change by itself: a line that one reads doesn't move away, and at rest the window does nothing. Older lines come when one scrolls.
 
 **Copy for help** makes a text for whoever helps: the minute around a line, the last hour, everything since the start, or what the list shows. Names, addresses and passwords are [left out](SECURITY.md#a-text-for-whoever-helps), and the window shows the whole text before anything is copied.
+
+#### As root
+
+This list isn't from the journal. The guard keeps it, because only it knows [who was behind a command](SECURITY.md#becoming-root).
+
+<img src="images/security-options/everything-as-root.png" width="760" alt="Event Viewer with the list As root: time, program, command, who started it, and the answer, which is Allowed once, No or Typed">
+
+- **Answer** says how it came to that: **Allowed once**, **Until 17:40**, **No**, **Typed**, **Your click** in one of Doma's windows, **Nobody answered**, or **Not allowed**, if a program had heard no too often.
+- **The properties** have the whole command, its folder, and the way from the first program to the last.
+- **What is allowed right now** stands above the list, such as *Until 17:40, everything that Claude Code in doma-os starts may be root.* **Take back** ends it.
+- **Filter** looks for words and days, and **Save** writes the list into a file.
+- **Event Viewer opens with a log again** the next time, and not with this list.
 
 The owner of the computer may read all of the journal. Somebody who isn't in the group `wheel` sees only what their own programs have written, and a line above the list says that. Lines stay for three months, and take 1 GB at most.
 
@@ -849,6 +973,122 @@ Services shows what runs in the background, as in Windows 2000: a list with a pl
 - **The list follows systemd,** which says when something is different. Only the memory has no such signal. It is read when somebody looks at the window, and every four seconds while the window is in front. Files that the kernel keeps only because there is room don't count.
 
 Services of the session, such as sound, are in the list with the tick. They start and end with the session, so how they start can't be changed here.
+
+### Protected files
+
+![The window Protected files: a list with SSH keys, the GitHub token, Firefox, 1Password, Telegram and the passwords of apps, where each is, and the only programs that may open it. Below are Add folder, Allow a program, Remove and the box Protect these files, and then the sentence that all other programs are refused](images/security-options/protected-files.png)
+
+[Protected files](PROTECTED_FILES.md) can be opened only by the programs on a short list. The window is in Control Panel, under **Security**, and in Search. Every click counts at once.
+
+- **Add folder…** chooses a folder and shows why one can't be protected. Then the programs have boxes: those that have something open in there right now, and the parts of Doma that open what you pick. **Show hidden folders** is for those of other browsers.
+- **Allow a program…** has a list of the installed apps, and a field for any other, by its name or its path. Below that stands why one can't be on the list, or what you should know before you click on **OK**.
+- **A double-click** shows the programs of one line with a box for each. One of Doma's own list stays there without its tick, so that it can come back.
+- **Remove** is called **Protect** for one of the usual six that every program can open. Those stay in the list.
+- **Protect these files** is the switch for all of it.
+- **What is wrong takes the place of the sentence** at the lower edge, about all of it or about the selected line. **Show what was refused** opens Event Viewer.
+- An address opens it at one line: `doma:settings/protected-files/ssh-keys`, or `doma:settings/protected-files/~/Documents`. `doma:settings/protected-files/new/curl,git/~/.netrc` proposes a single file with two programs, for **Protect the file…** in [Keys in your files](#keys-in-your-files). Nothing counts before **OK**.
+
+**The properties of a folder in Explorer have the same,** on the tab **Protected**. There it counts with **OK** or **Apply**, like everything else in that window. A folder that belongs to one of the usual six says so and can't be changed there, and one in another protected folder can get a list of its own.
+
+![The tab Protected in the properties of a folder: the box Only these programs may open what is in here has a tick. Below are Notepad, Paint, Picture Viewer, Snipping Tool and Print with a box each, and the buttons Allow a program and All protected files](images/protected-folder.png)
+
+![A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow](images/security-options/refused-key.png)
+
+**The balloon** says who wanted what, and who had started it. **Show** opens the list **Protected files** in Event Viewer. **Allow…** opens one window that asks how far that goes, and it is only there if there is something to allow. No other program can send a balloon with this button. If several programs were refused at once, one balloon says so, and each of them has **Allow...** in the list.
+
+![A window: restic wants to open your SSH keys. It names the file and what started it, and offers From now on, or Terminal and everything it starts, for 4 hours. A sentence says that restic copies files to anywhere. Two boxes offer the GitHub token and Firefox as well, and the buttons are Allow and Don't allow](images/protected-question.png)
+
+After the update that brings this, one balloon says once what is protected now.
+
+### Known holes
+
+![A balloon at the tray: a package you use has a known hole. zbus 6.8.0 in doma-os, one message can cut a program off from D-Bus or use up its memory, fixed in 6.10.0. The buttons are Show, Copy for the agent and Ignore this one](images/security-options/known-hole.png)
+
+Once a day, Doma compares the packages in your projects with [the public list of holes](SECURITY.md#known-holes-in-packages). If there is something new, one balloon says so, however many there are. For one package, its text is the title of the entry in that list, with the project and the version that repairs it.
+
+- **Show** opens the window **Known holes**, which is in Control Panel and Search, too. It has a list with each package, what is wrong, where it is repaired and in which projects it is. Below that is what the list says about the selected one.
+- **Copy for the agent** copies what an agent needs for the repair: the package, the project, the entries, the commands for Cargo, and how to take a version that is younger than a week.
+- **Ignore this one** is about this entry in this project. In the window, **Show ignored ones** brings it back into the list, in grey, and **Warn again** undoes it.
+- **Nothing is said twice.** A hole that was repaired and comes back is new.
+- **Look once a day** turns the daily look off, and **Look now** doesn't wait for it.
+
+![The window Known holes: a list with zbus 6.8.0, what is wrong, the version 6.10.0 that repairs it and the project doma-os. Below it is the text of the entry, then Show ignored ones, Open the page, Copy for the agent and Ignore this one, and at the bottom Look once a day, Look now and Close](images/known-holes.png)
+
+The look starts ten minutes after you sign in, or at one in the afternoon on a computer that runs for days. Everything else on the computer goes first. On a battery it waits, but no longer than three days.
+
+### Keys in your files
+
+![The window Keys in your files: Doma found 4 keys that every program can read, each with its place and date. A line says what a move changes. The buttons are Move into Doma Keys, Protect the file, Don't warn again and Close](images/security-options/keys-in-files.png)
+
+Doma [looks for keys](SECURITY.md#keys-that-lie-around) that every program can read. The first look comes two days after the first start or the update, so that it isn't one more thing on the first day. A balloon says how many there are. After that, there is a balloon only for new ones. **Show** opens the window, which is in Control Panel and Search, too. It never opens by itself.
+
+- **One row for each kind of key in a file,** the newest first. An SSH key outside of `~/.ssh` that is older than a year is an *Old SSH key*. The list grows with its rows, up to twelve.
+- **The line below the list** says what a move changes for the selected key, such as *After a move, Cargo asks Doma Keys for it.* If it can't move, the line says why, and **Move into Doma Keys** is grey.
+- **Move into Doma Keys** starts at once and asks nothing. Several rows can move together. The keys of one `.env` always do. Those of SSH in `~/.ssh` open **Move in SSH keys** in [Doma Keys](#doma-keys), which tries them at your server.
+- **Before your 24 words are typed,** a window says that the key is in Doma Keys and still in its file, too. **Type the 24 words…** leads there, and **Later** closes it.
+- **Protect the file…** opens a small window of [Protected files](#protected-files) with the programs that need this file, as far as Doma knows them. With **OK**, nobody else can open it, and its row is gone.
+- **Don't warn again** takes the row out of the list, for good. The same key in another file stays quiet, too, and so does a new key of the same kind in this file. `doma keys lying --all` still shows it.
+- **A right-click** has the same, **Show in Explorer**, **Look again** (`F5`) and **Look once a day**, which turns the daily look off.
+
+The look starts at the same time as that for [known holes](#known-holes), and everything else on the computer goes first. After ten minutes it ends, and the next one goes on from there. Files that haven't changed aren't read again.
+
+### Doma Keys
+
+![The window Doma Keys. At the left are all items, logins, SSH keys, tokens, projects and notes with their numbers, and Allowed now, Log, To look at and Deleted. The list shows what each entry is for, when it was used last and by whom. Below it is the login GitHub, with the tabs General, Who may use it, Used and Earlier values: its user name, its hidden password, a one-time code with a small clock, a passkey and the website](images/security-options/doma-keys.png)
+
+[Doma Keys](DOMA_KEYS.md) keeps everything secret. Its window is that of Outlook Express: everything is visible without opening anything. It is in the Start menu, in Control Panel under **Security**, and Search finds each entry by its name. Its program is `doma-keys`.
+
+- **At the left** are the kinds with their numbers, and below them **Allowed now**, **Log**, **To look at** and **Deleted**. **View › Passwords of apps** adds what apps have saved themselves.
+- **The list** begins with what was used last. **Find** looks at names, addresses and folders, and never at what is secret.
+- **An entry from a vault of 1Password that you share** has the name of that vault in gray behind its title, as in *Router in Family*. A long title becomes shorter and never hides the vault, because others can change the title, too. **General** and Search say *In the vault Family, which others can change, too*.
+- **General** has the fields of the chosen entry. A secret is a row of dots, always the same number, and **Show** and **Copy** are beside it. What shows hides again after a minute, with another entry, and when the screen locks. The status bar says what is on the clipboard for a minute.
+- **A one-time code** shows by itself, with a clock that empties. Only that clock moves, and only while somebody can see it.
+- **Who may use it** says it in a sentence for each kind. For what programs use, it has the choice **Ask, and let me allow it for 4 hours** or **Ask every time**, and what is allowed right now, with **Take back**.
+- **Used** has the lines of the log about this entry, and a double-click goes to one.
+- **Earlier values** has what was there before, dots here, too, with **Show**, **Copy** and **Use it again**.
+
+![Doma Keys with the log: the time, the program, what it did, the entry it used, and the answer, such as Once, Until 17:40, Your click or Not allowed. Below is what the first line was about: 3 commits by Claude Code in shop, with the key PC](images/security-options/doma-keys-log.png)
+
+**The log** says below the list in a sentence what happened, and whether the program saw the value. What only a program has said about itself is in the line **What**. If the log or **Allowed now** can't be read, the window says so, and never that there is nothing.
+
+**To look at** has one line for each thing, and one for many of a sort: *laptop knew 400 of these*. Below is what it means and what helps, with a button for that and **Ignore**. Two papers with other words can't be ignored.
+
+**The editor** has the fields that each kind usually has, and **Add** has more. A secret has dots there, too. What is typed over them takes its place, and only **Show** brings the old one. The log has a line for that. A project takes a whole `.env` from the clipboard. **Remove** beside a passkey takes that away with **Save**, and until then the button says **Keep**. If the screen locks while somebody types, it is there again afterwards.
+
+**What can't be undone asks once:** **Delete for good…**, **Forget them all…**, and **Ignore** for a line of **To look at** that stands for many. **Delete** doesn't, because it can be undone for 30 days.
+
+**While it is locked,** the window has nothing in it but a padlock and **Unlock…**. It never says then that there is nothing. If no password opens it any more, it says which one it needs, and has the way with the 24 words and **Start anew**.
+
+**Until the 24 words are typed,** a yellow line above the list says that everything is only on this computer, and the first new entry leads to them. With 1Password, it speaks of what isn't there, too, and it isn't there while 1Password has everything. Its link is **Make them…** if you have no recovery key yet, and **Type them…** otherwise.
+
+**Tools › Computers…** has a line on top that says where the entries are, such as *Everything is in your repository, where laptop can get it*, or why nothing leaves this computer. Below it are your computers with their last change, and **Remove…**, which asks once. A computer that wants to come in shows its name and 12 digits there, with **Let it in…** and **Turn away**. The computer that wants to come in shows the same digits, and **Both show this number**, because it has to know as well who lets it in. **If everything is lost** says which paper opens everything, whether that alone can read your repository, and which removed computers the Git host still lets in.
+
+**The 24 words** is a window with one step after the other. Without a paper, Doma makes the words and shows them once, in four columns, with the mark to write below them, and you type them back. With one, you type them. If your recovery key has another paper than Doma Keys, it shows both marks and takes the words of the one that you keep. On a new computer, the next step is *Are these all yours?*, with the computers in the set, the number of entries and who has changed them last. A set that none of them has made says so in brown. The last step lets the paper find your repository. For GitHub, Doma can do that itself with the token of `gh`. Otherwise it has the line to copy and a button that opens the right page. Without a repository, the end says what the words can't do then, with **Choose a repository…**
+
+**Tools › Put everything back…** lists what came from files of yours, with a box for each, where it goes, and afterwards what came of it: *Is back*, *Was there already* or *Not back*. [Your changes](#your-changes) shows a question with that button before an activation turns Doma Keys off, and so does [History](#history) before it goes to a version without it.
+
+![The window 1Password before the first time: 296 come from 1Password, 3 logins go there, 12 are the same already and 4 get what 1Password has. Below are the vaults Personal and Family with a box each, and the buttons Start and Cancel](images/keys/one-password.png)
+
+**Tools › 1Password…** is a wizard until both are [the same](DOMA_KEYS.md#the-same-as-1password) for the first time, and then a window with three pages.
+
+- **The first page** has three steps: open 1Password, turn on its switch, type the name of the account. Below are links to the two other ways, signing in without the app and a service account. If something is wrong, the sentence is on the same page, with what was typed. The password and the Secret Key have to be typed again.
+- **Before anything changes,** the numbers say what will happen, and a box at each vault says whether it takes part.
+- **General** says how it is, in large letters, with one button that helps, such as **Open 1Password**. Right after the start, it also says what to do with the add-on of 1Password in Firefox. If a password was changed only here, *1 entry is different* stands there, and never that both are the same. **Vaults** has the boxes, and **Differences** what can't be the same, sort by sort, with a sentence for the chosen one.
+- **Many at once** has a page of its own, *Is this right?*, with every name and what **Go on** does.
+- **Change passwords in 1Password, too** shows four steps first, because 1Password doesn't promise that a passkey survives that.
+- **In the main window,** the status bar has a panel for it, which isn't there while it is off. A phone at the right of a name says that 1Password has this entry, too, and the vault behind a name that others can change it. The editor of a new login says into which vault it goes.
+
+**File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. For a key that no server knows, **Take the file away** removes it afterwards. **Tools › Options…** has the three switches that the profile has for Doma Keys. The one for Firefox is grey as long as Mozilla hasn't signed the add-on, and says so.
+
+![The window Import with its second page: 7 logins, 1 token and 2 notes come in, each with its name and kind. Below is what is left out: Rental contract, whose attached file isn't taken over](images/keys/import.png)
+
+**File › Import…** is a wizard with three pages: which file, what comes in, and what is left to do. The second one names everything that comes in and everything that doesn't, and never a value. The third one depends on where the file is from. After an export of 1Password, it has the way to [keeping both the same](DOMA_KEYS.md#the-same-as-1password), a box that keeps Doma Keys out of Firefox for now, and a box that deletes the file. As long as the add-on isn't signed, it says in place of the first box that the other add-on has to stay. That one is only there once the 24 words are typed, and it is ticked if nothing was left out.
+
+**File › Export…** has three ways: an encrypted copy, a table, and SSH keys as files, with a box for each key. It says beside each who could read the file. The question whether everything may go out comes in a window of its own, as for [root](#a-program-that-wants-root).
+
+**Tools › Generator…** shows a new password at once. The slider and both boxes make another one right away. **Use it** puts it into the entry that is open in the editor, or into a new login.
+
+**Tools › Check for leaked passwords…** says first who is asked and what they get to know, and how large the answers are. Nothing goes to the internet before a click on **Check**. Then it lists the passwords that somebody has published, and how often.
 
 ### Build Monitor
 
@@ -1082,13 +1322,16 @@ A shell in a window, for people who work with commands every day and for those w
 
 - **It is calm.** Black on white, as every other window, or light on black. There is a menu bar, the text and nothing else. Tabs show once there are two.
 - **A tab is called after what runs in it,** and otherwise after its folder. A new one begins in the folder of the present one. One where something rang has a mark, and so has the button in the taskbar. Nothing makes a sound.
+- **A tab with root is red.** Its name is **root**, or **root: systemctl** for one command, with a red mark before it, and a red line goes across the window while it is in front. A tab that is on another computer over `ssh`, `mosh` or `et` has a blue mark, and is called what you typed, such as `server` or `root@server`. The marks have a sign in them, too, a `#` and an arrow, for whoever can't tell the colors apart. In a window without tabs, the mark and the name are at the end of the menu bar. The title has the name as well, and so the taskbar. The line takes the place of the edge, so that nothing moves when `sudo` begins or ends. [Security](SECURITY.md#root-and-other-computers-in-terminal) says how Terminal knows. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the signs, and everything about a window without tabs)
 - **It asks before something is lost.** Closing a tab or a window in which a program runs says which one. At an empty prompt, it just closes. Pasting several lines asks first if the program would run each of them at once.
+- **It asks before a paste that runs something from the internet,** such as `curl … | sh`, a download that is started two lines later, or a command that is hidden in `base64`. The window shows the command and the computer that it loads from. If that name only looks like a known one, it says so and marks the letter: `exаmple.com` with a Russian `а`, or `exarnple.com`. **Open the script** loads it as a text into Notepad, runs nothing and leaves the question open. **Paste** and **Cancel** are beside it. There is never a second question about its lines. It only comes where a shell gets the text. Vim and Claude Code take a paste as a text, so there it goes in without a question.
+- **What nobody can see is left out of every paste:** letters without a width, those that turn words around, *tags*, and keys that a terminal would act on. Joined emoji, and words in Arabic, Hebrew or Hindi that need such a letter, stay whole. If there was no question that says how many were left out, a small sign in the lower right corner does, until the next key.
 - **A program that fails can still be read.** If Terminal was opened for one program and that ends with an error, the window stays until you press `Return`.
 - **Links show where they lead.** With `Ctrl`, a click opens an address or a file, and the pointer shows the true address before that. Only web pages, mail and files open, a file never runs, and words that look like another address than the one behind them are no link. Letters of another script in the name of a computer show as computers write them, because `аpple.com` with a Russian `а` looks like `apple.com`.
 - **What a program writes is never trusted.** It can put something on the clipboard and never read it, and nothing that it writes runs a command.
 - **The keys are those of other terminals.** `Ctrl+Shift` goes with the letters that people know from other apps: `C`, `V`, `F`, `T`, `W`. `Ctrl+C` stops the program, as always. `Alt` with a letter belongs to the program, so the menus open with `Alt` alone. With `Shift`, the mouse selects also where a program wants it for itself, and with `Alt` it selects a block.
 - **Paste** or `Ctrl+Shift+V` with only a PNG picture on the clipboard puts its file name with the full path into the tab, without pressing `Return`. A program such as Codex can take it as an attachment. All Terminal windows share a private folder for these copies, up to 32 MiB each and 128 MiB in all. The copies stay until the system clears your runtime folder after your last session ends. When there is text too, Paste takes the text. `Ctrl+V` still belongs to the program.
-- **Five settings,** under **View > Settings**: the colors, the size of the letters, the shape of the cursor, whether it blinks, and how many lines stay. All windows follow the [profile](PROFILES.md#settings-in-domas-apps). A cursor that blinks stops after ten seconds without anything new, because each blink wakes up the computer.
+- **Seven settings,** under **View > Settings**: the colors, the size of the letters, the shape of the cursor, whether it blinks, how many lines stay, whether a risky paste asks, and the marks for root and other computers. All windows follow the [profile](PROFILES.md#settings-in-domas-apps). A cursor that blinks stops after ten seconds without anything new, because each blink wakes up the computer.
 
 Whoever likes another terminal better installs it and names its desktop file in `~/.config/xdg-terminals.list`. Explorer and apps use that one then.
 
@@ -1173,6 +1416,7 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | Go to this version | Put that version in place. Nothing is deleted | Roll back, check out |
 | Exit node | The device through which everything goes to the internet. It is the name that Tailscale and its other apps have for it, so it stays | Gateway, VPN server |
 | App Permissions, may, allow | What an app from outside Doma can reach | Privileges, portals, policy |
+| Protected files, refused | What only some programs may open, and what happened to another one that tried | Access control, denied, blocked |
 | Isolated | An app that has to ask for what is yours | Sandboxed, jailed, confined |
 | Open in Explorer | The folder opens, with this file selected | Open file location, reveal |
 | Program | The file that starts an app | Executable, binary, target |
@@ -1190,6 +1434,19 @@ The small app for [other Linux systems](INSTALLER.md#without-a-usb-drive) is a w
 | *Doma couldn't go to "Add Blender", which was chosen before the start.* *Doma couldn't return from the earlier version.* The reason follows, such as *It took too long.* | The first sign in the tray and **Your changes**, after signing in |
 | *The download broke off. The setup is in your profile already, but its apps are still missing.* The same with *The disk is full.* | **Restore** |
 | A program *wants to install Krita*, *to remove Krita*, *to install apps*, *to remove apps*, *to install and remove apps*, *to take back what you have answered about an app*, *to let apps do more than now* | The confirmation prompt |
+
+**These came with [1Password](DOMA_KEYS.md#the-same-as-1password), and the owner hasn't seen them yet:**
+
+| Words | Where |
+| --- | --- |
+| *Always the same as 1Password*, **Turn on**, *Sign in without the app…*, *Use a service account…* | The first page. No page says *sync* |
+| *This happens when you click Start*, *1 is newer here, and 1Password gets that*, *1 is newer here, and 1Password keeps what it has for now* | Before the first time |
+| *Both are the same*, *1 entry is different*, *Something waits for you*, *1Password isn’t open*, **Look now**, **Use this one…** after a sign-in to another account, **Turn off…** | **General** |
+| *Is this right?* **Go on**, **Not now** | Many at once |
+| *Same as 1Password, 14:05*, *1 differs from 1Password*, *Looking in 1Password...*, *3 changes wait for the network*, *1Password needs you* | The status bar. The last one is also the balloon |
+| *Looking in 1Password...*, *From 1Password:*, *Nothing new in 1Password*, *sam, shared in Family*, *sam: no password, maybe a passkey on your phone* | The list in Firefox |
+| *It works on your computers and not on your phone.* | The window that makes a passkey |
+| *Deleted in 1Password*, *Changed only here*, *Only a passkey, and that stays here*, *2 are different in 1Password*, *There are 2 logins for the same account* | **To look at** and **Differences** |
 
 **These came with [app isolation](APP_ISOLATION.md), and the owner hasn't seen them yet.** The words in the windows that he chose aren't among them:
 

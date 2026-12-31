@@ -30,17 +30,27 @@
     ./clipboard.nix
     ./clock.nix
     ./dbus.nix
+    ./doma-keys.nix
+    ./doma-keys-apps.nix
+    ./doma-keys-1password.nix
+    ./doma-keys-commands.nix
+    ./doma-keys-ssh.nix
     ./firefox.nix
     ./first.nix
+    ./guard.nix
+    ./git.nix
     ./hardware.nix
     ./helpers.nix
     ./home.nix
     ./journal.nix
     ./keys.nix
+    ./lookout.nix
     ./nix.nix
     ./options.nix
+    ./packages.nix
     ./power.nix
     ./printing.nix
+    ./projects.nix
     ./radios.nix
     ./room-sound.nix
     ./rooms.nix
@@ -49,6 +59,7 @@
     ./session.nix
     ./setup.nix
     ./splash.nix
+    ./starts.nix
     ./storage.nix
     ./store.nix
     ./vm.nix
@@ -73,7 +84,8 @@
         config.boot.plymouth.themePackages ++ [ config.doma.build.splash.draw ]
       )
       ++ [ config.doma.build.dress ]
-      ++ lib.optional config.doma.bootMenu.enable config.doma.build.bootMenu.program;
+      ++ lib.optional config.doma.bootMenu.enable config.doma.build.bootMenu.program
+      ++ lib.optional config.doma.guard.asksForRoot config.doma.build.sudoGate;
       name = builtins.unsafeDiscardStringContext;
     in
     # A 0.2.6 helper must not preflight these local assembly plans as downloads
@@ -95,6 +107,8 @@
       // lib.optionalAttrs (package ? archiveBase) { inherit (package) archives; };
   # What a first profile pins its versions with. A system that was made from a folder has the lock file of that one.
   doma.recorded = (config.doma.build.artifacts.recorded or { }) // {
+    # What the programs of this Doma were built with, for `doma hit`. Each version of the system on the disk keeps its own.
+    "Cargo.lock" = ../../Cargo.lock;
     "flake.lock" = lib.mkDefault (
       builtins.toFile "flake.lock" (
         import ../lock.nix {

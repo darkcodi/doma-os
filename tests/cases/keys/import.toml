@@ -1,0 +1,102 @@
+# docs/DOMA_KEYS.md, "In and out": a table comes in through the real dialog and the real reader. Then the file goes, and the real profile
+# service keeps Doma Keys out of Firefox.
+schema = 1
+title = "A table with passwords comes in, and its file goes"
+fixture = "keys"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''mkdir -p ~/Downloads && printf 'name,url,username,password,note\nForum,https://forum.example,sam,made-up 1,\nShop,https://shop.example,sam,made-up 2,remember\nHalf,https://half.example\n' > ~/Downloads/passwords.csv''']
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish together; do :; done"]
+
+[[step]]
+do = "run"
+command = ["keys", "--page=import"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "import.choose" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.choose" }
+
+[[step]]
+do = "wait"
+target = { window = "portal", role = "file", name = "passwords.csv" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "portal", role = "file", name = "passwords.csv" }
+
+[[step]]
+do = "click"
+target = { window = "portal", id = "chooser.accept" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "import.file" }
+until = { value = "~/Downloads/passwords.csv" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.next" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", role = "list-item", name = "Half has no password." }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.next" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "import.delete" }
+until = { checked = false }
+timeout-ms = 20000
+
+# Two add-ons in Firefox would offer the same passwords.
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.stay-out" }
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.delete" }
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "import.next" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.status" }
+until = { name = "19 items" }
+timeout-ms = 20000
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", "until ! test -e ~/Downloads/passwords.csv; do :; done"]
+
+[[expect]]
+do = "run"
+command = ["bash", "-c", "until grep -rqs --include=doma.toml '^firefox = false' ~/.config/doma; do :; done"]
+
+# The setting counts after an activation, and that is where somebody does it.
+[[expect]]
+do = "wait"
+target = { window = "changes", id = "changes.window" }
+timeout-ms = 20000

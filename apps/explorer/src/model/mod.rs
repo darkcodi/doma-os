@@ -19,6 +19,7 @@ mod lists;
 mod menus;
 mod openers;
 mod properties;
+mod protect;
 mod reach;
 mod repo;
 mod saved;
@@ -42,6 +43,7 @@ pub use lists::{ClearedList, TrashList};
 pub use menus::{Item, Menu};
 pub use openers::{AppIcon, OpenWith, Opener, Openers};
 pub use properties::{Earlier, Of, One, Properties, Tab, Tick, Ticks};
+pub use protect::{Pick, Protect, Protects};
 pub use reach::{Answers, Known, Reach, Reaches, Right, Rights};
 pub use repo::Include;
 pub use saved::{Preferences, Saved, SavedWork};
@@ -89,6 +91,8 @@ pub enum Show {
     OpenWith(OpenWith),
     /// What an app may do with a folder.
     Right(Right),
+    /// Which program may open what is in a protected folder.
+    Pick(Box<Pick>),
     Include(Box<Include>),
     Alert(Alert),
     Unlock(Unlock),
@@ -125,6 +129,8 @@ pub struct Explorer {
     rules: Option<Rules>,
     /// Why nobody knows what is kept.
     unknown: Option<String>,
+    /// Which files only some programs may open, or why nobody knows it. `None` until the guard has answered.
+    guarded: Option<Result<doma_guard::files::State, Sentence>>,
     /// Files with changes that aren't committed.
     uncommitted: BTreeSet<String>,
     status_is_old: bool,
@@ -195,6 +201,7 @@ impl Explorer {
             new_item: None,
             rules: None,
             unknown: None,
+            guarded: None,
             uncommitted: BTreeSet::new(),
             status_is_old: false,
             lapsing: BTreeSet::new(),
@@ -303,6 +310,7 @@ impl Explorer {
             Show::OpenWith(_) => "Open With".into(),
             Show::Right(right) if right.changes.is_some() => "Change".into(),
             Show::Right(_) => "Add".into(),
+            Show::Pick(_) => doma_protected_windows::picker::TITLE.into(),
             Show::Include(include) => format!("Include {}", include.name()),
             Show::Alert(alert) => alert.title.clone(),
             Show::Unlock(unlock) => match unlock.what {
@@ -710,6 +718,8 @@ impl Explorer {
             Show::OpenWith(_) => self.click_open_with(key, id),
             Show::Properties(_) => self.click_properties(key, id),
             Show::Right(_) => self.click_right(key, id),
+            // Its view hands over what it means.
+            Show::Pick(_) => {}
             Show::Include(_) => self.click_include(key, id),
             Show::Alert(_) => self.click_alert(key, id),
             Show::Unlock(_) => self.click_unlock(key, id),
@@ -1116,7 +1126,10 @@ impl Explorer {
             News::RenameNeedsCopy { from, to } => self.rename_by_copy(from, to),
             News::Progress { work, progress } => self.progressed(work, progress),
             News::Question { work, question } => self.asked(work, question),
-            News::Transferred { work, done } => self.transferred(work, done),
+            News::Transferred { work, mut done } => {
+                self.say_what_is_protected(&mut done);
+                self.transferred(work, done);
+            }
             News::Devices(devices) => self.devices = devices,
             News::Sent { work, done } => self.has_sent(work, done),
             News::Trash(result) => self.has_read_trash(result),
@@ -1229,6 +1242,11 @@ impl Explorer {
             News::Versions { turn, result } => self.has_versions(turn, result),
             News::Apps { turn, result } => self.know_apps(turn, result),
             News::RightsChanged => self.rights_changed(),
+            News::Protection(state) => self.protection_is(state),
+            News::Protected(result) => self.has_protected_it(result),
+            News::Using { turn, using } => self.know_who_uses(turn, using),
+            News::Programs(apps) => self.know_programs(apps),
+            News::LookedAt { window, turn, seen } => self.looked_at(&window, turn, seen),
             News::AppsChanged(result) => self.apps_changed(result),
             News::BroughtBack { path, result } => self.has_brought_back(&path, result),
             News::VersionThere { path, result } => self.has_version(&path, result),

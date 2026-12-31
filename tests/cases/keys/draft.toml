@@ -1,0 +1,73 @@
+# docs/DOMA_KEYS.md: if the screen locks while you type, what you have typed is there again after you unlock it.
+schema = 1
+title = "The screen locks while somebody changes an entry"
+fixture = "keys"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys"]
+
+[[step]]
+do = "run"
+command = ["bash", "-c", "until doma-fake keys-wish together; do :; done"]
+
+[[step]]
+do = "run"
+command = ["keys"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "keys", role = "list-item", name = "Wi-Fi at home" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "keys", role = "list-item", name = "Wi-Fi at home" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.title" }
+until = { name = "Wi-Fi at home" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.edit" }
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.editor.note" }
+until = { value = "made-up name and password" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "keys", id = "keys.editor.title" }
+
+[[step]]
+do = "press"
+keys = "End"
+
+[[step]]
+do = "type"
+text = " and in the garden"
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys-wish", "lock"]
+
+[[step]]
+do = "wait"
+target = { window = "keys", id = "keys.closed" }
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["doma-fake", "keys-wish", "open"]
+
+[[expect]]
+do = "wait"
+target = { window = "keys", id = "keys.editor.title" }
+until = { value = "Wi-Fi at home and in the garden" }
+timeout-ms = 10000

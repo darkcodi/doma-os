@@ -30,12 +30,20 @@ let
         overlays = [ ];
       }
   );
+  # From this source alone. The tools for working on Doma come from here, or nobody could make the list for a source with a new program.
+  sourceFor = forEach (
+    system:
+    import ./package.nix {
+      pkgs = pkgsFor.${system};
+      inherit (own) crane;
+    }
+  );
   buildFor = forEach (
     system:
     let
       pkgs = pkgsFor.${system};
       inherit (own) crane;
-      current = import ./package.nix { inherit pkgs crane; };
+      current = sourceFor.${system};
     in
     if
       archives != null && system != "x86_64-linux" && ((lib.importJSON archives).format or null) == 2
@@ -185,13 +193,15 @@ let
       { nixpkgs.hostPlatform = system; }
     ];
 
-  # Try Doma for this image, a folder with `doma.iso`.
+  # Only the list itself says that. Nix wants to know it before it opens the shell for working on Doma, where the list can still be that
+  # of an older source.
   shipsTry =
     system:
     let
-      build = buildFor.${system};
+      list = if archives == null then { } else lib.importJSON archives;
     in
-    system == "x86_64-linux" && (build.artifacts == null || build.artifacts.binaries ? doma-try);
+    system == "x86_64-linux" && ((list.format or null) != 2 || list.programs ? doma-try);
+  # Try Doma for this image, a folder with `doma.iso`.
   tryDoma =
     system: program: image:
     import ./try {
@@ -237,7 +247,8 @@ in
       build = buildFor.${system};
       pkgs = pkgsFor.${system};
     in
-    build.programs
+    # By the names in the source, for the same reason.
+    lib.mapAttrs (name: _: build.programs.${name}) sourceFor.${system}.programs
     // {
       inherit (build) doma doma-quick doma-system;
       boot-menu = build.bootMenu.program;
@@ -374,6 +385,7 @@ in
         # a different one, and that nothing is taken from it.
         finishedElsewhere =
           (import ./. {
+            inherit archives;
             inputs = inputs // {
               nixpkgs = {
                 inherit (inputs.nixpkgs) lib;
@@ -453,7 +465,7 @@ in
   devShells = forEach (system: {
     default = import ./shell.nix {
       pkgs = pkgsFor.${system};
-      build = buildFor.${system};
+      build = sourceFor.${system};
     };
   });
 

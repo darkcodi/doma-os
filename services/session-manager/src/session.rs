@@ -550,6 +550,9 @@ async fn session(
         // Before any part starts, because it could be the first to have something started.
         if !goes_on {
             shared.set(&variables).await;
+            if is_virtual {
+                tokio::spawn(start_guard(bus.clone()));
+            }
         }
         if real {
             tokio::spawn(groups::separate_tabs(shared.clone(), new_tabs));
@@ -1069,6 +1072,19 @@ async fn load_setup(bus: Option<Connection>, system: PathBuf) -> Loaded {
     }
 }
 
+/// On a computer, systemd has the guard running before anybody signs in, and no window starts it (`GuardFiles` in `crates/bus`). A virtual
+/// screen has no systemd. If its build has no guard either, everything goes on without.
+async fn start_guard(bus: Connection) {
+    let start = async {
+        let dbus = zbus::fdo::DBusProxy::new(&bus).await?;
+        let name = doma_bus::GUARD.bus.try_into()?;
+        zbus::Result::Ok(dbus.start_service_by_name(name, 0).await?)
+    };
+    if let Err(error) = start.await {
+        tracing::debug!("this screen has no guard: {error}");
+    }
+}
+
 /// Has the bus start a service, and reports how that goes.
 async fn start_service(
     bus: Connection,
@@ -1429,6 +1445,7 @@ impl Session {
             self.watch_again(pid);
         }
         for pid in launched.keys() {
+            process::is_no_part(*pid);
             self.watch_again(*pid);
         }
         self.launched = launched.into_iter().collect();
@@ -1620,6 +1637,11 @@ impl Session {
                 }
                 if let Some(logind) = self.logind.clone() {
                     tokio::spawn(async move { logind.set_locked(locked).await });
+                }
+            }
+            Effect::IdleChanged(idle) => {
+                if let Some(logind) = self.logind.clone() {
+                    tokio::spawn(async move { logind.set_idle(idle).await });
                 }
             }
             Effect::BuildChanged(build) => {
@@ -2560,8 +2582,16 @@ impl Session {
                 token,
                 launches,
             } => {
+                // Nobody types in a terminal that a program has opened, until the owner does. So nothing in there counts as typed.
+                let is_asked = match self.waiting.get(&ticket) {
+                    Some(Waiting::Caller(caller, _) | Waiting::Carried(caller)) => {
+                        !caller.is_program
+                    }
+                    _ => true,
+                };
+                let rank = if is_asked { Rank::App } else { Rank::Unasked };
                 let answer = launches
-                    .and_then(|launches| self.launch(&app, &token, launches))
+                    .and_then(|launches| self.launch(&app, &token, launches, rank))
                     .map(Answer::Pid)
                     .map_err(|text| Refusal::new(Code::NotFound, text));
                 self.answer(ticket, answer);
@@ -2801,7 +2831,7 @@ impl Session {
                     id: None,
                     room: None,
                 };
-                if let Err(text) = self.launch("picture", "", vec![launch]) {
+                if let Err(text) = self.launch("picture", "", vec![launch], Rank::App) {
                     self.notify("No picture was taken".into(), text);
                 }
                 return;
@@ -2981,7 +3011,13 @@ impl Session {
         });
     }
 
-    fn launch(&mut self, app: &str, token: &str, launches: Vec<Launch>) -> Result<u32, String> {
+    fn launch(
+        &mut self,
+        app: &str,
+        token: &str,
+        launches: Vec<Launch>,
+        rank: Rank,
+    ) -> Result<u32, String> {
         let mut environment = self.environment();
         if !token.is_empty() {
             environment.insert("XDG_ACTIVATION_TOKEN".into(), token.into());
@@ -3003,7 +3039,7 @@ impl Session {
                 folder,
                 descriptors: &[],
                 belongs_to_us: false,
-                rank: Rank::App,
+                rank,
             })
             .map_err(|e| format!("\"{app}\" can't be started: {e}."))?;
             let pid = started.pid;
@@ -3023,7 +3059,7 @@ impl Session {
             id: None,
             room: None,
         };
-        if let Err(text) = self.launch("command", "", vec![launch]) {
+        if let Err(text) = self.launch("command", "", vec![launch], Rank::App) {
             self.notify("A command didn't start".into(), text);
         }
     }

@@ -14,10 +14,11 @@ use std::{
 };
 
 use doma_desktop::{
-    Commands, Done, ProgramId, Refusal, Server, ServerEvent, ToCompositor, ToProgram, Token, Topic,
-    VERSION, WindowAction, code,
+    Commands, Done, ProgramId, Proof, Refusal, Server, ServerEvent, ToCompositor, ToProgram, Token,
+    Topic, VERSION, WindowAction, code,
 };
 use doma_screens::protocol::{Rect, Window};
+use doma_who::Sight;
 use serde::Serialize;
 use smithay::{
     input::keyboard::Layout,
@@ -80,6 +81,8 @@ struct Program {
     watches: BTreeSet<Topic>,
     /// The app in a room for which it answers.
     guards: Option<String>,
+    /// When this process was started, if it was the real portal when it asked for a connection that sees the screen.
+    looks: Option<u64>,
 }
 
 /// A question that was passed on to the program behind a window.
@@ -169,6 +172,18 @@ impl Lines {
     fn answer(&mut self, to: ProgramId, request: u64, answer: Result<impl Serialize, Refusal>) {
         if let Some(server) = &mut self.server {
             server.answer(to, request, answer);
+        }
+    }
+
+    /// To every connection of this process.
+    pub(super) fn send_to(&mut self, pid: u32, line: &ToProgram) {
+        let Some(server) = &mut self.server else {
+            return;
+        };
+        for (id, program) in &self.programs {
+            if program.pid == pid {
+                server.send(*id, line);
+            }
         }
     }
 
@@ -490,10 +505,22 @@ impl State {
                     self.redraw_all();
                 }
             }
+            ToCompositor::Look { request } => {
+                let done = self.expect_proof(id);
+                self.desktop.lines.answer(id, request, done);
+            }
+            ToCompositor::Proven { request, .. } => {
+                let done = self.has_proven(id);
+                self.desktop.lines.answer(id, request, done);
+            }
             ToCompositor::GuardClipboard { app } => {
                 if let Some(program) = lines.programs.get_mut(&id) {
                     program.guards = Some(app);
                 }
+            }
+            ToCompositor::Front { request } => {
+                let front = self.front();
+                self.desktop.lines.answer(id, request, Ok(front));
             }
             ToCompositor::Tree { window, root } => crate::screen::tree(self, id, window, root),
             ToCompositor::Done(done) => {
@@ -563,6 +590,14 @@ impl State {
                 id: window,
                 command,
             } => {
+                // It clicks on anything in any window, such as **Activate**. So it has to come from Search, where somebody has chosen it.
+                let pid = i32::try_from(lines.programs[&id].pid).unwrap_or_default();
+                if !doma_who::is_fellow_part(pid, Some("doma-search")) {
+                    tracing::warn!(
+                        "Another program than Search wanted to choose \"{command}\" in a window."
+                    );
+                    return;
+                }
                 if let Some(info) = self.windows.wm.info(WindowId(window)) {
                     self.pass_on(&info, What::Run(command));
                 }
@@ -733,6 +768,7 @@ impl State {
             pid,
             watches: BTreeSet::new(),
             guards: None,
+            looks: None,
         };
         lines.programs.insert(id, program);
         lines.send(
@@ -746,6 +782,58 @@ impl State {
         // Windows that were open before can answer now.
         lines.news = true;
         crate::screen::program_came(self, id, pid, &app);
+    }
+
+    /// Looks at a program that says it is the portal. Then the number that it gets is known to nobody but what it is now.
+    fn expect_proof(&mut self, id: ProgramId) -> Result<Proof, Refusal> {
+        let no = |why: &str| Refusal::new(code::DENIED, why);
+        let lines = &mut self.desktop.lines;
+        let stranger = || {
+            no(
+                "Only Doma's own portal may see the screen, if systemd has started it as its service.",
+            )
+        };
+        let (Some(program), Some(server)) = (lines.programs.get_mut(&id), &mut lines.server) else {
+            return Err(stranger());
+        };
+        let pid = i32::try_from(program.pid).unwrap_or_default();
+        // First, so that it can't be about another one with the same number.
+        program.looks = clients::started(pid);
+        if program.looks.is_none() || (self.sight)(pid) == Sight::Nothing {
+            program.looks = None;
+            tracing::warn!(
+                pid,
+                "\"{}\" wants to see the screen and isn't the portal.",
+                program.app
+            );
+            return Err(stranger());
+        }
+        let number = server
+            .expect_proof(id)
+            .map_err(|error| no(&error.to_string()))?;
+        Ok(Proof { number })
+    }
+
+    /// Lets in the connection that came with the number.
+    fn has_proven(&mut self, id: ProgramId) -> Result<(), Refusal> {
+        let no = |why: &str| Refusal::new(code::DENIED, why);
+        let lines = &mut self.desktop.lines;
+        let own = lines.server.as_mut().and_then(|server| server.proven(id));
+        let program = lines.programs.get_mut(&id);
+        let looks = program.and_then(|program| Some((program.pid, program.looks.take()?)));
+        let (Some(own), Some((pid, start))) = (own, looks) else {
+            tracing::warn!(
+                "Another process than the portal wanted to see the screen in its place."
+            );
+            return Err(no("This wasn't sent by the portal that has asked."));
+        };
+        if i32::try_from(pid).ok().and_then(clients::started) != Some(start) {
+            return Err(no("The portal that has asked is gone."));
+        }
+        let client = self.add_proven(own);
+        client
+            .map(drop)
+            .ok_or_else(|| no("The connection can't be used."))
     }
 
     /// Sends the present state of these, and every change from now on.
@@ -958,6 +1046,7 @@ impl State {
             app: info.app.to_string(),
             title: info.title.to_string(),
             bounds: rect(info.content),
+            shadow: self.windows.shadow(info.id),
             title_bar: rect(info.title_bar),
             active: info.active,
             visible: info.visible,
