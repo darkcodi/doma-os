@@ -152,6 +152,8 @@ struct World {
     offered: Vec<Offer>,
     /// Lists that wait for a click: whether it is a balloon, and who waits.
     open: BTreeMap<u64, (bool, Sender<Option<usize>>)>,
+    /// How many rows have come to a list since it opened.
+    rows: BTreeMap<u64, usize>,
     /// Lists that somebody has closed.
     closed: BTreeSet<u64>,
     feeds: Vec<Arc<Feed>>,
@@ -171,6 +173,8 @@ struct World {
     runs: BTreeSet<(i32, u64)>,
     takes: BTreeMap<String, Id>,
     draft: Option<Secret>,
+    /// How often somebody has handed one over.
+    drafts: usize,
     only_i_read_it: bool,
     /// The set of another computer, before this one belongs to it.
     inside: Option<Inside>,
@@ -384,6 +388,34 @@ impl Fake {
     pub fn set_apps_open(&self, open: bool) {
         let mut world = self.world();
         world.status.apps_open = open;
+        world.changed();
+    }
+
+    /// As the screen does it. Whoever watches has a moment to hand over what is half typed, and with nobody there it happens at once.
+    pub fn lock(&self) {
+        self.tell(Event::Closing);
+        let before = {
+            let mut world = self.world();
+            if world.feeds.is_empty() {
+                return world.set_state(State::Locked);
+            }
+            world.drafts
+        };
+        let keys = self.clone();
+        std::thread::spawn(move || {
+            let has_come = || keys.world().drafts > before;
+            let until = std::time::Instant::now() + Duration::from_millis(250);
+            while !has_come() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            keys.set_state(State::Locked);
+        });
+    }
+
+    /// A full disk, or no guard.
+    pub fn has_problem(&self, problem: &str) {
+        let mut world = self.world();
+        world.status.problem = problem.into();
         world.changed();
     }
 
@@ -931,7 +963,24 @@ impl Core for Fake {
         };
         let chosen = chosen.recv_timeout(offer.place.patience()).ok().flatten();
         self.close(offer.number);
-        chosen.filter(|row| *row < offer.choices.len())
+        let more = self.world().rows.remove(&offer.number).unwrap_or_default();
+        chosen.filter(|row| *row < offer.choices.len() + more)
+    }
+
+    fn add_rows(&self, offer: u64, more: Vec<crate::firefox::Choice>) {
+        let mut world = self.world();
+        if world.open.contains_key(&offer) {
+            *world.rows.entry(offer).or_default() += more.len();
+            if let Some(desk) = &world.desk {
+                desk.send(Event::Rows { offer, more });
+            }
+        }
+    }
+
+    fn has(&self, id: &Id, field: &str, value: &Secret) -> bool {
+        let world = self.world();
+        let found = world.item(id).ok().and_then(|item| item.get(field));
+        world.open().is_ok() && found == Some(value)
     }
 
     fn close(&self, offer: u64) {
@@ -996,8 +1045,8 @@ impl Core for Fake {
                 return Ok(Reply::Status(world.status.clone()));
             }
             Request::Lock => {
-                feed(&mut world.feeds, &Event::Closing);
-                world.set_state(State::Locked);
+                drop(world);
+                self.lock();
                 return Ok(Reply::Done);
             }
             Request::Look => {
@@ -1083,7 +1132,10 @@ impl Core for Fake {
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
             Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
-            Request::KeepDraft { draft } => world.draft = draft,
+            Request::KeepDraft { draft } => {
+                world.draft = draft;
+                world.drafts += 1;
+            }
             Request::Draft => return Ok(Reply::Secret(world.draft.clone().unwrap_or_default())),
             Request::LeakQuestions => return Ok(Reply::Leaks(vec!["0A1B2".into()])),
             Request::Leaked { answer, .. } => {

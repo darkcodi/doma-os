@@ -316,16 +316,19 @@ impl Editor {
         self.id.as_ref()
     }
 
-    /// `GitHub`, or `New login`.
+    /// `Edit login`, or `New login`. **Never the name of the entry:** every program of the owner can ask for the titles of all windows.
     pub fn title(&self) -> String {
-        match (&self.id, clean(self.text(field::TITLE), 60)) {
-            (Some(_), name) if !name.is_empty() => name,
-            _ => format!(
-                "New {}",
-                rows::a(&self.kind)
-                    .trim_start_matches("an ")
-                    .trim_start_matches("a ")
-            ),
+        let does = if self.id.is_some() { "Edit" } else { "New" };
+        let kind = rows::a(&self.kind);
+        let kind = kind.split_once(' ').map_or(kind, |(_, kind)| kind);
+        format!("{does} {kind}")
+    }
+
+    /// What a question calls it.
+    pub fn name(&self) -> String {
+        match clean(self.text(field::TITLE), 60) {
+            name if name.is_empty() => self.title(),
+            name => name,
         }
     }
 
@@ -620,6 +623,11 @@ impl Editor {
         match (id, event.what) {
             ("cancel", What::Activate) | (_, What::Cancel) => return Wish::Cancel,
             ("generator", What::Activate) => return Wish::Generator,
+            // The whole button opens its menu, and not only the arrow.
+            ("add", What::Activate) => {
+                cx.open_menu(WINDOW, ADD);
+                return Wish::Nothing;
+            }
             ("add-value", What::Activate) => {
                 let number = self.add(field::VALUE, "");
                 cx.focus(WINDOW, format!("{START}line.{number}.label"));
@@ -638,7 +646,7 @@ impl Editor {
                 let number = self.add(base, "");
                 if let Some(line) = self.line(number) {
                     let part = if has_label(base) { ".label" } else { "" };
-                    cx.focus(WINDOW, format!("{}{part}", line.id(&self.kind)));
+                    cx.focus(WINDOW, format!("{}{part}", self.id_of(line)));
                 }
             }
             ("paste-env", What::Activate) => {
@@ -672,9 +680,8 @@ impl Editor {
     }
 
     fn line_event(&mut self, id: &str, what: What, cx: &mut Cx<Msg>) -> Wish {
-        let kind = self.kind.clone();
         let found = self.lines.iter().find_map(|line| {
-            let own = line.id(&kind);
+            let own = self.id_of(line);
             let own = own.strip_prefix(START)?;
             let part = id.strip_prefix(own)?;
             let part = if part.is_empty() {
@@ -865,33 +872,9 @@ fn is_a_name(text: &str) -> bool {
 
 // --- How it looks -------------------------------------------------------------------------------------------------------------
 
-impl Line {
-    /// `keys.editor.password`, and with a number where there can be several.
-    fn id(&self, kind: &Kind) -> String {
-        let is_first = usual(kind, true).contains(&&*self.base) && self.number_in_base() == 1;
-        match is_first && !has_label(&self.base) {
-            true => format!("{START}{}", self.base),
-            false => format!("{START}line.{}", self.number),
-        }
-    }
-
-    /// 1 for what was there first, so that tests find it. Every other one goes by its number.
-    fn number_in_base(&self) -> u32 {
-        match self.was.as_deref() {
-            Some(was) if was != self.base => 2,
-            None if is_numbered(&self.base) && self.number > 12 => 2,
-            _ => 1,
-        }
-    }
-}
-
 pub fn spec(editor: &Editor) -> WindowSpec {
     let sizes = &Look::built_in().size.keys;
-    let title = match editor.id {
-        Some(_) => format!("Edit {}", editor.title()),
-        None => editor.title(),
-    };
-    WindowSpec::dialog(WINDOW, title, crate::view::MAIN, sizes.editor)
+    WindowSpec::dialog(WINDOW, editor.title(), crate::view::MAIN, sizes.editor)
 }
 
 fn label_of(kind: &Kind, base: &str) -> &'static str {
@@ -929,9 +912,32 @@ fn hint_of(kind: &Kind, base: &str) -> &'static str {
 }
 
 impl Editor {
+    /// Whether it is the one that every entry of this kind has, and not another website.
+    fn is_usual(&self, line: &Line) -> bool {
+        let first = self.of_base(&line.base).map(|line| line.number);
+        usual(&self.kind, self.id.is_none()).contains(&&*line.base) && first == Some(line.number)
+    }
+
+    /// `keys.editor.password`, and with a number for what isn't in every entry.
+    fn id_of(&self, line: &Line) -> String {
+        match self.is_usual(line) {
+            true => format!("{START}{}", line.base),
+            false => format!("{START}line.{}", line.number),
+        }
+    }
+
+    /// Where something is missing, for the keyboard.
+    pub fn wrong_field(&self) -> Option<String> {
+        let (number, _) = self.problem.as_ref()?;
+        let line = self.line((*number)?)?;
+        // It is always the name that is wrong with one of these.
+        let part = if has_label(&line.base) { ".label" } else { "" };
+        Some(format!("{}{part}", self.id_of(line)))
+    }
+
     fn field(&self, line: &Line, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.keys;
-        let id = line.id(&self.kind);
+        let id = self.id_of(line);
         let is_hidden = is_secret(&self.kind, &line.base) && self.kind != Kind::Note;
         let is_wrong = self
             .problem
@@ -959,7 +965,13 @@ impl Editor {
                 false => sizes.note,
             };
             let area = text_area(id, text.unwrap_or_default()).hint(hint);
-            return done(area.share(0.0).height(height)).disabled(self.saving || text.is_none());
+            let area = done(area.bar_when_needed())
+                .share(0.0)
+                .height(height)
+                .disabled(self.saving || text.is_none())
+                .on_purpose(Flaw::Crooked);
+            // As wide as the fields above it.
+            return column([area]).align(Align::Stretch).grow();
         }
         match text {
             Some(text) if !is_hidden || line.shows => done(text_field(id, text).hint(hint)),
@@ -973,7 +985,7 @@ impl Editor {
 
     fn row(&self, line: &Line, cx: &ViewCx) -> [View; 2] {
         let sizes = &cx.look().size.keys;
-        let id = line.id(&self.kind);
+        let id = self.id_of(line);
         let small = |what: &str, words: &str| {
             let button = button(format!("{id}.{what}"), words).compact();
             button.width(sizes.button).rigid().disabled(self.saving)
@@ -989,10 +1001,9 @@ impl Editor {
             let new = split_button(format!("{id}.new"), "New").tooltip("Makes a new password");
             parts.push(new.rigid().disabled(self.saving));
         }
-        let is_extra = !usual(&self.kind, self.id.is_none()).contains(&&*line.base)
-            || is_numbered(&line.base) && line.number_in_base() > 1;
-        if is_extra {
-            parts.push(small("remove", "Remove"));
+        if !self.is_usual(line) {
+            let remove = button(format!("{id}.remove"), "Remove").compact();
+            parts.push(remove.rigid().disabled(self.saving));
         }
         let label = match label_of(&self.kind, &line.base) {
             "" if has_label(&line.base) => text_field(format!("{id}.label"), line.label.as_str())
@@ -1009,7 +1020,11 @@ impl Editor {
         };
         let top = is_long(&self.kind, &line.base);
         let label = match top {
-            true => label.align_self(Align::Start).margins(3.0, 0.0, 0.0, 0.0),
+            // At 150%, a text of several lines begins one pixel lower than any whole distance.
+            true => label
+                .align_self(Align::Start)
+                .margins(4.0, 0.0, 0.0, 0.0)
+                .on_purpose(Flaw::Crooked),
             false => label.align_self(Align::Center),
         };
         [label, row(parts).gap(6.0).align(Align::Center)]
@@ -1051,7 +1066,7 @@ impl Editor {
                 button(format!("{START}add-value"), "Add a value").compact(),
                 button(format!("{START}paste-env"), "Paste a .env").compact(),
             ]),
-            _ => row([button_that_opens(ADD, "Add")]),
+            _ => row([split_button(ADD, "Add").disabled(self.saving)]),
         };
         let more = more.gap(6.0).margins(8.0, 0.0, 0.0, sizes.label + 8.0);
         let problem = self.problem.as_ref().map_or("", |(_, why)| why.as_str());
@@ -1092,11 +1107,6 @@ impl Editor {
             .margins(2.0, 0.0, 0.0, 0.0);
         [label, choices.disabled(self.saving)]
     }
-}
-
-/// A button whose whole face opens a menu.
-fn button_that_opens(id: &str, words: &str) -> View {
-    split_button(id, words)
 }
 
 #[cfg(test)]

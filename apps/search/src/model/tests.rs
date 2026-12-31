@@ -782,3 +782,35 @@ fn a_file_from_another_version_does_no_harm() {
         assert!(!model.is_open());
     }
 }
+
+#[test]
+fn the_names_in_doma_keys_are_there_only_while_it_is_open() {
+    let keys = |names: &[&str]| {
+        let entry = |name: &&str| Entry {
+            name: (*name).into(),
+            about: "sam".into(),
+            picture: "browser",
+            words: vec!["--page=items".into(), format!("--entry={name}")],
+        };
+        Input::Entries(names.iter().map(entry).collect())
+    };
+    let mut desktop = Desktop::new();
+    desktop.search_for("bank");
+    desktop.tell(keys(&["Bank", "Library"]));
+    assert_eq!(desktop.rows(), ["Bank | sam | Doma Keys"]);
+    desktop.press("Return");
+    assert_eq!(
+        desktop.done,
+        [opened(
+            "keys",
+            &["--page=items", "--entry=Bank"],
+            "Doma Keys"
+        )]
+    );
+    // Which one was chosen isn't on the disk.
+    assert!(!desktop.model.save().to_string().contains("Bank"));
+    // One that comes too late, after it was closed.
+    desktop.tell(keys(&["Bank"]));
+    desktop.search_for("bank");
+    assert!(desktop.rows().is_empty());
+}

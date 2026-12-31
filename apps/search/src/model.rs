@@ -49,6 +49,25 @@ pub struct Command {
     pub keys: Option<String>,
 }
 
+/// An entry of Doma Keys, by its name. Nothing secret is in here, and still it is nobody else's business that it is there. So it is here only
+/// while Search is open, and no choice of one is remembered on the disk.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub name: String,
+    /// `sam`, `github.com`
+    pub about: String,
+    pub picture: &'static str,
+    /// What opens its window there.
+    pub words: Vec<String>,
+}
+
+/// How many, and not which: what comes in can end up in a log.
+impl std::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Entry(…)")
+    }
+}
+
 /// Something happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
@@ -83,6 +102,8 @@ pub enum Input {
         commands: Vec<Command>,
     },
     Files(Found),
+    /// What Doma Keys has, after [`Effect::Opened`]. Nothing comes while it is locked.
+    Entries(Vec<Entry>),
     /// The profile was read.
     Profile {
         /// The folders that are kept.
@@ -204,6 +225,7 @@ pub struct Model {
     /// The one in front when Search opened.
     front: Option<u64>,
     commands: Vec<Command>,
+    entries: Vec<Entry>,
     hits: Vec<Hit>,
     /// The hits are for the present text.
     answered: bool,
@@ -242,6 +264,7 @@ impl Model {
             last_active: None,
             front: None,
             commands: Vec::new(),
+            entries: Vec::new(),
             hits: Vec::new(),
             answered: true,
             complete: false,
@@ -404,6 +427,12 @@ impl Model {
                     self.rebuild();
                 }
             }
+            Input::Entries(entries) => {
+                if self.open {
+                    self.entries = entries;
+                    self.rebuild();
+                }
+            }
             Input::Files(found) => {
                 if self.open && found.request == self.asked_files {
                     self.hits = found.hits;
@@ -473,6 +502,7 @@ impl Model {
         self.rows = Vec::new();
         self.hits = Vec::new();
         self.commands = Vec::new();
+        self.entries = Vec::new();
         self.front = None;
         effects.push(Effect::Closed);
     }
@@ -593,6 +623,7 @@ impl Model {
                 // What would be missing is the app that shows it.
                 name: match row.kind {
                     Kind::Setting if app == "settings" => CONTROL_PANEL.into(),
+                    Kind::Entry => "Doma Keys".into(),
                     // A tab of another window, and its name is beside it.
                     Kind::Setting => row.detail,
                     _ => row.name,
@@ -659,6 +690,7 @@ impl Model {
         self.find_settings(&mut rows);
         self.find_tabs(&mut rows);
         self.find_commands(&mut rows);
+        self.find_entries(&mut rows);
         let points = self.learned.points(&self.query, self.now);
         for row in &mut rows {
             let key = row.key.as_deref();
@@ -792,6 +824,29 @@ impl Model {
                 },
                 key: Some(format!("setting:{}", tab.address)),
                 points: Kind::Setting.points() + fit.points(),
+            });
+        }
+    }
+
+    fn find_entries(&self, rows: &mut Vec<Row>) {
+        for entry in &self.entries {
+            let Some(fit) = self.query.fit(&entry.name, &entry.about) else {
+                continue;
+            };
+            rows.push(Row {
+                kind: Kind::Entry,
+                picture: Picture::look(entry.picture),
+                name: entry.name.clone(),
+                marks: self.query.marks(&entry.name),
+                detail: entry.about.clone(),
+                temporary: false,
+                act: Act::Open {
+                    app: "keys".into(),
+                    files: entry.words.clone(),
+                },
+                // A list of what somebody signs in to must not lie in the home folder.
+                key: None,
+                points: Kind::Entry.points() + fit.points(),
             });
         }
     }
