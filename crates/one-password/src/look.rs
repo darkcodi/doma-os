@@ -22,9 +22,7 @@ pub use many::Much;
 use crate::merge::{
     Around, Entry, Merged, always_stays, is_mixed, merge, merge_answer, only_these,
 };
-use crate::names::{
-    SHARED, State, Theirs, note_of_before, note_of_item, note_of_state, origin_of_key,
-};
+use crate::names::{State, Theirs, note_of_before, note_of_item, note_of_state, origin_of_key};
 use doma_keys::one_password::{
     ARCHIVED, AT_ONCE, BY, Draft, FAVORITE, Fate, Got, Item, Key, Line, List, Many, Piece, Preview,
     Stay, Trouble, Vault, Why, Write,
@@ -530,7 +528,9 @@ impl Look<'_> {
             let own = short_of(&id);
             let twin = entries.iter().find(|entry| {
                 let mut own_items = links.of.iter().filter(|(_, own)| **own == entry.id);
-                let is_there = own_items.any(|(key, _)| lines.contains_key(key));
+                // One from somebody else would hand on the next password.
+                let is_there =
+                    own_items.any(|(key, _)| lines.contains_key(key) && self.is_own(key));
                 is_there && !entry.is_deleted && own.is_some_and(|own| link::are_twins(own, entry))
             });
             again.extend(self.goes(&id, twin.map(|twin| &twin.id))?);
@@ -691,7 +691,7 @@ impl Look<'_> {
         };
         let open = links.gone.iter().filter(|(_, id)| is_here(id)).cloned();
         // Nobody asks again about those that wait for a click.
-        let (mut gone, open): (Vec<(Key, Id)>, Vec<(Key, Id)>) =
+        let (mut gone, open): (Vec<_>, Vec<_>) =
             open.partition(|(key, _)| self.known.gone.contains(key));
         let mut out_of_sight = Vec::new();
         for some in open.chunks(AT_ONCE) {
@@ -883,10 +883,10 @@ impl Look<'_> {
             || self.known.own.get(item.key.vault()) != Some(&is_own)
             || entry.common.vault != item.vault;
         let name = if is_own { "" } else { item.vault.as_str() };
-        let is_other = !self.own.is_empty() && is_news && entry.text(SHARED) != name;
+        let is_other = !self.own.is_empty() && is_news && entry.text(field::SHARED) != name;
         is_other.then(|| {
             let name = Some(Secret::new(name)).filter(|name| !name.is_empty());
-            (SHARED.into(), name)
+            (field::SHARED.into(), name)
         })
     }
 
@@ -934,25 +934,27 @@ impl Look<'_> {
         Ok(None)
     }
 
-    /// The twin gets what somebody has typed into an entry whose item is gone, and the next look sends it. `false` if the twin has something
-    /// else there: then they aren't the same, and both stay.
+    /// The twin gets what somebody has typed into an entry whose item is gone, and the next look sends it. If the twin has something later, it
+    /// is an earlier value there. `false`: they were never the same, and both stay.
     fn hands_on(&mut self, entry: &Entry, twin: &Id) -> Result<bool, Trouble> {
         let Some(twin) = self.here.entry(twin)? else {
             return Ok(false);
         };
-        let mut new = entry.important_changes();
-        new.retain(|(name, text)| twin.text(name) != text.reveal());
-        if twin.is_deleted() || !new.iter().all(|(name, _)| entry.had_the_same(&twin, name)) {
+        if twin.is_deleted() || !entry.was_the_same_as(&twin) {
             return Ok(false);
         }
+        let mut new = entry.important_changes();
+        new.retain(|(name, text)| twin.text(name) != text.reveal());
         let times = new.iter().filter_map(|(name, _)| entry.fields.get(name));
-        let Some(at) = times.map(|field| field.since).max() else {
-            return Ok(true);
-        };
-        let mut step = Step::new(&twin.id, Some(twin.state), at);
-        let new = new.into_iter();
-        step.take = new.map(|(name, text)| (name, Some(text))).collect();
-        Ok(matches!(self.here.apply(step)?, Applied::Yes(_)))
+        let at = times.map(|field| field.since).max();
+        let mut step = Step::new(&twin.id, Some(twin.state), at.unwrap_or(self.now));
+        for (name, text) in new {
+            match entry.counts_in(&twin, &name) {
+                true => step.take.push((name, Some(text))),
+                false => step.before.push((name, text)),
+            }
+        }
+        Ok(step.is_empty() || matches!(self.here.apply(step)?, Applied::Yes(_)))
     }
 
     /// The logins that aren't there yet. SSH keys, tokens, projects and notes only live there if they came from there.

@@ -25,6 +25,9 @@ pub fn time(second: i64) -> Timestamp {
     Timestamp::from_second(1_800_000_000 + second).unwrap()
 }
 
+/// What somebody does in the middle of something else.
+pub type Once<T> = Box<dyn FnOnce(&mut T) + Send>;
+
 /// An item as 1Password itself has it.
 #[derive(Debug, Clone)]
 pub struct Thing {
@@ -65,7 +68,7 @@ pub struct Phone {
     /// These can't be read, once.
     pub hiccups: std::collections::BTreeSet<Key>,
     /// Somebody uses the phone right before the next write.
-    pub before_write: Option<Box<dyn FnOnce(&mut Phone) + Send>>,
+    pub before_write: Option<Once<Phone>>,
 }
 
 pub fn piece(id: &str, sort: Sort, value: &str) -> Piece {
@@ -392,7 +395,7 @@ pub struct Pc {
     /// So many steps have changed something.
     pub steps: usize,
     /// Somebody does this right before so many more steps.
-    pub then: Option<(usize, Box<dyn FnOnce(&mut Pc)>)>,
+    pub then: Option<(usize, Once<Pc>)>,
     /// It belongs to other computers and hasn't heard of them, until it [meets](meet) one.
     pub is_behind: bool,
     /// It can't read these.

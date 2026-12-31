@@ -34,8 +34,10 @@ toml = { workspace = true, optional = true }
 zeroize = "1.9"
 
 [dev-dependencies]
+doma-key-import.workspace = true
 doma-vault.workspace = true
 doma-one-password = { path = ".", features = ["fake"] }
 rustix = { workspace = true, features = ["pty"] }
 serde_json = { workspace = true }
 tempfile.workspace = true
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }

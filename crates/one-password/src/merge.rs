@@ -16,7 +16,7 @@
 //! of something that is there already does.
 
 use crate::names::{
-    Common, Had, SHARED, Spot, State, Theirs, is_important, is_own_tag, is_shared, note_of_field,
+    Common, Had, Spot, State, Theirs, is_important, is_own_tag, is_shared, note_of_field,
     note_of_state, note_of_their_key, note_of_vault, place_for, sum, with_own_tags,
 };
 use doma_keys::one_password::{At, Item, Put, Sort, Why};
@@ -147,14 +147,32 @@ impl Entry {
         changed.collect()
     }
 
-    /// Whether `other` has what this one had there before somebody has changed it. Both are entries for the same login.
-    pub(crate) fn had_the_same(&self, other: &Entry, name: &str) -> bool {
+    /// Whether another entry for the same site and user name has or had the password that this one had in common with its item. Then the two
+    /// were the same once: the item was moved, or somebody has made it twice.
+    pub(crate) fn was_the_same_as(&self, twin: &Entry) -> bool {
+        let had = self.common.fields.get(field::PASSWORD);
+        let Some(had) = had.filter(|had| !had.sum.is_empty()) else {
+            return false;
+        };
+        let own = twin.fields.get(field::PASSWORD);
+        let mut all = own
+            .into_iter()
+            .flat_map(|own| own.text.iter().chain(&own.earlier));
+        all.any(|text| self.sort_of(field::PASSWORD, text, &had.sum).is_some())
+    }
+
+    /// Somebody has changed this field here. Whether that counts in such a twin, too: it still has the value from before, or an earlier one.
+    pub(crate) fn counts_in(&self, twin: &Entry, name: &str) -> bool {
         let had = self.common.fields.get(name).map(|had| had.sum.as_str());
-        let theirs = Secret::new(other.text(name));
-        match had.filter(|had| !had.is_empty()) {
-            Some(had) => self.sort_of(name, &theirs, had).is_some(),
-            None => theirs.is_empty(),
-        }
+        let theirs = twin
+            .fields
+            .get(name)
+            .and_then(|field| Some((field.since, field.text.as_ref()?)));
+        let Some((since, text)) = theirs.filter(|(_, text)| !text.is_empty()) else {
+            return true;
+        };
+        had.is_some_and(|had| self.sort_of(name, text, had).is_some())
+            || self.fields.get(name).is_some_and(|own| own.since > since)
     }
 
     /// Whether it has a secret that was never at 1Password, such as a passkey that Doma has made. **Then nothing over there may delete it.**
@@ -167,7 +185,7 @@ impl Entry {
         };
         let mut own = self.fields.iter().filter(|(name, field)| {
             let has_text = field.text.as_ref().is_some_and(|text| !text.is_empty());
-            has_text && !is_shared(name) && *name != SHARED
+            has_text && !is_shared(name) && *name != field::SHARED
         });
         own.any(|(name, _)| match name.as_str() {
             field::PRIVATE_KEY => !is_their_key(),

@@ -238,12 +238,14 @@ impl Look<'_> {
         let kind = crate::names::kind(&item.category).0;
         // Somebody has made a copy of the item, or has typed a number.
         let is_gone = |key: &Key| links.gone.iter().any(|(gone, _)| gone == key);
+        // It was deleted here, and somebody has brought it back on the other computer, which has made this item for it.
+        let is_put_away = own.is_some_and(|own| own.item_state == State::PutAway);
         let mut of = links.of.iter();
-        let is_taken = of.any(|(key, own)| *own == id && !is_gone(key));
+        let is_taken = !is_put_away && of.any(|(key, own)| *own == id && !is_gone(key));
         if is_taken || own.is_some_and(|own| own.kind != kind) {
             return false;
         }
-        // Its item before was deleted, and then this one was made.
+        // Its item before is gone, and then this one was made.
         links.of.retain(|_, own| *own != id);
         links.gone.retain(|(_, own)| *own != id);
         links.of.insert(item.key.clone(), id);
