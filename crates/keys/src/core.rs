@@ -134,13 +134,17 @@ pub trait Core: Send + Sync {
     fn offer(&self, offer: Offer) -> Option<usize>;
     /// Somebody is at a field of this site, and nothing here fits. Whether something could come from elsewhere in the next seconds, such as a
     /// login that was made on the phone a moment ago. [`Event::Changed`] says when it is here.
+    ///
+    /// **After a yes, [`Status::one_password`] is `Looks` until the look is over,** also while that one still waits for its turn. So whoever
+    /// has called [`Core::watch`] before this hears from [`Event::Status`] that nothing more comes.
     fn looks_elsewhere(&self, site: &str) -> bool {
         let _ = site;
         false
     }
 
     /// More rows for a list that is open, such as a login that has just come from the phone. Those that are there keep their place, also under
-    /// the pointer, and [`Core::offer`] can give a number behind the old ones. Nothing happens if the list is closed.
+    /// the pointer, and [`Core::offer`] can give a number behind the old ones. Nothing happens if the list is closed. **Without any rows, it
+    /// says that nothing more comes,** see [`crate::firefox::What::Looks`].
     fn add_rows(&self, offer: u64, more: Vec<crate::firefox::Choice>) {
         let _ = (offer, more);
     }

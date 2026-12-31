@@ -157,8 +157,20 @@ impl Desk {
                 let waits = self.waits.iter_mut();
                 let shown = self.shown.iter_mut().map(|shown| &mut shown.offer);
                 let mut all = waits.chain(shown);
+                let is_over = more.is_empty();
                 if let Some(open) = all.find(|open| open.number == offer) {
                     open.choices.extend(more);
+                }
+                let shown = self.shown.as_mut();
+                if let Some(shown) = shown.filter(|shown| shown.offer.number == offer)
+                    && let How::List(list) = &mut shown.how
+                {
+                    list.is_over |= is_over;
+                    // The first one that somebody could choose. They have to see it before it counts, as a new list.
+                    if list.marks_first(&shown.offer) {
+                        shown.is_seen = false;
+                        cx.after(FIRST, Msg::Seen(offer));
+                    }
                 }
             }
             Event::Gone { offer } => {
@@ -262,7 +274,7 @@ impl App for Desk {
                 }
             }
             What::Hover(true) => {
-                if let Some(row) = row {
+                if row.is_some() {
                     list.at = row;
                 }
             }
@@ -335,9 +347,10 @@ impl App for Desk {
                 match key {
                     ListKey::Up => list.go(&shown.offer, -1),
                     ListKey::Down => list.go(&shown.offer, 1),
+                    // With nothing to choose yet, it closes, and Firefox has the next one.
                     ListKey::Enter => {
                         let row = list.at;
-                        self.choose(Some(row), cx);
+                        self.choose(row, cx);
                     }
                     ListKey::Escape => {
                         let mut choices = shown.offer.choices.iter();

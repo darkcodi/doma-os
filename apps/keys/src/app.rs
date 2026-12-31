@@ -6,6 +6,7 @@
 use crate::editor::{self, Editor, Save, Wish};
 use crate::log;
 use crate::look_at::{self, Does, Line};
+use crate::one_password;
 use crate::outside::{Guarded, Here, Outside};
 use crate::page;
 use crate::part::{self, Msg, Part, Stays};
@@ -15,6 +16,7 @@ use crate::values::{MINUTE, Values, Which};
 use crate::view::{self, Closed, MAIN};
 use doma_desktop::{LockState, ToCompositor, ToProgram, Topic};
 use doma_guard::{Entry, Grant, clean};
+use doma_keys::one_password::{OnePassword, Standing, Wish as Asks1Password};
 use doma_keys::window::{Page, Place};
 use doma_keys::{
     Details, Digits, Event as News, Hint, Id, Kind, Reason, Refusal, Reply, Request, Row, Secret,
@@ -52,6 +54,8 @@ pub struct Read {
     apps: Vec<Row>,
     hints: Vec<Hint>,
     details: Option<Details>,
+    /// As it was before this, if 1Password has nothing to do with it.
+    one_password: OnePassword,
 }
 
 /// What the main window has asked for, and what it wakes itself up for.
@@ -61,6 +65,7 @@ pub enum Own {
     /// The number is that of the opening it was asked in.
     Read(u64, Result<Box<Read>, Refusal>),
     Details(Id, Result<Box<Details>, Refusal>),
+    OnePassword(Result<Box<OnePassword>, Refusal>),
     /// The same, for the editor.
     ToEdit(Result<Box<Details>, Refusal>),
     Value {
@@ -179,6 +184,8 @@ pub struct Keys {
     outside: Box<dyn Outside>,
     /// `None` until the service has said it.
     pub(crate) status: Option<Status>,
+    /// How things are with 1Password. Off, if nobody wants that.
+    pub(crate) one_password: OnePassword,
     /// Nobody answers.
     is_gone: bool,
     is_late: bool,
@@ -305,6 +312,7 @@ impl Keys {
         let mut app = Keys {
             outside: Box::new(outside),
             status: None,
+            one_password: OnePassword::default(),
             is_gone: false,
             is_late: false,
             refused: None,
@@ -575,6 +583,7 @@ impl Keys {
         }
         self.is_reading = true;
         let (opening, id, apps) = (self.opening, self.lead.clone(), self.shows_apps);
+        let has_1password = self.has_1password();
         let socket = part::socket();
         cx.work(move || {
             let read = part::with_client(socket, |keys| {
@@ -583,7 +592,12 @@ impl Keys {
                     apps: Vec::new(),
                     hints: keys.hints()?,
                     details: None,
+                    one_password: OnePassword::default(),
                 });
+                let state = Request::OnePassword(Asks1Password::State);
+                if has_1password && let Ok(Reply::OnePassword(state)) = keys.ask(&state) {
+                    read.one_password = *state;
+                }
                 // They stay closed for a moment longer after a sign-in, and the rest shows meanwhile.
                 if apps && let Ok(Reply::Rows(rows)) = keys.ask(&Request::Rows { apps: true }) {
                     read.apps = rows;
@@ -609,7 +623,9 @@ impl Keys {
                     apps,
                     hints,
                     details,
+                    one_password,
                 } = *read;
+                self.one_password = one_password;
                 self.remember_places(rows.iter().chain(&apps));
                 (self.rows, self.apps) = (rows, apps);
                 self.look_lines = look_at::lines(&hints);
@@ -686,10 +702,29 @@ impl Keys {
 
     // --- Open and closed ------------------------------------------------------------------------------------------------------
 
+    fn has_1password(&self) -> bool {
+        let standing = self.status.as_ref().map(|status| status.one_password);
+        standing.is_some_and(|standing| standing != Standing::Off)
+    }
+
     fn hear(&mut self, status: Status, cx: &mut Cx<Msg>) {
         let was_open = self.is_open();
+        let before = self.status.as_ref().map(|status| status.one_password);
         self.is_gone = false;
         self.status = Some(status);
+        if was_open && self.is_open() && before != self.status.as_ref().map(|new| new.one_password)
+        {
+            match self.has_1password() {
+                true => own(cx, Request::OnePassword(Asks1Password::State), |answer| {
+                    Own::OnePassword(match answer {
+                        Ok(Reply::OnePassword(state)) => Ok(state),
+                        Ok(_) => Err(Refusal::NotKnown),
+                        Err(why) => Err(why),
+                    })
+                }),
+                false => self.one_password = OnePassword::default(),
+            }
+        }
         match (was_open, self.is_open()) {
             (false, true) => {
                 self.opening += 1;
@@ -726,6 +761,7 @@ impl Keys {
         }
         self.look_lines.clear();
         self.before.clear();
+        self.one_password = OnePassword::default();
         self.has_read = false;
         self.guarded = None;
         self.allowed.clear();
@@ -934,7 +970,7 @@ impl Keys {
         }
 
         let lines = &self.look_lines;
-        let texts = |line: &Line| [line.entries(&self.rows), line.advice().to_owned()];
+        let texts = |line: &Line| [line.entries(&self.rows), line.advice()];
         let has = |line: &Line| {
             let texts = texts(line);
             rows::has_words(&[&texts[0], &texts[1]], find)
@@ -953,6 +989,9 @@ impl Keys {
         self.look_at = chosen.or((!look_rows.is_empty()).then_some(near));
         self.look_rows = look_rows;
         self.look_chosen = self.look_line().cloned();
+        if let Some(editor) = &mut self.editor {
+            editor.goes_to = one_password::words::where_new_goes(&self.one_password);
+        }
     }
 
     /// After every change: the lists, and what the lower half needs.
@@ -1318,6 +1357,7 @@ impl Keys {
             (Does::Words, _) => self.open_part(crate::words::open(), cx),
             (Does::Computers, _) => self.open_part(part::open(Page::Computers), cx),
             (Does::OldPassword, _) => self.open_part(unlock::old(), cx),
+            (Does::OnePassword, _) => self.open_part(part::open(Page::OnePassword), cx),
             (Does::TookIt, Some(id)) => {
                 self.act_with("The new password wasn't taken over.", cx, move |keys| {
                     let new = keys.show(&id, field::NEW_PASSWORD, Reason::Edit)?;
@@ -1597,6 +1637,9 @@ impl Keys {
             ("keys.generator", _) => self.open_part(part::open(Page::Generator), cx),
             ("keys.computers", _) => self.open_part(part::open(Page::Computers), cx),
             ("keys.words", _) => self.open_part(crate::words::open(), cx),
+            ("keys.one-password" | "keys.status.one-password", _) => {
+                self.open_part(part::open(Page::OnePassword), cx);
+            }
             ("keys.leaks", _) => self.open_part(crate::leaks::open(), cx),
             ("keys.put-back", _) => self.open_part(crate::back::open(), cx),
             ("keys.move-in", _) => self.open_part(crate::move_in::open(), cx),
@@ -1691,6 +1734,15 @@ impl Keys {
                 // It has gone, and the list hears that in a moment.
                 _ => {}
             },
+            // Until the next one, it stays as it was.
+            Own::OnePassword(state) => {
+                if let Ok(state) = state
+                    && self.is_open()
+                    && self.has_1password()
+                {
+                    self.one_password = *state;
+                }
+            }
             Own::ToEdit(details) => match details {
                 Ok(details) if self.is_open() => {
                     let editor = Editor::of(&details, cx);
@@ -2011,6 +2063,7 @@ impl App for Keys {
                     self.outside.site(address, cx);
                 }
             }
+            Msg::App(app) => self.outside.start(app, cx),
             Msg::Own(own) => self.mine(own, cx),
         }
         self.settle(cx);

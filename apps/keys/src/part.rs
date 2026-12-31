@@ -31,6 +31,8 @@ pub enum Msg {
     Made(Secret),
     /// See [`site`].
     Site(String),
+    /// See [`app`].
+    App(OtherApp),
     /// What the main window has asked for itself.
     Own(crate::app::Own),
 }
@@ -134,6 +136,20 @@ pub fn go_to(cx: &mut Cx<Msg>, place: Place) {
 /// Opens a page in the browser. If that doesn't work, the main window says why.
 pub fn site(cx: &mut Cx<Msg>, address: &str) {
     cx.sender().send(Msg::Site(address.into()));
+}
+
+/// Another app that a part can open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherApp {
+    /// The app of 1Password, wherever it is from.
+    OnePassword,
+    /// Software, with that app chosen.
+    GetOnePassword,
+}
+
+/// Opens another app. If that doesn't work, the main window says why.
+pub fn app(cx: &mut Cx<Msg>, app: OtherApp) {
+    cx.sender().send(Msg::App(app));
 }
 
 /// Puts a new password into the entry that is being changed. If there is none, a new login begins with it.

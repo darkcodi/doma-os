@@ -13,8 +13,8 @@
 //! ends, everything of it ends: `op`, what `op` has started, and the folder with the sign-in.
 
 use crate::newer::or_newer;
-use crate::{Id, Secret};
-use jiff::Timestamp;
+use crate::{About, Hint, Id, Secret};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
@@ -586,6 +586,8 @@ pub enum Wish {
     Look,
     /// Forgets the sign-in. All entries stay here, and nothing changes at 1Password.
     SignOut,
+    /// The box **Change passwords in 1Password, too**. Only for the way through the app, and [`OnePassword::app`] says how it is.
+    Changes { changes: Changes },
 }
 
 /// How things are with 1Password.
@@ -593,6 +595,8 @@ pub enum Wish {
 #[serde(rename_all = "kebab-case", default)]
 pub struct OnePassword {
     pub now: Now,
+    /// It goes through the app of 1Password. `None` for the other two ways, and then a service account has no email address either.
+    pub app: Option<ByApp>,
     pub address: String,
     pub email: String,
     pub keeps_password: bool,
@@ -606,6 +610,22 @@ pub struct OnePassword {
     /// So many entries are the same on both sides.
     pub same: usize,
     pub stays: Vec<Stay>,
+}
+
+impl OnePassword {
+    /// Whose it is, for people: the name in the app, or an email address.
+    pub fn account(&self) -> &str {
+        match (&self.app, self.email.as_str()) {
+            (Some(app), _) => &app.account,
+            (None, "") => "A service account",
+            (None, email) => email,
+        }
+    }
+
+    /// The vault that gets a login that is new here.
+    pub fn vault_for_new(&self) -> Option<&Vault> {
+        self.vaults.iter().find(|vault| vault.takes_new)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -688,6 +708,9 @@ pub struct Vault {
     /// See [`Wish::LeaveOut`].
     #[serde(default)]
     pub is_left_out: bool,
+    /// 1Password puts a new item into this one if nobody says where, and so does Doma. It is one at most, see [`Write::New`].
+    #[serde(default)]
+    pub takes_new: bool,
 }
 
 /// What the first time will do. Nothing of it has happened yet.
@@ -825,10 +848,156 @@ impl Why {
     }
 }
 
+// ---- To look at ----
+
+/// Something about 1Password that the owner should look at, as [`crate::About::OnePassword`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", remote = "Self")]
+pub enum Matter {
+    /// Why it isn't the same any more, and how many changes from here wait for that.
+    Trouble(Trouble, usize),
+    WantsCode,
+    WantsPassword,
+    /// See [`Now::First`].
+    First,
+    /// The five lists of [`Many`], each entry for itself. They wait for a yes, so nobody can ignore them.
+    DeletedThere,
+    PasswordThere,
+    DeletedHere,
+    PasswordHere,
+    NewHere,
+    Stays(Stay),
+    /// From a newer Doma.
+    Other,
+}
+or_newer!(Matter, Matter::Other);
+
+/// A look this long ago is worth a word, also if nothing waits and it goes on by itself.
+const LONG_AGO: SignedDuration = SignedDuration::from_hours(24);
+
+/// For [`crate::Request::ToLookAt`]. The service and the made-up one share it. **What goes on by itself in a moment isn't in here,** or a
+/// laptop in a train would have something to look at every day.
+pub fn hints(state: &OnePassword, now: Timestamp) -> Vec<Hint> {
+    let whole = |matter| Hint {
+        id: None,
+        about: About::OnePassword(matter),
+    };
+    let mut hints = Vec::new();
+    match &state.now {
+        Now::Trouble(trouble) => {
+            let is_long_ago = state
+                .last
+                .is_none_or(|last| now.duration_since(last) > LONG_AGO);
+            let is_worth_it = match trouble {
+                Trouble::Stopped | Trouble::Faster => false,
+                Trouble::App(AtApp::NotYet | AtApp::WaitsForClick) => false,
+                Trouble::NoNetwork | Trouble::TooMany | Trouble::App(AtApp::HungUp) => {
+                    state.waits > 0 || is_long_ago
+                }
+                _ => true,
+            };
+            if is_worth_it {
+                hints.push(whole(Matter::Trouble(trouble.clone(), state.waits)));
+            }
+        }
+        Now::WantsCode => hints.push(whole(Matter::WantsCode)),
+        Now::WantsPassword => hints.push(whole(Matter::WantsPassword)),
+        Now::First(_) => hints.push(whole(Matter::First)),
+        Now::Asks(many) => {
+            let lists = [
+                (&many.deleted_there, Matter::DeletedThere),
+                (&many.passwords_there, Matter::PasswordThere),
+                (&many.deleted_here, Matter::DeletedHere),
+                (&many.passwords_here, Matter::PasswordHere),
+                (&many.new_here, Matter::NewHere),
+            ];
+            for (ids, matter) in lists {
+                hints.extend(ids.iter().map(|id| Hint {
+                    id: Some(id.clone()),
+                    about: About::OnePassword(matter.clone()),
+                }));
+            }
+        }
+        _ => {}
+    }
+    hints.extend(state.stays.iter().map(|stay| Hint {
+        id: stay.id.clone(),
+        about: About::OnePassword(Matter::Stays(stay.clone())),
+    }));
+    hints
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn what_goes_on_by_itself_is_nothing_to_look_at() {
+        let now: Timestamp = "2026-12-30T14:05:12Z".parse().unwrap();
+        let hours = |hours| Some(now - SignedDuration::from_hours(hours));
+        let state = |trouble, waits, last| OnePassword {
+            now: Now::Trouble(trouble),
+            waits,
+            last,
+            ..OnePassword::default()
+        };
+        let quiet = [
+            state(Trouble::NoNetwork, 0, hours(3)),
+            state(Trouble::Stopped, 3, hours(48)),
+            state(Trouble::App(AtApp::WaitsForClick), 1, None),
+            OnePassword::default(),
+        ];
+        for state in quiet {
+            assert_eq!(hints(&state, now), [], "{:?}", state.now);
+        }
+        let loud = [
+            state(Trouble::NoNetwork, 1, hours(3)),
+            state(Trouble::NoNetwork, 0, hours(25)),
+            state(Trouble::ChangedMore, 0, hours(0)),
+            state(Trouble::App(AtApp::SaidNo), 0, hours(0)),
+        ];
+        for state in loud {
+            let hints = hints(&state, now);
+            assert_eq!(hints.len(), 1, "{:?}", state.now);
+            assert_eq!(hints[0].id, None);
+        }
+        let id = |last: char| Id::parse(&format!("{}{last}", "0".repeat(31))).unwrap();
+        let stay = Stay {
+            id: None,
+            title: "Old".into(),
+            why: Why::OnlyInArchive,
+        };
+        let asks = OnePassword {
+            now: Now::Asks(Many {
+                deleted_there: vec![id('1'), id('2')],
+                new_here: vec![id('3')],
+                ..Many::default()
+            }),
+            stays: vec![stay.clone()],
+            ..OnePassword::default()
+        };
+        let hints = hints(&asks, now);
+        assert_eq!(hints[1].id, Some(id('2')));
+        let last: Vec<&About> = hints[2..].iter().map(|hint| &hint.about).collect();
+        let [new, stays] = [Matter::NewHere, Matter::Stays(stay)].map(About::OnePassword);
+        assert_eq!(last, [&new, &stays]);
+        let text = serde_json::to_string(&hints).unwrap();
+        assert_eq!(serde_json::from_str::<Vec<Hint>>(&text).unwrap(), hints);
+    }
+
+    #[test]
+    fn whose_it_is_has_a_name_in_every_way() {
+        let mut state = OnePassword::default();
+        assert_eq!(state.account(), "A service account");
+        state.email = "sam@example.org".into();
+        assert_eq!(state.account(), "sam@example.org");
+        state.app = Some(ByApp {
+            account: "Sam".into(),
+            changes: Changes::All,
+        });
+        assert_eq!(state.account(), "Sam");
+    }
 
     #[test]
     fn a_number_can_be_nothing_but_letters_and_digits() {

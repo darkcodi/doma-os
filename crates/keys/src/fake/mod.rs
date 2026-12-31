@@ -142,6 +142,8 @@ struct World {
     items: Vec<Item>,
     status: Status,
     hints: Vec<Hint>,
+    /// What the owner wants to hear nothing of, of those that come out of how things are with 1Password.
+    ignored: Vec<Hint>,
     computers: Vec<Computer>,
     asking: Vec<Asking>,
     never: BTreeSet<String>,
@@ -655,6 +657,19 @@ impl World {
             .ok_or(Refusal::NoSuchEntry)
     }
 
+    /// With what 1Password has to do with it: every login of the made-up one is there, and that of the library in a shared vault.
+    fn row(&self, item: &Item) -> Row {
+        let mut row = item.row();
+        let is_there = self.one_password.last.is_some() && row.deleted.is_none();
+        if is_there && row.kind == Kind::Login {
+            row.vault = "Personal".into();
+            if row.title == "Library" {
+                (row.vault, row.shared) = ("Family".into(), "Family".into());
+            }
+        }
+        row
+    }
+
     fn open(&self) -> Result<(), Refusal> {
         self.status.is_open().then_some(()).ok_or(Refusal::Locked)
     }
@@ -771,7 +786,7 @@ impl Core for Fake {
         let items = world.items.iter().filter(|item| item.kind != Kind::App);
         items
             .filter(|item| is_open || covered(item))
-            .map(Item::row)
+            .map(|item| world.row(item))
             .collect()
     }
 
@@ -787,7 +802,11 @@ impl Core for Fake {
     fn details(&self, id: &Id) -> Result<Details, Refusal> {
         let world = self.world();
         world.is_open_for(id)?;
-        world.item(id).map(Item::details)
+        let item = world.item(id)?;
+        Ok(Details {
+            row: world.row(item),
+            ..item.details()
+        })
     }
 
     fn takes(&self, server: &str) -> Option<Id> {
@@ -1013,6 +1032,18 @@ impl Core for Fake {
         }
     }
 
+    /// It looks until somebody wishes for something else, such as `1password same`.
+    fn looks_elsewhere(&self, _: &str) -> bool {
+        use crate::one_password::{Now, Standing};
+        let mut world = self.world();
+        if world.status.one_password == Standing::Same {
+            world.one_password.now = Now::Looks;
+            world.status.one_password = Standing::Looks;
+            world.changed();
+        }
+        world.status.one_password == Standing::Looks
+    }
+
     fn has(&self, id: &Id, field: &str, value: &Secret) -> bool {
         let world = self.world();
         let found = world.item(id).ok().and_then(|item| item.get(field));
@@ -1170,8 +1201,18 @@ impl Core for Fake {
                 let files = files.map(|file| (file.name, Bytes(file.bytes)));
                 return Ok(Reply::Files(Files(files.collect())));
             }
-            Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
-            Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
+            Request::ToLookAt => {
+                let now = world.now();
+                let there = crate::one_password::hints(&world.one_password, now);
+                let there = there
+                    .into_iter()
+                    .filter(|hint| !world.ignored.contains(hint));
+                return Ok(Reply::Hints(there.chain(world.hints.clone()).collect()));
+            }
+            Request::Ignore { hints } => {
+                world.hints.retain(|other| !hints.contains(other));
+                world.ignored.extend(hints);
+            }
             Request::KeepDraft { draft } => {
                 world.draft = draft;
                 world.drafts += 1;

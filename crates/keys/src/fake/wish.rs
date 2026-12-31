@@ -18,11 +18,14 @@ pub const WISHES: &str = "\
   answer ANSWER                          Of the owner to the next question: once, until, no or nobody
   hint WHAT                              still-at-host, not-confirmed, went-back, newer or old-passwords
   list                                   The list at a field of shop.example, at the pointer
+  list-late                              The same while nothing fits and 1Password is asked. Rows come after 2 seconds
   save                                   The balloon after a sign-in at npmjs.com
   passkey WHAT                           The window for a passkey: use, make, has or unlock
   unanswered                             Claude Code wanted to push, and nobody was there
-  1password STATE                        off, fetches, begins, code, password, first, same, looks, asks, no-network, too-many or
-                                         changed-more
+  1password STATE                        off, fetches, begins, code, password, first, same, same-by-app, looks, asks, asks-all,
+                                         asks-new, holds, no-network, too-many, changed-more, another-account, empty, wrong, newer or
+                                         app STATE: not-yet, not-installed, not-open, switched-off, waits-for-click, said-no, ran-out,
+                                         silent, hung-up, no-such-account, in-a-room, stranger, not-understood
   add TITLE                              An entry comes from the other computer";
 
 impl Fake {
@@ -92,6 +95,20 @@ impl Fake {
                     Choice::new(What::Open),
                 ],
             ),
+            ("list-late", _) => {
+                let looks = vec![Choice::new(What::Looks), Choice::new(What::NotNow)];
+                let offer = Offer::new(Place::Pointer, 0, "shop.example", looks);
+                let (keys, number) = (self.clone(), offer.number);
+                self.shows(offer);
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    let shared = Choice {
+                        shared: "Family".into(),
+                        ..Choice::of(What::Login, "everybody")
+                    };
+                    keys.add_rows(number, vec![Choice::of(What::Login, "sam-phone"), shared]);
+                });
+            }
             ("passkey", what) => {
                 let what = match what {
                     "" | "use" => What::Passkey,
@@ -134,10 +151,13 @@ impl Fake {
 
     /// Nobody waits for the answer.
     fn offers(&self, place: Place, site: &str, user: &str, choices: Vec<Choice>) {
-        let offer = Offer {
+        self.shows(Offer {
             user: user.into(),
             ..Offer::new(place, 0, site, choices)
-        };
+        });
+    }
+
+    fn shows(&self, offer: Offer) {
         let keys = self.clone();
         std::thread::spawn(move || {
             // On a virtual screen, the part on the desktop may still be on its way.
