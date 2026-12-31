@@ -358,6 +358,13 @@ impl NewEntry {
         self.with(field::WAS_IN, file)
     }
 
+    /// The files that it was in, see [`field::WAS_IN`].
+    pub fn was_in(&self) -> impl Iterator<Item = &str> {
+        let fields = self.fields.iter();
+        let files = fields.filter(|(name, _)| name.starts_with(field::WAS_IN));
+        files.map(|(_, file)| file.reveal())
+    }
+
     /// Sets a field unless the value is empty. For one that [isn't secret](is_secret).
     pub fn with(self, name: &str, value: &str) -> NewEntry {
         self.with_secret(name, Secret::new(value))

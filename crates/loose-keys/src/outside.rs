@@ -60,6 +60,8 @@ pub trait Vault: Send {
     fn compare(&mut self, entry: &Entry) -> Result<Compared, Trouble>;
     /// Keeps an entry. The same purpose and the same values again are the same entry, so a move that was stopped can be done again.
     fn keep(&mut self, entry: &Entry) -> Result<(), Trouble>;
+    /// Its file doesn't have it any more. `doma hit` counts from here.
+    fn left_file(&mut self, entry: &Entry) -> Result<(), Trouble>;
 }
 
 /// Protected files.

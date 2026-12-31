@@ -225,11 +225,12 @@ impl Plan {
     ) -> Result<Moved, Failed> {
         let mut may_go = true;
         let mut titles = Vec::new();
+        let mut was_in = Vec::new();
         for entry in &self.entries {
             let title = entry.plain(field::TITLE);
             match keys.keep(entry.clone(), replaces) {
                 Err(Refusal::OtherValue(_)) => return Err(Failed::OtherValue(title.into())),
-                kept => drop(kept?),
+                kept => was_in.push((kept?.id, entry)),
             }
             if !goes_on() {
                 return Err(Failed::Stopped);
@@ -261,6 +262,12 @@ impl Plan {
             self.change_files(titles.first().map_or("", String::as_str), goes_on)?;
             if let Some((program, account)) = &self.signs_out {
                 stays_in_the_keyring = !gh::sign_out(program, account, &self.changes);
+            }
+            for (id, entry) in &was_in {
+                for file in entry.was_in() {
+                    // A program may not say it. Then `doma hit` finds out later, and counts the days until that.
+                    let _ = keys.left_file(Some(id), file);
+                }
             }
         }
         Ok(Moved {

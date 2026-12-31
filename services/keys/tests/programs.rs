@@ -8,8 +8,11 @@ use doma_guard::Answer;
 use doma_key_programs::github::{self, Way};
 use doma_key_programs::moving::{Failed, Places, Which, back, env, gh};
 use doma_key_programs::run::{From, gather};
-use doma_keys::{Asker, Client, Core, Refusal, Reply, Request, Role, State, door, github as rules};
+use doma_keys::{
+    Asker, Client, Core, Refusal, Reply, Request, Role, Secret, State, WasIn, door, github as rules,
+};
 use doma_keys_service::service::Service;
+use jiff::Timestamp;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener};
@@ -109,6 +112,7 @@ fn a_token_moves_in_and_gh_goes_on_without_it() {
         .map(|was| was.file.as_str())
         .collect();
     assert_eq!(was_in, ["~/.config/gh/hosts.yml"]);
+    assert!(names[0].was_in[0].still, "it is in both places");
 
     // The rest is as if they were.
     let (address, seen) = made_up_github();
@@ -156,6 +160,72 @@ fn a_token_moves_in_and_gh_goes_on_without_it() {
     owner.service.lock();
     assert!(say("DELETE /repos/sam/shop").contains("Doma Keys is locked."));
     owner.pc.never_shows("gho_madeup_12345");
+}
+
+/// A bad package in the days between the move and the 24 words could read the file. So `doma hit` counts from the moment when it was gone.
+#[test]
+fn a_key_counts_as_moved_when_it_has_left_its_file_and_not_when_doma_keys_has_it() {
+    let owner = Owner::new();
+    let text = "KEY=sk_madeup_12345\n";
+    let (tray, shop) = (owner.at("tray/.env"), owner.at("shop/.env"));
+    for file in [&tray, &shop] {
+        fs::create_dir(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let mut finder = owner.client(Role::Finder);
+    let mut moves = |file: &Path| {
+        let plan = env(&owner.places, file, Which::All).unwrap();
+        plan.run(&mut finder, false).unwrap()
+    };
+    let was_in = |service: &Arc<Service>| -> Vec<WasIn> {
+        let rows = service.rows().into_iter();
+        let mut all: Vec<WasIn> = rows.flat_map(|row| row.was_in).collect();
+        all.sort_by(|a, b| b.file.cmp(&a.file));
+        all
+    };
+    assert!(moves(&tray).waits_for_words && moves(&shop).waits_for_words);
+    let before = Timestamp::now();
+    let all = was_in(&owner.service);
+    let files: Vec<&str> = all.iter().map(|was| was.file.as_str()).collect();
+    assert_eq!(files, ["~/tray/.env", "~/shop/.env"]);
+    assert!(all.iter().all(|was| was.still && was.until >= before));
+
+    // Three days later the owner types the words, and moves one of them again.
+    let words = Secret::from(doma_vault::RecoveryKey::generate().words());
+    ask(&owner.service, Role::Window, Request::Words { words }).unwrap();
+    let typed = Timestamp::now();
+    assert!(!moves(&tray).waits_for_words);
+    assert!(!fs::read_to_string(&tray).unwrap().contains("madeup"));
+    let after = Timestamp::now();
+    // Also after a restart of the service.
+    owner.service.lock();
+    assert_eq!(sign_in(&owner.service, "amber"), State::Open);
+    let all = was_in(&owner.service);
+    assert!(!all[0].still && all[1].still, "{all:?}");
+    assert!((typed..=after).contains(&all[0].until), "{all:?}");
+
+    // A bad package could say that a key was gone before it came.
+    let gone = Request::LeftFile {
+        id: None,
+        file: "~/shop/.env".into(),
+    };
+    let mut program = owner.client(Role::Program);
+    assert_eq!(program.ask(&gone), Err(Refusal::NotForYou));
+    assert!(was_in(&owner.service)[1].still);
+    // The owner has deleted it by hand, and `doma hit` has seen that.
+    let mut typed = owner.client(Role::Typed);
+    typed.left_file(None, "~/shop/.env").unwrap();
+    typed.left_file(None, "~/nothing/.env").unwrap();
+    let again = was_in(&owner.service);
+    assert_eq!(again.len(), 2);
+    assert_eq!(again[0], all[0], "that one was gone before");
+    assert!(!again[1].still && again[1].until >= after);
+
+    // It is there again with a key, so it counts again.
+    fs::write(&tray, text).unwrap();
+    let plan = env(&owner.places, &tray, Which::All).unwrap();
+    finder.keep(plan.entries()[0].clone(), false).unwrap();
+    assert!(was_in(&owner.service)[0].still);
 }
 
 #[test]

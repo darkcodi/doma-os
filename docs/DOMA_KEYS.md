@@ -314,7 +314,7 @@ Everything is in `/var/lib/doma-keys`, which only this user can open. It is kept
 | `computer`, `trusts`, `vault-key`, `seen` | The key of this computer from `crates/secrets`, whose keys it trusts, V with its generation, and which set it has seen last. All sealed with P. `vault-key` is a list: an earlier V stays in it until the last file under it is sealed anew. So a power cut or a full disk in the middle of a removal closes nothing. The first three are there twice. If `seen` is damaged, the next set counts like the first one |
 | `set/` | The same files as in the repository, without the mark. `set/found` is the set of other computers, before this one belongs to them. `set/newer/` has what a newer Doma has written |
 | `apps/<32 digits>` | A password of an app, sealed with A |
-| `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
+| `here.sealed` | What stays on this computer: last uses, which key a server takes, sites that shouldn't be saved, hints that were ignored, which files the keys were in and until when, when this computer first saw that something is deleted, and what somebody has half typed. Sealed with P. Uses while it is locked get in there afterwards |
 | `one-password.sealed` | Which way leads to 1Password, with the sign-in if there is one. Sealed with P, and it never leaves this computer |
 | `one-password-known.sealed` | Which version of each item is here, which vaults stay away, and that you have said **Start**. The same. If it is lost, the next look reads everything once more and asks once more |
 | `check` | Nothing, sealed with M. It tells whether a key is the right one, such as the one that systemd has kept |
@@ -642,7 +642,7 @@ We know of these, and they are open:
 - **Another website for a login comes from 1Password without a question,** also if its password stays the same. Then that site is offered the password.
 - **Hundreds of false questions hide a real one** under **Computers…**. Whoever can write to your repository can put them there. The 24 words let a new computer in without a question.
 - **Control Panel has Copy to clipboard at the words of a recovery key.** They can open everything here later, and in a password manager on the phone they are only as safe as that is. The window of Doma Keys has no such button.
-- **The days between a move and its file:** `doma hit` counts a key as moved from the moment when Doma Keys has it. If the file only went later, after the 24 words, it says nothing about the days between.
+- **A key out of the middle of a text,** such as a note of yours: `doma hit` doesn't know that it was in there. It only counts files that a program keeps its keys in, and those that an entry can go back to.
 
 ## At rest
 

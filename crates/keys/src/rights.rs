@@ -294,6 +294,8 @@ pub fn may(role: Role, request: &Request) -> May {
         },
         // For everybody else it would be a way to try passwords.
         Request::Compare { .. } => only(&[Window, Finder]),
+        // A bad package could otherwise say that a key was gone before it came.
+        Request::LeftFile { .. } => only(&[Window, Finder, Typed]),
         // Not for the passwords of apps.
         Request::Rows { apps: false } => only(&[Window, Search]),
         // The window runs as the owner. So what gives away everything, or lets somebody in for good, is asked where no program can reach.

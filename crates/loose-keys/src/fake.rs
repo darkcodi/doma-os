@@ -163,6 +163,8 @@ pub fn put(home: &Path, path: &str, text: &str) -> io::Result<()> {
 #[derive(Debug, Default)]
 pub struct Inside {
     pub entries: Vec<Entry>,
+    /// The files of entries that have left them.
+    pub left: Vec<String>,
     pub is_locked: bool,
     /// It keeps something else than it was given.
     pub is_broken: bool,
@@ -207,6 +209,11 @@ impl Vault for Fake {
             has_other: own.iter().any(is_other),
             file_may_go: is_same && !inside.waits_for_words,
         })
+    }
+
+    fn left_file(&mut self, entry: &Entry) -> Result<(), Trouble> {
+        self.0.lock().unwrap().left.push(entry.was_in.clone());
+        Ok(())
     }
 
     fn keep(&mut self, entry: &Entry) -> Result<(), Trouble> {

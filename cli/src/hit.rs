@@ -119,7 +119,9 @@ fn entry(id: &str, list: &mut Option<List>) -> Result<Arc<doma_known_holes::Entr
 pub fn run(args: &Args) -> Result<Said> {
     let asked = packages(&args.names)?;
     let places = Places::here().ok_or_else(|| Error::failed("You have no home folder."))?;
-    let answers = hit::look(&asked, &places, &Log::read(&places.home));
+    let log = Log::read(&places.home);
+    let answers = hit::look(&asked, &places, &log);
+    log.tell_what_left();
     let screen = std::io::stdout();
     let color = screen.is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let mut text = text(&answers, args.all, color, &places);
@@ -189,11 +191,32 @@ impl Log {
                 moved.push(Moved {
                     name: in_doma_keys(&name.title),
                     file: home.join(file),
-                    until: was.until,
+                    // While the screen is locked, this comes from the moment of the lock.
+                    until: if was.still {
+                        Timestamp::now()
+                    } else {
+                        was.until
+                    },
                 });
             }
         }
         moved
+    }
+
+    /// If a key has left its file by hand, nobody has said when. Then it counted until now, and the next time it counts until today.
+    fn tell_what_left(&self) {
+        if !self.moved.is_empty()
+            && let Ok(mut keys) = doma_keys::Client::connect()
+        {
+            let may_open = |short: &str| self.is_open(short);
+            doma_loose_keys::vault::tell_what_left(&mut keys, &self.home, may_open);
+        }
+    }
+
+    /// Whether looking into this file asks nobody.
+    fn is_open(&self, short: &str) -> bool {
+        let thing = self.protected.rules.thing_of(&format!("~/{short}"));
+        !self.protected.on || thing.is_none()
     }
 }
 
@@ -241,12 +264,8 @@ impl Keys for Log {
             return mover::gh_is(&places) == moving::Uses::DomaKeys;
         }
         let short = file.strip_prefix(&self.home).ok().and_then(Path::to_str);
-        let is_open = |short: &str| {
-            let thing = self.protected.rules.thing_of(&format!("~/{short}"));
-            !self.protected.on || thing.is_none()
-        };
         short.is_some_and(|short| {
-            is_open(short) && doma_loose_keys::look::is_empty(&self.home, short)
+            self.is_open(short) && doma_loose_keys::look::is_empty(&self.home, short)
         })
     }
 

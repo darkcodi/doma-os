@@ -256,6 +256,7 @@ fn no_key_leaves_its_file_before_the_24_words_are_typed() {
     };
     for (path, what) in &keys {
         assert!(go(path, what).waits_for_words, "{path}");
+        assert!(home.vault.0.lock().unwrap().left.is_empty(), "{path}");
     }
     assert_eq!(home.files(), before);
     // They are in Doma Keys already, and the list still has them.
@@ -264,6 +265,18 @@ fn no_key_leaves_its_file_before_the_24_words_are_typed() {
     home.vault.0.lock().unwrap().waits_for_words = false;
     for (path, what) in &keys {
         assert!(!go(path, what).waits_for_words, "{path}");
+        // `doma hit` counts from here.
+        let left = std::mem::take(&mut home.vault.0.lock().unwrap().left);
+        let entries = home.vault.entries();
+        let has_file = entries
+            .iter()
+            .any(|entry| entry.was_in == format!("~/{path}"));
+        assert_eq!(
+            left.contains(&format!("~/{path}")),
+            has_file,
+            "{path}: {left:?}"
+        );
+        assert!(left.iter().all(|file| !file.is_empty()));
     }
     assert_eq!(home.vault.entries().len(), there);
     assert_ne!(home.files(), before);

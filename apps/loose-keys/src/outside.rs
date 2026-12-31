@@ -8,7 +8,7 @@ use doma_keys::window::{APP as KEYS, Page, Place};
 use doma_loose_keys::look::{Where, check};
 use doma_loose_keys::moving::{Failed, Move};
 use doma_loose_keys::outside::{Guard, Trouble, Vault as _};
-use doma_loose_keys::vault::DomaKeys;
+use doma_loose_keys::vault::{DomaKeys, tell_what_left};
 use doma_loose_keys::way::{self, Mover};
 use doma_loose_keys::{Key, Limits, List, Way, look};
 use doma_profile::{Change, Computers, Setup};
@@ -370,6 +370,10 @@ impl Inner {
             List::change(&self.state, |list| list.tell(&keys))?;
             Ok(keys)
         });
+        if let Ok(mut keys) = self.vault.connect() {
+            // What is protected stays shut, so only a file that is gone counts here.
+            tell_what_left(&mut keys, &self.home, |_| false);
+        }
         let can = Can {
             vault: self.vault.clone().is_open(),
             gh: self.places.socket.exists(),

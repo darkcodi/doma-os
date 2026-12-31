@@ -526,3 +526,35 @@ fn a_project_goes_on_after_its_env_file_has_moved() {
         "~/tray/.env"
     );
 }
+
+/// Somebody has deleted a file by hand after its key moved. Nobody has said when, so `doma hit` counts until now, and notes it for the next time.
+#[test]
+fn doma_hit_notes_what_has_left_its_file() {
+    for (role, is_noted) in [(Role::Typed, true), (Role::Program, false)] {
+        let world = World::new(role);
+        let still = |folder: &str| {
+            let rows = world.keys.rows().into_iter();
+            let mut files = rows.flat_map(|row| row.was_in);
+            let file = format!("~/{folder}/.env");
+            files.find(|was| was.file == file).unwrap().still
+        };
+        for folder in ["tray", "shop-two"] {
+            let value = ("KEY".to_owned(), "sk_madeup_12345".into());
+            let place = format!("~/{folder}");
+            let entry = NewEntry::project(folder, &place, [value]);
+            world.keys.add(entry.moved_from(&format!("{place}/.env")));
+        }
+        world.write("shop-two/.env", "KEY=sk_madeup_12345\n");
+        assert!(still("tray") && still("shop-two"));
+        let mut hit = Command::new(env!("CARGO_BIN_EXE_doma"));
+        hit.args(["hit", "made-up-crate@1.2.3"])
+            .env("HOME", world.at(""))
+            .env("DOMA_KEYS", world.at("keys"))
+            // Nobody waits for a guard that isn't there.
+            .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
+            .stdin(Stdio::null());
+        said(&hit.output().unwrap());
+        assert_eq!(!still("tray"), is_noted);
+        assert!(still("shop-two"), "the key is still in there");
+    }
+}

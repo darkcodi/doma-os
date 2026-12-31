@@ -4,7 +4,9 @@ use crate::helpers::{Given, Gives};
 use crate::outside::{Compared, Entry, Sort, Trouble, Vault};
 use doma_key_programs::keys::tidy;
 use doma_keys::{Client, Find, Kind, NewEntry, Refusal, Wants, field};
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 
 /// How to reach it. It ends a connection that is quiet for long, so each question has one of its own.
 #[derive(Debug, Clone, Default)]
@@ -107,6 +109,35 @@ impl Vault for DomaKeys {
     fn keep(&mut self, entry: &Entry) -> Result<(), Trouble> {
         self.connect()?.keep(for_keys(entry)?, false)?;
         Ok(())
+    }
+
+    fn left_file(&mut self, entry: &Entry) -> Result<(), Trouble> {
+        let mut keys = self.connect()?;
+        if let Some(id) = keys.compare(for_keys(entry)?)?.id {
+            keys.left_file(Some(&id), &entry.was_in)?;
+        }
+        Ok(())
+    }
+}
+
+/// Tells Doma Keys what has left its file without a word: somebody has taken it out by hand, or a program has moved it. Nobody knows since when, so it
+/// counts until now. `may_open` keeps this from opening a protected file.
+pub fn tell_what_left(keys: &mut Client, home: &Path, may_open: impl Fn(&str) -> bool) {
+    let names = keys.names().unwrap_or_default();
+    let files = names.iter().flat_map(|name| &name.was_in);
+    let files: BTreeSet<&str> = files
+        .filter(|was| was.still)
+        .filter_map(|was| was.file.strip_prefix("~/"))
+        .collect();
+    for file in files {
+        let is_gone = match home.join(file).symlink_metadata() {
+            Err(why) => why.kind() == ErrorKind::NotFound,
+            Ok(_) => may_open(file) && crate::look::is_empty(home, file),
+        };
+        if is_gone {
+            // Only the owner's own `doma` and the windows may say it.
+            let _ = keys.left_file(None, &format!("~/{file}"));
+        }
     }
 }
 

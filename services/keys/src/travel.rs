@@ -326,6 +326,11 @@ pub fn tidy(open: &mut Open, now: u64) {
         }
     }
     open.here.deleted = seen;
+    let vault = &open.vault;
+    open.here.was_in.retain(|id, _| {
+        let entry = Id::parse(id).and_then(|id| vault.get(&crate::core::path(&id)));
+        entry.is_some_and(|entry| !entry.is_erased())
+    });
 }
 
 const OTHER_CODE: &str = "This computer doesn't ask any more, or its code is another one now.";

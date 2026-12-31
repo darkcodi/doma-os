@@ -113,6 +113,15 @@ pub enum Request {
     ForgetEarlier {
         id: Id,
     },
+    /// What this entry has isn't in this file of this computer any more, such as `~/.ssh/id_ed25519`. `doma hit` counts from here, so **say it after
+    /// the file has changed,** and not before. A program can't, because a bad one would hide what it could read.
+    ///
+    /// Without an `id`, no entry is in there any more: somebody has taken the file away by hand.
+    LeftFile {
+        #[serde(default)]
+        id: Option<Id>,
+        file: String,
+    },
     /// [`Reply::Hints`]
     ToLookAt,
     /// Doesn't show these again until something about their entry changes. Many at once, because a lost computer knew hundreds.
@@ -524,7 +533,11 @@ pub struct Name {
 pub struct WasIn {
     /// `~/.cargo/credentials.toml`
     pub file: String,
+    /// When it has left that file. That can be long after Doma Keys had it, because the file stays until the 24 words are typed.
     pub until: Timestamp,
+    /// Nobody has said yet that it has left the file, see [`Request::LeftFile`]. `until` is now then.
+    #[serde(default)]
+    pub still: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
