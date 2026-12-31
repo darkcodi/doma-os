@@ -246,6 +246,11 @@ fn escape(words: &[String]) {
     let services = services.into_iter().filter(|path| Path::new(path).exists());
     say("services", services.collect::<Vec<_>>().join(","));
     say("socket-outside", result(UnixStream::connect(socket)));
+    // Only a Firefox has the way to Doma Keys, and nobody the one of the owner.
+    for name in ["firefox/socket", "owner", "ssh", "gh"] {
+        let socket = format!("/run/doma-keys/{name}");
+        say(&format!("keys-{name}"), result(UnixStream::connect(socket)));
+    }
     say(
         "port-outside",
         result(std::net::TcpStream::connect((

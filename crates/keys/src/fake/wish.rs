@@ -128,7 +128,14 @@ impl Fake {
             ..Offer::new(place, 0, site, choices)
         };
         let keys = self.clone();
-        std::thread::spawn(move || keys.offer(offer));
+        std::thread::spawn(move || {
+            // On a virtual screen, the part on the desktop may still be on its way.
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while keys.world().desk.is_none() && std::time::Instant::now() < end {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            keys.offer(offer)
+        });
     }
 }
 

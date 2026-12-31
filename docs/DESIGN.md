@@ -149,6 +149,18 @@ When a program wants to run something as root, a window asks first. What you typ
 - **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
 - **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
 - **A key from Doma Keys, a project that starts something and a key in a commit** ask in a window of the same kind.
+### A passkey
+
+When a website wants a [passkey](DOMA_KEYS.md#passkeys) from Doma Keys, or wants to make one, this window opens in front of Firefox.
+
+<img src="images/passkey.png" width="438" alt="The window Passkey: Make a passkey for shop.example? Below are the account sam@example.org and the buttons Make passkey, Use a security key and Cancel">
+
+- **The bold sentence has the site,** as Firefox says it: *Sign in at shop.example?*, *Which passkey for shop.example?*, *Make a passkey for shop.example?* Only the name of the account comes from the page.
+- **Several accounts** are a list, the last used one first. A double-click signs in.
+- **It is an ordinary window,** so you can look at another one before you answer. In the first moment nothing in it can be clicked. `Return` is the first button, and `Esc` and the × are a no.
+- **It closes by itself** when the page doesn't wait any more, and after 2 minutes.
+- **While Doma Keys is locked,** it has **Unlock Doma Keys...** After that, it comes back with your accounts.
+
 ### A key in a push
 
 When a `git push` or **Push** in [Your changes](#your-changes) would take [a key or a password](SECURITY.md#keys-in-a-push) along, it waits, and Doma asks.
