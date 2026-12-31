@@ -138,17 +138,24 @@ impl LeftOut {
                 is(many), it(many), it(many)
             ));
         }
-        for has_copy in [true, false] {
-            if let Some((names, many)) = of(&self.sealed, has_copy) {
-                let what = match has_copy {
-                    true => format!("changes to {} stay out of your repository", it(many)),
-                    false => "no copy goes into your repository".into(),
-                };
-                all.push(format!(
-                    "{names} {} protected, so {what}. To include {}, turn Encrypted off and on again for {} in Explorer.",
-                    is(many), it(many), it(many)
-                ));
-            }
+        // Nobody may take that copy for a backup of what is here now.
+        if let Some((names, many)) = of(&self.sealed, true) {
+            all.push(format!(
+                "{names} {} protected now, so the encrypted {} in your repository no longer {} {} and {} out of date. To update {}, turn Encrypted off and on again for {} in Explorer.",
+                is(many),
+                if many { "copies" } else { "copy" },
+                if many { "follow" } else { "follows" },
+                it(many),
+                is(many),
+                it(many),
+                it(many)
+            ));
+        }
+        if let Some((names, many)) = of(&self.sealed, false) {
+            all.push(format!(
+                "{names} {} protected, so no copy goes into your repository. To include {}, turn Encrypted off and on again for {} in Explorer.",
+                is(many), it(many), it(many)
+            ));
         }
         if let Some((names, many)) = LeftOut::names(self.not_here.iter()) {
             all.push(format!(
@@ -1015,7 +1022,7 @@ mod tests {
         assert_eq!(
             left.sentences()[1..],
             [
-                "~/.ssh/a and 2 more are protected, so changes to them stay out of your repository. To include them, turn Encrypted off and on again for them in Explorer.",
+                "~/.ssh/a and 2 more are protected now, so the encrypted copies in your repository no longer follow them and are out of date. To update them, turn Encrypted off and on again for them in Explorer.",
                 "~/.netrc from your repository isn't here. It is protected, and Doma writes nothing there without you."
             ]
         );

@@ -76,7 +76,21 @@ Doma has to be sure that it is the real `ssh`, and that nothing else runs in it.
 
 **What you delete in Explorer stays protected in the Trash,** with the same list, until you empty it or put it back. That also goes for a protected folder in the one that you have deleted, and for the Trash of a drive, however often you take that out.
 
-**When you include a protected file in your profile,** Explorer has already ticked that it is encrypted. Otherwise a copy lies in `~/.config/doma`, where every program can read it, and in your repository.
+## In your repository
+
+A [file that you include](PROFILES.md#files-in-your-repository) is copied into `~/.config/doma`, where every program can read it, and into your repository. Doma does that by itself, and what it copies stands in your profile, which every program can edit. So for protected files, a line in the profile isn't enough:
+
+**After your click, a program that reads the key of this computer can open the encrypted copy.** That key lies in `~/.local/state/doma`, and every program of yours can read it. So encryption keeps out whoever has only your repository, and no program on this computer. If that is too many, leave the file out. SSH keys and tokens are better in [Doma Keys](DOMA_KEYS.md).
+
+- **Only an encrypted copy, and only after your click.** Choose **Include in repository** for the file or the protected folder in Explorer. **Encrypted** is ticked already. Without encryption, nothing is copied. A line that somebody has written into the profile copies nothing, and `doma include` in a terminal only writes such a line.
+- **An entry for a folder around it leaves it out.** With `~/.config` in your repository, everything in there comes along except `~/.config/gh` and the other protected folders. Each of those needs a click of its own. What is open to everybody, such as `~/.ssh/config`, is copied as before.
+- **Your changes says what stays out,** in one sentence with the way to change that.
+- **Nothing from the repository is written into a protected folder without you.** There are four ways: getting your setup back, your recovery key, **Get changes** in Your changes, which names each protected file before you click, and **Earlier versions** in Explorer. **Undo** in Your changes also works for a file that you have included with a click. A program that asks for the same gets a no, and changes that come by themselves wait for you.
+- **What the repository has at the first look counts as yours.** That look is right after the installation, or after the update that brings this, and there is one on each computer. Your recovery key opens those files later, and none that somebody has added since.
+- **Links, second names and the Trash change nothing.** What counts is where a file really is.
+- **A protected file can't be your wallpaper, a sound, a certificate or your photo,** because its copy would lie in the profile without encryption. Copy it to another folder in Explorer first.
+
+**After the update to 0.3.0,** encrypted copies that you had before stay in your repository as they are, and a new computer gets them back. They don't follow the file any more until you turn **Encrypted** off and on again for it in Explorer, once on each computer. Your changes says so as soon as the file is another one than its copy. A copy without encryption from before stays, too, until you take it out or turn on **Encrypted**. Earlier versions of your repository keep it in any case.
 
 ## In your profile
 
@@ -152,7 +166,7 @@ flowchart LR
 | `apps/notifications`, `apps/question`, `apps/events` | The balloon, the question and the list of refusals |
 | `apps/taskbar` | Wakes the program with the balloons, which ends when nothing is on the screen. It only says that there is something new |
 | `services/portal` | Tells the guard which files were picked in the file dialog |
-| `services/profile-service` | Keeps the profile and the guard at the same list |
+| `services/profile-service` | Keeps the profile and the guard at the same list, and [asks before it copies a file](#in-your-repository) |
 
 ## Which program it is
 
@@ -207,6 +221,7 @@ The home of Firefox in its room belongs to Firefox as a whole. Programs in a roo
 - **`settle` brings the profile and this list together.** The guard keeps what the profile said the last time, and only what has changed in there since is a wish (`Rules::wishes_of`). So a profile that hasn't heard of a click yet takes nothing back. Steps that open nothing count at once. All others wait for one question, and `settle` itself never does, so nothing at the sign-in hangs on it.
 - **What opens something counts as a wish only if the profile service saw it happen,** with **Get changes** or by hand. What it finds when it starts can come from a crash or from an older Doma. Then the list here goes back into the profile. Only a new installation asks about what it finds.
 - **If nobody answers,** the profile stays as it is. The guard remembers what it said, and asks again at the next sign-in.
+- **`include` is what the guard remembers for the profile service,** and only that one may call it: which protected files the owner has included with a click, and which files from the repository may still come. It is in `included.json` beside the list, because an older guard would write the list without it. `services/profile-service/src/held.rs` goes by it. If nobody answers, the usual six and what `protected-files.toml` adds are protected, and nothing goes in.
 - **`allow` always asks,** whoever calls it. The window belongs to a user of its own, and takes only a real keyboard and mouse.
 - **Every file of the guard is written anew, synced and renamed.** If the disk is full, a click counts until the next start, and the window says so. A `files.json` that can't be read is put aside, and the list comes from the profile. The log may fail, and nothing else ends with it.
 - **Everything here can be called by a bad program,** as often as it likes. So nothing in it may panic, wait without a limit or grow without one, and a test tries that.
