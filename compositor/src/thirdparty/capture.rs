@@ -39,7 +39,7 @@ use smithay::{
 };
 
 use crate::{
-    clients::is_part,
+    clients::{is_part, may_look},
     desktop::is_ask,
     picture::{Picture, PictureError},
     scene::{Item, View},
@@ -84,10 +84,10 @@ pub struct Capture {
 impl Capture {
     pub(super) fn new(display: &DisplayHandle) -> Self {
         Capture {
-            list: ForeignToplevelListState::new_with_filter::<State>(display, is_part),
-            outputs: OutputCaptureSourceState::new_with_filter::<State, _>(display, is_part),
-            windows: ToplevelCaptureSourceState::new_with_filter::<State, _>(display, is_part),
-            copies: ImageCopyCaptureState::new_with_filter::<State, _>(display, is_part),
+            list: ForeignToplevelListState::new_with_filter::<State>(display, may_look),
+            outputs: OutputCaptureSourceState::new_with_filter::<State, _>(display, may_look),
+            windows: ToplevelCaptureSourceState::new_with_filter::<State, _>(display, may_look),
+            copies: ImageCopyCaptureState::new_with_filter::<State, _>(display, may_look),
             listed: Vec::new(),
             shares: Vec::new(),
         }

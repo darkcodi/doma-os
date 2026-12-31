@@ -184,6 +184,21 @@ pub fn decline(here: Here, computer: &str, code: &str) -> Result<Renewed> {
     secrets.decline(&request).map_err(failure)
 }
 
+/// The 24 words that a window sends. Over the bus comes only where it says them, because every program of the owner hears what goes over that
+/// bus. **Whoever has them opens everything,** so a crash leaves no copy of this program from now on.
+pub fn read_words(from: OwnedFd) -> Result<Zeroizing<Vec<u8>>> {
+    use rustix::process::{Resource, Rlimit, setrlimit};
+    let quietly = Rlimit {
+        current: Some(1),
+        maximum: Some(1),
+    };
+    if let Err(error) = setrlimit(Resource::Core, quietly) {
+        tracing::warn!("A crash would leave a copy of the words: {error}");
+    }
+    doma_keys::aside::hear(read(from)?)
+        .map_err(|error| Failure::refused(format!("The words didn't arrive: {error}.")))
+}
+
 fn recovery_key(words: &[u8]) -> Result<RecoveryKey> {
     let words = std::str::from_utf8(words);
     let words = words.map_err(|_| Failure::refused("That isn't a recovery key."))?;

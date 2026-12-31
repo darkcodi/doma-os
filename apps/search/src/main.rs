@@ -6,6 +6,9 @@ use doma_search::sum::Notation;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // It knows the names of all entries of Doma Keys. A program of the owner could bring a desktop of its own that types here by itself, and read
+    // them all.
+    doma_toolkit::only_on_the_real_desktop();
     doma_toolkit::run(APP, |start, cx| {
         Search::new(Live::new(), Notation::here(), &start, cx)
     })

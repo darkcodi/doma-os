@@ -8,6 +8,7 @@ fn main() -> ExitCode {
         eprintln!("Cargo starts this program by itself, such as with “cargo publish”.");
         return ExitCode::from(2);
     }
+    doma_key_programs::keep_out();
     let done = doma_key_programs::cargo::answer(
         stdin().lock(),
         stdout().lock(),

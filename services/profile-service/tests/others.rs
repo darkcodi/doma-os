@@ -387,6 +387,27 @@ fn my_own_setup_on_another_build_changes_one_line() {
     use_here::same_desktop(&snapshot, &me.present()).unwrap();
 }
 
+/// Whoever listens on the bus gets a copy of what goes over it, so the window says the words somewhere else.
+#[test]
+fn the_words_come_aside_and_a_crash_saves_none() {
+    use rustix::process::{Resource, getrlimit};
+    use std::io::Write;
+    let over_the_bus = |text: &str| {
+        let (reader, mut writer) = std::io::pipe().unwrap();
+        writer.write_all(text.as_bytes()).unwrap();
+        drop(writer);
+        secrets::read_words(reader.into())
+    };
+    let words = doma_secrets::RecoveryKey::generate().words();
+    let place = doma_keys::aside::offer(words.clone(), |_| true).unwrap();
+    assert_eq!(*over_the_bus(&place).unwrap(), words.as_bytes());
+    assert_eq!(getrlimit(Resource::Core).maximum, Some(1));
+    // A window from before the update has them in there. And this one has closed.
+    assert_eq!(*over_the_bus(&words).unwrap(), words.as_bytes());
+    let gone = over_the_bus(&place).unwrap_err().to_string();
+    assert!(gone.starts_with("The words didn't arrive"), "{gone}");
+}
+
 #[test]
 fn recovery_key_id_follows_the_key_even_before_there_are_files() {
     let desktop = mine();

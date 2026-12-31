@@ -137,10 +137,31 @@ static ONLY_IN_THE_SESSION: AtomicBool = AtomicBool::new(false);
 ///
 /// Where the program itself isn't a part of an installed system, as on a virtual screen, there is nothing to compare with.
 pub fn only_in_the_session() {
-    ONLY_IN_THE_SESSION.store(true, Ordering::Relaxed);
+    only_on_the_real_desktop();
     let hidden = rustix::process::DumpableBehavior::NotDumpable;
     if let Err(error) = rustix::process::set_dumpable_behavior(hidden) {
         tracing::warn!("Other programs can look into this one: {error}");
+    }
+}
+
+/// The same for a program that only knows names which nobody else may hear, such as Search. The rest of the desktop still sees which program it
+/// is: the compositor takes a choice in a window only from the real Search.
+pub fn only_on_the_real_desktop() {
+    ONLY_IN_THE_SESSION.store(true, Ordering::Relaxed);
+    leaves_no_copy();
+}
+
+/// For a program with something secret in it: from now on, a crash leaves no copy of its memory. Every program of the owner could make it crash, and read
+/// what systemd keeps of it.
+pub fn leaves_no_copy() {
+    use rustix::process::{Resource, Rlimit};
+    // With 0, systemd would hear of it all the same.
+    let quietly = Rlimit {
+        current: Some(1),
+        maximum: Some(1),
+    };
+    if let Err(error) = rustix::process::setrlimit(Resource::Core, quietly) {
+        tracing::warn!("A crash would leave a copy of this program: {error}");
     }
 }
 
@@ -764,6 +785,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn whoever_only_belongs_to_the_real_desktop_leaves_no_copy_of_its_memory() {
+        use rustix::process::{DumpableBehavior, Resource, dumpable_behavior, getrlimit};
+        only_on_the_real_desktop();
+        // The limit goes up for nobody again, and 1 is the one with which the kernel tells nobody.
+        let limit = getrlimit(Resource::Core);
+        assert_eq!((limit.current, limit.maximum), (Some(1), Some(1)));
+        // The compositor still sees which program it is.
+        assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::Dumpable);
+    }
 
     #[test]
     fn state_is_written_whole_and_read_back() {

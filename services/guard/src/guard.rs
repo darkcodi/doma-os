@@ -4,7 +4,7 @@ use crate::grants::{Grants, ended};
 use crate::log::Log;
 use crate::proof::Proofs;
 use crate::window::Window;
-use doma_guard::{Answer, By, Entry, Kind, Question, Shown, Verdict, clean};
+use doma_guard::{Answer, By, Entry, Kind, Question, Shown, Verdict, Who, clean};
 use doma_permissions::Patience;
 use doma_who::{Chain, Program, Reader};
 use jiff::Timestamp;
@@ -346,7 +346,11 @@ pub fn is_an_app_of_the_owner(program: &Program) -> bool {
             .nth(file.components().count().saturating_sub(4))
             .map(Path::to_owned)
     };
-    let Some(own) = program.file.as_deref().and_then(package) else {
+    let file = program
+        .file
+        .as_deref()
+        .filter(|_| is_where_it_says(program));
+    let Some(own) = file.and_then(package) else {
         return false;
     };
     let folders = std::fs::read_dir("/etc/profiles/per-user")
@@ -357,6 +361,31 @@ pub fn is_an_app_of_the_owner(program: &Program) -> bool {
         let file = folder.path().join("bin").join(&program.name).canonicalize();
         file.is_ok_and(|file| package(&file) == Some(own.clone()))
     })
+}
+
+/// Whether everybody finds the same file at the place that the kernel names for it. **Every program can make a view of the disk of its own** (a user
+/// namespace, as `bwrap` does), and put itself at the place of `ssh` or 1Password there. The kernel then names that place.
+fn is_where_it_says(program: &Program) -> bool {
+    let number = |file: &Path| {
+        let file = std::fs::metadata(file).ok()?;
+        Some((file.dev(), file.ino()))
+    };
+    let running = Path::new("/proc").join(program.pid.to_string()).join("exe");
+    let running = number(&running);
+    running.is_some() && running == program.file.as_deref().and_then(number)
+}
+
+/// What another service of Doma hears about a chain. It can't look at the programs of the owner itself.
+pub fn describe(chain: &Chain, unit: String) -> Who {
+    let mut who = Who::of(chain, unit);
+    for (program, own) in who.programs.iter_mut().zip(&chain.programs) {
+        program.of_system = is_of_the_system(own) || is_an_app_of_the_owner(own);
+        // It would take the place for the program. A room can have places that only are in there, and those say nothing anyway.
+        if program.file.starts_with("/nix/store/") && !is_where_it_says(own) {
+            program.file.clear();
+        }
+    }
+    who
 }
 
 /// The programs that root has installed for everybody.
@@ -469,6 +498,54 @@ mod tests {
         assert!(is("gh/gh") && is("gh/.gh-wrapped"));
         for other in ["evil/gh", "evil/.gh-wrapped", "gh/.hub-wrapped", "nothing"] {
             assert!(!is(other), "{other}");
+        }
+    }
+
+    /// With `bwrap`, `bash` runs at the place of `sleep`. Otherwise a program could sit there in place of the app of 1Password, and Doma Keys would
+    /// send it each new login.
+    #[test]
+    fn nobody_takes_the_place_of_another_program_in_a_view_of_their_own() {
+        use std::io::Read;
+        use std::process::{Command, Stdio};
+        let find = |name: &str| {
+            let folders = std::env::var_os("PATH").unwrap_or_default();
+            let mut files = std::env::split_paths(&folders).map(|folder| folder.join(name));
+            files.find_map(|file| file.canonicalize().ok())
+        };
+        let in_store = |name: &str| find(name).filter(|file| file.starts_with("/nix/store"));
+        let (Some(bash), Some(place)) = (in_store("bash"), in_store("jq")) else {
+            return eprintln!("Not tried, because the programs here aren't from the Nix store.");
+        };
+        let file = |command: &mut Command| {
+            let started = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
+            let mut child = started.unwrap();
+            let mut said = String::new();
+            // It says so once it runs, and stays until its input ends.
+            let mut out = child.stdout.take().unwrap();
+            out.by_ref().take(3).read_to_string(&mut said).unwrap();
+            let reader = Reader::default();
+            let mut pid = child.id() as i32;
+            // `bwrap` waits for what it has started.
+            while let Some(below) = reader.children(pid).first() {
+                pid = *below;
+            }
+            let chain = reader.of_pid(pid);
+            let of_the_kernel = chain.as_ref().and_then(|chain| chain.first().file.clone());
+            let heard = chain.map(|chain| describe(&chain, String::new()));
+            drop(child.stdin.take());
+            child.wait().unwrap();
+            let heard = heard.map(|who| who.programs[0].file.clone());
+            of_the_kernel.zip(heard).filter(|_| said == "yes")
+        };
+        let stays = ["-c", "printf yes; read -r x; true"];
+        let honest = file(Command::new(&bash).args(stays)).unwrap();
+        assert_eq!(honest, (bash.clone(), bash.display().to_string()));
+        let mut lies = Command::new("bwrap");
+        lies.args(["--dev-bind", "/", "/", "--ro-bind"]);
+        lies.args([&bash, &place, &place]).args(stays);
+        match file(&mut lies) {
+            Some(lie) => assert_eq!(lie, (place, String::new())),
+            None => eprintln!("Not tried, because nobody gets a view of their own here."),
         }
     }
 }

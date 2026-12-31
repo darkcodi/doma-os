@@ -470,6 +470,25 @@ pub fn is_fellow_part(pid: i32, named: Option<&str>) -> bool {
     matches!(fellow(pid, named), Fellow::Part | Fellow::Unknown)
 }
 
+/// Whether this process is that service of Doma. **It still has to say something that only the one that was looked at can know,** see
+/// [`Fellow::Service`]. Also `true` if this program itself isn't installed, as on a virtual screen, because there is nothing to compare with then. But not
+/// if somebody has only started an installed window in an unusual way.
+pub fn is_fellow_service(pid: i32, named: &str) -> bool {
+    let reader = Reader::default();
+    let is_it = |chain: Chain| chain.service_of_doma() == Some(named);
+    let own = || reader.of_pid(i32::try_from(std::process::id()).ok()?);
+    reader.of_pid(pid).is_some_and(is_it) || own().is_none_or(|own| !own.first().is_real)
+}
+
+/// Whether this process may see everything on the screen and what somebody copies, or nobody can know.
+pub fn sees_the_screen(pid: i32) -> bool {
+    let sees = || Some(Reader::default().of_pid(pid)?.sees_the_screen());
+    match fellow(pid, None) {
+        Fellow::Part | Fellow::Unknown => true,
+        Fellow::Service | Fellow::Stranger => sees() == Some(true),
+    }
+}
+
 const MANAGER: &str = "doma-session-manager";
 
 /// Whether this program builds or installs things. What others have written runs in there, and nobody has called it.
@@ -720,6 +739,23 @@ impl Chain {
             && program.unit == format!("{}.service", program.name)
             && !does_what_others_say(&program.name);
         is_service.then_some(program.name.as_str())
+    }
+
+    /// Whether it may see what every window shows, and what somebody copies: a part that the session has started, or the portal, which asks the owner
+    /// before it shows that to anybody. systemd starts it, also for the clipboard of a preview (`nix/modules/clipboard.nix`), and it starts its own
+    /// dialogs. **For everybody else, a password that somebody copies or looks at would be there for the taking.**
+    ///
+    /// It isn't proven that the connection is its own, as with [`Chain::service_of_doma`]. Whoever wants to get around that has to make the portal
+    /// its own first, and can't do it by just connecting.
+    fn sees_the_screen(&self) -> bool {
+        const UNITS: [&str; 2] = ["doma-portal.service", "doma-clipboard.service"];
+        let is_portal = |one: &Program| one.name == "doma-portal" && one.is_real && one.is_at_home;
+        let is_service = |one: &Program| UNITS.contains(&one.unit.as_str());
+        let is_the_portal = self.by_systemd
+            && self.programs.len() <= 2
+            && self.programs.iter().all(is_portal)
+            && self.programs.last().is_some_and(is_service);
+        is_the_portal || self.part_of_doma().is_some()
     }
 
     /// The name of the first process, if it is a program of Doma that the owner has typed in a terminal, such as `doma`. This is for a
