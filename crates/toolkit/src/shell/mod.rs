@@ -146,11 +146,15 @@ pub fn only_in_the_session() {
 
 /// The same for a program that only knows names which nobody else may hear, such as Search. The rest of the desktop still sees which program it
 /// is: the compositor takes a choice in a window only from the real Search.
-///
-/// It leaves no copy of its memory behind either. Every program of the owner could make it crash, and read what systemd keeps of it.
 pub fn only_on_the_real_desktop() {
-    use rustix::process::{Resource, Rlimit};
     ONLY_IN_THE_SESSION.store(true, Ordering::Relaxed);
+    leaves_no_copy();
+}
+
+/// For a program with something secret in it: from now on, a crash leaves no copy of its memory. Every program of the owner could make it crash, and read
+/// what systemd keeps of it.
+pub fn leaves_no_copy() {
+    use rustix::process::{Resource, Rlimit};
     // With 0, systemd would hear of it all the same.
     let quietly = Rlimit {
         current: Some(1),
