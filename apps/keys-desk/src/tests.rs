@@ -390,3 +390,27 @@ fn a_narrow_field_has_a_list_in_which_everything_can_be_read() {
     let (width, _) = trial.desk.size_of("keys-list");
     assert!(width > 330.0, "{width}");
 }
+
+#[test]
+fn the_picture_of_a_marked_passkey_can_be_seen() {
+    let mut trial = trial();
+    let offer = Offer::new(
+        Place::Field([500.0, 300.0, 520.0, 58.0]),
+        FIREFOX,
+        "shop.example",
+        vec![Choice::of(Row::Passkey, "sam")],
+    );
+    trial.shows(&offer);
+    let row = trial.desk.node("keys-desk.row.0").bounds;
+    let picture = trial.desk.picture_of("keys-list");
+    // Its 16 dots are at the start of the row.
+    let mut colors: Vec<[u8; 4]> = Vec::new();
+    for y in row.y as usize + 2..row.y as usize + 16 {
+        for x in row.x as usize + 5..row.x as usize + 19 {
+            colors.push(picture.pixels[y * picture.width as usize + x]);
+        }
+    }
+    colors.sort();
+    colors.dedup();
+    assert!(colors.len() > 1, "only {colors:?}");
+}

@@ -295,12 +295,15 @@ pub fn receive_from<T: DeserializeOwned>(
     Ok(Some((message, files)))
 }
 
+/// A message as it came. It is wiped afterwards, because a password can be in it.
+pub type Text = Zeroizing<Vec<u8>>;
+
 /// The same before anybody has read it, for whoever wants to answer also what can't be read.
 pub fn receive_text(
     stream: &UnixStream,
     longest: usize,
     from: Option<&Peer>,
-) -> io::Result<Option<(Zeroizing<Vec<u8>>, Vec<OwnedFd>)>> {
+) -> io::Result<Option<(Text, Vec<OwnedFd>)>> {
     let mut files = Vec::new();
     let mut length = [0; 4];
     if !fill(stream, &mut length, &mut files, from)? {

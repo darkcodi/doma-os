@@ -27,8 +27,8 @@ use zeroize::Zeroizing;
 const LONGEST_NAME: usize = 100;
 /// The passkeys of one site in the list at a field. More of them fit on no display, and the window has them all.
 const ROWS: usize = 12;
-/// A row is cut off after so many letters.
-const LONGEST_ROW: usize = 60;
+/// So many letters of a row fit into the window.
+const LONGEST_ROW: usize = 50;
 
 /// The names of errors, as the standard has them.
 const NOT_ALLOWED: &str = "NotAllowedError";

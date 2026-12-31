@@ -15,7 +15,7 @@ const NARROWEST: f32 = 240.0;
 /// A field can be as wide as the page.
 const WIDEST: f32 = 480.0;
 /// About so wide is a letter, and what stands beside the words of a row.
-const LETTER: f32 = 5.5;
+const LETTER: f32 = 6.3;
 const BESIDE: f32 = 36.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +29,17 @@ pub struct List {
     first: usize,
     /// The marked one, by its number in the offer.
     pub at: usize,
+}
+
+/// White behind a picture, because the fingerprint has the very blue of a marked row.
+#[derive(Debug, Clone, PartialEq)]
+struct White;
+
+impl Control for White {
+    fn draw(&self, cx: &mut DrawCx) {
+        let (rect, white) = (cx.rect(), cx.look.color(Paint::Doc));
+        cx.fill(rect, white);
+    }
 }
 
 /// The number of a row in the offer.
@@ -167,6 +178,9 @@ impl List {
         let row_of = |at: &usize| {
             let choice = &offer.choices[*at];
             let picture = match choice.icon() {
+                Some(name @ "fingerprint") if *at == self.at => {
+                    View::of("", Role::None, White).child(icon(name, 16.0))
+                }
                 Some(name) => icon(name, 16.0),
                 None => gap(16.0),
             };
