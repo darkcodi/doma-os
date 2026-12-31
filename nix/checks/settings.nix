@@ -1374,6 +1374,7 @@ let
       expr =
         let
           unit = plain.systemd.user.services.doma-build-server;
+          tools = plain.systemd.user.services.doma-build-tools;
         in
         [
           unit.unitConfig.ConditionUser
@@ -1383,19 +1384,26 @@ let
           unit.environment.DOMA_BUILD_CACHE
           (unit.environment.DOMA_BUILD_WORKER == "${plain.doma.package}/bin/doma-build-worker")
           (lib.hasSuffix "/bin/systemctl" unit.environment.DOMA_BUILD_SYSTEMCTL)
-          (lib.hasSuffix "--out-link %S/doma/builds/tools" unit.serviceConfig.ExecStartPre)
+          (lib.hasInfix "/bin/doma-build-server renew-tools --from /nix/store/" unit.serviceConfig.ExecStartPre)
+          (lib.hasInfix "/bin/doma-build-server get-tools --nix /nix/store/" tools.serviceConfig.ExecStart)
+          tools.wantedBy
           (lib.hasSuffix "/bin/doma-build-server serve" unit.serviceConfig.ExecStart)
           (lib.elem 42173 plain.networking.firewall.allowedTCPPorts)
         ];
       expected = [
         "amber"
-        "%S/doma/builds/serving"
+        [
+          "%S/doma/builds/serving"
+          "%S/doma/builds/tools/bin/doma-build-env"
+        ]
         [ "doma-session.target" ]
         [ "doma-session.target" ]
         "%S/doma/builds/cache"
         true
         true
         true
+        true
+        [ ]
         true
         false
       ];

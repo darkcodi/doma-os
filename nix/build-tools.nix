@@ -77,6 +77,6 @@ pkgs.runCommandCC "doma-build-tools"
       echo 'exec "$@"'
     } > "$out/bin/doma-build-env"
     chmod +x "$out/bin/doma-build-env"
-    # The service works these tools out at each start, also without a network.
+    # Whoever works these tools out once more can do that without a network.
     ln -s ${recent} "$out/nixpkgs"
   ''

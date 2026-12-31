@@ -3,6 +3,7 @@
 use crate::apps;
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
+use crate::first_start::{TOOLS_MISSING, Wish};
 use crate::layers::{self, Layered};
 use crate::others;
 use crate::photo::{self, Photos};
@@ -201,7 +202,26 @@ pub(crate) async fn apply_to(
         let (wish, to) = (Arc::clone(&request), agreed.clone());
         let target = target.clone();
         match service
-            .apart(move |service| change_to(service, &wish, &to, target.as_deref()))
+            .apart(move |service| {
+                let done = change_to(service, &wish, &to, target.as_deref());
+                let Err(failure) = &done else { return done };
+                let server = service.app_settings.get();
+                let Some(server) = server.filter(|_| failure.code == TOOLS_MISSING) else {
+                    return done;
+                };
+                // Nothing is saved yet. `first_start` does this again later.
+                let wish = Wish::Change {
+                    request: wish,
+                    agreed: to,
+                    target,
+                };
+                service.first_start.begin(server, wish)?;
+                Ok(Outcome::Done(Applied {
+                    changed: false,
+                    activation: Activation::Immediate,
+                    files: Vec::new(),
+                }))
+            })
             .await?
         {
             Outcome::Done(applied) => return Ok(applied),
@@ -230,7 +250,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     change_with(&writer, &before, changes, agreed)
 }
 
-fn change_to(
+pub(crate) fn change_to(
     service: &Service,
     request: &Request,
     agreed: &Agreed,

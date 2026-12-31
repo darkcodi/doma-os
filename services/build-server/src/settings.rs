@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
 use std::io::ErrorKind;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::{error, fmt};
@@ -78,6 +79,15 @@ impl Settings {
         self.mode_in_use() != BuildMode::Normal || self.shared()
     }
 
+    /// With the build server on this computer.
+    pub fn local(self) -> Self {
+        Self {
+            enabled: true,
+            mode: BuildMode::Local,
+            ..self
+        }
+    }
+
     /// With a remote server that was just added. What was saved about other computers while everything was off must not
     /// start the server here.
     pub(crate) fn connected(self) -> Self {
@@ -137,7 +147,7 @@ impl Settings {
     }
 }
 
-/// Somebody stopped the server while a change waited for its start, with [`State::cancel_start`] or with systemctl. The
+/// Somebody stopped the server while a change waited for its start, with [`State::stop_waiting`] or with systemctl. The
 /// settings are as they were before that change. Find it with `error.is::<StartCancelled>()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartCancelled;
@@ -151,18 +161,22 @@ impl fmt::Display for StartCancelled {
 impl error::Error for StartCancelled {}
 
 /// Without `wait`, only what is wrong with the request itself comes back.
-fn systemctl(action: &str, wait: bool) -> Result<()> {
-    let mut command = Command::new("systemctl");
-    if !wait {
-        command.arg("--no-block");
-    }
-    let out = command
-        .args(["--user", action, "doma-build-server.service"])
+fn service(action: &str, wait: bool) -> Result<()> {
+    let options: &[&str] = if wait { &[] } else { &["--no-block"] };
+    systemctl(options, action, "doma-build-server.service")
+}
+
+pub(crate) fn systemctl(options: &[&str], action: &str, unit: &str) -> Result<()> {
+    let out = Command::new("systemctl")
+        .args(options)
+        .args(["--user", action, unit])
+        // Ctrl+C in a terminal is for the command there, which then ends what this waits for.
+        .process_group(0)
         .output()
         .context("Cannot reach the service manager")?;
     let why = String::from_utf8_lossy(&out.stderr);
     // The exit status is the same as for a failure. These words are never translated.
-    let cancelled = why.contains("doma-build-server.service canceled.");
+    let cancelled = why.contains(".service canceled.");
     if !out.status.success() && cancelled && action != "stop" {
         bail!(StartCancelled);
     }
@@ -197,6 +211,15 @@ impl State {
         }
     }
 
+    /// What Cargo goes by, even if this one edits the profile.
+    pub fn settings_in_use(&self) -> Result<Settings> {
+        let runs = Self {
+            editor: None,
+            ..self.clone()
+        };
+        runs.settings()
+    }
+
     pub fn enabled(&self) -> bool {
         self.settings().is_ok_and(|s| s.enabled)
     }
@@ -213,13 +236,13 @@ impl State {
     }
 
     pub(crate) fn apply_runtime(&self, settings: &Settings, startup: bool) -> Result<()> {
-        self.apply(settings, |action, wait| systemctl(action, wait && !startup))
+        self.apply(settings, |action, wait| service(action, wait && !startup))
     }
 
     /// Stops the start or restart that a change waits for right now, in this program or in another one. That change then
     /// ends with [`StartCancelled`]. Without one, nothing happens, so a click that comes too late never stops a server.
-    pub fn cancel_start(&self) -> Result<()> {
-        self.cancel_with(systemctl)
+    pub(crate) fn cancel_start(&self) -> Result<()> {
+        self.cancel_with(service)
     }
 
     fn cancel_with(&self, mut service: impl FnMut(&str, bool) -> Result<()>) -> Result<()> {
@@ -227,8 +250,8 @@ impl State {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
             lock => lock?,
         };
-        // A change holds it until the server has started.
-        match lock.try_lock() {
+        // A change holds it until the server has started. Cargo only looks at it, and shares it.
+        match lock.try_lock_shared() {
             Ok(()) => return Ok(()),
             Err(TryLockError::WouldBlock) => {}
             Err(TryLockError::Error(e)) => return Err(e.into()),
@@ -236,14 +259,19 @@ impl State {
         service("stop", true)?;
         // If the server was ready a moment before, the change counts and its server has to come back.
         lock.lock()?;
-        let applied = Self {
-            editor: None,
-            ..self.clone()
-        };
-        if applied.settings()?.serving() {
+        if self.settings_in_use()?.serving() {
             service("start", false)?;
         }
         Ok(())
+    }
+
+    /// Waits while a change starts the server, which takes seconds. Its settings are there already, but whoever took them for
+    /// true would look for a server that isn't ready, or never will be.
+    pub(crate) fn settle(&self) -> Result<()> {
+        match File::open(self.settings_lock()) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            lock => Ok(lock?.lock_shared()?),
+        }
     }
 
     fn settings_lock(&self) -> PathBuf {
@@ -403,6 +431,38 @@ mod tests {
         settings.mode = BuildMode::Remote;
         assert!(state.apply(&settings, |_, _| panic!()).is_err());
         assert_eq!(state.mode()?, BuildMode::Normal);
+        Ok(())
+    }
+
+    #[test]
+    fn cargo_waits_for_a_start_and_never_goes_by_one_that_fails() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let state = State::new(tmp.path().join("state"), tmp.path().join("cache"));
+        let settings = Settings::default().local();
+        for works in [false, true] {
+            let (asks, asked) = std::sync::mpsc::channel();
+            let mut cargo = None;
+            let change = state.apply(&settings, |action, _| {
+                if action == "start" {
+                    let (state, asks) = (state.clone(), asks.clone());
+                    cargo = Some(std::thread::spawn(move || {
+                        asks.send(())?;
+                        state.settle()?;
+                        state.mode()
+                    }));
+                    asked.recv()?;
+                    ensure!(works, "start failed");
+                }
+                Ok(())
+            });
+            assert_eq!(change.is_ok(), works);
+            let expected = if works {
+                BuildMode::Local
+            } else {
+                BuildMode::Normal
+            };
+            assert_eq!(cargo.unwrap().join().unwrap()?, expected);
+        }
         Ok(())
     }
 

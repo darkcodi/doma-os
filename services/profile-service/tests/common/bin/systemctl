@@ -4,11 +4,23 @@
 #   calls   what was asked, without `--user`
 #   hold    a pipe. A start waits until the test writes to it, or until somebody stops the service
 #   waits   is there while one waits
-#   fails   no start works. The text is what systemctl says
+#   fails   no start of the server works. The text is what systemctl says
+#   unit    what the service that gets the tools runs
+#   job     while it runs: the process group, because a stop ends all of it
 here=$(cd "$(dirname "$0")/.." && pwd)/systemd
 echo "$*" | sed 's/--user //' >>"$here/calls"
 case "$*" in
+*" stop doma-build-tools.service") [ ! -e "$here/job" ] || kill -TERM -- "-$(cat "$here/job")" ;;
 --no-block*) ;;
+*" start doma-build-tools.service")
+    trap 'rm "$here/job"; echo "Job for doma-build-tools.service canceled." >&2; exit 1' TERM
+    echo $$ >"$here/job"
+    sh "$here/unit" >&2 &
+    wait $! && result=0 || result=1
+    rm "$here/job"
+    [ $result = 0 ] || echo "Job for doma-build-tools.service failed." >&2
+    exit $result
+    ;;
 *" start "* | *" restart "*)
     if [ -p "$here/hold" ]; then
         : >"$here/waits"

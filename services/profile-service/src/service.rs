@@ -85,6 +85,7 @@ pub enum Now {
 pub struct Service {
     pub(crate) printers: crate::printers::Printers,
     pub(crate) app_settings: std::sync::OnceLock<doma_build_server::State>,
+    pub(crate) first_start: crate::first_start::FirstStart,
     pub places: Places,
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::answers`].
@@ -269,6 +270,7 @@ impl Service {
         let (tell, news) = Teller::new();
         let service = Service {
             app_settings: std::sync::OnceLock::new(),
+            first_start: crate::first_start::FirstStart::default(),
             places,
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),

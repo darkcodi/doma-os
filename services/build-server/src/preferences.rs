@@ -2,7 +2,7 @@
 //! No bus or profile lookup is necessary on the hot path through the Cargo launcher.
 
 use crate::{
-    BuildMode, Limits, Permissions, Settings, StartCancelled, State, ToolSettings,
+    BuildMode, Limits, Permissions, Settings, StartCancelled, State, ToolSettings, ToolsMissing,
     state::{atomic, private, remove},
 };
 use anyhow::{Context, Result, ensure};
@@ -177,7 +177,7 @@ impl State {
     }
 
     /// The profile gets the settings once the server runs with them. If it doesn't start, or somebody cancels that, nothing
-    /// is saved.
+    /// is saved. If it has to download its tools first, this returns meanwhile, and `wait` says how that goes.
     pub(crate) fn set_destination(
         &self,
         settings: &Settings,
@@ -193,18 +193,21 @@ impl State {
         if self.standalone()? {
             return self.apply_runtime(settings, false);
         }
+        self.write_host(&settings.host(remote))
+    }
+
+    pub(crate) fn write_host(&self, host: &Host) -> Result<()> {
         let editor = self.edit()?;
-        let host = settings.host(remote);
         profile(async {
             let written =
-                preferences::write("build-server", &editor.target, &editor.host, &host).await;
+                preferences::write("build-server", &editor.target, &editor.host, host).await;
             written.map_err(|error| refusal(error.into()))
         })?;
         let runtime = Self::new(self.root.clone(), self.cache.clone());
         let applied = runtime.import_host()?;
         // A profile service from before an update saves first, and doesn't tell what went wrong.
         ensure!(
-            applied == host || applied == self.editing()?.edit()?.host,
+            applied == *host || self.wait().is_some() || applied == self.editing()?.edit()?.host,
             "The profile was saved, but Build server could not apply its new settings."
         );
         Ok(())
@@ -254,10 +257,27 @@ impl State {
     }
 
     /// The other part. It waits for the server, except for `startup`. If that doesn't start, everything here is as before.
+    ///
+    /// Without its tools, the server can't start for a long time. That ends with [`ToolsMissing`] at once.
     pub fn restore_host(&self, host: &Host, startup: bool) -> Result<()> {
         let settings = Settings::from(host);
         settings.validate()?;
         private(&self.root)?;
+        if !settings.serving() {
+            // Somebody may still wait for a server that nobody wants any more.
+            self.end_wait()?;
+        } else if !self.has_tools() {
+            let runs = self.settings()?;
+            if runs.serving() {
+                // Such as in a home folder from a backup, where the link to the tools leads nowhere.
+                let off = Settings {
+                    enabled: false,
+                    ..runs
+                };
+                self.apply_runtime(&off, startup)?;
+            }
+            return Err(ToolsMissing.into());
+        }
         let same = self.settings()? == settings
             && self.root.join("serving").exists() == settings.serving();
         // Publish the expected endpoint before selecting Remote. A fresh or
@@ -277,8 +297,9 @@ impl State {
                 Some(address) => atomic(&destination, &address)?,
                 None => remove(&destination)?,
             }
+            return applied;
         }
-        applied
+        self.forget_failure()
     }
 }
 

@@ -7,10 +7,12 @@ mod legacy;
 pub(crate) use choices::{Choices, request};
 
 use crate::{
-    Failure, Result, Service, own, places,
+    Failure, Result, Service,
+    first_start::{TOOLS_MISSING, Wish},
+    own, places,
     service::{Loaded, Now},
 };
-use doma_build_server::{StartCancelled, State, ToolSettings};
+use doma_build_server::{Reason, Settings, StartCancelled, State, ToolSettings, ToolsMissing};
 use doma_profile::{
     BuildMonitorSettings, BuildServerSettings, BuildToolsSettings, Change, Computers, MailSettings,
     Setup,
@@ -224,7 +226,13 @@ pub(crate) fn project(service: &Service, before: Option<&Setup>, now: &Now, star
         tracing::warn!("The build tools could not follow the profile: {why}");
     }
     if before.is_none_or(|before| before.build_server.as_ref() != host)
-        && let Err(why) = follow_server(service, host, startup)
+        && let Err(why) = follow_server(service, host, startup).or_else(|why| {
+            let server = service.app_settings.get();
+            match server.filter(|_| why.code == TOOLS_MISSING) {
+                Some(server) => service.first_start.begin(server, Wish::Profile),
+                None => Err(why),
+            }
+        })
     {
         tracing::warn!("Build server could not follow the profile: {why}");
     }
@@ -238,7 +246,8 @@ pub(crate) fn follow_tools(service: &Service, tools: Option<&BuildToolsSettings>
     followed.map_err(|error| Failure::failed(format!("{error:#}")))
 }
 
-/// Waits until the server runs, except for `startup`. If it doesn't, everything but the profile is as before.
+/// Waits until the server runs, except for `startup`. If it doesn't, everything but the profile is as before. Without its tools,
+/// it ends with [`TOOLS_MISSING`] at once.
 pub(crate) fn follow_server(
     service: &Service,
     host: Option<&BuildServerSettings>,
@@ -248,10 +257,23 @@ pub(crate) fn follow_server(
         return Ok(());
     };
     let host = host.cloned().unwrap_or_default();
+    let starts = Settings::from(&host).serving()
+        && !startup
+        && server.has_tools()
+        && server.settings().is_ok_and(|runs| !runs.serving());
+    let shown = starts.then(|| service.first_start.shows_start(server));
     let followed = server.restore_host(&host, startup);
-    followed.map_err(|error| match error.is::<StartCancelled>() {
-        true => Failure::new("cancelled", error.to_string()),
-        false => Failure::failed(format!("{error:#}")),
+    // The window may be closed by now, so the next one says it.
+    if let Err(error) = &followed
+        && !error.is::<StartCancelled>()
+        && let Some(shown) = shown.flatten()
+    {
+        let _ = shown.failed(Some(Reason::Server));
+    }
+    followed.map_err(|error| match error {
+        error if error.is::<StartCancelled>() => Failure::new("cancelled", error.to_string()),
+        error if error.is::<ToolsMissing>() => Failure::new(TOOLS_MISSING, error.to_string()),
+        error => Failure::failed(format!("{error:#}")),
     })
 }
 

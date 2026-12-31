@@ -33,7 +33,7 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 
 **With Doma on two computers**, keep the files on the laptop and compile on the PC. This works for Doma itself and for other Rust projects.
 
-1. On the PC set up the local build server as above and turn on **Allow other computers to build and run tests here**. The first start can take a while, because Doma downloads the compiler, libraries and tools, about 1 GB. It compiles none of them. Stay signed in on the PC.
+1. On the PC set up the local build server as above and turn on **Allow other computers to build and run tests here**. The first start can take a while, because Doma downloads the compiler, libraries and tools, about 1 GB. It compiles none of them. Build server shows how much has arrived, and until it is ready, Cargo goes on as before. Stay signed in on the PC.
 2. For [Tailscale](DESIGN.md#tailscale), sign in to the same account on both computers. On the PC turn on **Let the other devices connect to this computer**. Find the PC's Tailscale IP address.
 3. On the PC choose **Get a code**. On the laptop open **Build server** and choose **Set up…**, **Remote build server** and **Next**. Enter the PC's Tailscale address and the **One-time code**, then choose **Finish**. Nothing starts on the laptop, and it downloads no compiler.
 
@@ -81,7 +81,7 @@ With Cargo 1.100 or later, ordinary development builds, tests, checks and Clippy
 
 **If it doesn't work**
 
-- If the build server on this computer doesn't start, Doma says why and leaves its settings and your profile as they were. To cancel a start that takes too long, run `systemctl --user stop doma-build-server.service`.
+- If the build server on this computer doesn't start, Build server says why and has **Try again**. Its settings and your profile are as they were. **Stop** there ends a download or a start that takes too long. In a terminal, `doma-build-server enable` waits until the server is ready, and Ctrl+C does the same as **Stop**. The messages of the download are in `journalctl --user -u doma-build-tools.service`.
 - If the PC is asleep, signed out or unreachable, the command stops after a few seconds. Doma won't start a local build on its own. Wake the PC, check the address and incoming connections, then try again.
 - To use ordinary Cargo once, run `DOMA_BUILD_LOCAL=1 cargo build` or `DOMA_BUILD_LOCAL=1 cargo test`. With `tests/queue.sh` or `doma dev`, set the variable on that outer command. To switch back without forgetting the PC, choose **Turn off**, or **Change…** and the local build server. The way back needs no new code. `doma-build-server disconnect` forgets the PC. To stop accepting jobs, clear **Allow other computers to build and run tests here** on the PC.
 - If an agent builds locally, check `command -v cargo` in its shell. Doma puts its launcher first in the session and its own `nix develop` shell. Calling another Cargo by absolute path or replacing `PATH` can bypass it. `doma-build-server status` shows the chosen computer.
