@@ -105,7 +105,7 @@ pub fn is_name(name: &str) -> bool {
 }
 
 // The ordinary development profile keeps the project's compiler choices
-// and the warm incremental directory. Remove symbols on the build machine,
+// and its folder, but what it makes is optimized. Remove symbols on the build machine,
 // before the executables cross the network.
 pub const PROFILE: &[(&str, &str)] = &[
     ("CARGO_PROFILE_DEV_LTO", "off"),
@@ -114,47 +114,27 @@ pub const PROFILE: &[(&str, &str)] = &[
     ("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false"),
     ("CARGO_PROFILE_DEV_PANIC", "abort"),
     ("CARGO_PROFILE_DEV_STRIP", "symbols"),
+    ("CARGO_PROFILE_DEV_OPT_LEVEL", "3"),
+    ("CARGO_PROFILE_DEV_CODEGEN_UNITS", "16"),
+    // Its many small units would be larger and slower.
+    ("CARGO_PROFILE_DEV_INCREMENTAL", "false"),
 ];
 
-/// A successful Cranelift build can still abort on an unsupported SIMD
-/// instruction. These are the crates that emitted the traps, including
-/// inlined and generic code from dependencies. In particular, the profile
-/// service hit an AVX2 shift during its first request on a virtual screen.
-/// Apply the exceptions to every shipped build, including app-only patches.
+/// Everything comes from LLVM and is optimized, Doma's own code and all others. Without that, each program would be three times as large, and
+/// slower. It also has every SIMD instruction, which Cranelift hasn't.
 pub fn build_arguments() -> Vec<String> {
-    let mut args: Vec<_> = [
-        "age",
-        "argon2",
-        "blake2",
-        "doma-archives",
-        "filtra_kernels",
-        "half",
-        "hpke",
-        "image",
-        "jxl-color",
-        "jxl-grid",
-        "jxl-modular",
-        "jxl-render",
-        "keccak",
-        "ml-kem",
-        "moxcms",
-        "oo7",
-        "poly1305",
-        "resvg",
-        "salsa20",
-        "scrypt",
-        "sha2",
-        "sha3",
-        "shake",
-        "tiny-skia",
-        "x-wing",
-        "zip",
-        "zune-jpeg",
+    [
+        "--doma-backend=llvm",
+        "build",
+        "--locked",
+        // A development build has less for these, and no variable can say more.
+        "--config=profile.dev.package.\"*\".opt-level=3",
+        "--config=profile.dev.package.doma-paint.opt-level=3",
+        "--config=profile.dev.package.doma-lock.opt-level=3",
+        "--config=profile.dev.package.doma-tunes.opt-level=3",
     ]
-    .map(|name| format!("--doma-package-backend={name}=llvm"))
-    .into();
-    args.extend(["build".into(), "--locked".into()]);
-    args
+    .map(String::from)
+    .into()
 }
 
 /// No program of the system needs these packages: stand-ins, tests in virtual machines, the menu before the start, which is built for the

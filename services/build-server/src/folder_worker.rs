@@ -279,21 +279,7 @@ mod tests {
         assert_eq!(local.permissions, Default::default());
         assert_eq!(local.args, recipe::arguments());
         let compilers = &local.args[..local.args.iter().position(|arg| arg == "build").unwrap()];
-        for name in [
-            "doma-archives",
-            "hpke",
-            "sha3",
-            "x-wing",
-            "filtra_kernels",
-            "zip",
-        ] {
-            assert!(compilers.contains(&format!("--doma-package-backend={name}=llvm")));
-        }
-        assert!(
-            compilers
-                .iter()
-                .all(|arg| arg.starts_with("--doma-package-backend="))
-        );
+        assert_eq!(compilers, ["--doma-backend=llvm"]);
         assert!(local.args.contains(&"--locked".into()));
         assert!(!local.args.iter().any(|a| a.contains("release")));
         assert_eq!(local.env["CARGO_PROFILE_DEV_LTO"], "off");

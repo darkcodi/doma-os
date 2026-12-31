@@ -445,22 +445,14 @@ mod tests {
     }
 
     #[test]
-    fn app_patches_and_complete_builds_avoid_the_same_simd_traps() {
+    fn app_patches_and_complete_builds_are_optimized_in_the_same_way() {
         let apps = Apps::from([CALC]);
         let patch = arguments(&apps, false);
         assert!(!patch.iter().any(|s| s == "--workspace"));
         for args in [patch, arguments(&apps, true)] {
             let build = args.iter().position(|s| s == "build").unwrap();
             assert_eq!(args[build + 1], "--locked");
-            for name in [
-                "doma-archives",
-                "filtra_kernels",
-                "tiny-skia",
-                "sha3",
-                "zip",
-            ] {
-                assert!(args[..build].contains(&format!("--doma-package-backend={name}=llvm")));
-            }
+            assert_eq!(args[..build], ["--doma-backend=llvm"]);
         }
     }
 
