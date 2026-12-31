@@ -273,6 +273,12 @@ impl Fake {
         self.serve_to(socket, |process| {
             let program = std::fs::read_link(format!("/proc/{process}/exe")).unwrap_or_default();
             let name = program.file_name().unwrap_or_default().to_string_lossy();
+            // The window and the desk let nobody but root look into them. Their short name still says something, which is enough here.
+            let short = std::fs::read_to_string(format!("/proc/{process}/comm"));
+            let name = match name.is_empty() {
+                true => short.unwrap_or_default().trim_end().to_owned(),
+                false => name.into_owned(),
+            };
             match name.trim_start_matches('.').trim_end_matches("-wrapped") {
                 "doma-keys" => Role::Window,
                 "doma-keys-desk" => Role::Desk,

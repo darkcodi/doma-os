@@ -1853,6 +1853,10 @@ impl App for Keys {
         if self.trouble.is_some() {
             all.push(WindowSpec::alert(view::TROUBLE, APP.name, parent));
         }
+        // A part has another one if it wants.
+        for window in all.iter_mut().filter(|window| window.icon.is_none()) {
+            window.icon = Some("key".into());
+        }
         all
     }
 
