@@ -519,13 +519,7 @@ impl Machine {
         }
     }
 
-    /// Copies a file into the machine. Folders on the way are made.
-    pub fn copy_to(&self, from: &Path, to: &str) {
-        let content = fs::read(from).unwrap_or_else(|error| panic!("{}: {error}", from.display()));
-        self.write_file(to, &content);
-    }
-
-    /// Makes a file in the machine.
+    /// Makes a file in the machine. Folders on the way are made, too.
     pub fn write_file(&self, path: &str, content: &[u8]) {
         let path = quote(path);
         self.succeed(format!("mkdir -p \"$(dirname {path})\" && : > {path}"));
@@ -537,16 +531,6 @@ impl Machine {
             ));
             assert_eq!(result, 0, "{}: {path}: {printed}", self.0.name);
         }
-    }
-
-    /// Copies a file out of the machine, to the pictures.
-    pub fn copy_from(&self, from: &str, name: &str) {
-        let content = self.succeed(format!("base64 -w 0 {}", quote(from)));
-        let content = BASE64_STANDARD
-            .decode(content)
-            .unwrap_or_else(|error| panic!("{from}: {error}"));
-        let to = self.0.pictures.join(name);
-        fs::write(&to, content).unwrap_or_else(|error| panic!("{}: {error}", to.display()));
     }
 
     fn tell(&self, line: &str) {
