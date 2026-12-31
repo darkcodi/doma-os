@@ -281,7 +281,7 @@ fn a_copy_in_the_profile_is_encrypted() {
     assert!(include.encrypted && !include.looks_secret);
     let hints = include.hints();
     assert!(
-        hints[0].starts_with("This is protected, and every program"),
+        hints[0].starts_with("This is protected, so only an encrypted copy"),
         "{hints:?}"
     );
     let window = s.last().key.clone();
