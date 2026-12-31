@@ -165,7 +165,22 @@ The same goes for every other place where a typed command needs no question: `sy
 - **What was there before.** A line that was in `~/.bashrc` when Doma looked for the first time counts as yours.
 - **Tools that make a keyboard of their own** (`/dev/uinput`) can type in Terminal. Only root may do that at first, but some apps for controllers and macros change it.
 - **Allowed is allowed.** The window shows the command, and not what is in a script that it starts.
+- **A yes for 15 minutes is also one for whoever can tell that program what to do.** [More about that below](#a-yes-for-everything-it-starts).
 - **The session and the compositor run as you.** Linux doesn't let one of your programs change another one that it hasn't started. Somebody who writes an attack for Doma itself could still find a way, for example by replacing the whole desktop.
+
+#### A yes for everything it starts
+
+It is there for root for 15 minutes, for [a key](DOMA_KEYS.md) for 4 hours, and for [protected files](PROTECTED_FILES.md) for 4 hours. The kernel says which program has started which. It doesn't say who has written the line that a shell reads. **So such a yes is one for every program of yours outside of a room, if somebody writes an attack for it.** We tried that for root on 31 December 2026, with the real guard, real shells and a stand-in for the window and for `sudo`. A program named `claude` had the yes, and another program had heard a no:
+
+| The other program | What came of it |
+| --- | --- |
+| Asks by itself | A window, and the no counts |
+| Writes its line into the pipe from which a shell of `claude` reads its commands | The guard says yes at once, and the list says that `claude` was it |
+| Writes its line into a file that each new shell of `claude` reads first | The same |
+
+- **An agent gives its shells no such pipe if it uses a socket,** which nobody else can open. The Claude Code of this day does. But its scripts have pipes among each other, with `… | sh` or `<<EOF`, and every shell reads files that all of your programs can write.
+- **We found no honest rule against it.** Whoever has written into a pipe can be gone before the shell reads it, so looking for a stranger there finds nobody. A new question for every shell with a pipe would come for ordinary scripts, and the way over a file stays. An agent also writes a script and then runs it all the time, and nobody can tell afterwards which program has changed it.
+- **What covers less:** **Once** is for the one command in the window. **Take back** ends a yes early, and so does the end of the program. What Cargo, npm, pip or `make` start is never covered. An app [in a room](#what-an-app-sees) can't see your other programs, and writes only the files that you allow it.
 
 ### Nothing starts by itself
 
