@@ -227,7 +227,8 @@ fourth() {
   say "at rest"
   process=$(systemctl show -P MainPID doma-keys)
   switches() { gawk '/ctxt/ {s += $2} END {print s}' /proc/"$process"/task/*/status; }
-  sleep 5
+  # Until the stand-in for the greeter has gone. The end of its session is news from logind.
+  sleep 15
   before=$(switches)
   sleep 20
   is "it doesn't wake up in 20 seconds" 0 $(($(switches) - before))
