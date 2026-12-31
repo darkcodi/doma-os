@@ -253,6 +253,8 @@ pub struct Program {
     pub folder: String,
     /// The owner has typed this one.
     pub typed: bool,
+    /// It looks like that, and [`Who::changed`] says why it isn't believed.
+    pub looked_typed: bool,
     /// It is the very file that root has installed for everybody under this name, or one of the apps in the owner's profile. A name alone can be
     /// anybody's.
     pub of_system: bool,
@@ -282,6 +284,7 @@ impl Who {
         };
         let programs = chain.programs.iter().take(Self::MOST).enumerate();
         let programs = programs.map(|(at, program)| Program {
+            looked_typed: false,
             pid: program.pid,
             start: program.start,
             name: crate::clean(&program.name, 60),
@@ -312,6 +315,7 @@ impl Who {
         self.typed = false;
         self.typed_part.clear();
         for program in &mut self.programs {
+            program.looked_typed = program.typed;
             program.typed = false;
         }
         self.changed = why;

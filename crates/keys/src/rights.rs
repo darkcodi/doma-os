@@ -249,6 +249,19 @@ impl Asker {
         })
     }
 
+    /// Why this isn't free, if it only isn't because the shell has read something that root doesn't know. The owner has typed `git push` and wonders
+    /// why somebody asks. **Not below a typed `claude`:** there it asks in any case, and this would take away the 4 hours.
+    pub fn why_not_free(&self, what: &Use) -> Option<&str> {
+        if self.who.changed.is_empty() {
+            return None;
+        }
+        let mut without = self.clone();
+        for program in &mut without.who.programs {
+            program.typed = program.looked_typed;
+        }
+        without.is_free(what).map(|_| self.who.changed.as_str())
+    }
+
     /// The process that asks, by its number and its start. No other one ever has both.
     pub fn run(&self) -> Option<(i32, u64)> {
         let first = self.who.programs.first()?;
@@ -389,6 +402,34 @@ mod tests {
             Role::Program
         );
         assert_eq!(Role::of(&service("doma-keys")), Role::Program);
+    }
+
+    #[test]
+    fn a_changed_shell_says_why_only_where_nobody_would_have_asked() {
+        let good = Server {
+            is_meant: true,
+            ..Server::proven("github.com", "SHA256:github")
+        };
+        let push = push(good);
+        let asker = |typed: usize, names: &[&str]| {
+            let programs = names.iter().enumerate().map(|(at, name)| Program {
+                name: (*name).into(),
+                of_system: true,
+                typed: at == typed,
+                ..Program::default()
+            });
+            let mut who = Who {
+                programs: programs.collect(),
+                ..Who::default()
+            };
+            let is_free = Asker::of(who.clone(), None).is_free(&push).is_some();
+            who.has_changed("~/.bashrc has changed since you signed in.".into());
+            let asker = Asker::of(who, None);
+            assert!(asker.is_free(&push).is_none());
+            (is_free, asker.why_not_free(&push).is_some())
+        };
+        assert_eq!(asker(1, &["ssh", "git", "bash"]), (true, true));
+        assert_eq!(asker(3, &["ssh", "git", "bash", "claude", "bash"]), (false, false));
     }
 
     #[test]
