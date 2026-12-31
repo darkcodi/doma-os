@@ -728,3 +728,21 @@ fn a_page_makes_a_passkey_and_finds_it_in_the_list() {
     let list = firefox.offers(seen + 3).pop().unwrap();
     assert!(!list.choices.iter().any(|choice| choice.what == Passkey));
 }
+
+/// Whoever lies about the page can't fill the memory of the service.
+#[test]
+fn what_stays_known_is_short() {
+    let long = "x".repeat(100_000);
+    let mut asked: FromPage = serde_json::from_value(click()).unwrap();
+    asked.page.document = Some(long.clone());
+    assert_eq!(number_of(&asked), None);
+    asked.page.document = Some("d-1".into());
+    assert_eq!(number_of(&asked).as_deref(), Some("d-1"));
+    assert_eq!(beginning(&long).len(), 80);
+    assert_eq!(Site::of(&format!("https://{long}.example")), None);
+    let known = Known::default();
+    for site in 0..1000 {
+        known.may_look(&format!("{site}.example"));
+    }
+    assert!(known.lock().looked.len() <= 200 && known.may_look("5.example"));
+}

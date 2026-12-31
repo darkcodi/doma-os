@@ -264,7 +264,7 @@ fn to_a_file(path: &Path, value: &Secret, public: &str) -> Came {
         Ok(true) => Came::Well("Is back".into()),
         Ok(false) => match std::fs::read(path) {
             Ok(there) if there == value.reveal().as_bytes() => {
-                Came::Well("Was there already".into())
+                Came::Well("Already there".into())
             }
             _ => {
                 return Came::Badly(
@@ -342,7 +342,7 @@ fn put(keys: &mut Client, home: &Home, item: &Item, stops: &AtomicBool) -> (Came
             let is_there = plan.is_empty();
             let notes = plan.notes().map(Into::into).collect();
             match plan.write() {
-                Ok(()) if is_there => (Came::Well("Was there already".into()), notes),
+                Ok(()) if is_there => (Came::Well("Already there".into()), notes),
                 Ok(()) => (Came::Well("Is back".into()), notes),
                 Err(why) => (Came::Badly(why.to_string()), notes),
             }
@@ -666,7 +666,7 @@ mod tests {
         std::fs::write(&public, "changed by hand").unwrap();
         assert_eq!(
             to_a_file(&path, &key, "ssh-ed25519 AAAA sam"),
-            Came::Well("Was there already".into())
+            Came::Well("Already there".into())
         );
         assert_eq!(std::fs::read_to_string(&public).unwrap(), "changed by hand");
         // Another key has the name now.
