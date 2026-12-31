@@ -415,6 +415,7 @@ impl Service {
                 | Request::AtHost
                 | Request::LookInside { .. }
                 | Request::LeakQuestions
+                | Request::FoundLeaks
                 | Request::Export { .. }
         );
         let sends = matches!(
@@ -1074,6 +1075,7 @@ impl Core for Service {
             }
             Request::LeakQuestions
             | Request::Leaked { .. }
+            | Request::FoundLeaks
             | Request::Import { .. }
             | Request::Export { .. } => self.with_open(request, checks::more),
             // What was sealed for the way before it was locked.

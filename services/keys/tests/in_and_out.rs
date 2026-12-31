@@ -96,6 +96,7 @@ fn nothing_goes_in_or_out_while_it_is_locked_or_for_anybody_else() {
             Request::Export { how: How::Table },
             Request::Export { how: How::Sealed },
             Request::LeakQuestions,
+            Request::FoundLeaks,
             Request::Leaked {
                 question: "5BAA6".into(),
                 answer: String::new(),

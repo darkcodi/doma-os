@@ -56,22 +56,7 @@ pub fn hints(open: &Open, now: Timestamp) -> Vec<Hint> {
         .map(|(id, _)| hint(id, About::NotConfirmed));
     let mut hints: Vec<Hint> = not_confirmed.collect();
 
-    let leaked = |id: &Id, entry: &Entry| {
-        let (looked, count) = open.here.leaked.get(id.as_str())?;
-        (*looked == since(entry) && *count > 0).then_some(*count)
-    };
-    let mut leaks: Vec<(Id, u32)> = passwords(open)
-        .filter_map(|(id, entry, _)| {
-            let count = leaked(&id, entry)?;
-            Some((id, count))
-        })
-        .collect();
-    leaks.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    hints.extend(
-        leaks
-            .into_iter()
-            .map(|(id, count)| hint(id, About::Leaked(count))),
-    );
+    hints.extend(all_leaks(open));
 
     let last = now.saturating_add(SignedDuration::from_hours(24 * SOON));
     let last = last.unwrap_or(now).to_zoned_datetime(TimeZone::UTC).date();
@@ -85,11 +70,35 @@ pub fn hints(open: &Open, now: Timestamp) -> Vec<Hint> {
     hints.extend(twice(open));
     let weak = passwords(open)
         // Whoever changes a leaked one hears then whether the new one is weak.
-        .filter(|(id, entry, password)| weak::is_weak(password) && leaked(id, entry).is_none())
+        .filter(|(id, entry, password)| {
+            weak::is_weak(password) && leaked(open, id, entry).is_none()
+        })
         .map(|(id, ..)| hint(id, About::Weak));
     hints.extend(weak);
     hints.retain(|hint| !is_ignored(&open.here, hint));
     hints
+}
+
+/// How often the password that counts now was in the lists.
+fn leaked(open: &Open, id: &Id, entry: &Entry) -> Option<u32> {
+    let (looked, count) = open.here.leaked.get(id.as_str())?;
+    (*looked == since(entry) && *count > 0).then_some(*count)
+}
+
+/// The most common ones first, also those that the owner has ignored.
+fn all_leaks(open: &Open) -> Vec<Hint> {
+    let mut leaks: Vec<(Id, u32)> = passwords(open)
+        .filter_map(|(id, entry, _)| {
+            let count = leaked(open, &id, entry)?;
+            Some((id, count))
+        })
+        .collect();
+    leaks.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    let hint = |(id, count)| Hint {
+        id: Some(id),
+        about: About::Leaked(count),
+    };
+    leaks.into_iter().map(hint).collect()
 }
 
 /// One hint for each password that several accounts have.
@@ -153,7 +162,7 @@ pub fn is_different(here: &mut Here, id: &Id) {
     });
 }
 
-/// Answers `LeakQuestions`, `Leaked`, `Import` and `Export`.
+/// Answers `LeakQuestions`, `Leaked`, `FoundLeaks`, `Import` and `Export`.
 pub fn more(open: &mut Open, request: Request) -> Result<Reply, Refusal> {
     match request {
         Request::LeakQuestions => Ok(Reply::Leaks(leaks::questions(open))),
@@ -161,6 +170,7 @@ pub fn more(open: &mut Open, request: Request) -> Result<Reply, Refusal> {
             leaks::answered(open, &question, &answer)?;
             Ok(Reply::Done)
         }
+        Request::FoundLeaks => Ok(Reply::Hints(all_leaks(open))),
         Request::Import { mut entries } => {
             entries.iter_mut().for_each(one_form);
             import(open, &entries, Timestamp::now())

@@ -140,6 +140,9 @@ pub enum Request {
         question: String,
         answer: String,
     },
+    /// Every password that was in one of the lists when somebody has looked last, **also one whose line the owner has ignored:** whoever asks
+    /// anew wants to know. [`Reply::Hints`]
+    FoundLeaks,
     /// What somebody has half typed, when [`Event::Closing`] comes. It is sealed, and the window has it again after unlocking. `None` takes
     /// it away.
     KeepDraft {

@@ -188,7 +188,11 @@ struct World {
     own_key: Option<String>,
     /// The time that a picture or a virtual screen has. `None`: the real one.
     clock: Option<Timestamp>,
+    /// So many values are left until the minute is over.
+    gives: Option<usize>,
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
+    /// Every password that was in the list, also if its line was ignored.
+    leaks: Vec<Hint>,
     revealed: Vec<String>,
     last: u128,
 }
@@ -367,6 +371,11 @@ impl Fake {
 
     pub fn logged(&self) -> Vec<Line> {
         self.world().log.clone()
+    }
+
+    /// So many values, and then [`Refusal::TooOften`], as the service does it for a minute. `None`: as many as somebody wants.
+    pub fn gives_only(&self, values: Option<usize>) {
+        self.world().gives = values;
     }
 
     /// Which values somebody has got: `shop: env/DATABASE_URL`.
@@ -1102,6 +1111,11 @@ impl Core for Fake {
                 since,
                 why,
             } => {
+                match &mut world.gives {
+                    Some(0) => return Err(Refusal::TooOften),
+                    Some(left) => *left -= 1,
+                    None => {}
+                }
                 let item = world.item(&id)?;
                 let value = item
                     .fields
@@ -1152,6 +1166,7 @@ impl Core for Fake {
                 return Ok(Reply::Files(Files(files.collect())));
             }
             Request::ToLookAt => return Ok(Reply::Hints(world.hints.clone())),
+            Request::FoundLeaks => return Ok(Reply::Hints(world.leaks.clone())),
             Request::Ignore { hints } => world.hints.retain(|other| !hints.contains(other)),
             Request::KeepDraft { draft } => {
                 world.draft = draft;
@@ -1167,10 +1182,12 @@ impl Core for Fake {
                     .find(|item| item.plain(field::TITLE) == "Library");
                 let id = library.map(|item| item.id.clone());
                 if id.is_some() && !answer.is_empty() {
-                    world.hints.push(Hint {
+                    let leak = Hint {
                         id,
                         about: About::Leaked(3),
-                    });
+                    };
+                    world.leaks = vec![leak.clone()];
+                    world.hints.push(leak);
                 }
             }
             Request::Import { entries } => {
