@@ -314,6 +314,70 @@ async fn folder_install_freezes_edits_at_the_click_but_still_checks_the_profile(
 }
 
 #[tokio::test]
+async fn install_joins_the_folder_switch_and_keeps_its_result() {
+    for (fails, restart) in [(false, false), (false, true), (true, false)] {
+        let computer = Computer::with(MINE).await;
+        std::fs::write(
+            computer.outside("system/doma/snapshot.json"),
+            r#"{"id":"","format":1,"schema":1,"entry":"doma.toml","build":{"from":"release","version":"1.0"},"files":{}}"#,
+        )
+        .unwrap();
+        a_doma_folder(&computer);
+        let helper = Activation::default();
+        *helper.needs_restart.lock().unwrap() = restart;
+        if fails {
+            *helper.fails.lock().unwrap() = Some("No space left for Doma.".into());
+        }
+        let release = helper.holds();
+        let _served = helper.on(&computer).await;
+        let _prompt = Prompt::on(&computer, "yes").await;
+        let profile = computer.proxy().await;
+        let mut jobs = computer.listen().await;
+        let mut switches = computer.listen().await;
+        let folder = computer.home("src/doma").display().to_string();
+        let opened: Opened =
+            serde_json::from_str(&profile.open_on("", "", &folder).await.unwrap()).unwrap();
+        let switch = profile.use_here(&opened.snapshot, &[]).await.unwrap();
+        helper.is_called("prepare").await;
+        let look = profile.look_for_updates().await.unwrap();
+        let done = jobs.end_of(&look).await;
+        assert_eq!(done.state, JobState::Done, "{done:?}");
+        // The pending change of build is already in the update. There are no
+        // extra settings the user has to approve.
+        let install = profile.install_updates(vec![]).await.unwrap();
+        jobs.until(&install, JobState::Waiting).await;
+        assert_eq!(helper.calls(), ["prepare"]);
+        release();
+        let original = switches.end_of(&switch).await;
+        let joined = jobs.end_of(&install).await;
+        assert_eq!(joined.state, original.state, "{joined:?}");
+        if fails {
+            assert_eq!(joined.state, JobState::Failed);
+            assert_eq!(joined.error, original.error);
+            assert_eq!(helper.calls(), ["prepare"]);
+            // Only an explicit retry starts the failed switch again.
+            *helper.fails.lock().unwrap() = None;
+            let retry = profile.install_updates(vec![]).await.unwrap();
+            let done = jobs.end_of(&retry).await;
+            assert_eq!(done.state, JobState::Done, "{done:?}");
+            assert_eq!(helper.calls(), ["prepare", "prepare", "switch now"]);
+        } else {
+            assert_eq!(joined.state, JobState::Done);
+            assert_eq!(joined.result.unwrap()["needs-restart"], restart);
+            let when = if restart {
+                "switch next-boot"
+            } else {
+                "switch now"
+            };
+            assert_eq!(helper.calls(), ["prepare", when]);
+        }
+        let updates: doma_bus::types::Updates =
+            serde_json::from_str(&profile.updates().await.unwrap()).unwrap();
+        assert!(updates.list.is_empty());
+    }
+}
+
+#[tokio::test]
 async fn a_selected_server_never_falls_back_to_an_older_activation_helper() {
     let mut computer = Computer::empty().await;
     computer.write(
