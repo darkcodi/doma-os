@@ -11,7 +11,7 @@ wait-ready = true
 
 [[step]]
 do = "wait"
-target = { id = "keys.sum" }
+target = { window = "loose-keys", id = "keys.sum" }
 until = { name = "Doma found 2 keys that every program can read." }
 timeout-ms = 60000
 
@@ -21,13 +21,13 @@ target = { window = "loose-keys", name = "Password" }
 
 [[step]]
 do = "wait"
-target = { id = "keys.protect" }
+target = { window = "loose-keys", id = "keys.protect" }
 until = { disabled = false }
 timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "keys.protect" }
+target = { window = "loose-keys", id = "keys.protect" }
 
 # Nothing is protected before this one.
 [[step]]
@@ -41,13 +41,13 @@ target = { id = "settings.protected-files.ok" }
 
 [[expect]]
 do = "wait"
-target = { id = "keys.sum" }
+target = { window = "loose-keys", id = "keys.sum" }
 until = { name = "Doma found a key that every program can read." }
 timeout-ms = 20000
 
 [[expect]]
 do = "wait"
-target = { id = "keys.row.0" }
+target = { window = "loose-keys", id = "keys.row.0" }
 until = { value = "~/Projects/shop/.env" }
 timeout-ms = 10000
 
