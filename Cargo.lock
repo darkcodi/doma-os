@@ -3660,6 +3660,7 @@ dependencies = [
 name = "doma-who"
 version = "0.3.0"
 dependencies = [
+ "libc",
  "rustix 1.1.7",
  "serde",
  "tempfile",
