@@ -52,6 +52,7 @@ fn main() -> ExitCode {
     }
     let line = Line::parse();
     leave_doma_keys_alone();
+    doma_who::settle();
     doma_log::start("info");
     match serve(line) {
         Ok(()) => ExitCode::SUCCESS,

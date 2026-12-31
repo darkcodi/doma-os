@@ -16,6 +16,7 @@ doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-log.workspace = true
+doma-who.workspace = true
 doma-permissions.workspace = true
 futures-util = "0.3"
 jiff.workspace = true
