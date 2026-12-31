@@ -75,6 +75,7 @@ impl Try {
             passphrase: Some(Secret::new(PASSPHRASE)),
             recovery_key: None,
             push: false,
+            keys: None,
         }
     }
 

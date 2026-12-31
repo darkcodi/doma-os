@@ -727,12 +727,25 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
         } => {
             let mut values = core.click(by, &id, &shown(why, &field), &[&field])?;
             let (_, value) = values.pop().ok_or(Refusal::NoSuchEntry)?;
-            Ok(Reply::Secret(value))
+            Ok(Reply::Secret(apps::shown(&field, value)))
+        }
+        // An earlier value.
+        Request::Show { ref field, .. } => {
+            let field = field.clone();
+            match core.more(by, request)? {
+                Reply::Secret(value) => Ok(Reply::Secret(apps::shown(&field, value))),
+                other => Ok(other),
+            }
         }
         Request::Change { id, fields } => {
             let names = fields.iter().map(|(name, _)| name.clone()).collect();
             let what = Use::Change { fields: names };
-            core.change(by, &id, fields, &what).map(|()| Reply::Done)
+            let fields = fields.into_iter().map(|(name, value)| {
+                let value = value.map(|value| apps::typed(&name, value));
+                (name, value)
+            });
+            core.change(by, &id, fields.collect(), &what)
+                .map(|()| Reply::Done)
         }
         Request::Delete { ids } => core.delete(by, &ids).map(|()| Reply::Done),
         Request::RoomKey { app } => room_key(core, by, &app).map(Reply::Secret),
