@@ -3,9 +3,7 @@
 use crate::part::{self, Msg, Part as Window, Stays};
 use doma_keys::{Recipe, Secret, generate};
 use doma_toolkit::*;
-use std::sync::Arc;
 use std::time::Duration;
-use zeroize::Zeroizing;
 
 const KEY: &str = "generator";
 
@@ -18,8 +16,8 @@ pub struct Generator {
     recipe: Recipe,
     new: Secret,
     trouble: &'static str,
-    /// The clipboard has it for as long as this is here.
-    copied: Option<Arc<Zeroizing<String>>>,
+    /// The one that shows is on the clipboard.
+    is_copied: bool,
     /// How often something was copied. The minute of an earlier one means nothing.
     copies: u32,
 }
@@ -29,7 +27,7 @@ pub fn open() -> Option<Box<dyn Window>> {
         recipe: Recipe::default(),
         new: Secret::default(),
         trouble: "",
-        copied: None,
+        is_copied: false,
         copies: 0,
     };
     generator.make();
@@ -38,6 +36,8 @@ pub fn open() -> Option<Box<dyn Window>> {
 
 impl Generator {
     fn make(&mut self) {
+        // What is on the clipboard is another one from now on.
+        self.is_copied = false;
         match generate(&self.recipe) {
             Ok(new) => (self.new, self.trouble) = (new, ""),
             Err(_) => self.trouble = "This computer has no random numbers right now. Try again.",
@@ -45,9 +45,9 @@ impl Generator {
     }
 
     fn copy(&mut self, cx: &mut Cx<Msg>) {
-        let text = Arc::new(Zeroizing::new(self.new.reveal().to_owned()));
-        cx.copy_private(&text);
-        self.copied = Some(text);
+        // Somebody closes this window next, and then pastes.
+        part::copy(cx, "New password", self.new.clone());
+        self.is_copied = true;
         self.copies += 1;
         let after = Msg::Done {
             to: KEY,
@@ -79,9 +79,9 @@ impl Window for Generator {
             .surface(Part::Sunk)
             .padding(8.0)
             .height(sizes.password);
-        let says = match (self.trouble, &self.copied) {
-            ("", Some(_)) => "It is in the clipboard for one minute.",
-            ("", None) => "It is kept nowhere until you use it.",
+        let says = match (self.trouble, self.is_copied) {
+            ("", true) => "It is in the clipboard for one minute.",
+            ("", false) => "It is kept nowhere until you use it.",
             (trouble, _) => trouble,
         };
         dialog(
@@ -150,7 +150,7 @@ impl Window for Generator {
         if let Msg::Done { what, .. } = message
             && what == self.copies
         {
-            self.copied = None;
+            self.is_copied = false;
         }
         Stays::Open
     }

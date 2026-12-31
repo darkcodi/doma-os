@@ -524,6 +524,14 @@ impl Client {
         expect!(self.ask(&Request::LeakQuestions), Leaks)
     }
 
+    /// Those that were in the list, also the ignored ones. An older service only says what isn't ignored.
+    pub fn found_leaks(&mut self) -> Result<Vec<Hint>, Refusal> {
+        match self.ask(&Request::FoundLeaks) {
+            Err(Refusal::NotKnown) => self.hints(),
+            answer => expect!(answer, Hints),
+        }
+    }
+
     /// The key of an app in a room, as bytes. Only for the portal.
     pub fn room_key(&mut self, app: &str) -> Result<Zeroizing<Vec<u8>>, Refusal> {
         let key: Result<Secret, Refusal> =

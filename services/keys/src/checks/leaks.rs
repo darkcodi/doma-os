@@ -63,7 +63,7 @@ mod tests {
     use super::super::tests::*;
     use super::super::{hints, more};
     use super::*;
-    use doma_keys::{About, Id, Reply, Request, field};
+    use doma_keys::{About, Hint, Id, Reply, Request, field};
 
     #[test]
     fn only_five_letters_go_out_and_the_answer_finds_the_right_one() {
@@ -119,6 +119,15 @@ mod tests {
         let more_often = answer.replace("10434004", "10434005");
         assert_eq!(more(&mut open, ask("5BAA6", &more_often)), Ok(Reply::Done));
         assert_eq!(hints(&open, now()), []);
+        // Whoever looks anew hears of it all the same.
+        let found = Hint {
+            id: Some(find(&open, "c")),
+            about: About::Leaked(10_434_005),
+        };
+        assert_eq!(
+            more(&mut open, Request::FoundLeaks),
+            Ok(Reply::Hints(vec![found]))
+        );
     }
 
     #[test]

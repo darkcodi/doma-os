@@ -342,3 +342,43 @@ fn becoming_one() {
         },
     );
 }
+
+/// **Import…** says that all of it comes in or nothing does.
+#[test]
+fn bringing_many_in_at_once() {
+    use doma_keys::{NewEntry, Secret, field};
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Computer::new(dir.path(), "pc");
+    let login = |number: usize, password: &str| {
+        NewEntry::login(&format!("Site {number}"), "", "sam", Secret::new(password))
+            .with(field::FROM, &format!("1password:v/{number}"))
+    };
+    let first = [login(0, "one")];
+    pc.begin().import(&first, START).unwrap();
+    let file: Vec<NewEntry> = (0..8).map(|number| login(number, "two")).collect();
+    cut_everywhere(
+        &pc,
+        |vault| vault.import(&file, START + 1).map(drop),
+        |computer, is_done| {
+            // As a power cut leaves it that comes before the first file is in its place.
+            let some = computer.folder.join("entries/0");
+            std::fs::create_dir_all(&some).unwrap();
+            std::fs::write(some.join(".123.new"), "half").unwrap();
+            let vault = computer.begin();
+            let passwords = vault.entries().map(|(_, entry)| entry.get("password"));
+            let passwords: Vec<_> = passwords.collect();
+            let is_all = passwords == [Some("two"); 8];
+            assert!(
+                is_all || !is_done && passwords == [Some("one")],
+                "{passwords:?}"
+            );
+            assert!(!computer.folder.join(".on-their-way").exists());
+            // And nothing half written is left.
+            for folder in std::fs::read_dir(computer.folder.join("entries")).unwrap() {
+                let files = std::fs::read_dir(folder.unwrap().path()).unwrap();
+                let mut names = files.map(|file| file.unwrap().file_name());
+                assert!(names.all(|name| !name.to_string_lossy().starts_with('.')));
+            }
+        },
+    );
+}
