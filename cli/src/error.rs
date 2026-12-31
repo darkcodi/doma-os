@@ -80,7 +80,8 @@ impl Error {
             | "choose-computer" | "keeps-changing" => 6,
             "profile-has-problems" | "invalid-profile" | "newer-schema" => 7,
             "build-failed" => 8,
-            "unavailable" | "not-reachable" => 9,
+            "unavailable" | "not-reachable" | "locked" => 9,
+
             "cannot-write" | "edit-failed" | "failed" => 10,
             _ if self.in_profile => 7,
             _ => 10,

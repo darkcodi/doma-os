@@ -12,6 +12,7 @@ use crate::hardware::{self, Computer};
 use crate::home::{Home, root_file};
 use crate::identity;
 use crate::job::{Job, Report};
+use crate::keys::{self, KeysThere};
 use crate::places::Places;
 use crate::plan::{Ids, Plan};
 use crate::programs::Call;
@@ -100,6 +101,8 @@ pub struct Order {
     /// Push the installation to the owner's repository, which then knows the hardware and the key of this computer. Only
     /// for [`Desktop::Repository`].
     pub push: bool,
+    /// The 24 words, if the entries of Doma Keys should come along. [`Installer::keys`] has shown them before.
+    pub keys: Option<Secret>,
 }
 
 /// An order that the owner has confirmed, for one installation. Only [`Installer::confirm`] makes one.
@@ -137,6 +140,8 @@ pub struct Installer {
 
 #[derive(Debug, Default)]
 struct State {
+    /// The set of Doma Keys in the repository. Nothing in it can be read without the words.
+    sealed: Option<doma_vault::Files>,
     computer: Option<Computer>,
     /// All files on the drive are what they should be.
     drive_is_fine: bool,
@@ -258,7 +263,20 @@ impl Installer {
 
     /// The versions in the owner's repository, the newest first.
     pub fn versions(&self, address: &str, job: &Job) -> Result<Vec<Version>> {
+        self.versions_with(address, None, job)
+    }
+
+    /// The same with the 24 words, if the owner has them at hand. The key that follows from them may open the repository although the Git
+    /// host doesn't know this computer. If it doesn't, the key of this computer is tried.
+    pub fn versions_with(
+        &self,
+        address: &str,
+        words: Option<&Secret>,
+        job: &Job,
+    ) -> Result<Vec<Version>> {
         let _turn = lock(&self.working);
+        let words = words.map(|words| RecoveryKey::parse(words.expose()));
+        let words = words.transpose()?;
         job.check()?;
         let address = address.trim();
         job.say("Reading your repository");
@@ -267,9 +285,28 @@ impl Installer {
             // It may be another one than the last time.
             std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
         }
-        lock(&self.state).verified = None;
-        let options = desktop::options(&self.places, None, "Doma");
-        let repository = Repository::join(&folder, address, options, &job.git)?;
+        {
+            let mut state = lock(&self.state);
+            (state.verified, state.sealed) = (None, None);
+        }
+        let join = |options| {
+            let repository = Repository::join(&folder, address, options, &job.git)?;
+            let sealed = keys::get(&repository, address, job);
+            Ok::<_, doma_history::Error>((repository, sealed))
+        };
+        let own = || join(desktop::options(&self.places, None, "Doma"));
+        let joined = match &words {
+            Some(words) => match keys::with_paper(&self.places, words, join)? {
+                Err(error) if keys::is_about_the_key(&error) => {
+                    let _ = std::fs::remove_dir_all(&folder);
+                    own()
+                }
+                joined => joined,
+            },
+            None => own(),
+        };
+        let (repository, sealed) = joined?;
+        lock(&self.state).sealed = sealed;
         std::fs::write(self.places.work.join("address"), address).map_err(at(&folder))?;
         lock(&self.state).open_to_strangers = repository.is_open_to_strangers(address);
         let versions = repository.versions(500)?.into_iter();
@@ -281,6 +318,12 @@ impl Installer {
                 time: v.time,
             })
             .collect())
+    }
+
+    /// What the words show of the entries of Doma Keys in the repository that [`Installer::versions_with`] has read. `None` if there are none.
+    pub fn keys(&self, words: &Secret, _job: &Job) -> Result<Option<KeysThere>> {
+        let sealed = lock(&self.state).sealed.clone();
+        sealed.map(|files| keys::look(&files, words)).transpose()
     }
 
     /// What one version of the repository offers. [`Installer::versions`] has to come first.
@@ -522,8 +565,8 @@ impl Installer {
         if order.account.password.is_empty() {
             return missing("The account has no password.");
         }
-        if let Some(key) = &order.recovery_key {
-            RecoveryKey::parse(key.expose())?;
+        for words in order.recovery_key.iter().chain(&order.keys) {
+            RecoveryKey::parse(words.expose())?;
         }
         let consent = Consent::to_install(&order.plan.disk);
         Ok(Confirmed { order, consent })
@@ -598,6 +641,16 @@ impl Installer {
             job,
         )?;
 
+        let keys = match &order.keys {
+            Some(words) => {
+                let sealed = lock(&self.state).sealed.clone();
+                let sealed = sealed.ok_or_else(keys::not_there)?;
+                let (computer, password) = (order.wanted.which.name(), &order.account.password);
+                Some(keys::pack(places, &sealed, computer, words, password)?)
+            }
+            None => None,
+        };
+
         self.arrive(Step::Partition, job);
         danger::partition(
             places,
@@ -610,6 +663,10 @@ impl Installer {
         self.arrive(Step::SetUp, job);
         let mut home = Home::new(places, &prepared.login, &prepared.snapshot.setup)?;
         self.set_up(order, &prepared, &home, job)?;
+        if let Some(keys) = keys {
+            keys::leave(places, &keys)?;
+            installed.notes.push(keys::NOTE.into());
+        }
 
         self.arrive(Step::Install, job);
         system::install(places, &system, &supply, job)?;

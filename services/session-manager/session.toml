@@ -140,6 +140,10 @@ name = "devices"
 program = "doma-devices"
 
 [[app]]
+name = "loose-keys"
+program = "doma-loose-keys"
+
+[[app]]
 name = "minesweeper"
 program = "doma-minesweeper"
 

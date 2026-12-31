@@ -1200,3 +1200,17 @@ fn what_a_removed_computer_writes_in_the_last_moment_doesnt_count() {
     assert!(same(&pc, &laptop));
     assert_eq!(pc.vault().entries().count(), 2);
 }
+
+/// The other computer would refuse the whole set because of one entry.
+#[test]
+fn an_entry_that_is_far_too_large_never_gets_in() {
+    let (host, mut pc, mut laptop, _) = two();
+    let name = pc.login("GitHub", "one", START);
+    let long = |entry: &mut Entry, at| entry.set("note", Some(&"x".repeat(2 << 20)), at);
+    let refused = pc.vault().change(&name, START, long).unwrap_err();
+    assert!(refused.to_string().contains("too large"), "{refused}");
+    assert_eq!(pc.field(&name, "note"), None);
+    pc.exchange(&host, START);
+    assert_eq!(laptop.exchange(&host, START), []);
+    assert_eq!(laptop.field(&name, "password").as_deref(), Some("one"));
+}

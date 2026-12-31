@@ -701,6 +701,7 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
                 title: row.title,
                 values: row.values,
                 ends: row.ends,
+                from: row.from,
             };
             Ok(Reply::Names(rows.map(name).collect()))
         }
@@ -897,20 +898,36 @@ fn give(
     if !fields.iter().all(|(_, field)| known(field)) {
         return Err(Refusal::NoSuchEntry);
     }
+    // Before anybody is asked for nothing.
+    let is_missing = |name: &str| match name {
+        field::USER => row.user.is_empty(),
+        field::WEBSITE => row.websites.is_empty(),
+        _ => false,
+    };
+    if fields.iter().any(|(_, field)| is_missing(field)) {
+        return Err(Refusal::NoSuchEntry);
+    }
     // What it is for comes from the entry. A program that says something else gets nothing, and nobody is asked.
     let is_for_a_registry = row.is_for_a_registry();
     let what = match wants {
-        Wants::Publish { what, package } if is_for_a_registry => Use::Publish {
+        Wants::Publish {
             what,
             package,
-            registry: row.server().into(),
-        },
+            server,
+        } if is_for_a_registry && server.as_deref().is_none_or(|at| row.is_for(at)) => {
+            Use::Publish {
+                what,
+                package,
+                registry: row.server().into(),
+            }
+        }
         Wants::Print => Use::Print,
         Wants::Start { command } if !is_for_a_registry => Use::Start {
             command,
             values: fields.iter().map(|(name, _)| name.clone()).collect(),
         },
-        Wants::Server { name } if !is_for_a_registry && row.is_for(&name) => Use::Read {
+        // Everybody can read from crates.io, so nobody needs a token for that.
+        Wants::Server { name } if row.from != "cargo:crates-io" && row.is_for(&name) => Use::Read {
             server: row.server().into(),
         },
         _ => return Err(Refusal::OtherServer),
@@ -935,6 +952,14 @@ pub fn found(core: &dyn Core, find: &Find) -> Result<Row, Refusal> {
         rows.retain(|row| !row.folder.is_empty() && folder.starts_with(&row.folder));
         let longest = rows.iter().map(|row| row.folder.len()).max();
         rows.retain(|row| Some(row.folder.len()) == longest);
+        // The values of `.env` before those of `.env.production`.
+        let is_main = |row: &Row| {
+            let from = row.from.strip_prefix("project:").unwrap_or_default();
+            from.strip_suffix("/.env").unwrap_or(from) == row.folder
+        };
+        if rows.iter().any(is_main) {
+            rows.retain(is_main);
+        }
     } else {
         rows.retain(|row| match find {
             Find::Id(id) => row.id == *id,

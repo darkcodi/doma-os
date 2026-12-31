@@ -18,7 +18,9 @@ doma-history.workspace = true
 doma-profile.workspace = true
 doma-secrets.workspace = true
 doma-snapshot.workspace = true
+doma-vault.workspace = true
 hex.workspace = true
+jiff.workspace = true
 rustix = { workspace = true, features = ["rand"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -26,6 +28,7 @@ sha2.workspace = true
 tar.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+tracing.workspace = true
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 walkdir.workspace = true
 # How NixOS stores passwords.
