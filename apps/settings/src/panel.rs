@@ -359,7 +359,10 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "system",
         ],
     ),
-    ("Security", &["loose-keys", "known-holes", "protected-files", "starts"]),
+    (
+        "Security",
+        &["loose-keys", "known-holes", "protected-files", "starts"],
+    ),
 ];
 
 static GROUPED: std::sync::LazyLock<Vec<Item>> = std::sync::LazyLock::new(|| {

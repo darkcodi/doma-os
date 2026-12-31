@@ -10,8 +10,7 @@ use doma_settings::gallery;
 use doma_settings::page::AnyPage;
 use doma_settings::pages::{
     app, devices, display, keyboard, mouse, of_the_profile, permissions, power, protected, sound,
-    starts,
-    tailscale, time, users,
+    starts, tailscale, time, users,
 };
 use doma_settings::words::Clock;
 use std::process::ExitCode;
