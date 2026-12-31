@@ -42,6 +42,7 @@ fn stage(path: &Path, out: &str, prev: Option<&Path>, binaries: &[&str]) -> Resu
         version: if prev.is_some() { "0.2.8" } else { "0.2.7" },
         base: SHA,
         base_nar_hash: NAR,
+        source: SHA,
         bucket: if prev.is_some() {
             "programs-2"
         } else {

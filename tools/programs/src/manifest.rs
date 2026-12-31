@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Deserializer, Serialize, de};
-use std::{collections::BTreeMap, fmt, fs::File, io::Read, path::Path};
+use std::{collections::BTreeMap, fmt, fs::File, io::Read, path::Path, process::Command};
 
 pub(crate) const LIMIT: u64 = 512 * 1024 * 1024;
 
@@ -13,6 +13,7 @@ pub struct Manifest {
     pub system: String,
     pub base: String,
     pub base_nar_hash: String,
+    pub source: String,
     #[serde(deserialize_with = "unique")]
     pub programs: BTreeMap<String, Program>,
 }
@@ -107,6 +108,7 @@ impl Manifest {
             "invalid version"
         );
         ensure!(hex(&self.base, 40), "invalid base commit");
+        ensure!(hex(&self.source, 40), "invalid source commit");
         ensure!(
             self.base_nar_hash
                 .strip_prefix("sha256-")
@@ -129,6 +131,45 @@ impl Manifest {
                 "invalid size for {name}"
             );
         }
+        Ok(())
+    }
+
+    /// The checked commit may add the pin and release notes after packing.
+    /// It must still contain the exact sources used for the binaries.
+    pub fn check_source(&self, repo: &Path, target: &str) -> Result<()> {
+        ensure!(hex(target, 40) && hex(&self.source, 40), "invalid commit");
+        let git = || {
+            let mut cmd = Command::new("git");
+            cmd.current_dir(repo);
+            cmd
+        };
+        ensure!(
+            git()
+                .args(["merge-base", "--is-ancestor", &self.source, target])
+                .status()?
+                .success(),
+            "{} must be an ancestor of {target}. Fetch the full history if this copy is shallow.",
+            self.source
+        );
+        ensure!(
+            git()
+                .args([
+                    "diff",
+                    "--quiet",
+                    "--no-ext-diff",
+                    &self.source,
+                    target,
+                    "--"
+                ])
+                .args(
+                    crate::METADATA
+                        .lines()
+                        .map(|path| format!(":(top,exclude,literal){path}"))
+                )
+                .status()?
+                .success(),
+            "sources changed after packing. Prepare the archives again."
+        );
         Ok(())
     }
 
@@ -158,7 +199,7 @@ mod tests {
             "archive": format!("doma-calculator-{hash}.tar.zst"), "fileSize": 3, "unpackedSize": LIMIT
         });
         let manifest = json!({
-            "format": 1, "base": "b".repeat(40), "baseNarHash": format!("sha256-{}", STANDARD.encode([1;32])),
+            "format": 1, "base": "b".repeat(40), "source": "c".repeat(40), "baseNarHash": format!("sha256-{}", STANDARD.encode([1;32])),
             "version": "0.2.7", "system": "x86_64-linux", "programs": { "doma-calculator": program }
         });
         let check = |m: &serde_json::Value| Manifest::parse(m.to_string().as_bytes()).is_ok();
@@ -167,6 +208,7 @@ mod tests {
             ("format", json!(2)),
             ("version", json!("0.02.7")),
             ("base", json!("x".repeat(40))),
+            ("source", json!("A".repeat(40))),
             ("system", json!("aarch64-linux")),
             ("baseNarHash", json!("sha256-1234")),
             ("programs", json!({"doma-activation-helper": program})),

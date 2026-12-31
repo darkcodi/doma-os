@@ -10,6 +10,20 @@ use tempfile::TempDir;
 /// Every entry is a list of what GitHub knows about its files, and a folder with them. Only the list counts.
 const GH: &str = r#"#!/usr/bin/env bash
 set -euo pipefail
+if [ "$1" = api ]; then
+  case "$*" in
+    "api --hostname github.com repos/darkcodi/doma-os/releases/tags/programs")
+      echo '{"tag_name":"programs","id":7,"draft":false}' ;;
+    "api --hostname github.com --paginate --slurp repos/darkcodi/doma-os/releases/7/assets?per_page=100")
+      cat "$HERE/assets" ;;
+    "api --hostname github.com repos/darkcodi/doma-os/releases/tags/programs-2")
+      echo '{"tag_name":"programs-2","id":8,"draft":false}' ;;
+    "api --hostname github.com --paginate --slurp repos/darkcodi/doma-os/releases/8/assets?per_page=100")
+      cat "$HERE/mail" ;;
+    *) exit 9 ;;
+  esac
+  exit
+fi
 [ "$1 $4 $5" = "release --repo amber/doma" ] || { echo "odd: $*" >&2; exit 9; }
 what=$2 entry=$HERE/github/$3
 [ "$what" = view ] || echo "$what $3 ${*:6}" >> "$HERE/calls"
@@ -92,7 +106,12 @@ impl Computer {
             fs::set_permissions(computer.0.path().join(name), mode).unwrap();
         }
         let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for script in ["nix/programs.sh", "tests/nix.sh", "tests/hooks/pre-push"] {
+        for script in [
+            "nix/programs.sh",
+            "tests/nix.sh",
+            "tests/hooks/pre-push",
+            "tools/programs/metadata.txt",
+        ] {
             let copy = computer.0.path().join("doma").join(script);
             fs::create_dir_all(copy.parent().unwrap()).unwrap();
             fs::copy(own.join(script), copy).unwrap();
@@ -167,7 +186,7 @@ impl Computer {
         let output = Command::new("bash")
             .arg(self.0.path().join("doma/nix/programs.sh"))
             .args(options.split_whitespace())
-            .args((options != "--check").then(|| self.0.path().join("pack")))
+            .args((!options.contains("--check")).then(|| self.0.path().join("pack")))
             .env("HERE", self.0.path())
             .env("PATH", format!("{}:{system}", programs.display()))
             .output()
@@ -446,4 +465,80 @@ fn main_is_not_pushed_without_its_programs() {
     );
     computer.upload("--upload");
     assert!(push("main").status.success());
+}
+
+#[test]
+fn archives_are_checked_at_the_pushed_commit_even_after_another_app_edit() {
+    let computer = Computer::new();
+    computer.upload("--upload");
+    let head = || {
+        let result = Command::new("git")
+            .current_dir(computer.0.path().join("doma"))
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        String::from_utf8(result.stdout).unwrap().trim().to_string()
+    };
+    let base = head();
+    computer.write("doma/apps/calculator/src/main.rs", "first");
+    computer.write("doma/crates/mail/src/lib.rs", "mail");
+    computer.commit();
+    let sha = "a".repeat(64);
+    let name = format!("doma-calculator-{sha}.tar.zst");
+    let mail = format!("doma-mail-{sha}.tar.zst");
+    let pin = json!({
+        "format":1, "system":"x86_64-linux", "version":"0.2.7",
+        "base":base, "baseNarHash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "source":head(),
+        "programs":{
+            "doma-calculator":{"bucket":"programs", "archive":name, "sha256":sha,
+                "fileSize":123, "binarySha256":sha, "unpackedSize":456},
+            "doma-mail":{"bucket":"programs-2", "archive":mail, "sha256":sha,
+                "fileSize":123, "binarySha256":sha, "unpackedSize":456}
+        }
+    });
+    computer.write("doma/nix/archives.json", &pin.to_string());
+    computer.commit();
+    let packed = head();
+    let asset =
+        json!({"name":name, "size":123, "digest":format!("sha256:{sha}"), "state":"uploaded"});
+    let inventory = json!([[], [asset]]);
+    computer.write("assets", &inventory.to_string());
+    computer.write("mail", "[[]]");
+    let (good, said) = computer.check();
+    assert!(
+        !good && said.contains("incorrect archive in programs-2"),
+        "{said}"
+    );
+    let mut second = inventory.clone();
+    second[1][0]["name"] = json!(mail);
+    computer.write("mail", &second.to_string());
+    let (good, said) = computer.check();
+    assert!(good, "{said}");
+    for (field, value) in [
+        ("name", json!("missing")),
+        ("size", json!(122)),
+        ("digest", Value::Null),
+        ("digest", json!("sha256:wrong")),
+        ("state", json!("starter")),
+    ] {
+        let mut bad = inventory.clone();
+        bad[1][0][field] = value;
+        computer.write("assets", &bad.to_string());
+        let (good, said) = computer.check();
+        assert!(
+            !good && said.contains("incorrect archive"),
+            "{field}: {said}"
+        );
+    }
+    computer.write("assets", &inventory.to_string());
+    computer.write("doma/docs/readme.md", "updated");
+    computer.commit();
+    assert!(computer.check().0);
+    computer.write("doma/apps/calculator/src/main.rs", "second");
+    computer.commit();
+    let (good, said) = computer.check();
+    assert!(!good && said.contains("sources changed"), "{said}");
+    let (result, calls) = computer.run(&format!("--check --commit {packed}"));
+    assert!(result.status.success() && calls.is_empty(), "{result:?}");
 }

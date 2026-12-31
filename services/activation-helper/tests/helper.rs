@@ -735,6 +735,43 @@ async fn a_patch_needs_a_checked_base_and_never_falls_back_to_compiling() {
 }
 
 #[tokio::test]
+async fn a_patch_checks_the_programs_behind_the_links_before_deleting_anything() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let mut listed = patch(&computer);
+    let child = computer.path("store/00000000000000000000000000000007-doma-mail-1.0");
+    let child = child.to_str().unwrap();
+    listed["programs"][child] = serde_json::json!({"narHash":"sha256-mail"});
+    computer.write("listed", &listed.to_string());
+    // The whole package has the right links. The file behind one of them differs.
+    let mut known: serde_json::Value = serde_json::from_str(&computer.read("known")).unwrap();
+    known[child] = serde_json::json!({"narHash":"sha256-other", "ultimate":true});
+    computer.write("known", &known.to_string());
+    let (_, why) = error(computer.prepare(&snapshot).await);
+    assert!(why.contains("don't match this update"), "{why}");
+
+    // Nor may a download that is in use be ignored or removed.
+    known[child]["ultimate"] = false.into();
+    computer.write("known", &known.to_string());
+    computer.write("runs", &format!("{child}\n"));
+    let (_, why) = error(computer.prepare(&snapshot).await);
+    assert!(why.contains("don't match this update"), "{why}");
+    fs::remove_file(computer.path("runs")).unwrap();
+    let (_, why) = error(computer.prepare(&snapshot).await);
+    assert!(why.contains("Nothing was deleted"), "{why}");
+    assert!(!computer.path("deleted").exists());
+    assert!(!computer.read("builds").contains("nixos-system"));
+
+    // Once known to be unused, a bad download is still removed.
+    computer.write("runs", "");
+    computer.prepare(&snapshot).await.unwrap_err();
+    assert!(computer.read("deleted").contains(child));
+    known[child] = serde_json::json!({"narHash":"sha256-mail", "ultimate":true});
+    computer.write("known", &known.to_string());
+    computer.prepare(&snapshot).await.unwrap();
+}
+
+#[tokio::test]
 async fn going_back_restores_the_program_before_the_patch_without_downloading_it() {
     let computer = Computer::started().await;
     patch(&computer);

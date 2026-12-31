@@ -4,6 +4,9 @@ mod archive;
 mod manifest;
 pub use manifest::{Manifest, Program};
 
+// The pre-push hook reads the same list from the commit being pushed.
+pub const METADATA: &str = include_str!("../metadata.txt");
+
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,6 +18,7 @@ pub struct Pack<'a> {
     pub version: &'a str,
     pub base: &'a str,
     pub base_nar_hash: &'a str,
+    pub source: &'a str,
     pub bucket: &'a str,
     pub base_bin: &'a Path,
     pub previous: Option<&'a Path>,
@@ -29,6 +33,7 @@ pub fn pack(args: Pack<'_>) -> Result<Manifest> {
         system: "x86_64-linux".to_owned(),
         base: args.base.to_owned(),
         base_nar_hash: args.base_nar_hash.to_owned(),
+        source: args.source.to_owned(),
         programs: BTreeMap::new(),
     };
     manifest.validate()?;
