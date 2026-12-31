@@ -180,7 +180,7 @@ fn a_folder_with_something_protected_keeps_its_name() {
 #[ignore = "runs only in doma-small-vm"]
 fn a_folder_goes_from_one_list_to_another() {
     for drive in drives() {
-        let home = Home::new(&drive, "both");
+        let home = Home::new(&drive, "lists");
         let amber = home.persistent.join("home/amber");
         let line = |line: &str| shell(&format!("cd {} && {line}", amber.display()));
         line("mkdir -p settings/gh settings/chrome").unwrap();
