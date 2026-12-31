@@ -135,10 +135,14 @@ impl Services {
         let files = Files::on(self.system_bus().await?)
             .await
             .map_err(in_words)?;
-        for (thing, item) in trashed {
-            files.trashed(&thing, &item).await.map_err(in_words)?;
+        let problems = files.all_trashed(&trashed).await.into_iter();
+        let problems: Vec<String> = problems
+            .map(|(item, why)| format!("{}: {}", item.display(), in_words(why)))
+            .collect();
+        match problems.is_empty() {
+            true => Ok(()),
+            false => Err(problems.join(", ")),
         }
-        Ok(())
     }
 
     async fn permissions(&self) -> Said<&Arc<dyn Permissions>> {

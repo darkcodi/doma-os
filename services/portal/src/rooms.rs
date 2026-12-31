@@ -126,7 +126,9 @@ pub(crate) async fn picked(bus: &zbus::Connection, handle: &str, files: &[std::p
     };
     match tokio::time::timeout(PATIENCE, told).await {
         Ok(Some(Err(why))) => {
-            tracing::debug!("The guard of protected files wasn't told what was picked: {why}")
+            tracing::warn!(
+                "The guard of protected files doesn't know everything that was picked: {why}"
+            )
         }
         Ok(_) => {}
         Err(_) => tracing::warn!("The guard of protected files didn't answer in time"),
