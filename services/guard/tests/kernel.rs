@@ -377,6 +377,7 @@ fn keys_and_a_large_folder_through_crashes() {
     root("rm", &["-r", &format!("{HOME}/.config/gh")]);
     until("the new one", || new_file().is_err());
     amber(": > .config/other").unwrap();
+    one_that_is_kept();
 
     // It ends again and again. Nothing opens, and systemd goes on trying.
     let own = "/run/programs/doma-guard-service";
@@ -507,4 +508,58 @@ fn the_next_one_finds_everything() {
     let trouble = state["rows"][0]["trouble"].as_str().unwrap();
     assert!(trouble.contains("~/dotfiles/ssh"), "{trouble}");
     root("systemctl", &["stop", SERVICE]);
+}
+
+/// **Keep after restart** shows a copy of a folder in its place, which is another folder for the kernel. Every program can ask for that and wait
+/// for it, so the copy has to be protected before it is shown.
+fn one_that_is_kept() {
+    let drives = std::env::var("DOMA_TEST_DRIVES").unwrap();
+    let place = format!("{HOME}/.ssh");
+    let copy = |name: &str| {
+        let copy = format!("{drives}/btrfs/{name}");
+        root("cp", &["-a", &place, &copy]);
+        fs::write(format!("{copy}/here"), "secret\n").unwrap();
+        root("chown", &["-R", "amber:amber", &copy]);
+        copy
+    };
+    let is_refused =
+        |line: &str| amber(line).is_err_and(|said| said.contains("Operation not permitted"));
+    // As the folder helper has it, only that everybody gets into this one, to see when it is protected.
+    fs::create_dir_all(format!("{drives}/btrfs/persistent/home/amber")).unwrap();
+    fs::create_dir_all("/persistent").unwrap();
+    let persistent = format!("{drives}/btrfs/persistent");
+    root("mount", &["--bind", &persistent, "/persistent"]);
+    let kept = "/persistent/home/amber/.ssh";
+    for _ in 0..5 {
+        let new = copy("new");
+        // How often somebody can read what is in there from the moment on when it is shown.
+        let waits = std::thread::spawn(|| {
+            amber(
+                "until [[ -e .ssh/here ]]; do :; done; for i in $(seq 1000); do read -r _ < .ssh/here && echo in; done 2>/dev/null; true",
+            )
+        });
+        let looks = std::thread::spawn(move || {
+            amber(&format!(
+                "until [[ -e {kept}/here ]]; do :; done; since=${{EPOCHREALTIME/./}}; \
+                 while read -r _ < {kept}/here; do :; done 2>/dev/null; echo $(( ${{EPOCHREALTIME/./}} - since ))"
+            ))
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        fs::rename(new, format!("{persistent}/home/amber/.ssh")).unwrap();
+        let open = looks.join().unwrap().unwrap();
+        println!("  a copy is protected after {open} µs");
+        assert!(is_refused(&format!("cat {kept}/here")));
+        root("mount", &["--bind", kept, &place]);
+        assert_eq!(waits.join().unwrap().unwrap(), "");
+        assert!(amber("ssh-keygen -y -f .ssh/work").is_ok());
+        root("umount", &["-l", &place]);
+        fs::remove_dir_all(kept).unwrap();
+    }
+    // One from somewhere else, as when root mounts a drive there.
+    let other = copy("other");
+    root("mount", &["--bind", &other, &place]);
+    until("the other folder", || is_refused("cat .ssh/here"));
+    root("umount", &["-l", &place]);
+    root("umount", &["-l", "/persistent"]);
+    assert!(is_refused("cat .ssh/work"));
 }

@@ -59,6 +59,8 @@ const DRIVE: Duration = Duration::from_secs(3);
 const SEARCH: Duration = Duration::from_secs(60);
 /// So many things that strangers ask for can be under way.
 const AT_ONCE: usize = 8;
+/// So many folders with code are told in one go.
+const CODE_AT_ONCE: usize = 50;
 /// After so many times without an answer of Nix, only something new in the store is a reason to ask again.
 const TRIES: u32 = 8;
 /// What a program could fill the memory with otherwise. So many files that were picked, of all apps together.
@@ -184,6 +186,8 @@ enum At {
     },
     /// Such a link, with this name, has led there before.
     Before(String),
+    /// The folder helper has a copy there that it shows from now on, or soon.
+    Kept,
     Picked,
     /// With the folder `files` of its Trash.
     Trash(PathBuf),
@@ -344,9 +348,13 @@ impl World {
                     at,
                 };
                 for before in self.kept.led_to.get(&place).into_iter().flatten() {
-                    let before = before.to_str();
-                    all.extend(before.map(|before| one(before, At::Before(place.clone()))));
+                    let Some(before) = before.to_str() else {
+                        continue;
+                    };
+                    all.push(one(before, At::Kept));
+                    all.push(one(before, At::Before(place.clone())));
                 }
+                all.push(one(&place, At::Kept));
                 all.push(one(&place, At::Listed { is_usual }));
             }
         }
@@ -362,6 +370,7 @@ impl World {
         }
         for (item, of) in &self.kept.in_trash {
             if rules.protects(&of.thing) {
+                all.push(single(in_trash(item), item, At::Kept));
                 all.push(single(in_trash(item), item, At::Trash(of.trash.clone())));
             }
         }
@@ -1025,6 +1034,11 @@ impl Files {
             // It was a real folder there. A link in its place is somebody else's, and could lead onto another list.
             (At::Before(_), Some(Place::Here(place))) if place.path != whole => {}
             (_, Some(Place::Here(place))) => round.places.push((asked, place)),
+            (At::Kept, Some(Place::Missing)) => {
+                round.missing.extend(self.home.kept_at(&asked.place));
+            }
+            // What is shown says what is wrong.
+            (At::Kept, _) => {}
             (At::Trash(_), Some(Place::Missing)) => round.gone.push(whole),
             (At::Trash(_) | At::Picked, _) => {}
             (At::Before(name), Some(Place::Missing)) => {
@@ -1056,6 +1070,13 @@ impl Files {
     /// Looks for all folders of the list, and tells the kernel what is different.
     pub async fn refresh(self: &Arc<Self>) {
         let _turn = self.turn.lock().await;
+        // Whoever moves a folder of the owner waits for everybody who holds it, and what comes meanwhile isn't protected yet. So this is before
+        // the first one is held.
+        let new = self.new_code();
+        if !new.is_empty() {
+            let files = self.clone();
+            let _ = tokio::task::spawn_blocking(move || files.tell_code(&new)).await;
+        }
         let asked = self.world().asked();
         let mut round = Round::default();
         for one in asked {
@@ -1118,7 +1139,11 @@ impl Files {
     /// `None` if its drive doesn't answer.
     async fn look_for(&self, asked: Asked) -> (Asked, Option<Place>) {
         let name = asked.place.clone();
-        if !locked(&self.stuck).insert(name.clone()) {
+        let turn = match asked.at {
+            At::Kept => format!("kept {name}"),
+            _ => name.clone(),
+        };
+        if !locked(&self.stuck).insert(turn.clone()) {
             return (asked, None);
         }
         let (home, stuck) = (self.home.clone(), self.stuck.clone());
@@ -1127,15 +1152,40 @@ impl Files {
             let found = match at {
                 At::Listed { is_usual } => places::find(&home, &name, is_usual),
                 At::Before(_) => places::find(&home, &name, false),
+                At::Kept => places::kept(&home, &name),
                 At::Picked => places::single(&home, name.as_ref(), false),
                 At::Trash(trash) => places::in_the_trash(&home, name.as_ref(), &trash),
             };
-            locked(&stuck).remove(&name);
+            locked(&stuck).remove(&turn);
             found
         });
         match tokio::time::timeout(DRIVE, look).await {
             Ok(Ok(found)) => (asked, Some(found)),
             _ => (asked, None),
+        }
+    }
+
+    /// Folders with code that the kernel doesn't know yet.
+    fn new_code(&self) -> Vec<PathBuf> {
+        let side = locked(&self.side);
+        let world = self.world();
+        match side.kernel.is_some() && world.kept.rules.on && world.is_ready {
+            true => side.told.new_code(&world.found.code),
+            false => Vec::new(),
+        }
+    }
+
+    fn tell_code(&self, new: &[PathBuf]) {
+        // Others want to tell the kernel something, too, and nobody gets an answer from here while one of them waits.
+        for some in new.chunks(CODE_AT_ONCE) {
+            let mut side = locked(&self.side);
+            let Side { kernel, told, .. } = &mut *side;
+            let Some(kernel) = kernel else {
+                return;
+            };
+            for problem in told.know_code(some, kernel.as_mut()) {
+                tracing::error!("The kernel wasn't told everything: {problem}");
+            }
         }
     }
 
@@ -1153,10 +1203,10 @@ impl Files {
         } = round;
         let mut side = locked(&self.side);
         let mut world = self.world();
-        let is_there: BTreeSet<String> =
-            places.iter().map(|(asked, _)| asked.list.clone()).collect();
+        let shown = || places.iter().filter(|(_, place)| place.is_shown);
+        let is_there: BTreeSet<String> = shown().map(|(asked, _)| asked.list.clone()).collect();
         let mut folders: BTreeMap<(String, FileId), (Search, bool)> = BTreeMap::new();
-        for (asked, place) in places.iter().filter(|(_, place)| place.is_folder) {
+        for (asked, place) in shown().filter(|(_, place)| place.is_folder) {
             let search = Search {
                 list: asked.list.clone(),
                 path: place.path.clone(),
