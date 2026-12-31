@@ -28,6 +28,8 @@ if (isSecureContext && window.PublicKeyCredential) {
 
   // Answers with a promise of the page's own kind.
   const later = (work) => new page.Promise(exportFunction((done, failed) => void work(done, failed), page));
+  // Read in the page itself: Firefox makes the reason only when somebody looks at it, and whoever looks first has it for itself.
+  const reason = (signal) => page.Reflect.get(signal.wrappedJSObject, "reason");
   const problem = (name) => new page.DOMException("The operation was not allowed.", name);
 
   // Whether Doma Keys is there. Nobody but the messenger can say so, and an old one doesn't answer.
@@ -96,8 +98,7 @@ if (isSecureContext && window.PublicKeyCredential) {
       };
       const asBefore = () => {
         ends();
-        // The page may not touch what Firefox gives us for a page that stops.
-        real[name].call(own, options).then(done, (why) => failed(signal?.aborted ? signal.wrappedJSObject.reason : why));
+        real[name].call(own, options).then(done, (why) => failed(signal?.aborted ? reason(signal) : why));
       };
       if (!isOurs) return asBefore();
       // After a no, a page asks again only if somebody clicks in it. Otherwise it could go on until they give in.
@@ -111,7 +112,7 @@ if (isSecureContext && window.PublicKeyCredential) {
         if (!open.has(passkey)) return;
         if (waits !== passkey) tell({ ask: "enough", passkey });
         ends();
-        failed(signal.wrappedJSObject.reason);
+        failed(reason(signal));
       });
       let answer;
       try {
