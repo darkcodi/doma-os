@@ -457,6 +457,9 @@ pub struct Row {
     /// Nothing offers a permission for a while.
     #[serde(default)]
     pub asks_always: bool,
+    /// Git signs commits with this SSH key, see [`field::SIGNS`].
+    #[serde(default)]
+    pub signs: bool,
 }
 
 impl Row {
@@ -538,6 +541,7 @@ impl Row {
             used: None,
             deleted: None,
             asks_always: plain(field::ASKS) == "always",
+            signs: *kind == Kind::SshKey && plain(field::SIGNS) == "yes",
         }
     }
 

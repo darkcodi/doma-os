@@ -4,9 +4,8 @@ use doma_keys::{Kind, NewEntry, Secret, field};
 use jiff::Timestamp;
 use zeroize::Zeroizing;
 
-#[derive(Clone, Default)]
 pub struct Found {
-    pub kind: String,
+    pub kind: Kind,
     /// Where it is from, such as `1password:<id>`. Importing the same again changes the entry and makes no second one.
     pub from: String,
     pub fields: Vec<(String, Zeroizing<String>)>,
@@ -27,18 +26,18 @@ impl std::fmt::Debug for Found {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct Import {
-    pub found: Vec<Found>,
-    pub left_out: Vec<String>,
-}
+/// No name of a field is longer. It stands in front of its value in the window.
+const LONGEST_NAME: usize = 80;
 
 impl Found {
-    pub fn new(kind: &str, from: String) -> Found {
+    pub fn new(kind: Kind, from: String) -> Found {
         Found {
-            kind: kind.into(),
+            kind,
             from,
-            ..Found::default()
+            fields: Vec::new(),
+            earlier: Vec::new(),
+            made: 0,
+            changed: 0,
         }
     }
 
@@ -47,17 +46,32 @@ impl Found {
         if text.is_empty() {
             return;
         }
-        let taken = |fields: &[(String, Zeroizing<String>)], name: &str| {
-            fields.iter().any(|(field, _)| field == name)
-        };
-        let mut free = name.to_owned();
+        // Sections and fields have names that somebody has typed.
+        let name: String = name.chars().filter(|c| !c.is_control()).collect();
+        let name: String = name.chars().take(LONGEST_NAME).collect();
+        let mut free = name.clone();
         for number in 2.. {
-            if !taken(&self.fields, &free) {
+            if !self.has(&free) {
                 break;
             }
             free = format!("{name} {number}");
         }
         self.fields.push((free, Zeroizing::new(text.to_owned())));
+    }
+
+    /// Takes a one-time code over, if Doma Keys can work with it. Otherwise it stays as a hidden field, and `remarks` says so.
+    pub fn add_code(&mut self, text: &str, shown: &str, remarks: &mut Vec<String>) {
+        match doma_keys::Code::parse(text) {
+            _ if text.is_empty() => {}
+            Ok(_) if !self.has(field::CODE) => self.add(field::CODE, text),
+            Ok(_) => self.add(&format!("{}One-time code", field::HIDDEN), text),
+            Err(_) => {
+                self.add(&format!("{}One-time code", field::HIDDEN), text);
+                remarks.push(format!(
+                    "{shown}: Doma Keys can't work out its one-time codes. Their secret is kept as a hidden field."
+                ));
+            }
+        }
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -74,7 +88,7 @@ impl Found {
             let seconds = i64::try_from(seconds).ok().filter(|seconds| *seconds > 0)?;
             Timestamp::from_second(seconds).ok()
         };
-        let mut entry = NewEntry::new(Kind::parse(&self.kind), "");
+        let mut entry = NewEntry::new(self.kind, "");
         for (name, text) in self.fields {
             entry = entry.with_secret(&name, Secret::from(text));
         }
@@ -87,4 +101,10 @@ impl Found {
         entry.changed = time(self.changed);
         entry
     }
+}
+
+/// A name from a file for the screen. Whoever shows it cleans it, too.
+pub fn short(text: &str) -> String {
+    let clean = text.chars().filter(|c| !c.is_control());
+    clean.take(60).collect()
 }

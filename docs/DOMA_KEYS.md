@@ -23,13 +23,27 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 **Copy** puts a value into the clipboard for one minute. It also goes when the screen locks or you close the window. Until then, the program whose window is in front can read it.
 
-**To look at** has weak passwords, those that you use twice, tokens that end soon, and what a lost computer knew. It works them out here and asks nobody on the internet. Only the button **Check for leaked passwords…** asks somebody: [Have I Been Pwned](https://haveibeenpwned.com/API/v3) gets five letters of a checksum for each password, which fit hundreds of others.
+**To look at** has weak passwords, those that you use twice, tokens that end within 14 days, new ones that no site has confirmed, and what a lost computer knew. It works them out here and asks nobody on the internet. Only the button **Check for leaked passwords…** asks somebody: [Have I Been Pwned](https://haveibeenpwned.com/API/v3) gets five letters of a checksum for each password, which fit hundreds of others.
 
 **Deleted** keeps an entry for 30 days. **Earlier values** keeps the last 10 of each field, and each one for at least 30 days after another took its place.
 
 **If the screen locks while you type,** what you have typed is sealed, and it is there again after you unlock it.
 
 **Passwords of apps** are Chromium's, Signal's, Mail's and others. The apps look after them, so the window shows them only with **View › Passwords of apps**. An app gets back what it has saved itself. If another program wants it, a window asks.
+
+### In and out
+
+**Import…** takes an export of 1Password (`.1pux`), a table (CSV) of Firefox, Chrome, Bitwarden, KeePassXC and others, the `.env` file of a project, a private SSH key, and an encrypted copy of Doma Keys. It shows what comes in and names what it has to leave out. Then all of it comes in, or nothing does.
+
+- **Twice is no problem.** The same file again changes and doubles nothing, and a login that is there already from another program stays one. A newer file brings the new password, and the one before is in **Earlier values**. A value that you have changed here after the file was made stays.
+- **What you have deleted here stays deleted,** and the last page says how many that are.
+- **Not in a file of 1Password:** passkeys, because 1Password doesn't give them away. Attached files aren't taken over either. The entry then says **File in 1Password** with their name.
+- **The file afterwards:** once the 24 words are typed, the last page offers to delete it, without the Trash, where it would lie around. A `.env` and an SSH key stay where they are used.
+- **Two add-ons in Firefox** would both offer your passwords. So turn off the one of 1Password there, or keep Doma Keys out of Firefox for now with one click (`keys.firefox = false`). 1Password on your phone isn't touched.
+
+**Export…** saves an encrypted copy, a table for another password manager, or your SSH keys as files. A window of its own asks before everything goes out at once. Only the 24 words open the copy, so it needs them first, and **Import…** brings it back without undoing anything newer. The table has your logins and nothing else, and the window says how many entries have no place in it.
+
+**Generator…** makes a password by length, digits and signs, and leaves out letters that look like others. The usual one has 20 letters.
 
 ### The 24 words
 
@@ -97,6 +111,7 @@ flowchart LR
 | `doma-keys-desk` | the owner, as a part of the session | Shows the list at a field, opens the window, and hands the service its connection to the session bus. It never gets a value |
 | `doma-keys` | the owner, started by the session | The window |
 | `doma-keys-firefox` | the owner, in Firefox's room | Carries messages from the add-on to the service. It decides nothing |
+| `doma-key-reader` | the owner, started by the window | Reads one file for an import, without any rights, and ends |
 | `doma-key-look` | the owner, started by the guard | Reads what is about to be pushed or signed. The service can't read the owner's files, and root shouldn't |
 | `git-credential-doma`, `cargo-credential-doma`, `doma keys` | the owner | Small helpers. They ask, and hand on the answer |
 
@@ -104,7 +119,7 @@ flowchart LR
 | --- | --- |
 | `crates/keys` | **Read it first.** Entries, messages, who may ask for what (`rights.rs`), the words of each question (`uses.rs`), the client, and a made-up Doma Keys with the content of the pictures for every test and virtual screen |
 | `crates/vault` | Entries with earlier values, sealing, merging two computers. No window, no service |
-| `crates/key-import` | Reads files of 1Password, tables, `.env` files and SSH keys. Knows nothing of the vault |
+| `crates/key-import` | Reads files of 1Password, tables, `.env` files and SSH keys, in the program `doma-key-reader`. Knows nothing of the vault |
 | `crates/one-password` | How `op`, the program of 1Password, is started, and a made-up one for tests |
 | `crates/key-programs` | The SSH agent, what Git is about to do, `gh`, `cargo`, `doma keys run` |
 | `crates/addon-signing` | The tool that has Mozilla sign the add-on. It is in no system |
@@ -284,6 +299,25 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 **A new installation** types the words once. The setup reads the repository with them and leaves the key for the first sign-in in `/var/lib/doma-keys/arrive`. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
 
 **Passwords of apps stay here.** They open data that is only on this computer.
+
+## What goes in and out
+
+**A file is never read in the window.** `doma-key-reader` gets it as an open file, gives up everything but its memory before it looks at the first byte, and ends after one answer. So a file that takes it over finds nothing else to take, and what the reader had in memory is gone. The window has the entries only until the click on **Import**, and the service writes them all with one step.
+
+**What is the same entry** (`crates/vault/src/import.rs`):
+
+1. The same number from the same program: `1password:<vault>/<item>`, `firefox:<number>`, `project:<folder>`, `ssh:SHA256:…`.
+2. The same site, name and password, or the same key, wherever it came from. It then only gets what it didn't have yet.
+3. **Two entries that one program has under two numbers stay two,** also with the same password. Otherwise a table would make one of two items that 1Password still has.
+4. A table has no numbers, so its rows get one from their title, site and name.
+
+**A change goes by its time.** If a file says when something changed, and what is here is newer, the value of the file becomes an earlier one. A table says nothing, so there the file counts. Values that are in **Earlier values** already are no news.
+
+**An SSH key** becomes a file of OpenSSH without a passphrase, whatever form it had. One with a passphrase needs that once.
+
+**Weak** is worked out without a list of a million passwords: it counts words that can be said aloud, names, years, rows of keys and repetitions for less than letters that a program has drawn (`services/keys/src/checks/weak.rs`). Eight drawn letters and digits are enough, *horsebattery* isn't.
+
+**Leaked passwords:** the service gives five letters of the SHA-1 of each password, in the order of the alphabet. The window asks the list, always for an answer with made-up lines in it, and hands each answer back as it came. The service compares. So the window never has a whole checksum, and the list never hears which of about a thousand was meant. What it finds counts for that value only: with another password, the line is gone.
 
 ## What an attacker gets
 

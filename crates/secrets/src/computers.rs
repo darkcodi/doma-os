@@ -3,7 +3,7 @@
 use crate::cipher::{self, Closed};
 use crate::content::{Copy, copy};
 use crate::disk::{Found, Over};
-use crate::key::{self, Own, Public, Role};
+use crate::key::{Own, Public, Role};
 use crate::keys::{Entry, Keys, check_computer};
 use crate::place::Place;
 use crate::trust::{self, Belief, Doubt, Memory};
@@ -92,7 +92,7 @@ impl Secrets {
     pub(crate) fn book(&self) -> Result<Book> {
         let keys = Keys::load(&self.root)?;
         let me = &self.me.public;
-        let belief = match Memory::load(&self.state, &self.memory_name)? {
+        let belief = match self.private.memory()? {
             None if keys.computers.values().any(|entry| entry.is(me)) => trust::forgotten(&keys),
             memory => trust::judge(&keys, &memory.unwrap_or_default(), me),
         };
@@ -117,7 +117,7 @@ impl Secrets {
 
     /// The keys that were removed, as far as this computer remembers.
     fn removed(&self) -> Result<BTreeSet<String>> {
-        let memory = Memory::load(&self.state, &self.memory_name)?;
+        let memory = self.private.memory()?;
         Ok(memory.unwrap_or_default().removed)
     }
 
@@ -125,7 +125,7 @@ impl Secrets {
         // Whether this computer itself is on the list is for the list to say. Otherwise a line that somebody added by
         // mistake would lock it out for good, even after the line is gone again.
         memory.removed.remove(&self.me.public.fingerprint());
-        memory.save(&self.state, &self.memory_name)
+        self.private.keep_memory(&memory)
     }
 
     /// The same, but only if this computer can read the secrets. `what` is what the owner wants to open.
@@ -208,7 +208,7 @@ impl Secrets {
             notices.push(format!(
                 "{} is missing. It says which computers this one trusts, so Doma opens no secrets before you type in \
                  your recovery key.",
-                self.state.path_of(&self.memory_name).display()
+                self.private.memory_name()
             ));
         }
         let locked = self.locked_here(&belief)?;
@@ -302,7 +302,7 @@ impl Secrets {
 
     fn renew_key(&mut self) -> Result<()> {
         let new = Own::generate();
-        key::write(&self.key_path, &new, Over::Anything)?;
+        self.private.keep_key(&new)?;
         self.me = new;
         self.my_code = OnceLock::new();
         Ok(())

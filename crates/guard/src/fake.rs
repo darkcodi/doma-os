@@ -81,7 +81,15 @@ impl Fake {
         let question: Question = crate::client::read(question)?;
         let verdict = {
             let mut world = self.world();
-            let answer = world.answers.pop_front().unwrap_or(Answer::Once);
+            let is_allowed = world
+                .allowed
+                .iter()
+                .any(|grant| (grant.kind, &grant.item) == (question.kind, &question.item));
+            let answer = match (question.quiet, is_allowed) {
+                (true, true) => Answer::Until,
+                (true, false) => Answer::NotAllowed,
+                _ => world.answers.pop_front().unwrap_or(Answer::Once),
+            };
             let now = Timestamp::now();
             let until = (answer == Answer::Until)
                 .then(|| now.saturating_add(i64::from(question.minutes).minutes()))
@@ -92,7 +100,7 @@ impl Fake {
                 line: "claude › bash".into(),
                 is_owner: false,
             };
-            if let Some(until) = until {
+            if let Some(until) = until.filter(|_| !question.quiet) {
                 let id = world.allowed.len() as u64 + 1;
                 world.allowed.push(Grant {
                     id,

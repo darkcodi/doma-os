@@ -48,7 +48,7 @@ mod uses;
 pub mod window;
 
 pub use code::{Code, Digits};
-pub use core::{Core, Feed, Values};
+pub use core::{Core, Feed, OldFile, Values};
 pub use door::{Client, Events};
 pub use entry::{
     Details, Earlier, Field, Id, KINDS, Kind, NewEntry, Passkey, PasskeyRow, Row, Used, field,
