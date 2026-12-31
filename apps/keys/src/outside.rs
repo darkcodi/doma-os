@@ -7,7 +7,7 @@ use doma_guard::{Entry, Grant, Guard, Kind};
 use doma_toolkit::Cx;
 use futures_util::StreamExt;
 use std::time::Duration;
-use zbus::Connection;
+use zbus::{Connection, DBusError};
 
 const SOON: Duration = Duration::from_secs(20);
 
@@ -37,10 +37,15 @@ pub trait Outside: 'static {
 /// This computer.
 pub struct Here;
 
+/// Its own sentence. What the bus says is for the log, because it has names in it that nobody knows.
 fn why(error: doma_bus::Error) -> String {
-    let said = error.to_string();
-    tracing::warn!("the guard: {said}");
-    said
+    tracing::warn!("the guard: {error}");
+    let said = match &error {
+        doma_bus::Error::Bus(_) => None,
+        error => error.description().filter(|said| !said.is_empty()),
+    };
+    said.unwrap_or("The part of Doma that keeps the log doesn't answer.")
+        .into()
 }
 
 async fn soon<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
@@ -158,5 +163,21 @@ impl Outside for Here {
             };
             Msg::Own(Own::Opened(what, soon(opened).await))
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_reads_the_names_of_the_bus() {
+        let own = doma_bus::Error::NotFound("That permission is over.".into());
+        assert_eq!(why(own), "That permission is over.");
+        let bus = zbus::Error::Failure("org.freedesktop.DBus.Error.ServiceUnknown".into());
+        assert_eq!(
+            why(doma_bus::Error::Bus(bus)),
+            "The part of Doma that keeps the log doesn't answer."
+        );
     }
 }

@@ -313,3 +313,49 @@ fn the_words_of_one_window_open_everything_in_the_other() {
         computer.never_shows(&words);
     }
 }
+
+/// A login as 1Password has them, with a field whose name ends with a space, and a passkey that a site has lost.
+#[test]
+fn a_change_leaves_everything_else_as_it_was() {
+    use doma_keys::{NewEntry, Passkey, Secret, field};
+    let pc = Pc::new();
+    let service = pc.service();
+    sign_in(&service, PASSWORD);
+    let passkey = Passkey {
+        site: "bank.example".into(),
+        user: "c2Ft".into(),
+        name: "sam".into(),
+        key: Secret::new("made-up key"),
+        made: "2026-11-12T10:00:00Z".parse().unwrap(),
+    };
+    let passkey = serde_json::to_string(&passkey).unwrap();
+    let bank = NewEntry::login("Bank", "bank.example", "sam", Secret::new("made-up"))
+        .with_secret("hidden/PIN ", Secret::new(SECRET))
+        .with_secret("passkey/bWFkZS11cA", Secret::new(passkey.as_str()));
+    let id = put_in(&service, bank);
+    let shows = |field: &str| pc::show(&service, &id, field);
+    let mut app = window(&pc, &service);
+    app.wait_until("it is there", |app| app.has("keys.edit"));
+    app.click("keys.edit");
+    app.activate_window(WINDOW);
+    write(&mut app, "keys.editor.user", "sam-2");
+    app.click("keys.editor.passkey.0");
+    app.click("keys.editor.save");
+    app.wait_until("it is saved", |app| !is_open(app, WINDOW));
+    app.wait();
+    assert_eq!(shows(field::USER).unwrap(), "sam-2");
+    assert_eq!(shows("hidden/PIN ").unwrap(), SECRET);
+    assert!(shows("passkey/bWFkZS11cA").is_err());
+    app.click("keys.tabs.3");
+    app.wait();
+    let is_passkey = |app: &Harness<Keys>, at: usize| {
+        let row = app.node(&format!("keys.earlier.{at}"));
+        row.name.starts_with("Passkey until")
+    };
+    let at = (0..2).find(|at| is_passkey(&app, *at)).unwrap();
+    app.click(&format!("keys.earlier.{at}"));
+    app.click("keys.earlier.use");
+    app.wait_until("it is back", |_| shows("passkey/bWFkZS11cA").is_ok());
+    assert_eq!(shows("passkey/bWFkZS11cA").unwrap(), passkey);
+    pc.never_shows(SECRET);
+}

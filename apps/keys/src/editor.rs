@@ -9,10 +9,11 @@
 use crate::app::{Own, SECRET, own};
 use crate::part::Msg;
 use crate::rows;
+use crate::when;
 use doma_guard::clean;
 use doma_keys::{
-    Code, Details, Id, Kind, NewEntry, Reason, Recipe, Refusal, Reply, Request, Row, Secret, field,
-    generate, github, is_secret,
+    Code, Details, Id, Kind, NewEntry, PasskeyRow, Reason, Recipe, Refusal, Reply, Request, Row,
+    Secret, field, generate, github, is_secret,
 };
 use doma_toolkit::*;
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,8 @@ pub const ADD: &str = "keys.editor.add";
 /// The menu beside **New**.
 pub const NEW: &str = "keys.editor.new";
 pub const GENERATOR: &str = "keys.editor.generator";
+/// The button beside a passkey, with its place behind.
+const PASSKEY: &str = "passkey.";
 /// Stands for a secret that nobody has looked at. No password has this letter, and the field shows a dot for it as for every other.
 const DOT: char = '\u{e000}';
 
@@ -47,6 +50,28 @@ struct Line {
     before: Option<Secret>,
     /// A secret that can be read.
     shows: bool,
+}
+
+impl Line {
+    /// Whether it is called as it was. An import has names with a space at the end, and that is no other name.
+    fn has_its_name(&self) -> bool {
+        let was = self.was.as_deref().map(taken_apart);
+        was.is_some_and(|(_, label)| label == self.label)
+    }
+
+    /// The name of a value as the entry has it, or as somebody has typed it. `None` without one.
+    fn own_label(&self) -> Option<&str> {
+        match self.has_its_name() {
+            true => Some(&self.label),
+            false => Some(self.label.trim()).filter(|label| !label.is_empty()),
+        }
+    }
+
+    fn takes_its_name_back(&mut self) {
+        if let Some(was) = &self.was {
+            (_, self.label) = taken_apart(was);
+        }
+    }
 }
 
 /// How a new token is used, in the words of the drop-down, the name by which its program finds it, its server, and what it is called.
@@ -80,6 +105,10 @@ pub struct Editor {
     pub replaces: bool,
     /// Secrets that are on their way, whose lines have a new name.
     waits: BTreeSet<u32>,
+    /// How a program finds it, for an entry that is there.
+    from: String,
+    /// Those of a login that is there. They can only go.
+    passkeys: Vec<PasskeyRow>,
     /// What 1Password gets of it, for a login that is new.
     pub goes_to: Option<String>,
 }
@@ -103,6 +132,7 @@ struct Draft {
     removed: BTreeSet<String>,
     use_: usize,
     makes: bool,
+    from: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -146,6 +176,8 @@ fn taken_apart(name: &str) -> (String, String) {
 fn is_elsewhere(name: &str) -> bool {
     let own = [
         field::FROM,
+        // It says that others can change the entry, and nobody may take that away.
+        field::SHARED,
         field::SIGNS,
         field::ASKS,
         field::WAS,
@@ -218,6 +250,8 @@ impl Editor {
     pub fn of(details: &Details, cx: &mut Cx<Msg>) -> Editor {
         let kind = details.row.kind.clone();
         let mut editor = Editor::empty(Some(details.row.id.clone()), kind.clone());
+        editor.from = details.row.from.clone();
+        editor.passkeys = details.row.passkeys.clone();
         let there = rows::in_order(&kind, &details.fields);
         let there = there.into_iter().filter(|field| !is_elsewhere(&field.name));
         let mut there: Vec<&doma_keys::Field> = there.collect();
@@ -261,6 +295,8 @@ impl Editor {
             saving: false,
             replaces: false,
             waits: BTreeSet::new(),
+            from: String::new(),
+            passkeys: Vec::new(),
             goes_to: None,
         }
     }
@@ -342,15 +378,18 @@ impl Editor {
         let mut count: BTreeMap<&str, u32> = BTreeMap::new();
         let mut names = Vec::new();
         for line in &self.lines {
+            let is_as_it_was =
+                line.was.is_some() && (line.now.is_none() || line.now == line.before);
             let is_empty = line
                 .now
                 .as_ref()
                 .is_some_and(|now| now.reveal().trim().is_empty());
-            if is_empty || has_label(&line.base) && line.label.trim().is_empty() {
+            let label = line.own_label();
+            if !is_as_it_was && is_empty || has_label(&line.base) && label.is_none() {
                 continue;
             }
             let name = match &*line.base {
-                base if has_label(base) => format!("{base}{}", line.label.trim()),
+                base if has_label(base) => format!("{base}{}", label.unwrap_or_default()),
                 base if is_numbered(base) => {
                     let count = count.entry(base).or_default();
                     *count += 1;
@@ -368,6 +407,9 @@ impl Editor {
 
     fn value(&self, line: &Line) -> Secret {
         let text = line.now.clone().unwrap_or_default();
+        if line.base == field::FOLDER {
+            return Secret::new(folder_of(text.reveal()));
+        }
         match is_secret(&self.kind, &line.base) || is_long(&self.kind, &line.base) {
             true => text,
             // Somebody has pasted it with a space.
@@ -391,6 +433,21 @@ impl Editor {
             if !is_same {
                 changes.push((name, Some(self.value(line))));
             }
+        }
+        // A project that has moved belongs to its new folder. Otherwise the next `.env` of the old one would end up in here.
+        let folder = self
+            .of_base(field::FOLDER)
+            .filter(|_| self.kind == Kind::Project);
+        if let Some(line) = folder
+            && let Some(before) = &line.before
+            && let new = folder_of(self.text(field::FOLDER))
+            && new != before.reveal()
+            && let Some(rest) = self.from.strip_prefix("project:")
+            && let Some(rest) = rest.strip_prefix(before.reveal())
+            && (rest.is_empty() || rest.starts_with('/'))
+        {
+            let from = Secret::new(format!("project:{new}{rest}"));
+            changes.push((field::FROM.into(), Some(from)));
         }
         changes
     }
@@ -447,8 +504,9 @@ impl Editor {
         for line in &self.lines {
             let own = Some(line.number);
             let is_empty = line.now.as_ref().is_some_and(Secret::is_empty);
-            let label = line.label.trim();
-            if line.base == field::VALUE && !label.is_empty() && !is_a_name(label) {
+            let is_new = !line.has_its_name();
+            let label = line.own_label().unwrap_or_default();
+            if line.base == field::VALUE && is_new && !label.is_empty() && !is_a_name(label) {
                 let why =
                     "The name of a value has only letters, digits and _, such as DATABASE_URL.";
                 return Some((own, why.into()));
@@ -506,12 +564,25 @@ impl Editor {
         entry = match self.kind {
             Kind::Token => entry.with(field::FROM, USES[self.use_].1),
             Kind::Project => {
-                let folder = entry.plain(field::FOLDER).to_owned();
+                let folder = folder_of(entry.plain(field::FOLDER)).to_owned();
                 entry.with(field::FROM, &format!("project:{folder}"))
             }
             _ => entry,
         };
         Save::New(entry, self.replaces)
+    }
+
+    /// The service has made the key, and what belongs to it wasn't kept. So the next **Save** changes that one and makes no other.
+    pub fn is_made(&mut self, id: Id, why: &Refusal) {
+        self.id = Some(id);
+        self.makes = false;
+        self.lines.retain(|line| line.base != field::PRIVATE_KEY);
+        self.refused(why);
+    }
+
+    /// Nobody sees a secret in here any more, and what was typed stays.
+    pub fn hide(&mut self) {
+        self.lines.iter_mut().for_each(|line| line.shows = false);
     }
 
     /// It didn't work, and what was typed stays.
@@ -561,7 +632,13 @@ impl Editor {
                 line.now.get_or_insert(value);
                 line.shows |= !is_waiting;
             }
-            Err(why) => self.problem = Some((Some(number), why.to_string())),
+            Err(why) => {
+                // Nobody here knows the value, so it can't go along to another name.
+                if let Some(line) = self.line_mut(number).filter(|line| line.now.is_none()) {
+                    line.takes_its_name_back();
+                }
+                self.problem = Some((Some(number), why.to_string()));
+            }
         }
     }
 
@@ -675,6 +752,16 @@ impl Editor {
                     {
                         line.now = Some(Secret::new(new));
                     }
+                }
+            }
+            (id, What::Activate) if id.starts_with(PASSKEY) => {
+                let at = id[PASSKEY.len()..].parse::<usize>().ok();
+                let Some(passkey) = at.and_then(|at| self.passkeys.get(at)) else {
+                    return Wish::Nothing;
+                };
+                let name = format!("{}{}", field::PASSKEY, passkey.number);
+                if !self.removed.remove(&name) {
+                    self.removed.insert(name);
                 }
             }
             (id, what) => return self.line_event(id, what, cx),
@@ -797,6 +884,7 @@ impl Editor {
             removed: self.removed.clone(),
             use_: self.use_,
             makes: self.makes,
+            from: self.from.clone(),
         };
         written(&draft).ok()
     }
@@ -804,12 +892,11 @@ impl Editor {
     /// The other way round. `there` are the entries: one that has gone meanwhile can't be changed any more, and becomes a new one.
     pub fn from_draft(text: &Secret, there: &[Row]) -> Option<Editor> {
         let draft: Draft = serde_json::from_str(text.reveal()).ok()?;
-        let is_there = |id: &Id| {
-            there
-                .iter()
-                .any(|row| row.id == *id && row.deleted.is_none())
-        };
-        let id = draft.id.filter(is_there);
+        let there = there
+            .iter()
+            .filter(|row| row.deleted.is_none())
+            .find(|row| Some(&row.id) == draft.id.as_ref());
+        let id = there.map(|row| row.id.clone());
         let is_new = id.is_none();
         let mut editor = Editor::empty(id, Kind::parse(&draft.kind));
         for line in draft.lines {
@@ -818,7 +905,7 @@ impl Editor {
             if is_new && line.now.is_none() {
                 continue;
             }
-            editor.lines.push(Line {
+            let mut line = Line {
                 number: editor.last,
                 base: line.base,
                 label: line.label,
@@ -826,8 +913,14 @@ impl Editor {
                 now: line.now,
                 before: line.before,
                 shows: false,
-            });
+            };
+            if line.now.is_none() {
+                line.takes_its_name_back();
+            }
+            editor.lines.push(line);
         }
+        editor.from = draft.from;
+        editor.passkeys = there.map_or_else(Vec::new, |row| row.passkeys.clone());
         editor.removed = draft.removed;
         editor.use_ = draft.use_.min(USES.len() - 1);
         editor.makes = draft.makes;
@@ -863,6 +956,15 @@ fn written(draft: &Draft) -> serde_json::Result<Secret> {
     serde_json::to_writer(&mut *text, draft)?;
     let text = String::from_utf8(std::mem::take(&mut *text));
     Ok(Secret::new(text.expect("JSON is text")))
+}
+
+/// Without the line at its end, as an import writes it.
+fn folder_of(text: &str) -> &str {
+    let text = text.trim();
+    match text.trim_end_matches('/') {
+        "" => text,
+        folder => folder,
+    }
 }
 
 fn is_a_name(text: &str) -> bool {
@@ -1033,10 +1135,46 @@ impl Editor {
         [label, row(parts).gap(6.0).align(Align::Center)]
     }
 
+    /// A site can lose the passkey that it has just got, and then it is only in the way.
+    fn passkey(&self, at: usize, passkey: &PasskeyRow, cx: &ViewCx) -> [View; 2] {
+        let site = clean(&passkey.site, 60);
+        let day = when::day(passkey.made, cx.now());
+        let goes = self
+            .removed
+            .contains(&format!("{}{}", field::PASSKEY, passkey.number));
+        let (words, does) = match (goes, site.is_empty()) {
+            (true, true) => (
+                "Goes with Save. Nobody can sign in with it then.".into(),
+                "Keep",
+            ),
+            (true, _) => (
+                format!("Goes with Save. Then you can't sign in at {site} with it."),
+                "Keep",
+            ),
+            (false, true) => (format!("From {day}"), "Remove"),
+            (false, _) => (format!("For {site}, from {day}"), "Remove"),
+        };
+        let button = button(format!("{START}{PASSKEY}{at}"), does).compact();
+        let words = paragraph(words).id(format!("{START}{PASSKEY}{at}.words"));
+        let parts = [
+            icon("fingerprint", 16.0),
+            words.grow(),
+            button.rigid().disabled(self.saving),
+        ];
+        [
+            text("Passkey:").align_self(Align::Center),
+            row(parts).gap(6.0).align(Align::Center),
+        ]
+    }
+
     pub fn view(&self, cx: &ViewCx) -> View {
         let sizes = &cx.look().size.keys;
         let mut lines: Vec<[View; 2]> = Vec::new();
         for line in &self.lines {
+            if line.base == field::NOTE {
+                let passkeys = self.passkeys.iter().enumerate();
+                lines.extend(passkeys.map(|(at, passkey)| self.passkey(at, passkey, cx)));
+            }
             if line.base == field::PRIVATE_KEY {
                 lines.push(self.which_key());
                 if self.makes {

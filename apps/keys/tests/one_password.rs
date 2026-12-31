@@ -614,6 +614,7 @@ fn to_look_at_says_what_waits_and_leads_there() {
     app.click(&format!("keys.look-at.{}", at.unwrap()));
     app.wait();
     app.click("keys.look.ignore");
+    app.click("keys.sure.yes");
     app.wait_until("it is gone", |app| count(app) == (before - 1).to_string());
     // Without a network, only what waits is worth a line.
     world.keys.wish("1password no-network").unwrap();

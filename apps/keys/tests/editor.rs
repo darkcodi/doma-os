@@ -7,7 +7,7 @@ use doma_keys::fake::Fake;
 use doma_keys::{Core, Id, Kind, Secret, State, field};
 use doma_keys_app::app::Keys;
 use doma_keys_app::editor::WINDOW;
-use doma_keys_app::view::{MAIN, SURE};
+use doma_keys_app::view::{MAIN, SURE, TROUBLE};
 use doma_toolkit::*;
 use std::time::Duration;
 
@@ -459,4 +459,158 @@ fn what_an_import_has_brought_can_be_changed() {
     let id = world.id("Card");
     assert_eq!(text(&world, &id, "hidden/PIN"), "1234");
     assert_eq!(world.keys.details(&id).unwrap().row.kind, Kind::Note);
+}
+
+/// Fields of 1Password and of tables have such names.
+#[test]
+fn a_name_with_a_space_at_its_end_loses_nothing() {
+    let world = World::of_the_pictures();
+    let card = doma_keys::NewEntry::login("Card", "card.example", "sam", Secret::new("made-up"))
+        .with_secret("hidden/PIN ", Secret::new("1234"))
+        .with_secret("hidden/PIN", Secret::new("5678"))
+        .with("more/Bank ", "Bank of Sam");
+    let id = world.keys.add(card);
+    let mut app = world.open();
+    world.choose(&mut app, "Card");
+    app.click("keys.edit");
+    app.activate_window(WINDOW);
+    // Nothing is different, so nobody is asked.
+    app.press("Escape");
+    assert_eq!(app.windows().len(), 1);
+    app.click("keys.edit");
+    app.activate_window(WINDOW);
+    write(&mut app, "keys.editor.user", "sam-2");
+    save(&mut app);
+    for (name, is) in [
+        ("hidden/PIN ", "1234"),
+        ("hidden/PIN", "5678"),
+        ("more/Bank ", "Bank of Sam"),
+        (field::USER, "sam-2"),
+    ] {
+        assert_eq!(text(&world, &id, name), is, "{name}");
+    }
+}
+
+/// Its value goes along to the new name, and for that the service has to give it away.
+#[test]
+fn a_value_that_doesnt_come_keeps_its_name() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    world.choose(&mut app, "weather-bot");
+    app.click("keys.edit");
+    app.activate_window(WINDOW);
+    let all = all_of(&app, WINDOW);
+    let is_label = |line: &&str| line.starts_with("keys.editor.line.") && line.ends_with(".label");
+    let id = all.lines().find(is_label).unwrap().to_owned();
+    let was = app.node(&id).value.unwrap();
+    world.keys.gives_only(Some(0));
+    write(&mut app, &id, "X");
+    app.wait();
+    let problem = app.node("keys.editor.problem").name;
+    assert!(problem.contains("too often"), "{problem}");
+    assert_eq!(app.node(&id).value.as_deref(), Some(&*was));
+    app.click("keys.editor.save");
+    app.wait();
+    let entry = world.id("weather-bot");
+    assert_eq!(
+        text(&world, &entry, &format!("env/{was}")),
+        format!("made-up weather-bot {was}")
+    );
+    assert_eq!(world.keys.value(&entry, "env/X"), None);
+}
+
+/// It says that others can change the entry, so nobody here may take it away.
+#[test]
+fn the_vault_of_others_cant_be_typed_over() {
+    let world = World::of_the_pictures();
+    let router = doma_keys::NewEntry::login("Router", "10.0.0.1", "sam", Secret::new("made-up"))
+        .with(field::SHARED, "Family");
+    let id = world.keys.add(router);
+    let mut app = world.open();
+    world.choose(&mut app, "Router");
+    app.click("keys.edit");
+    app.activate_window(WINDOW);
+    let all = all_of(&app, WINDOW);
+    assert!(!all.contains("Family"), "{all}");
+    write(&mut app, "keys.editor.user", "sam-2");
+    save(&mut app);
+    assert_eq!(text(&world, &id, field::SHARED), "Family");
+    assert_eq!(text(&world, &id, field::USER), "sam-2");
+}
+
+/// Making it and saying where it is used are two steps.
+#[test]
+fn a_key_that_is_half_made_is_finished_and_not_made_twice() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    new(&mut app, "ssh-key");
+    app.type_text("Backup server");
+    write(&mut app, "keys.editor.website", "backup.example");
+    world.keys.has_a_full_disk(true);
+    app.click("keys.editor.save");
+    app.wait_until("it says so", |app| {
+        app.node("keys.editor.problem").name.contains("full")
+    });
+    app.wait();
+    world.keys.has_a_full_disk(false);
+    save(&mut app);
+    let rows = world.keys.rows();
+    let made = rows.iter().filter(|row| row.title == "Backup server");
+    assert_eq!(made.count(), 1);
+    let id = world.id("Backup server");
+    assert_eq!(text(&world, &id, field::WEBSITE), "backup.example");
+}
+
+/// The first one leads there, and then the yellow line says it.
+#[test]
+fn only_the_first_entry_opens_the_window_of_the_words() {
+    let world = World::new(Fake::new());
+    let mut app = world.open();
+    for (title, leads) in [("Shop", true), ("Library", false), ("Bank", false)] {
+        new(&mut app, "login");
+        app.type_text(title);
+        save(&mut app);
+        let has_words = app.windows().iter().any(|window| window.key == "words");
+        assert_eq!(has_words, leads, "{title}");
+        if leads {
+            app.close("words");
+        }
+        app.activate_window(MAIN);
+    }
+    assert!(app.has("keys.no-words"));
+}
+
+#[test]
+fn a_new_password_without_a_place_isnt_lost() {
+    let world = World::of_the_pictures();
+    let mut app = world.open();
+    new(&mut app, "note");
+    app.activate_window(MAIN);
+    app.invoke(MAIN, "keys.generator", "click", None).unwrap();
+    app.activate_window("generator");
+    let made = app.node("generator.password").name;
+    app.click("generator.use");
+    app.wait_until("somebody hears of it", |app| {
+        app.windows().iter().any(|window| window.key == TROUBLE)
+    });
+    assert_eq!(*app.clipboard(), made);
+}
+
+/// Otherwise the next `.env` of the old folder ends up in here.
+#[test]
+fn a_project_that_moves_is_found_in_its_new_folder() {
+    let world = World::of_the_pictures();
+    let new = doma_keys::NewEntry::project("blog", "/home/sam/blog", []);
+    let id = world.keys.add(new);
+    let mut app = world.open();
+    world.choose(&mut app, "blog");
+    app.click("keys.edit");
+    app.activate_window(WINDOW);
+    write(&mut app, "keys.editor.folder", "/home/sam/Projects/blog/");
+    save(&mut app);
+    assert_eq!(
+        text(&world, &id, field::FROM),
+        "project:/home/sam/Projects/blog"
+    );
+    assert_eq!(text(&world, &id, field::FOLDER), "/home/sam/Projects/blog");
 }

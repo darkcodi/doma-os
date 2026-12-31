@@ -171,6 +171,8 @@ struct World {
     old: Vec<OldFile>,
     old_waits: bool,
     disk_is_full: bool,
+    /// Why nobody can say what there is to look at.
+    no_hints: Option<Refusal>,
     /// Who [`Core::who`] finds, and what [`Core::look`] says.
     somebody: Option<Asker>,
     seen: Option<String>,
@@ -470,6 +472,13 @@ impl Fake {
     /// Apps can still read, and nothing that they save is kept.
     pub fn has_a_full_disk(&self, is_full: bool) {
         self.world().disk_is_full = is_full;
+    }
+
+    /// From now on, it can't say what there is to look at. `None`: it can again.
+    pub fn has_no_hints(&self, why: Option<Refusal>) {
+        let mut world = self.world();
+        world.no_hints = why;
+        world.changed();
     }
 
     pub fn set_travel(&self, travel: Travel) {
@@ -1254,6 +1263,9 @@ impl Core for Fake {
                 return Ok(Reply::Files(Files(files.collect())));
             }
             Request::ToLookAt => {
+                if let Some(why) = world.no_hints.clone() {
+                    return Err(why);
+                }
                 let now = world.now();
                 let there = crate::one_password::hints(&world.one_password, now);
                 let there = there

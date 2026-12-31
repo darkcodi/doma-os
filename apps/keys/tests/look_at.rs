@@ -5,7 +5,7 @@ mod common;
 use common::{World, picture};
 use doma_keys::{About, Hint, NewEntry, Secret, Why, field};
 use doma_keys_app::app::Keys;
-use doma_keys_app::view::MAIN;
+use doma_keys_app::view::{MAIN, SURE};
 use doma_toolkit::Harness;
 
 fn open(world: &World) -> Harness<Keys> {
@@ -149,4 +149,29 @@ fn nothing_to_look_at_is_said() {
     }
     app.wait_until("they are there", |app| !number(app).is_empty());
     app.wait();
+}
+
+/// Nobody gets a line back, and this one has hundreds of passwords.
+#[test]
+fn many_at_once_are_ignored_only_after_a_question() {
+    let world = World::of_the_pictures();
+    for title in ["GitHub", "Bank", "Hetzner", "PC", "shop"] {
+        world.keys.has_hint(Hint {
+            id: Some(world.id(title)),
+            about: About::KnownTo("laptop".into()),
+        });
+    }
+    let mut app = open(&world);
+    assert_eq!(app.node("keys.below-title").name, "laptop knew 5 of these");
+    app.click("keys.look.ignore");
+    assert_eq!(app.node("keys.sure.question").name, "Ignore all of this?");
+    let more = app.node("keys.sure.more").name;
+    assert!(more.starts_with("laptop knew 5 of these."), "{more}");
+    picture(&mut app, SURE, "ignore-many");
+    app.click("keys.sure.cancel");
+    app.wait();
+    assert_eq!(number(&app), "4");
+    app.click("keys.look.ignore");
+    app.click("keys.sure.yes");
+    app.wait_until("it is gone", |app| number(app) == "3");
 }

@@ -2,15 +2,17 @@
 #![allow(dead_code)]
 
 use doma_keys::fake::{Fake, content};
-use doma_keys::{Id, Role};
+use doma_keys::{Client, Id, Reply, Request, Role};
 use doma_keys_app::app::{APP, Keys, Own};
 use doma_keys_app::outside::{Guarded, Outside};
 use doma_keys_app::part::{self, Msg};
 use doma_keys_app::view::ROW;
 use doma_toolkit::*;
 use serde_json::Value as Json;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// The harness begins on 24 December at 14:05, and the pictures are from the 30th at 14:05:12.
@@ -19,6 +21,8 @@ const TO_THE_PICTURE: Duration = Duration::from_secs(6 * 24 * 3600 + 12);
 #[derive(Default)]
 pub struct Said {
     pub guarded: Guarded,
+    /// The guard doesn't answer.
+    pub fails: Option<String>,
     /// `site https://github.com`, `take back [1]`
     pub did: Vec<String>,
 }
@@ -40,8 +44,12 @@ impl Outside for Pretended {
     fn follow_guard(&mut self, _: &mut Cx<Msg>) {}
 
     fn read_guard(&mut self, cx: &mut Cx<Msg>) {
-        let guarded = self.0.lock().unwrap().guarded.clone();
-        cx.work(|| Msg::Own(Own::Guard(Ok(guarded))));
+        let said = self.0.lock().unwrap();
+        let guarded = match said.fails.clone() {
+            Some(why) => Err(why),
+            None => Ok(said.guarded.clone()),
+        };
+        cx.work(|| Msg::Own(Own::Guard(guarded)));
     }
 
     fn take_back(&mut self, grants: Vec<u64>, cx: &mut Cx<Msg>) {
@@ -120,6 +128,19 @@ impl World {
         app
     }
 
+    /// What is half typed and sealed.
+    pub fn draft(&self) -> String {
+        let mut keys = Client::at(&self.socket()).unwrap();
+        match keys.ask(&Request::Draft) {
+            Ok(Reply::Secret(draft)) => draft.reveal().into(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.folder.path().join("owner")
+    }
+
     /// The first one of this name.
     pub fn id(&self, title: &str) -> Id {
         use doma_keys::Core;
@@ -164,4 +185,81 @@ pub fn all_of(app: &Harness<Keys>, window: &str) -> String {
     let mut all = String::new();
     add(&app.tree_of(window), &mut all);
     all
+}
+
+/// Stands between the window and the service. It can hang up, as a service that is replaced, and hold back what both say.
+pub struct Between {
+    /// The window comes here.
+    pub place: PathBuf,
+    service: PathBuf,
+    listener: Option<UnixListener>,
+    ends: Arc<Mutex<Vec<UnixStream>>>,
+    held: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl Between {
+    pub fn new(world: &World) -> Between {
+        let mut between = Between {
+            place: world.folder.path().join("between"),
+            service: world.socket(),
+            listener: None,
+            ends: Arc::default(),
+            held: Arc::default(),
+        };
+        between.answers();
+        between
+    }
+
+    /// There is a service again.
+    pub fn answers(&mut self) {
+        let listener = UnixListener::bind(&self.place).unwrap();
+        self.listener = Some(listener.try_clone().unwrap());
+        let (service, ends, held) = (self.service.clone(), self.ends.clone(), self.held.clone());
+        std::thread::spawn(move || {
+            for window in listener.incoming() {
+                let Ok(window) = window else { return };
+                let service = UnixStream::connect(&service).unwrap();
+                for (from, to) in [(&window, &service), (&service, &window)] {
+                    let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+                    let held = held.clone();
+                    std::thread::spawn(move || {
+                        let mut bytes = [0; 4096];
+                        while let Ok(count @ 1..) = from.read(&mut bytes) {
+                            let (is_held, news) = &*held;
+                            let free = news.wait_while(is_held.lock().unwrap(), |held| *held);
+                            drop(free.unwrap());
+                            if to.write_all(&bytes[..count]).is_err() {
+                                break;
+                            }
+                        }
+                        let _ = to.shutdown(std::net::Shutdown::Both);
+                    });
+                }
+                ends.lock().unwrap().extend([window, service]);
+            }
+        });
+    }
+
+    pub fn hangs_up(&mut self) {
+        std::fs::remove_file(&self.place).unwrap();
+        if let Some(listener) = self.listener.take() {
+            rustix::net::shutdown(&listener, rustix::net::Shutdown::Both).unwrap();
+        }
+        for end in self.ends.lock().unwrap().drain(..) {
+            let _ = end.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// Nothing gets through, in neither direction.
+    pub fn holds(&self, holds: bool) {
+        *self.held.0.lock().unwrap() = holds;
+        self.held.1.notify_all();
+    }
+}
+
+/// Nobody waits for ever, also not the threads of a test that has failed.
+impl Drop for Between {
+    fn drop(&mut self) {
+        self.holds(false);
+    }
 }
