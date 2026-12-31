@@ -94,7 +94,7 @@ fn kept(prefs: &Prefs, name: &str) -> Result<Option<Vec<String>>, Trouble> {
     let Value::Text(row) = value else {
         return Err(Trouble::UnknownForm);
     };
-    let row: Json = serde_json::from_str(row).map_err(|_| Trouble::Damaged)?;
+    let row = json::any(row.as_bytes())?;
     json::texts(&row).map(Some).ok_or(Trouble::UnknownForm)
 }
 
@@ -130,9 +130,11 @@ fn usual(row: Row) -> Vec<String> {
 
 /// What a click on **Vertical tabs** makes of the row with the address field: the buttons beside the tabs come behind it.
 fn with_vertical_tabs(nav_bar: &[String], tabs: &[String]) -> Vec<String> {
+    // A stranger can have made both of them very long.
+    let there: BTreeSet<&String> = nav_bar.iter().collect();
     let stays = |one: &&String| {
         let goes = ["tabbrowser-tabs", "new-tab-button", "spring"];
-        !goes.contains(&one.as_str()) && !one.ends_with("-browser-action") && !nav_bar.contains(one)
+        !goes.contains(&one.as_str()) && !one.ends_with("-browser-action") && !there.contains(one)
     };
     let moved = tabs.iter().filter(stays);
     nav_bar.iter().chain(moved).cloned().collect()
@@ -149,11 +151,18 @@ fn found(prefs: &Prefs) -> Result<Known, Trouble> {
         }
     };
     let of = |name: &str| state.as_ref().and_then(|state| area(state, name));
+    // What the switch alone makes of a Firefox that nobody has touched. It says no more than the switch.
+    let made_of_usual = |tabs: Option<Vec<String>>| {
+        let tabs = tabs.unwrap_or_else(|| usual(Row::Tabs));
+        with_vertical_tabs(&usual(Row::NavBar), &tabs)
+    };
     for (key, name) in ROWS {
         match key {
             Row::NavBar if is_vertical => {
-                say(Row::NavBarWithVerticalTabs, of(name));
                 unknown.insert(Key::Toolbar(key));
+                let made = made_of_usual(kept(prefs, TABS)?.map(|tabs| row(&tabs)));
+                let buttons = of(name).filter(|buttons| row(buttons) != made);
+                say(Row::NavBarWithVerticalTabs, buttons);
             }
             Row::Tabs if is_vertical => say(key, kept(prefs, TABS)?),
             Row::Bookmarks if flag(prefs, OWN_IMPORT) == Some(true) => {
@@ -170,8 +179,8 @@ fn found(prefs: &Prefs) -> Result<Known, Trouble> {
         let or_usual = |key: Row, name: &str| of(name).map_or_else(|| usual(key), |one| row(&one));
         let nav_bar = or_usual(Row::NavBar, "nav-bar");
         let made = with_vertical_tabs(&nav_bar, &or_usual(Row::Tabs, "TabsToolbar"));
-        // Somebody has only turned it on and off again.
-        if row(&buttons) != made {
+        // Somebody has only turned it on and off again, now or before they moved a button in another row.
+        if ![made, made_of_usual(None)].contains(&row(&buttons)) {
             say(Row::NavBarWithVerticalTabs, Some(buttons));
         }
     }
@@ -580,6 +589,39 @@ mod tests {
                 "ai-window-toggle"
             ]
         );
+    }
+
+    /// Your changes would show a row of buttons that nobody has moved, beside the switch.
+    #[test]
+    fn the_switch_alone_says_nothing_about_buttons() {
+        // As Firefox 162 has written it after the click. The buttons beside the tabs come behind the last one.
+        let mut side = firefox();
+        let mut state = state_of(&side);
+        let areas = &mut state["placements"];
+        let tabs = areas["TabsToolbar"].take();
+        let nav_bar = areas["nav-bar"].as_array_mut().unwrap();
+        for button in &tabs.as_array().unwrap()[3..] {
+            nav_bar.push(button.clone());
+        }
+        let nav_bar = areas["nav-bar"].clone();
+        areas["TabsToolbar"] = json!([]);
+        areas[AT_THE_SIDE] = json!(["tabbrowser-tabs"]);
+        side.insert(STATE.into(), Value::Text(state.to_string()));
+        side.insert(TABS.into(), Value::Text(tabs.to_string()));
+        side.insert(VERTICAL_TABS.into(), Value::Flag(true));
+        assert_eq!(read(&side).settings, Settings::new());
+        // Without one of them, it is a choice.
+        state["placements"]["nav-bar"].as_array_mut().unwrap().pop();
+        side.insert(STATE.into(), Value::Text(state.to_string()));
+        let row = Key::Toolbar(Row::NavBarWithVerticalTabs);
+        assert!(read(&side).settings.contains_key(&row));
+        // Back again, Firefox keeps that row. It still is none when somebody moves a button in another one later.
+        let mut above = firefox();
+        above.insert(NAV_BAR.into(), Value::Text(nav_bar.to_string()));
+        assert_eq!(read(&above).settings, Settings::new());
+        let own = Settings::from([(Key::Toolbar(Row::NavBar), buttons(OWN))]);
+        let moved = read(&go(&above, &own)).settings;
+        assert!(moved.contains_key(&Key::Toolbar(Row::NavBar)) && !moved.contains_key(&row));
     }
 
     #[test]
