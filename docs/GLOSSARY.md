@@ -127,6 +127,8 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Secret.** An encrypted file or password in your repository. Nobody else can read it.
 
+**Security Settings.** The window in Control Panel with a box for each piece of Doma that [protects](DESIGN.md#security-settings), such as the question before a program becomes root.
+
 **Services.** What runs in the background, with a plain name for each. systemd runs them. Its program is `doma-services`.
 
 **Setup.** What a profile says about the desktop: apps, services, shortcuts and settings. Your files and secrets are the rest of it.

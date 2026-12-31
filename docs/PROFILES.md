@@ -591,6 +591,7 @@ known-holes = true          # Looks once a day for known holes in the packages o
 | `keys-in-files` | The daily look for [keys that lie around](SECURITY.md#keys-that-lie-around) | At once |
 | `known-holes` | The daily look for [known holes](SECURITY.md#known-holes-in-packages) | At once |
 
+- **A box for each** is in Control Panel, in [Security Settings](DESIGN.md#security-settings), with one for [how old a package has to be](#how-old-a-package-has-to-be).
 - **The first four are [sensitive settings](SECURITY.md#sensitive-settings).** A program from outside Doma can't turn them off without your yes.
 - **Look once a day** in the windows [Keys in your files](DESIGN.md#keys-in-your-files) and [Known holes](DESIGN.md#known-holes) writes the last two.
 - **What you have answered isn't in here,** and neither is what was found. That is about files and projects of one computer, and stays there. It is in `~/.local/state/doma`, and what may start by itself is where only root can change it.
@@ -609,7 +610,7 @@ minimum-days = 7            # From 0 to 365. 0 turns it off
 "zbus@6.10.0" = "Fixes a known hole"
 ```
 
-- **`minimum-days`** needs a build. The value here is the one that counts if the profile says nothing. Taking fewer days than before is a [sensitive setting](SECURITY.md#sensitive-settings).
+- **`minimum-days`** needs a build. The value here is the one that counts if the profile says nothing. Taking fewer days than before is a [sensitive setting](SECURITY.md#sensitive-settings). [Security Settings](DESIGN.md#security-settings) in Control Panel has a field for it.
 - **`exceptions`** count at once. You or an agent can write one with a command, and then take the version:
 
   ```sh
