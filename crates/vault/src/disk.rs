@@ -42,6 +42,8 @@ pub fn write(path: &Path, content: &[u8]) -> Result<()> {
 
 /// The same for many files, and **a power cut leaves all of them or none.** The disk is asked once and not for each of them, which takes
 /// seconds with a few hundred.
+///
+/// `Ok` means that all of them are on the disk, and not that each is in its place. Call [`go_on`] before anything else gets written there.
 pub fn write_all<'a>(
     folder: &Path,
     files: impl Iterator<Item = (&'a String, &'a Vec<u8>)> + Clone,
@@ -69,9 +71,9 @@ pub fn write_all<'a>(
         }
         return Err(error);
     }
-    let done = into_place(folder, names());
-    // Also if it hasn't worked. What somebody writes later must not get lost to what waits here.
-    done.and(arrived(folder))
+    // From here on, nobody can take it back: the next start would do it in any case. So whoever hears of an error here would hear something wrong.
+    let _ = into_place(folder, names()).and_then(|()| arrived(folder));
+    Ok(())
 }
 
 /// The names of files that are whole on the disk, but not all of them in their places yet.
@@ -101,9 +103,8 @@ fn sync(folder: &Path) -> Result<()> {
     rustix::fs::syncfs(&disk).map_err(|e| io(folder)(e.into()))
 }
 
-/// After a power cut: what [`write_all`] was putting into its place gets there, and what is only half written goes away. The files are in the
-/// folders in `inside`.
-pub fn finish(folder: &Path, inside: &str, is_one: impl Fn(&str) -> bool) -> Result<()> {
+/// What [`write_all`] was putting into its place gets there. **Before anything newer is written:** otherwise the next start would put this over it.
+pub fn go_on(folder: &Path, is_one: impl Fn(&str) -> bool) -> Result<()> {
     match std::fs::read_to_string(folder.join(ON_THEIR_WAY)) {
         Ok(list) => {
             let waits = |path: &&str| {
@@ -111,11 +112,16 @@ pub fn finish(folder: &Path, inside: &str, is_one: impl Fn(&str) -> bool) -> Res
                 is_one(path) && beside.is_ok_and(|beside| beside.exists())
             };
             into_place(folder, list.lines().filter(waits))?;
-            arrived(folder)?;
+            arrived(folder)
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(io(folder)(error)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(io(folder)(error)),
     }
+}
+
+/// After a power cut: the same, and what is only half written goes away. The files are in the folders in `inside`.
+pub fn finish(folder: &Path, inside: &str, is_one: impl Fn(&str) -> bool) -> Result<()> {
+    go_on(folder, is_one)?;
     let folders = std::fs::read_dir(folder.join(inside)).into_iter().flatten();
     let files = folders
         .flatten()

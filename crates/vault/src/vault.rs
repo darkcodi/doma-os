@@ -431,8 +431,11 @@ impl Vault {
         for (path, kept) in &mut self.entries {
             kept.sealed = sealed(&self.current.key, path, &kept.entry)?;
         }
+        crate::disk::go_on(&self.folder, is_entry)?;
         let all = self.entries.iter();
         write_all(&self.folder, all.map(|(path, kept)| (path, &kept.sealed)))?;
+        // The files that are still in those places need the earlier key.
+        crate::disk::go_on(&self.folder, is_entry)?;
         if self.newer.is_empty() {
             self.earlier.clear();
         }
@@ -530,6 +533,7 @@ impl Vault {
     }
 
     pub(crate) fn put_kept(&mut self, new: Vec<(String, Kept)>) -> Result<()> {
+        crate::disk::go_on(&self.folder, is_entry)?;
         write_all(
             &self.folder,
             new.iter().map(|(path, kept)| (path, &kept.sealed)),
@@ -601,6 +605,7 @@ impl Vault {
             return Ok(());
         }
         let (name, kept) = self.kept(name, entry)?;
+        crate::disk::go_on(&self.folder, is_entry)?;
         write(&self.folder.join(&name), &kept.sealed)?;
         self.unreadable.remove(&name);
         self.changed.insert(name.clone());

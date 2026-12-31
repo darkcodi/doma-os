@@ -492,7 +492,7 @@ Each computer signs the set that it writes, because the key alone isn't enough: 
 
 ## What goes in and out
 
-**A file is never read in the window.** `doma-key-reader` gets it as an open file, gives up everything but its memory before it looks at the first byte, and ends after one answer. So a file that takes it over finds nothing else to take, and what the reader had in memory is gone. The window has the entries only until the click on **Import**, and the service writes them all in one step: each file beside its place first, then a list of them, and only then each into its place. After a power cut, the next start finishes what is on that list and throws away what is on none.
+**A file is never read in the window.** `doma-key-reader` gets it as an open file, gives up everything but its memory before it looks at the first byte, and ends after one answer. So a file that takes it over finds nothing else to take, and what the reader had in memory is gone. The window has the entries only until the click on **Import**, and the service writes them all in one step: each file beside its place first, then a list of them, and only then each into its place. After a power cut, the next start finishes what is on that list and throws away what is on none. The import counts as done from the moment when that list is on the disk, and nothing newer is written before what is on it is in its place.
 
 **What is the same entry** (`crates/vault/src/import.rs`):
 

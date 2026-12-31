@@ -27,14 +27,14 @@ impl Drawer for OwnDisk {
 
 const FILES: [&str; 4] = ["computer", "trusts", "vault-key", "seen"];
 
-struct Computer {
+pub(crate) struct Computer {
     folder: PathBuf,
     own: Arc<OwnDisk>,
     name: &'static str,
 }
 
 impl Computer {
-    fn new(dir: &Path, name: &'static str) -> Computer {
+    pub(crate) fn new(dir: &Path, name: &'static str) -> Computer {
         let computer = Computer {
             folder: dir.join(name),
             own: Arc::default(),
@@ -44,7 +44,7 @@ impl Computer {
         computer
     }
 
-    fn begin(&self) -> Vault {
+    pub(crate) fn begin(&self) -> Vault {
         Vault::begin(&self.folder, self.own.clone(), self.name).unwrap()
     }
 
@@ -127,18 +127,21 @@ fn cut_everywhere(
         let done = act(&mut vault);
         doma_secrets::stops::after(None);
         drop(vault);
+        // It can have worked although the last files weren't in their places: the next start puts them there.
+        let was_cut = doma_secrets::stops::has_failed();
         then(&computer, done.is_ok());
-        if done.is_ok() {
+        if !was_cut {
+            done.unwrap();
             assert!(files > 1, "it writes something");
             return;
         }
     }
 }
 
-static WORDS: LazyLock<RecoveryKey> = LazyLock::new(RecoveryKey::generate);
+pub(crate) static WORDS: LazyLock<RecoveryKey> = LazyLock::new(RecoveryKey::generate);
 
 /// Two computers with one entry each and a set in the repository.
-fn two(dir: &Path) -> (Computer, Computer, Files) {
+pub(crate) fn two(dir: &Path) -> (Computer, Computer, Files) {
     let (pc, laptop) = (Computer::new(dir, "pc"), Computer::new(dir, "laptop"));
     let mut vault = pc.begin();
     vault.set_words(&WORDS, START).unwrap();
@@ -596,6 +599,7 @@ fn full_everywhere(start: &Computer, act: impl Fn(&mut Vault) -> crate::Result<(
         doma_secrets::stops::after(Some(files));
         let done = act(&mut vault);
         doma_secrets::stops::after(None);
+        let was_full = doma_secrets::stops::has_failed();
 
         let dir = tempfile::tempdir().unwrap();
         let again = computer.copy(dir.path());
@@ -607,6 +611,12 @@ fn full_everywhere(start: &Computer, act: impl Fn(&mut Vault) -> crate::Result<(
         assert!(had.iter().all(|title| now.contains(&title.as_str())));
 
         add(&mut vault, "After");
+        // What waits since then must not get over this at the next start.
+        let names: Vec<String> = vault.entries().map(|(name, _)| name.into()).collect();
+        for name in &names {
+            let newer = |entry: &mut Entry, at| entry.set("password", Some("newer"), at);
+            vault.change(name, START + 90, newer).unwrap();
+        }
         let now: Vec<String> = titles(&vault).into_iter().map(Into::into).collect();
         drop(vault);
         let vault = computer.begin();
@@ -618,7 +628,12 @@ fn full_everywhere(start: &Computer, act: impl Fn(&mut Vault) -> crate::Result<(
             );
         }
         assert_eq!(vault.unreadable(), 0, "after {files} files");
-        if done.is_ok() {
+        for name in &names {
+            let now = vault.get(name).unwrap().get("password");
+            assert_eq!(now, Some("newer"), "after {files} files");
+        }
+        if !was_full {
+            done.unwrap();
             return;
         }
     }
@@ -664,4 +679,46 @@ fn a_full_disk_while_it_comes_in() {
     full_everywhere(&new, |vault| {
         vault.enter(Some(&WORDS), &there, START + 5).map(drop)
     });
+}
+
+#[test]
+fn a_full_disk_while_many_come_in() {
+    use doma_keys::{NewEntry, Secret, field};
+    let dir = tempfile::tempdir().unwrap();
+    let pc = Computer::new(dir.path(), "pc");
+    let login = |number: usize, password: &str| {
+        let title = format!("Site {number}");
+        NewEntry::login(&title, "", "sam", Secret::new(password))
+            .with(field::FROM, &format!("1password:v/{number}"))
+    };
+    let file = |password| (0..5).map(move |number| login(number, password));
+    let first: Vec<NewEntry> = file("one").collect();
+    pc.begin().import(&first, START).unwrap();
+    let second: Vec<NewEntry> = file("two").collect();
+    full_everywhere(&pc, |vault| vault.import(&second, START + 1).map(drop));
+}
+
+/// Some of the files of an import are in their places, and the others aren't. Then everything is sealed anew.
+#[test]
+fn another_key_after_an_import_that_broke_off_closes_nothing() {
+    use doma_keys::{NewEntry, Secret};
+    let dir = tempfile::tempdir().unwrap();
+    let (pc, _, _) = two(dir.path());
+    let login = |number| NewEntry::login(&format!("Site {number}"), "", "sam", Secret::new("x"));
+    let file: Vec<NewEntry> = (0..4).map(login).collect();
+    for files in 0..8 {
+        let dir = tempfile::tempdir().unwrap();
+        let computer = pc.copy(dir.path());
+        let mut vault = computer.begin();
+        doma_secrets::stops::after(Some(files));
+        let done = vault.import(&file, START + 1);
+        doma_secrets::stops::after(None);
+        let count = vault.entries().count();
+        assert_eq!(count, if done.is_ok() { 6 } else { 2 });
+        let other = RecoveryKey::generate();
+        vault.change_words(&other, START + 2).unwrap();
+        drop(vault);
+        let vault = computer.begin();
+        assert_eq!((vault.entries().count(), vault.unreadable()), (count, 0));
+    }
 }

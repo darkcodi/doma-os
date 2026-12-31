@@ -12,6 +12,7 @@
 //! | `import.rs` | Takes in many entries at once. `doma-key-import` reads them out of files |
 //! | `export.rs` | The whole set in one file, and a table that everybody can read |
 //! | `cuts.rs` | Tests with a power cut after each file |
+//! | `month.rs` | Tests with a month of bad luck on three computers |
 //!
 //! # How two computers come together
 //!
@@ -33,6 +34,8 @@ pub mod entry;
 mod export;
 mod import;
 mod keys;
+#[cfg(test)]
+mod month;
 mod seal;
 mod set;
 mod take_in;
