@@ -138,7 +138,15 @@ fn general(app: &Keys, details: &Details, cx: &ViewCx) -> View {
     });
     let line = separator().margins(8.0, 0.0, 9.0, 0.0);
     let parts = [head, line, form].into_iter().chain(words);
-    scroll("keys.general", column(parts).align(Align::Stretch)).bar_when_needed()
+    page_that_scrolls("keys.general", parts)
+}
+
+/// It reaches into the room below the page. At 150%, a login with everything in it is a little higher than at 100%, and its last line would
+/// be cut off.
+fn page_that_scrolls(id: &str, parts: impl IntoIterator<Item = View>) -> View {
+    scroll(id, column(parts).align(Align::Stretch))
+        .bar_when_needed()
+        .margins(0.0, 0.0, -6.0, 0.0)
 }
 
 /// A sentence for the kinds that work in a way of their own.
@@ -508,7 +516,7 @@ fn who(app: &Keys, row: &Row, cx: &ViewCx) -> View {
                     heading("Allowed right now").margins(12.0, 0.0, 4.0, 0.0),
                     log::grants_for(app, row, cx),
                 ]);
-            scroll("keys.who.page", column(parts).align(Align::Stretch)).bar_when_needed()
+            page_that_scrolls("keys.who.page", parts)
         }
     }
 }
