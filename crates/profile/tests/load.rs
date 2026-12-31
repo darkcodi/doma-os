@@ -2107,6 +2107,22 @@ mod notices {
         assert_eq!(notices(&folder, Some("thinkpad")), [unused, bare, not_here]);
     }
 
+    #[test]
+    fn what_doma_writes_beside_a_profile_is_no_mistake() {
+        let folder = Folder::new(&[
+            ("doma.toml", TOP),
+            ("firefox.toml", ""),
+            ("permissions.toml", ""),
+            ("hosts/desktop/doma.toml", ""),
+            ("hosts/desktop/firefox.toml", ""),
+            ("hosts/desktop/firefox-bookmarks.toml", ""),
+            ("hosts/desktop/protected-files.toml", ""),
+            ("hosts/desktop/firefoxes.toml", ""),
+        ]);
+        let unused = "hosts/desktop/firefoxes.toml isn't imported by any file.";
+        assert_eq!(notices(&folder, Some("desktop")), [unused]);
+    }
+
     /// Whoever follows the notice deletes the file.
     #[test]
     fn a_link_that_is_imported_is_in_use() {

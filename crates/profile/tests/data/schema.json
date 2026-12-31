@@ -3918,6 +3918,32 @@
       "value": {
         "is": "switch"
       }
+    },
+    {
+      "key": "firefox.settings",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "firefox.bookmarks",
+      "scope": "private",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
     }
   ],
   "hardware": [

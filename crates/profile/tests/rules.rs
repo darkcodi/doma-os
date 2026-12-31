@@ -1380,6 +1380,16 @@ mod differences_in_plain_words {
             ),
             (
                 "",
+                "[firefox]\nsettings = false",
+                "Firefox settings in your profile: off",
+            ),
+            (
+                "",
+                "[firefox]\nbookmarks = false",
+                "Firefox bookmarks in your profile: off",
+            ),
+            (
+                "",
                 "[git]\nprivate = \"git@example.org:amber/doma.git\"",
                 "Private repository: git@example.org:amber/doma.git",
             ),
@@ -1540,6 +1550,7 @@ mod differences_in_plain_words {
             "[security]\ndoma-keys = false",
             "[keys]\nfirefox = false",
             "[keys]\nclose-with-screen = false",
+            "[firefox]\nsettings = false\nbookmarks = false",
             "[account]\nname = \"amber\"\nfull-name = \"Amber\"",
         ] {
             let list = differences(&setup(), &with(rest));
@@ -1620,13 +1631,13 @@ mod differences_in_plain_words {
                 "security.new-projects" => with("[security]\nnew-projects = false"),
                 "security.doma-keys" => with("[security]\ndoma-keys = false"),
                 "keys.close-with-screen" => with("[keys]\nclose-with-screen = false"),
-                key => match key.strip_prefix("services.") {
-                    Some(service) => {
-                        // One of them is on from the start.
-                        before = with(&format!("[services]\n{service} = false"));
-                        with(&format!("[services]\n{service} = true"))
+                key => match key.split_once('.') {
+                    // What does harm when it goes on. Some of them are on from the start.
+                    Some((table @ ("services" | "firefox"), switch)) => {
+                        before = with(&format!("[{table}]\n{switch} = false"));
+                        with(&format!("[{table}]\n{switch} = true"))
                     }
-                    None => panic!("{key} is sensitive in the schema. What does it look like?"),
+                    _ => panic!("{key} is sensitive in the schema. What does it look like?"),
                 },
             };
             let difference = only(&before, &risky);
@@ -1662,6 +1673,7 @@ mod differences_in_plain_words {
             ("[security]\nnew-projects = false", Activation::Rebuild),
             ("[security]\ndoma-keys = false", Activation::Rebuild),
             ("[keys]\nclose-with-screen = false", Activation::Rebuild),
+            ("[firefox]\nsettings = false", Activation::Live),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),
             ("[files]\n\"~/a\" = { include = true }", Activation::Live),
             ("[account]\nname = \"amber\"", Activation::Rebuild),

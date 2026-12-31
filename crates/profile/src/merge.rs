@@ -118,9 +118,16 @@ fn read(file: &str, text: &str, which: &str) -> Result<Text, Problem> {
     }
 }
 
+/// What somebody has chosen in Firefox. It is no part of the schema, and `crates/firefox` says what is in there.
+fn is_firefox(file: &str) -> bool {
+    file == "firefox.toml" || file.ends_with("/firefox.toml")
+}
+
 fn entries(file: &str) -> &'static [Entry] {
     let schema = Schema::current();
-    if file == "hardware.toml" || file.ends_with("/hardware.toml") {
+    if is_firefox(file) {
+        &[]
+    } else if file == "hardware.toml" || file.ends_with("/hardware.toml") {
         &schema.hardware
     } else {
         &schema.profile
@@ -241,14 +248,17 @@ impl Merge {
         let steps: Vec<Step> = path.iter().map(|key| Step::from(key.as_str())).collect();
         let name = path.join(".");
         let there = || sides.iter().flatten();
-        // App choices merge field by field, even inside a map. A color, a
-        // window size or the palette is one value, never a set of numbers.
-        let preferences = path.first().is_some_and(|key| key == "preferences");
+        // App choices and those in Firefox merge field by field, even inside a map. A color, a
+        // window size, the palette or a row of buttons is one value, never a set.
+        let firefox = is_firefox(&self.file);
+        let preferences = path.first().is_some_and(|key| key == "preferences") || firefox;
         let entry = self
             .entries
             .iter()
             .find(|entry| entry.key == name && !preferences);
-        let tables = there().all(|side| side.is_object());
+        // A button is in one row only. If each side has moved it into another one, two rows put together would have it twice.
+        let toolbar = firefox && name == "firefox-window.toolbar";
+        let tables = there().all(|side| side.is_object()) && !toolbar;
         let lists = there().all(|side| side.is_array());
         match entry.map(|entry| (entry, &entry.value)) {
             Some((entry, Kind::List { .. })) if lists => {

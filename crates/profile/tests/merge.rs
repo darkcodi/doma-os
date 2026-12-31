@@ -403,6 +403,82 @@ mod questions {
     }
 }
 
+/// `firefox.toml`: a file of its own, and not in the schema.
+mod what_is_chosen_in_firefox {
+    use super::*;
+
+    const FILE: &str = "hosts/desktop/firefox.toml";
+    const FIREFOX: &str = r#"# Mine
+[firefox-settings]
+"browser.startup.page" = 3  # Open previous windows and tabs
+
+[firefox-window.toolbar]
+version = 28
+nav-bar = ["back-button", "home-button", "urlbar-container"]
+tabs = ["tabbrowser-tabs"]
+
+[extension."a@b"]
+name = "Blocker"
+"#;
+
+    fn merge(ours: &str, theirs: &str) -> (String, Vec<Conflict>) {
+        merge_toml(FILE, FIREFOX, ours, theirs).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    #[test]
+    fn each_thing_comes_from_the_side_that_changed_it() {
+        let ours = FIREFOX.replace("= 3", "= 1") + "private-windows = true\n";
+        let theirs = FIREFOX.to_owned()
+            + "enabled = false\n\n[site.\"https://a.example\"]\ncamera = \"block\"\n";
+        let (text, conflicts) = merge(&ours, &theirs);
+        assert_eq!(conflicts, [], "{text}");
+        let merged = value(&text);
+        assert_eq!(merged["firefox-settings"]["browser.startup.page"], 1);
+        assert_eq!(
+            merged["extension"]["a@b"],
+            json!({"name": "Blocker", "private-windows": true, "enabled": false})
+        );
+        assert_eq!(merged["site"]["https://a.example"]["camera"], "block");
+        assert!(text.starts_with("# Mine\n"), "{text}");
+    }
+
+    /// Put together button by button, `home-button` would be in two rows.
+    #[test]
+    fn the_toolbar_is_one_value() {
+        let without = FIREFOX.replace("\"home-button\", ", "");
+        let ours = without.replace(
+            "[\"tabbrowser-tabs\"]",
+            "[\"home-button\", \"tabbrowser-tabs\"]",
+        );
+        let theirs = without.replace("tabs = ", "overflow = [\"home-button\"]\ntabs = ");
+        let (text, conflicts) = merge(&ours, &theirs);
+        assert_eq!(text, ours);
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].key, "firefox-window.toolbar");
+        let answered = value(&take_theirs(&text, &conflicts[0]).unwrap());
+        assert_eq!(answered, value(&theirs));
+        // The order alone counts, too.
+        let turned = FIREFOX.replace(
+            "\"back-button\", \"home-button\"",
+            "\"home-button\", \"back-button\"",
+        );
+        let other = FIREFOX.replace("= 3", "= 1");
+        for (ours, theirs) in [(&turned, &other), (&other, &turned)] {
+            let (text, conflicts) = merge(ours, theirs);
+            assert_eq!(conflicts, [], "{text}");
+            assert_eq!(text, turned.replace("= 3", "= 1"));
+        }
+    }
+
+    #[test]
+    fn a_name_of_domas_own_means_nothing_there() {
+        let ours = "[files]\na = [\"x\", \"y\"]\n";
+        let theirs = "[files]\na = [\"y\", \"x\"]\n";
+        let (text, conflicts) = merge_toml(FILE, "", ours, theirs).unwrap();
+        assert_eq!((text.as_str(), conflicts.len()), (ours, 1));
+    }
+}
+
 mod what_cannot_be_merged {
     use super::*;
 

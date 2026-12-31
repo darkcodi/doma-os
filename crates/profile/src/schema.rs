@@ -1026,6 +1026,13 @@ fn current() -> Schema {
         system("keys.close-with-screen", Rebuild, Kind::Switch)
             .starts_as(crate::Keys::default().close_with_screen)
             .sensitive(),
+        // Turning one on puts something private into a file that every program can read.
+        private("firefox.settings", Live, Kind::Switch)
+            .starts_as(crate::Firefox::default().settings)
+            .sensitive(),
+        private("firefox.bookmarks", Live, Kind::Switch)
+            .starts_as(crate::Firefox::default().bookmarks)
+            .sensitive(),
     ]);
 
     let hardware = vec![
@@ -2336,6 +2343,8 @@ mod tests {
                 "security.new-projects",
                 "security.doma-keys",
                 "keys.close-with-screen",
+                "firefox.settings",
+                "firefox.bookmarks",
             ]
         );
     }

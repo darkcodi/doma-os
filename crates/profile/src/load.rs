@@ -27,6 +27,13 @@ const ENTRY: &str = "doma.toml";
 /// The folder with a folder for every computer.
 const HOSTS: &str = "hosts";
 const HARDWARE: &str = "hardware.toml";
+/// What Doma itself writes beside `doma.toml`, for one computer. No setting names these files.
+const BESIDE: [&str; 4] = [
+    "permissions.toml",
+    "protected-files.toml",
+    "firefox.toml",
+    "firefox-bookmarks.toml",
+];
 /// Far more than anybody writes, and little enough to read at once. A profile can come from anyone.
 const LARGEST_FILE: u64 = 1024 * 1024;
 const MOST_FILES: usize = 256;
@@ -380,7 +387,7 @@ impl Profile {
     }
 
     /// TOML files next to those of the profile that nobody imports, which may be a typo. `origin.toml` says where a copy
-    /// of somebody else's profile came from.
+    /// of somebody else's profile came from, and [`BESIDE`] are Doma's own.
     fn unused_files(&self) -> BTreeSet<String> {
         let real = |path: &str| match resolve(&self.root, "", path) {
             Ok(Target::File(real)) => real,
@@ -398,7 +405,14 @@ impl Profile {
                     format!("{folder}/{name}")
                 };
                 let is_file = || fs::metadata(self.root.join(&path)).is_ok_and(|m| m.is_file());
-                let is_ours = || path == "origin.toml" || used.contains(&real(&path));
+                let is_beside = || {
+                    let of_a_computer = path
+                        .strip_prefix(HOSTS)
+                        .and_then(|rest| rest.strip_prefix('/')?.split_once('/'));
+                    BESIDE.contains(&of_a_computer.map_or(path.as_str(), |(_, name)| name))
+                };
+                let is_ours =
+                    || path == "origin.toml" || is_beside() || used.contains(&real(&path));
                 if path.ends_with(".toml") && is_file() && !is_ours() {
                     unused.insert(path);
                 }
