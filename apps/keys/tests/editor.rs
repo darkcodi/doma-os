@@ -270,6 +270,10 @@ fn a_token_says_what_it_is_for() {
     );
     write(&mut app, "keys.editor.ends", "2027-01-31");
     save(&mut app);
+    // One forgotten password would lose it, so the first entry leads to the 24 words.
+    assert_eq!(app.active_window(), "words");
+    app.close("words");
+    app.activate_window(MAIN);
     let id = world.id("crates.io");
     assert_eq!(text(&world, &id, field::FROM), "cargo:crates-io");
 
@@ -357,10 +361,8 @@ fn what_is_half_typed_is_there_again_after_a_lock() {
         app.has("keys.closed") && app.windows().len() == 1
     });
     app.wait();
-    for window in [MAIN] {
-        let all = all_of(&app, window);
-        assert!(!all.contains("horse") && !all.contains("train"), "{all}");
-    }
+    let all = all_of(&app, MAIN);
+    assert!(!all.contains("horse") && !all.contains("train"), "{all}");
     world.keys.set_state(State::Open);
     app.wait_until("it is there again", |app| {
         app.windows().iter().any(|window| window.key == WINDOW)

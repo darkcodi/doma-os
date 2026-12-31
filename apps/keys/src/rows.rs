@@ -1,8 +1,9 @@
 //! What the list shows: which entries belong to a place at the left, which ones fit what somebody types under **Find**, and their order.
 
-use doma_keys::{Field, Kind, Row, field, is_secret};
+use doma_keys::{Field, Id, Kind, Row, Used, field, is_secret};
 use doma_toolkit::Columns;
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 /// What is chosen at the left.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -124,24 +125,40 @@ pub fn has_words(texts: &[&str], words: &str) -> bool {
         .all(|word| texts.iter().any(|text| text.to_lowercase().contains(word)))
 }
 
+/// When entries were used last before somebody clicked **Show** or **Copy** in this window.
+pub type Before = BTreeMap<Id, Option<Used>>;
+
 /// Which of these show, in the order of the columns.
-pub fn arranged(rows: &[Row], fits: impl Fn(&Row) -> bool, columns: &Columns) -> Vec<usize> {
+///
+/// **An entry stays where it is while somebody uses it here.** Otherwise each **Copy** would take it from under the pointer to the top of the
+/// list.
+pub fn arranged(
+    rows: &[Row],
+    before: &Before,
+    fits: impl Fn(&Row) -> bool,
+    columns: &Columns,
+) -> Vec<usize> {
+    let used = |row: &Row| match before.get(&row.id) {
+        Some(before) => before.clone(),
+        None => row.used.clone(),
+    };
     let mut list: Vec<usize> = (0..rows.len()).filter(|at| fits(&rows[*at])).collect();
     let (by, backwards) = columns.sort().unwrap_or(("name", false));
     let name = |row: &Row| (row.title.to_lowercase(), row.about.to_lowercase());
     // What was never used is at the end in both directions.
     let order = |a: &Row, b: &Row| match by {
         "for" => a.about.to_lowercase().cmp(&b.about.to_lowercase()),
-        "used" => a
-            .used
-            .as_ref()
+        "used" => used(a)
             .map(|used| used.at)
-            .cmp(&b.used.as_ref().map(|used| used.at)),
-        "by" => by_whom(a).cmp(&by_whom(b)),
+            .cmp(&used(b).map(|used| used.at)),
+        "by" => {
+            let who = |row: &Row| used(row).map(|used| used.by.to_lowercase());
+            who(a).cmp(&who(b))
+        }
         "deleted" | "goes" => a.deleted.cmp(&b.deleted),
         _ => name(a).cmp(&name(b)),
     };
-    let is_empty = |row: &Row| matches!(by, "used" | "by") && row.used.is_none();
+    let is_empty = |row: &Row| matches!(by, "used" | "by") && used(row).is_none();
     list.sort_by(|a, b| {
         let (a, b) = (&rows[*a], &rows[*b]);
         let order = match backwards {
@@ -156,10 +173,6 @@ pub fn arranged(rows: &[Row], fits: impl Fn(&Row) -> bool, columns: &Columns) ->
             .then(Ordering::Equal)
     });
     list
-}
-
-fn by_whom(row: &Row) -> Option<String> {
-    row.used.as_ref().map(|used| used.by.to_lowercase())
 }
 
 /// The fields of an entry in the order in which people want them, without those that have a place of their own.
@@ -212,7 +225,12 @@ mod tests {
     #[test]
     fn the_last_used_come_first_as_in_the_picture() {
         let rows = content::rows(&content::now());
-        let all = arranged(&rows, |row| Where::All.has(row), &view::columns());
+        let all = arranged(
+            &rows,
+            &Before::new(),
+            |row| Where::All.has(row),
+            &view::columns(),
+        );
         let titles = titles(&rows, &all);
         let picture = [
             "PC",
@@ -235,7 +253,12 @@ mod tests {
     fn find_looks_at_names_and_never_at_values() {
         let rows = content::rows(&content::now());
         let found = |words: &str| {
-            let list = arranged(&rows, |row| fits(row, words), &view::columns());
+            let list = arranged(
+                &rows,
+                &Before::new(),
+                |row| fits(row, words),
+                &view::columns(),
+            );
             titles(&rows, &list)
         };
         assert_eq!(found("stripe"), ["shop"]);
