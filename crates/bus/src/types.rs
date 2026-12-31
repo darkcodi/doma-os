@@ -191,6 +191,10 @@ pub struct Visit {
     /// That it needs a restart, and why, as a sentence. For [`Reach::Restart`].
     #[serde(default)]
     pub restart: Option<String>,
+    /// This computer has Doma Keys, and that version is from before it or has it turned off. Programs then look for their keys in files
+    /// that are gone by now.
+    #[serde(default)]
+    pub leaves_doma_keys: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -3,12 +3,12 @@
 //! **Bringing the same file again changes and doubles nothing,** and neither does another file with the same logins, such as the table of a
 //! browser after an export of 1Password. What the owner has changed or deleted here in the meantime stays like that.
 
-use crate::entry::{Entry, Stamp};
+use crate::entry::{Entry, ITEM, Stamp};
 use crate::{Error, Result, Vault};
 use doma_keys::{Kind, NewEntry, Secret, field, host};
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Who has made a change, for **Earlier values**. The same on every computer, so the same file on two of them makes the same entries.
 const BY: &str = "import";
@@ -70,8 +70,23 @@ fn identity<'a>(kind: &str, get: impl Fn(&str) -> Option<&'a str>) -> Option<[u8
 
 impl Index {
     fn add(&mut self, name: &str, entry: &Entry) {
-        if let Some(from) = entry.get(field::FROM).filter(|from| !from.is_empty()) {
-            let from = (entry.kind.clone(), from.to_owned());
+        // Also where it was from before: an item that moves to another vault gets another number, and an older file has the first one.
+        let earlier = entry.earlier(field::FROM).iter();
+        let earlier = earlier.filter_map(|value| value.text.as_deref());
+        let mut origins: BTreeSet<String> = entry
+            .get(field::FROM)
+            .into_iter()
+            .chain(earlier)
+            .filter(|from| !from.is_empty())
+            .map(Into::into)
+            .collect();
+        // An entry that stays the same as an item of 1Password can come from anywhere. The item is `<account>/<vault>/<number>`.
+        let item = entry.elsewhere(ITEM);
+        if let Some((_, item)) = item.and_then(|item| item.text.split_once('/')) {
+            origins.insert(format!("1password:{item}"));
+        }
+        for from in origins {
+            let from = (entry.kind.clone(), from);
             self.from.entry(from).or_default().push(name.into());
         }
         if let Some(same) = identity(&entry.kind, |name| entry.get(name)) {
@@ -118,8 +133,12 @@ impl Vault {
             let one_of_same = same.iter().filter(is_there).find(|name| {
                 // A program that has two entries with the same password means two.
                 let theirs = own(name).and_then(|own| own.get(field::FROM));
-                let program = numbered(from);
-                program.is_none() || theirs.and_then(numbered) != program || theirs == Some(from)
+                let item = own(name).and_then(|own| own.elsewhere(ITEM));
+                match numbered(from) {
+                    None => true,
+                    Some("1password") if item.is_some() => false,
+                    program => theirs.and_then(numbered) != program || theirs == Some(from),
+                }
             });
             // The number of a table is made of its title, so what is in the row says more.
             let found = match numbered(from) {

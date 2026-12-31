@@ -1216,8 +1216,8 @@ words = 504                 # The 24 Words. Four columns, and the longest word h
 computers-window = 500      # Computers
 computers = 82              # how high its list is
 last-change = 130
-back-window = 540           # Put Everything Back
-back = [190, 104]           # Goes to, and what came of it
+back-window = 560           # Put Everything Back
+back = [184, 104]           # Goes to, and what came of it
 back-list = 148
 
 [size.printers]             # Printers

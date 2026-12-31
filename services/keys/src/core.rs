@@ -311,7 +311,7 @@ impl Inside {
     }
 
     /// An entry is another one than before.
-    fn has_changed(&mut self) {
+    pub(crate) fn has_changed(&mut self) {
         self.problem.clear();
         self.keep_here();
         if let Some(people) = &self.people {
@@ -330,7 +330,14 @@ impl Service {
         };
         match self.guard.ask(&question, by.process.as_ref()) {
             answer if answer.is_yes() => Ok(()),
-            answer => Err(no(answer, is_open)),
+            answer => {
+                let why = no(answer, is_open);
+                if let Refusal::Nobody | Refusal::Locked = why {
+                    let said = doma_keys::unanswered(&question, &by.by);
+                    self.desk.tell(Event::Unanswered { said });
+                }
+                Err(why)
+            }
         }
     }
 

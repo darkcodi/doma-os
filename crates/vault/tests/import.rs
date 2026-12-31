@@ -330,3 +330,53 @@ fn all_of_it_comes_in_or_nothing() {
     assert!(there.vault.import(&file, NOW).is_err());
     assert_eq!(there.vault.entries().count(), 1);
 }
+
+/// It came from Firefox, and has been kept the same as an item of 1Password since then.
+#[test]
+fn a_file_of_1password_finds_what_is_the_same_as_an_item() {
+    let mut there = place();
+    let mut login = of_1password(1, "sam", "one", 1_700_000_000);
+    login = login.with(field::FROM, "firefox:{1}");
+    there.vault.import(&[login], NOW).unwrap();
+    let name = there.vault.entries().next().unwrap().0.to_owned();
+    there
+        .vault
+        .change(&name, NOW, |entry, _| {
+            entry.note_elsewhere(doma_vault::ITEM, 1, "account/vault/item");
+        })
+        .unwrap();
+    let from = |item: &str, password: &str| {
+        let login = of_1password(1, "sam", password, 1_720_000_000);
+        login.with(field::FROM, &format!("1password:vault/{item}"))
+    };
+    let done = there.vault.import(&[from("item", "two")], NOW).unwrap();
+    assert_eq!(counts(&done), [0, 1, 0, 0]);
+    assert_eq!(
+        only(&there.vault, "Site 1").get(field::PASSWORD),
+        Some("two")
+    );
+    // Another item with the same site, name and password is another one there.
+    let other = there.vault.import(&[from("other", "two")], NOW).unwrap();
+    assert_eq!(counts(&other), [1, 0, 0, 0]);
+}
+
+/// The item has moved to another vault at 1Password, and then somebody brings the file from before that.
+#[test]
+fn an_older_file_finds_an_entry_by_where_it_was_from_before() {
+    let mut there = place();
+    let old = of_1password(1, "sam", "one", 1_700_000_000);
+    there.vault.import(std::slice::from_ref(&old), NOW).unwrap();
+    let name = there.vault.entries().next().unwrap().0.to_owned();
+    there
+        .vault
+        .change(&name, NOW, |entry, at| {
+            entry.set(field::FROM, Some("1password:other/number"), at.clone());
+            entry.set(field::PASSWORD, Some("two"), at);
+        })
+        .unwrap();
+    let done = there.vault.import(&[old], NOW + 1).unwrap();
+    assert_eq!(counts(&done), [0, 0, 1, 0]);
+    let own = only(&there.vault, "Site 1");
+    assert_eq!(own.get(field::FROM), Some("1password:other/number"));
+    assert_eq!(own.get(field::PASSWORD), Some("two"));
+}

@@ -285,6 +285,18 @@ fn a_command_gets_the_values_of_its_project_and_a_pipe_sees_none() {
     assert!(code == 4 && text.contains("no such program"), "{text}");
 }
 
+/// systemd would write the whole environment of a crash into the journal.
+#[test]
+fn a_crash_tells_nobody_the_values() {
+    let world = World::new(Role::Program);
+    world.project("tray", "tray", &[("KEY", "sk_madeup_1")]);
+    let limits = ["run", "--entry", "tray", "--", "cat", "/proc/self/limits"];
+    let (code, text) = world.said(&limits);
+    let core = text.lines().find(|line| line.starts_with("Max core file"));
+    let core = core.unwrap_or_default().split_whitespace().nth(4);
+    assert_eq!((code, core), (0, Some("1")), "{text}");
+}
+
 #[test]
 fn whoever_ends_it_ends_the_command() {
     let world = World::new(Role::Program);

@@ -37,7 +37,7 @@ pub const APP: AppInfo = AppInfo {
 /// So long, nothing counts.
 const FIRST: Duration = Duration::from_millis(500);
 /// An older desktop doesn't say what is in front.
-const ANSWERS: Duration = Duration::from_secs(1);
+const ANSWERS: Duration = Duration::from_secs(5);
 
 /// A finished build has no switches for tests.
 const IS_A_TRIAL: bool = cfg!(debug_assertions);
@@ -49,6 +49,8 @@ pub enum Msg {
     Gone,
     /// The desktop hasn't said where this one goes.
     Late(u64),
+    /// This one has been there long enough for a click.
+    Seen(u64),
     /// Somebody has clicked in the balloon, or closed it.
     Balloon(u64, Option<usize>),
     /// The window about a passkey has been there for a moment.
@@ -60,7 +62,8 @@ pub enum Msg {
 /// Something that shows. Only one at a time, because there is only one keyboard.
 struct Shown {
     offer: Offer,
-    since: jiff::Timestamp,
+    /// Somebody has had the time to see it.
+    is_seen: bool,
     how: How,
 }
 
@@ -111,23 +114,29 @@ impl Desk {
             self.says(waits.number, None, cx);
         }
         if let Some(shown) = self.shown.take() {
+            tracing::debug!("The list closes with {row:?}.");
             self.says(shown.offer.number, row, cx);
         }
     }
 
     /// Somebody has clicked, or pressed Enter.
     fn choose(&mut self, row: Option<usize>, cx: &mut Cx<Msg>) {
-        let Some(shown) = &self.shown else { return };
-        let age = cx.now().timestamp().duration_since(shown.since);
-        // If somebody has set the clock back, it is no reason to wait.
-        let is_new = !age.is_negative() && age.unsigned_abs() < FIRST;
-        if row.is_none() || !is_new {
+        let is_seen = self.shown.as_ref().is_some_and(|shown| shown.is_seen);
+        if row.is_none() || is_seen {
             self.close(row, cx);
         }
     }
 
     fn keys(&mut self, event: doma_keys::Event, cx: &mut Cx<Msg>) {
         use doma_keys::Event;
+        if let Event::Offer(offer) = &event {
+            // Nobody's names.
+            tracing::debug!(
+                "A list with {} rows, {:?}.",
+                offer.choices.len(),
+                offer.place
+            );
+        }
         match event {
             Event::Offer(offer) => match offer.place {
                 Place::Balloon => {
@@ -158,6 +167,7 @@ impl Desk {
                 self.balloon.take_if(|balloon| balloon.offer == offer);
             }
             Event::Open { id } => self.link.open(id, cx),
+            Event::Unanswered { said } => balloon::unanswered(said, cx),
             Event::Status(status) if !status.is_open() => {
                 // One that leads to unlocking stays.
                 let leads = |shown: &Shown| {
@@ -192,15 +202,17 @@ impl Desk {
             tracing::warn!("A Firefox that nobody works in wanted to show a list.");
             return self.says(offer.number, None, cx);
         }
+        let number = offer.number;
         let how = match List::at(&offer, front) {
             Some(list) => How::List(list),
             None => How::Passkey(Passkey::new(offer.clone(), cx, Msg::Looked)),
         };
         self.shown = Some(Shown {
             how,
-            since: cx.now().timestamp(),
+            is_seen: false,
             offer,
         });
+        cx.after(FIRST, Msg::Seen(number));
     }
 }
 
@@ -210,7 +222,7 @@ impl App for Desk {
     fn windows(&self) -> Vec<WindowSpec> {
         let shown = self.shown.iter();
         let window = shown.map(|shown| match &shown.how {
-            How::List(list) => list.window(&shown.offer),
+            How::List(list) => list.window(),
             How::Passkey(window) => window.window(),
         });
         window.collect()
@@ -271,6 +283,15 @@ impl App for Desk {
                     self.says(number, None, cx);
                 }
             }
+            Msg::Seen(number) => {
+                if let Some(shown) = self
+                    .shown
+                    .as_mut()
+                    .filter(|shown| shown.offer.number == number)
+                {
+                    shown.is_seen = true;
+                }
+            }
             Msg::Balloon(offer, row) => {
                 if self
                     .balloon
@@ -305,6 +326,7 @@ impl App for Desk {
                 }
             }
             ToProgram::ListKey { key } => {
+                tracing::debug!("The list gets {key:?}.");
                 let Some(shown) = &mut self.shown else { return };
                 let How::List(list) = &mut shown.how else {
                     return;
