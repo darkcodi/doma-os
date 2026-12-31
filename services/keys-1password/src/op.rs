@@ -264,7 +264,11 @@ impl<'a> Op<'a> {
         if let Some(token) = sign_in.token.filter(|token| !token.is_empty()) {
             self.put_settings(None).map_err(odd)?;
             self.session = Some(Session::Token(token));
-            return self.is_in();
+            // Whatever else it says about a token that it can't use.
+            return self.is_in().map_err(|why| match why {
+                Trouble::Other(_) | Trouble::NotAllowed => Trouble::WrongSignIn,
+                why => why,
+            });
         }
         self.put_settings(sign_in.device.as_ref()).map_err(odd)?;
         let known = self.known();

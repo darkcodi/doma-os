@@ -45,6 +45,11 @@ zip = { version = "9.10", default-features = false, features = ["deflate-flate2-
 doma-keys-1password = { path = ".", features = ["fake"] }
 doma-key-import.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }
+doma-guard = { workspace = true, features = ["fake"] }
+doma-keys-service = { path = "../keys" }
 doma-one-password = { workspace = true, features = ["fake"] }
+doma-who.workspace = true
 doma-vault.workspace = true
 tempfile.workspace = true
+tokio.workspace = true
+zbus.workspace = true
