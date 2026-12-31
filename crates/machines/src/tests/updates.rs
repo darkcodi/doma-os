@@ -22,7 +22,7 @@ fn foot() -> String {
 
 /// The commit of nixpkgs that the profile names.
 fn nixpkgs() -> String {
-    let lock = json(&amber("cat .config/doma/flake.lock"));
+    let lock = json(&amber(format!("cat {}/flake.lock", profile_folder())));
     text(&lock["nodes"]["nixpkgs"]["locked"]["rev"]).into()
 }
 
@@ -202,7 +202,7 @@ pub fn test() {
     photo("07-days");
     click("settings", id("settings.storage.versions.1"));
     machine().wait_until_succeeds_within(
-        "grep -Fx 'versions-days = 1' /home/amber/.config/doma/doma.toml",
+        format!("grep -Fx 'versions-days = 1' {}", profile_file()),
         PATIENCE,
     );
     machine().wait_until_succeeds_within(
@@ -226,7 +226,7 @@ pub fn test() {
     subtest(
         "After starting the version before, the profile still has the newer one, and Doma shows the difference",
     );
-    let profile = amber("cat .config/doma/doma.toml");
+    let profile = profile_text();
     // What choosing it in the boot menu does, and what the computer does by itself after a bad update.
     let entry = &boot_menu()[&way_back].0;
     machine().succeed(format!("bootctl set-oneshot {entry}.conf && sync"));
@@ -236,7 +236,7 @@ pub fn test() {
     // Both have the same nixpkgs and the same apps, so there is nothing to change.
     assert_eq!(app_set(), new_apps);
     sign_in();
-    assert_eq!(amber("cat .config/doma/doma.toml"), profile);
+    assert_eq!(profile_text(), profile);
     let waiting = list(&status()["pending"]);
     let keys: Vec<&str> = waiting
         .iter()

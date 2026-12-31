@@ -10,8 +10,6 @@
 
 use doma_machines::*;
 
-const PROFILE: &str = ".config/doma/doma.toml";
-
 /// Installs foot in Software and opens it from the Start menu. Says how long each part took. Nothing else may change: not the
 /// system, and not the menu before the start.
 fn install_foot(picture: &str) {
@@ -63,7 +61,7 @@ pub fn test() {
     machine().wait_until_succeeds_within("grep -x vm /home/amber/typed-here", PATIENCE);
     press("meta_l-q");
     photo("02-software");
-    machine().succeed(format!(r#"grep -F '"foot"' /home/amber/{PROFILE}"#));
+    machine().succeed(format!(r#"grep -F '"foot"' {}"#, profile_file()));
     has_program("foot", true, PATIENCE);
     assert_eq!(apps_there(), ["foot"]);
     // Nix keeps it, and the menu has it.

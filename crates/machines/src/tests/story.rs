@@ -8,6 +8,8 @@ use doma_machines::*;
 
 const MESSAGE: &str = "Set up my animation studio";
 const WALLPAPER: &str = "doma:harbor";
+/// Where the repository has the apps and settings of `desktop`.
+const SETUP: &str = "hosts/desktop/doma.toml";
 
 pub fn git_host(command: &str) -> String {
     let git = "runuser -u git -- git -C /srv/git/amber/profile.git";
@@ -83,10 +85,8 @@ pub fn test() {
     show_git_host_the_key();
     click("settings", id("settings.git.private"));
     machine().send_chars(format!("{repository}\n"));
-    machine().wait_until_succeeds_within(
-        format!("grep -F {repository} /home/amber/.config/doma/doma.toml"),
-        PATIENCE,
-    );
+    machine()
+        .wait_until_succeeds_within(format!("grep -F {repository} {}", profile_file()), PATIENCE);
     photo("02-repository");
     close_page();
     commit("Connect my repository");
@@ -176,8 +176,8 @@ pub fn test() {
     let changed = git_host("show --format= --name-only main");
     // The wallpaper is one of Doma's own, so no picture comes along.
     let changed: BTreeSet<&str> = changed.split_whitespace().collect();
-    assert_eq!(changed, BTreeSet::from(["doma.toml"]));
-    let diff = git_host("show --format= --unified=0 main -- doma.toml");
+    assert_eq!(changed, BTreeSet::from([SETUP]));
+    let diff = git_host(&format!("show --format= --unified=0 main -- {SETUP}"));
     let lines: Vec<&str> = diff
         .lines()
         .filter(|line| line.starts_with(['+', '-']))

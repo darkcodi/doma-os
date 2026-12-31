@@ -177,7 +177,7 @@ pub fn test() {
     assert_eq!(generations, [2, 1, 1, 1]);
 
     subtest("The second one: the system before the service, with the app and the wallpaper");
-    let profile = amber("cat .config/doma/doma.toml");
+    let profile = profile_text();
     choose("Harbor", "01-the-second");
     assert_eq!(running(), one);
     before_the_sign_in(true);
@@ -215,7 +215,7 @@ pub fn test() {
     close("history", id("history.version.0"));
     assert_eq!(running(), two);
     comes_back_to(&two);
-    assert_eq!(amber("cat .config/doma/doma.toml"), profile);
+    assert_eq!(profile_text(), profile);
     menu_offers("Tailscale", &versions);
 
     subtest("The one before all of them, without the app, and the third one from there");
@@ -233,7 +233,7 @@ pub fn test() {
     sign_in();
     has(true, HARBOR, true);
     assert_eq!(pending(), [""; 0]);
-    assert_eq!(amber("cat .config/doma/doma.toml"), profile);
+    assert_eq!(profile_text(), profile);
     comes_back_to(&two);
 
     subtest("What isn't committed is a line of its own, and a choice leads back to it");
@@ -245,7 +245,7 @@ pub fn test() {
     close("software", id("software.search"));
     let with_changes = [&[NOT_COMMITTED], &versions[..]].concat();
     menu_offers(NOT_COMMITTED, &with_changes);
-    let changed = amber("cat .config/doma/doma.toml");
+    let changed = profile_text();
     choose("Terminal", "06-not-committed-yet");
     before_the_sign_in(true);
     sign_in();
@@ -258,7 +258,7 @@ pub fn test() {
     sign_in();
     has(false, HARBOR, true);
     assert_eq!(visiting(), None);
-    assert_eq!(amber("cat .config/doma/doma.toml"), changed);
+    assert_eq!(profile_text(), changed);
     comes_back_to(&two);
 
     subtest(
@@ -272,7 +272,7 @@ pub fn test() {
     assert_ne!(bad, two);
     let all = [&["Bluetooth"], &versions[..]].concat();
     menu_offers("Bluetooth", &all);
-    let newer = amber("cat .config/doma/doma.toml");
+    let newer = profile_text();
     machine().succeed("sync");
     restart_and_connect();
     for number in 1..=3 {
@@ -286,7 +286,7 @@ pub fn test() {
     sign_in();
     photo("08-after-the-bad-one");
     assert_eq!(visiting(), None);
-    assert_eq!(amber("cat .config/doma/doma.toml"), newer);
+    assert_eq!(profile_text(), newer);
     has(false, HARBOR, true);
     let keys: Vec<Value> = list(&status()["pending"])
         .iter()

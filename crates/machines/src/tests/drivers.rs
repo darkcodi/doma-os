@@ -56,10 +56,12 @@ pub fn test() {
     photo("folder");
 
     subtest("With its last printer, the driver can go, too");
+    let profile = profile_file();
+    machine().succeed(format!("grep -F brlaser {profile}"));
     click("printers", id(PRINTER));
     press("delete");
     click("printers", id("ask.driver"));
     click("printers", id("ask.remove"));
-    machine().wait_until_fails_within("grep -F brlaser /home/amber/.config/doma/doma.toml", SOON);
+    machine().wait_until_fails_within(format!("grep -F brlaser {profile}"), SOON);
     assert_eq!(pending(), ["Printer driver brlaser removed"]);
 }

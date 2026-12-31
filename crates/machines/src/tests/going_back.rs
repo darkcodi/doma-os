@@ -89,7 +89,7 @@ pub fn test() {
     );
     close_page();
     has(true, true, true);
-    let before = amber("cat .config/doma/doma.toml");
+    let before = profile_text();
     // Somebody works in the kept folder the whole time, and would notice if it went away for a moment.
     machine().succeed(
         "systemd-run --quiet --uid=1000 --unit=at-work --setenv=PATH=/run/current-system/sw/bin bash -c \
@@ -124,11 +124,7 @@ pub fn test() {
     has(true, true, true);
     photo("04-back");
     assert_eq!(running(), three);
-    assert_eq!(
-        amber("cat .config/doma/doma.toml"),
-        before,
-        "the change that wasn't committed"
-    );
+    assert_eq!(profile_text(), before, "the change that wasn't committed");
     let uncommitted = list(&status()["uncommitted"]);
     let keys: Vec<&str> = uncommitted
         .iter()
