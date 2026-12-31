@@ -43,7 +43,7 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 
 <img src="images/security-options/protected-files.png" width="610" alt="The window Protected files: a list with what is protected, where it is, and the only programs that may open it. SSH keys may be opened by ssh, the GitHub token by gh, Firefox by Firefox, 1Password by 1Password, Telegram by Telegram, and the passwords of apps by the password store. A line below says that all other programs are refused and that your projects stay open">
 
-<img src="images/security-options/refused-key.png" width="478" alt="A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow">
+<img src="images/security-options/refused-key.png" width="490" alt="A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow">
 
 - **What:** Your SSH keys, the GitHub token, Firefox, 1Password, Telegram and the passwords of apps can be opened only by the programs on a short list. Every other program is refused: Claude Code, Codex, `cargo`, scripts, and whatever you install next year. A balloon says what was refused, and you can allow it there. You can protect more folders, such as Documents. It has a window of its own in Control Panel, and each folder has it as a tab in its properties.
 - **You notice:** A balloon when a program is refused.

@@ -898,7 +898,7 @@ Services of the session, such as sound, are in the list with the tick. They star
 
 **The properties of a folder in Explorer have the same,** on the tab **Protected**. There it counts with **OK** or **Apply**, like everything else in that window. A folder that belongs to one of the usual six says so and can't be changed there, and one in another protected folder can get a list of its own.
 
-![The tab Protected in the properties of a folder: the box Only these programs may open what is in here has a tick. Below are Notepad, Paint, Picture Viewer, Snipping Tool, Print and restic with a box each, and the buttons Allow a program and All protected files](images/protected-folder.png)
+![The tab Protected in the properties of a folder: the box Only these programs may open what is in here has a tick. Below are Notepad, Paint, Picture Viewer, Snipping Tool and Print with a box each, and the buttons Allow a program and All protected files](images/protected-folder.png)
 
 ![A balloon: refused, your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519, and Claude Code had started cargo there. The buttons are Show and Allow](images/security-options/refused-key.png)
 
