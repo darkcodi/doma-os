@@ -378,6 +378,7 @@ in
         # a different one, and that nothing is taken from it.
         finishedElsewhere =
           (import ./. {
+            inherit archives;
             inputs = inputs // {
               nixpkgs = {
                 inherit (inputs.nixpkgs) lib;
