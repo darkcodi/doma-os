@@ -30,7 +30,11 @@ pub fn test() {
 
     subtest("Both are off after a restart, although that comes at once");
     amber("use-bluetooth off");
-    bluetooth_is_blocked();
+    // The switch of the kernel comes a moment after BlueZ is done.
+    machine().wait_until_succeeds_within(
+        "rfkill --noheadings --output SOFT list bluetooth | grep -x blocked",
+        SOON,
+    );
     amber("nmcli radio wifi off");
     machine().shutdown();
     machine().start();
