@@ -59,6 +59,7 @@ trait Login {
 )]
 trait LoginSession {
     fn set_locked_hint(&self, locked: bool) -> zbus::Result<()>;
+    fn set_idle_hint(&self, idle: bool) -> zbus::Result<()>;
     #[zbus(signal)]
     fn lock(&self) -> zbus::Result<()>;
 }
@@ -272,6 +273,15 @@ impl Logind {
             && let Err(e) = within(PATIENCE, session.set_locked_hint(locked)).await
         {
             tracing::warn!("logind doesn't know that the screen is locked: {e}");
+        }
+    }
+
+    /// For whoever does something again and again while somebody is there, such as Doma Keys with 1Password.
+    pub async fn set_idle(&self, idle: bool) {
+        if let Some(session) = &self.session
+            && let Err(e) = within(PATIENCE, session.set_idle_hint(idle)).await
+        {
+            tracing::warn!("logind doesn't know whether somebody is there: {e}");
         }
     }
 

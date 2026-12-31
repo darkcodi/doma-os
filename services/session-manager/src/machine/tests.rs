@@ -1075,10 +1075,12 @@ fn a_picture_runs_the_lock_screen_and_locks_nothing() {
     let mut world = World::new(desktop("a"));
     world.says(LockState::Picture);
     assert!(world.runs("lock") && !world.machine.locked());
+    assert_eq!(world.count(&Effect::IdleChanged(true)), 1);
     // Somebody comes back in time.
     world.says(LockState::Open);
     assert!(!world.runs("lock") && !world.machine.locked());
     assert_eq!(world.count(&Effect::LockedChanged(true)), 0);
+    assert_eq!(world.count(&Effect::IdleChanged(false)), 1);
     // And the next time too late.
     world.says(LockState::Picture);
     world.says(LockState::Locked);
