@@ -114,6 +114,7 @@ struct Move {
 }
 
 pub fn run(args: Args) -> Result<Said> {
+    doma_key_programs::keep_out();
     match args.command {
         Command::Status => status(),
         Command::List => list(),

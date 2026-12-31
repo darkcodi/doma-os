@@ -28,5 +28,7 @@ pub fn run() -> std::process::ExitCode {
     {
         return render::child();
     }
+    // The password of each account is in here.
+    doma_toolkit::leaves_no_copy();
     doma_toolkit::run_once(APP, app::Window::new)
 }

@@ -79,7 +79,8 @@ impl KeptOut {
         use rustix::process::{DumpableBehavior, Resource, Rlimit};
         let none = Rlimit {
             current: Some(0),
-            maximum: rustix::process::getrlimit(Resource::Core).maximum,
+            // Another program of the owner could raise it again up to this.
+            maximum: Some(0),
         };
         let _ = rustix::process::setrlimit(Resource::Core, none);
         let _ = rustix::process::set_dumpable_behavior(DumpableBehavior::NotDumpable);
@@ -158,7 +159,8 @@ mod tests {
     fn a_crash_leaves_no_copy_afterwards_either() {
         use rustix::process::{Resource, getrlimit};
         drop(KeptOut::begin());
-        assert_eq!(getrlimit(Resource::Core).current, Some(0));
+        let limit = getrlimit(Resource::Core);
+        assert_eq!((limit.current, limit.maximum), (Some(0), Some(0)));
     }
 
     #[test]

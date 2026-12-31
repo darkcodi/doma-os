@@ -32,6 +32,7 @@
 //! ```
 
 pub mod apps;
+pub mod aside;
 mod code;
 pub mod core;
 pub mod door;

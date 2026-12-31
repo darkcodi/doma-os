@@ -12,6 +12,7 @@
 //! | `import.rs` | Takes in many entries at once. `doma-key-import` reads them out of files |
 //! | `export.rs` | The whole set in one file, and a table that everybody can read |
 //! | `cuts.rs` | Tests with a power cut after each file |
+//! | `month.rs` | Tests with a month of bad luck on three computers |
 //!
 //! # How two computers come together
 //!
@@ -33,6 +34,8 @@ pub mod entry;
 mod export;
 mod import;
 mod keys;
+#[cfg(test)]
+mod month;
 mod seal;
 mod set;
 mod take_in;
@@ -42,7 +45,7 @@ pub use circle::{Asked, HostKey, Paper, Removed};
 pub use entry::{COMMON, Elsewhere, Entry, ITEM, Stamp, Value};
 pub use export::table;
 pub use import::Imported;
-pub use seal::{Closed, VaultKey};
+pub use seal::{Closed, VaultKey, is_newer};
 pub use set::{Files, Set, digest_of_all as checksum};
 pub use take_in::Notice;
 pub use vault::Vault;

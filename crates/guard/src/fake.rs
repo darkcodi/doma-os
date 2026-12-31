@@ -171,16 +171,16 @@ impl Fake {
         let chain = reader.of_pidfd(who.as_fd());
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
         let mut who = Who::of(&chain, reader.unit(chain.first().pid));
-        let changed = self.world().changed.clone();
-        if !changed.is_empty() {
-            who.has_changed(changed);
-        }
         let names = self.world().names.clone();
         for program in who.programs.iter_mut().filter(|one| one.file.is_empty()) {
             let mut fits = names.iter().filter(|name| name.starts_with(&program.name));
             if let Some(name) = fits.next().filter(|_| program.name.len() == 15) {
                 program.name.clone_from(name);
             }
+        }
+        let changed = self.world().changed.clone();
+        if !changed.is_empty() {
+            who.has_changed(changed);
         }
         crate::client::json(&who)
     }

@@ -15,7 +15,7 @@
 | K | [A question before a risky paste](#k-a-question-before-a-risky-paste) | 1 | First night | Built |
 | L | [A key in a commit](#l-a-key-in-a-commit) | 1.5 | First night | Built |
 | O | [A tab that shows root](#o-a-tab-that-shows-root) | 2 | First night | Built |
-| F | [Doma Keys](#f-doma-keys) | 35 | Second night | Not yet |
+| F | [Doma Keys](#f-doma-keys) | 35 | Second night | Built |
 | J | [Was I hit?](#j-was-i-hit) | 3 | Second night | Built |
 | Q | [Keys that lie around](#q-keys-that-lie-around) | 5 | Second night | Built in part |
 
@@ -175,6 +175,8 @@ Everything that needs nothing from the second night comes first. [F](#f-doma-key
 ### F. Doma Keys
 
 **35 agent-hours, second night**
+
+**Built.** [Doma Keys](DOMA_KEYS.md) says what it does and what it can't, and [Design](DESIGN.md#doma-keys) has the windows.
 
 <img src="images/security-options/doma-keys.png" width="760" alt="The window Doma Keys. At the left are all items, logins, SSH keys, tokens, projects and notes with their numbers, and Allowed now, Log, To look at and Deleted. The list shows what each entry is for, when it was used last and by whom. Below it is the login GitHub, with the tabs General, Who may use it, Used and Earlier values: its user name, its hidden password, a one-time code with a small clock, a passkey and the website">
 

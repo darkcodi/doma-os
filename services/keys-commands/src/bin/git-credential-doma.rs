@@ -4,6 +4,7 @@ use std::io::{stdin, stdout};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    doma_key_programs::keep_out();
     let words: Vec<String> = std::env::args().skip(1).collect();
     if words.is_empty() {
         eprintln!("Git starts this program by itself.");

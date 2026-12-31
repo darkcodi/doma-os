@@ -22,7 +22,10 @@
           doma = desktop;
         }
       );
-      environment.systemPackages = [ pkgs.libsecret ];
+      environment.systemPackages = [
+        pkgs.libsecret
+        pkgs.wl-clipboard
+      ];
       # The same system with another service of Doma Keys, as after an update.
       specialisation.newer.configuration.systemd.services.doma-keys.environment.DOMA_NEWER = "1";
     };

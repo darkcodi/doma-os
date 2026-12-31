@@ -150,7 +150,13 @@ impl Vault {
         let keys = keys.ok_or(Error::Damaged)?;
         let keys: OwnKeys = serde_json::from_slice(&keys).map_err(|_| Error::Damaged)?;
         let (current, earlier) = keys.open().ok_or(Error::Damaged)?;
-        let seen = own.read(SEEN).map_err(own_failed)?.unwrap_or_default();
+        // How far the others were isn't worth a closed vault. It is written after each look, so it is what a bad disk damages first. The next set
+        // counts like the first one then.
+        let seen = match own.read(SEEN) {
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => None,
+            seen => seen.map_err(own_failed)?,
+        };
+        let seen = seen.unwrap_or_default();
         let mut vault = Vault {
             earlier,
             removing: keys.removing,
@@ -425,8 +431,11 @@ impl Vault {
         for (path, kept) in &mut self.entries {
             kept.sealed = sealed(&self.current.key, path, &kept.entry)?;
         }
+        crate::disk::go_on(&self.folder, is_entry)?;
         let all = self.entries.iter();
         write_all(&self.folder, all.map(|(path, kept)| (path, &kept.sealed)))?;
+        // The files that are still in those places need the earlier key.
+        crate::disk::go_on(&self.folder, is_entry)?;
         if self.newer.is_empty() {
             self.earlier.clear();
         }
@@ -524,6 +533,7 @@ impl Vault {
     }
 
     pub(crate) fn put_kept(&mut self, new: Vec<(String, Kept)>) -> Result<()> {
+        crate::disk::go_on(&self.folder, is_entry)?;
         write_all(
             &self.folder,
             new.iter().map(|(path, kept)| (path, &kept.sealed)),
@@ -595,6 +605,7 @@ impl Vault {
             return Ok(());
         }
         let (name, kept) = self.kept(name, entry)?;
+        crate::disk::go_on(&self.folder, is_entry)?;
         write(&self.folder.join(&name), &kept.sealed)?;
         self.unreadable.remove(&name);
         self.changed.insert(name.clone());

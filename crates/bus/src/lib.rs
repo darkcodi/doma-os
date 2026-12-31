@@ -363,11 +363,12 @@ pub trait Profile {
     /// The owner has changed everything that this removed computer could read. It isn't mentioned again.
     fn secrets_replaced(&self, computer: &str) -> zbus::Result<()>;
     /// Makes these words the recovery key, in place of the one before. The owner has written them down and typed them
-    /// back. They travel as a descriptor, like a password.
+    /// back. The descriptor only says where to hear them: see `doma_keys::aside`.
     fn set_recovery_key(&self, words: zbus::Fd<'_>) -> zbus::Result<()>;
     /// Lets this computer read the secrets with the recovery key, without asking another one.
     fn recover(&self, words: zbus::Fd<'_>) -> zbus::Result<()>;
-    /// Stores a password. It travels as a descriptor, so that nothing listening on the bus sees it.
+    /// Stores a password. It travels as a descriptor, so it is in no message. Whoever listens on the bus gets the descriptor, too, but the owner's
+    /// programs can read these passwords anyway.
     fn set_secret(&self, name: &str, value: zbus::Fd<'_>) -> zbus::Result<()>;
 
     /// Reads the profile in the owner's repository, for a computer that has none yet. Runs nothing. Returns [`types::Opened`].

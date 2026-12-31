@@ -1104,11 +1104,14 @@ impl Visit {
             News::Other(_) => What::Replace,
             News::New | News::Made(_) => What::Save,
         };
-        offer.user = match &news {
-            News::Other(row) | News::Made(row) if user.is_empty() => row.user.clone(),
+        // Only what the page has said. Every program can read a balloon, and every program can start a Firefox that says it was at a bank.
+        offer.user = user.clone();
+        // The list is on the desktop, where nobody reads it but the owner.
+        let asks_for = match &news {
+            News::Other(row) if user.is_empty() => row.user.clone(),
             _ => user.clone(),
         };
-        let asks_for = offer.user.clone();
+        let typed = user.clone();
         offer.choices = vec![Choice::new(first), Choice::new(What::NotForThisSite)];
         let chosen = self.core.offer(offer);
         if chosen == Some(1) {
@@ -1168,9 +1171,9 @@ impl Visit {
             News::Made(_) => Err(Refusal::TooOften),
         };
         if let Err(why) = done {
-            let who = match asks_for.is_empty() {
+            let who = match typed.is_empty() {
                 true => site.name(),
-                false => format!("{asks_for} at {}", site.name()),
+                false => format!("{typed} at {}", site.name()),
             };
             let what = match is_new {
                 true => "isn't in Doma Keys.",
