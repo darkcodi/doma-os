@@ -880,6 +880,49 @@ async fn a_link_in_place_of_local_toml_brings_nothing_out() {
     assert!(fs::read_to_string(&local).unwrap().contains("desktop"));
 }
 
+/// Doma notes by its hash which locked versions run. For a short secret, that would be as good as the secret itself.
+#[tokio::test]
+async fn a_link_in_the_profile_brings_no_hash_out() {
+    use sha2::{Digest, Sha256};
+    let tried = Tried::new().await.has_begun();
+    let lock = tried.repository("flake.lock");
+    symlink(tried.computer.home(".ssh/id"), &lock).unwrap();
+    let tried = tried.started().await;
+    tried.computer.status().await;
+    let state = tried.computer.home(".local/state/doma");
+    assert!(state.join("running.json").exists());
+    assert!(!any_file(&state, &hex::encode(Sha256::digest(KEY))));
+    assert!(!any_file(&state, KEY));
+}
+
+/// The answers of apps are in a folder of their own, and what the profile service has to say about them goes there.
+#[tokio::test]
+async fn a_link_in_place_of_the_answers_leads_nowhere() {
+    let tried = Tried::new().await.has_begun();
+    let state = tried.computer.home(".local/state/doma");
+    symlink(tried.computer.home(".ssh"), state.join("permissions")).unwrap();
+    let answers = "app.gimp.internet = \"no\"\n";
+    let path = ".config/doma/hosts/desktop/permissions.toml";
+    tried.computer.write(path, answers);
+    let ssh = tried.computer.home(".ssh");
+    let names = || -> std::collections::BTreeSet<PathBuf> {
+        let all = fs::read_dir(&ssh).unwrap();
+        all.map(|one| one.unwrap().path()).collect()
+    };
+    let before = names();
+    let tried = tried.started().await;
+    tried.computer.status().await;
+    assert_eq!(names(), before);
+
+    // Without the link, they arrive.
+    fs::remove_file(state.join("permissions")).unwrap();
+    let mut tried = tried;
+    tried.computer.stop().await;
+    tried.computer.start().await;
+    tried.computer.status().await;
+    assert!(any_file(&state.join("permissions"), "gimp"));
+}
+
 /// On a new computer, something is in the way at the first try. The owner has agreed to the file by bringing the repository here, and that holds
 /// until it has arrived.
 #[tokio::test]
