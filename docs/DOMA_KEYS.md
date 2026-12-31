@@ -511,6 +511,7 @@ The service takes about 5 MB and never wakes up by itself, unless you have signe
 - **Windows and programs** are built against the made-up Doma Keys (`doma_keys::fake`): in a test in memory, or over sockets in the folder that `DOMA_KEYS` names. It asks no guard and writes nothing to the disk. On a virtual screen, `doma-fake keys` is the made-up one, and `doma-fake keys-wish lock` lets something happen in it.
 - **A finished build on a virtual screen** finds no Doma Keys, and never the one of the computer that it runs on.
 - **The update from oo7** is tried with the real oo7, PAM and message bus in `services/keys/trial/apps.nix`, in the middle of a session and back again. `trial/box` runs Chromium, Signal, VSCodium and `gh` against the Secret Service of Doma Keys, without a network.
+- **SSH and Git** are the real ones in `services/keys/tests/ssh.rs`, with somebody who types in a real terminal and servers on this computer. `services/keys/trial/ssh` tries them with the real guard, which runs as root, and with systemd's sockets.
 - **The sign-in** is tried with the real PAM, greetd, logind and `passwd` in a small machine that is made in a minute, without root on your computer: `services/keys/trial/try.sh`. `vm-keys` does it with all of Doma.
 - **The service** is tried without its sockets in `services/keys/tests`: a folder, a made-up guard, and something that holds files as systemd does.
 - **Secrets in memory** are `doma_keys::Secret`: they never print themselves, travel as Base64 so that JSON makes no copies of them, and are wiped.
