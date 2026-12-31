@@ -136,6 +136,8 @@ impl Open {
             !from.is_empty()
                 && entry.kind == new.kind.as_str()
                 && entry.deleted().is_none()
+                // Somebody else can change that one, or take it away.
+                && entry.get(field::SHARED).is_none()
                 && entry.get(field::FROM) == Some(from)
         });
         same.min_by_key(|(path, entry)| (entry.made.clone(), path.to_string()))
