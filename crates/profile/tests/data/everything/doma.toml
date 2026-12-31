@@ -169,6 +169,11 @@ known-holes = false
 keys-in-files = false
 ask-for-root = false
 keys-in-pushes = false
+doma-keys = false
+
+[keys]
+firefox = false
+close-with-screen = false
 
 [software.flathub]
 "org.gimp.GIMP" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

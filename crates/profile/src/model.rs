@@ -87,6 +87,9 @@ pub struct Setup {
     /// Left out as long as it says nothing new, because an older Doma refuses what it doesn't know.
     #[serde(default, skip_serializing_if = "Security::is_default")]
     pub security: Security,
+    /// The same.
+    #[serde(default, skip_serializing_if = "Keys::is_default")]
+    pub keys: Keys,
     /// Only the choices explicitly present in [preferences.<app>]. The schema
     /// checks every field. An app supplies its own defaults for missing ones.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -711,6 +714,8 @@ pub struct Security {
     pub ask_for_root: bool,
     /// Asks before a push takes a key along.
     pub keys_in_pushes: bool,
+    /// Firefox, `ssh`, Git and `gh` get their passwords and keys from Doma Keys.
+    pub doma_keys: bool,
 }
 
 impl Default for Security {
@@ -720,6 +725,7 @@ impl Default for Security {
             keys_in_files: true,
             ask_for_root: true,
             keys_in_pushes: true,
+            doma_keys: true,
         }
     }
 }
@@ -727,6 +733,31 @@ impl Default for Security {
 impl Security {
     fn is_default(&self) -> bool {
         *self == Security::default()
+    }
+}
+
+/// How Doma Keys behaves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Keys {
+    /// The add-on in Firefox.
+    pub firefox: bool,
+    /// It closes when the screen locks.
+    pub close_with_screen: bool,
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Keys {
+            firefox: true,
+            close_with_screen: true,
+        }
+    }
+}
+
+impl Keys {
+    fn is_default(&self) -> bool {
+        *self == Keys::default()
     }
 }
 

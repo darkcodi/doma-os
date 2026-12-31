@@ -2150,6 +2150,7 @@ version = "0.2.6"
 dependencies = [
  "doma-bus",
  "doma-desktop",
+ "doma-keys",
  "doma-layouts",
  "doma-look",
  "doma-picture-reader",

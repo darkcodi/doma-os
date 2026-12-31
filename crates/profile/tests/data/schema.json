@@ -3806,6 +3806,45 @@
       "value": {
         "is": "switch"
       }
+    },
+    {
+      "key": "security.doma-keys",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "keys.firefox",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "keys.close-with-screen",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
     }
   ],
   "hardware": [

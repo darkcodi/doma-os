@@ -1,6 +1,5 @@
 //! What packages 5 and 7 bring under the same names. As soon as theirs is there, it is taken instead of these, and this file goes.
 
-use doma_key_programs::keys::Key;
 use doma_vault::{Entry, Result, Stamp, Vault};
 
 pub trait VaultLater {
@@ -26,13 +25,3 @@ impl EntryLater for Entry {
         self.delete(at);
     }
 }
-
-pub trait KeyLater: Sized {
-    fn from_file(_text: &str) -> Option<Self> {
-        None
-    }
-    fn origin(&self) -> String {
-        String::new()
-    }
-}
-impl KeyLater for Key {}

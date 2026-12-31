@@ -275,6 +275,23 @@ ask-for-root = true
 
 - **`ask-for-root`** has [a window](DESIGN.md#a-program-that-wants-root) ask before a program becomes root. It is on, also if the line is missing. Off, every program that runs as you can become root at once, as up to version 0.2.7. It needs a build and an activation, and it is one of the [sensitive settings](SECURITY.md#sensitive-settings).
 
+### Doma Keys
+
+```toml
+[security]
+doma-keys = true
+
+[keys]
+firefox = true
+close-with-screen = true
+```
+
+All three are on, also if the lines are missing, and each needs a build and an activation. [Doma Keys](DOMA_KEYS.md) says what it does.
+
+- **`security.doma-keys`** gives Firefox, `ssh`, Git and `gh` their passwords and keys from Doma Keys. Off, they work as on any other Linux. The window and the passwords of apps stay, because apps have no other place for them. It is one of the [sensitive settings](SECURITY.md#sensitive-settings).
+- **`firefox`** is only the add-on in Firefox.
+- **`close-with-screen`** closes Doma Keys when the screen locks. Off, it stays open until you sign out, and whoever takes over the computer meanwhile gets everything out of its memory. It is one of the sensitive settings, too.
+
 ### What each app may do
 
 Your answers about [isolated apps](APP_ISOLATION.md) are in `permissions.toml`, in the folder of this computer. Paths belong to one computer, so each has its own answers.
