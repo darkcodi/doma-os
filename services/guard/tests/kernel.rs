@@ -143,6 +143,7 @@ fn set_up() {
         "/run/bus.conf",
         r#"<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig><type>system</type><listen>systemd:</listen><auth>EXTERNAL</auth>
+<servicedir>/run/bus</servicedir>
 <policy context="default"><allow user="*"/><allow own="*"/><allow send_type="method_call"/><allow send_destination="*"/><allow receive_sender="*"/></policy></busconfig>"#,
     );
     std::os::unix::fs::symlink("/run", "/var/run").unwrap();
@@ -167,7 +168,7 @@ fn set_up() {
     write(
         "/run/systemd/system/dbus.service",
         "[Unit]\nDefaultDependencies=no\nRequires=dbus.socket\n[Service]\nType=notify\nNotifyAccess=main\n\
-         ExecStart=/usr/bin/dbus-daemon --config-file=/run/bus.conf --nofork --nopidfile\n\
+         ExecStart=/usr/bin/dbus-daemon --config-file=/run/bus.conf --nofork --nopidfile --systemd-activation\n\
          StandardError=append:/out/bus\n",
     );
     write(
@@ -180,6 +181,13 @@ fn set_up() {
              StateDirectory=doma/guard\nStateDirectoryMode=0700\nUMask=0077\nNoNewPrivileges=yes\nRestrictAddressFamilies=AF_UNIX\n\
              CapabilityBoundingSet=CAP_BPF CAP_DAC_OVERRIDE CAP_KILL CAP_PERFMON CAP_SETGID CAP_SETUID CAP_SYS_PTRACE\n\
              StandardOutput=append:/out/guard\nStandardError=append:/out/guard\n"
+        ),
+    );
+    // Doma's bus can start it for others.
+    write(
+        "/run/bus/os.doma.Guard.service",
+        &format!(
+            "[D-BUS Service]\nName=os.doma.Guard\nExec=/bin/false\nUser=root\nSystemdService={SERVICE}\n"
         ),
     );
     fs::create_dir_all("/var/lib/doma/guard").unwrap();
@@ -385,8 +393,25 @@ fn keys_and_a_large_folder_through_crashes() {
     until("it is back", || shows("ActiveState") == "active");
     refused("cat .ssh/work");
 
-    // Root can always turn it off.
-    root("systemctl", &["stop", SERVICE]);
+    // Root can always turn it off, also while Explorer and others ask for it all the time.
+    let is_over = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut runtime = tokio::runtime::Builder::new_current_thread();
+            let runtime = runtime.enable_all().build().unwrap();
+            runtime.block_on(async {
+                let files = doma_guard::files::Files::system().await.unwrap();
+                while !is_over.load(Ordering::Relaxed) {
+                    let _ = files.state().await;
+                    let _ = files.here().await;
+                }
+            });
+        });
+        root("systemctl", &["stop", SERVICE]);
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(shows("ActiveState"), "inactive");
+        is_over.store(true, Ordering::Relaxed);
+    });
     until("everything is open", || {
         amber("cat .ssh/work Documents/7/7").is_ok()
     });

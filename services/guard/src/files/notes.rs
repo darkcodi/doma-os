@@ -167,10 +167,6 @@ impl Files {
             Some(file) => file.to_string_lossy().into_owned(),
             None => note.processes[0].name.clone(),
         };
-        if ["coreutils", "busybox", "toybox"].contains(&refused.who.as_str()) {
-            // `cat` and `mv` are one file.
-            refused.who = clean(&note.processes[0].name, 20);
-        }
         if let Some(file) = &file {
             self.look_closer(&world, note, file, &mut case, &mut refused);
         }

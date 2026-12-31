@@ -208,7 +208,7 @@ The home of Firefox in its room belongs to Firefox as a whole. Programs in a roo
 | A file has a second name elsewhere | The guard finds those when it starts and protects them, too |
 | The guard hangs, crashes or is updated | Nothing changes. systemd holds the programs in the kernel meanwhile. The next guard reads in `/run/doma-guard/files.json` which rooms are open, what is allowed for a while and which processes have called `here`, makes sure that they are the same, tells the kernel all of it, and only then lets go of the old protection. So Explorer goes on copying |
 | The guard crashes again and again | The protection stays, and systemd tries again, more and more slowly, but never gives up. Otherwise a program could turn all of it off by making the guard crash. What is new isn't protected meanwhile. After the next start of the computer, everything is open |
-| Root stops the guard | Everything is open again. This is also the way out if something is wrong: `sudo systemctl stop doma-guard-service` |
+| Root stops the guard | Everything is open again. This is also the way out if something is wrong: `sudo systemctl stop doma-guard-service`. With `mask --runtime --now` in place of `stop`, nothing starts it again before the computer does |
 | The sign-in comes before the guard is ready | It waits for at most 5 seconds. What isn't proven by then is protected a little later |
 | Nix doesn't answer | What was proven before counts. If that is nothing, nothing is protected yet, because the real programs would be refused as well. The guard asks again a few times, and the window says so |
 | A new kernel doesn't take the programs | Nothing is protected, and the window says so and why |
