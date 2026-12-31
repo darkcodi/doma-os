@@ -276,14 +276,13 @@ struct Visit {
     here: Mutex<Here>,
     /// Questions that wait for the owner.
     waiting: AtomicUsize,
+    /// [`REST`], or less in a test.
+    rest: Duration,
 }
 
 /// `false` after this time without anything to read.
 fn is_readable(stream: &UnixStream, patience: Option<Duration>) -> io::Result<bool> {
-    let patience = patience.map(|time| Timespec {
-        tv_sec: time.as_secs() as i64,
-        tv_nsec: 0,
-    });
+    let patience = patience.map(|time| Timespec::try_from(time).unwrap_or_default());
     loop {
         let mut ends = [PollFd::new(stream, PollFlags::IN)];
         match poll(&mut ends, patience.as_ref()) {
@@ -322,6 +321,7 @@ fn visit_of(stream: UnixStream, core: Arc<dyn Core>, known: Arc<Known>) -> io::R
         to: Mutex::new(stream.try_clone()?),
         here: Mutex::default(),
         waiting: AtomicUsize::new(0),
+        rest: REST,
     });
     let result = visit.clone().listen(&stream, &peer, is_driven);
     visit.ends();
@@ -337,7 +337,7 @@ impl Visit {
     ) -> io::Result<()> {
         let mut last = None;
         loop {
-            let patience = last.map(|_| REST);
+            let patience = last.map(|_| self.rest);
             if !is_readable(stream, patience)? {
                 if self.waiting.load(Ordering::SeqCst) == 0
                     && let Some(number) = last.take()
