@@ -7,17 +7,12 @@
   desktop,
   ...
 }:
-let
-  image = import ./lib/image.nix { inherit inputs pkgs desktop; };
-in
 {
   name = "doma-install";
   test = "install";
   # The question for the passphrase comes before anything that could tell a test what is on the display.
   nodes.machine = import ./lib/empty-computer.nix;
-  facts = {
-    inherit image;
-    inherit (pkgs) hello foot;
-    colors = builtins.hashFile "sha256" ./lib/drive/assets/two-colors.png;
-  };
+  facts.image = import ./lib/image.nix { inherit inputs pkgs desktop; };
+  # The installer works out a system and copies it to the disk, which takes minutes.
+  seconds = 1200;
 }

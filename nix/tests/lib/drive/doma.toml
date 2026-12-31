@@ -7,10 +7,7 @@ build = "1.0"
 wallpaper = { file = "assets/two-colors.png", fit = "fill" }
 
 [software]
-apps = ["hello", "foot"]
-
-[services]
-printing = true
+apps = ["hello"]
 
 [keep]
 folders = ["~/Documents"]

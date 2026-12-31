@@ -14,7 +14,7 @@ Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-lay
 | The README's example, up to a second computer with the very same set of apps | `vm-story`, passes |
 | Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | `vm-commits`, passes |
 | The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | `vm-apps`, passes |
-| After an installation from the offline image, apps come and go without a network | `vm-install`, passes |
+| After an installation from the offline image, apps come and go without a network | An older `vm-install` passed. Nothing repeats it: the one of today ends once the new computer has its app |
 
 **It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and later after 4.4. The budget is 3.
 
@@ -135,7 +135,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | 5. One profile, two sources | Passes | The tests of `crates/snapshot` | |
 | 6. Someone else's failure | Passes | | |
 | 7. A branch that moved | Passes | On a virtual screen, where a stand-in switches the system | |
-| 8. Install offline | Passes | | `vm-install` |
+| 8. Install offline | Passes | In a longer test, which also tried Doma without installing it. The shorter one hasn't run yet | `vm-install` |
 | 9. Install lightweight | Passes | Not repeated since the last fixes to the installer | |
 | 10. Late results | Passes | The older build was cancelled. That one finishes last happened only in a test of `crates/dev` | |
 | 11. Edit after passing | Passes | | |
@@ -173,7 +173,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | M6: Sharing | Built, and taken out again on 28 December 2026 |
 | M7: Real hardware | One laptop uses Doma. Docks, Bluetooth and the battery are open, and so is the PC |
 | M8: New laptop, same desktop | Works in a VM. Tests 20 and 28 are open in part |
-| M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch works with a script (`vm-from-linux`). Nobody has started Doma with the app on a real computer, and the demo isn't started |
+| M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch worked with a script. `vm-from-linux` does it with the app and a small image, and hasn't run in this form yet. Nobody has started Doma with the app on a real computer, and the demo isn't started |
 | M10: Loose ends | Begun. The hours of the night light are in Control Panel, and what happens when nobody is there works on virtual screens |
 | M11: Apps without a build | Built for version 0.3.0, and [only tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |

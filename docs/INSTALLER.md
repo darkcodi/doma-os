@@ -184,7 +184,7 @@ Two things are harder than they look:
 - **An offline install still builds something.** Disk IDs and drivers are only known on the destination, so a few small parts of the system are built there. [The tools for that](DECISIONS.md#building-on-the-spot-offline) are on the drive.
 - **A lightweight download needs somewhere to go.** The internal disk is off limits until step 5, and a whole system may not fit in memory. So it goes to the free space of the USB drive.
 
-The proof that nothing is missing is [acceptance test 8](TESTING.md#acceptance-tests): boot, install and restart on a machine without a network adapter. The check `vm-from-linux` does the same without a drive, from another Linux and with 8 GB of memory.
+The proof that nothing is missing is [acceptance test 8](TESTING.md#acceptance-tests): boot, install and restart on a machine without a network adapter. The check `vm-from-linux` starts a small image out of another Linux with the app, and the files on the disk stay. A longer one also installed Doma that way, with 8 GB of memory.
 
 ## Later
 
