@@ -103,10 +103,21 @@ impl Item {
         let names: Vec<&str> = self.names().map(String::as_str).collect();
         let get = |name: &str| self.get(name).map(Secret::reveal);
         let changed = self.fields.values().flatten().map(|(at, ..)| *at).max();
+        let was_in = self
+            .fields
+            .iter()
+            .filter(|(name, _)| name.starts_with(field::WAS_IN));
+        let was_in = was_in.filter_map(|(_, values)| {
+            Some(WasIn {
+                file: values[0].2.as_ref()?.reveal().into(),
+                until: values[0].0,
+            })
+        });
         Row {
             changed: changed.unwrap_or(self.made),
             used: self.used.clone(),
             deleted: self.deleted,
+            was_in: was_in.collect(),
             ..Row::of(self.id.clone(), &self.kind, &names, get, self.made)
         }
     }

@@ -476,6 +476,9 @@ pub struct Row {
     /// The vault at 1Password in which the same item is, by its name, which can be from a stranger. Empty if it isn't there, or not any more.
     #[serde(default)]
     pub vault: String,
+    /// Only what was on this computer. Whoever has the entry knows that.
+    #[serde(default)]
+    pub was_in: Vec<crate::WasIn>,
 }
 
 impl Row {
@@ -562,6 +565,7 @@ impl Row {
             shared: plain(field::SHARED),
             put_away: false,
             vault: String::new(),
+            was_in: Vec::new(),
         }
     }
 

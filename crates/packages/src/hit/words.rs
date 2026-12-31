@@ -460,6 +460,10 @@ impl Words<'_> {
                     true => "Keys to replace: none that Doma knows of.".into(),
                     false => format!("Keys to replace: {keys}."),
                 });
+                if !exposed.unseen.is_empty() {
+                    let unseen = list(exposed.unseen.iter().cloned(), NAMES);
+                    lines.push(format!("Used, but never seen: {unseen}. That can stay."));
+                }
                 lines
             }
         }

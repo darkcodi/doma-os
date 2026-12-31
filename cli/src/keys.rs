@@ -705,6 +705,7 @@ mod tests {
         assert_eq!(wrapped(&names, 23), ["DATABASE_URL, S3_KEY,", "S3_SECRET"]);
         assert_eq!(wrapped(&names, 1).len(), 3);
         let shop = Name {
+            was_in: Vec::new(),
             kind: Kind::Project,
             title: "shop".into(),
             values: names.into_iter().cycle().take(9).collect(),

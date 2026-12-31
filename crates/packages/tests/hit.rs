@@ -1,7 +1,7 @@
 //! `doma hit` on made-up home folders, with real Git repositories in them.
 
 use doma_packages::hit::{
-    self, Answers, Asked, Key, Keys, Places, Reach, Unprotected, Verdict, What,
+    self, Answers, Asked, Keys, Moved, Places, Reach, Unprotected, Used, Verdict, What,
 };
 use jiff::{Timestamp, tz::TimeZone};
 use std::fs;
@@ -265,14 +265,13 @@ fn the_answer_of_the_picture() {
             file == self.0
         }
 
-        fn used(&self, folders: &[String], from: Timestamp, to: Timestamp) -> Vec<Key> {
+        fn used(&self, folders: &[String], from: Timestamp, to: Timestamp) -> Vec<Used> {
             assert!(folders.contains(&"fix-icons".to_owned()));
             assert_eq!(from.to_string(), "2026-08-20T09:13:00Z");
             assert_eq!(to.to_string(), "2026-08-20T09:31:09Z");
-            vec![Key {
+            vec![Used {
                 name: "github.com \"PC\"".into(),
-                place: None,
-                since: None,
+                seen: true,
             }]
         }
     }
@@ -513,6 +512,68 @@ fn a_repository_without_a_working_folder_has_a_history_too() {
     assert_eq!(
         first,
         "Yes. In shop.git, since 20 Aug 09:12, and still in the branch main."
+    );
+}
+
+/// What Doma Keys gave out is a key to replace, and what only worked from in there isn't.
+#[test]
+fn keys_in_doma_keys_count_only_if_somebody_saw_them() {
+    let computer = Computer::new();
+    // `cargo run`, so what it built was started outside of the build server.
+    let report = r#"{"project":"shop","started_ms":1787217180000,"elapsed_ms":9000,"args":["run"],"by":"Codex","report":{"units":[
+        {"package":"registry+https://github.com/rust-lang/crates.io-index#arrayref@0.3.10","kind":"lib","fresh":false}]}}"#;
+    computer.put(".local/state/doma/builds/history/1.json", report);
+    computer.put(".config/gh/hosts.yml", "kept-in-doma-keys");
+    struct Vault(PathBuf);
+    impl Keys for Vault {
+        fn is_protected(&self, file: &Path, _: Timestamp, _: Timestamp) -> bool {
+            file.ends_with(".ssh/id_ed25519")
+        }
+
+        fn is_empty(&self, file: &Path, _: Timestamp) -> bool {
+            file.ends_with(".config/gh/hosts.yml")
+        }
+
+        fn moved(&self) -> Vec<Moved> {
+            let moved = |name: &str, file: &str, until: &str| Moved {
+                name: format!("\"{name}\" in Doma Keys"),
+                file: self.0.join(file),
+                until: until.parse().unwrap(),
+            };
+            vec![
+                moved(
+                    "crates.io",
+                    ".cargo/credentials.toml",
+                    "2026-12-31T00:00:00Z",
+                ),
+                // Long before that package came.
+                moved("npm", ".npmrc", "2026-01-01T00:00:00Z"),
+                moved("PC", ".ssh/id_ed25519", "2026-12-31T00:00:00Z"),
+            ]
+        }
+
+        fn used(&self, _: &[String], _: Timestamp, _: Timestamp) -> Vec<Used> {
+            let used = |name: &str, seen| Used {
+                name: format!("\"{name}\" in Doma Keys"),
+                seen,
+            };
+            vec![
+                used("shop", true),
+                used("laptop", false),
+                used("crates.io", false),
+            ]
+        }
+    }
+    let answers = computer.hit_with("arrayref@0.3.10", &Vault(computer.places.home.clone()));
+    let words = &answers.answers[0].words;
+    assert_eq!(
+        words[words.len() - 3..],
+        [
+            "Could read: your home folder, but not your SSH key id_ed25519, because Doma protects that.",
+            "Keys to replace: \"crates.io\" in Doma Keys and \"shop\" in Doma Keys.",
+            "Used, but never seen: \"laptop\" in Doma Keys. That can stay.",
+        ],
+        "{words:?}"
     );
 }
 

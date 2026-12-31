@@ -798,6 +798,7 @@ pub fn answer(core: &dyn Core, by: &Asker, request: Request) -> Result<Reply, Re
                 values: row.values,
                 ends: row.ends,
                 from: row.from,
+                was_in: row.was_in,
             };
             Ok(Reply::Names(rows.map(name).collect()))
         }

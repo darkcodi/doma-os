@@ -18,6 +18,22 @@ pub struct Key {
     pub since: Option<Timestamp>,
 }
 
+/// A key that a program has used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Used {
+    pub name: String,
+    /// The program got the key itself. Otherwise it never left Doma Keys, and nobody has to replace it.
+    pub seen: bool,
+}
+
+/// A key that left its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub name: String,
+    pub file: PathBuf,
+    pub until: Timestamp,
+}
+
 /// What Doma knows about keys beside the files themselves. Protected files and Doma Keys answer that, where they are there.
 pub trait Keys: Sync {
     /// Whether only programs on a short list could open this file, all of that time.
@@ -26,7 +42,17 @@ pub trait Keys: Sync {
     }
 
     /// Entries of Doma Keys that one of these programs has used in that time: a build script, or whatever ran in one of these folders.
-    fn used(&self, _folders: &[String], _from: Timestamp, _to: Timestamp) -> Vec<Key> {
+    fn used(&self, _folders: &[String], _from: Timestamp, _to: Timestamp) -> Vec<Used> {
+        Vec::new()
+    }
+
+    /// Whether this file has had no key in it since that time, because they are all in Doma Keys.
+    fn is_empty(&self, _file: &Path, _from: Timestamp) -> bool {
+        false
+    }
+
+    /// Keys that were in a file of the owner before they moved into Doma Keys.
+    fn moved(&self) -> Vec<Moved> {
         Vec::new()
     }
 }
@@ -109,6 +135,8 @@ pub struct Exposed {
     pub keys: Vec<Key>,
     /// Names of keys that were protected all of that time.
     pub protected: Vec<String>,
+    /// Names of keys that it used in that time and never saw.
+    pub unseen: Vec<String>,
 }
 
 pub(crate) fn exposed(traces: &[Trace], places: &Places, keys: &dyn Keys) -> Exposed {
@@ -160,6 +188,9 @@ pub(crate) fn exposed(traces: &[Trace], places: &Places, keys: &dyn Keys) -> Exp
             exposed.protected.push(name.into());
             continue;
         }
+        if keys.is_empty(&place, from) {
+            continue;
+        }
         let since = known
             .modified()
             .ok()
@@ -175,10 +206,41 @@ pub(crate) fn exposed(traces: &[Trace], places: &Places, keys: &dyn Keys) -> Exp
         .flat_map(|trace| trace.worktree.iter().chain(&trace.project))
         .cloned()
         .collect();
-    for key in keys.used(&folders, from, to) {
-        if !exposed.keys.contains(&key) {
-            exposed.keys.push(key);
+    // The file is gone, and the key was in it for a part of that time.
+    for key in keys.moved().into_iter().filter(|key| key.until > from) {
+        let is_closed = exposed.could_read < Reach::Everything;
+        let name = PLACES
+            .iter()
+            .find(|(place, _)| places.home.join(place) == key.file);
+        if is_closed && keys.is_protected(&key.file, from, to.min(key.until)) {
+            let name = name.map_or(key.name, |(_, name)| (*name).into());
+            if !exposed.protected.contains(&name) {
+                exposed.protected.push(name);
+            }
+            continue;
+        }
+        exposed.keys.push(Key {
+            name: key.name,
+            place: Some(key.file),
+            since: None,
+        });
+    }
+    for used in keys.used(&folders, from, to) {
+        let is_there = exposed.keys.iter().any(|key| key.name == used.name);
+        match used.seen {
+            _ if is_there => {}
+            true => exposed.keys.push(Key {
+                name: used.name,
+                place: None,
+                since: None,
+            }),
+            false if exposed.unseen.contains(&used.name) => {}
+            false => exposed.unseen.push(used.name),
         }
     }
+    let keys = &exposed.keys;
+    exposed
+        .unseen
+        .retain(|name| !keys.iter().any(|key| key.name == *name));
     exposed
 }

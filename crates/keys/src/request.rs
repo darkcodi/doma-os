@@ -513,6 +513,18 @@ pub struct Name {
     /// See [`field::FROM`](crate::field::FROM). A helper looks here whether there is anything for it, before it asks for a value.
     #[serde(default)]
     pub from: String,
+    /// The files on this computer that it was in before. `doma hit` has to know what lay around until when.
+    #[serde(default)]
+    pub was_in: Vec<WasIn>,
+}
+
+/// See [`field::WAS_IN`](crate::field::WAS_IN).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct WasIn {
+    /// `~/.cargo/credentials.toml`
+    pub file: String,
+    pub until: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

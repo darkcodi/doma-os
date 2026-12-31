@@ -4,8 +4,11 @@ use crate::error::{Error, Result};
 use crate::output::Said;
 use doma_guard::files::{Files, State};
 use doma_guard::{Entry, Guard, Kind};
+use doma_key_programs::{mover, moving};
 use doma_known_holes::List;
-use doma_packages::hit::{self, Answers, Asked, IsIn, Key, Keys, Places, Verdict, Versions};
+use doma_packages::hit::{
+    self, Answers, Asked, IsIn, Keys, Moved, Places, Used, Verdict, Versions,
+};
 use jiff::Timestamp;
 use std::collections::HashSet;
 use std::io::IsTerminal;
@@ -145,6 +148,7 @@ struct Log {
     home: PathBuf,
     entries: Vec<Entry>,
     protected: State,
+    moved: Vec<Moved>,
 }
 
 /// How long before a package came somebody can have allowed a program something that still held then.
@@ -169,8 +173,32 @@ impl Log {
             home: home.into(),
             entries,
             protected,
+            moved: Log::moved_out_of(home),
         }
     }
+
+    /// What Doma Keys says about files that keys were in before.
+    fn moved_out_of(home: &Path) -> Vec<Moved> {
+        let names = doma_keys::Client::connect().and_then(|mut keys| keys.names());
+        let mut moved = Vec::new();
+        for name in names.unwrap_or_default() {
+            for was in &name.was_in {
+                let Some(file) = was.file.strip_prefix("~/") else {
+                    continue;
+                };
+                moved.push(Moved {
+                    name: in_doma_keys(&name.title),
+                    file: home.join(file),
+                    until: was.until,
+                });
+            }
+        }
+        moved
+    }
+}
+
+fn in_doma_keys(title: &str) -> String {
+    format!("\"{}\" in Doma Keys", doma_guard::clean(title, 60))
 }
 
 impl Keys for Log {
@@ -199,7 +227,34 @@ impl Keys for Log {
         state.trouble.is_empty() && is_closed && !self.entries.iter().any(was_allowed)
     }
 
-    fn used(&self, folders: &[String], from: Timestamp, to: Timestamp) -> Vec<Key> {
+    fn is_empty(&self, file: &Path, from: Timestamp) -> bool {
+        let written = file.metadata().and_then(|about| about.modified()).ok();
+        let written = written.and_then(|time| Timestamp::try_from(time).ok());
+        if written.is_none_or(|written| written > from) {
+            return false;
+        }
+        let Some(places) = moving::Places::of_the_owner() else {
+            return false;
+        };
+        // `gh` goes on keeping a word there, and the file is protected, so only one program may look.
+        if file == places.gh.join("hosts.yml") {
+            return mover::gh_is(&places) == moving::Uses::DomaKeys;
+        }
+        let short = file.strip_prefix(&self.home).ok().and_then(Path::to_str);
+        let is_open = |short: &str| {
+            let thing = self.protected.rules.thing_of(&format!("~/{short}"));
+            !self.protected.on || thing.is_none()
+        };
+        short.is_some_and(|short| {
+            is_open(short) && doma_loose_keys::look::is_empty(&self.home, short)
+        })
+    }
+
+    fn moved(&self) -> Vec<Moved> {
+        self.moved.clone()
+    }
+
+    fn used(&self, folders: &[String], from: Timestamp, to: Timestamp) -> Vec<Used> {
         let is_it = |entry: &&Entry| {
             matches!(entry.kind, Kind::Key | Kind::File)
                 && entry.answer.is_yes()
@@ -207,19 +262,19 @@ impl Keys for Log {
                 && (folders.contains(&entry.by.place)
                     || entry.by.name.starts_with("A build script"))
         };
-        let key = |entry: &Entry| Key {
+        let key = |entry: &Entry| Used {
             name: match entry.kind {
                 // `open ~/.ssh/id_ed25519`
                 Kind::File => {
                     let what = entry.what.strip_prefix("open ").unwrap_or(&entry.what);
                     doma_guard::clean(what, 100)
                 }
-                _ => format!("\"{}\" in Doma Keys", doma_guard::clean(&entry.used, 60)),
+                _ => in_doma_keys(&entry.used),
             },
-            place: None,
-            since: None,
+            // Whoever may open a file has seen what is in it.
+            seen: entry.seen || entry.kind == Kind::File,
         };
-        let mut keys: Vec<Key> = Vec::new();
+        let mut keys: Vec<Used> = Vec::new();
         for key in self.entries.iter().filter(is_it).map(key) {
             if !keys.contains(&key) {
                 keys.push(key);
@@ -365,6 +420,10 @@ mod tests {
         let keys = log.used(&["fix-icons".into()], at(1), at(10));
         let names: Vec<&str> = keys.iter().map(|key| key.name.as_str()).collect();
         assert_eq!(names, ["\"PC\" in Doma Keys", "~/.ssh/id_ed25519"]);
+        assert_eq!(
+            keys.iter().map(|key| key.seen).collect::<Vec<_>>(),
+            [false, true]
+        );
     }
 
     #[test]
@@ -378,6 +437,7 @@ mod tests {
             row.since = Some(at(if row.id == "passwords" { 50 } else { 10 }));
         }
         let mut log = Log {
+            moved: Vec::new(),
             home: "/home/sam".into(),
             entries: Vec::new(),
             protected: State {

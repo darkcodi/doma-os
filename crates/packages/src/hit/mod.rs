@@ -22,7 +22,7 @@ mod who;
 mod words;
 
 pub use asked::{Asked, IsIn, NoSense, Versions, prefix};
-pub use keys::{Exposed, Key, Keys, Reach, Unprotected};
+pub use keys::{Exposed, Key, Keys, Moved, Reach, Unprotected, Used};
 pub use words::traces;
 
 use crate::find::{self, Limits, Project};

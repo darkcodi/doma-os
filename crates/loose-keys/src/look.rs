@@ -50,6 +50,14 @@ pub struct Where<'a> {
     pub guarded: &'a [PathBuf],
 }
 
+/// Whether a file in which a program keeps its keys has none in it, such as after a move. False if nobody can say, or if it isn't one of these.
+pub fn is_empty(home: &Path, path: &str) -> bool {
+    let content = read::read(&home.join(path), LARGEST_KNOWN).ok();
+    let values =
+        content.and_then(|content| kinds::values(crate::way::way_of(path, ""), &content.bytes));
+    values.is_some_and(|values| values.is_empty())
+}
+
 /// Looks at everything that has changed, and puts it into the list. It can take minutes, and lets everything else on the computer go
 /// first. `stop` ends it early.
 pub fn look(places: &Where, limits: &Limits, stop: &AtomicBool) -> io::Result<List> {

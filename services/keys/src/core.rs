@@ -13,7 +13,7 @@ use doma_keys::firefox::{Choice, Offer, What};
 use doma_keys::{
     About, Asker, Code, Compared, Core, Details, Earlier, Event, Feed, Field, Hint, Id, Kept, Kind,
     NewEntry, OldFile, Refusal, Reply, Request, Role, Row, Run, Secret, Status, Travel, Use, Used,
-    Values, door, field, is_secret,
+    Values, WasIn, door, field, is_secret,
 };
 use doma_vault::{Entry, Stamp, Vault};
 use jiff::Timestamp;
@@ -91,10 +91,19 @@ impl Open {
         let get = |name: &str| entry.get(name);
         let made = time(&entry.made);
         let there = one_password::common(entry);
+        let own = self.vault.computer();
+        let was_in = names.iter().filter(|name| name.starts_with(field::WAS_IN));
+        let was_in = was_in.filter_map(|name| {
+            Some(WasIn {
+                file: entry.get(name)?.into(),
+                until: time(entry.since(name).filter(|at| at.by == own)?),
+            })
+        });
         Some(Row {
             changed: since.map_or(made, time),
             deleted: entry.deleted().map(time),
             used: self.here.used.get(id.as_str()).cloned(),
+            was_in: was_in.collect(),
             put_away: there.state == doma_one_password::State::Archived,
             vault: match there.state {
                 doma_one_password::State::There if there.item.is_some() => there.vault,
