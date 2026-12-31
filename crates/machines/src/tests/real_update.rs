@@ -242,6 +242,7 @@ pub fn test() {
     machine().send_chars("cat > own\n");
     click("terminal", id("window.terminal.maximize"));
     open_app("foot");
+    allow_everything();
     wait_for_window("foot");
     // Bash calls every terminal the same.
     machine().send_chars("printf '\\033]2;Notes\\007'; cat > typed\n");
@@ -249,6 +250,7 @@ pub fn test() {
     in_session(
         "sh -c 'busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass xterm 0 \"\"'",
     );
+    allow_everything();
     wait_for_window("XTerm");
     machine().send_chars("printf '\\033]2;Older\\007'; cat > older\n");
     machine().wait_until_succeeds_within("[ $(pgrep -xc cat) = 3 ]", PATIENCE);
@@ -322,8 +324,13 @@ pub fn test() {
         id("updates.title").is("name", "The updates are installed"),
     );
     click("updates", id("updates.close"));
-    // The start screen shows with the next start, and it has another 9 than in 0.2.1. Nothing else waits for that.
-    let waits: &[&str] = if forgets { &["The start screen"] } else { &[] };
+    // The start screen shows with the next start. It has another 9 than in 0.2.1, and knows one step more than in 0.2.6. Nothing else waits
+    // for that.
+    let waits: &[&str] = if forgets || old == "0.2.6" {
+        &["The start screen"]
+    } else {
+        &[]
+    };
     assert_eq!(pending(), waits);
     bring(&["explorer"]);
     shows("explorer", named("map.txt"));
