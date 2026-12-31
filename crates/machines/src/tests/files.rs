@@ -73,11 +73,9 @@ pub fn test() {
     }
 
     subtest("Passwords of apps are kept, and nobody reads their file");
-    in_session("printf sesame | timeout 20 secret-tool store --label=Mail account mail");
-    assert_eq!(
-        in_session("timeout 20 secret-tool lookup account mail"),
-        "sesame"
-    );
+    works("printf sesame | timeout 20 secret-tool store --label=Mail account mail");
+    let look_up = "timeout 20 secret-tool lookup account mail";
+    assert_eq!(works(look_up), "sesame");
     refused("sh -c 'cat .local/share/keyrings/*/* .local/share/keyrings/*'");
     in_session("systemctl --user restart oo7-daemon");
     machine().wait_until_succeeds_within("pgrep -x oo7-daemon", SOON);
@@ -85,20 +83,22 @@ pub fn test() {
         "readlink /proc/$(pgrep -x oo7-daemon)/ns/user | grep -qx \"$(readlink /proc/1/ns/user)\"",
     );
 
-    subtest("A folder of the owner's, and Explorer in it");
+    subtest("A folder of the owner's needs a click of theirs");
     works("mkdir -p Documents && echo dear > Documents/letter.txt");
-    // A program that isn't the owner's window has to ask, and nobody clicks.
-    let step = r#"'{"step":"add","folder":"~/Documents"}'"#;
-    let asking = format!("({FILES} Change s {step} > /tmp/said 2>&1; echo $? > /tmp/code) &");
-    in_session(&asking);
-    machine().wait_until_succeeds_within(WINDOW, SOON);
-    screen_settles();
-    photo("01-question");
-    std::thread::sleep(Duration::from_secs(4));
-    press("esc");
-    machine().wait_until_succeeds_within("test -s /tmp/code", SOON);
-    assert_ne!(machine().succeed("cat /tmp/code").trim(), "0");
-    assert_eq!(works("cat Documents/letter.txt"), "dear");
+    for (key, code) in [("esc", "1"), ("ret", "0")] {
+        // A program that isn't the owner's window has to ask.
+        let step = r#"'{"step":"add","folder":"~/Documents"}'"#;
+        works(&format!(
+            "rm -f said code; ({FILES} Change s {step} > said 2>&1; echo $? > code) > /dev/null 2>&1 &"
+        ));
+        answers(key, (key == "ret").then_some("01-question"));
+        machine().wait_until_succeeds_within(&format!("test -s {HOME}/code"), SOON);
+        assert_eq!(works("cat code"), code, "{}", works("cat said"));
+        match key {
+            "esc" => assert_eq!(works("cat Documents/letter.txt"), "dear"),
+            _ => refused("cat Documents/letter.txt"),
+        }
+    }
 
     subtest("Everything goes on while the guard is gone, and a new version of it takes over");
     for _ in 0..3 {
@@ -110,7 +110,7 @@ pub fn test() {
     machine().succeed("systemctl restart doma-guard-service");
     refused("cat .ssh/work");
 
-    subtest("Apps still open");
+    subtest("Explorer sees what is in the folder");
     in_session(format!("{OPEN} terminal 0 ''"));
     wait_for_window("terminal");
     in_session(format!("{OPEN} explorer 0 ''"));
@@ -118,20 +118,40 @@ pub fn test() {
     photo("02-desktop");
 
     subtest("After a restart of the computer it is so from the start");
-    works("sync");
     machine().shutdown();
     machine().start();
     sign_in();
+    let state = asks("State");
+    assert!(state["rules"]["things"]["~/Documents"].is_object(), "{state}");
+    // The home folder is empty again. The program on the list makes a key, and another one doesn't get it.
+    works("mkdir -m 700 -p .ssh; ssh-keygen -q -t ed25519 -N '' -f .ssh/work");
     refused("cat .ssh/work");
-    assert_eq!(works("ssh-keygen -y -f .ssh/work"), public);
     let waited =
         machine().succeed("journalctl -b -u doma-guard-service -o cat | grep 'looked after'");
     println!("{waited}");
 
     subtest("Without the guard, everything is open and nobody is locked out");
-    machine().succeed("systemctl stop doma-guard-service");
+    machine().succeed("systemctl mask --runtime --now doma-guard-service");
     machine().wait_until_succeeds_within(as_owner(&format!("cat {HOME}/.ssh/work")), SOON);
-    machine().succeed("systemctl mask --runtime doma-guard-service && systemctl restart greetd");
+    machine().succeed("loginctl terminate-user amber");
+    machine().wait_until_fails("systemctl is-active user@1000.service");
     sign_in();
     works("cat .ssh/work");
+}
+
+/// Waits for the window, and presses this key until it is gone. In the first moment, keys do nothing there.
+fn answers(key: &str, picture: Option<&str>) {
+    machine().wait_until_succeeds_within(WINDOW, SOON);
+    if let Some(picture) = picture {
+        photo(picture);
+    }
+    let begin = Instant::now();
+    while machine().execute(WINDOW).0 == 0 {
+        assert!(begin.elapsed() < SOON, "the window doesn't take {key}");
+        std::thread::sleep(Duration::from_secs(2));
+        if machine().execute(WINDOW).0 == 0 {
+            press(key);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
 }
