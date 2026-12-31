@@ -52,26 +52,32 @@ fn hear(stream: &UnixStream) -> io::Result<Word> {
 fn answer(service: &Arc<Service>, stream: &UnixStream) -> io::Result<()> {
     // systemd has made the socket so that nobody else gets here. This is for the day when somebody changes that.
     let user = rustix::net::sockopt::socket_peercred(stream)?.uid;
-    let is_root = user.is_root() || cfg!(test) && user == rustix::process::getuid();
+    // A build for tests has nobody who is root.
+    let is_root = user.is_root() || cfg!(debug_assertions) && user == rustix::process::getuid();
     if !is_root {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     stream.set_read_timeout(Some(PATIENCE))?;
     stream.set_write_timeout(Some(PATIENCE))?;
     let word = hear(stream)?;
-    let mut to = stream;
-    let mut say = |line: &str| to.write_all(line.as_bytes());
+    // PAM waits for 3 seconds at most. While the computer starts, this service can take longer, and then nobody hears this any more. What
+    // they have said still counts.
+    let say = |line: &str| {
+        let mut to = stream;
+        let _ = to.write_all(line.as_bytes());
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    };
     // The greeter's own account, or `passwd` for root. An account without a password has nothing that could open this.
     if word.user != service.setup.owner || word.password.is_empty() {
-        return say("not mine\n");
+        say("not mine\n");
+        return Ok(());
     }
     let begun = std::time::Instant::now();
     match word.what.as_str() {
         "signed-in" => {
             // From here on, whoever wants something waits for the answer.
             let trying = service.begins();
-            say("taken\n")?;
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            say("taken\n");
             let state = service.signed_in(trying, &word.password);
             tracing::info!(
                 "Signed in: {state:?}, after {} ms",
@@ -79,12 +85,11 @@ fn answer(service: &Arc<Service>, stream: &UnixStream) -> io::Result<()> {
             );
         }
         "changed" => {
-            say("taken\n")?;
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+            say("taken\n");
             service.changed(&word.password);
             tracing::info!("A new password, after {} ms", begun.elapsed().as_millis());
         }
-        _ => say("what?\n")?,
+        _ => say("what?\n"),
     }
     Ok(())
 }

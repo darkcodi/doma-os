@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 const ASIDE: &str = "before-";
 /// What a power cut in the middle of [`write`] leaves.
 const LEFT: &str = ".new";
+/// The setup leaves the key from the 24 words here, for the first sign-in. It is no entry, and a new key opens nothing less because of it.
+pub const ARRIVE: &str = "arrive";
 
 /// Beside it first, and then in its place, so that one of the two is always whole.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -92,7 +94,7 @@ impl Disk {
                 let inside = fs::read_dir(file.path());
                 inside.is_ok_and(|mut inside| inside.next().is_none())
             };
-            if !name.starts_with(ASIDE) && !name.ends_with(LEFT) && !is_empty() {
+            if !name.starts_with(ASIDE) && !name.ends_with(LEFT) && name != ARRIVE && !is_empty() {
                 names.push(file.path());
             }
         }
@@ -147,6 +149,7 @@ mod tests {
         assert!(disk.is_untouched().unwrap());
         fs::write(disk.path("slots.json.new"), "half").unwrap();
         fs::create_dir(disk.path("apps")).unwrap();
+        fs::write(disk.path(ARRIVE), "from the setup").unwrap();
         assert!(disk.is_untouched().unwrap());
         fs::write(disk.path("apps/0123"), "sealed").unwrap();
         assert!(!disk.is_untouched().unwrap());
