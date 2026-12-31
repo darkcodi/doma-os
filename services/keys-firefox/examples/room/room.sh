@@ -6,7 +6,7 @@
 #   OUT      a folder for pictures and the log
 #   APP      firefox, unless named. For any other app, it checks that there is no way to the keys
 #
-# It takes the Developer Edition from nixpkgs, because the normal Firefox only takes an add-on that Mozilla has signed.
+# It takes the normal Firefox of nixpkgs, which gets the add-on without a signature of Mozilla, as `try.sh` does.
 set -euo pipefail
 
 if [ "${1:-}" = --inside ]; then
@@ -45,15 +45,16 @@ cp -r "$here/examples/pages" "$files/bin/here/examples/"
 for what in messenger trial; do
   nix build --impure --out-link "$files/$what" -f "$here/examples/room/trial.nix" "$what" --arg files "$files/bin" --arg source "$source"
 done
-"$files/bin/try" pack "$here/addon" "$files/etc/doma/keys.xpi"
+cp -r "$here/addon" "$files/etc/doma/addon"
+cp "$here/loader/loader.js" "$files/etc/mozilla.cfg"
 cat >"$files/etc/doma/keys.json" <<END
 {"name": "os.doma.keys", "description": "Doma Keys", "path": "$(realpath "$files/messenger")/bin/doma-keys-firefox", "type": "stdio", "allowed_extensions": ["keys@doma.os"]}
 END
 cat >"$files/etc/policies/policies.json" <<END
-{"policies": {"DisableTelemetry": true, "OfferToSaveLoginsDefault": false, "DontCheckDefaultBrowser": true, "SkipTermsOfUse": true,
+{"policies": {"DisableTelemetry": true, "DontCheckDefaultBrowser": true, "SkipTermsOfUse": true,
   "UserMessaging": {"SkipOnboarding": true},
-  "ExtensionSettings": {"keys@doma.os": {"installation_mode": "normal_installed", "install_url": "file:///etc/firefox/doma/keys.xpi", "private_browsing": true, "default_area": "navbar"}},
-  "Preferences": {"xpinstall.signatures.required": {"Value": false, "Status": "default", "Type": "boolean"}}}}
+  "Extensions": {"Locked": ["keys@doma.os"]},
+  "ExtensionSettings": {"keys@doma.os": {"private_browsing": true, "default_area": "navbar"}}}}
 END
 code=0
 "$source/tests/run-screen.sh" --keep "$stage" -- bash "$here/examples/room/room.sh" --inside "$files" "$app" 2>"$files/said" || code=$?

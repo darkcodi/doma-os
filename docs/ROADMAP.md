@@ -289,7 +289,7 @@ Proof outside of virtual machines and stand-ins:
 3. What starts without you: in your home folder after a restart, and in the projects of others.
 4. Packages: none younger than 7 days, a daily look for known holes, and `doma hit`.
 5. Mistakes: a key in a push, keys that lie around, a risky paste, and the tab that is root.
-6. **Mozilla has to sign the add-on,** with an account of the owner. Until then, Doma Keys isn't in Firefox.
+6. The add-on of Doma Keys in Firefox, [without a signature of Mozilla](DOMA_KEYS.md#without-a-signature).
 7. The owner uses it on a real computer, with the real 1Password and the real GitHub, and looks at [what was decided without them](DECISIONS.md#filled-in-by-these-docs).
 
 **Done when** the [tests in virtual machines](STATUS.md#twelve-pieces-of-security) pass on the finished state, and the owner has worked with it for a day.

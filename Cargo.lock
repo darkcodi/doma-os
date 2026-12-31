@@ -2116,7 +2116,6 @@ version = "0.2.6"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
- "doma-addon-signing",
  "doma-guard",
  "doma-keys",
  "doma-keys-1password",
@@ -2136,6 +2135,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

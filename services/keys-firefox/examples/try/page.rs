@@ -131,6 +131,11 @@ impl Page {
         self.waits_for_another()
     }
 
+    /// Another window can stand somewhere else.
+    pub fn is_new(&mut self) {
+        self.corner = None;
+    }
+
     /// Runs in the page.
     pub fn script(&mut self, js: &str) -> Result<Value> {
         self.say(json!({ "js": js }))

@@ -1,6 +1,6 @@
 //! Shows the whole way once, with real clicks on a virtual screen: page, add-on, messenger, service, the list on the desktop, and back.
 //!
-//! The Developer Edition of Firefox is the only one that takes an add-on that Mozilla hasn't signed. Everything else is real, but for the keys
+//! It is the Firefox that everybody gets, and `loader/loader.js` brings the add-on, as in Doma. Everything else is real, too, but for the keys
 //! themselves: they are the made-up ones of `doma_keys::fake`.
 //!
 //! ```sh
@@ -10,12 +10,12 @@
 //!
 //! - `try inside FIREFOX CONTROL [driven]`: the website and Firefox, where `/etc/firefox` has the policy and the add-on.
 //! - `try check CONTROL [OUT]`: the made-up service, and the hands of whoever uses it. Pictures go into the folder OUT.
-//! - `try pack ADD-ON FILE`: only packs the add-on.
 
 mod one_password;
 mod page;
 mod passkeys;
 mod site;
+mod starts;
 
 use anyhow::{Context, Result, bail, ensure};
 use doma_keys::door::{self, Peer};
@@ -57,12 +57,7 @@ fn begins() -> Result<()> {
             inside(firefox, Path::new(control), rest == ["driven"])
         }
         ["check", control, rest @ ..] => check(Path::new(control), rest.first().copied()),
-        ["pack", from, to] => {
-            let packed =
-                doma_addon_signing::pack(Path::new(from), doma_addon_signing::Channel::Enterprise)?;
-            fs::write(to, packed.file).map_err(Into::into)
-        }
-        _ => bail!("try inside FIREFOX CONTROL, try check CONTROL [OUT], or try pack ADD-ON FILE"),
+        _ => bail!("try inside FIREFOX CONTROL, or try check CONTROL [OUT]"),
     }
 }
 
@@ -86,6 +81,15 @@ user_pref("marionette.port", 0);
 const PRETENDS: &str = r#"
 user_pref("security.webauth.webauthn_enable_softtoken", true);
 user_pref("security.webauth.webauthn_enable_usbtoken", false);
+"#;
+
+/// For more than one start: the tabs come back, also after a crash, and nobody asks before the end.
+/// For its small pictures of pages, Firefox loads them once more where nobody sees them, and this trial would take that one for the real one.
+const STARTS: &str = r#"
+user_pref("browser.startup.page", 3);
+user_pref("browser.sessionstore.resume_from_crash", true);
+user_pref("browser.warnOnQuitShortcut", false);
+user_pref("browser.pagethumbnails.capturing_disabled", true);
 "#;
 
 /// The name is that of this computer, and the usual port is one that everybody may open.
@@ -125,6 +129,10 @@ fn inside(firefox: &str, control: &Path, is_driven: bool) -> Result<()> {
     if is_driven {
         preferences += PRETENDS;
     }
+    let starts = env::var_os("ONLY").is_some_and(|only| only == "starts");
+    if starts {
+        preferences += STARTS;
+    }
     fs::write(own.join("profile/user.js"), preferences)?;
     // As `doma-firefox-look` does it.
     fs::create_dir_all(own.join("profile/chrome"))?;
@@ -134,21 +142,35 @@ fn inside(firefox: &str, control: &Path, is_driven: bool) -> Result<()> {
     }
     let control = control.to_owned();
     std::thread::spawn(move || site::control(&control));
-    let mut command = Command::new(firefox);
-    if is_driven {
-        command.arg("--marionette");
+    let first = if starts { "early" } else { "login" };
+    let mut address = Some(format!("{address}/{first}"));
+    loop {
+        let mut command = Command::new(firefox);
+        if is_driven {
+            command.arg("--marionette");
+        }
+        command.args(["--new-instance", "--profile"]);
+        command.arg(own.join("profile")).args(address.take());
+        let log = fs::File::create(own.join("firefox.log"))?;
+        let mut runs = command
+            .stdin(Stdio::null())
+            .stdout(log.try_clone()?)
+            .stderr(log)
+            .spawn()?;
+        fs::write(own.join("firefox.pid"), runs.id().to_string())?;
+        println!("Firefox ended with {}.", runs.wait()?);
+        if !starts {
+            break;
+        }
+        // `starts.rs` says when, and `try.sh` ends all of it.
+        let again = own.join("again");
+        while !again.exists() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        address = Some(fs::read_to_string(&again)?).filter(|address| !address.is_empty());
+        fs::remove_file(again)?;
     }
-    command.args(["--new-instance", "--profile"]);
-    command
-        .arg(own.join("profile"))
-        .arg(format!("{address}/login"));
-    let log = fs::File::create(own.join("firefox.log"))?;
-    let status = command
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .status()?;
-    println!("Firefox ended with {status}.");
     if let Some(mut tunnel) = tunnel {
         tunnel.kill()?;
         tunnel.wait()?;
@@ -163,7 +185,7 @@ fn who(process: Arc<std::os::fd::OwnedFd>) -> Option<Asker> {
     let unit = reader.unit(chain.first().pid);
     let mut who = doma_guard::Who::of(&chain, unit);
     // Nobody but root can look into the messenger, or into a room. Then only the first letters of a name are there.
-    let long = ["doma-keys-firefox", "firefox-devedition"];
+    let long = ["doma-keys-firefox"];
     for program in &mut who.programs {
         let name = long
             .iter()
@@ -281,6 +303,10 @@ fn check(control: &Path, out: Option<&str>) -> Result<()> {
     }
     if env::var_os("ONLY").is_some_and(|only| only == "passkeys") {
         passkeys::tries(&mut trial);
+        return done(trial.failed);
+    }
+    if env::var_os("ONLY").is_some_and(|only| only == "starts") {
+        starts::plays(&mut trial, control.parent().context("no folder")?);
         return done(trial.failed);
     }
     trial.tries("a click in the field", |page, keys| {
