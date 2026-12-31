@@ -1,0 +1,8 @@
+<!doctype html><title>A box for each digit</title><script src="/remote.js"></script>
+<p><input maxlength="1"> <input maxlength="1"> <input maxlength="1"> <input maxlength="1"> <input maxlength="1"> <input maxlength="1">
+<script>
+  // As such pages do it: whoever types a digit is in the next box.
+  window.all = [...document.querySelectorAll("input")];
+  window.heard = "";
+  for (const [at, box] of all.entries()) box.addEventListener("input", () => { heard += box.value; all[at + 1]?.focus(); });
+</script>

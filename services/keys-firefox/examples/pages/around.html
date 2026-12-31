@@ -1,0 +1,8 @@
+<!doctype html><title>Another site around it</title><script src="/remote.js"></script>
+<script>
+  // The site to put into it stands behind the question mark.
+  window.heard = [];
+  addEventListener("message", (event) => heard.push(event.data));
+  addEventListener("load", () => document.querySelector("iframe").src = location.search.slice(1));
+</script>
+<iframe allow="publickey-credentials-get *; publickey-credentials-create *" width="600" height="300"></iframe>
