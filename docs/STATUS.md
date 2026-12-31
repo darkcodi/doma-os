@@ -100,7 +100,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 **Nobody has tried** a day of work with it. What is missing for each piece is [below](#what-nobody-has-tried-on-a-real-computer).
 
-**`vm-third-party` passes with them,** since 31 December 2026: a file dialog, notifications and a shared window, also with the portal that has to prove itself. **`vm-keys-computers` has to pass once more.** An entry got from one computer to a new one over a real `sshd`, and the Git host could read nothing of it. But the programs were those from before the last repair, so the test had to click **Allow** a second time after the 24 words, on both computers. `vm-commits`, `vm-drivers`, `vm-switch`, `vm-updates`, `vm-going-back` and `vm-story` looked for the profile at its old place. They have the right one now, and nobody has run them since.
+**`vm-third-party` passes with them,** since 31 December 2026: a file dialog, notifications and a shared window, also with the portal that has to prove itself. **`vm-keys-computers` passes, too:** an entry gets from one computer to a new one over a real `sshd`, opens there with the 24 words, and the Git host can read nothing of it. `vm-commits`, `vm-drivers`, `vm-switch`, `vm-updates`, `vm-going-back` and `vm-story` looked for the profile at its old place. They have the right one now, and nobody has run them since.
 
 ## What works
 
