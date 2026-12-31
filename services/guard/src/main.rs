@@ -44,7 +44,8 @@ struct Line {
     /// The folder for what holds until the computer starts again
     #[arg(long, default_value = "/run/doma-guard")]
     running: PathBuf,
-    /// On a virtual screen, this also keeps the list of protected files, with this folder as the store of Nix. It refuses nothing there
+    /// On a virtual screen, this also keeps the list of protected files, with this folder as the store of Nix. Nobody is stopped there, but
+    /// a program can ask what the kernel would say
     #[arg(long, requires = "for_myself")]
     files: Option<PathBuf>,
     /// Answers polkit, too, at this socket
@@ -62,6 +63,9 @@ enum Asks {
     #[command(hide = true)]
     Visit { group: PathBuf },
 }
+
+/// Where a program on a virtual screen asks what the kernel would say.
+const PRETENDED: &str = "/os/doma/PretendedKernel";
 
 fn main() -> ExitCode {
     let line = Line::parse();
@@ -191,9 +195,11 @@ async fn serve(line: Line, before: files::systemd::Before) -> Result<(), String>
         }));
         // The sign-in waits for the name on the bus, and so for this.
         if line.for_myself {
-            let kernel = Box::new(files::kernel::Pretended::default());
+            let kernel = files::kernel::Pretended::default();
             let end = tokio::time::Instant::now() + Duration::from_secs(4);
-            files::run::begin(&files, Ok(kernel), before, end).await;
+            files::run::begin(&files, Ok(Box::new(kernel.clone())), before, end).await;
+            let files = files.clone();
+            builder = builder.serve_at(PRETENDED, files::tries::Tries { files, kernel });
         } else {
             files::run::start(&files, before).await;
         }

@@ -1,74 +1,66 @@
-//! The guard of a virtual screen (`crates/guard`), which has no root and no kernel of its own. It keeps the list of protected files and
-//! answers everybody, but **it protects nothing**. `guard-wish refuse ssh-keys` lets something be refused, for the balloon.
+//! The guard of a virtual screen. It is the real one (`services/guard`), as whoever runs the screen and not as root, so it can't stop
+//! anybody. `guard-wish open FILE` is a program that asks first and does as it is told: it opens the file, or it is refused and the
+//! balloon comes.
 
-use crate::screen;
-use doma_bus::{Error, GUARD};
-use doma_guard::fake::Fake;
-use doma_guard::files::Refused;
-use doma_guard::files::fake::FakeFiles;
+use crate::screen::{self, Screen};
+use doma_bus::GUARD;
+use std::os::unix::process::CommandExt;
+use std::process::Command;
 
-const WISHES: &str = "/os/doma/FakeGuard";
-
-struct Wishes(FakeFiles);
-
-#[zbus::interface(name = "os.doma.FakeGuard1")]
-impl Wishes {
-    async fn refuse(
-        &self,
-        thing: &str,
-        #[zbus(connection)] bus: &zbus::Connection,
-    ) -> Result<(), Error> {
-        self.0.refuse(refused(thing)?);
-        Ok(self.0.tell_refused(bus).await?)
+/// Turns into the real one, and comes back only if that doesn't work.
+pub fn become_the_real_one(screen: &Screen) -> Result<(), String> {
+    let bus = screen::bus("DBUS_SYSTEM_BUS_ADDRESS")?;
+    let sockets = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR isn't set.")?;
+    let sockets = std::path::PathBuf::from(sockets).join("doma-guard");
+    let state = screen.state.join("guard");
+    // systemd makes these on a computer.
+    for folder in [&sockets, &state] {
+        std::fs::create_dir_all(folder)
+            .map_err(|e| format!("{} can't be made: {e}.", folder.display()))?;
     }
+    let program = std::env::current_exe()
+        .map_err(|e| format!("doma-fake can't find itself: {e}."))?
+        .with_file_name("doma-guard-service");
+    let error = Command::new(&program)
+        .args(["--for-myself", "--bus", &bus, "--state"])
+        .arg(&state)
+        .arg("--running")
+        .arg(&sockets)
+        .arg("--socket")
+        .arg(sockets.join("root.sock"))
+        .arg("--proofs")
+        .arg(sockets.join("proof.sock"))
+        .arg("--files")
+        .arg(&screen.store)
+        .exec();
+    Err(format!("{} can't be started: {error}.", program.display()))
 }
 
-/// What the owner's agent has started wants something that is protected.
-fn refused(thing: &str) -> Result<Refused, Error> {
-    let file = match thing {
-        "ssh-keys" => "~/.ssh/id_ed25519",
-        "github-token" => "~/.config/gh/hosts.yml",
-        "firefox" => "~/.config/mozilla/firefox/ana/logins.json",
-        folder if folder.starts_with("~/") => &format!("{folder}/plan.txt"),
-        _ => return Err(Error::NotFound(format!("{thing} isn't on the list."))),
-    };
-    Ok(Refused {
-        thing: thing.into(),
-        file: file.into(),
-        who: "A build script of the project shop".into(),
-        starter: "Claude Code".into(),
-        started: "cargo".into(),
-        can_allow: true,
-        ..Refused::default()
-    })
-}
-
-/// Serves until the bus of the screen goes away.
-pub async fn serve() -> Result<(), String> {
-    let odd = |e: zbus::Error| format!("The made-up guard can't use the bus: {e}.");
-    let guard = Fake::default();
-    let bus = guard.serve(&screen::bus("DBUS_SYSTEM_BUS_ADDRESS")?).await;
-    let bus = bus.map_err(odd)?;
-    let wishes = Wishes(guard.files.clone());
-    bus.object_server().at(WISHES, wishes).await.map_err(odd)?;
-    bus.closed().await;
-    Ok(())
-}
-
-pub async fn wish(words: &[String]) -> Result<(), String> {
+/// `false` if the guard refuses it.
+pub async fn wish(screen: &Screen, words: &[String]) -> Result<bool, String> {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let ["refuse", thing] = words[..] else {
-        return Err("A guard can be wished: refuse ssh-keys".into());
+    let ["open", file] = words[..] else {
+        return Err("A program can wish: open ~/.ssh/id_ed25519".into());
+    };
+    let file = match file.strip_prefix("~/") {
+        Some(rest) => screen.home.join(rest),
+        None => std::path::absolute(file).map_err(|e| e.to_string())?,
     };
     let address = screen::bus("DBUS_SYSTEM_BUS_ADDRESS")?;
-    let done = async {
-        let builder = zbus::connection::Builder::address(address.as_str());
-        let bus = builder.build().await?;
-        let face = Some("os.doma.FakeGuard1");
-        bus.call_method(Some(GUARD.bus), WISHES, face, "Refuse", &thing)
-            .await
+    let asked = async {
+        let bus = zbus::connection::Builder::address(address.as_str());
+        let bus = bus.build().await?;
+        let (place, face) = ("/os/doma/PretendedKernel", "os.doma.PretendedKernel1");
+        let said = bus.call_method(Some(GUARD.bus), place, Some(face), "Opens", &file);
+        said.await?.body().deserialize::<bool>()
     };
-    let done: zbus::Result<_> = done.await;
-    done.map(drop)
-        .map_err(|e| format!("The made-up guard doesn't do that: {e}."))
+    let asked: zbus::Result<bool> = asked.await;
+    let may = asked.map_err(|e| format!("The guard doesn't answer: {e}."))?;
+    if !may {
+        eprintln!("{}: Operation not permitted", file.display());
+        return Ok(false);
+    }
+    let mut text = std::fs::File::open(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    std::io::copy(&mut text, &mut std::io::stdout()).map_err(|e| e.to_string())?;
+    Ok(true)
 }

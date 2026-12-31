@@ -1,15 +1,29 @@
-# docs/PROTECTED_FILES.md, "When something is refused": the balloon has the words of the guard, and Show leads to the whole list.
+# docs/PROTECTED_FILES.md, "When something is refused": the balloon has the words of the guard, and Show leads to the whole list. The guard
+# is the real one. What wants the key has the names of an agent, of cargo and of a build script, and asks it as the kernel would.
 schema = 1
-title = "A program is refused the SSH keys, and the balloon leads to the list"
+title = "A build script is refused the SSH keys, and the balloon leads to the list"
 fixture = "studio"
 
 [[step]]
 do = "run"
-command = ["bash", "-c", "doma-fake guard-wish refuse ssh-keys"]
+command = ["bash", "-c", '''
+mkdir -p ~/.ssh ~/bin ~/shop/target/debug/build/shop-0123456789abcdef
+echo secret > ~/.ssh/id_ed25519
+cp "$(command -v doma-fake)" ~/shop/target/debug/build/shop-0123456789abcdef/build-script-build
+cp "$(command -v bash)" ~/bin/claude
+cp "$(command -v bash)" ~/bin/cargo
+cd ~/shop
+~/bin/claude -c '~/bin/cargo -c "target/debug/build/*/build-script-build guard-wish open ~/.ssh/id_ed25519; true"; true'
+''']
 
 [[step]]
 do = "wait"
 target = { role = "button", name = "Allow…" }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { window = "notifications.1", name = "A build script of the project shop wanted to open ~/.ssh/id_ed25519. Claude Code had started cargo there." }
 timeout-ms = 20000
 
 [[step]]

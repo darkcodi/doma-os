@@ -1,0 +1,76 @@
+# docs/PROTECTED_FILES.md, "When something is refused": Allow… asks once, and then only the program that it was about gets through.
+schema = 1
+title = "The owner allows an agent the SSH keys for 4 hours, and nobody else gets them"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+mkdir -p ~/.ssh ~/bin
+echo secret > ~/.ssh/id_ed25519
+cp "$(command -v doma-fake)" ~/bin/backup
+cp "$(command -v bash)" ~/bin/claude
+mkfifo ~/again
+exec ~/bin/claude -c '
+~/bin/backup guard-wish open ~/.ssh/id_ed25519 > ~/first
+read -r line < ~/again
+~/bin/backup guard-wish open ~/.ssh/id_ed25519 > ~/second.new
+mv ~/second.new ~/second
+read -r line < ~/again
+'
+''']
+
+[[step]]
+do = "wait"
+target = { role = "button", name = "Allow…" }
+timeout-ms = 20000
+
+[[step]]
+do = "file"
+path = "~/first"
+contains = ""
+
+[[step]]
+do = "click"
+target = { role = "button", name = "Allow…" }
+
+# In the first moment, nothing can be clicked there.
+[[step]]
+do = "wait"
+target = { id = "question.allow" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "question.allow" }
+
+[[step]]
+do = "run"
+command = ["events", "doma:events/protected-files"]
+wait-ready = true
+
+[[step]]
+do = "wait"
+target = { window = "events", name = "Take back" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", '''
+echo > ~/again
+~/bin/backup guard-wish open ~/.ssh/id_ed25519
+echo "ended with $?" > ~/stranger
+''']
+
+[[expect]]
+do = "file"
+path = "~/second"
+contains = "secret"
+timeout-ms = 20000
+
+[[expect]]
+do = "file"
+path = "~/stranger"
+contains = "ended with 1"
+timeout-ms = 20000

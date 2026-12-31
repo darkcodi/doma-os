@@ -134,7 +134,7 @@ impl Pretended {
     }
 }
 
-fn number(place: BorrowedFd) -> io::Result<(u64, u64)> {
+pub(super) fn number(place: BorrowedFd) -> io::Result<(u64, u64)> {
     let about = rustix::fs::fstat(place)?;
     Ok((about.st_dev, about.st_ino))
 }

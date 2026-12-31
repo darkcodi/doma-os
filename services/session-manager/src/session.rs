@@ -550,6 +550,9 @@ async fn session(
         // Before any part starts, because it could be the first to have something started.
         if !goes_on {
             shared.set(&variables).await;
+            if is_virtual {
+                tokio::spawn(start_guard(bus.clone()));
+            }
         }
         if real {
             tokio::spawn(groups::separate_tabs(shared.clone(), new_tabs));
@@ -1066,6 +1069,19 @@ async fn load_setup(bus: Option<Connection>, system: PathBuf) -> Loaded {
         Ok(Ok(setup)) => Loaded::Recorded(setup),
         Ok(Err(e)) => Loaded::Nothing(format!("{e:#}")),
         Err(e) => Loaded::Nothing(e.to_string()),
+    }
+}
+
+/// On a computer, systemd has the guard running before anybody signs in, and no window starts it (`GuardFiles` in `crates/bus`). A virtual
+/// screen has no systemd. If its build has no guard either, everything goes on without.
+async fn start_guard(bus: Connection) {
+    let start = async {
+        let dbus = zbus::fdo::DBusProxy::new(&bus).await?;
+        let name = doma_bus::GUARD.bus.try_into()?;
+        zbus::Result::Ok(dbus.start_service_by_name(name, 0).await?)
+    };
+    if let Err(error) = start.await {
+        tracing::debug!("this screen has no guard: {error}");
     }
 }
 

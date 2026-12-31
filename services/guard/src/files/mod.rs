@@ -14,6 +14,7 @@
 //! | `places.rs` | The folders on the disk |
 //! | `store.rs`, `nix.rs` | The programs of the list in the store of Nix, and whether they are real |
 //! | `keep.rs`, `systemd.rs` | What outlives this service |
+//! | `tries.rs` | What the kernel would say, for virtual screens |
 //!
 //! **Nothing here may end the service,** because then a program could turn the protection off. So there is no `unwrap`, every wait has an
 //! end, and what somebody else can add has a limit.
@@ -31,6 +32,7 @@ pub mod run;
 pub mod store;
 pub mod systemd;
 pub mod told;
+pub mod tries;
 
 use crate::Guard;
 use doma_guard::Kind;

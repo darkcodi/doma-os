@@ -156,3 +156,68 @@ async fn nonsense_ends_nothing() {
         "it has ended"
     );
 }
+
+/// The kernel is made up, and everything around it is real: this process is the program that wants the key.
+#[tokio::test]
+async fn a_click_lets_one_program_through_and_a_new_service_knows_it() {
+    let (mut computer, files) = computer().await;
+    let key = computer.home.clone().unwrap().join(".ssh/work");
+    std::fs::write(&key, "secret").unwrap();
+    let at = |name: &str| {
+        computer
+            .path("files")
+            .join(name)
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    let again = ["--files", &at("store"), "--running", &at("home")].map(ToOwned::to_owned);
+    let bus = files.proxy().inner().connection().clone();
+    let opens = async |file: &std::path::Path| {
+        let (place, face) = ("/os/doma/PretendedKernel", "os.doma.PretendedKernel1");
+        let said = bus.call_method(Some("os.doma.Guard"), place, Some(face), "Opens", &file);
+        said.await.unwrap().body().deserialize::<bool>().unwrap()
+    };
+    assert!(opens(&computer.home.clone().unwrap().join("Documents")).await);
+    let mut refusals = files.proxy().receive_refused_something().await.unwrap();
+    assert!(!opens(&key).await);
+    soon("the balloon", refusals.next()).await;
+    let refused = files.refused().await.unwrap().remove(0);
+    assert_eq!(
+        (&*refused.thing, &*refused.file, refused.can_allow),
+        ("ssh-keys", "~/.ssh/work", true),
+        "{refused:?}"
+    );
+    let asks = tokio::spawn({
+        let files = files.clone();
+        async move { files.allow(refused.id).await }
+    });
+    let (kind, shown) = computer.shows().await;
+    assert_eq!(kind, "file");
+    assert_eq!(shown["question"]["wants"], "open your SSH keys", "{shown}");
+    computer.clicks("until");
+    let verdict = soon("an answer", asks).await.unwrap().unwrap();
+    assert!(verdict.answer.is_yes() && verdict.until.is_some());
+    assert!(opens(&key).await);
+    let allowed = computer.guard.allowed().await.unwrap();
+    assert_eq!((allowed.len(), &*allowed[0].item), (1, "ssh-keys"));
+
+    // As if it had crashed. The next one has the list, and knows who may.
+    files.change(&add("~/Documents")).await.unwrap();
+    let mut service = computer.service.take().unwrap();
+    service.kill().unwrap();
+    service.wait().unwrap();
+    computer
+        .start(&again.iter().map(String::as_str).collect::<Vec<_>>())
+        .await;
+    assert!(files.state().await.unwrap().rules.protects("~/Documents"));
+    assert!(opens(&key).await, "it was allowed before");
+    let allowed = computer.guard.allowed().await.unwrap();
+    computer.guard.take_back(allowed[0].id).await.unwrap();
+    let is_over = async {
+        while opens(&key).await {
+            tokio::task::yield_now().await;
+        }
+    };
+    soon("the end of it", is_over).await;
+}
