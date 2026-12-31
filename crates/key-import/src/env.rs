@@ -1,18 +1,38 @@
 //! `.env` files, the usual place for the keys of a project.
 
-use crate::found::{Found, Import};
+use crate::found::Found;
+use crate::{Import, Question, Source};
+use doma_keys::{Kind, field};
+use zeroize::Zeroizing;
 
-/// Reads the values of one project. `folder` is where it is.
+/// Reads the values of one project.
 ///
 /// Nothing is worked out: `$HOME` or `$(date)` in a value stays as it is, and is named, because some programs that read
 /// these files would replace it.
-pub fn env(folder: &str, text: &str) -> Import {
-    let mut import = Import::default();
-    let mut project = Found::new("project", format!("project:{folder}"));
-    let title = folder.trim_end_matches('/').rsplit('/').next();
-    project.add("title", title.unwrap_or(folder));
-    project.add("folder", folder);
-    let mut rest = text.trim_start_matches('\u{feff}');
+pub fn env(question: &Question, text: &str) -> Import {
+    let mut import = Import {
+        source: Source::Env,
+        ..Import::default()
+    };
+    let folder = question.folder.trim_end_matches('/');
+    // `.env.production` has the same names with other values, so it is an entry of its own.
+    let own = question.name.strip_prefix(".env").unwrap_or(&question.name);
+    let from = match own {
+        "" => format!("project:{folder}"),
+        _ => format!("project:{folder}/{}", question.name),
+    };
+    let mut project = Found::new(Kind::Project, from);
+    let title = folder.rsplit('/').next().unwrap_or(folder);
+    let more = own.trim_end_matches(".env").trim_start_matches('.');
+    let more = if more.is_empty() {
+        String::new()
+    } else {
+        format!(".{more}")
+    };
+    project.add(field::TITLE, &format!("{title}{more}"));
+    project.add(field::FOLDER, folder);
+    project.add(field::WAS_IN, &question.path);
+    let mut rest = text;
     let mut number = 0;
     while !rest.is_empty() {
         let (line, after) = rest.split_once('\n').unwrap_or((rest, ""));
@@ -48,25 +68,21 @@ pub fn env(folder: &str, text: &str) -> Import {
                 let value = value.split('\n').next().unwrap_or_default();
                 // A comment has a space in front. Otherwise it is part of the value, as in a password.
                 let end = value.find(" #").unwrap_or(value.len());
-                value[..end].trim().to_owned()
+                Zeroizing::new(value[..end].trim().to_owned())
             }
         };
         if quote != Some('\'') && text.contains('$') {
-            import.left_out.push(format!(
+            import.remarks.push(format!(
                 "{name} has a $ in it. Doma Keys keeps it as it is and puts nothing in its place."
             ));
         }
-        project
-            .fields
-            .retain(|(field, _)| *field != format!("env/{name}"));
-        project.add(&format!("env/{name}"), &text);
+        let name = format!("{}{name}", field::VALUE);
+        project.fields.retain(|(field, _)| *field != name);
+        project.add(&name, &text);
     }
-    if project
-        .fields
-        .iter()
-        .any(|(name, _)| name.starts_with("env/"))
-    {
-        import.found.push(project);
+    let mut names = project.fields.iter();
+    if names.any(|(name, _)| name.starts_with(field::VALUE)) {
+        import.entries.push(project.entry());
     }
     import
 }
@@ -77,8 +93,8 @@ fn is_name(name: &str) -> bool {
 }
 
 /// The text up to the closing quotation mark, and what comes after it.
-fn quoted(text: &str, quote: char) -> Option<(String, &str)> {
-    let mut found = String::new();
+fn quoted(text: &str, quote: char) -> Option<(Zeroizing<String>, &str)> {
+    let mut found = Zeroizing::new(String::new());
     let mut chars = text.char_indices();
     while let Some((at, c)) = chars.next() {
         match c {
@@ -100,6 +116,15 @@ fn quoted(text: &str, quote: char) -> Option<(String, &str)> {
 mod tests {
     use super::*;
 
+    fn shop(name: &str) -> Question {
+        Question {
+            name: name.into(),
+            folder: "/home/sam/Projects/shop".into(),
+            path: format!("~/Projects/shop/{name}"),
+            passphrase: None,
+        }
+    }
+
     #[test]
     fn a_usual_file() {
         let text = "# Shop\n\
@@ -114,11 +139,12 @@ mod tests {
             LATER=2\n\
             HOME_OF=\"$HOME/x\"\n\
             OPEN=\"never closed";
-        let import = env("~/Projects/shop", text);
-        let [shop] = import.found.as_slice() else {
+        let import = env(&shop(".env"), text);
+        let [entry] = import.entries.as_slice() else {
             panic!("{import:?}")
         };
-        assert_eq!(shop.get("title"), Some("shop"));
+        assert_eq!(entry.plain(field::TITLE), "shop");
+        assert_eq!(entry.plain(field::WAS_IN), "~/Projects/shop/.env");
         for (name, value) in [
             ("DATABASE_URL", "postgres://sam:p#w@localhost/shop"),
             ("STRIPE_KEY", "sk_test_1"),
@@ -129,14 +155,27 @@ mod tests {
             ("HOME_OF", "$HOME/x"),
             ("OPEN", "\"never closed"),
         ] {
-            assert_eq!(shop.get(&format!("env/{name}")), Some(value), "{name}");
+            let own = entry.get(&format!("env/{name}")).unwrap();
+            assert_eq!(own.reveal(), value, "{name}");
         }
-        assert_eq!(import.left_out.len(), 2, "{:?}", import.left_out);
-        assert!(
-            import.left_out[0].starts_with("Line 11 "),
-            "{:?}",
-            import.left_out
+        assert_eq!(import.left_out, ["Line 11 isn't a value."]);
+        assert_eq!(import.remarks.len(), 1);
+        assert!(env(&shop(".env"), "# nothing\n").entries.is_empty());
+    }
+
+    #[test]
+    fn the_same_project_is_the_same_entry_wherever_it_comes_from() {
+        let read = env(&shop(".env"), "PORT=1\n");
+        let moved = doma_keys::NewEntry::project("shop", "/home/sam/Projects/shop", []);
+        assert_eq!(read.entries[0].plain(field::FROM), moved.plain(field::FROM));
+        // Its names are the same, and its values aren't.
+        let other = env(&shop(".env.production"), "PORT=2\n");
+        assert_eq!(other.entries[0].plain(field::TITLE), "shop.production");
+        assert_eq!(
+            other.entries[0].plain(field::FROM),
+            "project:/home/sam/Projects/shop/.env.production"
         );
-        assert!(env("~/x", "# nothing\n").found.is_empty());
+        let third = env(&shop("test.env"), "PORT=3\n");
+        assert_eq!(third.entries[0].plain(field::TITLE), "shop.test");
     }
 }
