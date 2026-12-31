@@ -558,6 +558,14 @@ fn nothing_here(app: &Keys) -> View {
     empty("keys.empty", what, more).surface(Part::Sunk)
 }
 
+/// The column **For**. An app has a name that people know: `Signal`, and not `org.signal.signal`.
+fn about(row: &Row) -> String {
+    match row.kind {
+        Kind::App => clean(&doma_keys::apps::people(&row.about, &row.title), 60),
+        _ => clean(&row.about, 100),
+    }
+}
+
 fn items(app: &Keys, cx: &ViewCx) -> View {
     if app.list.is_empty() {
         return nothing_here(app);
@@ -593,7 +601,7 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
             let never = row.used.is_none() && row.deleted.is_none();
             let cells = [
                 named(rows::icon(&row.kind), title.as_str(), false),
-                text(clean(&row.about, 100)).cut_end(),
+                text(about(row)).cut_end(),
                 text(used).cut_end().when(never, View::soft),
                 text(by).cut_end(),
             ];
@@ -601,7 +609,7 @@ fn items(app: &Keys, cx: &ViewCx) -> View {
                 .row(cx, cells)
                 .id(format!("{ROW}{}", row.id))
                 .name(title)
-                .value(clean(&row.about, 100))
+                .value(about(row))
                 .with_menu()
         })
         .bar_when_needed()

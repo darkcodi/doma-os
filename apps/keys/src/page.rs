@@ -456,8 +456,10 @@ fn who(app: &Keys, row: &Row, cx: &ViewCx) -> View {
                 .into(),
         ),
         Kind::App => {
-            let app = details_field(app, field::APP).map(|app| clean(&app, 60));
-            let app = app.unwrap_or_else(|| "The app".into());
+            let name = app.details.as_ref().map(doma_keys::apps::of);
+            let name = name.map(|name| doma_keys::apps::people(&name, &row.title));
+            let name = name.filter(|name| !name.is_empty());
+            let app = name.map_or_else(|| "the app".into(), |name| clean(&name, 60));
             only_you(format!(
                 "And {app}, which has saved it and gets it back without a question. Every other program has to ask you."
             ))
@@ -497,10 +499,6 @@ fn who(app: &Keys, row: &Row, cx: &ViewCx) -> View {
             scroll("keys.who.page", column(parts).align(Align::Stretch)).bar_when_needed()
         }
     }
-}
-
-fn details_field(app: &Keys, name: &str) -> Option<String> {
-    plain_field(app, name).filter(|text| !text.is_empty())
 }
 
 // --- Earlier values -----------------------------------------------------------------------------------------------------------

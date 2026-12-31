@@ -3,7 +3,7 @@
 use super::Fake;
 use crate::entry::NewEntry;
 use crate::firefox::{Choice, Offer, Place, What};
-use crate::request::Event;
+
 use crate::status::{About, Hint, State, Travel, Why};
 use crate::{Core, Secret};
 use doma_guard::Answer;
@@ -28,10 +28,7 @@ impl Fake {
         let (what, rest) = words.trim().split_once(' ').unwrap_or((words.trim(), ""));
         let odd = || format!("The made-up Doma Keys doesn't know \"{words}\". It knows:\n{WISHES}");
         match (what, rest) {
-            ("lock", _) => {
-                self.tell(Event::Closing);
-                self.set_state(State::Locked);
-            }
+            ("lock", _) => self.lock(),
             ("open", _) => self.set_state(State::Open),
             ("damaged", _) => self.set_state(State::Damaged),
             ("other-password", _) => self.set_state(State::OtherPassword),

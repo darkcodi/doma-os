@@ -819,6 +819,12 @@ impl Keys {
         }
     }
 
+    /// Opens a window that a test has made.
+    #[cfg(test)]
+    pub(crate) fn has_part(&mut self, part: Box<dyn Part>, cx: &mut Cx<Msg>) {
+        self.open_part(Some(part), cx);
+    }
+
     /// Works out what every list shows, and keeps what is chosen in there.
     fn arrange(&mut self) {
         let columns = match self.place {
@@ -1096,6 +1102,9 @@ impl Keys {
     fn save(&mut self, cx: &mut Cx<Msg>) {
         let Some(save) = self.editor.as_mut().and_then(Editor::save) else {
             self.quits = false;
+            if let Some(field) = self.editor.as_ref().and_then(Editor::wrong_field) {
+                cx.focus(editor::WINDOW, field);
+            }
             return;
         };
         let socket = part::socket();
@@ -1144,7 +1153,7 @@ impl Keys {
             Err(Refusal::OtherValue(_)) => {
                 if let Some(editor) = &mut self.editor {
                     editor.saving = false;
-                    self.sure = Some(Sure::Replace(editor.title()));
+                    self.sure = Some(Sure::Replace(editor.name()));
                 }
             }
             Err(why) => {
@@ -1170,7 +1179,7 @@ impl Keys {
         match &self.editor {
             Some(editor) if editor.is_changed() => {
                 self.sure = Some(Sure::Unsaved {
-                    title: editor.title(),
+                    title: editor.name(),
                     quits: false,
                 });
             }
@@ -1183,7 +1192,7 @@ impl Keys {
         match &self.editor {
             Some(editor) if editor.is_changed() => {
                 self.sure = Some(Sure::Unsaved {
-                    title: editor.title(),
+                    title: editor.name(),
                     quits: true,
                 });
             }

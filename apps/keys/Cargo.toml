@@ -23,6 +23,7 @@ doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-guard.workspace = true
 doma-key-import.workspace = true
+doma-key-programs.workspace = true
 doma-keys.workspace = true
 doma-toolkit.workspace = true
 futures-util = { version = "0.3", default-features = false }

@@ -279,7 +279,7 @@ sizes! {
         below_range: [f32; 2], around: f32, strip: f32, list_least: f32,
         items: [f32; 4], log: [f32; 5], allowed: [f32; 5], look_at: [f32; 2], earlier: [f32; 4],
         button: f32, clock: f32, long_shown: f32, editor: f32, label: f32, note: f32, long: f32, lines: f32, unlock: f32, words: f32,
-        move_in_window: f32, move_in: [f32; 3], move_in_list: f32, move_in_about: f32,
+        options: f32, move_in_window: f32, move_in: [f32; 3], move_in_list: f32, move_in_about: f32,
     }
     /// Event Viewer.
     EventsSize {
