@@ -49,6 +49,7 @@ let
     ../docs
     ../flake.lock
     ../nix/boot-menu/install.sh
+    ../nix/build-tools.sh
     ../nix/modules/boot-menu.nix
     ../nix/modules/keep-password.sh
     ../nix/modules/root-reset.sh

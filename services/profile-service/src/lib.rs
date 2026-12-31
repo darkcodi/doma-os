@@ -7,6 +7,7 @@
 //! | [`jobs`] | Slow work: progress, cancelling, and how it ended |
 //! | [`own`] | Settings of this computer: reading, changing, which computer has what |
 //! | [`watch`], [`layers`] | Edits by hand, and which files they can be in |
+//! | [`first_start`] | Waiting for the tools of Build server, and going on once they are here |
 //! | [`folders`] | Folders to keep, with the folder helper |
 //! | [`included`] | Copies of the owner's files in the repository |
 //! | [`changes`] | What isn't committed, pushed or active yet: Your changes, commits, pushes |
@@ -36,6 +37,7 @@ pub mod changes;
 pub mod desktop;
 pub mod downloads;
 pub mod error;
+pub mod first_start;
 pub mod flathub;
 pub mod folders;
 pub mod included;

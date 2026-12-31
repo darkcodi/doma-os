@@ -1082,6 +1082,43 @@ impl Transfers {
     }
 }
 
+/// How far a `nix build --log-format internal-json` is, for a program that starts it by itself.
+#[derive(Default)]
+pub struct Download {
+    watch: Watch,
+    size: u64,
+}
+
+impl Download {
+    /// Takes one line of Nix's messages.
+    pub fn line(&mut self, line: &str) {
+        self.watch.line(line);
+        // Nix announces the whole amount once and then counts it again, package by package.
+        let known = self.watch.to_download.max(self.watch.expected());
+        self.size = self.size.max(known);
+    }
+
+    /// The bytes that have arrived.
+    pub fn arrived(&self) -> u64 {
+        self.watch.transfers.done()
+    }
+
+    /// How many there are, once Nix has said so.
+    pub fn size(&self) -> Option<u64> {
+        (self.size > 0).then_some(self.size)
+    }
+
+    /// How many packages Nix is going to put together here, because no cache has them.
+    pub fn builds(&self) -> usize {
+        self.watch.builds.len()
+    }
+
+    /// What went wrong, one error after another.
+    pub fn errors(&self) -> &[String] {
+        &self.watch.errors
+    }
+}
+
 /// `these 35 paths will be fetched (23.4 MiB download, 130.2 MiB unpacked):`
 fn announced(text: &str) -> Option<u64> {
     let (_, size) = text.split_once(" will be fetched (")?;
@@ -1514,6 +1551,29 @@ mod tests {
             Some(3 << 30)
         );
         assert_eq!(announced("these 3 derivations will be built:"), None);
+    }
+
+    #[test]
+    fn a_download_is_measured_against_all_that_was_announced() {
+        let mut download = Download::default();
+        assert_eq!((download.arrived(), download.size()), (0, None));
+        for line in [
+            r#"@nix {"action":"msg","level":3,"msg":"this derivation will be built:"}"#,
+            r#"@nix {"action":"msg","level":3,"msg":"  /nix/store/wg49k82n3yfznxgfmqaknpndcahmqdhh-doma-build-tools.drv"}"#,
+            r#"@nix {"action":"msg","level":3,"msg":"these 2 paths will be fetched (1.2 MiB download, 5.9 MiB unpacked):"}"#,
+            // Nix counts it package by package from here on.
+            r#"@nix {"action":"result","fields":[101,400000],"id":2,"type":106}"#,
+            r#"@nix {"action":"start","fields":["/nix/store/wg49k82n3yfznxgfmqaknpndcahmqdhh-figlet-2.2.5","https://cache.nixos.org","daemon"],"id":30,"type":100}"#,
+            r#"@nix {"action":"start","fields":["https://cache.nixos.org/nar/0a.nar.xz"],"id":31,"type":101}"#,
+            r#"@nix {"action":"result","fields":[300000,400000,0,0],"id":31,"type":105}"#,
+            r#"@nix {"action":"msg","level":0,"msg":"error: unable to download"}"#,
+        ] {
+            download.line(line);
+        }
+        assert_eq!(download.arrived(), 300_000);
+        assert_eq!(download.size(), Some(1_258_291));
+        assert_eq!(download.builds(), 1);
+        assert_eq!(download.errors(), ["unable to download"]);
     }
 
     #[test]

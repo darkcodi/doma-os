@@ -3,6 +3,7 @@
 use crate::apps;
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
+use crate::first_start::{TOOLS_MISSING, Wish};
 use crate::layers::{self, Layered};
 use crate::others;
 use crate::photo::{self, Photos};
@@ -201,7 +202,26 @@ pub(crate) async fn apply_to(
         let (wish, to) = (Arc::clone(&request), agreed.clone());
         let target = target.clone();
         match service
-            .apart(move |service| change_to(service, &wish, &to, target.as_deref()))
+            .apart(move |service| {
+                let done = change_to(service, &wish, &to, target.as_deref());
+                let Err(failure) = &done else { return done };
+                let server = service.app_settings.get();
+                let Some(server) = server.filter(|_| failure.code == TOOLS_MISSING) else {
+                    return done;
+                };
+                // Nothing is saved yet. `first_start` does this again later.
+                let wish = Wish::Change {
+                    request: wish,
+                    agreed: to,
+                    target,
+                };
+                service.first_start.begin(server, wish)?;
+                Ok(Outcome::Done(Applied {
+                    changed: false,
+                    activation: Activation::Immediate,
+                    files: Vec::new(),
+                }))
+            })
             .await?
         {
             Outcome::Done(applied) => return Ok(applied),
@@ -230,7 +250,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     change_with(&writer, &before, changes, agreed)
 }
 
-fn change_to(
+pub(crate) fn change_to(
     service: &Service,
     request: &Request,
     agreed: &Agreed,
@@ -315,7 +335,7 @@ pub(crate) fn change_with(
     };
     // Before bringing a new wallpaper into assets, so it can be told apart
     // from a file that somebody had already edited there.
-    let automatic = match agreed {
+    let mut automatic = match agreed {
         Agreed::Window(window) => crate::automatic::begin(service, Some(window.clone())),
         _ => None,
     };
@@ -383,15 +403,17 @@ pub(crate) fn change_with(
         && changes
             .iter()
             .any(|change| matches!(change, Change::Set { key, .. } if key == "build"));
+    // Build server can fail to follow a profile that arrives. The owner's next Apply tries again, also without a change.
+    let again = |name: &str| {
+        matches!(agreed, Agreed::ToAll | Agreed::Window(_))
+            && changes
+                .iter()
+                .any(|change| matches!(change, Change::Set { key, .. } if key == name))
+    };
     if !applied.changed {
-        // Starting Build server can fail after the profile was saved. Let
-        // the owner's next Apply retry without changing the profile again.
-        if matches!(agreed, Agreed::ToAll | Agreed::Window(_))
-            && changes.iter().any(|change| {
-                matches!(change, Change::Set { key, .. } if key == "build-server" || key == "build-tools")
-            })
-        {
-            crate::preferences::project(service, &service.now(), false);
+        let setup = &before.setup;
+        if let Some(ahead) = crate::preferences::go_ahead(service, setup, setup, again)? {
+            ahead.stay();
         }
         if from_folder {
             set_local(places, "build", None)?;
@@ -418,6 +440,14 @@ pub(crate) fn change_with(
         }
     }
     let named = named_files(&before.profile, changes);
+    // It may not start, so it comes before the profile.
+    let ahead = crate::preferences::go_ahead(service, &before.setup, &after, again)?;
+    if ahead.is_some()
+        && let Agreed::Window(window) = agreed
+    {
+        // That can take minutes. What somebody has edited by hand meanwhile is no click.
+        automatic = crate::automatic::begin(service, Some(window.clone()));
+    }
     // This runs on a blocking writer thread. Hold the list lock until the new setup is visible
     // so a background refresh cannot put an older list back after the helper acknowledges it.
     let _carrying = if before.setup.keep.files != after.keep.files {
@@ -433,6 +463,9 @@ pub(crate) fn change_with(
         profile.save()?;
         None
     };
+    if let Some(ahead) = ahead {
+        ahead.stay();
+    }
     copies.stay();
     photos.carry_out(places)?;
     let named_now = named_files(&profile, changes);

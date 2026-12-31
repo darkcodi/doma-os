@@ -85,6 +85,7 @@ pub enum Now {
 pub struct Service {
     pub(crate) printers: crate::printers::Printers,
     pub(crate) app_settings: std::sync::OnceLock<doma_build_server::State>,
+    pub(crate) first_start: crate::first_start::FirstStart,
     pub places: Places,
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::answers`].
@@ -269,6 +270,7 @@ impl Service {
         let (tell, news) = Teller::new();
         let service = Service {
             app_settings: std::sync::OnceLock::new(),
+            first_start: crate::first_start::FirstStart::default(),
             places,
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),
@@ -650,12 +652,8 @@ impl Writer<'_> {
             }) {
                 service.printers.changed.notify_one();
             }
-            if keys
-                .iter()
-                .any(|key| matches!(key.as_str(), "profile" | "build-server" | "build-tools"))
-            {
-                crate::preferences::project(service, &now, false);
-            }
+            let before = last.as_ref().map(|last| &last.setup);
+            crate::preferences::project(service, before, &now, false);
             service.apps.wish_changed(&keys);
             service.flathub.wish_changed(&keys);
             if keys.iter().any(|key| {

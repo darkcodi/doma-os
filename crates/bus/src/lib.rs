@@ -36,6 +36,8 @@ pub enum Error {
     /// A program Doma needs isn't running.
     Unavailable(String),
     Failed(String),
+    /// The owner stopped it. Nothing has changed, and nothing went wrong.
+    Cancelled(String),
 }
 
 impl Error {
