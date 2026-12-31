@@ -30,6 +30,10 @@ const PROFILE: i32 = 4003;
 const TYPED: i32 = 4004;
 const LIAR: i32 = 4005;
 const STRANGER: i32 = 4006;
+/// The real profile service, started by systemd for a program that had left it one of its own connections.
+const UNPROVEN: i32 = 4007;
+/// The one that runs the services of the owner.
+const SYSTEMD: i32 = 3999;
 
 /// The desktop with everybody who could ask.
 fn programs(bin: &Path) -> Vec<Made<'static>> {
@@ -44,8 +48,18 @@ fn programs(bin: &Path) -> Vec<Made<'static>> {
         unit,
         ..Made::default()
     };
+    let service = |pid, file, words, unit| Made {
+        parent: SYSTEMD,
+        ..store(pid, file, words, unit)
+    };
     all.extend([
         store(
+            SYSTEMD,
+            "/nix/store/s/lib/systemd/systemd",
+            &["systemd", "--user"],
+            "user-1000.slice/user@1000.service/init.scope",
+        ),
+        service(
             BALLOONS,
             "/nix/store/x-doma/bin/doma-notifications",
             &["doma-notifications"],
@@ -70,8 +84,14 @@ fn programs(bin: &Path) -> Vec<Made<'static>> {
                 "x.scope",
             )
         },
-        store(
+        service(
             PROFILE,
+            "/nix/store/x-doma/bin/doma-profile-service",
+            &["doma-profile-service"],
+            "user@1000.service/session.slice/doma-profile-service.service",
+        ),
+        service(
+            UNPROVEN,
             "/nix/store/x-doma/bin/doma-profile-service",
             &["doma-profile-service"],
             "user@1000.service/session.slice/doma-profile-service.service",
@@ -162,10 +182,13 @@ impl Computer {
             let who = who.clone();
             Arc::new(move |_, _| {
                 let reader = Reader::new(proc.clone(), vec![bin.clone()]);
-                let chain = reader.of_pid(who.load(Ordering::SeqCst));
+                let who = who.load(Ordering::SeqCst);
+                let chain = reader.of_pid(who);
+                // The guard would say so.
+                let is_proven = who != UNPROVEN;
                 Box::pin(async move {
                     let held = doma_who::hold(std::process::id() as i32)?;
-                    Some(Caller::of(&chain?, held))
+                    Some(Caller::of(&chain?, held, is_proven))
                 })
             })
         };
@@ -296,7 +319,7 @@ async fn a_program_that_says_allow_leads_to_a_question() {
 async fn a_program_can_neither_hide_the_news_nor_say_that_doma_wrote_something() {
     let computer = Computer::start().await;
     fs::write(computer.at(".bashrc"), "more evil\n").unwrap();
-    for liar in [CLAUDE, LIAR] {
+    for liar in [CLAUDE, LIAR, UNPROVEN] {
         computer.is(liar);
         let news = computer.news().await.unwrap();
         denied(computer.asker.told(news.ids).await);

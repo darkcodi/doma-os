@@ -6,6 +6,7 @@ use crate::kept::State;
 use crate::look::Below;
 use crate::words;
 use doma_bus::{Error, STARTS};
+use doma_guard::proof::Bus;
 use doma_guard::{Answer, By, Entry, Guard, Kind, Question};
 use doma_who::{Chain, Reader};
 use std::collections::BTreeSet;
@@ -29,13 +30,15 @@ const MOST: usize = 5000;
 
 /// The windows where a click is about this list.
 const WINDOWS: [&str; 2] = ["doma-notifications", "doma-settings"];
-/// What writes files into the home folder because the owner has asked for it.
+/// What writes files into the home folder because the owner has asked for it. One that the session starts, such as a window, is known by that.
+/// One that systemd starts has to call `doma_guard::prove(&connection, Bus::System)` before `declare`, on the connection that it uses for it,
+/// and runs in a unit of its own name (`doma_who::Chain::service_of_doma`).
 const WRITERS: [&str; 3] = ["doma-profile-service", "doma-settings", "doma-notepad"];
 
 /// Whoever has sent a message.
 pub struct Caller {
     pub user: u32,
-    /// A click in this part of Doma's desktop, such as `doma-settings`.
+    /// A real part of Doma's desktop, such as `doma-settings`, or a service of it that has proven this connection to be its own.
     pub part: Option<String>,
     /// The owner has typed `doma-starts` in a terminal.
     pub typed: bool,
@@ -53,16 +56,21 @@ pub fn judge() -> Judge {
     Arc::new(|bus, sender| {
         Box::pin(async move {
             let (chain, held) = doma_guard::caller(&bus, &Reader::default(), &sender).await?;
-            Some(Caller::of(&chain, held))
+            // systemd starts the balloons and the profile service. Their names alone prove nothing.
+            let is_proven = chain.service_of_doma().is_some()
+                && doma_guard::is_proven(&bus, Bus::System, &sender).await;
+            Some(Caller::of(&chain, held, is_proven))
         })
     })
 }
 
 impl Caller {
-    pub fn of(chain: &Chain, held: OwnedFd) -> Caller {
+    /// `is_proven`: if this is a service of Doma, then the connection is really its own.
+    pub fn of(chain: &Chain, held: OwnedFd, is_proven: bool) -> Caller {
+        let service = chain.service_of_doma().filter(|_| is_proven);
         Caller {
             user: chain.first().user,
-            part: chain.part_of_doma().map(Into::into),
+            part: chain.part_of_doma().or(service).map(Into::into),
             typed: chain.typed_part_of_doma() == Some("doma-starts"),
             by: By::of(chain),
             held,
