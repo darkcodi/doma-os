@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// The bus goes along with them, and the kernel takes only so many files at once.
 const MOST: usize = 12;
 /// Larger than any that somebody has. The service has room for a few of these and not for more.
-pub const LONGEST: u64 = 8 << 20;
+pub const LONGEST: u64 = 4 << 20;
 
 /// `~/.local/share/keyrings/v1`
 pub fn folder() -> Option<PathBuf> {
@@ -43,7 +43,10 @@ fn paths(folder: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = files
         .filter(|path| path.extension().is_some_and(|kind| kind == "keyring"))
         .collect();
-    files.sort();
+    // oo7 has made these two by itself, and there is only room for a few.
+    let is_other =
+        |path: &PathBuf| !path.ends_with("login.keyring") && !path.ends_with("default.keyring");
+    files.sort_by_key(|path| (is_other(path), path.clone()));
     files
 }
 
@@ -160,5 +163,14 @@ mod tests {
             .status();
         assert!(made.unwrap().success());
         assert_eq!(files(home.path()).len(), 1);
+
+        // Those that oo7 makes by itself come first, whatever else somebody has put there.
+        for number in 0..20 {
+            fs::write(at(&format!("a-{number}.keyring")), "junk").unwrap();
+        }
+        let mut first = files(home.path()).remove(0);
+        let mut text = String::new();
+        first.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "x");
     }
 }

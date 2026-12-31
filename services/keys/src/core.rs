@@ -675,9 +675,9 @@ impl Core for Service {
         if !Service::wait_open(self, true, SIGNS_IN) {
             return;
         }
-        let password = self.password();
         {
             let mut inside = self.inside();
+            let password = inside.password.take();
             let saved = inside.saved.as_mut();
             if let Some(Err(e)) = saved.map(|saved| saved.take_old(files, password.as_ref())) {
                 tracing::warn!("What oo7 has can't be taken over: {e}");

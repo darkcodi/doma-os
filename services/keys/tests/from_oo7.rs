@@ -6,6 +6,7 @@ use common::*;
 use doma_guard::Answer;
 use doma_keys::*;
 use doma_keys_service::saved::to_bytes;
+use doma_keys_service::service::{Service, Typer};
 use oo7::file::UnlockedKeyring;
 use std::path::Path;
 
@@ -178,4 +179,39 @@ fn an_app_that_saves_all_the_time_leaves_no_line_and_nothing_behind() {
     let log: Vec<&str> = log.iter().map(|line| line.program.as_str()).collect();
     assert_eq!(log, ["Changed"]);
     assert!(core.apps().unwrap()[0].row.used.is_none());
+}
+
+/// The update arrives in the middle of a session, and nobody signs in for days. Whoever unlocks the screen has typed the same password.
+#[test]
+fn unlocking_the_screen_opens_what_oo7_had_as_well() {
+    let home = tempfile::tempdir().unwrap();
+    let file = ring(home.path(), "amber", &[("chromium", SECRET)]);
+    let hints = |service: &std::sync::Arc<Service>| {
+        let hints = ask(service, Role::Window, Request::ToLookAt).unwrap();
+        let Reply::Hints(hints) = hints else {
+            panic!("{hints:?}")
+        };
+        hints.iter().any(|hint| hint.about == About::OldPasswords)
+    };
+    let computer = Pc::new();
+    let service = computer.service();
+    // The desk was here first.
+    std::thread::scope(|scope| {
+        scope.spawn(|| core(&service).take_old(file.clone()));
+        assert_eq!(service.unlock(Typer::Screen, b"amber"), State::Open);
+    });
+    assert!(!core(&service).old_waits() && !hints(&service));
+    assert_eq!(of(core(&service), "chromium").as_deref(), Some(SECRET));
+
+    // This one came when no password was at hand any more.
+    let file = ring(home.path(), "amber", &[("doma-mail", "t")]);
+    core(&service).take_old(Vec::new());
+    core(&service).take_old(file);
+    assert!(core(&service).old_waits() && hints(&service));
+    service.lock();
+    assert_eq!(service.unlock(Typer::Window, b"wrong"), State::Locked);
+    assert!(core(&service).old_waits());
+    assert_eq!(service.unlock(Typer::Window, b"amber"), State::Open);
+    assert!(!core(&service).old_waits() && !hints(&service));
+    assert_eq!(of(core(&service), "doma-mail").as_deref(), Some("t"));
 }
