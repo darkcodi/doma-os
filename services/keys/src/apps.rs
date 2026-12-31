@@ -646,9 +646,15 @@ impl Service {
             "dh-ietf1024-sha256-aes128-cbc-pkcs7" => {
                 let broken = |e: &dyn std::fmt::Display| Error::NoSession(e.to_string());
                 let theirs = Key::try_from(input).map_err(|e| broken(&e))?;
-                if !(1..=LARGEST_NUMBER).contains(&theirs.as_ref().len()) {
+                // libsecret writes a zero in front of every second one, so that nobody takes the number for a negative one.
+                let mut number = theirs.as_ref();
+                while let [0, rest @ ..] = number {
+                    number = rest;
+                }
+                if !(1..=LARGEST_NUMBER).contains(&number.len()) {
                     return Err(broken(&"That is no number for a key."));
                 }
+                let theirs = Key::new(number.to_vec());
                 let ours = Key::generate_private_key().map_err(|e| broken(&e))?;
                 let public = Key::generate_public_key(&ours).map_err(|e| broken(&e))?;
                 let key = Key::generate_aes_key(&ours, &theirs).map_err(|e| broken(&e))?;
