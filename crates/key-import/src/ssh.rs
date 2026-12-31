@@ -281,8 +281,8 @@ fn unlock(
     rounds: u32,
     sealed: &mut [u8],
 ) -> Result<(), Unread> {
-    use aes::Aes256;
-    use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
+    use aws_lc_rs::cipher::{AES_256, DecryptingKey, DecryptionContext, UnboundCipherKey};
+    use aws_lc_rs::iv::FixedLength;
     // Each round takes some milliseconds. OpenSSH does 24, and a file could ask for days.
     if rounds == 0 || rounds > 2_000 || !sealed.len().is_multiple_of(16) {
         return Err(Unread::NoKey);
@@ -296,36 +296,19 @@ fn unlock(
     )
     .map_err(|_| Unread::NoKey)?;
     let (key, start) = derived.split_at(32);
-    let aes = Aes256::new_from_slice(key).map_err(|_| Unread::NoKey)?;
-    match cipher {
-        b"aes256-ctr" => {
-            let start = start.try_into().map_err(|_| Unread::NoKey)?;
-            let mut counter = u128::from_be_bytes(start);
-            for block in sealed.chunks_mut(16) {
-                let mut mask = aes::Block::from(counter.to_be_bytes());
-                aes.encrypt_block(&mut mask);
-                block
-                    .iter_mut()
-                    .zip(mask)
-                    .for_each(|(byte, mask)| *byte ^= mask);
-                counter = counter.wrapping_add(1);
-            }
-        }
+    let damaged = |_| Unread::NoKey;
+    let key = UnboundCipherKey::new(&AES_256, key).map_err(damaged)?;
+    let key = match cipher {
+        b"aes256-ctr" => DecryptingKey::ctr(key),
         // Until OpenSSH 7.6.
-        b"aes256-cbc" => {
-            let mut before: [u8; 16] = start.try_into().map_err(|_| Unread::NoKey)?;
-            for block in sealed.chunks_mut(16) {
-                let own: [u8; 16] = (&*block).try_into().map_err(|_| Unread::NoKey)?;
-                let mut open = aes::Block::from(own);
-                aes.decrypt_block(&mut open);
-                for (byte, (open, before)) in block.iter_mut().zip(open.iter().zip(before)) {
-                    *byte = open ^ before;
-                }
-                before = own;
-            }
-        }
+        b"aes256-cbc" => DecryptingKey::cbc(key),
         _ => return Err(Unread::OldForm),
-    }
+    };
+    let start: [u8; 16] = start.try_into().map_err(|_| Unread::NoKey)?;
+    let start = DecryptionContext::Iv128(FixedLength::from(start));
+    key.map_err(damaged)?
+        .decrypt(sealed, start)
+        .map_err(damaged)?;
     Ok(())
 }
 

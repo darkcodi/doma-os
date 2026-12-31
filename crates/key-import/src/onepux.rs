@@ -7,7 +7,7 @@
 use crate::found::{Found, short};
 use crate::ssh::ssh_key;
 use crate::{Import, Source};
-use doma_keys::{Kind, field};
+use doma_keys::{Kind, NewEntry, field};
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -208,11 +208,12 @@ struct Place<'a> {
 fn read(item: &Item, place: &Place, shown: &str, import: &mut Import) {
     let (kind, was) = kind(&item.category_uuid);
     let is_token = kind == Kind::Token;
-    // The number of an item counts only in its vault.
-    let from = match place.number {
-        "" => format!("1password:{}", item.uuid),
-        vault => format!("1password:{vault}/{}", item.uuid),
-    };
+    // 1Password promises that a number is there once in a vault, and says nothing about two of them.
+    let mut from = format!("1password:{}", item.uuid);
+    let is_taken = |entry: &NewEntry| entry.plain(field::FROM) == from;
+    if import.entries.iter().any(is_taken) {
+        from = format!("1password:{}/{}", place.number, item.uuid);
+    }
     let mut found = Found::new(kind, from);
     (found.made, found.changed) = (item.created_at, item.updated_at);
     let (details, overview) = (&item.details, &item.overview);
@@ -753,10 +754,7 @@ mod tests {
                 .contains("OPENSSH PRIVATE KEY")
         );
         assert!(get("PC", "from").unwrap().starts_with("ssh:SHA256:"));
-        assert_eq!(
-            get("Me", "from").as_deref(),
-            Some("1password:rr3lr6c2opoggvrete23q72ahi/uuid-004-Me")
-        );
+        assert_eq!(get("Me", "from").as_deref(), Some("1password:uuid-004-Me"));
         assert_eq!(
             import.left_out,
             [
@@ -765,6 +763,18 @@ mod tests {
                 "Broken can't be read.",
             ]
         );
+    }
+
+    #[test]
+    fn the_same_number_twice_is_still_two_entries() {
+        let twice = [
+            item("001", "One", json!({"password": "a"})),
+            item("001", "One", json!({"password": "b"})),
+        ];
+        let import = onepux(packed(&twice)).unwrap();
+        let from = |at: usize| import.entries[at].plain(super::field::FROM).to_owned();
+        assert_eq!(from(0), "1password:uuid-001-One");
+        assert_eq!(from(1), "1password:rr3lr6c2opoggvrete23q72ahi/uuid-001-One");
     }
 
     #[test]
