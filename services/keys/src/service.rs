@@ -159,7 +159,7 @@ pub struct Service {
     pub(crate) covers: Notify,
     /// For `lock.rs`: connections to the session bus.
     buses: UnboundedSender<OwnedFd>,
-    /// How often the entries were opened.
+    /// How often somebody has signed in or opened it.
     opened: AtomicU64,
     me: Weak<Service>,
 }
@@ -391,6 +391,9 @@ impl Service {
 
     /// Somebody has signed in with this password, and PAM says that it is right. Takes about half a second.
     pub fn signed_in(&self, trying: Trying, password: &[u8]) -> State {
+        // The session for it is on its way, also if everything was still open from the one before.
+        self.opened.fetch_add(1, Ordering::Relaxed);
+        self.news.notify_one();
         if let Ok(text) = std::str::from_utf8(password) {
             self.inside().password = Some(Secret::new(text));
             let service = self.me();

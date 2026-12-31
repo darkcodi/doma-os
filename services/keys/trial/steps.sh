@@ -35,6 +35,8 @@ sign_out() {
   systemctl restart greetd
   loginctl terminate-user amber 2>/dev/null
   until ! loginctl list-sessions --no-legend | grep -q ' amber '; do sleep 0.1; done
+  # It waits for 3 seconds, in case the next session is on its way.
+  sleep 4
 }
 state() { as ask status; }
 # The service does something else than it should.
@@ -77,6 +79,12 @@ first() {
   echo "the switch ended with $?"
   is "the switch has replaced it" yes "$([ "$before" != "$(systemctl show -P MainPID doma-keys)" ] && echo yes)"
   is "it is open after a switch" "Open apps" "$(state)"
+  # Somebody signs out and in again within a second, while it is still open.
+  rm -f /run/trial/password
+  loginctl terminate-user amber
+  sign_in amber
+  sleep 8
+  is "the end of the session before closes nothing" "Open apps" "$(state)"
 
   say "logind says that the screen is locked"
   session=$(loginctl list-sessions --no-legend | gawk '$3 == "amber" && $5 != "manager" {print $1; exit}')
@@ -102,8 +110,6 @@ first() {
 
   say "the sign-out"
   sign_out
-  # It waits for 3 seconds, in case the next session is on its way.
-  sleep 5
   is "nothing stays open" "Locked no-apps" "$(state)"
   is "nothing is on the shelf" 0 "$(systemctl show -P NFileDescriptorStore doma-keys)"
   systemctl restart doma-keys

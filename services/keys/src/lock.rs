@@ -154,9 +154,13 @@ pub async fn watch_logind(service: Arc<Service>, bus: Connection) -> zbus::Resul
             // Somebody has opened it, or the desk is gone.
             () = service.news.notified() => {}
             () = is_over => {
-                service.signed_out();
+                // Its session can have come in this very moment.
+                own = sessions(&bus, owner).await?;
+                if own.is_empty() && service.times_opened() == opened {
+                    service.signed_out();
+                    had_session = false;
+                }
                 until = None;
-                had_session = false;
                 continue;
             }
             () = bus.closed() => return Err(zbus::Error::InputOutput(
