@@ -124,7 +124,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 | `doma keys move gh`, `move cargo`, `move .env` | Moves tokens and keys out of their files, and says what it changes. `--back` puts them back, and `--dry-run` changes nothing | As `add`. The way back always |
 | `doma keys unlock`, `doma keys lock` | Opens it with your password, also over SSH, and closes it | |
 
-**What `run` is good for:** no value lies in a file, and none stands in what an agent reads and keeps. Where the output goes into a pipe or a file, each value in it is *<hidden by Doma Keys>*. Values with fewer than 6 letters aren't hidden, and a program that writes one in another way, such as in Base64, shows it. **It doesn't keep values away from the program that it starts,** or from others of yours that look into it.
+**What `run` is good for:** no value lies in a file, and none stands in what an agent reads and keeps. If the command crashes, systemd hears nothing of it, because it would write all values into the journal. `ulimit -c unlimited` inside of the command brings that back. Where the output goes into a pipe or a file, each value in it is *<hidden by Doma Keys>*. Values with fewer than 6 letters aren't hidden, and a program that writes one in another way, such as in Base64, shows it. **It doesn't keep values away from the program that it starts,** or from others of yours that look into it.
 
 **A `.env` after a move** has a line such as `DATABASE_URL=doma://shop/DATABASE_URL`. Libraries that read such files leave a value alone that is in the environment already, so `doma keys run` in front of the command is all that changes. Docker Compose with `env_file` reads the line as it is.
 
