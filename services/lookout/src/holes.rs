@@ -323,7 +323,11 @@ pub fn balloon(items: &[Item]) -> Balloon {
 
 /// What the buttons lead to: `copy/` and `ignore/`, each with the holes that the balloon was about. `copy/` alone is about all.
 pub fn open(what: &str) -> Result<(), String> {
-    let places = Places::from_environment()?;
+    let places = Places {
+        // The look has left them out already. Whoever has clicked pastes in a moment, so nobody else is asked first.
+        closed: |_| Vec::new(),
+        ..Places::from_environment()?
+    };
     match what.split_once('/') {
         Some(("copy", ids)) => {
             let list = places.copy().read()?;
