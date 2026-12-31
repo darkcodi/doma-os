@@ -4,7 +4,7 @@
 //! it shows to nobody: its own key, whom it trusts, the key of the vault, and what it has seen last. They are in a [`Drawer`], and whoever
 //! makes that one seals them.
 
-use crate::disk::{io, json, make_folder, read, write, write_all};
+use crate::disk::{finish, io, json, make_folder, read, write, write_all};
 use crate::entry::{Entry, Stamp};
 use crate::keys::{Current, OwnKeys, Removing, SIGNED_AS, Written};
 use crate::seal::{is_newer, random};
@@ -140,6 +140,8 @@ impl Vault {
 
     /// The vault as it is on the disk. Finishes what a power cut has interrupted.
     pub fn open(folder: &Path, own: Arc<dyn Drawer>, computer: &str) -> Result<Vault> {
+        // Whatever is wrong with the disk, what is there still opens.
+        let _ = finish(folder, ENTRIES, is_entry);
         let keys = own.read(OWN_KEYS).map_err(own_failed)?;
         let keys = keys.ok_or(Error::Damaged)?;
         let keys: OwnKeys = serde_json::from_slice(&keys).map_err(|_| Error::Damaged)?;
@@ -179,6 +181,7 @@ impl Vault {
         recovery: &RecoveryKey,
         now: u64,
     ) -> Result<Vault> {
+        let _ = finish(folder, ENTRIES, is_entry);
         let mut files = Files::new();
         for path in [crate::set::KEYS, KEY] {
             files.insert(path.into(), read(&folder.join(path))?);

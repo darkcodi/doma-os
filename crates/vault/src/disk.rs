@@ -40,35 +40,105 @@ pub fn write(path: &Path, content: &[u8]) -> Result<()> {
     folder.sync_all().map_err(io(path))
 }
 
-/// The same for many files. The disk is asked once and not for each of them, which takes seconds with a few hundred.
+/// The same for many files, and **a power cut leaves all of them or none.** The disk is asked once and not for each of them, which takes
+/// seconds with a few hundred.
 pub fn write_all<'a>(
     folder: &Path,
     files: impl Iterator<Item = (&'a String, &'a Vec<u8>)> + Clone,
 ) -> Result<()> {
-    if files.clone().next().is_none() {
-        return Ok(());
+    let mut some = files.clone();
+    match (some.next(), some.next()) {
+        (None, _) => return Ok(()),
+        (Some((path, content)), None) => return write(&folder.join(path), content),
+        _ => {}
     }
-    for (path, content) in files.clone() {
-        let beside = beside(&folder.join(path))?;
-        std::fs::write(&beside, content).map_err(io(&beside))?;
+    let names = || files.clone().map(|(path, _)| path.as_str());
+    let prepare = || -> Result<()> {
+        for (path, content) in files.clone() {
+            let beside = beside(&folder.join(path))?;
+            std::fs::write(&beside, content).map_err(io(&beside))?;
+        }
+        sync(folder)?;
+        let list: Vec<&str> = names().collect();
+        write(&folder.join(ON_THEIR_WAY), list.join("\n").as_bytes())
+    };
+    if let Err(error) = prepare() {
+        // The disk is full, for example, and nobody would ever take these away.
+        for path in names() {
+            let _ = beside(&folder.join(path)).map(std::fs::remove_file);
+        }
+        return Err(error);
     }
-    let disk = std::fs::File::open(folder).map_err(io(folder))?;
-    rustix::fs::syncfs(&disk).map_err(|e| io(folder)(e.into()))?;
-    for (path, _) in files {
+    let done = into_place(folder, names());
+    // Also if it hasn't worked. What somebody writes later must not get lost to what waits here.
+    done.and(arrived(folder))
+}
+
+/// The names of files that are whole on the disk, but not all of them in their places yet.
+const ON_THEIR_WAY: &str = ".on-their-way";
+
+fn into_place<'a>(folder: &Path, names: impl Iterator<Item = &'a str>) -> Result<()> {
+    for path in names {
         let path = folder.join(path);
+        let beside = beside(&path)?;
         step().map_err(io(&path))?;
-        std::fs::rename(beside(&path)?, &path).map_err(io(&path))?;
+        std::fs::rename(&beside, &path).map_err(io(&path))?;
     }
     // The new names.
+    sync(folder)
+}
+
+fn arrived(folder: &Path) -> Result<()> {
+    let list = folder.join(ON_THEIR_WAY);
+    step().map_err(io(&list))?;
+    std::fs::remove_file(&list).map_err(io(&list))?;
+    let folder = std::fs::File::open(folder).map_err(io(folder))?;
+    folder.sync_all().map_err(io(&list))
+}
+
+fn sync(folder: &Path) -> Result<()> {
+    let disk = std::fs::File::open(folder).map_err(io(folder))?;
     rustix::fs::syncfs(&disk).map_err(|e| io(folder)(e.into()))
 }
+
+/// After a power cut: what [`write_all`] was putting into its place gets there, and what is only half written goes away. The files are in the
+/// folders in `inside`.
+pub fn finish(folder: &Path, inside: &str, is_one: impl Fn(&str) -> bool) -> Result<()> {
+    match std::fs::read_to_string(folder.join(ON_THEIR_WAY)) {
+        Ok(list) => {
+            let waits = |path: &&str| {
+                let beside = beside(&folder.join(path));
+                is_one(path) && beside.is_ok_and(|beside| beside.exists())
+            };
+            into_place(folder, list.lines().filter(waits))?;
+            arrived(folder)?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(io(folder)(error)),
+    }
+    let folders = std::fs::read_dir(folder.join(inside)).into_iter().flatten();
+    let files = folders
+        .flatten()
+        .flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten());
+    for file in files.flatten() {
+        let name = file.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') && name.ends_with(NEW) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+    Ok(())
+}
+
+/// How the names of files end that aren't in their places yet.
+const NEW: &str = ".new";
 
 fn beside(path: &Path) -> Result<PathBuf> {
     let folder = path.parent().unwrap_or(Path::new("/"));
     make_folder(folder)?;
     let mut name = std::ffi::OsString::from(".");
     name.push(path.file_name().unwrap_or_default());
-    name.push(".new");
+    name.push(NEW);
     Ok(folder.join(name))
 }
 
