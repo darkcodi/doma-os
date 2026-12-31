@@ -759,7 +759,10 @@ impl Core for Service {
 
     fn old_waits(&self) -> bool {
         let inside = self.inside();
-        inside.saved.as_ref().is_none_or(|saved| saved.old.waits())
+        inside
+            .saved
+            .as_ref()
+            .is_none_or(crate::saved::Saved::can_have_more)
     }
 
     fn is_locked_for(&self, by: &Asker, id: Option<&Id>, what: &Use) {

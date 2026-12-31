@@ -38,6 +38,8 @@ pub struct Saved {
     most: usize,
     /// So many files don't open.
     unreadable: u32,
+    /// One of them is from a newer Doma, before the owner went back in History.
+    has_newer: bool,
     pub(crate) old: Old,
 }
 
@@ -91,6 +93,7 @@ impl Saved {
             sizes: BTreeMap::new(),
             most: MOST_BYTES,
             unreadable: 0,
+            has_newer: false,
             old,
         };
         for file in fs::read_dir(&place)? {
@@ -106,6 +109,8 @@ impl Saved {
                 Err(why) => {
                     tracing::warn!("The password {id} of an app doesn't open: {why}");
                     saved.unreadable += 1;
+                    let file = fs::read(saved.path(&id));
+                    saved.has_newer |= file.is_ok_and(|file| doma_vault::is_newer(&file));
                 }
             }
         }
@@ -181,6 +186,12 @@ impl Saved {
     }
 
     // ---- What is there ----
+
+    /// Whether something that somebody looks for can be here all the same: in a file of oo7 that waits for its password, or in one that only a
+    /// newer Doma can read. An app that hears that there is nothing would make a new key, and the one before opens all that it has.
+    pub fn can_have_more(&self) -> bool {
+        self.has_newer || self.old.waits()
+    }
 
     /// All of them, also deleted ones. `used` is for whoever writes that down.
     pub fn details(&self) -> Vec<Details> {
@@ -445,6 +456,22 @@ pub(crate) mod tests {
         assert!(saved.ignore(&hint).unwrap());
         assert!(open().hints().is_empty());
         assert!(place(second.as_str()).exists(), "it stays as it is");
+    }
+
+    #[test]
+    fn what_a_newer_doma_has_saved_isnt_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let open = || Saved::open(folder.path(), key(), "pc").unwrap();
+        let id = open().add(mail("sesame")).unwrap();
+        let file = folder.path().join(format!("apps/{id}"));
+        fs::write(&file, "damaged").unwrap();
+        assert!(!open().can_have_more());
+        fs::write(&file, "DOMA KEYS 2\nof next year").unwrap();
+        let saved = open();
+        assert!(saved.can_have_more() && saved.details().is_empty());
+        let about = About::Unreadable(1);
+        assert_eq!(saved.hints(), [Hint { id: None, about }]);
+        assert_eq!(fs::read(&file).unwrap(), b"DOMA KEYS 2\nof next year");
     }
 
     #[test]
