@@ -33,6 +33,7 @@ doma-addon-signing = { path = "../../crates/addon-signing" }
 doma-guard.workspace = true
 doma-keys = { workspace = true, features = ["fake"] }
 doma-keys-service = { path = "../keys" }
+doma-log.workspace = true
 doma-screens.workspace = true
 doma-who.workspace = true
 rustix.workspace = true

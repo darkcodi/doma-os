@@ -254,7 +254,13 @@ impl Timeline {
             }
             Action::Go => {
                 if let Some(at) = self.picked_at().filter(|_| self.can_go()) {
-                    self.go(at, &mut asks);
+                    match self.leaves_keys(at) {
+                        true => {
+                            let text = "That version has no Doma Keys, or it is turned off there.";
+                            self.alert = Some(Alert::without_keys(text, "Go anyway"));
+                        }
+                        false => self.go(at, &mut asks),
+                    }
                 }
             }
             Action::Stop => {
@@ -507,6 +513,15 @@ impl Timeline {
         }
     }
 
+    fn leaves_keys(&self, at: usize) -> bool {
+        let facts = self
+            .versions()
+            .get(at)
+            .and_then(|version| self.facts.get(&version.id));
+        let visit = facts.and_then(|facts| facts.visit.as_ref());
+        visit.is_some_and(|visit| visit.as_ref().is_ok_and(|visit| visit.leaves_doma_keys))
+    }
+
     fn go(&mut self, at: usize, asks: &mut Vec<Ask>) {
         if self.travelling() || !self.reachable() {
             return;
@@ -616,6 +631,15 @@ impl Timeline {
                 let page = vec!["doma:settings/storage".into()];
                 asks.push(self.service.call(Call::OpenApp("settings", page)));
                 self.stay(asks);
+            }
+            Choice::PutKeysBack => {
+                asks.push(self.service.call(alert::put_keys_back()));
+                self.stay(asks);
+            }
+            Choice::WithoutKeys => {
+                if let Some(at) = self.picked_at().filter(|_| self.can_go()) {
+                    self.go(at, asks);
+                }
             }
             Choice::Nothing => self.stay(asks),
             Choice::GetChanges

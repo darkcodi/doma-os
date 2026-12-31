@@ -44,12 +44,27 @@ enum Call {
     CheckHardware,
     ReadDrive,
     GitKey,
-    Versions { address: String },
-    ReadVersion { address: String, version: String },
+    Versions {
+        address: String,
+        words: Option<Hidden>,
+    },
+    Keys {
+        words: Hidden,
+    },
+    ReadVersion {
+        address: String,
+        version: String,
+    },
     Verify(Wanted),
-    TryRecoveryKey { wanted: Wanted, key: Hidden },
+    TryRecoveryKey {
+        wanted: Wanted,
+        key: Hidden,
+    },
     Disks,
-    Plan { disk: Disk, encrypted: bool },
+    Plan {
+        disk: Disk,
+        encrypted: bool,
+    },
     Install(Box<SentOrder>),
     Restart,
 }
@@ -85,6 +100,7 @@ struct SentOrder {
     passphrase: Option<Hidden>,
     recovery_key: Option<Hidden>,
     push: bool,
+    keys: Option<Hidden>,
 }
 
 impl SentOrder {
@@ -98,6 +114,7 @@ impl SentOrder {
             passphrase: order.passphrase.as_ref().map(Hidden::of),
             recovery_key: order.recovery_key.as_ref().map(Hidden::of),
             push: order.push,
+            keys: order.keys.as_ref().map(Hidden::of),
         }
     }
     fn open(self) -> Order {
@@ -112,6 +129,7 @@ impl SentOrder {
             passphrase: self.passphrase.map(Hidden::open),
             recovery_key: self.recovery_key.map(Hidden::open),
             push: self.push,
+            keys: self.keys.map(Hidden::open),
             confirmed: Confirmed::in_the_window(),
         }
     }
@@ -331,13 +349,23 @@ impl Engine for Remote {
     fn git_key(&self, job: &Job) -> Result<String, Trouble> {
         self.call(Call::GitKey, job)
     }
-    fn versions(&self, address: &str, job: &Job) -> Result<Vec<Version>, Trouble> {
+    fn versions(
+        &self,
+        address: &str,
+        words: Option<&Secret>,
+        job: &Job,
+    ) -> Result<Vec<Version>, Trouble> {
         self.call(
             Call::Versions {
                 address: address.into(),
+                words: words.map(Hidden::of),
             },
             job,
         )
+    }
+    fn keys(&self, words: &Secret, job: &Job) -> Result<Option<KeysThere>, Trouble> {
+        let words = Hidden::of(words);
+        self.call(Call::Keys { words }, job)
     }
     fn read_version(&self, address: &str, version: &str, job: &Job) -> Result<Offer, Trouble> {
         self.call(
@@ -430,7 +458,11 @@ fn perform(engine: &dyn Engine, call: Call, job: &Job) -> Result<Value, Trouble>
         Call::CheckHardware => json(engine.check_hardware(job)?),
         Call::ReadDrive => json(engine.read_drive(job)?),
         Call::GitKey => json(engine.git_key(job)?),
-        Call::Versions { address } => json(engine.versions(&address, job)?),
+        Call::Versions { address, words } => {
+            let words = words.map(Hidden::open);
+            json(engine.versions(&address, words.as_ref(), job)?)
+        }
+        Call::Keys { words } => json(engine.keys(&words.open(), job)?),
         Call::ReadVersion { address, version } => {
             json(engine.read_version(&address, &version, job)?)
         }

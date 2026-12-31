@@ -175,9 +175,23 @@ fn from_references(
     Ok(found)
 }
 
+/// If the command crashes, systemd writes its whole environment into the journal, and every program of the owner can read that. With a limit of 0
+/// it does that, too. With 1, the kernel doesn't tell it. Whoever wants to look into a crash can raise it again with `ulimit -c`.
+fn crashes_quietly() {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let limit = Rlimit {
+        current: Some(1),
+        ..getrlimit(Resource::Core)
+    };
+    if let Err(error) = setrlimit(Resource::Core, limit) {
+        tracing::debug!("a crash would show the values: {error}");
+    }
+}
+
 /// Runs it and gives back how it ended. Somebody at a terminal gets the command itself, with its colors and questions. Where the output
 /// goes to a program or a file, the values in it are hidden.
 pub fn run(mut command: Command, values: &Values) -> io::Result<i32> {
+    crashes_quietly();
     command.envs(values.iter().map(|(name, value)| (name, value.reveal())));
     let (out, err) = (io::stdout(), io::stderr());
     let (hide_out, hide_err) = (!out.is_terminal(), !err.is_terminal());

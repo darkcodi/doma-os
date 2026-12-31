@@ -147,8 +147,21 @@ When a program wants to run something as root, a window asks first. What you typ
 - **The command stands there word for word.** If it isn't a program of the system, it has its whole path. If the program has set something that changes the command, a line **With** says it.
 - **Once** is chosen at the beginning. **Everything it starts, for 15 minutes** is for the program in the bold sentence, and ends early when that program ends.
 - **`Return` allows it,** `Esc` and the × don't. After 5 minutes the window closes by itself, and that is a no. It also closes when the program that asked is gone.
-- **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again.
+- **One question at a time.** The next one comes when this one is answered, and what the first answer allows isn't asked again. If more of them wait, the window says how many.
 - **A key from Doma Keys, a project that starts something and a key in a commit** ask in a window of the same kind.
+
+### A program that wants a key
+
+When a program such as Claude Code wants to use something from [Doma Keys](DOMA_KEYS.md#git-gh-and-ssh), the same kind of window asks.
+
+<img src="images/security-options/key-question.png" width="438" alt="The window Key for GitHub: Claude Code wants to push to GitHub. Below are 3 commits to fix-tray in darkcodi/doma-os, the key PC, which stays here, and what has started it, the choices Once and Everything it starts, for 4 hours, and the buttons Allow and Don't allow">
+
+- **The title and the bold sentence have only what is certain:** who asks, what for, and a server that has proven who it is. If nobody knows the server, the sentence says *a server*, the line **Server** says what the program calls it, and there is only **Once**.
+- **What** is what the program says about it: which branch, how many commits, which command.
+- **New** is there the first time that this key goes to this server.
+- **Key** says which one it is, and whether it stays here or the program gets to see it.
+- **After 100 seconds** it closes, because a server hangs up then. A balloon *Nobody answered* says what was wanted, and stays in the list of missed ones.
+
 ### A passkey
 
 When a website wants a [passkey](DOMA_KEYS.md#passkeys) from Doma Keys, or wants to make one, this window opens in front of Firefox.
@@ -952,6 +965,12 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 **While it is locked,** the window has nothing in it but a padlock and **Unlock…**. It never says then that there is nothing. If no password opens it any more, it says which one it needs, and has the way with the 24 words and **Start anew**.
 
 **Until the 24 words are typed,** a yellow line above the list says that everything is only on this computer, and the first new entry leads to them.
+
+**Tools › Computers…** has a line on top that says where the entries are, such as *Everything is in your repository, where laptop can get it*, or why nothing leaves this computer. Below it are your computers with their last change, and **Remove…**, which asks once. A computer that wants to come in shows its name and 12 digits there, with **Let it in…** and **Turn away**. **If everything is lost** says which paper opens everything, whether that alone can read your repository, and which removed computers the Git host still lets in.
+
+**The 24 words** is a window with one step after the other. Without a paper, Doma makes the words and shows them once, in four columns, and you type them back. With one, you type them. On a new computer, the next step is *Are these all yours?*, with the computers in the set, the number of entries and who has changed them last. A set that none of them has made says so in brown. The last step lets the paper find your repository. For GitHub, Doma can do that itself with the token of `gh`. Otherwise it has the line to copy and a button that opens the right page.
+
+**Tools › Put everything back…** lists what came from files of yours, with a box for each, where it goes, and afterwards what came of it: *Is back*, *Was there already* or *Not back*. [Your changes](#your-changes) shows a question with that button before an activation turns Doma Keys off, and so does [History](#history) before it goes to a version without it.
 
 **File › Move in SSH keys…** lists the private keys in `~/.ssh`, moves the chosen ones in, one after the other, and says for each whether its file is gone. **Tools › Options…** has the three switches that the profile has for Doma Keys.
 

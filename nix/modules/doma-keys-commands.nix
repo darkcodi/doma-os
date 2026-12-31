@@ -47,7 +47,8 @@ in
         ExecStart = "${package}/bin/doma-keys-github";
         User = "doma-keys-github";
         UMask = "0077";
-        LimitCORE = 0;
+        # Not 0: then systemd still writes the environment of a crash into the journal, and a proxy can have a password.
+        LimitCORE = 1;
         MemorySwapMax = 0;
         MemoryMax = "256M";
 

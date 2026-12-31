@@ -18,13 +18,13 @@ command = ["bash", "-c", "until doma-fake keys-wish list; do :; done"]
 
 [[step]]
 do = "wait"
-target = { id = "keys-desk.site" }
+target = { window = "keys-list", id = "keys-desk.site" }
 until = { name = "For shop.example" }
 timeout-ms = 20000
 
 [[step]]
 do = "check"
-target = { id = "keys-desk.row.0" }
+target = { window = "keys-list", id = "keys-desk.row.0" }
 until = { name = "sam@example.org" }
 
 # The arrow is for the list, and what somebody types for Notepad.
@@ -38,7 +38,7 @@ text = "a"
 
 [[step]]
 do = "wait"
-target = { id = "keys-desk.site" }
+target = { window = "keys-list", id = "keys-desk.site" }
 until = { gone = true }
 timeout-ms = 5000
 
