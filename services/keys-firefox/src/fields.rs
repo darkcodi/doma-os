@@ -63,6 +63,18 @@ const WORDS: &[(For, &[&str])] = &[
     ),
 ];
 
+/// Words for a password that is there already, in a form that changes it.
+const OLD: &[&str] = &[
+    "current",
+    "existing",
+    "oldp",
+    "old_p",
+    "old-p",
+    "old p",
+    "aktuelles",
+    "altes",
+];
+
 /// What it is for, by itself.
 fn is_for(field: &Field) -> For {
     let words: Vec<&str> = field.autocomplete.split_ascii_whitespace().collect();
@@ -84,7 +96,7 @@ fn is_for(field: &Field) -> For {
     if says("username") || says("webauthn") {
         return For::User;
     }
-    let all = format!("{} {} {}", field.name, field.id, field.label).to_lowercase();
+    let all = words_of(field);
     let found = WORDS
         .iter()
         .find(|(_, words)| words.iter().any(|word| all.contains(word)));
@@ -95,14 +107,38 @@ fn is_for(field: &Field) -> For {
     }
 }
 
-/// What each is for, seen together. Two empty passwords are a new one and the same again. The field before a password is the name.
+fn words_of(field: &Field) -> String {
+    format!("{} {} {}", field.name, field.id, field.label).to_lowercase()
+}
+
+/// Whether this is the old password beside a new one.
+fn is_old(first: &Field, second: &Field) -> bool {
+    let says = |field: &Field, word| {
+        let mut words = field.autocomplete.split_ascii_whitespace();
+        words.any(|one| one.eq_ignore_ascii_case(word))
+    };
+    let words = words_of(first);
+    says(first, "current-password")
+        || !says(first, "new-password")
+            && (says(second, "new-password") || OLD.iter().any(|word| words.contains(word)))
+}
+
+/// What each is for, seen together. Two passwords are a new one and the same again, unless the first one is the old one. The field before a
+/// password is the name.
 pub fn sort(fields: &[Field]) -> Vec<For> {
     let mut all: Vec<For> = fields.iter().map(is_for).collect();
     let passwords: Vec<usize> = (0..all.len())
         .filter(|at| matches!(all[*at], For::Password | For::NewPassword))
         .collect();
-    if passwords.len() == 2 && passwords[1] == passwords[0] + 1 {
-        passwords.iter().for_each(|at| all[*at] = For::NewPassword);
+    if let [first, second] = passwords[..]
+        && second == first + 1
+    {
+        if is_old(&fields[first], &fields[second]) {
+            all[first] = For::Password;
+        } else {
+            all[first] = For::NewPassword;
+        }
+        all[second] = For::NewPassword;
     } else if passwords.len() == 3 {
         passwords[1..]
             .iter()
@@ -162,6 +198,33 @@ mod tests {
                     field("password", "again", ""),
                 ],
                 vec![For::Password, For::NewPassword, For::NewPassword],
+            ),
+            // To change a password. The old one is there already, and must not get the new one.
+            (
+                vec![
+                    field("password", "a", "current-password"),
+                    field("password", "b", "new-password"),
+                ],
+                vec![For::Password, For::NewPassword],
+            ),
+            (
+                vec![
+                    field("password", "old_password", ""),
+                    field("password", "new_password", ""),
+                ],
+                vec![For::Password, For::NewPassword],
+            ),
+            (
+                vec![
+                    field("password", "pw", ""),
+                    field("password", "pw2", "new-password"),
+                ],
+                vec![For::Password, For::NewPassword],
+            ),
+            // To make an account.
+            (
+                vec![field("password", "a", ""), field("password", "b", "")],
+                vec![For::NewPassword, For::NewPassword],
             ),
             (
                 vec![field("text", "app_totp", "one-time-code")],
