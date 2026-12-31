@@ -1,5 +1,5 @@
 //! **Computers…**: which of the owner's computers have the same entries, letting one in with 12 digits, removing a lost one, and what the Git
-//! host has to know. Package 7.
+//! host has to know.
 //!
 //! Letting a computer in gives it everything, so the guard asks about that in its own window, and this one has no question of its own.
 //! Removing one takes only rights away. That is asked here.

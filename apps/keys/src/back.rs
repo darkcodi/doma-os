@@ -1,5 +1,5 @@
 //! **Put everything back…**: writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has
-//! changed there. Package 7.
+//! changed there.
 //!
 //! The owner does that before they turn Doma Keys off, or go to a version without it. **It never writes over a file,** and it takes nothing
 //! out of Doma Keys. So it can be done twice, and in the middle nothing is lost.

@@ -1,4 +1,4 @@
-//! The set of files for the repository, the other computers, and the 24 words, on top of `doma-vault`. Package 7.
+//! The set of files for the repository, the other computers, and the 24 words, on top of `doma-vault`.
 //!
 //! Whoever carries the files is believed in nothing. The profile service brings the set as it is there ([`Request::Exchange`]) and hears what
 //! it should be instead. It says when it has sent that ([`Request::Sent`]) or why it can't ([`Request::Stays`]). **That something has

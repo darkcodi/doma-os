@@ -1,5 +1,5 @@
 //! The 24 words: typing them the first time, making new ones, coming in with them on a new computer, and letting them read the repository.
-//! **The first key, import or login leads here.** Package 7.
+//! **The first key, import or login leads here.**
 //!
 //! The words are in this window only while they are typed or written down. The service checks them, and the guard asks once in its own
 //! window before they count for the first time.
