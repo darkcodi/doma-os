@@ -2,7 +2,7 @@
   "format": 2,
   "version": "0.2.6",
   "system": "x86_64-linux",
-  "source": "5ec3c54e44760350298bf59703290516676c3a5d",
+  "source": "dc4227e8e351c3953158f62a05be3c895c08ddf2",
   "programs": {
     "doma": {
       "bucket": "programs",
@@ -22,11 +22,11 @@
     },
     "doma-activation-helper": {
       "bucket": "programs",
-      "archive": "doma-activation-helper-f665341244418495927fdcabec6f7008eea3cd87e4d76040a9265ae83c4b77e3.tar.zst",
-      "sha256": "f665341244418495927fdcabec6f7008eea3cd87e4d76040a9265ae83c4b77e3",
-      "fileSize": 7615641,
-      "binarySha256": "b777b9cf4e22a6f48e0ca731e27c4aac09256cc9aaa1ec63f45f5ebd4d71221b",
-      "unpackedSize": 32389216
+      "archive": "doma-activation-helper-f93116e7a1e5f9fbbf0ec3430a81ede1edb8322dbfb35880b7e4da6e1c8130d7.tar.zst",
+      "sha256": "f93116e7a1e5f9fbbf0ec3430a81ede1edb8322dbfb35880b7e4da6e1c8130d7",
+      "fileSize": 7616720,
+      "binarySha256": "faa3f5daa7f4eea5f7ca6ef2988b95320410b8f5056f1e07053643c64d653cdc",
+      "unpackedSize": 32389520
     },
     "doma-app-proxy": {
       "bucket": "programs",
