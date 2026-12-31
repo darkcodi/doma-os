@@ -400,13 +400,24 @@ impl Nix {
             progress(now);
         })
         .await?;
-        let order = Order {
+        // The patch is part of the chosen source. Only its base needs Doma's unsigned
+        // caches. Nothing in them can stand in for local assembly or its tools.
+        let patched = plan.listed.as_ref().is_some_and(Listed::patched);
+        let mut order = Order {
             targets: vec![out_of(&plan.path)],
             programs,
             keep_at,
-            or_compile: true,
+            or_compile: !patched,
             ..Order::default()
         };
+        if patched {
+            order.programs = None;
+            order.options = vec![
+                "--option".into(),
+                "substituters".into(),
+                self.other_caches(false).await?.into(),
+            ];
+        }
         let (finished, watch) = self
             .make(order, |mut now| {
                 now.retried |= retried;
@@ -523,7 +534,10 @@ impl Nix {
             ..Order::default()
         };
         let (finished, watch) = self.make(order, |_| {}).await.ok()?;
-        finished.success.then_some(watch.expected())
+        finished.success.then(|| {
+            let archives = plan.listed.as_ref().map_or(0, Listed::archive_bytes);
+            watch.expected().saturating_add(archives)
+        })
     }
 
     /// Downloads Doma's own programs for a system, and never compiles them. Returns whether they are there now. If not,
@@ -549,6 +563,16 @@ impl Nix {
         let Some(listed) = &plan.listed else {
             return Ok(true);
         };
+        // A patch can only be applied to its checked base. A missing base cannot
+        // be repaired by compiling a replacement, even on a second attempt.
+        let compile = compile && !listed.patched();
+        let missing = || {
+            if listed.patched() {
+                Err(Listed::missing_base())
+            } else {
+                Ok(false)
+            }
+        };
         let order = |options: Vec<OsString>| Order {
             targets: listed.targets().collect(),
             options,
@@ -571,14 +595,14 @@ impl Nix {
                 return Err(couldnt_build(&watch.what_went_wrong(&finished)));
             }
             if watch.would_build {
-                return Ok(false);
+                return missing();
             }
             options.extend(["--max-jobs".into(), "0".into()]);
         }
         let (finished, watch) = self.make(order(options), progress).await?;
         if !finished.success {
             if !compile && watch.errors.iter().any(|error| error.contains("max-jobs")) {
-                return Ok(false);
+                return missing();
             }
             return Err(couldnt_build(&watch.what_went_wrong(&finished)));
         }
@@ -633,6 +657,7 @@ impl Nix {
                 last_error(&finished.messages)
             ))
         })?;
+        listed.check_base(&known)?;
         let mut wrong = listed.wrong(&known);
         if wrong.is_empty() {
             return Ok(());
