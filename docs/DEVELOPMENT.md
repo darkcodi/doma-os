@@ -17,6 +17,8 @@ A Linux computer with [Nix](https://nixos.org/), and KVM for tests in a VM. The 
 | `doma dev` | Takes one change from a failing case to a commit | This page |
 | `doma profile` | Shows, checks and changes a profile, as the GUI does | [Profiles](PROFILES.md#how-doma-edits-a-profile) |
 | `doma include`, `doma exclude` | Puts files into the repository, encrypted if you like, or takes them out | [Profiles](PROFILES.md#files-in-your-repository) |
+| `doma keys` | Says how [Doma Keys](DOMA_KEYS.md) is, starts commands with values from there, and moves tokens in and out | [Doma Keys](DOMA_KEYS.md#in-a-terminal) |
+| `doma keys lying` | Says which keys lie around in your files, without the keys themselves. With `--now` it looks through all files first | [Security](SECURITY.md#keys-that-lie-around) |
 | `doma test` | Boots a profile and a Doma build together and runs a case | [Testing](TESTING.md#boot-the-exact-change) |
 | `doma screen` | Opens a virtual screen, reads it and acts on it | [Testing](TESTING.md#virtual-screens) |
 | `doma replay` | Runs a recorded failure again | [Testing](TESTING.md#when-a-test-fails) |

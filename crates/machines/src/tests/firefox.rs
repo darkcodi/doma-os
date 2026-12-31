@@ -403,6 +403,16 @@ pub fn test() {
         links,
         "/etc/firefox/doma/userChrome.css\n/etc/firefox/doma/userContent.css\n"
     );
+    // It also finds the messenger of Doma Keys now, which its add-on may start.
+    let link = amber("readlink ~/.mozilla/native-messaging-hosts/os.doma.keys.json");
+    assert_eq!(link, "/etc/firefox/doma/keys.json\n");
+    let messenger = json(&machine().succeed("cat /etc/firefox/doma/keys.json"));
+    machine().succeed(format!("test -x {}", text(&messenger["path"])));
+    // One of the two always looks after passwords: the add-on, once Mozilla has signed it, or Firefox itself.
+    let policies = json(&machine().succeed("cat /etc/firefox/policies/policies.json"));
+    let offers = policies["policies"]["OfferToSaveLoginsDefault"] != object!(false);
+    let (is_there, _) = machine().execute("test -e /etc/firefox/doma/keys.xpi");
+    assert_eq!(offers, is_there != 0);
 
     subtest("So does the next one");
     quit();

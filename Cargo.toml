@@ -48,6 +48,7 @@ doma-layouts = { path = "crates/layouts" }
 doma-limits = { path = "crates/limits" }
 doma-log = { path = "crates/log" }
 doma-lookout = { path = "services/lookout" }
+doma-loose-keys = { path = "crates/loose-keys" }
 doma-look = { path = "crates/look" }
 doma-switches = { path = "crates/switches" }
 doma-toolkit = { path = "crates/toolkit" }

@@ -6,11 +6,13 @@
 use crate::part::{self, Msg, Part, Stays};
 use crate::view::MAIN;
 use doma_guard::clean;
+use doma_key_programs::move_in;
 use doma_keys::window::{Page, Place};
 use doma_keys::{Client, Secret};
 use doma_toolkit::Part as Ground;
 use doma_toolkit::*;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 const KEY: &str = "move-in";
 const LIST: &str = "move-in.list";
@@ -69,7 +71,56 @@ pub struct MoveIn {
 }
 
 pub fn open() -> Option<Box<dyn Part>> {
-    None
+    let home = std::env::home_dir()?;
+    Some(with(Arc::new(Here {
+        home,
+        found: Mutex::default(),
+    })))
+}
+
+/// This computer.
+struct Here {
+    home: PathBuf,
+    found: Mutex<Vec<move_in::Found>>,
+}
+
+impl Mover for Here {
+    fn found(&self) -> Vec<Found> {
+        let found = move_in::found(&self.home);
+        let shown = |key: &move_in::Found| {
+            let file = match key.file.strip_prefix(&self.home) {
+                Ok(inside) => format!("~/{}", inside.display()),
+                Err(_) => key.file.display().to_string(),
+            };
+            Found {
+                file,
+                name: key.name.clone(),
+                kind: key.kind.clone(),
+                servers: key.servers.clone(),
+                needs_passphrase: key.needs_passphrase,
+                why_not: key.why_not.clone(),
+            }
+        };
+        let all = found.iter().map(shown).collect();
+        *self.found.lock().unwrap_or_else(PoisonError::into_inner) = found;
+        all
+    }
+
+    fn move_in(
+        &self,
+        keys: &mut Client,
+        at: usize,
+        passphrase: Option<Secret>,
+    ) -> Result<Moved, String> {
+        let found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = found.get(at).cloned().ok_or("This key has gone.")?;
+        let moved = move_in::move_in(keys, &self.home, &found, passphrase)?;
+        Ok(Moved {
+            file_is_gone: moved.file_is_gone,
+            waits_for_words: moved.waits_for_words,
+            said: moved.said,
+        })
+    }
 }
 
 pub fn with(mover: Arc<dyn Mover>) -> Box<dyn Part> {
@@ -83,7 +134,6 @@ pub fn with(mover: Arc<dyn Mover>) -> Box<dyn Part> {
 }
 
 impl MoveIn {
-
     fn waiting(&self) -> impl Iterator<Item = (usize, &Key)> {
         let keys = self.keys.iter().flatten().enumerate();
         keys.filter(|(_, key)| key.takes && !matches!(key.done, Some(Ok(_))))
@@ -361,4 +411,4 @@ impl Part for MoveIn {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

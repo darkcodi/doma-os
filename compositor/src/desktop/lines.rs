@@ -172,6 +172,18 @@ impl Lines {
         }
     }
 
+    /// To every connection of this process.
+    pub(super) fn send_to(&mut self, pid: u32, line: &ToProgram) {
+        let Some(server) = &mut self.server else {
+            return;
+        };
+        for (id, program) in &self.programs {
+            if program.pid == pid {
+                server.send(*id, line);
+            }
+        }
+    }
+
     fn is_session(&self, id: ProgramId) -> bool {
         self.programs
             .get(&id)
@@ -494,6 +506,10 @@ impl State {
                 if let Some(program) = lines.programs.get_mut(&id) {
                     program.guards = Some(app);
                 }
+            }
+            ToCompositor::Front { request } => {
+                let front = self.front();
+                self.desktop.lines.answer(id, request, Ok(front));
             }
             ToCompositor::Tree { window, root } => crate::screen::tree(self, id, window, root),
             ToCompositor::Done(done) => {

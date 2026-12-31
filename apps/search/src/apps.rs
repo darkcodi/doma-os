@@ -144,6 +144,20 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         &["gmail", "email", "e-mail", "inbox", "messages"],
     ),
     (
+        "keys",
+        "Doma Keys",
+        "key",
+        &[
+            "passwords",
+            "password manager",
+            "logins",
+            "ssh keys",
+            "tokens",
+            "passkeys",
+            "1password",
+        ],
+    ),
+    (
         "calculator",
         "Calculator",
         "calculator",
@@ -191,6 +205,19 @@ const OWN: &[(&str, &str, &str, &[&str])] = &[
         "Device Manager",
         "devices",
         &["drivers", "hardware", "firmware", "devmgmt", "devmgmt.msc"],
+    ),
+    (
+        "loose-keys",
+        "Keys in your files",
+        "key-file",
+        &[
+            "secrets",
+            "tokens",
+            "passwords",
+            "credentials",
+            "security",
+            ".env",
+        ],
     ),
     (
         "solitaire",

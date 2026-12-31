@@ -1,13 +1,17 @@
-// In every frame of every page. It describes a field that somebody clicks, and fills it when Doma says so. It never looks through
-// a page by itself, and what a field is for is decided in Rust.
+// In every frame of every page. It describes a field that somebody clicks, and fills it when Doma says so. What a field is for is decided
+// in Rust, and what somebody has typed leaves the page only if Rust says that they sign in here.
 "use strict";
 
 const TYPES = ["text", "email", "tel", "password", "url", "number"];
-let now = null; // The field with the list.
-let open = false;
+// The last field that somebody used: `field`, the `fields` around it, and the number of the two.
+let now = null;
+let forms = 0;
 
-const say = (message) => browser.runtime.sendMessage(message);
+const say = (message) => browser.runtime.sendMessage(message).catch(() => {});
 const inner = (element) => element?.openOrClosedShadowRoot;
+// Everything that a page types or gets is Base64, so that no copy with other signs stays anywhere.
+const pack = (text) => new TextEncoder().encode(text).toBase64();
+const unpack = (text) => new TextDecoder().decode(Uint8Array.fromBase64(text));
 
 function* inputs(root) {
   const all = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
@@ -17,21 +21,26 @@ function* inputs(root) {
   }
 }
 
+const asField = (element) => (element?.localName === "input" && TYPES.includes(element.type) ? element : null);
+
 // The field itself, also in a closed shadow root, where an event only names the element around it.
-function target(event) {
-  let element = event.composedPath()[0];
+function innermost(element) {
   while (inner(element)?.activeElement) element = inner(element).activeElement;
-  return element?.localName === "input" && TYPES.includes(element.type) ? element : null;
+  return asField(element);
 }
 
-// Whether somebody can see it: large enough, not transparent, and nothing over its middle.
-function seen(field) {
+const target = (event) => innermost(event.composedPath()[0]);
+
+function shows(field) {
   const box = field.getBoundingClientRect();
-  if (box.width < 20 || box.height < 8) return false;
-  if (!field.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-  const root = field.getRootNode();
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  return field.contains(root.elementFromPoint(x, y));
+  return box.width >= 20 && box.height >= 8 && field.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+}
+
+// Whether somebody can see it, and nothing is over its middle.
+function seen(field) {
+  if (!shows(field)) return false;
+  const box = field.getBoundingClientRect();
+  return field.contains(field.getRootNode().elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
 }
 
 const about = (field) => ({
@@ -46,38 +55,53 @@ const about = (field) => ({
 
 // The fields that belong together: those of a form, or all that somebody can see.
 function together(field) {
-  const all = field.form ? [...field.form.elements].filter((one) => TYPES.includes(one.type)) : [...inputs(document)];
+  const all = field.form ? [...field.form.elements].filter(asField) : [...inputs(document)];
   return (all.includes(field) ? all : [field, ...all]).filter((one) => one === field || seen(one)).slice(0, 30);
 }
 
-function ask(field) {
+// Inside of Firefox's window, in dots of the screen. Firefox doesn't know where its window is. If it says nothing at all about places, so that
+// nobody can be told apart by it, the list opens at the pointer.
+function placeOf(field) {
+  if (mozInnerScreenY === 0 && !matchMedia("(display-mode: fullscreen)").matches) return [0, 0, 0, 0];
   const box = field.getBoundingClientRect();
+  return [mozInnerScreenX + box.x, mozInnerScreenY + box.y, box.width, box.height].map((one) => one * devicePixelRatio);
+}
+
+function ask(field, more) {
   const fields = together(field);
-  now = { field, fields };
-  watch(field);
-  say({
-    ask: "field",
-    at: fields.indexOf(field),
-    fields: fields.map(about),
-    // Inside of Firefox's window, in dots of the screen. Firefox doesn't know where its window is.
-    place: [mozInnerScreenX + box.x, mozInnerScreenY + box.y, box.width, box.height].map((one) => one * devicePixelRatio),
-  });
+  now = { form: ++forms, field, fields, box: field.getBoundingClientRect(), shows: !more.quiet };
+  // Of a page that waits for a passkey, see `passkeys.js`.
+  const passkey = typeof passkeyThatWaits === "function" ? passkeyThatWaits() : {};
+  say({ ask: "field", form: now.form, at: fields.indexOf(field), fields: fields.map(about), place: placeOf(field), ...passkey, ...more });
 }
 
 addEventListener("click", (event) => {
   const field = event.isTrusted && target(event);
-  if (field) ask(field);
+  if (field) ask(field, {});
 }, true);
 
 addEventListener("keydown", (event) => {
-  if (!event.isTrusted) return;
-  const field = target(event);
-  if (open && ["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key)) {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    say({ ask: "key", key: event.key });
-  } else if (field && event.key === "ArrowDown") ask(field);
-  else if (field?.type === "password" && event.key === "Enter") sent(field);
+  const field = event.isTrusted && target(event);
+  if (!field) return;
+  if (event.key === "ArrowDown") ask(field, { "by-key": true });
+  else if (event.key === "Enter") sent(field.getRootNode());
+  // Somebody types without a click before. No list is in their way, but the login can be saved.
+  else if (field.type === "password" && !now?.fields.includes(field)) ask(field, { quiet: true });
+}, true);
+
+// A list that is open belongs to a place that isn't there any more.
+function away() {
+  if (!now?.shows) return;
+  now.shows = false;
+  say({ ask: "away", form: now.form });
+}
+
+addEventListener("scroll", () => {
+  const [box, was] = [now?.shows && now.field.getBoundingClientRect(), now?.box];
+  if (box && Math.hypot(box.x - was.x, box.y - was.y) > 4) away();
+}, { capture: true, passive: true });
+addEventListener("blur", (event) => {
+  if (now?.shows && target(event) === now.field) away();
 }, true);
 
 function put(field, value) {
@@ -91,28 +115,59 @@ function put(field, value) {
 }
 
 browser.runtime.onMessage.addListener((message) => {
-  if (message.do === "open") open = message.open;
-  if (message.do === "fill" && now) {
-    open = false;
-    for (const [at, value] of message.values) put(now.fields[at], value);
+  if (message.do === "fill" && now?.form === message.form) {
+    now.shows = false;
+    for (const [at, value] of message.values) put(now.fields[at], unpack(value));
+  } else if (message.do === "watch" && now?.form === message.form) {
+    watch(now.field);
+  } else if (message.do === "look") {
+    return Promise.resolve({ origin: location.origin, password: asksForPassword() });
+  } else if (message.do === "ask" && isInUse()) {
+    const field = innermost(document.activeElement) ?? [...inputs(document)].find((one) => one.type === "password" && seen(one));
+    if (!field) return;
+    ask(field, { ask: "button", place: [0, 0, 0, 0] });
+    return Promise.resolve(true);
   }
 });
 
-// Where somebody signs in. A frame without a form has only a button and the Enter key.
-const watched = new WeakSet();
+// The frame that has the keyboard, and the page itself if none has it.
+function isInUse() {
+  const isFurtherIn = ["iframe", "frame"].includes(document.activeElement?.localName);
+  return document.hasFocus() ? !isFurtherIn : window === top && !isFurtherIn;
+}
+
+const asksForPassword = () => [...inputs(document)].some((one) => one.type === "password" && shows(one));
+
+// Where somebody signs in, by the document or shadow root.
+const watched = new WeakMap();
 function watch(field) {
   const root = field.getRootNode();
-  if (watched.has(root)) return;
-  watched.add(root);
-  root.addEventListener("submit", (event) => sent(event.target.elements?.[0] ?? field), true);
+  const known = watched.has(root);
+  watched.set(root, { field, at: -1000 });
+  if (known) return;
+  root.addEventListener("submit", () => sent(root), true);
+  // A page without a form has only a button and the Enter key.
   root.addEventListener("click", (event) => {
-    if (event.isTrusted && event.target.closest?.("button, input[type=submit], [role=button]")) sent(field);
+    if (event.isTrusted && event.target.closest?.("button, input[type=submit], [role=button]")) sent(root);
   }, true);
 }
 
-function sent(field) {
-  const fields = together(field);
-  const filled = fields.filter((one) => one.value);
-  if (!filled.length) return;
-  say({ ask: "sent", fields: fields.map(about), values: fields.map((one) => one.value.slice(0, 1000)) });
+function sent(root) {
+  const signing = watched.get(root);
+  // One click is also a `submit`.
+  if (!signing?.field.isConnected || performance.now() - signing.at < 500) return;
+  const fields = together(signing.field);
+  if (!fields.some((one) => one.value)) return;
+  signing.at = performance.now();
+  const form = ++forms;
+  say({ ask: "sent", form, fields: fields.map(about), values: fields.map((one) => pack(one.value.slice(0, 1000))) });
+  if (!fields.some((one) => one.type === "password" && one.value)) return;
+  // Whether the site takes it: no field for a password is there any more, and none comes back. Another page is up to `background.js`.
+  let taken = false;
+  for (const seconds of [1, 2, 4, 8, 16, 30]) setTimeout(() => {
+    if (taken === asksForPassword()) {
+      taken = !taken;
+      say({ ask: taken ? "gone" : "back", form });
+    }
+  }, seconds * 1000);
 }

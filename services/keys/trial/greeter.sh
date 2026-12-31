@@ -5,5 +5,6 @@ password=$(cat /run/trial/password 2>/dev/null) || exec sleep infinity
   send '{"type":"create_session","username":"amber"}'
   send "{\"type\":\"post_auth_message_response\",\"response\":\"$password\"}"
   send '{"type":"start_session","cmd":["/etc/trial/session"],"env":[]}'
-  sleep "$(cat /run/trial/patience 2>/dev/null || echo 1)"
+  # PAM can take 3 seconds longer when Doma Keys hangs.
+  sleep 8
 } | socat -t1 - "UNIX-CONNECT:$GREETD_SOCK" | stdbuf -o0 tr -d '\000-\037' > /run/trial/answers

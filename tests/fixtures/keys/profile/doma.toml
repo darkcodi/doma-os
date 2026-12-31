@@ -1,0 +1,16 @@
+schema = 1
+name = "Animation studio"
+build = "1.0"
+
+[system]
+keyboard = "us,de"
+
+[keep]
+folders = [
+  "~/Documents",
+  "~/Projects",
+]
+
+[[shortcut]]
+keys = "Super+L"
+do = "lock"

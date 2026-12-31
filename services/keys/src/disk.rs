@@ -1,6 +1,7 @@
 //! The folder of the service, `/var/lib/doma-keys`. **What is written is there after a power cut, or what was there before.** Whoever calls
 //! hears `Ok` only once it is on the disk, because somebody deletes an old file after that.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -11,6 +12,8 @@ use std::path::{Path, PathBuf};
 const ASIDE: &str = "before-";
 /// What a power cut in the middle of [`write`] leaves.
 const LEFT: &str = ".new";
+/// The setup leaves the key from the 24 words here, for the first sign-in. It is no entry, and a new key opens nothing less because of it.
+pub const ARRIVE: &str = "arrive";
 
 /// Beside it first, and then in its place, so that one of the two is always whole.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -39,6 +42,31 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Err(e);
     }
     File::open(folder)?.sync_all()
+}
+
+/// Every file below a folder, by its path in there. Leftovers don't count.
+pub fn files(folder: &Path) -> io::Result<BTreeMap<String, Vec<u8>>> {
+    let mut all = BTreeMap::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(next) = folders.pop() {
+        let inside = match fs::read_dir(&next) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            inside => inside?,
+        };
+        for file in inside {
+            let path = file?.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(folder).unwrap_or(&path);
+            let name = name.to_string_lossy().into_owned();
+            if !name.ends_with(LEFT) {
+                all.insert(name, fs::read(&path)?);
+            }
+        }
+    }
+    Ok(all)
 }
 
 #[derive(Debug, Clone)]
@@ -92,7 +120,7 @@ impl Disk {
                 let inside = fs::read_dir(file.path());
                 inside.is_ok_and(|mut inside| inside.next().is_none())
             };
-            if !name.starts_with(ASIDE) && !name.ends_with(LEFT) && !is_empty() {
+            if !name.starts_with(ASIDE) && !name.ends_with(LEFT) && name != ARRIVE && !is_empty() {
                 names.push(file.path());
             }
         }
@@ -147,6 +175,7 @@ mod tests {
         assert!(disk.is_untouched().unwrap());
         fs::write(disk.path("slots.json.new"), "half").unwrap();
         fs::create_dir(disk.path("apps")).unwrap();
+        fs::write(disk.path(ARRIVE), "from the setup").unwrap();
         assert!(disk.is_untouched().unwrap());
         fs::write(disk.path("apps/0123"), "sealed").unwrap();
         assert!(!disk.is_untouched().unwrap());

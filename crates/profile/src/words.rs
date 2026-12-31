@@ -291,7 +291,9 @@ const OWN: &[(&str, &str)] = &[
     ("services", "Services"),
     ("tasks", "Task Manager"),
     ("explorer", "Explorer"),
+    ("loose-keys", "Keys in your files"),
     ("history", "History"),
+    ("keys", "Doma Keys"),
     ("known-holes", "Known holes"),
     ("minesweeper", "Minesweeper"),
     ("notepad", "Notepad"),
@@ -1681,6 +1683,11 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
         let title = "Look for known holes in packages";
         let said = Said::new("security.known-holes", rank::OWNER, title);
         out.push(said.then(": ", on_or_off(new.security.known_holes)));
+    }
+    if old.security.keys_in_files != new.security.keys_in_files {
+        let title = "Look for keys in your files";
+        let said = Said::new("security.keys-in-files", rank::OWNER, title);
+        out.push(said.then(": ", on_or_off(new.security.keys_in_files)));
     }
     if old.security.ask_for_root != new.security.ask_for_root {
         let title = "Ask before a program becomes root";

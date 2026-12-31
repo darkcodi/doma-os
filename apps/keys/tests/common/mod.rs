@@ -6,7 +6,7 @@ use doma_keys::{Id, Role};
 use doma_keys_app::app::{APP, Keys, Own};
 use doma_keys_app::outside::{Guarded, Outside};
 use doma_keys_app::part::{self, Msg};
-use doma_keys_app::view::{MAIN, ROW};
+use doma_keys_app::view::ROW;
 use doma_toolkit::*;
 use serde_json::Value as Json;
 use std::path::Path;

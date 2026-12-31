@@ -236,12 +236,12 @@ mod tests {
         let address = format!("ssh://nas.invalid{}", host.display());
         let cancel = Cancel::new();
         let there = repository.get_sealed(&address, &cancel).unwrap();
-        let send = |only_the_owner| {
+        let send = |only_the_owner, text| {
             let sent =
-                repository.send_sealed(&address, &there, &files("x"), only_the_owner, &cancel);
+                repository.send_sealed(&address, &there, &files(text), only_the_owner, &cancel);
             sent.unwrap()
         };
-        assert_eq!(send(false), SealedSent::NobodyKnows);
+        assert_eq!(send(false, "x"), SealedSent::NobodyKnows);
         assert!(
             repository
                 .get_sealed(&address, &cancel)
@@ -249,13 +249,13 @@ mod tests {
                 .files
                 .is_empty()
         );
-        assert_eq!(send(true), SealedSent::Done);
+        assert_eq!(send(true, "x"), SealedSent::Done);
         assert_eq!(
             repository.get_sealed(&address, &cancel).unwrap().files,
             files("x")
         );
         // Somebody else was faster.
-        assert_eq!(send(true), SealedSent::NeedsTheirs);
+        assert_eq!(send(true, "y"), SealedSent::NeedsTheirs);
     }
 
     #[test]

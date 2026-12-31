@@ -1146,6 +1146,53 @@ let
           true
         ];
       };
+    # `gh` gets only to the part between it and GitHub, and nobody but that part gets to the door with the token. All of it goes with the
+    # switch, and Git's own settings stay.
+    gh-and-git-ask-doma-keys =
+      let
+        off = configWith { setup.security.doma-keys = false; };
+        proxy = configWith { setup.network.proxy = "http://proxy.example:3128"; };
+        own = configWith {
+          more.programs.git = {
+            enable = true;
+            config.credential.helper = "store";
+          };
+        };
+        socket =
+          config: name:
+          let
+            inherit (config.systemd.sockets."doma-keys-${name}") socketConfig;
+          in
+          "${socketConfig.SocketUser} ${socketConfig.SocketMode} ${socketConfig.ListenStream}";
+        runs = config: config.systemd.services.doma-keys-gh;
+        git = config: lib.hasInfix "bin/git-credential-doma" config.environment.etc.gitconfig.text;
+      in
+      {
+        expr = [
+          (socket plain "gh")
+          (socket plain "github")
+          (runs plain).serviceConfig.User
+          (toString plain.systemd.services.doma-keys.serviceConfig.RestrictAddressFamilies)
+          (runs proxy).environment.https_proxy
+          (git plain)
+          (off.systemd.services ? doma-keys-gh || off.systemd.sockets ? doma-keys-gh)
+          (off.users.users ? doma-keys-github)
+          (git off)
+          (git own)
+        ];
+        expected = [
+          "amber 0600 /run/doma-keys/gh"
+          "doma-keys-github 0600 /run/doma-keys/github"
+          "doma-keys-github"
+          "AF_UNIX"
+          "http://proxy.example:3128"
+          true
+          false
+          false
+          false
+          false
+        ];
+      };
     # A switch stops services of the owner that the new system doesn't have, and in the session in which Doma Keys arrives, oo7 has the
     # passwords of all apps. So its unit is there, and nothing starts it.
     apps-keep-their-passwords-while-oo7-leaves = {
@@ -1685,6 +1732,90 @@ let
           true
         ];
       };
+    };
+    # The add-on and Firefox's own offer to save passwords belong together: always one of the two, and never both.
+    firefox-has-doma-keys-or-saves-passwords-itself = {
+      expr =
+        let
+          signed.doma.keys.addOn = ./settings.nix;
+          of =
+            config:
+            let
+              config' = configWith config;
+              inherit (config'.environment) etc;
+              inherit (builtins.fromJSON etc."firefox/policies/policies.json".text) policies;
+            in
+            {
+              add-on = policies.ExtensionSettings or null;
+              offers = policies.OfferToSaveLoginsDefault or true;
+              has-messenger = etc ? "firefox/doma/keys.json";
+              has-file = etc ? "firefox/doma/keys.xpi";
+              links = lib.hasInfix "--keys /etc/firefox/doma/keys.json" config'.systemd.user.services.doma-firefox-look.serviceConfig.ExecStart;
+            };
+        in
+        {
+          signed = of { more = signed; };
+          # Firefox would refuse it, and only its log would say so.
+          unsigned = of { more.doma.keys.addOn = null; };
+          without-firefox = of {
+            more = signed;
+            setup.keys.firefox = false;
+          };
+          without-keys = of {
+            more = signed;
+            setup.security.doma-keys = false;
+          };
+          messenger =
+            let
+              inherit (plain.environment) etc;
+              manifest = builtins.fromJSON (
+                builtins.unsafeDiscardStringContext etc."firefox/doma/keys.json".text
+              );
+            in
+            [
+              manifest.name
+              manifest.allowed_extensions
+              (lib.hasSuffix "/bin/doma-keys-firefox" manifest.path)
+            ];
+        };
+      expected =
+        let
+          off = {
+            add-on."keys@doma.os".installation_mode = "blocked";
+            offers = true;
+            has-messenger = false;
+            has-file = false;
+            links = false;
+          };
+        in
+        {
+          signed = {
+            add-on."keys@doma.os" = {
+              installation_mode = "normal_installed";
+              install_url = "file:///etc/firefox/doma/keys.xpi";
+              private_browsing = true;
+              default_area = "navbar";
+            };
+            offers = false;
+            has-messenger = true;
+            has-file = true;
+            links = true;
+          };
+          unsigned = {
+            add-on = null;
+            offers = true;
+            has-messenger = true;
+            has-file = false;
+            links = true;
+          };
+          without-firefox = off;
+          without-keys = off;
+          messenger = [
+            "os.doma.keys"
+            [ "keys@doma.os" ]
+            true
+          ];
+        };
     };
     # With NixOS's own module for it, what the owner says there goes first.
     firefox-looks-as-the-owner-says = {

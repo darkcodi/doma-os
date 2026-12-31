@@ -122,6 +122,11 @@ impl Client {
         Ok(client)
     }
 
+    /// The process at the other end, or the one that has made the socket. The kernel says that.
+    pub fn peer(&self) -> Option<i32> {
+        self.link.as_ref()?.peer()
+    }
+
     /// Sends what is waiting and returns everything that has arrived.
     pub fn dispatch(&mut self) -> Vec<ClientEvent> {
         let Some(link) = &mut self.link else {
