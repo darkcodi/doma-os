@@ -60,6 +60,14 @@ fn answers(key: &str, picture: Option<&str>) {
     }
 }
 
+/// Clicks on the second choice. This window tells nobody what is in it, so only the distance from its lower edge says where that is.
+fn choose_the_second() {
+    let window = wait_for_window("ask");
+    let bounds = |side: &str| window["bounds"][side].as_f64().expect("a place");
+    point((bounds("x") + 68.0, bounds("y") + bounds("height") - 58.0));
+    button("left");
+}
+
 /// The newest line of the log: the program, what it did, who it was, and the answer.
 fn last() -> Value {
     let said = in_session(
@@ -292,10 +300,9 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
     machine().succeed("rm -f /home/amber/typed*");
     machine().send_chars("sudo id -u >~/typed 2>&1; echo $? >~/typed-code\n");
     machine().wait_until_succeeds_within(WINDOW, SOON);
-    // The first choice has the keyboard once nothing is gray any more, and somebody has just typed.
+    // Nothing is gray any more after a moment, and somebody has just typed.
     std::thread::sleep(Duration::from_secs(4));
-    press("tab");
-    press("down");
+    choose_the_second();
     photo("05-changed");
     answers("ret", None);
     machine().wait_until_succeeds_within("grep '^0$' /home/amber/typed-code", SOON);
