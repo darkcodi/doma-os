@@ -145,24 +145,30 @@ pub async fn prove(connection: &zbus::Connection, bus: Bus) {
 ///
 /// If there is no guard at all, nobody can prove anything, and the owner still has to get at their computer. No program of theirs can end it.
 pub async fn is_proven(system: &zbus::Connection, bus: Bus, name: &str) -> bool {
+    proven(system, bus, name).await.unwrap_or_else(|| {
+        tracing::warn!("Without the guard, {name} is believed without a proof.");
+        true
+    })
+}
+
+/// The same, and `None` if there is no guard at all. For whoever has another way then, such as asking the owner.
+pub async fn proven(system: &zbus::Connection, bus: Bus, name: &str) -> Option<bool> {
     let connection = Connection {
         bus,
         name: name.to_owned(),
     };
     let (Ok(guard), Ok(connection)) = (Guard::on(system).await, json(&connection)) else {
-        return false;
+        return Some(false);
     };
     // The bus starts the guard first, if it has to.
     match guard.proxy.proven(&connection).await {
-        Ok(proven) => proven,
+        Ok(proven) => Some(proven),
         Err(error) if is_missing(&error) => {
-            tracing::warn!(
-                "The guard can't be started, so {name} is believed without a proof: {error}"
-            );
-            true
+            tracing::warn!("The guard can't be started: {error}");
+            None
         }
         // One of an earlier version can't say.
-        Err(_) => false,
+        Err(_) => Some(false),
     }
 }
 

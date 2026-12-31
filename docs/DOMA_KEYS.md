@@ -21,7 +21,7 @@ The owner [chose it](SECURITY_OPTIONS.md#f-doma-keys) on 30 December 2026, with 
 
 **The window** has your entries at the left by kind, then the list, and the chosen entry below with **General**, **Who may use it**, **Used** and **Earlier values**. A password shows as dots until you click **Show**, and hides again after a minute.
 
-**Copy** puts a value into the clipboard for one minute. It also goes when the screen locks or you close the window. Until then, the program whose window is in front can read it.
+**Copy** puts a value into the clipboard for one minute. It also goes when the screen locks or you close the window, also if Doma Keys itself stays open then. Until then, the program whose window is in front can read it.
 
 **To look at** has weak passwords, those that you use twice, tokens that end within 14 days, new ones that no site has confirmed, and what a lost computer knew. It works them out here and asks nobody on the internet. Only the button **Check for leaked passwords…** asks somebody: [Have I Been Pwned](https://haveibeenpwned.com/API/v3) gets five letters of a checksum for each password, which fit hundreds of others.
 
@@ -104,7 +104,7 @@ A passkey signs you in at a website with a click, and there is no password that 
 
 ### Turning it off
 
-`security.doma-keys = false` in the profile removes the add-on, the SSH agent and the way for `gh`, after an activation. The window, `doma keys` and the passwords of apps go on working, because apps have no other place for them. `keys.firefox = false` turns off only the add-on. With `keys.close-with-screen = false`, it stays open while the screen is locked.
+`security.doma-keys = false` in the profile removes the add-on, the SSH agent and the way for `gh`, after an activation. The window, `doma keys` and the passwords of apps go on working, because apps have no other place for them. `keys.firefox = false` turns off only the add-on. With `keys.close-with-screen = false`, it stays open while the screen is locked. **Tools › Options…** in the window has these three switches.
 
 **Tools › Put everything back…** undoes the moves: it writes SSH keys, tokens and `.env` values into the files that they came from, and takes out what a move has written into other settings. Each entry remembers its place. Before an activation turns Doma Keys off, and before [History](DESIGN.md#history) goes to a version without it, Doma says what isn't there then and offers that button. This counts for each of your computers, because the setting travels.
 
@@ -299,7 +299,7 @@ What is signed along is `os.doma keys, file, 1`, a line break, and the path of t
 - **Whatever touches an entry that is there** asks and names that one by its own title. A program can't say where an entry belongs, whether it asks or whether it signs, and it hears only after a yes that another value is there. Otherwise it could try passwords.
 - **The window checks the other half:** its connection to the desktop has to come from the session manager, too. It can't be debugged. Menu commands over `desktop.sock` come only from the real Search, so no program can click **Copy** from outside.
 - **Values ask even if the owner typed the command,** because a program that was typed can [turn into another one](SECURITY.md#becoming-root) and read what comes out. For `git push` that would only use a key, and is in the log.
-- **Logins and notes don't exist for programs.** The answer is the same as for a name that nobody has.
+- **Logins and notes don't exist for programs.** The answer is the same as for a name that nobody has. For the same reason, no title of a window has the name of an entry, because every program can ask for those, and what the window remembers for the next time has none either.
 - **A private key never leaves,** except by **Export** or **Copy** in the window.
 
 ## Questions and the log

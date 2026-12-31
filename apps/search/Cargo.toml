@@ -18,6 +18,8 @@ doma-bus.workspace = true
 doma-desktop.workspace = true
 # Explorer says what a file is, and Control Panel what can be found in it.
 doma-explorer = { path = "../explorer" }
+doma-guard.workspace = true
+doma-keys.workspace = true
 doma-look.workspace = true
 doma-numbers.workspace = true
 doma-profile.workspace = true
@@ -42,5 +44,6 @@ num-rational = "0.4"
 num-traits = "0.2"
 
 [dev-dependencies]
+doma-keys = { workspace = true, features = ["fake"] }
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
 tempfile.workspace = true
