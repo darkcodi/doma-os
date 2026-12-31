@@ -1124,6 +1124,7 @@ let
       {
         expr = [
           (removeAttrs (doors plain) [
+            "1password"
             "github"
             "gh"
           ])
@@ -1144,6 +1145,39 @@ let
           false
           true
           true
+        ];
+      };
+    # Nobody but the service gets to the part between it and 1Password, and the program of 1Password is in no system.
+    "1password-only-hears-doma-keys" =
+      let
+        off = configWith { setup.security.doma-keys = false; };
+        proxy = configWith { setup.network.proxy = "http://proxy.example:3128"; };
+        unit = plain.systemd.services.doma-keys-1password;
+        socket = plain.systemd.sockets.doma-keys-1password.socketConfig;
+        says = unit.environment;
+      in
+      {
+        expr = [
+          "${socket.SocketUser} ${socket.SocketMode} ${socket.ListenStream}"
+          unit.serviceConfig.User
+          (lib.hasPrefix "https://cache.agilebits.com/dist/1P/op2/pkg/v" says.DOMA_OP_ADDRESS)
+          (lib.hasPrefix "sha256-" says.DOMA_OP_HASH)
+          (builtins.hasContext (says.DOMA_OP_ADDRESS + says.DOMA_OP_HASH))
+          proxy.systemd.services.doma-keys-1password.environment.https_proxy
+          plain.boot.kernel.sysctl."kernel.yama.ptrace_scope"
+          (off.systemd.services ? doma-keys-1password || off.systemd.sockets ? doma-keys-1password)
+          (off.users.users ? doma-keys-1password)
+        ];
+        expected = [
+          "doma-keys 0600 /run/doma-keys/1password"
+          "doma-keys-1password"
+          true
+          true
+          false
+          "http://proxy.example:3128"
+          1
+          false
+          false
         ];
       };
     # `gh` gets only to the part between it and GitHub, and nobody but that part gets to the door with the token. All of it goes with the
