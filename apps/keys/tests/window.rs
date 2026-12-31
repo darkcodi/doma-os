@@ -696,7 +696,7 @@ fn what_is_only_here_says_so_above_the_list() {
     app.wait_until("it says so", |app| app.has("keys.found"));
     assert_eq!(
         app.node("keys.found").name,
-        "There are entries of maple in your repository."
+        "There are entries of maple and laptop in your repository."
     );
 }
 
