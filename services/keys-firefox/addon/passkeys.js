@@ -89,8 +89,11 @@ if (isSecureContext && window.PublicKeyCredential) {
     } catch {}
     const signal = options?.signal;
     const mediation = String(options?.mediation ?? "");
-    const isOurs = asked && !signal?.aborted && isAlone() && document.visibilityState === "visible";
+    const isForList = name === "get" && mediation === "conditional";
+    // `silent` is a page that wants an answer without a window.
+    const isOurs = asked && mediation !== "silent" && isAlone() && document.visibilityState === "visible";
     return later(async (done, failed) => {
+      if (signal?.aborted) return failed(reason(signal));
       const passkey = crypto.randomUUID();
       const ends = () => {
         open.delete(passkey);
@@ -102,7 +105,7 @@ if (isSecureContext && window.PublicKeyCredential) {
       };
       if (!isOurs) return asBefore();
       // After a no, a page asks again only if somebody clicks in it. Otherwise it could go on until they give in.
-      if (saidNo && !mediation && !navigator.userActivation.isActive) return failed(problem("NotAllowedError"));
+      if (saidNo && !isForList && !navigator.userActivation.isActive) return failed(problem("NotAllowedError"));
       const finish = (answer) => {
         ends();
         done(credential(answer));
@@ -116,7 +119,7 @@ if (isSecureContext && window.PublicKeyCredential) {
       });
       let answer;
       try {
-        if (name === "get" && mediation === "conditional") {
+        if (isForList) {
           waits = passkey;
           if (await isThere()) return;
         } else answer = await tell({ ask: `${name}-passkey`, answer: true, passkey, mediation, options: asked });
