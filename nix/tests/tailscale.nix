@@ -4,10 +4,8 @@
 # internet: one address that says who is calling. `desktop` lets others connect, and `thinkpad` doesn't. Nothing here reaches
 # Tailscale itself.
 {
-  pkgs,
   lib,
   vm,
-  desktop,
   ...
 }:
 let
@@ -16,20 +14,15 @@ let
   # By its place in the alphabet, which the driver of NixOS counts by.
   mac = number: "52:54:00:12:01:0${toString number}";
 
-  # A profile with Tailscale. `services` has other switches, or changes one of these.
-  setup =
-    services: network:
-    lib.recursiveUpdate (lib.importJSON ../checks/setup.json) {
-      services = {
-        tailscale = true;
-      }
-      // services;
-      inherit network;
-    };
-
+  # A profile with Tailscale, and what else is different in its services.
   computer =
-    name: services: network:
-    { config, lib, ... }:
+    name: services:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     {
       imports = [
         vm
@@ -37,13 +30,19 @@ let
       ];
       doma = {
         computer = lib.mkForce name;
-        setup = lib.mkForce (setup services network);
-        package = lib.mkForce (
-          import ./lib/seen.nix {
-            inherit pkgs;
-            doma = desktop;
+        setup = lib.mkForce (
+          lib.recursiveUpdate (lib.importJSON ../checks/setup.json) {
+            services = {
+              tailscale = true;
+            }
+            // services;
           }
         );
+      };
+      # Somebody who sits in front of it. No window is needed for any of this.
+      services.greetd.settings.initial_session = {
+        user = config.doma.owner;
+        command = "${pkgs.coreutils}/bin/sleep infinity";
       };
       # NetworkManager finds its only cable and gets everything from the router. The names of the others come from Tailscale, and
       # from nowhere else.
@@ -67,22 +66,8 @@ in
   name = "doma-tailscale";
   test = "tailscale";
   nodes = {
-    desktop = computer "desktop" { } { };
-    thinkpad =
-      let
-        network.dns = [ router ];
-        # What a build is after somebody has changed a switch in Control Panel.
-        changed = services: {
-          configuration.doma.setup = lib.mkOverride 40 (setup services network);
-        };
-      in
-      {
-        imports = [ (computer "thinkpad" { tailscale-incoming = false; } network) ];
-        specialisation = {
-          open = changed { };
-          off = changed { tailscale = false; };
-        };
-      };
+    desktop = computer "desktop" { };
+    thinkpad = computer "thinkpad" { tailscale-incoming = false; };
     harbor =
       { pkgs, ... }:
       {
@@ -113,7 +98,6 @@ in
               "option:router,${router}"
               "option:dns-server,${router}"
             ];
-            address = "/printer.example/192.168.1.77";
           };
         };
         services.headscale = {

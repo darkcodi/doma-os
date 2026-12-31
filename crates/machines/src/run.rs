@@ -137,20 +137,13 @@ pub(crate) fn remember_console(machine: &str, console: &Arc<Lines>) {
     all.insert(machine.into(), console.clone());
 }
 
-/// Everything that a machine has written on its console so far, also after it is off.
-pub fn console_of(machine: &Machine) -> Vec<String> {
-    let all = CONSOLES.lock().unwrap_or_else(PoisonError::into_inner);
-    all.get(machine.name())
-        .map_or_else(Vec::new, |console| console.last(usize::MAX))
-}
-
 // --- For the program
 
 /// The whole program: `doma-vm-tests NAME PLAN FOLDER` runs one of these tests. Its pictures go to the folder.
 pub fn run(tests: &[(&str, fn())]) -> ExitCode {
     let words: Vec<String> = env::args().skip(1).collect();
     let [name, plan, pictures] = &words[..] else {
-        eprintln!("Nix runs these tests, as in `nix build .#checks.x86_64-linux.vm-retry`:");
+        eprintln!("Nix runs these tests, as in `nix build .#checks.x86_64-linux.vm-unlock`:");
         for (name, _) in tests {
             eprintln!("  {name}");
         }
@@ -179,6 +172,7 @@ pub fn run(tests: &[(&str, fn())]) -> ExitCode {
     let done = panic::catch_unwind(|| {
         prepare(Path::new(plan), Path::new(pictures));
         test();
+        all_machines().iter().for_each(Machine::count_restarts);
     });
     // Taking the pictures can go wrong, too.
     let problem = PROBLEM

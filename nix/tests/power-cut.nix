@@ -1,4 +1,4 @@
-# The power fails at every step of **Keep after restart** (`crates/machines/src/tests/power_cut.rs`).
+# The power fails at the most dangerous step of **Keep after restart** (`crates/machines/src/tests/power_cut.rs`).
 { vm, ... }:
 {
   name = "doma-power-cut";

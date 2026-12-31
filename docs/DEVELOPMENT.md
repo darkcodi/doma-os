@@ -174,7 +174,7 @@ The agent and its test processes share one sandbox, with [no way to reach the ho
 
 Two changes can pass on their own and fail together. Before merging, run relevant named non-VM checks on the combined tree against the latest main branch, above all when several agents changed a shared interface.
 
-**Every agent needs the [owner's explicit permission](../AGENTS.md#rules-of-the-owner) to run a full suite or any VM test.** This also applies to scripts and automation. A request to prepare or publish a release grants neither permission.
+**A full suite needs the [owner's explicit permission](../AGENTS.md#rules-of-the-owner), and VM tests run only for an `x.y.0` release.** So a merge starts neither, also not through a script or automation.
 
 Releases are checked on a clean Nix build, and on both of the [first computers](DECISIONS.md#the-first-computers) for graphics, sleep, hotplug and the lock screen.
 
@@ -347,14 +347,16 @@ Keep the candidate on this PC until the owner asks for the release. No GitHub dr
 
 1. **For a patch**, set the version in the new list of programs. Leave the Cargo workspace version, lock file, schema and both starter files alone for a version bump. **For an installer release**, update the version in `Cargo.toml` and [`nix/starter/doma.toml`](INSTALLER.md#making-an-image), along with `Cargo.lock`, `crates/profile/tests/data/schema.json` and `nix/starter/setup.json`. Change the release link in the candidate README. Change its installer link and the links in [Installer](INSTALLER.md) only for a new installer.
 2. Take the pictures, write the page and check it. The `release_pages` test in `doma-fakes` covers the pictures, **In short** and the download links. Commit the changes locally. [Prepare the programs](#preparing-the-programs), commit `nix/archives.json` and check the assembled package from the local archives.
-3. Record the version and the exact commit. Only with explicit permission for the full suite and VM testing, run `tests/queue.sh nix run .#check-release` on that clean commit. Otherwise report the release checks as pending. Patches keep **every** check, including `try-doma` with the previous installer's test fixture and a dummy image, both VM tests and `finished-programs`. Keep the resulting test packages out of the release. When a new installer has been published, update the test copy's URL and SHA-256 in `nix/checks/try-fixture.nix` for subsequent patches.
+3. Record the version and the exact commit. **For a patch**, and only with explicit permission for the full suite, run `tests/queue.sh nix run .#check-release` on that clean commit. Otherwise report the release checks as pending. The version in `nix/archives.json` decides what it runs. A patch keeps **every** check outside of virtual machines, including `try-doma` with the previous installer's test fixture and a dummy image, and `finished-programs`. **For an `x.y.0`**, it runs every VM test after that, three at a time, and shows the log of each one that fails. So leave it pending until the owner [asks for the release](#publishing-a-release). Keep the resulting test packages out of the release. When a new installer has been published, update the test copy's URL and SHA-256 in `nix/checks/try-fixture.nix` for subsequent patches.
 4. **Only for `x.y.0`**, run `tests/queue.sh nix build --out-link result-image .#image` and `tests/queue.sh nix build --out-link result-try .#try-doma` on that same commit. Put the ISO and its checksum from `result-image/`, both packages from `result-try/` and `nix/iso/try-doma.sh` together. Run `sha256sum --check doma.iso.sha256` in that folder. Read `image.toml` with `dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`. The two packages share this file. Check the size and SHA-256 of the ISO and its address ending in `releases/download/vVERSION/doma.iso`.
 
-If the version or commit changes, prepare and check the new one. The aim is to publish within five minutes once that exact commit is ready. Never leave out a check to make the time.
+**No VM test stands behind a patch.** A change to the boot menu, the disk or the sign-in can reach people in one without having started on a whole system. So [its cheaper tests](../AGENTS.md#which-tests-a-change-needs) have to pass.
+
+If the version or commit changes, prepare and check the new one. The aim is to publish a patch within five minutes once that exact commit is ready. An `x.y.0` takes as long as its checks. Never leave out a check to make the time.
 
 ### Publishing a release
 
-**Only when the owner asks**, put the prepared commit on `main`. Check the version and exact commit. Keep the [release checks](#preparing-a-release-locally) pending until the owner explicitly permits the full suite and VM testing. Do not publish until all required checks pass on that commit.
+**Only when the owner asks**, put the prepared commit on `main`. Check the version and exact commit. For an `x.y.0`, that request is the permission for all VM tests, and nobody asks again. The full suite still needs its own. Do not publish until all [release checks](#preparing-a-release-locally) pass on that commit.
 
 [Upload the programs](#uploading-the-programs) and check all permanent copies before pushing `main`. Push the text and pictures along with that commit. The page reads them from `https://raw.githubusercontent.com/darkcodi/doma-os/main/docs/images/releases/…`. Tag the checked commit and push the tag. Set `version` to the release number without `v` and, for an installer, `installer` to the folder prepared above.
 

@@ -131,7 +131,7 @@ pub fn test() {
         if seen.len() % 6 == 0 {
             machine().screenshot(&format!("04-{:03}", seen.len()));
         }
-        // Even on a slow start, watch until it is day and the white password field replaces the line (see start.rs).
+        // Even on a slow start, watch until it is day and the white password field replaces the line.
         bright > 250.0 && line.at(230, 4) == [255; 3]
     });
     machine().log(&format!("how bright it was: {seen:?}"));

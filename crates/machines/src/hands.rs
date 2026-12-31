@@ -4,7 +4,7 @@
 //! ```text
 //! shows("lock", id("lock.password").is("focused", true));
 //! click("explorer", role("folder").name("Sample"));
-//! shows("changes", id("changes.activate").is("disabled", false).patience(BUILD));
+//! shows("changes", id("changes.activate").is("disabled", false).patience(SOON));
 //! ```
 
 use crate::boots::{PATIENCE, json, list, text};
@@ -258,15 +258,6 @@ pub fn click(window: &str, target: Target) {
     button("left");
 }
 
-pub fn right_click(window: &str, target: Target) {
-    machine().log(&format!(
-        "clicks {window} {} with the right button",
-        Value::from(target.find.clone())
-    ));
-    point(place(window, target));
-    button("right");
-}
-
 /// Keys at the same time, by QEMU's names, such as `meta_l-q`.
 pub fn press(keys: &str) {
     machine().send_key(keys);
@@ -278,25 +269,6 @@ pub fn write_into(window: &str, field: Target, text: &str) {
     click(window, field.clone());
     machine().send_chars(text);
     shows(window, field.is("value", text));
-}
-
-/// Pulls with the left button from one place to another, in steps, as a hand does.
-pub fn drag(from: (f64, f64), to: (f64, f64)) {
-    machine().log(&format!("pulls from {from:?} to {to:?}"));
-    let left = |down: bool| {
-        machine().send_input(&[object!({"type": "btn", "data": {"button": "left", "down": down}})]);
-    };
-    point(from);
-    left(true);
-    for step in 1..=10 {
-        let part = f64::from(step) / 10.0;
-        point((
-            from.0 + (to.0 - from.0) * part,
-            from.1 + (to.1 - from.1) * part,
-        ));
-        sleep(Duration::from_millis(20));
-    }
-    left(false);
 }
 
 /// Has a window of one of these apps come to the front by its line in the taskbar, unless it is there.
@@ -351,6 +323,22 @@ pub fn sign_in_with(password: &str) {
     machine().send_chars(format!("{password}\n"));
     desktop_is_up("amber");
     wait_for_window("taskbar");
+}
+
+// --- Signing in at a terminal, on a computer with `console.nix`
+
+/// Waits for a question at the terminal, and answers it.
+pub fn answer(question: &str, answer: &str) {
+    machine().wait_until_tty_matches(1, question);
+    machine().send_chars(format!("{answer}\n"));
+}
+
+pub fn sign_in_at_the_terminal(password: &str) {
+    answer("login:", "amber");
+    answer("Password:", password);
+    machine().wait_until_succeeds_within("systemctl is-active user@1000.service", SOON);
+    // The shell has its prompt. What somebody types before that can get lost.
+    machine().wait_until_tty_matches(1, "amber@|bash-");
 }
 
 // --- Before the desktop: the dialog for the passphrase of the disk. It is in the middle, and as large as that of the greeter

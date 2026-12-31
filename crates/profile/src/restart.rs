@@ -310,7 +310,7 @@ mod tests {
         found.into_iter().map(|one| one.path).collect()
     }
 
-    /// What `vm-stock` found in the home folder of a stock Doma.
+    /// What Firefox, the terminal and Control Panel had left in the home folder of a stock Doma, on a whole computer in December 2026.
     const STOCK: &[&str] = &[
         ".bash_history",
         ".cache/mozilla/firefox/x.default/startupCache/a",

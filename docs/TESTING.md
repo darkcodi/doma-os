@@ -6,11 +6,11 @@ The names and options of the commands on this page are a [proposal](DECISIONS.md
 
 ## What gets tested
 
-**A full suite or any VM testing requires the owner's explicit permission.** This [rule for every agent](../AGENTS.md#rules-of-the-owner) applies to all examples below, including scripts and automated checks. A request to prepare or publish a release grants neither permission. By default run named non-VM checks and report any pending checks.
+**A full suite requires the owner's explicit permission, and VM tests run only for an `x.y.0` release.** These [rules for every agent](../AGENTS.md#rules-of-the-owner) apply to all examples below, including scripts and automated checks. By default run named non-VM checks and report any pending checks.
 
 Doma OS is tested as one system: its own desktop on its own NixOS base, on virtual screens, in VMs and on the [first computers](DECISIONS.md#the-first-computers). Other desktops and other distributions are never part of a test run.
 
-Third-party apps are tested from the outside. A few popular ones, such as Firefox and Blender, have to start and take input, and to use file dialogs and notifications if they have them. Apps made for one particular desktop aren't on the list. `vm-firefox` also compares the colors and edges of Firefox with Doma's, and names each part that looks like Mozilla's again after an update. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
+Third-party apps are tested from the outside. A few popular ones, such as Firefox and Blender, have to start and take input, and to use file dialogs and notifications if they have them. Apps made for one particular desktop aren't on the list. `vm-third-party` also sees whether Firefox still has Doma's look, by its address field. ([Proposed](DECISIONS.md#filled-in-by-these-docs))
 
 ## Pick the cheapest test that can catch the defect
 
@@ -68,8 +68,8 @@ It sees what the tests show, with every window at rest and every list at its beg
 
 ```sh
 doma test ./profiles/amber/doma.toml --source . --watch --screen --case explorer
-doma test ./profiles/amber --source . --vm --case reboot
-doma test https://example.org/amber/doma.toml --vm --case desktop
+doma test ./profiles/amber --source . --vm --case kept
+doma test https://example.org/amber/doma.toml --vm --case sign-in
 ```
 
 - `--source .` takes the Doma build from this folder, including edits you haven't committed. Without it, the build named in the profile is used.
@@ -207,6 +207,21 @@ For Mail check `doma-mail` and run `mail.start-menu` in the same way. For a late
 
 `tests/queue.sh nix build --no-link .#checks.x86_64-linux.program-archives` checks incompatible programs, bad sizes and hashes, extra members and links with a small fixture. The virtual screen exercises the assembled app. Neither test replaces the [release checks](DEVELOPMENT.md#preparing-a-release-locally).
 
+## Tests in virtual machines
+
+They are for what only a whole system that has started can show: the firmware and the menu before the start, the disk before and after a restart, real services and passwords, and one version of Doma that takes over from another. Everything else has a cheaper test above.
+
+**They run only for an `x.y.0` release, [once the owner says to release it](../AGENTS.md#rules-of-the-owner):** all of them, three at a time, on the exact commit. A patch is released without them. `check-release` starts the next one as soon as one ends (`nix/side-by-side.sh`). If the owner allows one at another time, it runs alone, because its time only counts then.
+
+**Each of them takes less than a minute on a PC that has nothing else to do.** Only `vm-install` takes longer, because an installer has to work out a system and copy it. The owner [decided that](DECISIONS.md#the-product) on 31 December 2026. So a test:
+
+- **Starts each machine at most three times,** counting restarts and power cuts. A start takes about 10 seconds. The program with the tests fails at the fourth.
+- **Builds no system inside of a machine.** The finished version is on its disk already, and no test has a computer build its own next one.
+- **Goes one way, and tries the one mistake that would hurt most.** It sets a state directly where it can, instead of living through what leads there.
+- **Waits for what happens,** and never for a fixed time.
+
+After five minutes, a test counts as stuck. That leaves room for a busy computer, where a start can take ten times as long.
+
 ## What a check runs
 
 [`doma dev check`](DEVELOPMENT.md#from-a-failing-case-to-a-commit) picks tests by what changed, using [Cargo metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html), [nextest filters](https://nexte.st/docs/filtersets/) and a map for everything Cargo can't see: assets, messages between programs, schemas and Nix modules.
@@ -243,7 +258,7 @@ Each test belongs to a [milestone](ROADMAP.md) and stays in the suite once it pa
 5. **One profile, two sources.** Read the same multi-file profile from a folder and from a repository. Apps, shortcuts and wallpaper match, and so does the snapshot ID.
 6. **Someone else's failure.** Send a failing test to a second agent as a bundle, after the original workspace has changed. Include a new file Git doesn't track. The snapshot ID and the failure are the same, and the original Git index is unchanged.
 7. **A branch that moved.** Advance a branch after reviewing it. Activation uses the reviewed snapshot. A missing asset, or an import outside the profile root, stops the import before anything on the host changes.
-8. **Install offline.** Boot the offline image in a clean VM with no network adapter and no shared Nix store. Try Doma and confirm the disk is untouched. Install, eject the image and restart. The pinned app versions, services and wallpaper are right. `nix build .#checks.x86_64-linux.vm-install` does this with a small desktop, an encrypted disk and drives that are only files. Once the programs are compiled, it takes about ten minutes. It leaves about 5 GB of images in the Nix store, and is a part of `nix run .#check`
+8. **Install offline.** Boot the offline image in a clean VM with no network adapter and no shared Nix store. Try Doma and confirm the disk is untouched. Install, eject the image and restart. The pinned app versions, services and wallpaper are right. `nix build .#checks.x86_64-linux.vm-install` does this with a small desktop, an encrypted disk and drives that are only files. It leaves out Try Doma. Its image takes about 5 GB in the Nix store. It takes minutes, because Nix works out a system in it, and may run for twenty
 9. **Install lightweight.** Repeat with the lightweight image. Interrupt a download and confirm the destination disk is untouched. Resume, install and compare with the offline installation of the same snapshot.
 10. **Late results.** Save two edits quickly and make the older build finish last. Its frame and results never replace the newer ones. Break compilation: the previous frame can't pass.
 11. **Edit after passing.** Edit a selected file after a run has passed. `commit` runs the checks again for the new tree, leaves out an unrelated staged edit and preserves the owner's index.
@@ -256,7 +271,7 @@ These cover promises that tests 1 to 13 leave unproven.
 
 14. **Bad update.** Activate an update whose desktop doesn't start. After a few attempts the earlier version boots by itself. The profile still holds the newer revision, and Doma shows the two side by side.
 15. **Back past a kept folder.** Keep a folder, then boot the version from before. The folder and its files are still there.
-16. **Power cut.** Cut the power to the test VM at every step of **Keep after restart**. Every file is complete afterwards, in the kept folder or in the previous root.
+16. **Power cut.** Cut the power at every step of **Keep after restart**. Every file is complete afterwards, in the kept folder or in the previous root. `services/folder-helper/tests/crash.rs` does that, and `vm-power-cut` cuts the power of a whole system at the most dangerous step.
 17. **A display you can't see.** Apply a layout that leaves no visible display and touch nothing. The previous layout returns.
 18. This one was about sharing, which Doma no longer has. The number stays free, so that the others keep theirs.
 19. **Hostile repository.** Somebody has changed the repository: the profile adds a package cache, opens a network port and binds a shortcut to a shell command. Look at it from a new computer. Nothing runs. The review lists all three first, and nothing is activated until you choose **Restore**.

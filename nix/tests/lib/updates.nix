@@ -1,5 +1,5 @@
-# A computer with two updates on its disk, `bad` and `newer`, and what a test of them needs to know about its versions.
-# For tests about starting: what stands in for the greeter only says that it is there, or doesn't.
+# Computers for tests about starting, and versions that are on their disks already. What stands in for the greeter only says
+# that it is there, or doesn't.
 {
   inputs,
   pkgs,
@@ -41,50 +41,46 @@ let
         guard.asksForRoot = false;
       };
     };
+  # Only a version for the disk of a computer, so nobody has to make a disk for it.
+  version =
+    { lib, ... }:
+    {
+      virtualisation.qemu.drives = lib.mkForce [ ];
+    };
 in
 {
-  nodes = {
-    machine =
-      { nodes, ... }:
-      {
-        imports = [
-          computer
-          good
-        ];
-        # Both updates are on the disk already, as they are once a build is done.
-        system.extraDependencies = [
-          nodes.bad.system.build.toplevel
-          nodes.newer.system.build.toplevel
-        ];
-      };
-    # These two are only versions for the disk of `machine`, so nobody has to make disks for them.
-    bad =
-      { lib, ... }:
-      {
-        imports = [
-          computer
-          bad
-        ];
-        virtualisation.qemu.drives = lib.mkForce [ ];
-        # Three starts of a minute and a half each prove nothing more than three short ones.
-        systemd.services.doma-greeter-ready.serviceConfig.TimeoutStartSec = lib.mkForce 15;
-      };
-    newer =
-      { lib, ... }:
-      {
-        imports = [
-          computer
-          good
-        ];
-        virtualisation.qemu.drives = lib.mkForce [ ];
-        environment.etc."newer".text = "yes";
-      };
-  };
+  # The computer that a test starts. `versions` are other machines of the test, and their systems are on its disk, as they are once
+  # a build is done.
+  with-versions =
+    versions:
+    { nodes, ... }:
+    {
+      imports = [
+        computer
+        good
+      ];
+      system.extraDependencies = map (name: nodes.${name}.system.build.toplevel) versions;
+    };
 
-  # For `updates.rs`.
-  facts = nodes: {
-    good = nodes.machine.system.build.toplevel;
-    bad = nodes.bad.system.build.toplevel;
-    newer = nodes.newer.system.build.toplevel;
-  };
+  # A version that works, and says that it is another one.
+  newer.imports = [
+    computer
+    good
+    version
+    { environment.etc."newer".text = "yes"; }
+  ];
+
+  # One whose greeter doesn't start.
+  bad.imports = [
+    computer
+    bad
+    version
+    # A minute and a half would prove nothing more. The shell of the test is there before it is over.
+    (
+      { lib, ... }:
+      {
+        systemd.services.doma-greeter-ready.serviceConfig.TimeoutStartSec = lib.mkForce 8;
+      }
+    )
+  ];
 }

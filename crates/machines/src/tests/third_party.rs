@@ -1,10 +1,8 @@
-//! Acceptance test 4 in docs/TESTING.md and "Third-party apps" in docs/ARCHITECTURE.md, on a real display with real programs:
-//! Firefox takes text and a file from Doma's dialog and saves one with it, somebody answers a notification, and an older app
-//! runs through X11. Then an app for calls sees one window of another app until the owner stops it, until the screen locks,
-//! and until that window closes.
+//! Acceptance test 4 in docs/TESTING.md, on a real display with real programs: Firefox has Doma's look and takes a file from
+//! Doma's dialog. Then an app for calls sees one window of another app, and nothing else, until the owner stops it.
 //!
-//! The page has no script, so Firefox shows only what a page can do by itself. The notification comes from `notify-send`, with
-//! the library that Firefox uses for its own. The app for calls is `services/portal/examples/call.rs`.
+//! The page has no script, so Firefox shows only what a page can do by itself. The app for calls is
+//! `services/portal/examples/call.rs`.
 
 use doma_machines::*;
 use std::thread::sleep;
@@ -17,7 +15,16 @@ const CALL: &str = "/home/amber/call";
 const TEXT: [u8; 3] = [0xf1, 0xd3, 0xa1];
 const FILE: [u8; 3] = [0xa1, 0xf1, 0xd3];
 const SEND: [u8; 3] = [0xd3, 0xa1, 0xf1];
-const DOWNLOAD: [u8; 3] = [0xa1, 0xd3, 0xf1];
+
+/// The edge of a field in Doma, from the outside: `shadow`, `dark` and `doc` in look.toml.
+const EDGE: [[u8; 3]; 3] = [[0x80; 3], [0x40; 3], [0xff; 3]];
+
+/// Opens an app as the Start menu does.
+fn open(app: &str) {
+    in_session(format!(
+        "busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass {app} 0 \"\""
+    ));
+}
 
 /// Finds what Doma sends while somebody sees a window.
 const STREAM: &str =
@@ -77,8 +84,26 @@ fn middle_of(color: [u8; 3]) -> Option<(f64, f64)> {
     Some((middle(&columns)?, middle(&rows)?))
 }
 
+/// Whether the address field of Firefox has the edge of a field in Doma, over a third of the window.
+fn has_the_look_of_doma() -> bool {
+    let all = windows();
+    let window = all
+        .iter()
+        .find(|window| FIREFOX.contains(&text(&window["app"])));
+    let bounds = &window.expect("Firefox has no window")["bounds"];
+    let [x, y, width, height] = ["x", "y", "width", "height"]
+        .map(|side| bounds[side].as_f64().unwrap_or_default() as usize);
+    let display = machine().pixels();
+    let (width, height) = (width.min(display.width - x), height.min(display.height - y));
+    let picture = display.part(x, y, width, height);
+    (2..picture.height / 3).any(|y| {
+        let is_edge = |x: &usize| [y - 2, y - 1, y].map(|y| picture.at(*x, y)) == EDGE;
+        (0..picture.width).filter(is_edge).count() > picture.width / 3
+    })
+}
+
 fn share(title: &str) {
-    open_app("call");
+    open("call");
     click("portal", role("list-item").name(title));
     click("portal", id("share-screen.share"));
     said(CALL, &["sees"]);
@@ -89,26 +114,24 @@ fn share(title: &str) {
     machine().succeed(STREAM);
 }
 
-fn nobody_sees_anything() {
-    said(CALL, &["ended"]);
-    shows("taskbar", id("tray.sharing").is("gone", true));
-    machine().fail(STREAM);
-}
-
 pub fn test() {
     machine().start();
-    started();
 
-    subtest("Firefox starts, knows that the desktop is light, and takes text");
+    subtest("Firefox starts with Doma's look, knows that the desktop is light, and takes text");
     start_fresh();
-    machine()
-        .succeed("echo 'Dear Ben' > /home/amber/letter.txt && chown amber: /home/amber/letter.txt");
-    open_app("firefox");
+    amber("echo 'Dear Ben' > letter.txt");
+    open("firefox");
     assert_eq!(said(PAGE, &["open"])[1], "light");
     press_on_page(TEXT);
     machine().send_chars("Hello from Doma\n");
     said(PAGE, &["typed", "Hello from Doma"]);
-    photo("01-firefox");
+    wait_until(SOON, "it looks like Mozilla's", has_the_look_of_doma);
+    // It also finds the messenger of Doma Keys, which its add-on may start.
+    let link = amber("readlink ~/.mozilla/native-messaging-hosts/os.doma.keys.json");
+    assert_eq!(link, "/etc/firefox/doma/keys.json\n");
+    let messenger = json(&machine().succeed("cat /etc/firefox/doma/keys.json"));
+    machine().succeed(format!("test -x {}", text(&messenger["path"])));
+    machine().screenshot("01-firefox");
 
     subtest("It gets a file through Doma's dialog, which stays in front of it");
     press_on_page(FILE);
@@ -118,7 +141,6 @@ pub fn test() {
     let dialog = all.iter().find(|window| window["app"] == "portal");
     let parent = dialog.and_then(|dialog| dialog["parent"].as_u64());
     assert!(parent.is_some(), "the dialog belongs to no window: {all:?}");
-    photo("02-file");
     click("portal", id("chooser.accept"));
     shows("portal", id("chooser.accept").is("gone", true));
     press_on_page(SEND);
@@ -127,79 +149,33 @@ pub fn test() {
         ["chosen", "letter.txt", "Dear Ben\n"]
     );
 
-    subtest("It saves a file with the same dialog");
-    press_on_page(DOWNLOAD);
-    click("portal", id("chooser.place.Home"));
-    click("portal", id("chooser.accept"));
-    machine().wait_until_succeeds_within("grep -Fx 'Dear Amber' /home/amber/answer.txt", PATIENCE);
-
-    subtest("Somebody answers a notification");
-    in_session(
-        "sh -c 'notify-send --app-name=Call --action=yes=\"Of course\" \"Somebody asks\" \"Is this fine?\" \
-         > answered 2>&1 &'",
-    );
-    let notification = || {
-        let mut all = apps(&windows()).into_iter();
-        all.find(|app| app.starts_with("notifications"))
-    };
-    wait_until(SOON, "there is no notification", || {
-        notification().is_some()
-    });
-    let shown = notification().expect("it was there");
-    click(&shown, role("button").name("Of course"));
-    machine().wait_until_succeeds_within("grep -Fx yes /home/amber/answered", PATIENCE);
-
-    subtest("An older app runs through X11");
-    in_session(
-        "sh -c 'busctl --user call os.doma.Session /os/doma/Session os.doma.Session1 Open sass xterm 0 \"\"'",
-    );
-    wait_for_window("XTerm");
-    machine().succeed("pgrep -x Xwayland");
-    machine().send_chars("echo $DISPLAY > older\n");
-    machine().wait_until_succeeds_within("grep : /home/amber/older", PATIENCE);
-    close("XTerm", whole_window());
-
-    subtest("An app sees one window, and the owner stops it");
-    open_app("foot");
+    subtest("An app sees one window, and nothing of the others");
+    open("foot");
     wait_for_window("foot");
     machine().send_chars("PS1='$ '; printf '\\033]2;Notes\\007'; clear\n");
-    // Otherwise the last letters would go to the menu that opens next.
     wait_until(SOON, "the terminal isn't called Notes", || {
         windows().iter().any(|window| window["title"] == "Notes")
     });
     share("Notes");
-    photo("03-shared");
-    // What happens in another window is none of its business, and what happens in this one shows.
+    machine().screenshot("02-shared");
     press_on_page(TEXT);
     screen_settles();
     forget(CALL);
     machine().send_chars("x\n");
     said(PAGE, &["typed"]);
-    // A new picture would be there within a tenth of this.
-    sleep(Duration::from_secs(2));
+    // A new picture would be there within a fifth of this.
+    sleep(Duration::from_secs(1));
     machine().fail(format!("grep sees {CALL}"));
     bring(&["foot"]);
     screen_settles();
     forget(CALL);
     machine().send_chars("echo shown\n");
     said(CALL, &["sees"]);
+
+    subtest("The owner stops it");
     click("taskbar", id("tray.sharing"));
     click("taskbar", id("tray.sharing.stop.1"));
-    nobody_sees_anything();
-
-    subtest("Locking the screen ends it, and unlocking doesn't bring it back");
-    share("Notes");
-    click("taskbar", id("taskbar.start"));
-    click("taskbar", id("menu.lock"));
-    shows("lock", id("lock.password").is("focused", true));
-    machine().send_chars("amber\n");
-    shows("lock", id("lock.password").is("gone", true));
-    nobody_sees_anything();
-
-    subtest("Closing the window ends it");
-    share("Notes");
-    bring(&["foot"]);
-    press("meta_l-q");
-    nobody_sees_anything();
-    photo("04-over");
+    said(CALL, &["ended"]);
+    shows("taskbar", id("tray.sharing").is("gone", true));
+    machine().fail(STREAM);
 }

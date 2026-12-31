@@ -297,7 +297,7 @@ async fn a_computer_that_cant_says_so() {
     assert!(!stage.has_heard(|h| h.who == "upower"));
 }
 
-/// logind looks at a closed lid again as soon as nothing holds it, see `crates/machines/src/tests/power.rs`.
+/// logind looks at a closed lid again as soon as nothing holds it.
 #[tokio::test]
 async fn nothing_holds_a_closed_lid_once_the_computer_may_sleep_again() {
     let mut stage = Stage::new().await;

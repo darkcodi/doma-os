@@ -4,9 +4,7 @@ use doma_platform::tailscale::{Tailscale, TailscaleState, Tailscaled};
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io;
-use std::path::Path;
 use std::time::Duration;
-use tokio::sync::watch;
 
 /// The state after something was done, in one line. What `sign-in` prints first is the address of the page.
 pub fn command(words: &[OsString]) -> io::Result<()> {
@@ -29,7 +27,6 @@ async fn work(words: &[OsString]) -> Result<(), String> {
         found.map_or_else(|| name.to_owned(), |device| device.id.clone())
     };
     let done = match words[..] {
-        ["state"] => Ok(()),
         ["sign-in", server] => match tailscale.sign_in(Some(server)).await {
             Ok(page) => {
                 println!("{}", page.unwrap_or_default());
@@ -37,16 +34,8 @@ async fn work(words: &[OsString]) -> Result<(), String> {
             }
             Err(error) => Err(error),
         },
-        ["sign-out"] => tailscale.sign_out().await,
-        ["connect"] => tailscale.set_connected(true).await,
-        ["disconnect"] => tailscale.set_connected(false).await,
-        ["exit", "none"] => tailscale.set_exit(None).await,
         ["exit", name] => tailscale.set_exit(Some(&id(name))).await,
         ["offer", on] => tailscale.set_offer(on == "yes").await,
-        ["send", name, file] => {
-            let (sent, _) = watch::channel(0);
-            tailscale.send(&id(name), Path::new(file), &sent).await
-        }
         // Until the state has this, such as `"/devices/desktop/online" true`.
         ["until", place, value] => {
             let value: Value = serde_json::from_str(value).map_err(|error| error.to_string())?;

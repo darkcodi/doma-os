@@ -1,5 +1,4 @@
-# Apps when the power fails, without a network, and while Nix clears away what nobody needs
-# (`crates/machines/src/tests/apps.rs`).
+# Apps when the power fails (`crates/machines/src/tests/apps.rs`).
 {
   inputs,
   pkgs,
@@ -13,14 +12,11 @@
     imports = [
       (import ./lib/installed.nix {
         inherit inputs pkgs desktop;
-        apps = [
-          "foot"
-          "tailscale"
-        ];
+        apps = [ "foot" ];
+        installedApps = [ "hello" ];
       })
     ];
-    # A cable that nobody answers on keeps NetworkManager busy for minutes, and Tailscale waits for the network.
+    # A cable that nobody answers on keeps NetworkManager busy for minutes.
     virtualisation.vlans = [ ];
   };
-  facts = { nodes }: { first = nodes.machine.system.build.installed; };
 }

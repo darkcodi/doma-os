@@ -11,6 +11,18 @@ in
 {
   name = "doma-bad-update";
   test = "bad-update";
-  inherit (updates) nodes;
-  facts = { nodes }: updates.facts nodes;
+  nodes = {
+    machine = updates.with-versions [
+      "bad"
+      "newer"
+    ];
+    inherit (updates) bad newer;
+  };
+  facts =
+    { nodes }:
+    {
+      good = nodes.machine.system.build.toplevel;
+      bad = nodes.bad.system.build.toplevel;
+      newer = nodes.newer.system.build.toplevel;
+    };
 }

@@ -2,8 +2,7 @@
 //!
 //! - `ask-screen` sends the request from standard input to the desktop of whoever runs it, and prints the answer.
 //! - `fill-folder FOLDER LABEL` makes a folder with one of everything that a home folder can have in it.
-//! - `look-at [--short] FOLDER...` prints everything about the files in these folders as JSON, `null` for a folder that
-//!   doesn't exist. With `--short`, a checksum in place of all that.
+//! - `look-at FOLDER...` prints everything about the files in these folders as JSON, `null` for a folder that doesn't exist.
 //! - `hold-console CONSOLE` leaves a console as Plymouth does: in graphics mode, and with nobody who lets go of it.
 //! - `use-bluetooth on|off|state` turns Bluetooth on or off as Doma does it, and prints what it is then.
 //! - `use-tailscale WHAT...` does something with Tailscale as Doma does it, and prints what is known then.
@@ -14,7 +13,7 @@ mod bluetooth;
 mod tailscale;
 mod turn_into;
 
-use doma_inside::{fill, look, short};
+use doma_inside::{fill, look};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::ioctl::{IntegerSetter, ioctl};
@@ -91,25 +90,11 @@ fn hold_console(words: &[OsString]) -> io::Result<()> {
 }
 
 fn look_at(words: &[OsString]) -> io::Result<()> {
-    let only_short = words.first().is_some_and(|word| word == "--short");
-    let folders = words.iter().skip(usize::from(only_short));
-    let text = if only_short {
-        let found = folders
-            .map(|folder| {
-                Ok((
-                    folder.to_string_lossy(),
-                    look(Path::new(folder))?.as_ref().map(short),
-                ))
-            })
-            .collect::<io::Result<BTreeMap<_, _>>>()?;
-        serde_json::to_string(&found)?
-    } else {
-        let found = folders
-            .map(|folder| Ok((folder.to_string_lossy(), look(Path::new(folder))?)))
-            .collect::<io::Result<BTreeMap<_, _>>>()?;
-        serde_json::to_string(&found)?
-    };
-    io::stdout().write_all(text.as_bytes())
+    let found = words
+        .iter()
+        .map(|folder| Ok((folder.to_string_lossy(), look(Path::new(folder))?)))
+        .collect::<io::Result<BTreeMap<_, _>>>()?;
+    io::stdout().write_all(serde_json::to_string(&found)?.as_bytes())
 }
 
 /// Opens a socket and hands it to the real one, which lies beside this program. Only comes back if that fails.

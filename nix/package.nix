@@ -51,8 +51,10 @@ let
     ../nix/boot-menu/install.sh
     ../nix/modules/boot-menu.nix
     ../nix/modules/keep-password.sh
+    ../nix/modules/root-reset.sh
     ../nix/modules/projects.bash
     ../nix/programs.sh
+    ../nix/side-by-side.sh
     ../tools/programs/metadata.txt
     ../nix/modules/wifi-secret.sh
     ../nix/splash/doma.script

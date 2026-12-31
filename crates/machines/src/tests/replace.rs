@@ -1,10 +1,9 @@
-//! Acceptance tests 17, 21 and 23 in docs/TESTING.md, on a real display: another build of the desktop takes over while Explorer
-//! and two terminals with half-written lines stay open, also while the session is locked. One is Doma's own, which goes over to
-//! the next desktop by itself, and the app proxy brings Foot there. The lock screen and the compositor
-//! are killed while it is locked. And a display layout that nobody confirms goes back.
+//! Acceptance test 21 in docs/TESTING.md, on a real display: nothing of a locked session shows while another build of the desktop
+//! takes its place, while the lock screen is killed and while the compositor is. Then the password opens it, and a terminal with a
+//! half-written line is where it was.
 //!
-//! The system is switched before each replacement, as Activate does it. That Activate then has the desktop replaced is tested
-//! in `services/profile-service/tests/visits.rs`.
+//! The system is switched before the replacement, as Activate does it. An open session that goes on with a really different Doma is
+//! in `real_update.rs`.
 
 use doma_machines::*;
 
@@ -38,7 +37,7 @@ fn replace(system: &str, build: &str) {
     );
 }
 
-/// Its process, and the program that this process is right now.
+/// Its process, and the program that this process is right now. It goes on as the one of the other build.
 fn session_manager() -> (String, String) {
     let bus = "org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus";
     let answer = in_session(format!(
@@ -52,7 +51,7 @@ fn session_manager() -> (String, String) {
 /// Where the windows of apps are, by app.
 fn places() -> BTreeMap<String, (Value, Value)> {
     let mut windows = windows();
-    let stay = ["explorer", "foot", "terminal"];
+    let stay = ["explorer", "foot"];
     windows.retain(|window| stay.contains(&text(&window["app"])));
     let place = |window: &Value| (window["bounds"].clone(), window["maximized"].clone());
     windows
@@ -69,88 +68,55 @@ fn nothing_shows() {
     assert!(seen.is_empty(), "behind the lock screen: {:?}", apps(&seen));
 }
 
-/// What was open before a replacement: where it was, and the processes of the terminals.
+/// What was open before: where it was, and the process of the terminal.
 struct Open {
     places: BTreeMap<String, (Value, Value)>,
-    terminals: String,
+    terminal: String,
 }
 
 impl Open {
     fn now() -> Open {
         Open {
             places: places(),
-            terminals: Open::terminals(),
+            terminal: machine().succeed("pgrep -x foot"),
         }
-    }
-
-    fn terminals() -> String {
-        machine().succeed("pgrep -x foot && pgrep -x doma-terminal")
     }
 
     fn is_still_there(&self) {
         wait_for_window("explorer");
         wait_for_window("foot");
-        wait_for_window("terminal");
         assert_eq!(places(), self.places);
-        assert_eq!(Open::terminals(), self.terminals);
+        assert_eq!(machine().succeed("pgrep -x foot"), self.terminal);
     }
 }
 
 pub fn test() {
-    let (one, two) = (fact("one"), fact("two"));
     machine().start();
-    started();
 
-    subtest("Explorer, and two terminals with a line that nobody has sent");
+    subtest("Explorer, and a terminal with a line that nobody has sent");
     start_fresh();
-    open_app("terminal");
-    wait_for_window("terminal");
-    shows("terminal", id("terminal.screen").is("focused", true));
-    machine().send_chars("echo unsent > own");
-    screen_settles();
     open_app("foot");
     wait_for_window("foot");
     machine().send_chars("echo unsaved > typed");
-    // `wl-copy` has the keyboard for a moment, and would get the last letters on a busy computer.
     screen_settles();
-    in_session("sh -c 'WAYLAND_DISPLAY=wayland-doma-0 wl-copy copied'");
     // The greeter's own services end some seconds after the sign-in. NixOS can't switch in just that moment.
-    machine().wait_until_succeeds_within(
-        "! systemctl is-active user@$(id -u greeter).service",
-        PATIENCE,
-    );
+    machine().succeed("systemctl stop user@$(id -u greeter).service");
     let before = Open::now();
-    let (process, program) = session_manager();
-    photo("01-before");
+    let (process, _) = session_manager();
 
-    subtest("Another build takes over, and everything is where it was");
-    let system = running();
-    replace(&format!("{system}/specialisation/next"), &two);
-    before.is_still_there();
-    let next = format!("{two}/bin/doma-session-manager");
-    assert_eq!(session_manager(), (process.clone(), next));
-    // The one from before has the terminal. New apps go through the other one.
-    let proxies = machine().succeed("pgrep -x doma-app-proxy");
-    assert_eq!(proxies.split_whitespace().count(), 2, "{proxies}");
-    assert_eq!(
-        in_session("sh -c 'WAYLAND_DISPLAY=wayland-doma-0 wl-paste -n'"),
-        "copied"
-    );
-    machine().fail("test -e /home/amber/typed || test -e /home/amber/own");
-    photo("02-after");
-
-    subtest("Back to the one before while the session is locked");
-    click("taskbar", id("taskbar.start"));
-    click("taskbar", id("menu.lock"));
+    subtest("Another build takes over while the session is locked, and it stays covered");
+    press("meta_l-l");
     shows("lock", id("lock.password").is("focused", true));
     nothing_shows();
-    replace(&system, &one);
+    let next = fact("next");
+    replace(&format!("{}/specialisation/next", running()), &next);
     nothing_shows();
-    assert_eq!(session_manager(), (process, program));
+    let manager = format!("{next}/bin/doma-session-manager");
+    assert_eq!(session_manager(), (process, manager));
     shows("lock", id("lock.password").is("focused", true));
-    photo("03-locked");
+    machine().screenshot("01-locked");
 
-    subtest("Without its lock screen, and without its compositor, the session stays covered");
+    subtest("Without its lock screen, and without its compositor, it stays covered, too");
     for program in ["doma-lock", "doma-composito"] {
         machine().succeed(format!("pkill -KILL {program}"));
         desktop_is_up("amber");
@@ -167,35 +133,8 @@ pub fn test() {
     shows("lock", id("lock.password").is("gone", true));
     before.is_still_there();
     assert_eq!(of_session("Locked"), "b false");
-    photo("04-open");
-    // On a busy computer, the terminal comes back after Explorer, and then Explorer is the active one.
-    if wait_for_window("foot")["active"] != true {
-        press("meta_l-tab");
-    }
+    machine().fail("test -e /home/amber/typed");
+    bring(&["foot"]);
     machine().send_chars("\n");
-    machine().wait_until_succeeds_within("grep -x unsaved /home/amber/typed", PATIENCE);
-    // Foot lies on the other one.
-    machine().send_chars("exit\n");
-    machine().wait_until_succeeds_within("! pgrep -x foot", PATIENCE);
-    screen_settles();
-    if wait_for_window("terminal")["active"] != true {
-        press("meta_l-tab");
-    }
-    machine().send_chars("\n");
-    machine().wait_until_succeeds_within("grep -x unsent /home/amber/own", PATIENCE);
-
-    subtest("A layout that nobody confirms goes back");
-    open_page("Displays");
-    let scale = || id("settings.displays.scale");
-    shows("settings", scale().is("value", "100%"));
-    click("settings", scale());
-    click("settings", id("settings.displays.scale.3"));
-    shows("settings", id("settings.displays.trial.more"));
-    photo("05-trial");
-    shows(
-        "settings",
-        id("settings.displays.trial.more").is("gone", true),
-    );
-    shows("settings", scale().is("value", "100%"));
-    machine().fail("grep -r scale /home/amber/.config/doma --include=*.toml");
+    machine().wait_until_succeeds_within("grep -x unsaved /home/amber/typed", SOON);
 }

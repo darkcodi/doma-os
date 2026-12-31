@@ -101,7 +101,7 @@
   "service-start": {},
   "services": {
     "bluetooth": true,
-    "printing": true,
+    "printing": false,
     "tailscale": false,
     "tailscale-incoming": true
   },
@@ -112,7 +112,6 @@
   },
   "software": {
     "apps": [
-      "foot",
       "hello"
     ]
   },

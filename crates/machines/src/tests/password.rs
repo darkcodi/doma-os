@@ -1,57 +1,41 @@
-//! Another password in Users and Passwords, as its owner does it. The power fails right before the disk has the new one, and
-//! then the old one signs in. The second time all of it goes well: the new one unlocks the screen, signs in after a restart,
-//! and opens the passwords that apps have saved, also when the power fails right after the change.
+//! Another password with the real `passwd` and PAM, on a whole computer. The power fails right before the disk has the new one,
+//! and then the old one signs in and opens the passwords that apps have saved. Otherwise nobody could open those any more. The
+//! second time all of it goes well, and the new one does both.
+//!
+//! What Users and Passwords makes of it is in `apps/lock/tests` and `apps/settings`, and every way in which it can go wrong in
+//! `apps/lock/tests/real_password.rs`.
 
 use doma_machines::*;
 
 const HASH: &str = "/persistent/doma/accounts/amber.hash";
-const NEW: &str = "correct horse";
+const NEW: &str = "horse";
 
-/// Fills in all three fields and clicks on **OK**.
+/// As its owner does it, in the terminal of the session. Returns once the account has the new one.
 fn change(old: &str, new: &str) {
-    click("settings", id("settings.users.password"));
-    shows("settings", id("settings.users.old").is("focused", true));
-    for text in [old, new, new] {
-        machine().send_chars(format!("{text}\t"));
-    }
-    shows("settings", id("settings.users.ok").is("disabled", false));
-    click("settings", id("settings.users.ok"));
+    machine().send_chars("passwd; echo status $?\n");
+    answer("(?i)current.*password:", old);
+    answer("(?i)new password:", new);
+    answer("(?i)retype.*password:", new);
+    machine().wait_until_tty_matches(1, "status 0");
 }
 
-fn as_amber(command: &str) -> String {
-    format!(
-        "runuser -u amber -- env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus timeout 20 {command}"
-    )
-}
-
-/// Waits until Doma Keys hands out what an app has saved. The password of the sign-in opens it.
-fn has_saved(account: &str, password: &str) {
-    let look_up = as_amber(&format!("secret-tool lookup account {account}"));
-    machine().wait_until_succeeds_within(format!(r#"test "$({look_up})" = {password}"#), SOON);
+/// Doma Keys has the passwords of apps, and the password of the sign-in opens it. Waits until it has, so many times since the start.
+fn keys_are_open(times: usize) {
+    wait_until(SOON, "Doma Keys doesn't open", || {
+        let said = journal("doma-keys.service");
+        said.matches("Signed in: Open").count() >= times
+    });
 }
 
 pub fn test() {
     machine().start();
     started();
-    start_fresh();
-    let old = machine().succeed(format!("cat {HASH}"));
-    machine().succeed(as_amber(
-        "sh -c 'printf sesame | secret-tool store --label=Mail account mail'",
-    ));
-
-    subtest("A wrong old password changes nothing");
-    open_page("Users and Passwords");
-    change("ember", NEW);
-    shows(
-        "settings",
-        id("settings.users.wrong").is("name", "The old password isn't right"),
-    );
-    photo("01-wrong");
-    assert_eq!(machine().succeed(format!("cat {HASH}")), old);
-    press("esc");
+    sign_in_at_the_terminal("amber");
+    keys_are_open(1);
+    let on_disk = || machine().succeed(format!("cat {HASH}"));
+    let old = on_disk();
 
     subtest("The power fails before the disk has the new one, and the old one signs in");
-    // Its window says until then that both have to be remembered.
     machine().succeed(
         "mkdir -p /run/systemd/system/doma-keep-password.service.d && cd $_ && \
          printf '[Service]\\nTimeoutStartSec=infinity\\nExecStartPre=/run/current-system/sw/bin/sleep infinity\\n' > slow.conf && \
@@ -60,101 +44,26 @@ pub fn test() {
     // Only the password is on its way when the power goes.
     machine().succeed("sync");
     change("amber", NEW);
-    shows(
-        "settings",
-        id("settings.users.step")
-            .is(
-                "name",
-                "Storing it for the next start. Until this is done, remember both.",
-            )
-            .patience(SOON),
-    );
-    photo("02-storing");
-    assert_eq!(machine().succeed(format!("cat {HASH}")), old);
-    machine().crash();
-    machine().start();
-    started();
-    sign_in();
+    let counts = machine().succeed("getent shadow amber | cut -d: -f2");
+    assert!(counts != old && on_disk() == old, "{counts}{old}");
+    cut_the_power();
+    sign_in_at_the_terminal("amber");
     // The disk has neither of the two, so they still belong together.
-    has_saved("mail", "sesame");
+    keys_are_open(1);
+    let said = journal("doma-keys.service");
+    assert!(
+        !said.contains("Doma Keys is new here."),
+        "everything is gone: {said}"
+    );
 
-    subtest("The second time, it is stored before the window says so");
-    open_page("Users and Passwords");
+    subtest("The second time, the disk has it, and the new one opens what apps have saved");
     change("amber", NEW);
-    shows(
-        "settings",
-        id("settings.users.ended")
-            .is(
-                "name",
-                "Your password is changed. Doma has tried it, and it signs you in.",
-            )
-            .patience(SOON),
-    );
-    // The passwords of apps have followed, too. Otherwise it would say so.
-    shows(
-        "settings",
-        id("settings.users.ended.more").is("name", "It is stored for the next start, too."),
-    );
-    photo("03-done");
-    // Nothing else may have to happen after these words.
-    machine().crash();
-    machine().start();
-    started();
-
-    subtest("The old one opens nothing any more, and the new one signs in");
-    greeter();
-    machine().send_chars("amber\n");
-    shows(
-        "greeter",
-        id("greeter.message").is("value", "wrong").user("greeter"),
-    );
-    sign_in_with(NEW);
-    assert_ne!(machine().succeed(format!("cat {HASH}")), old);
-    has_saved("mail", "sesame");
-
-    subtest("The name and a picture show on the lock screen, and the new password unlocks it");
-    open_page("Users and Passwords");
-    click("settings", id("settings.users.name"));
-    press("ctrl-a");
-    machine().send_chars("Amber Ito\t");
-    shows(
-        "settings",
-        id("settings.users.of").is("name", "Password for Amber Ito"),
-    );
-    click("settings", id("settings.users.picture"));
-    click("settings", id("settings.users.picture.lighthouse"));
-    shows(
-        "settings",
-        id("settings.users.picture.lighthouse").is("checked", true),
-    );
-    press("esc");
-    machine().wait_until_succeeds("grep -q lighthouse /persistent/doma/greeter/greeter.json");
-    press("meta_l-l");
-    // The space bar only brings the dialog.
-    press("spc");
-    shows("lock", id("lock.password").is("focused", true));
-    shows("lock", id("lock.who").is("value", "Amber Ito"));
-    shows("lock", id("lock.picture-of").is("name", "Lighthouse"));
-    photo("04-locked");
-    machine().send_chars(format!("{NEW}\n"));
-    shows("lock", id("lock.password").is("gone", true));
-
-    subtest("An ordinary change takes the passwords of apps along");
-    machine().succeed(as_amber(
-        "sh -c 'printf open | secret-tool store --label=Chat account chat'",
-    ));
-    change(NEW, "amber");
-    shows("settings", id("settings.users.ended").patience(SOON));
-    restart();
-    greeter();
-    shows(
-        "greeter",
-        id("greeter.picture-of")
-            .is("name", "Lighthouse")
-            .user("greeter"),
-    );
-    photo("05-greeter");
-    sign_in();
-    has_saved("chat", "open");
-    has_saved("mail", "sesame");
+    password_is_stored();
+    assert_ne!(on_disk(), old);
+    machine().succeed("loginctl terminate-user amber");
+    machine().wait_until_fails_within("systemctl is-active user@1000.service", SOON);
+    // The greeter has cleared the terminal, and asks again.
+    machine().wait_until_fails_within("grep -qa 'status 0' /dev/vcs1", SOON);
+    sign_in_at_the_terminal(NEW);
+    keys_are_open(2);
 }

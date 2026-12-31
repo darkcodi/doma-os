@@ -2,15 +2,13 @@
 //! amber, and after each start it looks into the previous roots: nothing that an earlier boot had may be missing.
 
 use crate::machine::quote;
-use crate::run::{kernel_parameters, log, machine, qemu_options};
-use base64::Engine;
-use base64::prelude::BASE64_STANDARD;
+use crate::run::{log, machine};
 use doma_inside::{Entry, Look};
 use regex::Regex;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 pub const OLD_ROOTS: &str = "/run/doma/old-roots";
 pub const HELPER: &str = "doma-folder-helper.service";
@@ -18,8 +16,6 @@ pub const HELPER: &str = "doma-folder-helper.service";
 pub const ON_BOOT: &str = "doma-folders-boot.service";
 /// What amber gets back from the bus after a move that needs a minute.
 pub const PATIENCE: Duration = Duration::from_secs(120);
-/// What the kernel needs to believe the clock of the computer, see [`clock`].
-pub const OWN_CLOCK: &str = "no-kvmclock";
 
 // --- Doma's helpers
 
@@ -52,12 +48,6 @@ pub fn call(method: &str, signature: &str, values: &[&str]) -> Value {
 /// The same for the activation helper.
 pub fn activation(method: &str, signature: &str, values: &[&str]) -> Value {
     call_helper("Activation", method, signature, values)
-}
-
-/// The sentence that comes back when the folder helper says no.
-pub fn refused(method: &str, signature: &str, values: &[&str]) -> String {
-    let command = ask("Folders", method, signature, values) + " 2>&1";
-    machine().fail_within(command, PATIENCE).trim().into()
 }
 
 pub fn keep(path: &str) {
@@ -122,6 +112,14 @@ pub fn as_owner(command: &str) -> String {
     format!("runuser -u amber -- env {environment} bash -c {command}")
 }
 
+/// Waits until the password that counts now is in persistent storage, where the next start finds it.
+pub fn password_is_stored() {
+    machine().wait_until_succeeds_within(
+        r#"test "$(cat /persistent/doma/accounts/amber.hash)" = "$(getent shadow amber | cut -d: -f2)""#,
+        PATIENCE,
+    );
+}
+
 /// The result of the program behind the lock screen, and the last thing that it said.
 pub fn check_password(password: &str) -> (i32, String) {
     let answer = quote(&serde_json::json!({"answer": password}).to_string());
@@ -151,23 +149,6 @@ pub fn look(folder: &str) -> Option<Look> {
 /// The same for a folder that has to be there.
 pub fn look_at(folder: &str) -> Look {
     look(folder).unwrap_or_else(|| panic!("there is no {folder}"))
-}
-
-/// A checksum for each folder, the same as `short` makes.
-pub fn look_shortly(folders: &[String]) -> Vec<Option<String>> {
-    if folders.is_empty() {
-        return Vec::new();
-    }
-    let words: Vec<String> = folders.iter().map(|folder| quote(folder)).collect();
-    let found = json(&machine().succeed(format!("look-at --short {}", words.join(" "))));
-    folders
-        .iter()
-        .map(|folder| match &found[folder] {
-            Value::String(sum) => Some(sum.clone()),
-            Value::Null if found.get(folder).is_some() => None,
-            other => panic!("nobody looked at {folder}: {other}"),
-        })
-        .collect()
 }
 
 /// What is different, one line each. A folder that was put together again has the time at which that happened, so without
@@ -246,30 +227,7 @@ thread_local! {
     static STARTS: RefCell<Starts> = RefCell::default();
 }
 
-/// What the last start wrote into its root.
-pub fn witness() -> String {
-    STARTS.with_borrow(|starts| starts.witness.clone())
-}
-
-/// The previous roots that have to be there, with what was written into each.
-pub fn previous() -> BTreeMap<String, String> {
-    STARTS.with_borrow(|starts| starts.previous.clone())
-}
-
-/// For a test that changes them itself.
-pub fn set_previous(roots: BTreeMap<String, String>) {
-    STARTS.with_borrow_mut(|starts| starts.previous = roots);
-}
-
-/// For another computer, which hasn't been started yet.
-pub fn forget_starts() {
-    STARTS.with_borrow_mut(|starts| {
-        starts.witness.clear();
-        starts.previous.clear();
-    });
-}
-
-pub fn old_roots() -> BTreeMap<String, String> {
+fn old_roots() -> BTreeMap<String, String> {
     let lines = machine().succeed(format!(
         "cd {OLD_ROOTS} && for root in *; do [ -d \"$root\" ] || continue; \
          printf \"%s\\t%s\\n\" \"$root\" \"$(cat \"$root/witness\" \"$root/home/amber/witness\" 2>/dev/null | paste -sd+)\"; done"
@@ -282,19 +240,14 @@ pub fn old_roots() -> BTreeMap<String, String> {
 
 /// Waits until the helper has done its work at the start. From then on, people can sign in.
 pub fn folders_shown() {
-    let state = folders_shown_or_not();
+    let ask = format!("systemctl show -P ActiveState {ON_BOOT}");
+    machine().wait_until_succeeds_within(format!("{ask} | grep -Ex 'active|failed'"), PATIENCE);
+    let state = machine().succeed(ask);
     assert!(
-        state == "active",
+        state.trim() == "active",
         "the kept folders: {state}\n{}",
         journal(ON_BOOT)
     );
-}
-
-/// The same when it may have had problems. Returns the state of its unit.
-pub fn folders_shown_or_not() -> String {
-    let ask = format!("systemctl show -P ActiveState {ON_BOOT}");
-    machine().wait_until_succeeds_within(format!("{ask} | grep -Ex 'active|failed'"), PATIENCE);
-    machine().succeed(ask).trim().into()
 }
 
 /// Waits for the system, compares the previous roots with everything there ever was, and leaves a witness in this one.
@@ -307,7 +260,8 @@ pub fn started() -> String {
 pub fn started_after(empty_roots: usize) -> String {
     folders_shown();
     let now = old_roots();
-    let (previous, witness) = (previous(), witness());
+    let (previous, witness) =
+        STARTS.with_borrow(|starts| (starts.previous.clone(), starts.witness.clone()));
     let lost: Vec<_> = previous
         .iter()
         .filter(|(name, text)| now.get(*name) != Some(text))
@@ -384,14 +338,9 @@ pub fn restart() -> String {
 
 /// Whatever the system hadn't written to the disk by now is lost.
 pub fn cut_the_power() -> String {
-    cut_the_power_after(0)
-}
-
-/// See [`started_after`].
-pub fn cut_the_power_after(empty_roots: usize) -> String {
     machine().crash();
     machine().start();
-    started_after(empty_roots)
+    started()
 }
 
 // --- Stopping halfway
@@ -438,33 +387,6 @@ pub fn ask_and_wait(step: &str, method: &str, signature: &str, values: &[&str]) 
     let ask = ask("Folders", method, signature, values);
     machine().succeed(format!("systemd-run --quiet --collect --unit=ask {ask}"));
     wait_for_line(HELPER, &format!("paused at {step}"));
-}
-
-/// The time at which the clock of the computer stands at each start from now on, or the right one again. Such as
-/// `2020-01-01T00:00:00`.
-pub fn clock(start: Option<&str>) {
-    let option = start.map(|start| format!("-rtc base={start}"));
-    qemu_options(option.as_deref());
-    // Otherwise the kernel asks the host for the time first.
-    kernel_parameters(start.map_or("", |_| OWN_CLOCK));
-}
-
-/// What happens once the computer has found the network.
-pub fn find_the_time() {
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    machine().succeed(format!("date -s @{}", now.map_or(0, |now| now.as_secs())));
-}
-
-/// Stops at this step while the system starts, and waits until it has. `command` is what [`ON_BOOT`] starts. systemd takes
-/// the drop-in from the kernel's command line, so the system itself is the real one.
-pub fn pause_boot_at(step: &str, command: &str) {
-    let text = BASE64_STANDARD.encode(pausing(command, step));
-    kernel_parameters(&format!(
-        "systemd.set_credential_binary=systemd.unit-dropin.{ON_BOOT}~pause:{text}"
-    ));
-    machine().start();
-    wait_for_line(ON_BOOT, &format!("paused at {step}"));
-    kernel_parameters("");
 }
 
 #[cfg(test)]

@@ -10,11 +10,11 @@ Since 27 December 2026, [apps are beside the system](ARCHITECTURE.md#the-app-lay
 
 | What was seen | Repeated by |
 | --- | --- |
-| An app is installed with one click and opens. The system and the menu before the start stay as they were. It goes away again, and 19 come at once. A service still goes through a build | `vm-switch`, passes |
-| The README's example, up to a second computer with the very same set of apps | `vm-story`, passes |
-| Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | `vm-commits`, passes |
-| The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | `vm-apps`, passes |
-| After an installation from the offline image, apps come and go without a network | `vm-install`, passes |
+| An app is installed with one click and opens. The system and the menu before the start stay as they were. It goes away again, and 19 come at once. A service still goes through a build | An older `vm-switch` passed. The one of today installs one app and goes to a finished version with a service. It hasn't run yet, and nothing builds the next version on a whole computer any more |
+| The README's example, up to a second computer with the very same set of apps | A longer `vm-story` passed. Now it only gets everything back from a commit, and the clicks before that are the case `story.animation-studio` on a virtual screen |
+| Four commits, three of them with the same system. Each was chosen in the menu, and had its app, its wallpaper and its service after signing in. A start without a choice, **Return** and changes that weren't committed led to the right place. An update that didn't start gave way, and the profile stayed the newer one | An older `vm-commits` passed. The one of today has two commits with a system each, one choice and one **Return**, and hasn't run yet. Every other way is in `arrive.rs` and `notes.rs` of `doma-profile-service`, with stand-ins |
+| The power fails right after an app was installed, and six times while one is on its way. Each time, the computer has the apps from before or the new ones, all of them complete, and gets the rest after the sign-in. An app is removed without a network, although Nix has cleared away everything that nobody needs. Sets that are too old go | An older `vm-apps` passed. The one of today cuts the power once, in the moment in which the app is there, and hasn't run yet |
+| After an installation from the offline image, apps come and go without a network | An older `vm-install` passed. Nothing repeats it: the one of today ends once the new computer has its app |
 
 **It isn't as fast as it should be yet.** Right after a start, an app was installed [after 5.6 seconds](PERFORMANCE.md#what-an-app-costs), and later after 4.4. The budget is 3.
 
@@ -23,7 +23,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 **Nobody has tried:**
 
 - anything of it on the ThinkPad or the PC: the number of a version in the memory of a real firmware, a real download, a large app such as Blender, or a connection that costs
-- the update from 0.2.1. From 0.2.3, `vm-real-update` does it, with a made-up GitHub
+- the update from 0.2.1. From 0.2.3, an older `vm-real-update` did it, with a made-up GitHub
 - Steam, or another app that needs a part of the system, with the real Nix
 - the installer and both images, with their apps in a set
 - an update of nixpkgs that waits for a restart, with apps installed meanwhile
@@ -35,9 +35,9 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 | What was seen | Repeated by |
 | --- | --- |
-| On a whole NixOS in a virtual machine, a new Wayland app and a new X11 app ask at their first start and open in rooms. After an update from a Doma without rooms, an app from before goes on with its data, without a room and without a question | `vm-rooms`, passes |
-| On the same system, an app that opens a picture by itself has to wait. **Only this file** lets that one through, and changing it is a new question. After a no it hears "Permission denied", and nobody asks again. The no and the yes still hold after a restart. With **Yes** in all rows, the app has no room and reads the files as every app did before | `vm-rooms`, passes |
-| On the same system, an app finds no files of yours with a dot in front, no other programs that run, nothing of Doma or systemd on the message bus, and no network card. An address is a question that names it, and after a no the name isn't found. A device at home, a program from outside and a link are questions of their own | `vm-rooms`, passes |
+| On a whole NixOS in a virtual machine, a new Wayland app and a new X11 app ask at their first start and open in rooms. After an update from a Doma without rooms, an app from before goes on with its data, without a room and without a question | `services/permissions/tests/service.rs`, `services/room/tests` and `compositor/tests/rooms.rs`. An older and longer `vm-rooms` passed |
+| On the same system, an app that opens a picture by itself has to wait. **Only this file** lets that one through, and changing it is a new question. After a no it hears "Permission denied", and nobody asks again. The no and the yes still hold after a restart. With **Yes** in all rows, the app has no room and reads the files as every app did before | `vm-rooms`, for one file and one no. It starts the permission service again in place of the computer. The rest is in `services/permissions/tests/service.rs` |
+| On the same system, an app finds no files of yours with a dot in front, no other programs that run, nothing of Doma or systemd on the message bus, and no network card. An address is a question that names it, and after a no the name isn't found. A device at home, a program from outside and a link are questions of their own | `vm-rooms` for the files, the programs, the message bus and the network card. The questions are in the tests of `crates/room-net` and `services/room` |
 | Three agents attacked the rooms, the files and the questions. [What they found](SECURITY.md#what-an-app-could-try) was closed, and none proved a way out of a room. A random app of 1,337 rounds found nothing more | `attacks.rs`, `tries.rs` and `sockets.rs` in the tests |
 | A program that tries to get out of a real room finds nothing of the owner's: no files, other programs, message bus, network or rights | `nobody_gets_out` in `services/room` |
 | Files wait for an answer, a no is an error, and links, moves and other spellings of a name open nothing | The tests of `crates/room-files`, with a real mount |
@@ -53,7 +53,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 | Clocks from Flathub, from the search in Software to **Remove**, and to the newest version and back | By hand, with the real Flathub. The tests of the profile service have a stand-in for `flatpak` |
 | LocalSend from a `.deb` and KeePassXC from an AppImage open in rooms | By hand. The tests of `crates/downloads` have made-up files, hostile ones too |
 
-**`vm-rooms` passes with the finished package,** since 29 December 2026: `nix build .#checks.x86_64-linux.vm-rooms`. It begins with the released 0.2.5 and the very programs that people have, and updates to this source while an app is open. It also forgets the answers of an app in its properties.
+**`vm-rooms` passed with the finished package** on 29 December 2026. It began with the released 0.2.5 and the very programs that people have, and updated to this source while an app was open. It also forgot the answers of an app in its properties. The shorter one of today has none of that, and hasn't run yet.
 
 **On a real system, these haven't been tried,** only on virtual screens or in the tests of the parts: file dialogs out of a room, the camera, the microphone, the screen, apps from Flathub and from files, **Open in VM**, and Firefox in a room.
 
@@ -72,17 +72,17 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 ## Twelve pieces of security
 
-[All twelve](SECURITY_OPTIONS.md) were built on 30 and 31 December 2026, for version 0.3.0. **No real computer has run any of it yet.** This is what tests, virtual screens and virtual machines have shown:
+[All twelve](SECURITY_OPTIONS.md) were built on 30 and 31 December 2026, for version 0.3.0. **No real computer has run any of it yet.** This is what tests, virtual screens and virtual machines have shown. **The VM tests named here passed in a longer form.** [The shorter ones](#the-vm-tests-that-have-never-run) of today haven't run yet:
 
 | What was seen | Repeated by |
 | --- | --- |
-| `sudo`, `systemctl` and `run0` from a program wait for a click, and what is typed in Terminal runs at once. The 15 minutes end with the program. Many ways around it end with the window or a no, among them a click without a mouse, a terminal that the program opens itself and a program that turns into a part of Doma. Without the guard, the owner still gets root | `vm-guard`, passes |
-| A real `cargo` with a bad `build.rs` can't open the SSH key, `git push` can, and **Allow…** lets one program through. A crash and a restart keep it that way | `vm-protected`, passes |
+| `sudo`, `systemctl` and `run0` from a program wait for a click, and what is typed in Terminal runs at once. The 15 minutes end with the program. Many ways around it end with the window or a no, among them a click without a mouse, a terminal that the program opens itself and a program that turns into a part of Doma. Without the guard, the owner still gets root | An older `vm-guard` passed with all of it. Today `vm-guard` and `vm-guard-attacks` have what only a whole system shows. The 15 minutes and most ways around `sudo` are in `services/guard/tests` |
+| A real `cargo` with a bad `build.rs` can't open the SSH key, `git push` can, and **Allow…** lets one program through. A crash and a restart keep it that way | An older `vm-protected` passed. Today's has a build script, a push, **Allow…** and a restart. The box, the Trash, changed links and folders around a protected one are in `services/guard/tests` and `crates/protected/tests/kernel` |
 | One damaged file closes nothing in Doma Keys. Computers that don't know each other don't fill the repository, and all have everything once you have answered | Each file damaged in five ways, a stop at every step with one of the two copies damaged, and 200 random months of two and three computers with wrong clocks. Not on a whole system, and not with a disk that is really broken |
-| Doma Keys opens with the right password, and nobody is locked out by a wrong or changed one, a service that hangs, crashes or is missing, damaged files or a full disk. The passwords that oo7 had are there afterwards, and a push asks if a program wants it | `vm-keys`, `vm-password`, `vm-sign-in` and `vm-unlock`, pass. So do the three trials in `services/keys/trial` |
+| Doma Keys opens with the right password, and nobody is locked out by a wrong or changed one, a service that hangs, crashes or is missing, damaged files or a full disk. The passwords that oo7 had are there afterwards, and a push asks if a program wants it | Older and longer `vm-keys`, `vm-password` and `vm-sign-in` passed, and so did `vm-unlock`. Today `vm-keys-trouble` has a service that hangs, one that is missing and files that are gone. Damaged files and a full disk are in `services/keys/tests` and the three trials in `services/keys/trial`, which pass |
 | A computer with 0.2.6 installs all of this with six windows open, goes back in History, forward again, and restarts. Nothing is lost, and nobody has to sign out | `vm-real-update`, passes |
-| A new installation has all of it, and Firefox finds the way to Doma Keys | `vm-install` and `vm-firefox`, pass |
-| After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | `vm-starts`, passes |
+| A new installation has all of it, and Firefox finds the way to Doma Keys | `vm-install` and a longer test of Firefox passed. `vm-third-party` looks at the way to Doma Keys now |
+| After an update, everything in the home folder stays. After the next restart, a planted service, a line in `~/.bashrc` and a setting of Git are gone and never ran, and a service that was allowed is there. If the look hangs, the computer starts after 20 seconds | An older `vm-starts` passed. Today's restarts twice, and lets the look hang for 4 seconds |
 | The computer starts with all of it, no part has failed, and the menu before the start works with its new pictures | `vm-system` and `vm-boot-menu`, pass |
 | With this kernel, on Btrfs and ext4, a protected file stays closed on every way that we could think of. It also stays closed while the guard crashes or is replaced, and a single file that is written anew is protected again | `crates/protected/tests/kernel` and `services/guard/tests/kernel.rs` in a small virtual machine, pass |
 | Going to a project from an archive asks before its hook starts with Claude Code. In the same Terminal, a push with a key in it asks and stops, and a paste from the internet asks in a tab that is root. All three have the settings of the real modules | By hand, on a virtual screen, with a made-up root and a folder in place of GitHub. The case `terminal.questions` has the two about Git |
@@ -100,7 +100,7 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 **Nobody has tried** a day of work with it. What is missing for each piece is [below](#what-nobody-has-tried-on-a-real-computer).
 
-**`vm-third-party` passes with them,** since 31 December 2026: a file dialog, notifications and a shared window, also with the portal that has to prove itself. **`vm-keys-computers` passes, too:** an entry gets from one computer to a new one over a real `sshd`, opens there with the 24 words, and the Git host can read nothing of it. `vm-commits`, `vm-drivers`, `vm-switch`, `vm-updates`, `vm-going-back` and `vm-story` looked for the profile at its old place. They have the right one now, and nobody has run them since.
+**`vm-third-party` passed with them** on 31 December 2026, in its longer form: a file dialog, notifications and a shared window, also with the portal that has to prove itself. **The long `vm-keys-computers` passed, too,** in more than four minutes: an entry got from one computer to a new one over a real `sshd`, opened there with the 24 words, and the Git host could read nothing of it. The one of today signs in at both computers at once, opens the repository instead of pushing it, and has no restart. It hasn't run yet. `vm-commits`, `vm-switch` and `vm-story` looked for the profile at its old place. They have the right one now, and nobody has run them since.
 
 ## What works
 
@@ -158,7 +158,7 @@ All of these work with made-up devices or services.
 | [Nothing starts by itself](SECURITY.md#nothing-starts-by-itself) | The first start after the update on a computer with years of files, and how long the step takes there. How often the balloon comes in a normal week with Claude Code and Codex |
 | [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too. How often *~/.bashrc has changed since you signed in* comes in a normal week, for example with rustup, direnv and Claude Code's updates of itself. An update from 0.2.7 while windows are open |
 | [No package younger than 7 days](SECURITY.md#no-package-younger-than-7-days) | An installed Doma. The rule was tried with real packages, but the file `/.cargo/config.toml` was never made by a real start. Two computers with a build server between them, too |
-| [Protected files](PROTECTED_FILES.md) | All of it. `vm-protected` passes, with the real kernel, Cargo, `git push`, the windows and a restart in one test. On a virtual screen, the real guard and the real windows worked together with a stand-in for the kernel. Small virtual machines with this kernel, the real `ssh` and the real services refused what they should. A day with a real Firefox, 1Password, Telegram and `gh`, inside and outside of their rooms. How often a program is refused that should be on the list. Whether the sign-in waits on the laptop, and how long the first look at the store of Nix takes there: 3 seconds on a fast PC |
+| [Protected files](PROTECTED_FILES.md) | All of it. An older `vm-protected` passed, with the real kernel, Cargo, `git push`, the windows and a restart in one test. On a virtual screen, the real guard and the real windows worked together with a stand-in for the kernel. Small virtual machines with this kernel, the real `ssh` and the real services refused what they should. A day with a real Firefox, 1Password, Telegram and `gh`, inside and outside of their rooms. How often a program is refused that should be on the list. Whether the sign-in waits on the laptop, and how long the first look at the store of Nix takes there: 3 seconds on a fast PC |
 | [`gh`, Cargo and Git over https with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A real token at the real GitHub, `gh auth login` in a real browser, `cargo publish` at crates.io, and a proxy of a company. `gh`, Cargo and Git themselves are the real ones in the tests |
 | [SSH and Git with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A push to GitHub with your own key, your keys moving out of `~/.ssh`, signed commits on GitHub, and how often the window comes on a day with several agents |
 | [Logins in Firefox](DOMA_KEYS.md#firefox) | The add-on in your own Firefox, once Mozilla has signed it. Real websites: whether the list opens at their fields and fills them in, and whether the balloon comes after a sign-in, and not after a wrong password |
@@ -167,9 +167,15 @@ All of these work with made-up devices or services.
 | [Passkeys](DOMA_KEYS.md#passkeys) | Any real website |
 | [Limits of Doma's own apps](SECURITY.md#domas-own-apps) | The six apps on a real computer. On a virtual screen, the finished programs opened, saved and printed. Moving a picture into the Trash from Picture Viewer, and an archive on a USB drive |
 
+## The VM tests that have never run
+
+The VM tests were made anew on 31 December 2026, so that each but `vm-install` takes [less than a minute](TESTING.md#tests-in-virtual-machines). **None of them has run in this form,** and their times are estimates. Only `vm-unlock` and `vm-pictures` stayed as they were. By the estimates, `vm-keys-computers` takes about a minute, so it is the first one that could take longer. The owner wants the refactoring for 0.3.0 first, and then the first run, and whatever fails is fixed then ([decision](DECISIONS.md#the-product)). That first run goes one test at a time, or the times would be wrong. So whoever moves or renames a window, an ID in it, a unit or a file looks for it in `crates/machines` and `nix/tests`, too, because nothing else notices a wrong name there.
+
 ## The checks
 
 `nix run .#check` runs them all: format, clippy, more than 5,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. A complete run takes about an hour and a half on the owner's PC. The 195 cases on virtual screens are extra, with `doma test`.
+
+**Every test in a virtual machine is shorter since 31 December 2026,** and [none of the shorter ones has run yet](#the-vm-tests-that-have-never-run). What is written here as seen was seen in the longer ones.
 
 Two tests of the compositor fail now and then, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text`.
 
@@ -180,36 +186,36 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | Test | Result | What was seen, and what wasn't | Repeated by |
 | --- | --- | --- | --- |
 | 1. Two agents, one owner | In part | Two tasks saw only their own screens, and taking over stopped the agent at once. A virtual screen played the owner. Nobody checked the pointer and clipboard of a person at work | |
-| 2. Kept and temporary | Passes | | `vm-kept` |
-| 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story` |
-| 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party` |
+| 2. Kept and temporary | Passes | In a longer test, with folders inside of kept ones, a wrong clock and a full disk. The shorter one hasn't run yet | `vm-kept`, and the tests of `doma-folder-helper` |
+| 3. Rebuild from Git | Passes | With a terminal in place of Blender | `vm-story`, from a commit that is there already |
+| 4. One shared window | Passes | With a small app for calls, made for the test. It also ends when the window closes or the screen locks. Firefox passed it on 25 December, and nothing repeats that any more, because it takes a page with JavaScript | `vm-third-party`, where the owner stops it. The rest is in `services/portal/tests/service.rs` |
 | 5. One profile, two sources | Passes | The tests of `crates/snapshot` | |
 | 6. Someone else's failure | Passes | | |
 | 7. A branch that moved | Passes | On a virtual screen, where a stand-in switches the system | |
-| 8. Install offline | Passes | | `vm-install` |
+| 8. Install offline | Passes | In a longer test, which also tried Doma without installing it. The shorter one hasn't run yet | `vm-install` |
 | 9. Install lightweight | Passes | Not repeated since the last fixes to the installer | |
 | 10. Late results | Passes | The older build was cancelled. That one finishes last happened only in a test of `crates/dev` | |
 | 11. Edit after passing | Passes | | |
 | 12. Fine alone, broken together | Passes | | |
 | 13. Only a color | In part | The color showed after 2.5 seconds, without compiling. For the schema, only the list of tests to run was checked | |
-| 14. Bad update | Passes | | `vm-bad-update`, `vm-updates` |
-| 15. Back past a kept folder | Passes | | `vm-bad-update` |
-| 16. Power cut | Passes | | `vm-power-cut`, `vm-root-reset` |
-| 17. A display you can't see | In part | A layout that nobody confirmed went back. A layout that leaves no display visible wasn't tried | `vm-replace` |
+| 14. Bad update | Passes | In a longer test, through all three attempts. The shorter one begins with the last attempt, and hasn't run yet | `vm-bad-update`. When a version gives way and when it stays: `boot_failed.rs` of `doma-fakes`. What the profile holds then: `arrive.rs` of `doma-profile-service` |
+| 15. Back past a kept folder | Passes | In a longer test. The shorter one hasn't run yet | `vm-bad-update` |
+| 16. Power cut | Passes | On a whole system at every step, until 31 December 2026. The shorter tests of today cut the power once each, at the worst step, and haven't run yet | `vm-power-cut`, `vm-root-reset`. At every step without a virtual machine: `crash.rs` of `doma-folder-helper` and `root_reset.rs` of `doma-fakes` |
+| 17. A display you can't see | In part | On a whole system, a layout that nobody confirmed went back. One without any display goes back in a test without a real display | `compositor/tests/trial.rs`, and with a real driver `drm.rs` beside it |
 | 19. Hostile repository | Passes | In the tests of the profile service. Nobody has looked at it on a screen since sharing went | |
 | 20. Secrets on a new computer | In part | With the key, secrets open. Without it, Doma works and they stay locked. Nobody looked at how it asks for a sign-in | |
 | 21. Locked stays locked | Passes | | `vm-replace` |
-| 22. There and back | Passes | | `vm-going-back` |
-| 23. A new desktop under open windows | Passes | From the release 0.2.6, with the programs that people have, to the present source, back in History and forward again, and then a restart: Explorer, Notepad, Terminal with a running program, Paint, Foot and an X11 app stayed, one of them minimized, one maximized and one on half of the display. While locked, only between two copies of the same programs | `vm-real-update`, `vm-replace` |
+| 22. There and back | Passes | In a longer test of its own, with a kept folder that was there all the time. The shorter one gets to the first version in the menu before the start, and hasn't run yet | `vm-commits`, and the tests of `doma-profile-service` |
+| 23. A new desktop under open windows | Passes | From the release 0.2.6, with the programs that people have, to the present source, back in History and forward again, and then a restart: Explorer, Notepad, Terminal with a running program, Paint, Foot and an X11 app stayed, one of them minimized, one maximized and one on half of the display. While locked, only between two copies of the same programs. The shorter test begins with the last release, has four windows and no restart, and goes to a finished system. It hasn't run yet | `vm-real-update`, `vm-replace` |
 | 24. Nothing at rest | Passes | No frame and no wakeup in a minute with four windows, at 1440 × 900 and 5120 × 2160. The clock's change of minute wasn't seen | `doma test --case session.at-rest` |
 | 25. Smooth while building | In part | Software, beside a build with Cargo and not an app that Nix installs. The compositor stayed within the budget in every frame: at most 3.9 ms of 4.1. In the slowest 1% of the frames, it and the app together took about 4.6 ms | |
 | 26. No creep | In part | A thousand rounds for each of ten windows. Memory, threads and files of the apps ended where they began. The compositor grew by about 4 MiB in 5,000 rounds, probably from fragmented memory. Welcome, the greeter, the lock screen and the prompt weren't part of it | |
 | 28. Everything comes back | In part | `crates/installer/tests/moving.rs` does it on files instead of disks. Nobody has repeated it on a whole system | |
 | 29. A new installation takes the place of the computer in the setup | In part | With the real programs, on files instead of disks | The tests `restoring` of `doma-profile-service` and `moving` of `doma-installer` |
 | 30. Files that follow you | In part | The same | The same |
-| 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-story`, `vm-apps` |
-| 32. Each commit starts | Passes | In a virtual machine only | `vm-commits` |
-| 33. Apps that ask | Passes | In a virtual machine only, with the finished package | `vm-rooms` |
+| 31. An app at once, or not at all | In part | It opens without a build, a new installation got the same set, and power cuts at any moment took nothing away. It takes longer than it should | `vm-switch`, `vm-apps`, and `vm-story` for a new installation |
+| 32. Each commit starts | Passes | In a virtual machine only, in a longer test. The shorter one hasn't run yet | `vm-commits`, and `arrive.rs` of `doma-profile-service` |
+| 33. Apps that ask | Passes | In a virtual machine only, with the finished package | `vm-rooms`, in part. The rest is in the tests of `services/room` and `services/permissions` |
 
 ## The milestones
 
@@ -224,7 +230,7 @@ Two tests of the compositor fail now and then, and nobody has found out why: `x1
 | M6: Sharing | Built, and taken out again on 28 December 2026 |
 | M7: Real hardware | One laptop uses Doma. Docks, Bluetooth and the battery are open, and so is the PC |
 | M8: New laptop, same desktop | Works in a VM. Tests 20 and 28 are open in part |
-| M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch works with a script (`vm-from-linux`). Nobody has started Doma with the app on a real computer, and the demo isn't started |
+| M9: One click to Doma | The first release is out, and [Try Doma](INSTALLER.md#try-doma-the-app) is written. The switch worked with a script. `vm-from-linux` does it with the app and a small image, and hasn't run in this form yet. Nobody has started Doma with the app on a real computer, and the demo isn't started |
 | M10: Loose ends | Begun. The hours of the night light are in Control Panel, and what happens when nobody is there works on virtual screens |
 | M11: Apps without a build | Out since version 0.2.4, and [tried in virtual machines](#apps-without-a-build). Tests 31 and 32 are open in part |
 | M12: One system for everybody | Not started |
@@ -235,7 +241,7 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 ## What is missing
 
-- **A real Git host.** Pushing and getting changes used local servers without a sign-in. Installing an update was only tried with a made-up internet, although with the real programs of 0.2.1 (`vm-real-update`).
+- **A real Git host.** Pushing and getting changes used local servers without a sign-in. Installing an update was only tried with a made-up internet, although with the real programs of 0.2.1. Nothing repeats that on a whole computer any more.
 - **[The speed of an app right after a start](#apps-without-a-build),** and the rest of the tests for the app layer.
 - **Showing an agent one of your live windows.** An agent in its sandbox can't ask for one, so the time limit that [Security](SECURITY.md#showing-an-agent-one-live-window) promises isn't there either.
 - **A VM that shows no window.** That was so in 2 of about 130 starts, on a busy disk, and nobody knows why.
@@ -255,10 +261,10 @@ The first measurements, with a release build on a virtual screen of 5120 × 2160
 
 None of these is dangerous. They come before version 0.3.0:
 
-- **An old set of apps stays on the disk too long.** At its end, `vm-apps` takes the apps out that nobody needs any more, and one set is still there after two minutes (`crates/machines/src/tests/apps.rs`). It costs only space.
+- **An old set of apps stays on the disk too long.** At its end, an older `vm-apps` took the apps out that nobody needed any more, and one set was still there after two minutes. It costs only space, and nothing looks at it any more.
 - **A service that is turned on right after the start can be taken back,** if the network has no address yet: `NetworkManager-wait-online.service` fails, and with it the switch. Trying again later works.
 - **Return uses the number that the system had.** After about 20 switches during visits, it could be missing in the menu before the start, because NixOS keeps only the newest 20.
-- **These tests of whole systems have never run with the app layer:** `vm-reboot`, `vm-replace`, `vm-stock`, `vm-from-linux`, `vm-power-cut` and `vm-desktop`. The whole suite runs before version 0.3.0, once the owner allows it.
+- **These tests of whole systems have never run with the app layer:** `vm-replace`, `vm-from-linux` and `vm-power-cut`. All VM tests run before version 0.3.0, once the owner says to release it.
 
 ### Found while 0.2.3 was tested
 
@@ -283,7 +289,7 @@ On the [PC and the ThinkPad](DECISIONS.md#the-first-computers). The installer er
 6. Speed: frame times, input delay and power. A virtual screen can't show them.
 7. Test 1: work on the desktop while two agents run.
 8. Push to your own Git host, and install a computer from it.
-9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble (`vm-boot-menu`). Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu. Then commit an app and a wallpaper as two versions and choose the first one: after signing in, it is there with its own wallpaper, and **Return** leads back.
+9. The [menu before the start](ARCHITECTURE.md#how-a-computer-starts) on real firmware. Only a virtual machine has shown it, with every kind of trouble. That test took 13 minutes, and the ones of today haven't run yet: `vm-boot-menu`, `vm-boot-fallback` and `vm-boot-hang`. Look whether the picture fills the panel, whether `Space` opens it, and whether **Linux Boot Manager** is still in the `F12` menu. Then commit an app and a wallpaper as two versions and choose the first one: after signing in, it is there with its own wallpaper, and **Return** leads back.
 10. Install a large app, such as Blender, and take the time until it opens. Then install Steam, which needs a build.
 
 ## What the owner has to decide

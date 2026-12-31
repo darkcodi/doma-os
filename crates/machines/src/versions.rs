@@ -1,20 +1,14 @@
-//! For tests that build versions and go from one to another, on a computer from `installed.nix`.
+//! For tests that go from one version to another, on a computer from `installed.nix`.
 
 use crate::boots::{PATIENCE, activation, amber, json, list, text, texts};
-use crate::hands::{
-    SOON, bring_window, click, close, id, press, screen_settles, shows, sign_in, windows,
-    write_into,
-};
+use crate::hands::{click, close, id, shows, sign_in, write_into};
 use crate::machine::quote;
-use crate::run::{machine, wait_until};
+use crate::run::machine;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
-
-/// For working out a version and building it, on two slow processors.
-pub const BUILD: Duration = Duration::from_secs(600);
 
 // --- The system
 
@@ -126,15 +120,6 @@ pub fn restart_and_connect() {
     machine().reconnect();
 }
 
-/// Waits until this version has shown its greeter, and will never have to prove itself again.
-pub fn marked_good(generation: u32) {
-    machine().wait_for_unit("boot-complete.target");
-    machine()
-        .wait_until_succeeds_within("systemctl is-active systemd-bless-boot.service", PATIENCE);
-    let counters = counters();
-    assert_eq!(counters[&generation], "", "{counters:?}");
-}
-
 // --- The profile, through its owner's session
 
 pub fn in_session(command: impl AsRef<str>) -> String {
@@ -145,6 +130,20 @@ pub fn in_session(command: impl AsRef<str>) -> String {
         format!("cd /home/amber && runuser -u amber -- env {bus} {command}"),
         PATIENCE,
     )
+}
+
+/// Waits until the services of the greeter have ended, a moment after somebody has signed in. NixOS can't switch in just that
+/// moment.
+pub fn greeter_is_over() {
+    machine().wait_until_succeeds_within(
+        "! systemctl is-active user@$(id -u greeter).service",
+        PATIENCE,
+    );
+}
+
+/// Waits for the network as the unit does that Tailscale waits for. A switch to a version with Tailscale fails without it.
+pub fn is_online() {
+    machine().succeed("nm-online --quiet --wait-for-startup --timeout=60");
 }
 
 /// The text that the profile service answers to a method without values.
@@ -210,18 +209,6 @@ pub fn start_fresh() {
 /// The folder of Programs that an app of somebody else is in, if it isn't below the folders. foot alone brings three lines.
 fn folder_of(name: &str) -> Option<&'static str> {
     (name == "foot").then_some("menu.folder.Accessories")
-}
-
-/// Waits for so long until Programs in the Start menu has this app, or doesn't have it any more.
-pub fn menu_has(name: &str, there: bool, patience: Duration) {
-    click("taskbar", id("taskbar.start"));
-    click("taskbar", id("menu.apps"));
-    shows("taskbar", id("menu.folder.System apps"));
-    let line = folder_of(name).map_or_else(|| format!("menu.{name}"), String::from);
-    shows("taskbar", id(line).is("gone", !there).patience(patience));
-    press("esc");
-    press("esc");
-    shows("taskbar", id("menu.settings").is("gone", true));
 }
 
 /// From the Start menu. Doma's own apps are in a folder there.
@@ -325,46 +312,6 @@ pub fn write_apps(apps: &[&str]) {
     ));
 }
 
-/// A page of Control Panel, by its name there. The address leads to it from wherever that window is.
-///
-/// Control Panel remembers its windows until somebody closes them. After a power cut it opens with all of them, and then a page
-/// can be in front of the window with the address, also the one that is asked for.
-pub fn open_page(name: &str) {
-    open_app("settings");
-    let has_address =
-        |window: &Value| window["app"] == "settings" && window["title"] == "Control Panel";
-    wait_until(SOON, "Control Panel doesn't open", || {
-        windows().iter().any(has_address)
-    });
-    // Its other windows come right after it.
-    screen_settles();
-    bring_window("Control Panel", has_address);
-    write_into("settings", id("settings.address"), name);
-    machine().send_chars("\n");
-    // This is looked for in the window in front, so a page that was open before has to come there again.
-    shows("settings", id("settings.sheet.close"));
-}
-
-/// Closes the window of a page, and Control Panel behind it.
-pub fn close_page() {
-    // An answer that comes in this moment, such as that of a Git host, can need one more line and move the button away.
-    screen_settles();
-    click("settings", id("settings.sheet.close"));
-    close("settings", id("settings.address"));
-}
-
-/// Turns on a service that a switch of the profile brings, in the window Services. `unit` is systemd's name for it.
-pub fn turn_on(unit: &str) {
-    open_app("services");
-    click("services", id(format!("services.row.{unit}")));
-    press("ret");
-    click("services", id("service.starts.by-itself"));
-    click("services", id("service.ok"));
-    // Its properties have closed, and the list is in front again.
-    shows("services", id("services.pending"));
-    close("services", id("services.list"));
-}
-
 /// Your changes, with everything in it.
 pub fn commit(message: &str) {
     click("taskbar", id("taskbar.changes"));
@@ -389,23 +336,6 @@ pub fn commit(message: &str) {
 
 /// For an app whose files are on the disk already.
 pub const APP: Duration = Duration::from_secs(120);
-
-/// Waits for the build that began by itself, and switches to what came out of it.
-pub fn activate() {
-    click("taskbar", id("taskbar.changes"));
-    shows(
-        "changes",
-        id("changes.activate").is("disabled", false).patience(BUILD),
-    );
-    click("changes", id("changes.activate"));
-    shows(
-        "changes",
-        id("changes.waiting")
-            .is("name", "Everything is active.")
-            .patience(BUILD),
-    );
-    close("changes", id("changes.message"));
-}
 
 #[cfg(test)]
 mod tests {

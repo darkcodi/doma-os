@@ -278,7 +278,7 @@ Proof outside of virtual machines and stand-ins:
 4. **Open in VM.**
 5. The owner uses it on a real computer, and decides about [what was decided without him](DECISIONS.md#app-isolation).
 
-**Done when** test 33 passes, and the owner has agreed to the windows. The test passes in a virtual machine (`vm-rooms`), [with the finished package](STATUS.md#apps-that-ask).
+**Done when** test 33 passes, and the owner has agreed to the windows. The test passed in a virtual machine (`vm-rooms`), [with the finished package](STATUS.md#apps-that-ask).
 
 ### M14: Your keys and root
 
@@ -294,13 +294,17 @@ Proof outside of virtual machines and stand-ins:
 
 **Done when** the [tests in virtual machines](STATUS.md#twelve-pieces-of-security) pass on the finished state, and the owner has worked with it for a day.
 
+### The VM tests before version 0.3.0
+
+They were all shortened on 31 December 2026 and [have never run in that form](STATUS.md#the-vm-tests-that-have-never-run). They run for the first time after the refactoring for 0.3.0, one at a time, so that their times are right. What fails is fixed then.
+
 ### Small fixes in version 0.3.0
 
 The owner added these four on 28 December 2026. The tests of 0.2.3 [found them](STATUS.md#found-while-023-was-tested), and each one is a piece of work of its own.
 
 1. **A new password and a power cut.** Whenever the power fails while a password is changed, one password has to open both the computer and the passwords of apps afterwards. Today the passwords of apps change about a second before the disk has the new one. Turning the order around isn't enough, because a gap stays between the two steps. So the next sign-in has to be able to finish the change. The same goes for a change in the first half minute after the very first sign-in, while `~/.local/share` is still being kept. The test is `vm-password`.
-2. **The black moment** between "Starting Doma" and "Unlock the disk". First measure where it comes from, then change something. A mistake here is a computer that doesn't start, so it needs `vm-boot-menu`, `vm-unlock` and `vm-start`.
-3. **Change Password without a field that has the keyboard.** It happened in one of two runs of `vm-password`, when the window was opened right after unlocking the screen. A test without a virtual machine has to show it first.
+2. **The black moment** between "Starting Doma" and "Unlock the disk". First measure where it comes from, then change something. A mistake here is a computer that doesn't start. `vm-boot-menu` and `vm-unlock` would show it, and they run only for an `x.y.0`.
+3. **Change Password without a field that has the keyboard.** It happened in one of two runs of a test in a virtual machine, when the window was opened right after unlocking the screen. A test without a virtual machine has to show it first.
 4. **Keep after restart while something large is copied.** It waits until the whole drive has written everything. It should wait only for the folder that is kept, and a power cut at any step still has to lose nothing.
 
 **Done when** each has a test that failed before and passes now.

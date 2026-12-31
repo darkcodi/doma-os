@@ -12,25 +12,39 @@
     imports = [
       (import ./lib/installed.nix {
         inherit inputs pkgs desktop;
-        apps = [
-          "foot"
-          "tailscale"
-        ];
-        # The versions that are made on it have the menu, too.
-        build = {
-          flake = inputs.self;
-          modules = [ (import ./lib/in-a-test.nix { inherit desktop; }) ];
-          lock = import ../lock.nix {
-            inherit (inputs.nixpkgs) lib;
-            inherit (inputs) self;
-            through = "nix/tests/lib/build-with-a-menu";
-          };
-          name = "1.0";
+        installedApps = [ "hello" ];
+        # Its set of apps comes along with it.
+        versions.second = {
+          software.apps = [
+            "foot"
+            "hello"
+          ];
+          services.tailscale = true;
         };
-        modules = [ ./lib/with-a-menu.nix ];
+        # The firmware begins with Doma's menu, as after an installation.
+        modules = [
+          (
+            { lib, ... }:
+            {
+              boot.loader.efi.canTouchEfiVariables = lib.mkOverride 40 true;
+              doma.bootMenu = {
+                # What the test looks for on the display.
+                scale = 100;
+                # A busy computer may take its time until the key is there. The watchdog wouldn't wait longer.
+                wait = 10000;
+              };
+            }
+          )
+        ];
       })
     ];
     # A cable that nobody answers on keeps NetworkManager busy for minutes, and Tailscale waits for the network.
     virtualisation.vlans = [ ];
   };
+  facts =
+    { nodes }:
+    {
+      first = nodes.machine.system.build.installed;
+      inherit (nodes.machine.system.build.versions) second;
+    };
 }

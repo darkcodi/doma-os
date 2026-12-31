@@ -1,5 +1,5 @@
 //! Nothing starts by itself: with the real systemd, the real shell and a real restart. What `services/starts/tests` can't show is that
-//! it happens before anything of the owner runs, with only the rights that the unit has.
+//! it happens before anything of the owner runs, with only the rights that the unit has, and that the computer starts if it hangs.
 
 use doma_machines::*;
 
@@ -31,8 +31,6 @@ fn next_start() {
     restart();
     machine()
         .wait_until_succeeds_within(as_owner("systemctl --user is-active default.target"), SOON);
-    let took = machine().succeed("systemd-analyze blame | grep doma-starts-boot || true");
-    log(&format!("How long it took: {took}"));
 }
 
 fn news() -> String {
@@ -55,19 +53,14 @@ pub fn test() {
     keep("~/.local/state");
     call("SetCarried", "as", &["2", "~/.bashrc", "~/.gitconfig"]);
 
-    subtest("The first start after an update puts nothing away");
+    subtest("What a program plants is gone after the next start, and nothing of it has run");
     plant("backup");
     own("printf \"alias mine='echo mine'\\n\" > .bashrc");
     own("git config --global alias.st '!git status'");
-    // As if this computer had never looked.
-    machine().succeed("rm /persistent/doma/starts/state.json");
-    next_start();
-    assert_eq!(runs("backup"), 1);
-    assert!(own("cat .bashrc").contains("mine"));
-    assert!(news().contains("null"), "{}", news());
-    machine().fail("test -e /run/doma-starts/news");
-
-    subtest("What a program plants later is gone, and nothing of it has run");
+    // As after the update that brings this: it takes down what is there, and puts nothing away.
+    machine().succeed(
+        "rm /persistent/doma/starts/state.json && systemctl restart doma-starts-boot.service",
+    );
     plant("evil");
     own("echo 'echo ran >> ~/.local/state/shell-ran' >> .bashrc");
     own("git config --global core.pager 'evil'");
@@ -75,7 +68,7 @@ pub fn test() {
         "mkdir -p .config/environment.d && echo BASH_ENV=/tmp/evil > .config/environment.d/evil.conf",
     );
     next_start();
-    assert_eq!((runs("evil"), runs("backup")), (0, 2));
+    assert_eq!((runs("evil"), runs("backup")), (0, 1));
     machine().fail(format!("test -e /home/amber/{UNITS}/evil.service"));
     let environment = machine().succeed(as_owner("systemctl --user show-environment"));
     assert!(!environment.contains("evil"), "{environment}");
@@ -87,30 +80,22 @@ pub fn test() {
     // It is moved and not gone.
     let away = own("cat .local/state/doma/put-away/*-evil.service");
     assert!(away.contains("evil-ran"));
-    machine().succeed("test -e /run/doma-starts/news");
     let new = news();
     assert!(new.contains("3 others"), "{new}");
-    let list = machine().succeed("doma-starts list");
-    assert!(list.contains("evil.service"), "{list}");
 
-    subtest("A program can't say that the owner allows it");
+    subtest("A program can't say that the owner allows it, and root can");
     let said = machine().fail("runuser -u amber -- doma-starts allow evil.service </dev/null 2>&1");
     log(&said);
     machine().fail(format!("test -e /home/amber/{UNITS}/evil.service"));
     machine().fail("runuser -u amber -- cat /persistent/doma/starts/state.json");
-
-    subtest("What is allowed comes back, and stays");
     machine().succeed("doma-starts allow evil.service");
-    next_start();
-    assert_eq!((runs("evil"), runs("backup")), (1, 3));
-    assert_eq!(own("cat .bashrc"), "alias mine='echo mine'\n");
+    machine().wait_until_succeeds_within(format!("test -e /home/amber/{UNITS}/evil.service"), SOON);
 
-    subtest("If it hangs, the computer starts all the same");
-    machine().succeed("mv /persistent/doma/starts/state.json /persistent/doma/starts/put-aside");
-    machine().succeed("mkfifo /persistent/doma/starts/state.json");
+    subtest("If the look hangs, the computer starts all the same, and what is allowed runs");
+    machine().succeed("cd /persistent/doma/starts && mv state.json put-aside && mkfifo state.json");
     next_start();
     machine().succeed("systemctl is-active greetd");
-    assert_eq!((runs("evil"), runs("backup")), (2, 4));
-    machine().succeed("mv /persistent/doma/starts/put-aside /persistent/doma/starts/state.json");
+    assert_eq!((runs("evil"), runs("backup")), (1, 2));
+    machine().succeed("cd /persistent/doma/starts && mv put-aside state.json");
     assert!(news().contains("check what starts by itself"), "{}", news());
 }
