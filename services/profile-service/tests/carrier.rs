@@ -97,7 +97,7 @@ fn repository(folder: &Path) -> std::path::PathBuf {
     folder.join("keys.git")
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn the_entries_of_one_computer_come_to_the_other_one() {
     let shared = tempfile::tempdir().unwrap();
     let host = repository(shared.path());
@@ -156,7 +156,7 @@ async fn the_entries_of_one_computer_come_to_the_other_one() {
 }
 
 /// Somebody opens the window right after a change.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_look_also_sends_what_is_new_here() {
     let shared = tempfile::tempdir().unwrap();
     let host = repository(shared.path());
@@ -172,7 +172,7 @@ async fn a_look_also_sends_what_is_new_here() {
     assert_eq!(sets.trim(), "2");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn doma_keys_hears_why_nothing_leaves() {
     let alone = Both::new("pc", None).await;
     alone.window(Request::Words { words: words() });
@@ -195,7 +195,7 @@ async fn doma_keys_hears_why_nothing_leaves() {
 }
 
 /// The service of Doma Keys is replaced, as after an update. The carrier finds the next one.
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn it_goes_on_without_doma_keys() {
     let mut computer = Computer::empty().await;
     computer.keys = Some(computer.outside("nobody"));
