@@ -193,7 +193,11 @@ fn without_a_kept_password_only_the_owner_goes_on() {
             ..SignIn::default()
         };
         assert_eq!(line.sign_in(wrong), Err(Trouble::WrongSignIn));
-        assert_eq!(line.wait_for_network(), Ok(()));
+        assert_eq!(line.waits_for_network(), Ok(()));
+        assert_eq!(line.has_network(), Ok(()));
+        // The next job ends the waiting, and what comes of that is no answer to it.
+        assert_eq!(line.waits_for_network(), Ok(()));
+        assert_eq!(line.list(), Err(Trouble::WrongSignIn));
     });
     assert_eq!(op.sign_ins, 1);
 }

@@ -96,6 +96,8 @@ impl<'a> Line<'a> {
             match receive::<Said>(&self.stream, LONGEST) {
                 Ok(Some((Said::Trouble(why), _))) => return Err(why),
                 Ok(Some((Said::Fetches { done, all }, _))) => self.helps.fetches(done, all),
+                // The end of a waiting that this job has ended.
+                Ok(Some((Said::Network, _))) => {}
                 Ok(Some((Said::WaitsForClick, _))) => self.helps.waits_for_click(),
                 Ok(Some((Said::WantsApp, _))) => {
                     let (file, why_not) = match self.helps.connect() {
@@ -131,12 +133,24 @@ impl<'a> Line<'a> {
         }
     }
 
-    /// Waits until there is a network. The connection has to be shut down to end that early.
-    pub fn wait_for_network(&mut self) -> Result<(), Trouble> {
-        match self.say(&Job::WaitForNetwork)? {
-            Said::Network => Ok(()),
-            _ => odd(),
+    /// The program says when there is a network, and [`Line::has_network`] hears it. The next job ends that.
+    pub fn waits_for_network(&mut self) -> Result<(), Trouble> {
+        send(&self.stream, &Job::WaitForNetwork, &[]).map_err(|_| Trouble::Stopped)
+    }
+
+    /// There is something to read on [`Line::stream`] after [`Line::waits_for_network`].
+    pub fn has_network(&mut self) -> Result<(), Trouble> {
+        match receive::<Said>(&self.stream, LONGEST) {
+            Ok(Some((Said::Network, _))) => Ok(()),
+            Ok(Some((Said::Trouble(why), _))) => Err(why),
+            Ok(Some(_)) => odd(),
+            Ok(None) | Err(_) => Err(Trouble::Stopped),
         }
+    }
+
+    /// Only to wait for it, together with something else.
+    pub fn stream(&self) -> &UnixStream {
+        &self.stream
     }
 }
 
