@@ -650,7 +650,7 @@ fn a_release_cannot_be_made_from_other_code() {
     open("1.0", official.clone(), nixpkgs.clone()).unwrap();
     let message = error(open("1.1", official.clone(), nixpkgs.clone()));
     assert!(
-        message.starts_with("flake.lock: this file is for Doma 1.0, and not for Doma 1.1."),
+        message.starts_with("flake.lock: this file is for Doma 1.0. Choose Doma 1.1 in Doma Update"),
         "{message}"
     );
 

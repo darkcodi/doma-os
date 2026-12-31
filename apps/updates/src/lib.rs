@@ -4,6 +4,7 @@
 
 mod app;
 pub mod model;
+pub mod source;
 mod view;
 
 pub use app::{APP, Desktop, Msg, Outside, UpdatesApp};

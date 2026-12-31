@@ -20,6 +20,8 @@ rustix.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
+# For Git blob IDs only. Snapshot integrity always uses SHA-256.
+sha1 = "0.11"
 sha2.workspace = true
 tar.workspace = true
 tempfile.workspace = true

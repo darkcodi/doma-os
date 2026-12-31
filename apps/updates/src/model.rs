@@ -24,6 +24,7 @@ const FLATHUB: &str = "flathub.";
 
 /// While the new versions are on their way.
 const GETTING: &str = "Getting the new versions";
+pub(crate) const CLOSE_DURING_WORK: &str = "You can close this window and come back later.";
 
 /// Whoever opens the window wants to know how things are now. In seconds.
 const FRESH: i64 = 10 * 60;
@@ -229,6 +230,22 @@ impl Model {
         (self.arrived, self.finished) = (false, false);
     }
 
+    /// The previous check, including any error, was about the old source.
+    pub(crate) fn source_activated(&mut self, job: &Job) {
+        self.folder_restart = job
+            .result
+            .as_ref()
+            .is_some_and(|result| result["needs-restart"] == true);
+        self.has_looked = self.folder_restart;
+        self.look_failed = None;
+        self.update_failed = None;
+        self.unknown = None;
+        self.updates = None;
+        self.taken.clear();
+        (self.arrived, self.finished) = (false, false);
+        self.ask_updates();
+    }
+
     /// What has to be asked now. Ask after every call that changes something.
     pub fn asks(&mut self) -> Vec<Ask> {
         self.work.asks()
@@ -239,7 +256,7 @@ impl Model {
         let Some(updates) = &self.updates else {
             return;
         };
-        if self.has_looked || !self.work.is_free() {
+        if self.has_looked || self.asking || !self.work.is_free() || !self.can_look() {
             return;
         }
         self.has_looked = true;
@@ -556,12 +573,6 @@ impl Model {
         self.work.ask(Ask::Open("history".into()));
     }
 
-    /// Where Doma comes from is chosen in System Properties.
-    pub fn open_origin(&mut self) {
-        let place = "doma:system/updates".into();
-        self.work.ask(Ask::OpenAt("about".into(), place));
-    }
-
     /// The page with everything that is new. The service has made its address, so it leads to no other place than the
     /// repository that Doma comes from.
     pub fn open_page(&mut self) {
@@ -764,23 +775,20 @@ impl Model {
         if phase == Phase::Downloading {
             progress = progress.filter(Option::is_some);
         }
-        let mut under = self.under(phase, going);
         let mut title = self.title(phase);
-        // The helper sends readable sentences so older clients can still show them as one line.
         if phase == Phase::Installing
-            && let Some(first) = under.first()
-            && first.starts_with("Compiling Doma")
+            && !self.stopping
+            && self
+                .update
+                .as_ref()
+                .map(|job| &job.text)
+                .or(match &going {
+                    Some(Going::Working { text, .. }) => Some(text),
+                    _ => None,
+                })
+                .is_some_and(|text| text.starts_with("Compiling Doma"))
         {
-            title = "Compiling Doma".into();
-            let lines = first
-                .strip_prefix("Compiling Doma. ")
-                .unwrap_or("")
-                .trim_end_matches('.')
-                .split(". ")
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
-            under.splice(..1, lines);
+            title = "Building Doma".into();
             progress = progress.filter(Option::is_some);
         }
         Window {
@@ -794,7 +802,7 @@ impl Model {
             },
             title,
             progress,
-            under,
+            under: self.under(phase, going),
             link: match phase {
                 Phase::Unfinished => Some(Link::Compile),
                 Phase::Failed if is_full => Some(Link::Storage),
@@ -829,7 +837,7 @@ impl Model {
                 n => format!("{} updates are ready", number(n)),
             },
             Phase::Unfinished => "The new Doma isn't finished yet".into(),
-            Phase::Downloading => "Downloading the updates".into(),
+            Phase::Downloading => "Downloading updates".into(),
             Phase::Installing => "Installing the updates".into(),
             Phase::Halfway => "One step is left".into(),
             Phase::Restart => "Restart to finish".into(),
@@ -992,21 +1000,16 @@ impl Model {
     }
 
     fn on_the_way(&self, going: Option<Going>) -> Vec<String> {
-        let details = |text: &str| {
-            let how_far = text.strip_prefix("Downloading, ").unwrap_or(text);
-            match how_far.split_once(". Downloading ") {
-                Some((bytes, package)) => vec![bytes.to_owned(), format!("Downloading {package}")],
-                None => vec![how_far.to_owned()],
-            }
-        };
         let Some(update) = &self.update else {
             // Nobody can stop it from here on.
             const SWITCHING: &str = "Switching to the new versions. Your windows stay open.";
             let text = match &going {
                 _ if self.arrived && self.work.service_trouble().is_some() => SWITCHING,
                 Some(Going::Working { text, .. }) if text == "Activating" => SWITCHING,
-                Some(Going::Working { text, .. }) if text.starts_with("Downloading") => {
-                    return details(text);
+                Some(Going::Working { text, .. })
+                    if text.starts_with("Downloading") || text.starts_with("Compiling Doma") =>
+                {
+                    return progress_lines(text);
                 }
                 Some(Going::Working { text, .. }) if text != GETTING => {
                     return vec![format!("{text}.")];
@@ -1018,8 +1021,8 @@ impl Model {
         if self.stopping {
             return vec!["Stopping.".into()];
         }
-        let mut lines = details(&update.text);
-        lines.push("Go on working, or close this window. Stop is safe at any time.".into());
+        let mut lines = progress_lines(&update.text);
+        lines.push(CLOSE_DURING_WORK.into());
         lines
     }
 
@@ -1073,8 +1076,8 @@ impl Model {
             .as_ref()
             .and_then(|updates| updates.checked.as_deref());
         match checked.and_then(|checked| when(checked, now)) {
-            Some(when) => format!("Looked {when}"),
-            None if self.updates.is_some() => "Not looked yet".into(),
+            Some(when) => format!("Checked {when}"),
+            None if self.updates.is_some() => "Not checked yet".into(),
             None => String::new(),
         }
     }
@@ -1113,6 +1116,24 @@ impl Model {
     }
 }
 
+/// The service also talks to older windows, which display the whole sentence at once.
+pub(crate) fn progress_lines(message: &str) -> Vec<String> {
+    if let Some(build) = message.strip_prefix("Compiling Doma") {
+        return build
+            .trim_start_matches(". ")
+            .trim_end_matches('.')
+            .splitn(2, ". ")
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+    }
+    let how_far = message.strip_prefix("Downloading, ").unwrap_or(message);
+    match how_far.split_once(". Downloading ") {
+        Some((bytes, package)) => vec![bytes.to_owned(), format!("Downloading {package}")],
+        None => vec![how_far.to_owned()],
+    }
+}
+
 /// How the service begins the sentence about versions that don't work together. The title says that already.
 const TOGETHER: &str = "The new versions don't work together yet. ";
 
@@ -1128,7 +1149,7 @@ fn how_much(updates: &Updates) -> String {
         && let Some(doma) = updates.list.iter().find(|update| update.name == "doma")
     {
         return doma.text.clone().unwrap_or_else(|| {
-            "Doma has changed in its folder. Install compiles it on this computer.".into()
+            "Doma has changed in its folder. Install compiles it using your build server.".into()
         });
     }
     let kept = updates.kept.map(size);

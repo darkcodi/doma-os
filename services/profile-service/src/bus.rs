@@ -554,6 +554,21 @@ impl Interface {
         json(others::builds_at(&self.service, &repository, &branch).await?)
     }
 
+    async fn folder_preview(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        folder: String,
+    ) -> Result<String, Error> {
+        self.confirm(
+            bus,
+            &header,
+            "read the commit history and file names of a Doma folder",
+        )
+        .await?;
+        json(others::folder_preview::preview(&self.service, folder).await?)
+    }
+
     async fn sources(
         &self,
         #[zbus(header)] header: Header<'_>,
@@ -561,6 +576,25 @@ impl Interface {
     ) -> Result<String, Error> {
         let caller = Caller::new(bus, &header);
         json(others::sources(&self.service, &caller).await?)
+    }
+
+    async fn prepare_source(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        snapshot: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(others::prepare_source(&self.service, &caller, &snapshot).await?)
+    }
+
+    async fn source_preparation(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        json(others::source_preparation(&self.service, &caller).await?)
     }
 
     async fn use_here(

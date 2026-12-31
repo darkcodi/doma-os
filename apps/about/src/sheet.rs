@@ -2,7 +2,7 @@
 
 use crate::machine::{self, built_in};
 use crate::model::{About, Tab};
-use crate::view::{Beside, build_line, ids, newer_lines, profile_line, trouble_line, windows};
+use crate::view::{Beside, ids, profile_line, trouble_line, windows};
 use crate::words::plain;
 use doma_toolkit::*;
 
@@ -17,7 +17,6 @@ pub fn view(about: &About, beside: &Beside, cx: &ViewCx) -> View {
         Tab::General => general(about, beside, cx),
         Tab::Name => name(about, beside),
         Tab::Hardware => hardware(beside, cx),
-        Tab::Updates => updates(about, cx),
         Tab::Advanced => advanced(about),
     };
     // Without the service, most of it is empty. Every tab says why.
@@ -82,13 +81,10 @@ fn general(about: &About, beside: &Beside, cx: &ViewCx) -> View {
         ("about.graphics", plain(&machine.cards.join(", "))),
         ("about.running", running.unwrap_or_default()),
     ];
-    let newer = about.newer(now).filter(|newer| newer.update);
-    let newer = newer.map(|_| {
-        link(ids::NEW_VERSION, "A newer Doma is available")
-            .align_self(Align::Start)
-            .margins(3.0, 0.0, 0.0, sizes.indent)
-    });
-    let system = part("System:", system).into_iter().chain(newer);
+    let updates = link(ids::NEW_VERSION, "Doma Update")
+        .align_self(Align::Start)
+        .margins(3.0, 0.0, 0.0, sizes.indent);
+    let system = part("System:", system).into_iter().chain([updates]);
     let owner = part(
         "This computer belongs to:",
         vec![("about.owner", about.owner())],
@@ -187,30 +183,6 @@ fn hardware(beside: &Beside, cx: &ViewCx) -> View {
     }
     let devices = buttons([button(ids::DEVICES, "Device Manager…")]).margins(10.0, 0.0, 0.0, 0.0);
     column([list, devices])
-}
-
-fn updates(about: &About, cx: &ViewCx) -> View {
-    let mut parts = vec![
-        about_the_tab(
-            "updates",
-            "This is the Doma that runs here. A newer one comes from the same place, until you choose another.",
-        ),
-        group(
-            "about.sources",
-            "Where Doma comes from",
-            [row([
-                build_line(about).grow(),
-                button(ids::CHANGE_BUILD, "Change…"),
-            ])
-            .gap(10.0)],
-        ),
-    ];
-    let newer = newer_lines(about, cx);
-    if !newer.is_empty() {
-        parts
-            .push(group("about.newer-group", "Newer versions", newer).margins(18.0, 0.0, 0.0, 0.0));
-    }
-    column(parts)
 }
 
 fn advanced(about: &About) -> View {

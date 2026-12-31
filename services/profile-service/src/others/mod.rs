@@ -16,6 +16,7 @@
 
 mod calls;
 pub mod file_versions;
+pub(crate) mod folder_preview;
 pub mod git_host;
 pub(crate) mod nix;
 pub mod open;

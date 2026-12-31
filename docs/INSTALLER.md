@@ -26,18 +26,19 @@ Once a computer has a profile, nothing replaces it as a whole. Enter the address
 
 ## Where Doma comes from
 
-**Change…** under **Where Doma comes from** in [System Properties](DESIGN.md#system-properties) offers these:
+Open [Doma Update](DESIGN.md#doma-update) in the Start menu. Choose a source under **Where updates come from**. The fields beside it change with your choice.
 
 | Choice | What you get | What Doma Update offers later |
 | --- | --- | --- |
 | **Official releases** | The newest finished version | The next one |
-| **Official, main branch** | What is being worked on, or another branch | What was added to the branch |
+| **Official branch** | The main branch or another branch of the official repository | What was added to the branch |
 | **Fork releases** | The newest finished version of a fork | The next one of the same fork |
-| **Fork, main branch** | The same for a fork, or another branch of it | What was added to the branch |
+| **Fork branch** | The main branch or another branch of a fork | What was added to the branch |
 | **Folder** | Doma's source on this computer, including uncommitted edits | What has changed in that folder |
 
 - **A fork is named as `owner/name`,** or by the address of its repository on any Git host.
-- **Choosing installs nothing.** Doma prepares the new version, and **Activate** puts it in place. The version before it stays in [History](DESIGN.md#history).
+- **Check now** shows what would change. You can still choose **Cancel**. For a folder, a fork or another source Doma cannot verify as an official release, the window warns that its code will run with full rights.
+- **Use this source** prepares the version you reviewed. When it is ready, choose **Activate** in the same window. The version before it stays in [History](DESIGN.md#history). For later updates from the same source, **Install** does both steps.
 - **Other versions…** goes to a certain release or commit. A commit stays as it is: nothing newer is offered until you choose a branch or the releases again.
 - **Versions for testers,** such as `1.1-rc1`, come only to people who already have one, or if there is no finished version at all.
 - **Your packages follow.** [flake.lock](ARCHITECTURE.md#versions-before-a-build) then names the commit you chose and the packages it was made with. If yours are newer, they stay.
@@ -46,7 +47,7 @@ A profile remembers which build it was made with. If the installer can [read the
 
 **Moving from an older Doma.** With **Official releases**, Doma Update can go straight from 0.2.6 to a published version with a [complete list of programs](ARCHITECTURE.md#finished-programs). The older updater may show an unknown download size.
 
-**Moving from an older Folder.** Keep your checkout and edits. The older installer and older Folder builds cannot send the programs that the new Folder needs. In **System Properties**, choose **Official releases** or use **Other versions…** to choose a published commit with a complete list. Prepare it and choose **Activate**. Once the new services are running, select a [local or paired Build server](DEVELOPMENT.md#building-rust-on-another-computer) and choose **Folder** again. A paired PC also needs a compatible server. The installed boot menu must match the folder's firmware inputs.
+**Moving from an older Folder.** Keep your checkout and edits. The older installer and older Folder builds cannot send the programs that the new Folder needs. In **Doma Update** (on older versions, **System Properties**), choose **Official releases** or use **Other versions…** to choose a published commit with a complete list. Prepare it and choose **Activate**. Once the new services are running, select a [local or paired Build server](DEVELOPMENT.md#building-rust-on-another-computer) and choose **Folder** again in **Doma Update**. A paired PC also needs a compatible server. The installed boot menu must match the folder's firmware inputs.
 
 **Developing on main.** On a compatible installation, choose **Folder** and select the local checkout, even if that commit has no published programs yet. Doma builds the frozen source, including tracked edits, and ignores any earlier release list in the checkout. An unpinned commit cannot be used as a published release.
 

@@ -230,7 +230,7 @@ pub struct Answer {
 pub struct Job {
     pub id: String,
     /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `look-for-updates`, `update`,
-    /// `use`, `build`, `apps`.
+    /// `use`, `prepare-source`, `apps`.
     ///
     /// `apps` gets apps for the set and takes others out of it. Nobody asks for such a job. It begins when the profile names
     /// other apps than there are.
@@ -386,7 +386,7 @@ pub struct Sources {
     pub build: String,
     /// `false` as well for one that is called like a release and turned out to be other code.
     pub official_build: bool,
-    /// The commit of Doma that is running. `None` for a folder, which can hold edits that aren't in any commit.
+    /// The commit Doma was built from, if known. A folder can also include changes on top of that commit.
     #[serde(default)]
     pub build_revision: Option<String>,
     /// When that commit was made, RFC 3339. `None` if the lock file doesn't say it.
@@ -958,4 +958,34 @@ pub struct StartsNews {
     pub ids: Vec<String>,
     /// What a click on **Allow** allows. Empty if one click would be about more than one thing.
     pub allow: Vec<String>,
+}
+
+/// The Doma source on disk compared with what was built. Missing Git history never means zero changes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct FolderPreview {
+    /// Full commit of the running build, and that of the chosen folder.
+    pub current: Option<String>,
+    pub latest: Option<String>,
+    /// Only when the first commit is an ancestor of the second.
+    pub behind: Option<u64>,
+    /// Newest first, at most 200. The title and commit are set.
+    pub commits: Vec<BuildAt>,
+    /// Changes on top of the base commit in the running build and in the chosen folder.
+    pub current_edits: Option<bool>,
+    pub edits: Option<bool>,
+    /// Paths that differ from the running source, at most 500, and the full count.
+    pub files: Vec<String>,
+    pub file_count: u64,
+    /// The selected build server, if enabled.
+    pub server: Option<String>,
+}
+
+/// What Doma Update needs to rejoin a source switch after its window has closed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct SourcePreparation {
+    pub job: Option<String>,
+    pub snapshot: Option<String>,
+    pub build: Option<String>,
 }

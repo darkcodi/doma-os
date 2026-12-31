@@ -27,9 +27,13 @@ timeout-ms = 20000
 
 [[step]]
 do = "click"
-target = { id = "about.tab.updates" }
+target = { id = "about.tab.general" }
+
+[[step]]
+do = "click"
+target = { id = "about.new-version" }
 
 [[expect]]
-do = "check"
-target = { id = "about.change-build" }
-until = { disabled = false }
+do = "wait"
+target = { window = "updates", id = "updates.origin" }
+timeout-ms = 20000

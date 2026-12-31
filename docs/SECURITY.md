@@ -17,8 +17,9 @@ Doma puts everything about your computer into Git, gets it back from there and g
 
 | Step | What runs | What it can reach |
 | --- | --- | --- |
-| **Look** at what is in your repository, or at another Doma build | Nothing. A Doma build is downloaded, but not built | Nothing |
-| **Restore**, **Use this Doma**, **Activate** | The setup, as your system | Everything |
+| **Look** at what is in your repository, or **Check now** for a different update source | Nothing from that source. Doma reads the files for review | Nothing |
+| **Use this source** | Doma saves the choice and builds the reviewed version | The same access as any [build](ARCHITECTURE.md#rust-builds). The new system waits for **Activate** |
+| **Restore**, **Activate** | The setup, as your system | Everything |
 
 That is the same for every Doma build: an official release, a fork or a folder on your disk.
 
@@ -98,7 +99,7 @@ A profile without a line of code can still do harm. When it comes back from your
 
 A build isn't official because it is called `1.0`: GitHub also hands out the commits of forks under the address of the original. Once you have opened a profile, Doma therefore asks GitHub and NixOS which versions they released. It doesn't say who asks. You can go on before the answer is there.
 
-**System Properties and Doma Update ask the Git host** for its releases, branches and newest commits, without an account and without saying who asks.
+**Doma Update asks the Git host** for its releases, branches and newest commits, without an account and without saying who asks. For **Folder**, the commit comparison uses the local checkout.
 
 ## No passwords after sign-in
 

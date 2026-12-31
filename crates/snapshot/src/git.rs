@@ -891,7 +891,7 @@ fn is_about_the_commit(said: &str) -> bool {
 }
 
 /// Text from a stranger, on its way to a window or terminal.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     let mut text: String = text
         .chars()
         .map(|c| if c.is_control() { '\u{fffd}' } else { c })

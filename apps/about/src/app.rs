@@ -1,12 +1,9 @@
 //! System Properties as an app: windows, and what a click means to the model.
 
-use crate::ask::Ticket;
 use crate::link::{Back, Link};
-use crate::model::{About, Act, Effect, Key as Which, Saved, Source, Tab};
-use crate::offers::{self, Offers};
+use crate::model::{About, Act, Key as Which, Saved, Tab};
 use crate::sheet;
 use crate::single::Call;
-use crate::ui;
 use crate::view::{self, Beside, ids, windows};
 use doma_hardware::Machine;
 use doma_toolkit::*;
@@ -17,32 +14,30 @@ pub const APP: AppInfo = AppInfo {
     name: "System Properties",
 };
 
-/// In front of the number of a line in the menu of versions.
-const VERSION: &str = "about.versions.";
-
 /// The address other programs open this app with: `doma:sources?open=https://…`.
 const ADDRESS: &str = "doma:sources";
 
 /// And this one names one of the tabs: `doma:system/hardware`.
 const SYSTEM: &str = "doma:system";
 
+/// Profiles and older programs can still name the former Updates tab.
+fn asked_updates(args: &[String]) -> bool {
+    args.iter()
+        .any(|arg| arg.trim_end_matches('/') == "doma:system/updates")
+}
 // There is one at a time, and it is moved twice.
 #[allow(clippy::large_enum_variant)]
 pub enum Msg {
     Back(Back),
     Machine(Box<Machine>),
-    Offered(Ticket, offers::Reply),
 }
 
 pub struct AboutApp {
     about: About,
     link: Link<Msg>,
-    offers: Offers,
     beside: Beside,
     /// The question for an address is open.
     asking: bool,
-    /// When somebody last did something, for the menu of versions.
-    now: jiff::ZonedDateTime,
     /// Says what this computer is. Asked once each time a window opens that shows it.
     look: fn() -> Machine,
     has_looked: bool,
@@ -87,12 +82,11 @@ impl AboutApp {
     /// Opens the window at once. Everything it shows comes later.
     pub fn start(start: Start, cx: &mut Cx<Msg>) -> AboutApp {
         let link = Link::to_the_bus(APP.id, cx, Msg::Back);
-        AboutApp::with(link, Offers::on_the_bus(), Machine::look, start, cx)
+        AboutApp::with(link, Machine::look, start, cx)
     }
 
     pub fn with(
         link: Link<Msg>,
-        offers: Offers,
         look: fn() -> Machine,
         start: Start,
         cx: &mut Cx<Msg>,
@@ -101,14 +95,15 @@ impl AboutApp {
         let mut app = AboutApp {
             about: About::new(saved, asked_for(&start.args)),
             link,
-            offers,
             beside: Beside::default(),
             asking: false,
-            now: cx.now().clone(),
             look,
             has_looked: false,
         };
-        if let Some(tab) = asked_system(&start.args) {
+        if asked_updates(&start.args) {
+            app.about.act(Act::CloseAbout);
+            app.about.act(Act::Updates);
+        } else if let Some(tab) = asked_system(&start.args) {
             app.about.open_at(tab);
         }
         app.carry(cx);
@@ -118,14 +113,6 @@ impl AboutApp {
     /// Does what the model left to do.
     fn carry(&mut self, cx: &mut Cx<Msg>) {
         self.link.send(self.about.take_asks(), cx);
-        for effect in self.about.take_effects() {
-            match effect {
-                Effect::Ask(ticket, ask) => {
-                    let offers = self.offers.clone();
-                    cx.spawn(async move { Msg::Offered(ticket, offers.answer(ask).await) });
-                }
-            }
-        }
         let shows_it = self.about.is_about_open();
         if shows_it && !self.has_looked {
             let look = self.look;
@@ -136,12 +123,9 @@ impl AboutApp {
             .at
             .retain(|key, _| self.about.review(*key).is_some());
         // The keyboard would otherwise be where it was the last time, on a button.
-        let asking = self.about.dialog().is_some() || self.about.origin().is_some();
+        let asking = self.about.dialog().is_some();
         if asking && !self.asking {
-            match self.about.origin() {
-                Some(dialog) => cx.focus(windows::ORIGIN, view::radio_of(dialog.source)),
-                None => cx.focus(windows::SOURCE, ids::ADDRESS),
-            }
+            cx.focus(windows::SOURCE, ids::ADDRESS);
         }
         self.asking = asking;
         if self.about.is_over() {
@@ -158,10 +142,6 @@ impl AboutApp {
         let id = event.id.as_str();
         let window = event.window.as_str();
         let key = AboutApp::key_of(window).unwrap_or_default();
-        if window == windows::CHOOSER {
-            let chooser = self.about.chooser()?;
-            return ui::chooser_event(chooser, id, &event.what).map(Act::Chooser);
-        }
         match &event.what {
             // A radio button tells only that it is on now.
             What::Activate | What::Change(Value::Bool(_)) => {}
@@ -174,27 +154,12 @@ impl AboutApp {
             }
             What::Submit if id == ids::NAME => return Some(Act::Rename),
             What::Cancel if id == ids::NAME => return Some(Act::ForgetName),
-            What::Change(Value::Text(text)) if id == ids::REPOSITORY => {
-                return Some(Act::Repository(text.clone()));
-            }
-            What::Submit | What::Leave if id == ids::REPOSITORY => {
-                return Some(Act::RepositoryDone);
-            }
-            What::Change(Value::Text(text)) if id == ids::FOLDER_PATH => {
-                return Some(Act::Folder(text.clone()));
-            }
-            What::Submit if id == ids::FOLDER_PATH => return Some(Act::UseSource),
-            What::Change(Value::Choice(at)) if matches!(id, ids::BRANCH | ids::THEIR_BRANCH) => {
-                return Some(Act::Branch(*at));
-            }
             What::Change(Value::Choice(at)) if id == ids::TABS => {
                 return Some(Act::Show(*Tab::ALL.get(*at)?));
             }
             What::Close => {
                 return Some(if window == windows::SOURCE {
                     Act::CloseSource
-                } else if window == windows::ORIGIN {
-                    Act::CloseOrigin
                 } else if window.starts_with(windows::USE) {
                     Act::CloseUse(key)
                 } else {
@@ -206,34 +171,12 @@ impl AboutApp {
         if let Some(name) = id.strip_prefix(ids::COMPUTER) {
             return Some(Act::Computer(name.into()));
         }
-        if let Some(at) = id.strip_prefix(VERSION) {
-            let version = self
-                .about
-                .versions(&self.now)
-                .into_iter()
-                .nth(at.parse().ok()?);
-            return Some(Act::Version(version?.build?));
-        }
         Some(match id {
-            ids::CHANGE_BUILD => Act::ChangeBuild,
-            ids::ACTIVATE => Act::Activate,
             ids::TRY_AGAIN => Act::TryAgain,
-            ids::FOLDER_BROWSE => Act::Browse,
             ids::CANCEL => Act::CloseSource,
             ids::GO => Act::Go,
-            ids::OFFICIAL => Act::Source(Source::Releases),
-            ids::MAIN => Act::Source(Source::Branch),
-            ids::FORK => Act::Source(Source::ForkReleases),
-            ids::FORK_MAIN => Act::Source(Source::ForkBranch),
-            ids::FOLDER => Act::Source(Source::Folder),
-            ids::ORIGIN_CANCEL => Act::CloseOrigin,
-            ids::USE_ORIGIN => Act::UseSource,
-            ids::VERSIONS => Act::Versions,
-            ids::CHECK => Act::Check,
-            ids::UPDATE => Act::Update,
-            ids::STOP => Act::StopUpdate,
             ids::CLOSE => Act::CloseAbout,
-            ids::NEW_VERSION => Act::Show(Tab::Updates),
+            ids::NEW_VERSION => Act::Updates,
             ids::RENAME => Act::Rename,
             ids::DEVICES => Act::Devices,
             ids::HISTORY => Act::History,
@@ -250,6 +193,11 @@ impl AboutApp {
 impl App for AboutApp {
     type Msg = Msg;
 
+    // An old Updates shortcut opens no window here. Wait for the session to accept the handoff.
+    fn stays_without_windows(&self) -> bool {
+        !self.about.is_over()
+    }
+
     fn windows(&self) -> Vec<WindowSpec> {
         view::all_windows(&self.about)
     }
@@ -263,35 +211,11 @@ impl App for AboutApp {
         if window == windows::SOURCE {
             return about.dialog().map_or_else(nothing, view::source_view);
         }
-        if window == windows::ORIGIN {
-            return about
-                .origin()
-                .map_or_else(nothing, |d| view::origin_view(about, d));
-        }
-        if window == windows::CHOOSER {
-            return about
-                .chooser()
-                .map_or_else(nothing, |chooser| ui::chooser_view(chooser, cx));
-        }
         let review = AboutApp::key_of(window).and_then(|key| about.review(key));
         review.map_or_else(nothing, |review| view::use_view(review, &self.beside, cx))
     }
 
-    fn menu(&self, _window: &str, id: &str) -> Vec<MenuItem> {
-        if id != ids::VERSIONS {
-            return Vec::new();
-        }
-        let versions = self.about.versions(&self.now).into_iter().enumerate();
-        versions
-            .map(|(at, version)| {
-                MenuItem::new(format!("{VERSION}{at}"), version.text)
-                    .enabled(version.build.is_some())
-            })
-            .collect()
-    }
-
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
-        self.now = cx.now().clone();
         let key = AboutApp::key_of(&event.window).unwrap_or_default();
         if let (What::Select(selection), ids::USE_LINES) = (&event.what, event.id.as_str()) {
             match selection.lead {
@@ -301,15 +225,7 @@ impl App for AboutApp {
             return;
         }
         if let Some(act) = self.act_for(&event) {
-            if act == Act::Versions {
-                cx.open_menu(windows::ABOUT, ids::VERSIONS);
-            }
-            let before = self.about.chooser().is_some();
             self.about.act(act);
-            // It takes the window of the question before, and that may be anywhere below the one that was clicked.
-            if self.about.chooser().is_some() && !before {
-                cx.raise(windows::CHOOSER);
-            }
             self.carry(cx);
         }
     }
@@ -323,6 +239,11 @@ impl App for AboutApp {
                     Call::Open(args) => args,
                     Call::Activate => Vec::new(),
                 };
+                if asked_updates(&args) {
+                    self.about.act(Act::Updates);
+                    self.carry(cx);
+                    return;
+                }
                 match (asked_for(&args), asked_system(&args)) {
                     (Some(address), _) => {
                         self.about.open_address(address);
@@ -344,15 +265,8 @@ impl App for AboutApp {
                 self.beside.started = then;
                 self.beside.machine = Some(*machine);
             }
-            Msg::Offered(ticket, reply) => self.about.offered(ticket, reply),
         }
         self.carry(cx);
-    }
-
-    fn row_of(&self, _window: &str, list: &str, name: &str) -> Option<usize> {
-        let chooser = self.about.chooser()?;
-        let entries = chooser.entries();
-        (list == ui::choose::LIST).then(|| entries.ready()?.iter().position(|e| e.name == name))?
     }
 
     fn save(&self) -> Json {

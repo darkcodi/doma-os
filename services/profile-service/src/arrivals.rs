@@ -505,7 +505,7 @@ async fn without_a_click(service: &Arc<Service>, job: &Handle) -> Result<Value> 
         return Ok(result);
     }
     crate::others::updates::pin_build(service, job).await?;
-    let (wanted, prepared) = build_present(service, job).await?;
+    let (wanted, prepared) = build_present(service, job, None).await?;
     if prepared.needs_restart {
         return Ok(result);
     }

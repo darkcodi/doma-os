@@ -43,7 +43,9 @@ On a network without Tailscale, let the laptop reach TCP port 42173 on the PC. U
 
 **Try it.** In a Rust project on the laptop, run `cargo build`. Open [Build Monitor](DESIGN.md#build-monitor) on either computer and select the run. Change one source file and build again. Look under **Transfers** to see what the PC already had.
 
-**To install your edits to Doma**, choose [**Folder** in System Properties](INSTALLER.md#where-doma-comes-from). In Doma Update, choose **Look again** and then **Install**. Tracked edits and deletions in that folder count, even before a commit. With a local or paired build server selected, **Install from a folder** appears in Build Monitor when the computer needs programs. A second edit can reuse the server's work. Doma uses lighter optimization for its own programs on this route, so they may run slower.
+**To work from a local checkout**, open [Doma Update](DESIGN.md#doma-update), choose [**Folder**](INSTALLER.md#where-doma-comes-from) and browse to it. Choose **Check now**, review the changes and choose **Use this source**. When the build finishes, choose **Activate**.
+
+**For later edits in that folder**, choose **Check now** and then **Install**. Tracked edits and deletions count, even before a commit. With a local or paired build server selected, **Install from a folder** appears in Build Monitor when the computer needs programs. A second edit can reuse the server's work. Doma uses lighter optimization for its own programs on this route, so they may run slower.
 
 Use a [computer you trust](SECURITY.md#the-build-server) with the same processor architecture and compatible Doma packaging. The installed server checks the workspace manifests, dependency locks and toolchain. A new dependency or changed recipe can require updating the server first. If the server is unavailable, unpaired or incompatible, fix the problem and retry the update. Doma won't switch to compiling on the laptop by itself. A new Folder build needs a selected local or paired server. With the server off or set to normal, Doma can reuse the installed programs for unchanged source. It starts no build by itself.
 

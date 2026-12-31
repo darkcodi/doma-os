@@ -66,6 +66,9 @@ pub struct Manifest {
     /// The TOML file Doma read first, relative to the root of the source.
     pub entry: String,
     pub build: Build,
+    /// Git information for a local build only. Old snapshots and unpacked folders have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_revision: Option<crate::FolderRevision>,
     /// Every other file in the folder, by its path.
     pub files: BTreeMap<String, Frozen>,
 }
@@ -672,6 +675,7 @@ pub(crate) struct Freezer<'s> {
     staging: Staging,
     files: BTreeMap<String, Frozen>,
     budget: Budget,
+    folder_revision: Option<crate::FolderRevision>,
 }
 
 impl<'s> Freezer<'s> {
@@ -681,7 +685,13 @@ impl<'s> Freezer<'s> {
             staging: store.staging()?,
             files: BTreeMap::new(),
             budget: Budget::new(what, limits),
+            folder_revision: None,
         })
+    }
+
+    pub fn record_folder(&mut self, root: &Path, before: Option<String>) {
+        self.folder_revision =
+            crate::folder::record(root, before, self.staging.path(), &self.files);
     }
 
     pub fn limits(&self) -> &Limits {
@@ -772,6 +782,7 @@ impl<'s> Freezer<'s> {
             schema,
             entry: entry.to_owned(),
             build,
+            folder_revision: self.folder_revision,
             files: self.files,
         };
         let as_json = |manifest: &Manifest| {

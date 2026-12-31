@@ -17,6 +17,7 @@ mod beneath;
 pub mod bundle;
 mod checkout;
 mod doma;
+mod folder;
 mod git;
 mod limits;
 mod lock;
@@ -27,6 +28,7 @@ mod web;
 pub use address::parse_source;
 pub use along::Along;
 pub use doma::{check_build, locked_commit, locked_time, new_files, pinned_commit};
+pub use folder::{FolderHistory, FolderRevision, folder_changes_from, folder_history};
 pub use limits::{Kept, Limits, Wanted};
 pub use store::{Build, DOMA_SOURCE, Frozen, Garbage, Manifest, collect_garbage};
 
@@ -149,7 +151,8 @@ pub struct Options<'a> {
     /// release that is chosen here never takes it: that would be the release by its name, and the author's build by its
     /// code. Without this, such a snapshot has no lock file, and nothing can be built from it.
     ///
-    /// Any other build brings its source and its own versions, and a profile that names a release has its lock file.
+    /// For a repository, the caller may supply the lock it resolved for the selected branch, tag or commit.
+    /// That keeps the choice in the profile and the exact commit under review in the lock file.
     pub versions: Option<&'a [u8]>,
     /// New files in a local source folder of Doma that count although Git doesn't track them yet. A folder stands for
     /// all new files in it. Edits to files that Git tracks always count. [`new_files`] lists what there is to choose.
@@ -209,13 +212,23 @@ pub fn resolve_with(source: &Source, store: &Path, options: &Options) -> Result<
         .filter(|computer| profile.computers().iter().any(|c| c == computer));
     let mut setup = profile.setup(known)?;
     let assets = settings::place_assets(&mut setup)?;
+    let repository = options.build.filter(|name| {
+        options.versions.is_some()
+            && matches!(
+                doma_profile::Origin::of(name),
+                doma_profile::Origin::Repository { .. }
+            )
+    });
+    if let Some(name) = repository {
+        setup.build = name.to_owned();
+    }
 
     let root = Root::open(&checkout.root).map_err(Error::io(&checkout.root))?;
     let mut freezer = Freezer::new(&store, "The profile with its files", &options.limits)?;
     freezer.bytes(store::SETUP, &store::readable(as_json(&setup)?))?;
     freeze_assets(&assets, &root, &checkout, &mut freezer)?;
     let chosen_release = options.build.map(doma::is_release).transpose()? == Some(true);
-    let lock = match (chosen_release, options.versions) {
+    let lock = match (chosen_release || repository.is_some(), options.versions) {
         (false, _) => read_lock(&root, &checkout, freezer.limits().text)?,
         (true, versions) => versions.map(<[u8]>::to_vec),
     };

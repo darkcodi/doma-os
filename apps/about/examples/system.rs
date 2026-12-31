@@ -1,4 +1,4 @@
-//! System Properties of a made-up laptop with a newer Doma to get, to look at in Doma without either:
+//! System Properties of a made-up laptop, to look at on a virtual screen.
 //!
 //! ```sh
 //! cargo run -p doma-about --features fake --example system -- doma:system/hardware
@@ -7,7 +7,6 @@
 use doma_about::app::{APP, AboutApp, Msg};
 use doma_about::fake::{Fake, StandIn};
 use doma_about::link::Link;
-use doma_about::offers::{Offers, fake as offers};
 use doma_hardware::Machine;
 use doma_profile::Account;
 use std::process::ExitCode;
@@ -28,13 +27,9 @@ fn main() -> ExitCode {
     });
     service.status.computer = Some("thinkpad".into());
     let service = StandIn::new(service);
-    let offers = offers::StandIn::new(offers::Fake {
-        updates: Some(offers::newer()),
-        ..offers::Fake::default()
-    });
     doma_toolkit::run(APP, move |mut start, cx| {
         start.saved = None;
         let link = Link::to_a_stand_in(service, cx, Msg::Back);
-        AboutApp::with(link, Offers::Fake(offers), laptop, start, cx)
+        AboutApp::with(link, laptop, start, cx)
     })
 }

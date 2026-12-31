@@ -220,7 +220,8 @@ fn shown(what: &str) -> String {
     }
 }
 
-fn entries(folder: &Path) -> Result<Vec<Entry>, Failure> {
+/// Files and folders for the inline picker in Doma Update. Run this on a worker.
+pub fn entries(folder: &Path) -> Result<Vec<Entry>, Failure> {
     let trouble = |e: io::Error| {
         let text = match e.kind() {
             io::ErrorKind::NotFound => "This folder isn’t there any more.".into(),
