@@ -476,7 +476,7 @@ The words also make an SSH key (HKDF with `os.doma recovery, SSH key for the Git
 
 Each computer signs the set that it writes, because the key alone isn't enough: a removed computer has the one from before. What was sealed with an earlier key counts only in a set that a computer has signed that is still on the list. The same new key is made when a computer comes in under a name that is in the list already, and when the words are changed.
 
-**30 days after deleting** count from when this computer first saw it, and not only by the clock of the other one. A password that was typed on a computer that was off meanwhile, and that no other one has ever seen, isn't gone with the rest: the entry is in **Deleted** for 30 more days then.
+**30 days after deleting** count from when this computer first saw it, and not only by the clock of the other one. If the clock jumps, such as when the network puts it right after its battery was empty, that counts as a week at most. So nothing goes that was deleted a minute ago. A password that was typed on a computer that was off meanwhile, and that no other one has ever seen, isn't gone with the rest: the entry is in **Deleted** for 30 more days then.
 
 **A new installation** types the words once. The setup reads the repository with them, comes in as a new computer while the disk is still whole, and leaves that for the first sign-in in `/var/lib/doma-keys/arrive`, sealed with the password of the account (`crates/vault/src/arrive.rs`). The words are in none of it. The new computer's own SSH key still has to be added at the Git host, before it can send something: the words can only read. Passwords of apps aren't in there, so Mail, Chromium and Signal need a new sign-in, and the last page of the setup says so.
 

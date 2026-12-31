@@ -50,6 +50,8 @@ pub struct Here {
     /// When this computer has first seen that an entry is deleted. The 30 days count from here, because the clock of the other computer can
     /// be wrong.
     pub deleted: BTreeMap<String, Timestamp>,
+    /// When it has last looked whether those 30 days are over.
+    pub looked: Option<Timestamp>,
     /// How often a password was in the leaks of others, with the time of the value that was looked up.
     pub leaked: BTreeMap<String, (Timestamp, u32)>,
     /// *Only I can read this repository.*

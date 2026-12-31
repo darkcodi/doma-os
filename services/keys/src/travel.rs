@@ -294,8 +294,16 @@ pub(crate) fn is_behind(open: &Open, now: Timestamp) -> bool {
     has_others && took.is_none_or(|took| now.duration_since(took).abs() > LONG_AGO)
 }
 
+/// Between two looks, not more than this counts. **A clock that is put right jumps by years,** and from here that looks like a computer that was
+/// off for so long. What somebody has deleted a minute ago would be gone for good, on all computers.
+const COUNTS: u64 = 7 * 24 * 60 * 60 * 1000;
+
 /// Lets go of what was deleted 30 days ago. After opening, and after each look.
 pub fn tidy(open: &mut Open, now: u64) {
+    let millis = |at: Timestamp| u64::try_from(at.as_millisecond()).unwrap_or_default();
+    let last = open.here.looked.map_or(now, millis);
+    let jump = now.saturating_sub(last).saturating_sub(COUNTS);
+    open.here.looked = time(now);
     let deleted: Vec<(String, bool)> = open
         .vault
         .entries()
@@ -308,9 +316,8 @@ pub fn tidy(open: &mut Open, now: u64) {
             continue;
         };
         let first = open.here.deleted.get(id.as_str()).copied();
-        let first = first.unwrap_or_else(Timestamp::now);
-        seen.insert(id.to_string(), first);
-        let first = u64::try_from(first.as_millisecond()).unwrap_or_default();
+        let first = first.map_or(now, |first| millis(first).saturating_add(jump).min(now));
+        seen.insert(id.to_string(), time(first).unwrap_or(Timestamp::MIN));
         let tidied = open
             .vault
             .change(&path, now, |entry, _| entry.tidy(first, now));
@@ -606,12 +613,42 @@ mod tests {
         open.vault.change(&path, today, delete).unwrap();
         tidy(&mut open, today);
         assert_eq!(open.here.deleted.len(), 1);
-        tidy(&mut open, today + 29 * DAY);
+        for day in 1..30 {
+            tidy(&mut open, today + day * DAY);
+        }
         assert!(!open.vault.get(&path).unwrap().is_erased());
         tidy(&mut open, today + 31 * DAY);
         assert!(open.vault.get(&path).unwrap().is_erased());
         tidy(&mut open, today + 32 * DAY);
         assert!(open.here.deleted.is_empty());
+    }
+
+    /// The battery of the clock was empty, so it was another year until the network came.
+    #[test]
+    fn a_clock_that_is_put_right_takes_nothing_out_of_deleted() {
+        let today = now();
+        for wrong in [today - 5 * 365 * DAY, today + 5 * 365 * DAY] {
+            let (_folder, mut open) = begun();
+            let before = add(&mut open, "Before", today - 90 * DAY);
+            let delete = |entry: &mut Entry, at: Stamp| entry.delete(at);
+            open.vault
+                .change(&before, today - 10 * DAY, delete)
+                .unwrap();
+            tidy(&mut open, today - 10 * DAY);
+            tidy(&mut open, today);
+            let path = add(&mut open, "New", today - 90 * DAY);
+            open.vault.change(&path, wrong, delete).unwrap();
+            tidy(&mut open, wrong);
+            tidy(&mut open, today);
+            for path in [&before, &path] {
+                assert!(!open.vault.get(path).unwrap().is_erased());
+            }
+            // And the 30 days still end.
+            for day in 1..=31 {
+                tidy(&mut open, today + day * DAY);
+            }
+            assert!(open.vault.get(&before).unwrap().is_erased());
+        }
     }
 
     #[test]
