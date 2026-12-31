@@ -183,6 +183,22 @@ Until version 0.2.7, every program that ran as you could become root without a q
 - **Allowed is allowed.** The window shows the command, and not what is in a script that it starts.
 - **The session and the compositor run as you.** Linux doesn't let one of your programs change another one that it hasn't started. Somebody who writes an attack for Doma itself could still find a way, for example by replacing the whole desktop.
 
+### Protected files
+
+Every program of yours could read your SSH keys. Now the kernel lets only a few programs open them, and the same goes for the token of `gh`, the profiles of Firefox, 1Password, Telegram, the passwords of your apps and the folders that you add. [Protected files](PROTECTED_FILES.md) says what that means for you and how it works.
+
+| What it stops | What stops it |
+| --- | --- |
+| A build script, an extension or an agent that reads your keys or your cookies, also over a link, another mount, a room of its own or io_uring | Small programs in the kernel (BPF LSM), which look at each opening, and at each new name, link and deletion |
+| A program with the name of a real one, or one that shows itself in its place | The file on the disk counts, and only if Nix has it from a cache that root trusts, or root has installed it |
+| Code that somebody loads into a real one, or a debugger | It goes on as an ordinary program and opens nothing |
+| A guard that somebody makes crash | systemd holds the protection, and starts the guard again for as long as it takes |
+| A click by a program on **Allow** | [The window for root](#becoming-root) and this one are the same: a user of its own, and only a real mouse and keyboard |
+
+**It stops programs that collect files, and not one that was written against exactly this.** Whoever may start `ssh` can sign in with your key, and can start it with settings that hand the key to somebody else. `gh auth token` prints the token. So SSH keys are only safe from such a program in Doma Keys. The whole list is [there](PROTECTED_FILES.md#what-it-doesnt-stop).
+
+**Nobody is locked out by it.** Root may always. `sudo systemctl stop doma-guard-service` opens everything, and so does a kernel that doesn't take the programs, or a Nix that can't say which programs are real. The window says so then.
+
 ### Who may install an app
 
 Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So the question comes before anything is downloaded: ([Proposed](DECISIONS.md#filled-in-by-these-docs))
