@@ -540,7 +540,7 @@ fn a_key_for_the_git_host() {
     }
     std::fs::set_permissions(me.home(".ssh/mine"), PermissionsExt::from_mode(0o644)).unwrap();
     let open = git_host::choose_key(&me.places, "~/.ssh/mine").unwrap_err();
-    assert!(open.text.contains("chmod 600"), "{open}");
+    assert!(open.text.contains("sudo chmod 600"), "{open}");
     std::fs::set_permissions(me.home(".ssh/mine"), PermissionsExt::from_mode(0o600)).unwrap();
     git_host::choose_key(&me.places, "~/.ssh/mine").unwrap();
     let chosen = git_host::key(me.here()).unwrap();

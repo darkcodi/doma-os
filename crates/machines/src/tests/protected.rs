@@ -186,6 +186,25 @@ pub fn test() {
     machine().wait_until_succeeds_within(format!("test ! -e {HOME}/Taxes"), SOON);
     is_refused_soon("cat .local/share/Trash/files/Taxes/sum.txt");
 
+    subtest("Only Explorer renames the folder that a protected one is in");
+    works("mkdir -p Work/Plans && echo 7 > Work/Plans/sum.txt");
+    in_session(format!("{OPEN} explorer 1 {HOME}/Work ''"));
+    click("explorer", id("explorer.item.Plans"));
+    press("alt-ret");
+    click("explorer", id("properties.2"));
+    click("explorer", id("properties.protect"));
+    click("explorer", id("properties.ok"));
+    is_refused_soon("cat Work/Plans/sum.txt");
+    refused("mv Work other");
+    in_session(format!("{OPEN} explorer 1 {HOME} ''"));
+    click("explorer", id("explorer.item.Work"));
+    press("f2");
+    machine().send_chars("Tasks\n");
+    machine().wait_until_succeeds_within(format!("test -d {HOME}/Tasks/Plans"), SOON);
+    is_refused_soon("mv Tasks other");
+    machine().succeed("systemctl restart doma-guard-service");
+    refused("cat Tasks/Plans/sum.txt");
+
     subtest("The token of gh");
     works(
         "mkdir -p .config/gh; echo x | gh auth login --with-token || true; gh config set prompt disabled",
@@ -222,6 +241,27 @@ pub fn test() {
     let list = list(&asks("Refused"));
     let store = list.iter().find(|one| text(&one["who"]).starts_with("oo7"));
     assert_eq!(store, None, "the password store was refused");
+
+    subtest("After the Trash is emptied, the folders above keep their names");
+    machine().succeed(format!("rm -r {HOME}/.local/share/Trash/files/Taxes"));
+    refused("mv .local/share other");
+    machine().succeed("systemctl restart doma-guard-service");
+    refused("mv .local/share other");
+
+    subtest("A link that leads somewhere else opens nothing after the next start");
+    works("mkdir -p dotfiles evil");
+    let link = format!("cd {HOME} && mv .ssh dotfiles/ssh && ln -s dotfiles/ssh .ssh");
+    machine().succeed(format!("{link} && chown -h amber .ssh"));
+    is_refused_soon("mv dotfiles other");
+    works("ln -sfn evil .ssh");
+    is_refused_soon("sh -c ': > evil/x'");
+    machine().succeed("systemctl restart doma-guard-service");
+    refused("cat dotfiles/ssh/work");
+    assert_eq!(works("ssh-keygen -y -f dotfiles/ssh/work"), public);
+    machine().succeed(format!(
+        "cd {HOME} && rm .ssh && mv dotfiles/ssh .ssh && systemctl restart doma-guard-service"
+    ));
+    refused("cat .ssh/work");
 
     subtest("A folder of the owner's needs a click of theirs");
     works("mkdir -p Documents && echo dear > Documents/letter.txt");

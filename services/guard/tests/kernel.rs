@@ -418,4 +418,75 @@ fn keys_and_a_large_folder_through_crashes() {
     root("systemctl", &["start", SERVICE]);
     refused("cat .ssh/work");
     root("systemctl", &["stop", SERVICE]);
+    the_next_one_finds_everything();
+}
+
+/// What a program can do so that a key is open after the next start: have a link lead somewhere else, rename a folder above, or wait until the
+/// Trash is emptied. The rest of these is in `src/files/tests/around.rs`, with a made-up kernel.
+fn the_next_one_finds_everything() {
+    let refused = |line: &str| {
+        let said = amber(line);
+        let is_refused = said
+            .as_ref()
+            .is_err_and(|said| said.contains("Operation not permitted"));
+        assert!(is_refused, "{line}: {said:?}");
+    };
+    amber("mkdir -p dotfiles evil .local/share/keyrings .local/share/Trash/files && echo x > .local/share/keyrings/login && echo x > .local/share/Trash/files/id").unwrap();
+    amber("mv .ssh dotfiles/ssh && ln -s dotfiles/ssh .ssh").unwrap();
+    amber("echo secret > Documents/7/7 && ln Documents/7/7 second").unwrap();
+    // Only Explorer may say this, and there is none here.
+    let file = "/var/lib/doma/guard/files.json";
+    let mut kept: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    let trash = format!("{HOME}/.local/share/Trash/files");
+    kept["in-trash"] = json!({ format!("{trash}/id"): { "thing": "ssh-keys", "trash": trash } });
+    fs::write(file, kept.to_string()).unwrap();
+    root("systemctl", &["start", SERVICE]);
+    for line in [
+        "cat dotfiles/ssh/work",
+        "mv dotfiles other",
+        "cat .local/share/Trash/files/id",
+        "mv .local/share/Trash/files other",
+        "mv .local/share other",
+    ] {
+        refused(line);
+    }
+    until("the second name", || amber("cat second").is_err());
+
+    // The link belongs to everybody. What it leads to now is protected, and what it led to before still is.
+    amber("ln -sfn evil .ssh").unwrap();
+    until("the other folder", || amber(": > evil/x").is_err());
+    // The Trash is emptied.
+    fs::remove_file(format!("{trash}/id")).unwrap();
+    until("nothing is in the Trash", || {
+        let kept = fs::read_to_string(file).unwrap();
+        !kept.contains("Trash/files/id")
+    });
+    refused("mv .local/share other");
+    // While the next one starts, nothing of it is open for a moment, not even by its second name.
+    let (stop, through) = (AtomicBool::new(false), AtomicUsize::new(0));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !stop.load(Ordering::Relaxed) {
+                let line = "for i in 100 1 57 100seq 200); do cat second dotfiles/ssh/work 2>/dev/null; done; true";
+                through.fetch_add(amber(line).unwrap().lines().count(), Ordering::Relaxed);
+            }
+        });
+        for _ in 0..3 {
+            root("systemctl", &["restart", SERVICE]);
+        }
+        stop.store(true, Ordering::Relaxed);
+    });
+    assert_eq!(through.load(Ordering::Relaxed), 0);
+    for line in [
+        "cat dotfiles/ssh/work",
+        "mv dotfiles other",
+        "mv .local/share other",
+        "cat second",
+    ] {
+        refused(line);
+    }
+    let state = asks("State");
+    let trouble = state["rows"][0]["trouble"].as_str().unwrap();
+    assert!(trouble.contains("~/dotfiles/ssh"), "{trouble}");
+    root("systemctl", &["stop", SERVICE]);
 }

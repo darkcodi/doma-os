@@ -174,6 +174,42 @@ fn a_folder_with_something_protected_keeps_its_name() {
     }
 }
 
+/// Two lists have something in one folder, and the first one ends. The guard gives the folder to the other one before that, under a number that
+/// nobody is allowed.
+#[test]
+#[ignore = "runs only in doma-small-vm"]
+fn a_folder_goes_from_one_list_to_another() {
+    for drive in drives() {
+        let home = Home::new(&drive, "both");
+        let amber = home.persistent.join("home/amber");
+        let line = |line: &str| shell(&format!("cd {} && {line}", amber.display()));
+        line("mkdir -p settings/gh settings/chrome").unwrap();
+        let mut protection = Protection::start().unwrap();
+        for (name, thing) in [("gh", 1), ("chrome", 3)] {
+            let place = amber.join("settings").join(name);
+            protection.protect(&place, thing, false).unwrap();
+        }
+        let settings = File::open(amber.join("settings")).unwrap();
+        protection.guard(&program("opens"), false).unwrap();
+        protection.allow(&program("opens"), 3, None, false).unwrap();
+        let moves = || {
+            let (from, to) = (amber.join("settings"), amber.join("new"));
+            opens(AMBER, "rename-to", &from, &[&to])
+        };
+        protection.keep_name(settings.as_fd(), 2, true).unwrap();
+        assert!(line("mv settings other").is_err() && moves().is_err());
+        protection.keep_name(settings.as_fd(), 4, false).unwrap();
+        for thing in [1, 2] {
+            protection.forget(thing).unwrap();
+        }
+        assert!(line("mv settings other").is_err());
+        // It may open what is in `chrome`, and that is all.
+        assert!(moves().is_err());
+        protection.forget(4).unwrap();
+        line("mv settings other").unwrap();
+    }
+}
+
 /// The kernel gives the place of a folder that is gone to another one.
 #[test]
 #[ignore = "runs only in doma-small-vm"]
