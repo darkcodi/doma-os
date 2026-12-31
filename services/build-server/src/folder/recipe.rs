@@ -72,6 +72,7 @@ pub const PROFILE: &[(&str, &str)] = &[
     ("CARGO_PROFILE_DEV_DEBUG", "false"),
     // In particular, leave out the virtual screen password checker.
     ("CARGO_PROFILE_DEV_DEBUG_ASSERTIONS", "false"),
+    ("CARGO_PROFILE_DEV_PANIC", "abort"),
     ("CARGO_PROFILE_DEV_STRIP", "symbols"),
 ];
 
