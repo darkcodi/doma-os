@@ -161,7 +161,9 @@ The agent and its test processes share one sandbox, with [no way to reach the ho
 
 ## Merging
 
-Two changes can pass on their own and fail together. Before merging, the combined tree is tested against the latest main branch, above all when several agents changed a shared interface.
+Two changes can pass on their own and fail together. Before merging, run relevant named non-VM checks on the combined tree against the latest main branch, above all when several agents changed a shared interface.
+
+**Every agent needs the [owner's explicit permission](../AGENTS.md#rules-of-the-owner) to run a full suite or any VM test.** This also applies to scripts and automation. A request to prepare or publish a release grants neither permission.
 
 Releases are checked on a clean Nix build, and on both of the [first computers](DECISIONS.md#the-first-computers) for graphics, sleep, hotplug and the lock screen.
 
@@ -193,7 +195,7 @@ tests/queue.sh nix/programs.sh --upload /tmp/programs              # 3. Uploads 
 git push
 ```
 
-**Before each release, run `tests/queue.sh nix run .#check-release` on the commit to tag.** It runs all checks outside virtual machines and two VM tests, one after the other. `vm-boot-menu` tries the menu with the versions at startup. `vm-unlock` opens an encrypted disk with its passphrase. For all the VM tests too, use `tests/queue.sh nix run .#check`. Both commands check the finished programs last.
+**Release checks remain required on the exact commit to tag.** Run `tests/queue.sh nix run .#check-release` only with explicit permission for the full suite and VM testing. It runs the non-VM checks, then `vm-boot-menu` and `vm-unlock` one at a time, and `finished-programs` last. The broader command `tests/queue.sh nix run .#check` needs permission for the full suite and all its VM tests.
 
 When the owner asks for a release, [upload and check the permanent copies](#publishing-a-release) before tagging it.
 
@@ -311,14 +313,14 @@ Keep the candidate on this PC until the owner asks for the release. No GitHub dr
 
 1. **For a full set of programs**, set the version in `Cargo.toml` and [`nix/starter/doma.toml`](INSTALLER.md#making-an-image). Update `Cargo.lock`, `crates/profile/tests/data/schema.json` and `nix/starter/setup.json` too. **For an app archive**, the Doma version comes from `version` in `nix/archives.json`. Leave the Cargo versions, lock file, schema and both starter files at the base's values. Change the release link in the candidate README. Change its installer link and the links in [Installer](INSTALLER.md) only for a new installer.
 2. Take the pictures, write the page and check it. The `release_pages` test in `doma-fakes` checks the pictures, **In short** and the download links. Commit the changes locally. [Pack the finished programs](#finished-programs) and commit `nix/programs.json` if it changed, or [prepare and test the app archives](#patching-an-app) on this source.
-3. Record the version and the exact commit. Run `tests/queue.sh nix run .#check-release` on that clean commit. Patches keep **every** check, including `try-doma` with a dummy file, then `vm-boot-menu` and `vm-unlock` one at a time and `finished-programs` last.
+3. Record the version and the exact commit. Only with explicit permission for the full suite and VM testing, run `tests/queue.sh nix run .#check-release` on that clean commit. Otherwise report the release checks as pending. Patches keep **every** check, including `try-doma` with a dummy file, both VM tests and `finished-programs`.
 4. **Only for `x.y.0`**, run `tests/queue.sh nix build --out-link result-image .#image` and `tests/queue.sh nix build --out-link result-try .#try-doma` on that same commit. Put the ISO and its checksum from `result-image/`, both packages from `result-try/` and `nix/iso/try-doma.sh` together. Run `sha256sum --check doma.iso.sha256` in that folder. Read `image.toml` with `dpkg-deb --fsys-tarfile FILE.deb | tar -xO ./usr/lib/doma-try/image.toml`. The two packages share this file. Check the size and SHA-256 of the ISO and its address ending in `releases/download/vVERSION/doma.iso`.
 
 If the version or commit changes, prepare and check the new one. The aim is to publish within five minutes once that exact commit is ready. Never leave out a check to make the time.
 
 ### Publishing a release
 
-**Only when the owner asks**, put the prepared commit on `main`. Check that the version and commit still match. Run `tests/queue.sh nix run .#check-release` on the clean commit to tag, and stop on any failure.
+**Only when the owner asks**, put the prepared commit on `main`. Check that the version and commit still match. Run `tests/queue.sh nix run .#check-release` on the clean commit to tag only with explicit permission for the full suite and VM testing. If permission is missing, report the checks as pending. Do not publish until all required checks pass.
 
 **For an app archive**, use the recorded commit, tools and files from [Patching an app](#patching-an-app). The first command with `deliver` lists the missing files on GitHub. The next adds only missing files and checks again. The last checks all referenced archives, including earlier ones. Stop if anything is still missing or differs in size or SHA-256. No mode creates a release, replaces a file or uploads the list.
 
