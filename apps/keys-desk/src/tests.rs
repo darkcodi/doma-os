@@ -354,3 +354,63 @@ fn whoever_unlocks_doma_keys_for_a_page_goes_on_there() {
     trial.is_front(&other, &front(1));
     assert_eq!(heard(&hears), None);
 }
+
+#[test]
+fn whoever_changes_their_mind_about_unlocking_hears_nothing_later() {
+    let mut trial = trial();
+    let hears = trial.shows(&passkey(Row::Unlock, "shop.example"));
+    trial.desk.pass(Duration::from_secs(1));
+    trial.desk.click("passkey.yes");
+    assert_eq!(heard(&hears), Some(0));
+    // They close the window of Doma Keys, and the page has given up long ago. Now they work in another program, and it asks again.
+    trial.desk.pass(Place::Window.patience());
+    let offer = passkey(Row::Passkey, "shop.example");
+    let hears = trial.offers(&offer);
+    trial.is_front(&offer, &front(1));
+    assert_eq!(heard(&hears), None);
+}
+
+#[test]
+fn a_narrow_field_has_a_list_in_which_everything_can_be_read() {
+    let mut trial = trial();
+    // What tells these two apart is at their end.
+    let twins = ["10:05", "11:09"].map(|time| {
+        Choice::of(
+            Row::Passkey,
+            &format!("sam@example.org, from 30 December 2026, {time}"),
+        )
+    });
+    let offer = Offer::new(
+        Place::Field([500.0, 300.0, 300.0, 58.0]),
+        FIREFOX,
+        "shop.example",
+        twins.to_vec(),
+    );
+    trial.shows(&offer);
+    let (width, _) = trial.desk.size_of("keys-list");
+    assert!(width > 330.0, "{width}");
+}
+
+#[test]
+fn the_picture_of_a_marked_passkey_can_be_seen() {
+    let mut trial = trial();
+    let offer = Offer::new(
+        Place::Field([500.0, 300.0, 520.0, 58.0]),
+        FIREFOX,
+        "shop.example",
+        vec![Choice::of(Row::Passkey, "sam")],
+    );
+    trial.shows(&offer);
+    let row = trial.desk.node("keys-desk.row.0").bounds;
+    let picture = trial.desk.picture_of("keys-list");
+    // Its 16 dots are at the start of the row.
+    let mut colors: Vec<[u8; 4]> = Vec::new();
+    for y in row.y as usize + 2..row.y as usize + 16 {
+        for x in row.x as usize + 5..row.x as usize + 19 {
+            colors.push(picture.pixels[y * picture.width as usize + x]);
+        }
+    }
+    colors.sort();
+    colors.dedup();
+    assert!(colors.len() > 1, "only {colors:?}");
+}

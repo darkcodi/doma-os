@@ -26,6 +26,7 @@ fn asks(ask: Ask, options: Value) -> FromPage {
         },
         passkey: "p-1".into(),
         options,
+        clicked: true,
         ..FromPage::default()
     }
 }
