@@ -179,9 +179,10 @@ fn inside(name: &Name) -> &[u8] {
     }
 }
 
-/// `secrets/keys.toml` says who can read the secrets, which is no setting of the desktop.
+/// `secrets/keys.toml` says who can read the secrets, which is no setting of the desktop. What is chosen in Firefox can be long, and no setting
+/// is in there.
 fn may_be_settings(name: &Name) -> bool {
-    !is_file_of_owner(name) && !is_secret(name)
+    !is_file_of_owner(name) && !is_secret(name) && !is_firefox(name)
 }
 
 /// A file from the home folder, as it is.
@@ -202,6 +203,15 @@ pub(crate) fn is_answers(name: &Name) -> bool {
 /// Which files only some programs may open on a computer. No setting names it: see `protected.rs`.
 pub(crate) fn is_protected(name: &Name) -> bool {
     inside(name) == crate::protected::PROTECTED.as_bytes()
+}
+
+/// What somebody has chosen in Firefox, or the bookmarks there. No setting names it: see `firefox.rs`.
+pub(crate) fn is_firefox(name: &Name) -> bool {
+    inside(name) == doma_firefox::SETTINGS.as_bytes() || is_bookmarks(name)
+}
+
+pub(crate) fn is_bookmarks(name: &Name) -> bool {
+    inside(name) == doma_firefox::BOOKMARKS.as_bytes()
 }
 
 /// Everything in a `secrets/`, encrypted files from the home folder included.

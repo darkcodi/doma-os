@@ -6,6 +6,7 @@
 use crate::answers;
 use crate::disk::Disk;
 use crate::error::{Error, Result};
+use crate::firefox;
 use crate::layers::{self, LOCK, Layer, Layers};
 use crate::parts::{Address, take};
 use crate::protected;
@@ -36,13 +37,15 @@ pub(crate) fn travels(key: &str) -> bool {
 }
 
 /// Whether a file goes along. Hardware settings, secrets, files from the home folder, the photo beside the name, what apps may do, which
-/// files are protected and everything about other computers don't.
+/// files are protected, bookmarks and everything about other computers don't. The other choices in Firefox do.
 fn file_travels(name: &Name, computer: Option<&str>) -> bool {
     if matches!(name.as_str(), Some("installation" | "hardware.toml")) {
         return false;
     }
-    let is_of_owner =
-        layers::is_photo(name) || layers::is_answers(name) || layers::is_protected(name);
+    let is_of_owner = layers::is_photo(name)
+        || layers::is_answers(name)
+        || layers::is_protected(name)
+        || layers::is_bookmarks(name);
     if is_of_owner || layers::is_file_of_owner(name) || layers::is_secret(name) {
         return false;
     }
@@ -143,16 +146,23 @@ impl Turn<'_> {
         names.sort();
         names.dedup();
         let is_here = |name: &Name| {
-            (layers::is_answers(name) || layers::is_protected(name))
-                && layers::computer_of(name).is_none_or(|of| Some(of.as_str()) == self.computer())
+            layers::computer_of(name).is_none_or(|of| Some(of.as_str()) == self.computer())
         };
         for name in names.into_iter().filter(|name| is_here(name)) {
             if from.get(name) == to.get(name) {
                 continue;
             }
-            match layers::is_protected(name) {
-                true => found.extend(protected::difference(store, name, from, to)),
-                false => found.extend(answers::differences(store, name, from, to)),
+            match () {
+                () if layers::is_protected(name) => {
+                    found.extend(protected::difference(store, name, from, to));
+                }
+                () if layers::is_answers(name) => {
+                    found.extend(answers::differences(store, name, from, to));
+                }
+                () if layers::is_firefox(name) => {
+                    found.extend(firefox::between(store, name, from, to));
+                }
+                () => {}
             }
         }
         // What could do harm comes first, the build before everything else.
@@ -171,6 +181,13 @@ impl Turn<'_> {
                 computers: Vec::new(),
             });
         }
+        Ok(found)
+    }
+
+    /// The same for a visit, or the way back from one.
+    fn on_the_visit(&self, store: &Store, from: &Tree, to: &Tree) -> Result<Vec<Difference>> {
+        let mut found = self.on_the_way(store, from, to)?;
+        found.retain(|one| !firefox::stays_on_a_visit(one));
         Ok(found)
     }
 }
@@ -277,7 +294,7 @@ impl Repository {
         let placed = turn.place(&store, &there, &disk.tree, &base)?;
         let after = turn.load(&store, &placed)?.map_err(Error::broken_version)?;
 
-        let differences = turn.on_the_way(&store, &disk.tree, &placed)?;
+        let differences = turn.on_the_visit(&store, &disk.tree, &placed)?;
         let build = differences.iter().any(may_be_missing);
         let older = direction(&store, &disk.tree, &placed)? == Direction::Older;
         let before = turn.load(&store, &disk.tree)?.ok();
@@ -363,7 +380,7 @@ impl Repository {
             .point(refs::VISITED, visited, Some(id.clone()))
             .point(refs::RETURN, start, Some(back))
             .point(refs::PLACED, turn.resolve(refs::PLACED)?, Some(placed_id));
-        let differences = turn.on_the_way(&store, &disk.tree, &placed)?;
+        let differences = turn.on_the_visit(&store, &disk.tree, &placed)?;
         turn.run(&store, &disk, &step)?;
         Ok(Arrived {
             version: id.to_string(),
@@ -422,7 +439,7 @@ impl Repository {
             .point(refs::VISITED, Some(visited), None)
             .point(refs::RETURN, Some(start.clone()), None)
             .point(refs::PLACED, turn.resolve(refs::PLACED)?, None);
-        let differences = turn.on_the_way(&store, &disk.tree, &target)?;
+        let differences = turn.on_the_visit(&store, &disk.tree, &target)?;
         turn.run(&store, &disk, &step)?;
         Ok(Arrived {
             version: turn.head()?.unwrap_or(start).to_string(),
@@ -522,6 +539,8 @@ mod tests {
             "assets/a.jpg",
             "hosts/thinkpad/doma.toml",
             "hosts/thinkpad/assets/b.jpg",
+            "hosts/thinkpad/firefox.toml",
+            "firefox.toml",
         ] {
             assert!(travels(name), "{name}");
         }
@@ -533,6 +552,9 @@ mod tests {
             "hosts/thinkpad/home/a",
             "hosts/thinkpad/permissions.toml",
             "hosts/thinkpad/protected-files.toml",
+            "hosts/thinkpad/firefox-bookmarks.toml",
+            "firefox-bookmarks.toml",
+            "hosts/desktop/firefox.toml",
             "hosts/thinkpad/secrets/b.age",
             "hosts/desktop/doma.toml",
             "hosts/desktop/assets/c.jpg",

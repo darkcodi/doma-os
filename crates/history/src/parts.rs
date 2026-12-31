@@ -163,6 +163,15 @@ fn find<'t>(table: &'t dyn TableLike, path: &[String]) -> Option<&'t Item> {
     }
 }
 
+/// What a text says at a key that is written as in TOML: `app.blender.address."*.blender.org"`. This finds whole tables, too, which are no
+/// [`Address`].
+pub(crate) fn value_at(text: &str, key: &str) -> Option<Json> {
+    let doc = text.parse::<DocumentMut>().ok()?;
+    let path = toml_edit::Key::parse(key).ok()?;
+    let path: Vec<String> = path.iter().map(|key| key.get().into()).collect();
+    find(doc.as_table(), &path).map(json)
+}
+
 fn is_list(item: &Item) -> bool {
     item.is_array() || item.is_array_of_tables()
 }

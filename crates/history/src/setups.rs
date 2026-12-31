@@ -2,7 +2,7 @@
 
 use crate::error::{Result, at};
 use crate::home::Rules;
-use crate::layers::LOCK;
+use crate::layers::{LOCK, is_firefox};
 use crate::repository::Turn;
 use crate::tree::{Entry, Id, Kind, Name, Store, Tree};
 use doma_profile::{Problems, Profile, Setups};
@@ -42,8 +42,12 @@ pub(crate) struct Seen {
 /// More than anybody looks at in one go.
 const MOST_KNOWN: usize = 5000;
 
-/// Whether a file can make a difference to the settings. Those from the home folder can't, and there can be many.
+/// Whether a file can make a difference to the settings. Those from the home folder can't, and there can be many. Neither can what somebody has
+/// chosen in Firefox, and it changes with each click there. It is private, too, so it stays out of what a system is built from.
 fn counts(name: &Name) -> bool {
+    if is_firefox(name) {
+        return false;
+    }
     match name
         .as_str()
         .map(|name| name.split('/').collect::<Vec<_>>())

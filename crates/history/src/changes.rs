@@ -3,6 +3,7 @@
 
 use crate::answers::{self, Both};
 use crate::error::{Error, Result};
+use crate::firefox;
 use crate::layers::{self, KEYS, LOCK, Layer, Layers, beside, home_path};
 use crate::merge::label;
 use crate::parts::{Address, take};
@@ -25,6 +26,8 @@ enum Piece {
     Setting(Layer, Address),
     /// What one app may do, in this file.
     Answers(Name, String),
+    /// One choice in Firefox, in this file.
+    Firefox(Name, doma_firefox::Key),
     /// A file as a whole, contents and all.
     File(Name),
 }
@@ -65,8 +68,9 @@ pub(crate) struct Changes<'t> {
     after: Layers,
     changes: Vec<Change>,
     answers: BTreeMap<Name, Both>,
-    /// What is different about which files only some programs may open.
-    protected: BTreeMap<Name, Difference>,
+    firefox: BTreeMap<Name, firefox::Both>,
+    /// Files that count as a whole and have words of their own: which files are protected, and the bookmarks of Firefox.
+    whole: BTreeMap<Name, Difference>,
 }
 
 /// What every profile needs.
@@ -110,12 +114,20 @@ impl<'t> Changes<'t> {
             after: Layers::of(store, new)?,
             changes: Vec::new(),
             answers: BTreeMap::new(),
-            protected: BTreeMap::new(),
+            firefox: BTreeMap::new(),
+            whole: BTreeMap::new(),
         };
         for (name, _, _) in differing(old, new).filter(|(name, _, _)| layers::is_protected(name)) {
             let difference = protected::difference(store, name, old, new);
             let difference = difference.map(|difference| (name.clone(), difference));
-            changes.protected.extend(difference);
+            changes.whole.extend(difference);
+        }
+        for (name, _, _) in differing(old, new).filter(|(name, _, _)| layers::is_firefox(name)) {
+            match firefox::news(store, name, old, new) {
+                Some(firefox::News::Rows(both)) => _ = changes.firefox.insert(name.clone(), both),
+                Some(firefox::News::Whole(row)) => _ = changes.whole.insert(name.clone(), row),
+                None => {}
+            }
         }
         for (name, _, _) in differing(old, new).filter(|(name, _, _)| layers::is_answers(name)) {
             let both = Both::of(store, name, old, new).filter(|both| !both.is_unsure());
@@ -221,7 +233,10 @@ impl<'t> Changes<'t> {
             });
         }
         found.extend(self.what_apps_may(&mut files, setups));
+        found.extend(self.in_firefox(&mut files, setups));
         found.extend(self.others(files, setups));
+        // What could do harm comes first. The others keep their order.
+        found.sort_by_key(|change| !change.difference.sensitive);
         self.changes = found;
     }
 
@@ -468,6 +483,50 @@ impl<'t> Changes<'t> {
         found
     }
 
+    /// What somebody has chosen in Firefox, one change for each row that `firefox.rs` makes of it.
+    fn in_firefox(
+        &self,
+        files: &mut BTreeSet<&Name>,
+        setups: Option<(&Setups, &Setups)>,
+    ) -> Vec<Change> {
+        let several = setups.is_some_and(|(_, new)| new.computers.len() > 1);
+        let mut found = Vec::new();
+        for (name, both) in &self.firefox {
+            // A computer that is new or gone is one change already.
+            if !files.contains(name) {
+                continue;
+            }
+            if both.is_only_text {
+                files.remove(name);
+                found.push(Change {
+                    id: id(&["text", &name.escaped()]),
+                    pieces: [Piece::File(name.clone())].into(),
+                    difference: difference(
+                        format!("text.{name}"),
+                        format!("Comments and order in {name}"),
+                        Activation::Immediate,
+                    ),
+                });
+            }
+            let computers: Vec<String> = layers::computer_of(name).into_iter().collect();
+            for row in &both.rows {
+                let mut difference = row.difference.clone();
+                if let Some(computer) = computers.first().filter(|_| several) {
+                    difference.text = format!("{} (on {computer})", difference.text);
+                }
+                difference.computers.clone_from(&computers);
+                files.remove(name);
+                let keys = row.keys.iter().cloned();
+                found.push(Change {
+                    id: id(&["firefox", &name.escaped(), &difference.key]),
+                    pieces: keys.map(|key| Piece::Firefox(name.clone(), key)).collect(),
+                    difference,
+                });
+            }
+        }
+        found
+    }
+
     /// Changes in files that aren't settings.
     fn others(&self, files: BTreeSet<&Name>, setups: Option<(&Setups, &Setups)>) -> Vec<Change> {
         let mut found = Vec::new();
@@ -511,7 +570,7 @@ impl<'t> Changes<'t> {
                 difference(key, format!("{what} {how}{on}"), Activation::Rebuild)
             } else if layers::is_photo(file) {
                 difference(PICTURE_KEY, self.photo(file, setups), Activation::Live)
-            } else if let Some(known) = self.protected.get(file) {
+            } else if let Some(known) = self.whole.get(file) {
                 known.clone()
             } else {
                 difference(
@@ -579,7 +638,7 @@ impl<'t> Changes<'t> {
         let mut files = BTreeSet::new();
         for piece in &change.pieces {
             match piece {
-                Piece::File(name) | Piece::Answers(name, _) => {
+                Piece::File(name) | Piece::Answers(name, _) | Piece::Firefox(name, _) => {
                     files.insert(name.to_string());
                 }
                 Piece::Setting(layer, address) => {
@@ -609,9 +668,12 @@ impl<'t> Changes<'t> {
         if ids.is_empty() || self.changes.iter().all(|c| ids.contains(&c.id)) {
             return Ok(self.new.clone());
         }
+        self.compose(store, &self.pieces_of(ids), true)
+    }
+
+    fn pieces_of(&self, ids: &[String]) -> BTreeSet<&Piece> {
         let picked = self.changes.iter().filter(|c| ids.contains(&c.id));
-        let picked: BTreeSet<&Piece> = picked.flat_map(|c| &c.pieces).collect();
-        self.compose(store, &picked, true)
+        picked.flat_map(|c| &c.pieces).collect()
     }
 
     fn edit(&self, change: &Change) -> Edit {
@@ -639,6 +701,11 @@ impl<'t> Changes<'t> {
                     let both = self.answers.get(name).map(|both| [&both.old, &both.new]);
                     let lines = both.map(|both| both.map(|answers| answers.apps.get(app)));
                     hash.update(format!("{app:?}{lines:?}"));
+                }
+                Piece::Firefox(name, key) => {
+                    hash.update(name.bytes());
+                    let both = self.firefox.get(name).map(|both| both.about(key));
+                    hash.update(both.unwrap_or_default());
                 }
                 Piece::File(name) => {
                     files.insert(name.to_string());
@@ -682,17 +749,24 @@ impl<'t> Changes<'t> {
                 put(&mut tree, name, self.new.get(name));
                 continue;
             }
-            let text = both.with(&apps);
-            let kind = self
-                .new
-                .get(name)
-                .or(self.old.get(name))
-                .map(|entry| entry.kind);
-            let entry = Entry {
-                kind: kind.unwrap_or(Kind::File),
-                id: store.write(text.as_bytes())?,
-            };
-            put(&mut tree, name, (!text.is_empty()).then_some(&entry));
+            let entry = self.entry_with(store, name, &both.with(&apps))?;
+            put(&mut tree, name, entry.as_ref());
+        }
+        for (name, both) in &self.firefox {
+            let keys = picked.iter().filter_map(|piece| match piece {
+                Piece::Firefox(file, key) if file == name => Some(key),
+                _ => None,
+            });
+            let keys: BTreeSet<&doma_firefox::Key> = keys.collect();
+            if keys.is_empty() {
+                continue;
+            }
+            if take_whole && both.is_all(&keys) {
+                put(&mut tree, name, self.new.get(name));
+                continue;
+            }
+            let entry = self.entry_with(store, name, &both.with(name, &keys)?)?;
+            put(&mut tree, name, entry.as_ref());
         }
         for layer in self.layers() {
             let (before, after) = (self.before.parts(&layer), self.after.parts(&layer));
@@ -769,11 +843,27 @@ impl<'t> Changes<'t> {
         Ok(tree)
     }
 
-    /// The new state without these changes.
+    /// A file with this text. One without any isn't there.
+    fn entry_with(&self, store: &Store, name: &Name, text: &str) -> Result<Option<Entry>> {
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let there = self.new.get(name).or(self.old.get(name));
+        Ok(Some(Entry {
+            kind: there.map_or(Kind::File, |entry| entry.kind),
+            id: store.write(text.as_bytes())?,
+        }))
+    }
+
+    /// The new state without these changes, or without all if none is named.
     fn without(&self, store: &Store, ids: &[String]) -> Result<Tree> {
-        // The same differences, seen from the other side.
+        if ids.is_empty() || self.changes.iter().all(|c| ids.contains(&c.id)) {
+            return Ok(self.old.clone());
+        }
+        // The same differences, seen from the other side. The pieces are the same there, and the rows needn't be: what opens something in
+        // Firefox on the way here has a row of its own, and goes with others on the way back.
         let back = Changes::between(store, self.new, self.old, None)?;
-        back.with(store, ids)
+        back.compose(store, &self.pieces_of(ids), true)
     }
 }
 
@@ -1088,14 +1178,22 @@ impl Repository {
 fn for_a_message(change: &Difference) -> &str {
     match change.key == protected::KEY {
         true => protected::NAME,
-        false => answers::for_a_message(change),
+        false => firefox::for_a_message(change).unwrap_or_else(|| answers::for_a_message(change)),
     }
 }
 
 fn suggested(changes: &[Difference]) -> String {
-    match changes {
+    let mut names: Vec<&str> = Vec::new();
+    for change in changes {
+        let name = for_a_message(change);
+        // All settings of Firefox have one name, so they count once.
+        if firefox::for_a_message(change).is_none() || !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    match &names[..] {
         [] => "Changes".into(),
-        [one] => for_a_message(one).to_owned(),
-        [one, more @ ..] => format!("{} and {} more", for_a_message(one), more.len()),
+        [one] => one.to_string(),
+        [one, more @ ..] => format!("{one} and {} more", more.len()),
     }
 }

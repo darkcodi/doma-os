@@ -37,6 +37,7 @@ mod cancel;
 mod changes;
 mod disk;
 mod error;
+mod firefox;
 mod git;
 mod home;
 mod hosts;
@@ -58,6 +59,10 @@ pub use answers::{ANSWERS, Answers, KEY as ANSWERS_KEY, LARGEST as LARGEST_ANSWE
 pub use cancel::Cancel;
 pub use changes::Edit;
 pub use error::{Error, Result};
+pub use firefox::{
+    FIRST_BOOKMARKS as FIRST_BOOKMARKS_KEY, FIRST_SETTINGS as FIRST_SETTINGS_KEY,
+    KEY as FIREFOX_KEY, differences as differences_in_firefox,
+};
 pub use git::standing_clock;
 pub use incoming::{FileChange, Got, Outcome, Place};
 pub use merge::{KeyHolder, NoKey, Side};
