@@ -283,6 +283,19 @@ fn an_address_proposes_a_single_file() {
     assert!(screen.protected.files.steps().is_empty());
     screen.click("settings.protected-files.ok");
     assert_eq!(screen.programs_of(file), ["restic:bin/restic"]);
+    // Programs that everybody could use can't be on a list.
+    fs::write(screen.home().join("notes"), "password x").unwrap();
+    screen.app.activate_window(crate::app::MAIN);
+    let both = address_of_new("~/notes", &["bash", "gimp"]);
+    screen.fill("settings.address", &both);
+    screen.press("Return");
+    screen.app.wait();
+    let note = screen.name("settings.protected-files.open");
+    assert!(
+        note.starts_with("bash and gimp can't be on this list,"),
+        "{note}"
+    );
+    screen.click("settings.protected-files.cancel");
     // The next time, it leads to the line that is there.
     go(&mut screen);
     assert_eq!(screen.app.active_window(), "protected-files");

@@ -6,7 +6,7 @@ use crate::folders::Folders;
 use crate::page::{Cx, Page, Watch};
 use crate::service::Fault;
 use crate::view;
-use doma_guard::files::{Row, Seen, State, Step, folder_id};
+use doma_guard::files::{MINUTES, Row, Seen, State, Step, folder_id};
 use doma_protected_windows::picker::{self, Wanted};
 use doma_protected_windows::{Apps, Picker, Protection, Who, new_in, thing_in};
 use doma_toolkit::{Columns, Event, Selection, View, ViewCx, WindowSpec};
@@ -293,12 +293,23 @@ impl ProtectedFiles {
             return;
         }
         let mut who = Who::default();
-        let mut note = String::new();
+        let mut refused: Vec<&str> = Vec::new();
+        let mut why = "";
         for (name, seen) in &proposed.programs {
-            if !who.add(seen) && note.is_empty() {
-                note = format!("{name} will be refused at first. {}", seen.why_not);
+            if !who.add(seen) {
+                refused.push(name);
+                why = if why.is_empty() { &seen.why_not } else { why };
             }
         }
+        let note = match &refused[..] {
+            [] => String::new(),
+            [one] => format!("{one} will be refused at first. {why}"),
+            [first @ .., last] => format!(
+                "{} and {last} can't be on this list, so they will be refused. The balloon lets you allow them for {} hours.",
+                first.join(", "),
+                MINUTES / 60
+            ),
+        };
         self.adding = Some(Adding {
             folder: proposed.file,
             is_file: proposed.is_file,

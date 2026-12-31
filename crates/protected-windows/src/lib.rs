@@ -108,7 +108,7 @@ mod tests {
         );
         // Anybody can write an address.
         let odd = "new/../../x,a b,\u{202e}evil,,.hidden,g++/~/x";
-        assert_eq!(new_in(odd).unwrap().1, [String::new(); 0]);
+        assert!(new_in(odd).unwrap().1.is_empty());
         assert_eq!(new_in("new/a b,g++,\u{202e}x/~/x").unwrap().1, ["g++"]);
         assert_eq!(
             new_in(&format!("new/{}/~/x", "a,".repeat(99)))

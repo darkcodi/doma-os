@@ -43,7 +43,7 @@ fn what_it_may_not_read_is_neither_nothing_nor_the_owners() {
     let is_owners = || whose::is_owners(made.0.path(), &[]);
     assert!(is_owners());
     for name in &files[..2] {
-        fs::set_permissions(made.at(name), fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(made.at(name), fs::Permissions::from_mode(0o000)).unwrap();
     }
     // Root may read it all the same.
     if fs::read(made.at(files[0])).is_ok() {
