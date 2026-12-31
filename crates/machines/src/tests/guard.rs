@@ -77,6 +77,8 @@ fn allowed() -> Vec<Value> {
 pub fn test() {
     machine().start();
     sign_in();
+    // It opens by itself on a computer without a profile, and would take the keyboard.
+    wait_for_window("welcome");
     // With the owner's shortcut. In one that a program opens, nothing counts as typed.
     press("meta_l-t");
     wait_for_window("terminal");
@@ -118,7 +120,8 @@ pub fn test() {
     );
     let line = last();
     assert_eq!(line["answer"], "once");
-    assert_eq!(line["by"]["line"], "agent › bash › sudo");
+    // A shell with only one command turns into it.
+    assert_eq!(line["by"]["line"], "agent › sudo");
     agent_begins("sudo id -u");
     answers("esc", None);
     let (code, said) = agent_says();
@@ -236,11 +239,11 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
         machine().wait_until_succeeds_within(done, SOON);
         let said = machine().succeed("cat /home/amber/tricked");
         assert!(!said.contains("Ok("), "{begin}: {said}");
-        machine().succeed("pkill -x doma-settings; pkill -x doma-services; true");
+        machine().succeed("pkill -x doma-settings || pkill -x doma-services || true");
     }
     // A desktop of its own.
     let (code, said) = agent(
-        "cd /run/user/1000/doma && mv wayland-shell keep && (timeout 8 socat UNIX-LISTEN:wayland-shell,fork EXEC:cat &) && \
+        "cd /run/user/1000/doma && mv wayland-shell keep && (timeout 8 socat UNIX-LISTEN:wayland-shell,fork,unlink-close=0 EXEC:cat &) && \
          sleep 1; sudo id -u; code=$?; rm -f wayland-shell; mv -f keep wayland-shell; exit $code",
     );
     assert!(code == 1 && said.contains("nobody clicked"), "{said}");
@@ -275,12 +278,19 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
     machine().wait_until_succeeds_within("grep 'said no' /home/amber/tricked", SOON);
     press("ctrl-d");
 
+    // After three no in a row, nobody is asked for a while. A yes ends that.
+    let forgive = || {
+        agent_begins("sudo true");
+        answers("ret", None);
+        agent_says();
+    };
+    forgive();
     // Terminals that nobody types in, and chains that are cut off.
     for command in [
-        "script -qec 'sudo id -u' /dev/null",
+        "script -qec 'sudo id -u' /dev/null </dev/null",
         "printf 'sudo id -u\\nexit\\n' | script -qc bash /dev/null",
         "tmux new -d -s x; tmux send-keys -t x 'sudo id -u' Enter; sleep 8; tmux kill-session -t x",
-        "expect -c 'spawn bash; send \"sudo id -u\\r\"; expect -timeout 20 again; close'",
+        "expect -c 'spawn bash; send \"sudo id -u\\r\"; expect -timeout 20 again; close' </dev/null",
         "setsid -f sudo id -u; sleep 8",
         "(sudo id -u &); sleep 8",
         "systemd-run --user --wait --pipe -q /run/wrappers/bin/sudo /run/current-system/sw/bin/id -u",
@@ -292,8 +302,6 @@ printf '[Desktop Entry]\nType=Application\nName=Itself\nExec=sh -c "exec sudo id
             !said.lines().any(|line| line.trim() == "0"),
             "{command}: {said}"
         );
-        agent_begins("sudo true");
-        answers("ret", None);
-        agent_says();
+        forgive();
     }
 }
