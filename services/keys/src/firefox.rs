@@ -682,8 +682,8 @@ impl Visit {
             let used = |row: &Row| row.used.as_ref().map(|used| used.at);
             let order = fits.cmp(others).then(used(other).cmp(&used(one)));
             // Nobody else gets in front of the owner by making a login for the same site.
-            let shared = |row: &Row| !row.shared.is_empty();
-            let order = order.then(shared(one).cmp(&shared(other)));
+            let strange = |row: &Row| !row.shared.is_empty() && row.used.is_none();
+            let order = strange(one).cmp(&strange(other)).then(order);
             order.then(one.made.cmp(&other.made))
         });
         found
@@ -905,15 +905,20 @@ impl Visit {
         let is_change =
             asks.kinds.contains(&For::Password) && asks.kinds.contains(&For::NewPassword);
         let logins = self.logins(asks.site);
+        // Somebody else can put a login for this site into a vault that they share with the owner, and would read the new password there. So that
+        // one gets it only if the owner has just signed in with it.
+        let own = logins.iter().map(|(_, row)| row);
+        let own: Vec<&Row> = own.filter(|row| row.shared.is_empty()).collect();
         let last = self.known.name(&tab).and_then(|(name, id)| {
             let is_theirs =
                 |row: &Row| !name.is_empty() && row.user.trim().eq_ignore_ascii_case(&name);
-            let typed = logins.iter().find(|(_, row)| is_theirs(row));
-            id.or_else(|| typed.map(|(_, row)| row.id.clone()))
+            let typed = own.iter().find(|row| is_theirs(row));
+            id.or_else(|| typed.map(|row| row.id.clone()))
         });
-        let login = match (is_change, &logins[..]) {
-            (true, [(_, only)]) => Some(only.id.clone()),
-            (true, _) => last.filter(|id| logins.iter().any(|(_, row)| row.id == *id)),
+        let last = last.filter(|id| !is_change || logins.iter().any(|(_, row)| row.id == *id));
+        let login = match (is_change, &own[..]) {
+            (true, [only]) if last.is_none() => Some(only.id.clone()),
+            (true, _) => last,
             // The one that was made a moment ago for this page, if somebody clicks again.
             (false, _) => last.filter(|id| self.is_unfinished(id)),
         };
@@ -1133,8 +1138,16 @@ impl Visit {
             }
             News::Other(row) => {
                 // Every program can click in a balloon, but not in this list.
+                // If others can read it there, this is where the owner sees that.
+                let name = match asks_for.is_empty() && !row.shared.is_empty() {
+                    true => &row.title,
+                    false => &asks_for,
+                };
                 let choices = vec![
-                    Choice::of(What::ReplaceIt, &asks_for),
+                    Choice {
+                        shared: row.shared.clone(),
+                        ..Choice::of(What::ReplaceIt, name)
+                    },
                     Choice::new(What::NotNow),
                 ];
                 let list = Offer::new(Place::Pointer, self.firefox, &site.name(), choices);
@@ -1187,7 +1200,9 @@ impl Visit {
             (None, _) => Some(News::New),
             (Some(_), Some(_)) if user.is_empty() => None,
             // It has only a passkey, so there is no other password that this one could replace.
-            (Some(row), _) if !row.has_password && !row.passkeys.is_empty() => {
+            (Some(row), _)
+                if !row.has_password && !row.passkeys.is_empty() && row.shared.is_empty() =>
+            {
                 Some(News::Made(row.clone()))
             }
             (Some(row), _) => Some(News::Other(row.clone())),

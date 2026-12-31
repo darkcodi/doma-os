@@ -105,7 +105,9 @@ impl Secrets {
         };
         // For a computer that isn't one of the readers, the list says nothing about whom to trust.
         if belief.allowed {
-            self.remember(belief.memory())?;
+            // With a full disk, everything still opens. Whoever changes the list has to write this down first ([`Secrets::save`]), and the next
+            // look at it finds the same.
+            let _ = self.remember(belief.memory());
         }
         Ok(Book { keys, belief })
     }

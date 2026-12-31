@@ -38,6 +38,8 @@ impl Vault {
     /// Takes in what the owner's other computers have done. Whatever comes, nothing that this computer has is lost.
     pub fn take_in(&mut self, there: &Files, now: u64) -> Result<Vec<Notice>> {
         check_size(there)?;
+        // A computer that has to go never gets another set.
+        self.go_on()?;
         self.standing = Standing::Outside;
         let notice = match self.access()? {
             Access::Allowed { .. } => None,
@@ -82,6 +84,9 @@ impl Vault {
         let is_whole = mark
             .as_ref()
             .is_some_and(|mark| mark.entries == digest(there));
+        let is_older = mark
+            .as_ref()
+            .is_some_and(|mark| mark.counter < self.seen.counter);
         match &mark {
             Some(mark) if mark.counter >= self.seen.counter => {
                 if !is_whole {
@@ -122,8 +127,12 @@ impl Vault {
             if self.file_of(path) == Some(file) || self.newer.get(path) == Some(file) {
                 continue;
             }
-            if is_entry(path) && is_newer(file) {
-                newer.insert(path.clone(), file.clone());
+            // Nobody here can open it, so only the computer that has signed the whole set says that it is from a newer Doma. Everybody with the
+            // repository could write its first line, and then nobody could change this entry any more.
+            if is_whole && is_entry(path) && is_newer(file) {
+                if !(is_older && self.newer.contains_key(path)) {
+                    newer.insert(path.clone(), file.clone());
+                }
                 continue;
             }
             let Some(theirs) = Some(path)
@@ -412,7 +421,7 @@ impl Vault {
     /// The whole set for later, when nothing is open any more. It fits only as long as the repository has what was [there last](Vault::seen_there).
     pub fn whole(&self, now: u64) -> Result<Option<Files>> {
         match self.standing {
-            Standing::In => self.set(now),
+            Standing::In if self.removing().is_none() => self.set(now),
             _ => Ok(None),
         }
     }
