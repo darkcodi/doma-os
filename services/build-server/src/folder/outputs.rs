@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::files::{Index, Item};
+use crate::store::Store;
 use doma_build_engine::Artifact;
 use std::io::{self, BufReader};
 use std::os::fd::AsRawFd;
@@ -102,10 +103,23 @@ pub(super) fn read(
     wire: &mut (impl Read + Write),
     plan: &Plan,
     files: &Manifest,
-    cache: &Path,
+    builder: &Builder,
     stop: &Cancellation,
 ) -> Result<File> {
     let programs = describe(plan, files)?;
+    let cache = &builder.state.cache;
+    if builder.remote.is_none() {
+        // Both ends of this authenticated Unix socket have the same cache.
+        // The server holds the worktree lease until we acknowledge the copy.
+        // Ask for no compressed files and never take a host path from the wire.
+        let key = client_key("local")?;
+        let target = Store::target_path(&key, &key)?;
+        send(wire, &Vec::<PathBuf>::new())?;
+        let root = File::open(cache)?;
+        return handoff(cache, &programs, stop, |name| {
+            files::open(&root, &target.join(path(name)))
+        });
+    }
     let saved = cache.join("folder-programs-v3");
     private(&saved)?;
     let root = File::open(&saved)?;
@@ -131,14 +145,29 @@ pub(super) fn read(
         files::install(&root, name, hash, false, bytes)
     })?;
     index.save()?;
+    handoff(cache, &programs, stop, |name| {
+        files::open(&root, &path(name))
+    })
+}
 
+fn handoff(
+    cache: &Path,
+    programs: &[Program<'_>],
+    stop: &Cancellation,
+    open: impl Fn(&str) -> Result<File>,
+) -> Result<File> {
     let mut out = tempfile::tempfile_in(cache)?;
-    let description = serde_json::to_vec(&programs)?;
+    let description = serde_json::to_vec(programs)?;
     out.write_all(&(description.len() as u64).to_be_bytes())?;
     out.write_all(&description)?;
     for program in programs {
         ensure!(!stop.cancelled(), "The build was cancelled.");
-        let mut body = files::open(&root, &path(program.name))?.take(program.size);
+        let source = open(program.name)?;
+        ensure!(
+            source.metadata()?.len() == program.size,
+            "The returned program changed size."
+        );
+        let mut body = source.take(program.size);
         out.write_all(&program.size.to_be_bytes())?;
         files::checked_copy(
             &mut guard::executable(program.name, &mut body),

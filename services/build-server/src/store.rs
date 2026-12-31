@@ -29,6 +29,15 @@ fn key(name: &str) -> bool {
 }
 
 impl Store {
+    pub(crate) fn target_path(client: &str, worktree: &str) -> Result<PathBuf> {
+        ensure!(key(client) && key(worktree), "Invalid build directory.");
+        Ok(Path::new("clients")
+            .join(client)
+            .join("trees")
+            .join(worktree)
+            .join("target"))
+    }
+
     /// The lock survives until artifacts have been read. Agents in different
     /// worktrees never hold each other up.
     pub(crate) fn acquire(
@@ -38,19 +47,18 @@ impl Store {
         socket: &impl AsFd,
         queued: impl FnMut() -> Result<()>,
     ) -> Result<Self> {
-        ensure!(key(client) && key(worktree), "Invalid build directory.");
+        let target = state.cache.join(Self::target_path(client, worktree)?);
+        let folder = target.parent().unwrap();
         let owner = state.cache.join("clients").join(client);
         let blobs = owner.join("files");
-        let folder = owner.join("trees").join(worktree);
         private(&blobs)?;
-        private(&folder)?;
+        private(folder)?;
         let path = folder.join("lease");
         let lease = File::options()
             .create(true)
             .write(true)
             .truncate(false)
             .open(&path)?;
-        let target = folder.join("target");
         private(&target)?;
         let mut store = Self {
             blobs,

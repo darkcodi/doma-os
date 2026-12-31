@@ -257,11 +257,60 @@ fn local_folder_cargo_build_has_one_record_and_the_installed_recipe() -> Result<
     assert_eq!(jobs[0].usage, None);
     assert_eq!(jobs[0].progress(), None);
     assert_eq!(jobs[0].server_id, "local");
+    assert_eq!(jobs[0].transfer.downloaded_bytes, 0);
+    assert_eq!(jobs[0].transfer.downloaded_files, 0);
+    assert!(!state.cache.join("folder-programs-v3").exists());
     let report = jobs[0].report.as_ref().unwrap();
     assert!(!report.units[0].fresh);
     assert_eq!(report.spans.len(), 1);
     assert_eq!(report.spans[0].name, "Cargo");
     assert_eq!(report.spans[0].peak_kib, 4096);
+    Ok(())
+}
+
+#[test]
+fn local_handoff_checks_bytes_and_refuses_replaced_directories() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let state = state(tmp.path(), "pc");
+    let _server = server(&state)?;
+    let builder = state.folder_builder()?.unwrap();
+    let key = client_key("local")?;
+    let target = state
+        .cache
+        .join(crate::store::Store::target_path(&key, &key)?);
+    let debug = target.join("debug");
+    fs::create_dir_all(&debug)?;
+    let program = debug.join("doma");
+    fs::write(&program, b"good")?;
+    let plan = Plan {
+        outputs: vec!["doma".into()],
+        ..plan()
+    };
+    let files = Manifest::from([(
+        PathBuf::from("debug/doma"),
+        files::Item::File {
+            hash: files::digest(b"good".as_slice())?,
+            execute: true,
+            size: 4,
+        },
+    )]);
+    let read = || {
+        let mut wire = std::io::Cursor::new(vec![]);
+        outputs::read(&mut wire, &plan, &files, &builder, &Cancellation::default())
+    };
+    let mut handoff = read()?;
+    fs::write(&program, b"evil")?;
+    let mut bytes = vec![];
+    handoff.read_to_end(&mut bytes)?;
+    assert!(bytes.ends_with(b"good"));
+    assert!(read().is_err());
+    fs::write(&program, b"good and extra")?;
+    assert!(read().is_err());
+    fs::write(&program, b"good")?;
+    let other = tmp.path().join("other");
+    fs::rename(&debug, &other)?;
+    symlink(&other, &debug)?;
+    assert!(read().is_err());
     Ok(())
 }
 
@@ -424,8 +473,8 @@ fn folder_cargo_response_must_match_this_snapshot_and_arrive_whole() -> Result<(
                 },
             )?;
             if !wrong_request {
-                let _: Vec<PathBuf> = receive(&mut stream)?;
-                stream.write_all(b"bad data")?;
+                let wanted: Vec<PathBuf> = receive(&mut stream)?;
+                assert!(wanted.is_empty());
             }
         }
         Ok(())

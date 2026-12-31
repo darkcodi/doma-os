@@ -117,7 +117,7 @@ impl<W: Read + Write> Connection<'_, W> {
         let id = request.id()?;
         // A Cargo client chooses its own worktree identifier. Use a separate
         // client namespace here so no Cargo job can write these build products.
-        let client = files::digest(format!("folder/v3/{peer}").as_bytes())?;
+        let client = client_key(peer)?;
         let start = Instant::now();
         let store = Store::acquire(&service.state, &client, &client, socket, || {
             self.stage("Waiting for the worktree")

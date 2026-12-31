@@ -33,6 +33,10 @@ pub fn is_task(args: &[String]) -> bool {
     args == [TASK]
 }
 
+pub(crate) fn client_key(peer: &str) -> Result<String> {
+    files::digest(format!("folder/v3/{peer}").as_bytes())
+}
+
 // A NAR client or server cannot exchange raw programs. Reject before either
 // side discloses source, and never retry on another route or with another job.
 pub(crate) const V3: [u8; 4] = 0xffff_ff03u32.to_be_bytes();
@@ -227,15 +231,7 @@ impl Builder {
             wire.socket.set_read_timeout(None)?;
             wire.socket
                 .set_write_timeout(Some(Duration::from_secs(60)))?;
-            exchange(
-                &mut wire,
-                job,
-                stop,
-                source,
-                &request,
-                &id,
-                &self.state.cache,
-            )
+            exchange(&mut wire, job, stop, source, &request, &id, self)
         } else {
             let (mut socket, _watch) = connect(|| {
                 let socket = UnixStream::connect(self.state.local_path()).context(
@@ -248,15 +244,7 @@ impl Builder {
                 Ok((socket, watch))
             })?;
             socket.set_read_timeout(None)?;
-            exchange(
-                &mut socket,
-                job,
-                stop,
-                source,
-                &request,
-                &id,
-                &self.state.cache,
-            )
+            exchange(&mut socket, job, stop, source, &request, &id, self)
         }
     }
 }
@@ -280,7 +268,7 @@ fn exchange(
     source: &Path,
     request: &Request,
     id: &str,
-    cache: &Path,
+    builder: &Builder,
 ) -> Result<File> {
     send(wire, request)?;
     let mut uploaded = false;
@@ -321,7 +309,7 @@ fn exchange(
             {
                 ensure!(answer == id, "The server built a different Folder update.");
                 job.stage("Returning files")?;
-                let file = outputs::read(wire, &request.plan, &files, cache, stop)?;
+                let file = outputs::read(wire, &request.plan, &files, builder, stop)?;
                 send(wire, &true)?;
                 let Reply::Done(transfer) = receive(wire)? else {
                     bail!("The build server did not finish sending the programs. Try again.");

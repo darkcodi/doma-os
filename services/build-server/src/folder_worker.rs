@@ -134,7 +134,7 @@ fn job(service: &Service, store: &Store, peer: &str) -> Result<Job> {
     let mut job = Job {
         workspace: store.source.clone(),
         target: store.target.clone(),
-        project_key: files::digest(format!("folder/v3/{peer}").as_bytes())?,
+        project_key: crate::folder::client_key(peer)?,
         args: recipe::arguments(false),
         env: recipe::PROFILE
             .iter()
