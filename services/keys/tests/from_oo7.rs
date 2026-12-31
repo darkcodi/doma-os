@@ -149,3 +149,33 @@ fn a_room_has_one_key_that_nobody_else_gets_and_a_program_asks_for_a_password() 
     assert_eq!(asked[0].wants, "have the passwords of Signal");
     assert_eq!(asked.len(), 2);
 }
+
+/// The log has room for half a year of what people do. Some apps save something new every few minutes.
+#[test]
+fn an_app_that_saves_all_the_time_leaves_no_line_and_nothing_behind() {
+    let computer = Pc::new();
+    let service = computer.service();
+    sign_in(&service, "amber");
+    let core = core(&service);
+    let app = who(Role::Program);
+    let what = Use::Keep {
+        fields: Vec::new(),
+        changes: false,
+    };
+    let new = NewEntry::new(Kind::App, "Chat").with_secret(field::SAVED, "eA==".into());
+    let kept = core.keep(&app, new, false, &what, None).unwrap();
+    core.own_app(&app, &kept.id).unwrap();
+    let value = |text: &str| vec![(field::SAVED.to_owned(), Some(Secret::from(text)))];
+    let changes = Use::Change { fields: Vec::new() };
+    core.change(&app, &kept.id, value("eQ=="), &changes)
+        .unwrap();
+    // The owner in the window is somebody else.
+    let window = who(Role::Window);
+    core.change(&window, &kept.id, value("eg=="), &changes)
+        .unwrap();
+    core.delete(&app, std::slice::from_ref(&kept.id)).unwrap();
+    let log = computer.guard.logged();
+    let log: Vec<&str> = log.iter().map(|line| line.program.as_str()).collect();
+    assert_eq!(log, ["Changed"]);
+    assert!(core.apps().unwrap()[0].row.used.is_none());
+}

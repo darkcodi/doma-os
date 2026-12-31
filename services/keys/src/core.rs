@@ -667,10 +667,13 @@ impl Core for Service {
             return;
         }
         let password = self.password();
-        if let Some(saved) = &mut self.inside().saved
-            && let Err(e) = saved.take_old(files, password.as_ref())
         {
-            tracing::warn!("What oo7 has can't be taken over: {e}");
+            let mut inside = self.inside();
+            let saved = inside.saved.as_mut();
+            if let Some(Err(e)) = saved.map(|saved| saved.take_old(files, password.as_ref())) {
+                tracing::warn!("What oo7 has can't be taken over: {e}");
+                inside.problem = disk::why(&e);
+            }
         }
         self.tell(&Event::Changed);
     }
@@ -790,7 +793,9 @@ impl Core for Service {
         if row.asks_always {
             self.take_back(std::slice::from_ref(id));
         }
-        self.log(by, Some(&row), what);
+        if !by.role.is_own_app(&row) {
+            self.log(by, Some(&row), what);
+        }
         match row.kind {
             Kind::App => self.tell(&Event::Changed),
             _ => self.tell_change(),
@@ -808,18 +813,27 @@ impl Core for Service {
             let mut inside = self.inside();
             if let Some(people) = &mut inside.people {
                 let now = Timestamp::now();
-                for id in ids {
-                    people.open.here.deleted.insert(id.to_string(), now);
+                for row in &rows {
+                    let id = row.id.to_string();
+                    match row.kind {
+                        // An app can make and delete thousands of them.
+                        Kind::App => people.open.here.used.remove(&id).map(drop),
+                        _ => people.open.here.deleted.insert(id, now).map(drop),
+                    };
                 }
             }
             inside.keep_here();
         }
         // Whatever runs for them ends.
         self.take_back(ids);
-        for row in &rows {
+        for row in rows.iter().filter(|row| !by.role.is_own_app(row)) {
             self.log(by, Some(row), &Use::Delete);
         }
-        self.tell_change();
+        // Passwords of apps stay on this computer.
+        match rows.iter().all(|row| row.kind == Kind::App) {
+            true => self.tell(&Event::Changed),
+            false => self.tell_change(),
+        }
         Ok(())
     }
 
