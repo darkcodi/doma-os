@@ -18,6 +18,9 @@ if [ "${1:-}" = --inside ]; then
   ln -s /etc/firefox/doma/keys.json "$own/.mozilla/native-messaging-hosts/os.doma.keys.json"
   echo '{"app":"'"$app"'","name":"Firefox","icon":"firefox","source":"nixpkgs","decided":true,"levels":{"internet":"yes","folders":"yes","programs":"yes"}}' \
     >"$HOME/.local/state/doma/permissions/$app.json"
+  # Doma opens the files of Firefox only for the real one, and `trial.nix` makes this one here. So that is off, as somebody can do it in
+  # Control Panel. This is the bus of the virtual screen.
+  busctl --address="$DBUS_SYSTEM_BUS_ADDRESS" call os.doma.Guard /os/doma/Guard os.doma.GuardFiles1 Change s '{"step":"open","thing":"firefox"}'
   cd "$HOME"
   bwrap --dev-bind / / --tmpfs /etc/firefox --ro-bind "$files/etc" /etc/firefox \
     doma-room run --app "$app" --name Firefox --icon firefox --package "$trial" -- "$trial/bin/trial" &
