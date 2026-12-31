@@ -448,6 +448,14 @@ impl Op {
 
     fn who_am_i(&self, out: &mut String) -> Result<(), Refused> {
         self.json()?;
+        if std::env::var_os("OP_SERVICE_ACCOUNT_TOKEN").is_some() {
+            let account = self.account.read().map_err(broken)?.account;
+            print(
+                out,
+                &json!({ "account_uuid": account, "user_type": "SERVICE_ACCOUNT" }),
+            );
+            return Ok(());
+        }
         let account = self.chosen()?;
         if self.session(text(&account, "userUUID")).is_none() {
             return Err((
@@ -509,9 +517,12 @@ impl Op {
         &mut self,
         does: impl FnOnce(&mut Op, &mut World, &mut Seen) -> Result<T, Refused>,
     ) -> Result<T, Refused> {
-        let user = text(&self.chosen()?, "userUUID").to_owned();
-        if self.session(&user).is_none() {
-            return Err((1, NOT_SIGNED_IN.into()));
+        let token = std::env::var("OP_SERVICE_ACCOUNT_TOKEN").ok();
+        if token.is_none() {
+            let user = text(&self.chosen()?, "userUUID").to_owned();
+            if self.session(&user).is_none() {
+                return Err((1, NOT_SIGNED_IN.into()));
+            }
         }
         if self.wish.fail == Some(Fail::Offline) {
             let host = "lookup my.1password.com: no such host";
@@ -523,7 +534,18 @@ impl Op {
         let mut seen = Seen::read(self.told.flag("cache") != Some("false"));
         let done = self.server(|op, world| {
             op.count(world, if seen.any { 1 } else { 2 })?;
-            does(op, world, &mut seen)
+            let Some(token) = token else {
+                return does(op, world, &mut seen);
+            };
+            if world.token != Some(token) {
+                return Err((1, "failed to DecodeSACredentials: this is no token".into()));
+            }
+            // It sees nothing else, and what it changes there is what it is for.
+            let own = world.vaults.len().saturating_sub(1);
+            let hidden: Vec<_> = world.vaults.drain(..own).collect();
+            let done = does(op, world, &mut seen);
+            world.vaults.splice(..0, hidden);
+            done
         });
         seen.any = true;
         seen.write();

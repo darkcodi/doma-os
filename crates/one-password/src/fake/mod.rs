@@ -57,6 +57,9 @@ pub struct World {
     pub secret_key: String,
     /// A computer that this account doesn't know has to say this, too.
     pub code: Option<String>,
+    /// The token of a service account, which sees the last vault and nothing else.
+    #[serde(default)]
+    pub token: Option<String>,
     pub user: String,
     pub account: String,
     pub vaults: Vec<Vault>,
@@ -185,6 +188,7 @@ impl Account {
                 password: "amber".into(),
                 secret_key: "A3-AAAAAA-AAAAAA-AAAAA-AAAAA-AAAAA-AAAAA".into(),
                 code: None,
+                token: None,
                 user: "B".repeat(26),
                 account: "A".repeat(26),
                 vaults: vec![vault("p", "Personal"), vault("t", "Shared")],
