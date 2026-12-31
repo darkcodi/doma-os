@@ -50,6 +50,16 @@ impl Before {
         }
     }
 
+    /// One that a service before this one could have left.
+    #[cfg(test)]
+    pub fn made_up() -> Before {
+        let held = std::fs::File::open("/dev/null").map(OwnedFd::from);
+        Before {
+            held: held.into_iter().collect(),
+            names: BTreeSet::from(["files-1-hook".into()]),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
     }

@@ -90,6 +90,57 @@ fn seen(known: Option<Known>, program: Program) -> Seen {
     }
 }
 
+/// So many wrappers can be around one program.
+const WRAPPERS: usize = 6;
+
+/// How a file begins, and what of it is of interest here.
+fn beginning(file: &Path) -> Option<Vec<u8>> {
+    let mut start = Vec::new();
+    let read = fs::File::open(file).map(|file| file.take(1 << 20).read_to_end(&mut start));
+    matches!(read, Ok(Ok(_))).then_some(start)
+}
+
+fn is_a_program(start: &[u8]) -> bool {
+    start.starts_with(b"\x7fELF")
+}
+
+/// The first file of the store in a text.
+fn store_path(text: &str) -> Option<PathBuf> {
+    let from = text.find("/nix/store/")?;
+    let is_over = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '\0' | ';' | ')');
+    let path = text[from..].split(is_over).next()?;
+    InStore::of(path.as_ref()).map(|_| path.into())
+}
+
+/// What a wrapper of Nix starts: in a script, the last line says so, and a small program has it in a note for people. `None` if it isn't one.
+fn wrapped(start: &[u8]) -> Option<PathBuf> {
+    if is_a_program(start) {
+        const NOTE: &[u8] = b"makeCWrapper '";
+        let at = start.windows(NOTE.len()).position(|some| some == NOTE)? + NOTE.len();
+        let rest = &start[at..start.len().min(at + 1000)];
+        return store_path(&String::from_utf8_lossy(rest));
+    }
+    let text = String::from_utf8_lossy(start);
+    let last = text.lines().rev().find(|line| !line.trim().is_empty())?;
+    last.trim_start()
+        .starts_with("exec ")
+        .then(|| store_path(last))?
+}
+
+/// The language that a script is written in: `python` of `#!/nix/store/…-python3-3.13.9/bin/python3.13`.
+fn language(start: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(start);
+    let line = text.lines().next()?.strip_prefix("#!")?;
+    let mut words = line.split_whitespace().map(|word| word.rsplit('/').next());
+    let first = words.next()??;
+    let name = match first {
+        "env" => words.flatten().find(|word| !word.starts_with('-'))?,
+        first => first,
+    };
+    let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    (!name.is_empty()).then(|| clean(name, 20))
+}
+
 impl Files {
     /// What somebody could put on a list. This waits for the disk and for Nix.
     pub(crate) fn seen(&self, asked: &str) -> Seen {
@@ -110,34 +161,42 @@ impl Files {
             why_not: why.into(),
             ..Seen::default()
         };
-        let Ok(file) = fs::canonicalize(asked) else {
+        let Ok(file) = fs::canonicalize(self.store.at(asked.as_ref())) else {
             return not(UNKNOWN);
         };
         if !fs::metadata(&file).is_ok_and(|about| about.is_file()) {
             return not(UNKNOWN);
         }
-        let (Some(found), Some(folder)) = (InStore::of(&file), super::nix::name(&file)) else {
+        let file = self.store.named(&file);
+        let is_real = |file: &Path| {
+            let folder = super::nix::name(file).map(|folder| BTreeSet::from([folder]));
+            folder.is_some_and(|folder| !self.store.prove(&folder).real.is_empty())
+        };
+        let Some(found) = InStore::of(&file) else {
             return not(NOT_SAFE);
         };
-        if self.store.prove(&BTreeSet::from([folder])).is_empty() {
+        if !is_real(&file) {
             return not(BUILT_HERE);
         }
-        let mut start = Vec::new();
-        let read = fs::File::open(&file).map(|file| file.take(1 << 20).read_to_end(&mut start));
-        if !matches!(read, Ok(Ok(_))) {
+        let Some(start) = beginning(&self.store.at(&file)) else {
             return not(UNKNOWN);
-        }
-        if start.starts_with(b"\x7fELF") {
-            let program = found.program();
-            return seen(app_of(&file, &program), program);
-        }
-        // A script only starts the app, so it stands for all of its package.
-        let whole = Program::Package {
-            package: found.package.clone(),
+        };
+        let program = found.program();
+        let whole = |package: &str| Program::Package {
+            package: package.into(),
             file: "*".into(),
         };
-        let known = app_of(&file, &found.program());
+        let known = app_of(&file, &program);
         let is_app = known.is_some();
+        // In a room, Doma knows which app it is, whatever that runs in.
+        let in_its_room = |why: &str| match is_app {
+            true => seen(known.clone(), whole(&found.package)),
+            false => Seen {
+                name: clean(program.short(), 60),
+                why_not: why.into(),
+                ..Seen::default()
+            },
+        };
         let text = String::from_utf8_lossy(&start);
         let shared = ["electron", "gjs", "wine"].into_iter().find(|name| {
             let mut paths = text.split("/nix/store/").skip(1);
@@ -148,18 +207,53 @@ impl Files {
                 word.is_some_and(|word| word.rsplit('/').next() == Some(name))
             })
         });
-        match shared {
-            // In a room, Doma knows which app it is.
-            Some(name) if !is_app => {
-                let why = Program::from(format!("{name}:bin/{name}").as_str()).why_not();
-                Seen {
-                    program: None,
-                    why_not: why.into(),
-                    ..seen(known, whole)
-                }
-            }
-            _ => seen(known, whole),
+        if let Some(name) = shared.filter(|_| !is_a_program(&start)) {
+            let shared = Program::from(format!("{name}:bin/{name}").as_str());
+            return in_its_room(shared.why_not());
         }
+        // The kernel sees the program that runs in the end, which can be in another package.
+        let (mut last, mut its) = (file.clone(), start);
+        for _ in 0..WRAPPERS {
+            let Some(next) = wrapped(&its) else {
+                break;
+            };
+            let next = fs::canonicalize(self.store.at(&next)).ok();
+            let Some(start) = next.as_deref().and_then(beginning) else {
+                break;
+            };
+            last = next.map_or(last, |next| self.store.named(&next));
+            its = start;
+        }
+        let Some(end) = InStore::of(&last) else {
+            return not(NOT_SAFE);
+        };
+        if !is_real(&last) {
+            return not(BUILT_HERE);
+        }
+        let line = if last == file && is_a_program(&its) {
+            return seen(known, program);
+        } else if is_a_program(&its) && end.program().does_what_others_say() {
+            return in_its_room(end.program().why_not());
+        } else if is_a_program(&its) && end.package == found.package && end.file == found.file {
+            program.clone()
+        } else if is_a_program(&its) {
+            // Its helpers have the same rights.
+            whole(&end.package)
+        } else {
+            whole(&found.package)
+        };
+        // A script of another kind, which can still start something of its own package.
+        if self.store.means(&line).is_empty() {
+            let language = language(&its).unwrap_or_else(|| "another program".into());
+            return in_its_room(&format!(
+                "It is a script that runs in {language}, and so do others that Doma can't tell apart. It can only be allowed for a while."
+            ));
+        }
+        let name = Known {
+            name: clean(program.short(), 60),
+            ..Known::default()
+        };
+        seen(Some(known.unwrap_or(name)), line)
     }
 
     /// Who has something open in a folder. Only for the owner's own programs, because the others may open everything anyway.

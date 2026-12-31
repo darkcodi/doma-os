@@ -1,7 +1,8 @@
 //! `os.doma.GuardFiles1` on the system bus. Every program of the owner can call it, as often as it likes, so each method says who may, and
 //! nothing here waits without an end.
 
-use super::{Files, places};
+use super::run::Proof;
+use super::{Files, No};
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
 use doma_guard::clean;
@@ -18,8 +19,8 @@ use zbus::object_server::SignalEmitter;
 
 /// Longer than any list that is allowed.
 const LONGEST: usize = 512 * 1024;
-/// So many files can be picked at once.
-const MOST_PICKED: usize = 200;
+/// So many files can be picked with one call.
+const MOST_PICKED: usize = doma_guard::files::PICKED_AT_ONCE;
 
 const SETTINGS: &str = "doma-settings";
 const EXPLORER: &str = "doma-explorer";
@@ -236,16 +237,21 @@ impl Interface {
         }
         let store = self.files.store.clone();
         let asked = room.clone();
-        let is_real =
-            tokio::task::spawn_blocking(move || super::run::is_real(&store, &asked)).await;
-        let is_real = is_real.unwrap_or(false);
-        let entered = self.files.enters(chain.first().key(), room, is_real);
+        let proof = tokio::task::spawn_blocking(move || super::run::is_real(&store, &asked)).await;
+        let proof = proof.unwrap_or(Proof::Unsure);
+        let entered = self.files.enters(chain.first().key(), room, proof);
         json(&match entered {
             Ok(is_careful) => doma_guard::files::RoomSaid {
                 is_careful,
                 ..Default::default()
             },
-            Err(no) => doma_guard::files::RoomSaid {
+            // `doma-room` looks whether its files are open, and tries again if they aren't.
+            Err(No::Later) => {
+                return Err(Error::Unavailable(
+                    "Doma doesn't know yet which programs are the real ones. Try again in a moment.".into(),
+                ));
+            }
+            Err(No::Says(no)) => doma_guard::files::RoomSaid {
                 no,
                 ..Default::default()
             },
@@ -321,11 +327,10 @@ impl Interface {
         if !is_known {
             return Err(Error::Refused("This isn't protected.".into()));
         }
-        if !places::is_in_the_trash(&self.files.home, &item) {
-            return Err(Error::Refused("This isn't in the Trash.".into()));
+        match self.files.is_trashed(thing.into(), item).await {
+            true => Ok(()),
+            false => Err(Error::Refused("This isn't in the Trash.".into())),
         }
-        self.files.is_trashed(thing.into(), item).await;
-        Ok(())
     }
 
     #[zbus(signal)]

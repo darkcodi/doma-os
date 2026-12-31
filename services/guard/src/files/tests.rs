@@ -191,6 +191,9 @@ impl Tried {
     }
 }
 
+/// What somebody could try to get around it.
+mod around;
+
 /// Waits for something that happens by itself.
 async fn until(what: &str, is: impl Fn() -> bool) {
     let end = std::time::Instant::now() + Duration::from_secs(20);
@@ -319,6 +322,14 @@ async fn a_folder_of_the_owner() {
     );
 }
 
+/// What the owner reads when an app doesn't start.
+fn says(entered: Result<bool, No>) -> String {
+    match entered {
+        Err(No::Says(no)) => no,
+        other => panic!("{other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn an_app_in_its_room() {
     let home = ".local/share/doma/rooms/firefox/home";
@@ -333,10 +344,10 @@ async fn an_app_in_its_room() {
         ..InRoom::default()
     };
     let real = firefox(store("firefox-162.0").join("bin/firefox"));
-    let is_real = |room: &InRoom| run::is_real(&tried.files.store, room);
+    let is_real = |room: &InRoom| run::is_real(&tried.files.store, room) == Proof::Real;
     assert!(is_real(&real));
     assert_eq!(
-        tried.files.enters(first.key(), real.clone(), true),
+        tried.files.enters(first.key(), real.clone(), Proof::Real),
         Ok(true)
     );
     assert_eq!(tried.processes(home), [(first.key(), Reach::Family as u8)]);
@@ -348,7 +359,7 @@ async fn an_app_in_its_room() {
     {
         let other = firefox(other);
         assert!(!is_real(&other), "{other:?}");
-        let no = tried.files.enters(second.key(), other, false).unwrap_err();
+        let no = says(tried.files.enters(second.key(), other, Proof::Not));
         assert!(no.contains("Firefox"), "{no}");
     }
     let shell = InRoom {
@@ -356,13 +367,7 @@ async fn an_app_in_its_room() {
         ..firefox(store("restic-0.18").join("bin/restic"))
     };
     assert!(is_real(&shell), "it is what it says");
-    assert!(
-        tried
-            .files
-            .enters(second.key(), shell, true)
-            .unwrap_err()
-            .contains("Only Firefox")
-    );
+    assert!(says(tried.files.enters(second.key(), shell, Proof::Real)).contains("Only Firefox"));
     assert_eq!(tried.processes(home).len(), 1);
     // Another app may start, and opens nothing.
     let gimp = InRoom {
@@ -371,7 +376,7 @@ async fn an_app_in_its_room() {
         program: "/opt/gimp".into(),
         ..InRoom::default()
     };
-    assert_eq!(tried.files.enters(third.key(), gimp, false), Ok(false));
+    assert_eq!(tried.files.enters(third.key(), gimp, Proof::Not), Ok(false));
     assert!(
         tried
             .files
@@ -457,7 +462,7 @@ async fn picked_and_in_the_trash() {
     // It was put back.
     fs::rename(&item, next.home(".ssh/id")).unwrap();
     next.files.refresh().await;
-    assert!(next.files.world().kept.trashed.is_empty());
+    assert!(next.files.world().kept.in_trash.is_empty());
     assert_eq!(next.thing(".ssh/id").as_deref(), Some("ssh-keys"));
 }
 

@@ -1,6 +1,6 @@
 //! From a note of the kernel to a line in the list, a line in the log, and a balloon.
 
-use super::refusals::{Case, QUIET, Then, above, people, people_without, wanted};
+use super::refusals::{Case, QUIET, Sort, Then, above, people, people_without, wanted};
 use super::{Files, World, nix};
 use doma_guard::files::{InStore, Refused, Thing, Wanted, Why};
 use doma_guard::{Answer, Entry, Kind, clean};
@@ -27,8 +27,17 @@ const QUIET_PARTS: [&str; 9] = [
 ];
 
 impl Files {
-    /// What the kernel has refused.
+    /// What the kernel has refused. It looks through a lot of `/proc` for each program, so it has a thread of its own, one batch after the other:
+    /// thousands of programs that are refused in the same moment hold up nobody who waits for the guard.
     pub async fn heard(self: &Arc<Self>, notes: Vec<Refusal>) {
+        let files = self.clone();
+        let done = tokio::task::spawn_blocking(move || files.takes_down(notes)).await;
+        if let Err(error) = done {
+            tracing::error!("Refusals are lost: {error}");
+        }
+    }
+
+    fn takes_down(self: &Arc<Self>, notes: Vec<Refusal>) {
         for note in notes {
             let Some(first) = note.processes.first() else {
                 continue;
@@ -44,28 +53,51 @@ impl Files {
     }
 
     fn has_refused(self: &Arc<Self>, note: Refusal, who: (i32, u64)) {
-        let Some(thing) = self.thing_of_number(note.thing) else {
+        let Some((thing, is_above)) = self.thing_of_number(note.thing) else {
             return;
         };
+        let sort = match wanted(note.what) {
+            _ if is_above => Sort::Above,
+            Wanted::Make => Sort::New,
+            _ => Sort::File,
+        };
         let now = Instant::now();
-        let again = self.world().refusals.again(who, &thing, now);
+        let again = self.world().refusals.again(who, &thing, sort, now);
         if let Some(then) = again {
             self.follow(then);
             return;
         }
         // It could end at any moment, so all of `/proc` is read first.
         let chain = self.guard.reader.of(who.0, who.1);
-        let Some(case) = self.case(&note, who, thing, chain.as_ref()) else {
-            return;
-        };
+        let mut case = self.case(&note, who, thing, chain.as_ref());
+        case.sort = sort;
+        match sort {
+            Sort::File => {}
+            Sort::New => {
+                // Programs write beside keys and into the profile of Firefox now and then, and miss nothing without.
+                case.is_loud &= Thing::of(&case.refused.thing).is_none();
+            }
+            Sort::Above => {
+                // Nobody who may open it could do that either, so there is nothing to allow.
+                case.refused.file = self.place_above(&note.file, &case.refused.thing);
+                case.refused.can_allow = false;
+                case.for_good = None;
+                case.above.clear();
+            }
+        }
         let is_unclear = case.refused.why == Why::BuiltHere;
-        if is_unclear && let Some(folder) = nix::name(case.program.as_ref()) {
+        let place = self.slow.clone().try_acquire_owned();
+        if is_unclear
+            && let Some(folder) = nix::name(case.program.as_ref())
+            && let Ok(place) = place
+        {
             // It may only have just come. Nix says so in a moment.
             let files = self.clone();
             tokio::spawn(async move {
                 let store = files.store.clone();
                 let proof = tokio::task::spawn_blocking(move || {
-                    !store.prove(&BTreeSet::from([folder])).is_empty()
+                    let _place = place;
+                    !store.prove(&BTreeSet::from([folder])).real.is_empty()
                 });
                 let mut case = case;
                 if proof.await.unwrap_or(false) {
@@ -83,14 +115,13 @@ impl Files {
         self.follow(then);
     }
 
-    /// Puts together everything that is known. `None` if nobody has a use for it.
-    fn case(
-        &self,
-        note: &Refusal,
-        who: (i32, u64),
-        thing: String,
-        chain: Option<&Chain>,
-    ) -> Option<Case> {
+    /// Puts together everything that is known.
+    fn case(&self, note: &Refusal, who: (i32, u64), thing: String, chain: Option<&Chain>) -> Case {
+        // If it has ended, the nearest one above it that hasn't. Nobody waits for the lock below while this looks for it.
+        let rest = note.processes.iter().skip(1).filter(|_| chain.is_none());
+        let still = rest
+            .filter_map(|one| self.guard.reader.of(one.id, one.since))
+            .next();
         let world = self.world();
         let room = world.running.rooms.iter().find(|room| {
             let mut all = note.processes.iter();
@@ -125,7 +156,7 @@ impl Files {
             case.above = vec![(room.who, refused.who.clone())];
             refused.can_allow = true;
             case.refused = refused;
-            return Some(case);
+            return case;
         }
         match chain {
             Some(chain) => {
@@ -142,10 +173,6 @@ impl Files {
             }
             None => {
                 // Only what the kernel has written down.
-                let rest = note.processes.iter().skip(1);
-                let still = rest
-                    .filter_map(|one| self.guard.reader.of(one.id, one.since))
-                    .next();
                 let name = clean(&note.processes[0].name, 20);
                 let file = Some(note.program.as_path()).filter(|file| file.is_absolute());
                 (refused.who, refused.starter, refused.started) =
@@ -166,13 +193,9 @@ impl Files {
         if let Some(file) = &file {
             self.look_closer(&world, note, file, &mut case, &mut refused);
         }
-        if refused.wanted == Wanted::Make && Thing::of(&refused.thing).is_some() {
-            // Programs write beside keys and into the profile of Firefox now and then, and miss nothing without.
-            case.is_loud = false;
-        }
         refused.can_allow = case.for_good.is_some() || !case.above.is_empty();
         case.refused = refused;
-        Some(case)
+        case
     }
 
     /// Whether it could be on the list, and why it was refused if it is.
@@ -230,8 +253,23 @@ impl Files {
         let place = Thing::of(thing).map_or(thing, |thing| thing.place);
         match file.as_os_str().is_empty() {
             true => clean(place, 200),
-            false => clean(&format!("{place}/…/{}", file.display()), 200),
+            // Which folder it is in, if there are more of them, isn't known.
+            false => clean(&format!("{} in {place}", file.display()), 200),
         }
+    }
+
+    /// `~/.config`, which something on the list is in. The kernel says only its name.
+    fn place_above(&self, name: &Path, thing: &str) -> String {
+        let places: Vec<PathBuf> = {
+            let world = self.world();
+            let names = super::places_of(thing);
+            let links = names.iter().filter_map(|name| world.kept.led_to.get(name));
+            let places = names.iter().map(|name| self.home.whole(name));
+            places.chain(links.flatten().cloned()).collect()
+        };
+        let mut above = places.iter().flat_map(|place| place.ancestors().skip(1));
+        let known = above.find(|folder| folder.file_name() == Some(name.as_os_str()));
+        clean(&self.guard.short(known.unwrap_or(name)), 200)
     }
 
     /// Does what comes of it: the log, the balloon, and a look once it is over.
@@ -310,6 +348,7 @@ impl Files {
             if files
                 .store
                 .prove(&BTreeSet::from([folder.clone()]))
+                .real
                 .is_empty()
             {
                 return;
@@ -340,23 +379,12 @@ impl Files {
         });
     }
 
-    /// The thing on the list that a number of the kernel belongs to, also for what was picked or is in the Trash.
-    fn thing_of_number(&self, number: u32) -> Option<String> {
-        let name = {
-            let side = super::locked(&self.side);
-            side.told.name_of(number)?.to_owned()
-        };
-        let world = self.world();
-        if world.kept.rules.protects(&name) {
-            return Some(name);
-        }
-        let mut picked = world.running.picked.iter();
-        if let Some(one) = picked.find(|one| super::picked(one) == name) {
-            return Some(one.thing.clone());
-        }
-        let mut trashed = world.kept.trashed.iter();
-        let (_, thing) = trashed.find(|(item, _)| super::in_trash(item) == name)?;
-        Some(thing.clone())
+    /// The thing on the list that a number of the kernel belongs to, also for what was picked or is in the Trash, and whether it is about a
+    /// folder above it.
+    fn thing_of_number(&self, number: u32) -> Option<(String, bool)> {
+        let side = super::locked(&self.side);
+        let (thing, is_above) = side.told.thing_of(number)?;
+        Some((thing.to_owned(), is_above))
     }
 }
 

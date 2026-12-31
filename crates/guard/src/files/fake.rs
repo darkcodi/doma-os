@@ -3,7 +3,8 @@
 //! It keeps the list as the real one does. It never protects anything, and everybody may change it.
 
 use super::{
-    InProfile, InRoom, InStore, Program, Refused, RoomSaid, Rules, Seen, Settled, State, Step, rows,
+    InProfile, InRoom, InStore, Program, Refused, RoomSaid, Rules, Seen, Settled, State, Step,
+    Thing, Wanted, Why, rows,
 };
 use crate::client::{json, read};
 use crate::{Answer, Verdict};
@@ -69,11 +70,15 @@ impl FakeFiles {
         let mut world = self.world();
         let id = world.refused.len() as u64 + 1;
         let now = Timestamp::now();
+        // As the real one decides it.
+        let is_new_file = refused.wanted == Wanted::Make && Thing::of(&refused.thing).is_some();
+        let is_loud = !is_new_file && refused.why != Why::TooNew;
         world.refused.push(Refused {
             id,
             first: now,
             last: now,
             times: refused.times.max(1),
+            balloon: refused.balloon.or(is_loud.then_some(now)),
             ..refused
         });
         id

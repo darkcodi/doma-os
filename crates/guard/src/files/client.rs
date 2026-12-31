@@ -3,7 +3,7 @@
 //! An older guard doesn't know this, and one that is gone doesn't answer. Both are errors. **They don't mean that nothing is protected:** the
 //! kernel goes on without the guard. Nobody waits longer than [`PATIENCE`] for it, except where the owner is asked meanwhile.
 
-use super::{InProfile, InRoom, Refused, RoomSaid, Seen, Settled, State, Step};
+use super::{InProfile, InRoom, PICKED_AT_ONCE, Refused, RoomSaid, Seen, Settled, State, Step};
 use crate::Verdict;
 use crate::client::{json, prove, read};
 use crate::proof::Bus;
@@ -120,11 +120,23 @@ impl Files {
     /// The owner has picked these files in Doma's file dialog, for this process. It may open them until it ends, and so may its room if it is
     /// in one. Only for `doma-portal`, before the app hears of them. Files that aren't there yet and folders are left out: for those, the app
     /// has to be on the list.
+    ///
+    /// However many there are, it says as many of them as it can. An error is about the first one that it couldn't.
     pub async fn picked(&self, files: &[PathBuf], who: impl AsFd) -> Result<(), Error> {
-        let files = files.iter().map(|file| text(file));
-        let files = files.collect::<Result<Vec<&str>, Error>>()?;
         self.prove().await;
-        soon(self.proxy.picked(&json(&files)?, who.as_fd().into())).await
+        let mut done = Ok(());
+        let mut names: Vec<&str> = Vec::new();
+        for file in files {
+            match text(file) {
+                Ok(name) => names.push(name),
+                Err(odd) => done = done.and(Err(odd)),
+            }
+        }
+        for some in names.chunks(PICKED_AT_ONCE) {
+            let said = soon(self.proxy.picked(&json(&some)?, who.as_fd().into())).await;
+            done = done.and(said);
+        }
+        done
     }
 
     /// Something from a protected folder is in the Trash now, and stays protected there with the same list. `thing` is what

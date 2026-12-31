@@ -30,3 +30,6 @@ pub use types::{Allowed, InRoom, Refused, RoomSaid, Row, Seen, Settled, State, W
 
 /// How long **Allow** lets a program and everything that it starts open something, if it can't be for good.
 pub const MINUTES: u32 = 240;
+
+/// So many files that were picked go into one call. The rest goes into the next one.
+pub const PICKED_AT_ONCE: usize = 200;

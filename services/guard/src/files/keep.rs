@@ -25,10 +25,21 @@ pub struct Kept {
     pub open: Option<Rules>,
     /// The usual things that were there when this began on this computer.
     pub began_with: Vec<String>,
-    /// What is in the Trash: the item, and the thing that it was from.
-    pub trashed: BTreeMap<PathBuf, String>,
-    /// Where a folder of the list really is, if a link leads to it. Every program can change that link.
-    pub links: BTreeMap<String, PathBuf>,
+    /// What is in the Trash, by where it really is there.
+    pub in_trash: BTreeMap<PathBuf, Trashed>,
+    /// Where each folder of the list has really been since it is protected, if a link led there: all of these stay protected. Every program can
+    /// change that link, so the last one alone could be a decoy. The owner lets go of them by taking the line off the list.
+    pub led_to: BTreeMap<String, Vec<PathBuf>>,
+}
+
+/// Something that Explorer has moved to the Trash.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default)]
+pub struct Trashed {
+    /// The thing that it was from.
+    pub thing: String,
+    /// The folder `files` of its Trash. Without that one, it isn't gone, but out of reach.
+    pub trash: PathBuf,
 }
 
 /// `/run/doma-guard/files.json`: which processes may open something. All of them are gone after the next start of the computer.
@@ -57,7 +68,6 @@ pub struct OpenRoom {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Picked {
-    pub number: u64,
     pub thing: String,
     pub files: Vec<PathBuf>,
     pub who: Key,
@@ -146,8 +156,11 @@ mod tests {
         let file = folder.path().join("files.json");
         assert_eq!(load::<Kept>(&file), None);
         let mut kept = Kept::default();
-        kept.trashed
-            .insert("/home/sam/x".into(), "~/Documents".into());
+        let of = Trashed {
+            thing: "~/Documents".into(),
+            trash: "/home/sam".into(),
+        };
+        kept.in_trash.insert("/home/sam/x".into(), of);
         kept.rules.on = false;
         save(&file, &kept).unwrap();
         assert_eq!(load(&file), Some(kept.clone()));

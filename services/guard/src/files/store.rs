@@ -63,6 +63,15 @@ pub struct Found {
     pub is_unsure: bool,
 }
 
+/// What is known about some folders.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Proven {
+    /// Those that are real.
+    pub real: BTreeSet<String>,
+    /// Nix hasn't answered, so one of the others can be real as well.
+    pub is_unsure: bool,
+}
+
 pub struct Store {
     /// `/nix/store`, but for tests.
     folder: PathBuf,
@@ -96,12 +105,18 @@ impl Store {
         self.memory.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// `None` if Nix hasn't answered. That proves nothing about anybody.
+    fn heard<T>(&self, answer: std::io::Result<T>) -> Option<T> {
+        answer
+            .inspect_err(|error| {
+                tracing::warn!("Nix doesn't say where programs are from: {error}");
+                self.is_silent.store(true, Ordering::Relaxed);
+            })
+            .ok()
+    }
+
     fn info(&self, folders: &[String], all: bool) -> BTreeMap<String, Info> {
-        self.nix.info(folders, all).unwrap_or_else(|error| {
-            tracing::warn!("Nix doesn't say where programs are from: {error}");
-            self.is_silent.store(true, Ordering::Relaxed);
-            BTreeMap::new()
-        })
+        self.heard(self.nix.info(folders, all)).unwrap_or_default()
     }
 
     fn id(&self, name: &str) -> Option<(u64, i64)> {
@@ -122,7 +137,7 @@ impl Store {
     }
 
     /// Those of these folders that are real. Asks Nix about new ones, which takes a moment.
-    pub fn prove(&self, folders: &BTreeSet<String>) -> BTreeSet<String> {
+    pub fn prove(&self, folders: &BTreeSet<String>) -> Proven {
         let mut real = BTreeSet::new();
         let mut open: Vec<String> = Vec::new();
         for name in folders {
@@ -137,9 +152,17 @@ impl Store {
             }
         }
         if open.is_empty() {
-            return real;
+            return Proven {
+                real,
+                is_unsure: false,
+            };
         }
-        let known = self.info(&open, false);
+        let Some(known) = self.heard(self.nix.info(&open, false)) else {
+            return Proven {
+                real,
+                is_unsure: true,
+            };
+        };
         // What Nix doesn't know isn't finished yet.
         open.retain(|name| known.contains_key(name));
         let mut proven: BTreeSet<String> = BTreeSet::new();
@@ -148,15 +171,18 @@ impl Store {
             let is_real = known.get(&name).is_some_and(|info| info.is_from_a_cache());
             if is_real { &mut proven } else { &mut rest }.insert(name);
         }
+        let mut is_sure = true;
         if !rest.is_empty() {
             // They have most of it in common, so all of them together take hardly longer than one.
-            let all = self.nix.everything_in(&self.nix.systems());
+            let all = self.heard(self.nix.everything_in(&self.nix.systems()));
+            is_sure = all.is_some();
+            let all = all.unwrap_or_default();
             let (inside, others) = rest.into_iter().partition(|name| all.contains(name));
             rest = others;
             proven.extend::<BTreeSet<String>>(inside);
         }
         if !rest.is_empty() {
-            self.work_out(&mut proven, &mut rest);
+            is_sure &= self.work_out(&mut proven, &mut rest);
         }
         let mut memory = self.memory();
         for name in proven {
@@ -166,17 +192,22 @@ impl Store {
                 real.insert(name);
             }
         }
-        memory.is_new |= !rest.is_empty();
-        memory.not.extend(rest);
-        real
+        let is_unsure = !rest.is_empty() && !is_sure;
+        // It would count until there is a new system, so an answer that never came mustn't be taken for a no.
+        if is_sure {
+            memory.is_new |= !rest.is_empty();
+            memory.not.extend(rest);
+        }
+        Proven { real, is_unsure }
     }
 
     /// The few apps that are built here, such as those that aren't free. The owner's list says which app it could be, and the system says where
-    /// that app is.
-    fn work_out(&self, proven: &mut BTreeSet<String>, rest: &mut BTreeSet<String>) {
+    /// that app is. `false` if it hasn't said so for one of them.
+    fn work_out(&self, proven: &mut BTreeSet<String>, rest: &mut BTreeSet<String>) -> bool {
+        let mut is_sure = true;
         for (app, outputs) in self.nix.apps() {
             if rest.is_empty() {
-                return;
+                break;
             }
             let packages: BTreeSet<String> = rest
                 .iter()
@@ -189,7 +220,10 @@ impl Store {
             if !outputs.iter().any(is_it) {
                 continue;
             }
-            let real: Vec<String> = self.nix.works_out(&app).into_iter().collect();
+            let Some(real) = self.heard(self.nix.works_out(&app)) else {
+                is_sure = false;
+                continue;
+            };
             let real: Vec<String> = real
                 .into_iter()
                 .filter(|name| self.id(name).is_some())
@@ -205,6 +239,7 @@ impl Store {
             *rest = others;
             proven.extend::<BTreeSet<String>>(inside);
         }
+        is_sure
     }
 
     /// Finds everything that is wanted. With `new`, only among these and what is known already, and with none of them, nobody asks Nix: that is
@@ -255,7 +290,7 @@ impl Store {
         let only_known = new.is_some_and(<[String]>::is_empty);
         let prove = |folders: &BTreeSet<String>| match only_known {
             true => self.known(folders),
-            false => self.prove(folders),
+            false => self.prove(folders).real,
         };
 
         let mut folders: BTreeSet<String> = BTreeSet::new();
@@ -416,6 +451,36 @@ impl Store {
         let memory = self.memory();
         let needs = folders.iter().filter_map(|name| memory.needs.get(name));
         needs.flatten().chain(folders).cloned().collect()
+    }
+
+    /// Where something of `/nix/store` is, which is somewhere else in tests.
+    pub fn at(&self, path: &Path) -> PathBuf {
+        match path.strip_prefix("/nix/store") {
+            Ok(rest) => self.folder.join(rest),
+            Err(_) => path.into(),
+        }
+    }
+
+    /// The other way round.
+    pub fn named(&self, path: &Path) -> PathBuf {
+        let folder = self.folder.canonicalize();
+        let folder = folder.as_deref().unwrap_or(&self.folder);
+        match path.strip_prefix(folder) {
+            Ok(rest) => Path::new("/nix/store").join(rest),
+            Err(_) => path.into(),
+        }
+    }
+
+    /// The programs that a line means right now, in the whole store.
+    pub fn means(&self, program: &Program) -> Vec<PathBuf> {
+        let names = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        let names = names.filter_map(|entry| entry.file_name().into_string().ok());
+        let is_one = |name: &String| {
+            apart(name, "x").is_some_and(|found| program.fits_package(&found.package))
+        };
+        let real = self.prove(&names.filter(is_one).collect()).real;
+        let files = real.iter().flat_map(|name| self.files(name, program));
+        files.collect()
     }
 
     /// The programs in a folder that a line of a list means.

@@ -258,6 +258,8 @@ impl Files {
                     };
                     let by = By {
                         name: name.clone(),
+                        // The one that gets it, also if the owner has typed the rest.
+                        is_owner: false,
                         ..case.by.clone()
                     };
                     // It can have ended while the window was open.

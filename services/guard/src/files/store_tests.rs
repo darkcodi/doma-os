@@ -4,7 +4,7 @@ use std::os::unix::fs::symlink;
 use std::sync::Arc;
 
 /// A program and a library as small as they can be.
-fn elf(is_program: bool) -> Vec<u8> {
+pub fn elf(is_program: bool) -> Vec<u8> {
     let mut file = vec![0; 200];
     file[..4].copy_from_slice(b"\x7fELF");
     file[16] = 3;
@@ -24,6 +24,8 @@ pub struct World {
     asked: usize,
     own_apps: Option<PathBuf>,
     pub is_silent: bool,
+    /// It says where a folder is from, and then nothing more.
+    pub forgets_systems: bool,
 }
 
 #[derive(Clone, Default)]
@@ -61,24 +63,22 @@ impl Nix for Made {
         self.0.lock().unwrap().own_apps.clone()
     }
 
-    fn everything_in(&self, systems: &[PathBuf]) -> BTreeSet<String> {
+    fn everything_in(&self, systems: &[PathBuf]) -> std::io::Result<BTreeSet<String>> {
         let world = self.0.lock().unwrap();
+        if world.forgets_systems {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
         let all = systems.iter().flat_map(|system| &world.systems[system]);
-        all.cloned().collect()
+        Ok(all.cloned().collect())
     }
 
     fn apps(&self) -> Vec<(String, Vec<String>)> {
         self.0.lock().unwrap().apps.clone()
     }
 
-    fn works_out(&self, app: &str) -> BTreeSet<String> {
-        self.0
-            .lock()
-            .unwrap()
-            .works_out
-            .get(app)
-            .cloned()
-            .unwrap_or_default()
+    fn works_out(&self, app: &str) -> std::io::Result<BTreeSet<String>> {
+        let world = self.0.lock().unwrap();
+        Ok(world.works_out.get(app).cloned().unwrap_or_default())
     }
 }
 
@@ -455,4 +455,27 @@ fn what_a_program_can_load_later() {
     assert_eq!(again.len(), 4);
     // What is new of these is nothing that a program of the list needs.
     assert_eq!(store.packages(), BTreeSet::from(["firefox".into()]));
+}
+
+/// An answer that never came is no no. It would count until there is a new system, and keep the owner out until then.
+#[test]
+fn nix_says_half_of_it() {
+    let computer = Computer::new();
+    let own = computer.has("doma-room-0.3.0", From::Built, &["bin/doma-room"], &[]);
+    let folders = BTreeSet::from([own.clone()]);
+    {
+        let mut nix = computer.nix.0.lock().unwrap();
+        nix.systems
+            .insert("/nix/store/x-system".into(), folders.clone());
+        nix.forgets_systems = true;
+    }
+    let store = computer.store();
+    let proven = store.prove(&folders);
+    assert!(proven.real.is_empty() && proven.is_unsure);
+    computer.nix.0.lock().unwrap().forgets_systems = false;
+    assert_eq!(store.prove(&folders).real, folders);
+    // This one is a no.
+    let other = computer.has("doma-room-0.3.1", From::Built, &["bin/doma-room"], &[]);
+    let proven = store.prove(&BTreeSet::from([other]));
+    assert_eq!(proven, Proven::default());
 }

@@ -1,7 +1,7 @@
 //! Starts the protection, and waits for what happens. At rest, nothing of this runs: the kernel wakes it.
 
 use super::kernel::{Kernel, Key};
-use super::store::Store;
+use super::store::{Proven, Store};
 use super::systemd::Before;
 use super::{Files, nix};
 use doma_guard::files::{InRoom, Program};
@@ -295,13 +295,22 @@ fn watch_the_systems(files: &Arc<Files>) {
     }
 }
 
+/// What is known about an app in a room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proof {
+    Real,
+    Not,
+    /// Nix didn't answer.
+    Unsure,
+}
+
 /// Whether an app in a room is from the package that it says, and its program, too.
-pub fn is_real(store: &Store, room: &InRoom) -> bool {
+pub fn is_real(store: &Store, room: &InRoom) -> Proof {
     let package = room.package.as_deref().and_then(nix::name);
     let program = nix::name(&room.program);
     let Some(program) = program else {
         // A download or Flathub. It is known by its ID alone.
-        return false;
+        return Proof::Not;
     };
     let package = package.unwrap_or_else(|| program.clone());
     // `env` or a shell could start anything in there.
@@ -313,7 +322,16 @@ pub fn is_real(store: &Store, room: &InRoom) -> bool {
         of(&package) == of(&program)
     };
     let both = BTreeSet::from([package, program]);
-    is_its_own && store.prove(&both).len() == both.len()
+    if !is_its_own {
+        return Proof::Not;
+    }
+    match store.prove(&both) {
+        Proven { real, .. } if real.len() == both.len() => Proof::Real,
+        Proven {
+            is_unsure: true, ..
+        } => Proof::Unsure,
+        Proven { .. } => Proof::Not,
+    }
 }
 
 /// Rooms that were open before this service knew of them, as after the update that brings it. What `doma-room` was started with says which
@@ -352,15 +370,15 @@ async fn find_rooms(files: Arc<Files>) {
             };
             let who = chain.first().key();
             if let Some(room) = said_by(&chain.first().words).filter(|_| !known.contains(&who)) {
-                let is_real = is_real(&own.store, &room);
-                found.push((who, room, is_real));
+                let proof = is_real(&own.store, &room);
+                found.push((who, room, proof));
             }
         }
         found
     });
-    for (who, room, is_real) in found.await.unwrap_or_default() {
-        if let Err(why) = files.enters(who, room, is_real) {
-            tracing::info!("A room that was open already can't open its files any more: {why}");
+    for (who, room, proof) in found.await.unwrap_or_default() {
+        if let Err(why) = files.enters(who, room, proof) {
+            tracing::info!("A room that was open already can't open its files any more: {why:?}");
         }
     }
 }

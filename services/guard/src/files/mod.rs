@@ -38,18 +38,19 @@ use crate::Guard;
 use doma_guard::Kind;
 use doma_guard::files::{InRoom, Program, Refused, State, Step, Thing, rows};
 use doma_protected::Reach;
-use keep::{Kept, Known, OpenRoom, Picked, Running};
+use keep::{Kept, Known, OpenRoom, Picked, Running, Trashed};
 use kernel::{Kernel, Key};
 use places::{Expected, FileId, Found as Place, Home};
 use refusals::Refusals;
+use run::Proof;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use store::{Found, Store, Wanted};
 use systemd::Before;
 use tokio::sync::{Notify, Semaphore};
-use told::{List, Processes, Told, Want};
+use told::{Above, List, Processes, Rank, Told, Want};
 
 /// So long somebody else's drive can hold up a look at a folder.
 const DRIVE: Duration = Duration::from_secs(3);
@@ -57,9 +58,11 @@ const DRIVE: Duration = Duration::from_secs(3);
 const AT_ONCE: usize = 8;
 /// After so many times without an answer of Nix, only something new in the store is a reason to ask again.
 const TRIES: u32 = 8;
-/// What a program could fill the memory with otherwise.
-const MOST_PICKED: usize = 500;
+/// What a program could fill the memory with otherwise. So many files that were picked, of all apps together.
+const MOST_PICKED: usize = 5000;
 const MOST_ROOMS: usize = 500;
+/// So many places are remembered where one link has led.
+const MOST_LINKS: usize = 20;
 
 /// Parts of Doma that may open things as processes, or that hold something for others. Nobody may look into these.
 const OWN: [&str; 4] = [
@@ -156,17 +159,66 @@ pub(crate) struct World {
     disk: String,
 }
 
-/// One thing that is protected, and the folders of it.
+/// Something that has to be looked for on the disk.
 struct Asked {
     list: String,
+    /// The name of a folder, or the whole path of a file.
     place: String,
-    is_usual: bool,
     sockets: bool,
-    /// The whole path of a file, and not the name of a folder.
-    single: bool,
+    at: At,
+}
+
+/// Why it is looked for there.
+#[derive(Clone)]
+enum At {
+    /// The list says so. A link can lead from there to somewhere else.
+    Listed {
+        is_usual: bool,
+    },
+    /// Such a link, with this name, has led there before.
+    Before(String),
+    Picked,
+    /// With the folder `files` of its Trash.
+    Trash(PathBuf),
+}
+
+/// What came of one look at all of it.
+#[derive(Default)]
+struct Round {
+    places: Vec<(Asked, places::Place)>,
+    /// These aren't there yet.
+    missing: Vec<PathBuf>,
+    /// A link is on the way to these.
+    linked: Vec<PathBuf>,
+    /// Where the links lead now, by the names on the list.
+    links: BTreeMap<String, PathBuf>,
+    /// Where they led before, if that isn't there now.
+    lost: Vec<(String, PathBuf)>,
+    /// What was emptied from the Trash, or put back.
+    gone: Vec<PathBuf>,
+    troubles: BTreeMap<String, String>,
+    /// Something that Doma protects by itself can be there and isn't seen.
+    is_hidden: bool,
+}
+
+/// Files that were picked, and who may open them.
+struct Pick<'a> {
+    thing: &'a str,
+    files: BTreeSet<&'a Path>,
+    who: BTreeMap<Key, u8>,
+}
+
+/// Why an app can't start in its room.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum No {
+    /// What the owner should read.
+    Says(String),
+    /// The last service still protects its files, and this one doesn't know yet who may open them.
+    Later,
 }
 
 /// Files with another name somewhere else have to be looked for in these.
+#[derive(Clone)]
 struct Search {
     list: String,
     path: PathBuf,
@@ -177,13 +229,17 @@ pub(crate) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The name of a list for the kernel that belongs to files that were picked, or to something in the Trash.
-fn picked(one: &Picked) -> String {
-    format!("picked {}", one.number)
+/// The name of a list for the kernel that belongs to something in the Trash.
+fn in_trash(item: &Path) -> String {
+    format!("trash {}", item.display())
 }
 
-fn in_trash(item: &std::path::Path) -> String {
-    format!("trash {}", item.display())
+/// All folders of a thing, by their names on the list.
+fn places_of(thing: &str) -> Vec<String> {
+    match Thing::of(thing) {
+        Some(usual) => usual.places().map(|place| format!("~/{place}")).collect(),
+        None => vec![thing.to_owned()],
+    }
 }
 
 impl World {
@@ -233,6 +289,33 @@ impl World {
         all
     }
 
+    /// What was picked, by the names of their lists. A file has only one list in the kernel, so what two apps have picked belongs to both, and all
+    /// files that the same apps have picked are together.
+    fn picks(&self) -> BTreeMap<String, Pick<'_>> {
+        let mut files: BTreeMap<&Path, (&str, BTreeMap<Key, u8>)> = BTreeMap::new();
+        let picked = self.running.picked.iter();
+        for one in picked.filter(|one| self.kept.rules.protects(&one.thing)) {
+            for file in &one.files {
+                let (thing, who) = files.entry(file).or_default();
+                *thing = &one.thing;
+                // The number of the one with everything that it starts is the lowest.
+                let reach = who.entry(one.who).or_insert(one.reach);
+                *reach = (*reach).min(one.reach);
+            }
+        }
+        let mut picks: BTreeMap<String, Pick<'_>> = BTreeMap::new();
+        for (file, (thing, who)) in files {
+            let name = format!("picked {thing} {who:?}");
+            let pick = picks.entry(name).or_insert_with(|| Pick {
+                thing,
+                files: BTreeSet::new(),
+                who,
+            });
+            pick.files.insert(file);
+        }
+        picks
+    }
+
     /// Everything that has to be looked for on the disk.
     fn asked(&self) -> Vec<Asked> {
         let rules = &self.kept.rules;
@@ -241,43 +324,35 @@ impl World {
         }
         let mut all = Vec::new();
         for id in rules.protected() {
-            let usual = Thing::of(id);
-            let places = match usual {
-                Some(thing) => thing.places().map(|place| format!("~/{place}")).collect(),
-                None => vec![id.to_owned()],
-            };
-            for place in places {
-                let is_room = place.contains("/doma/rooms/");
-                let one = |place: String, is_usual| Asked {
+            let is_usual = Thing::of(id).is_some();
+            for place in places_of(id) {
+                let sockets = is_usual && !place.contains("/doma/rooms/");
+                let one = |place: &str, at| Asked {
                     list: id.into(),
-                    place,
-                    is_usual,
-                    sockets: usual.is_some() && !is_room,
-                    single: false,
+                    place: place.into(),
+                    sockets,
+                    at,
                 };
-                // Where it was before somebody changed the link.
-                if let Some(real) = self.kept.links.get(&place).and_then(|real| real.to_str()) {
-                    all.push(one(real.into(), false));
+                for before in self.kept.led_to.get(&place).into_iter().flatten() {
+                    let before = before.to_str();
+                    all.extend(before.map(|before| one(before, At::Before(place.clone()))));
                 }
-                all.push(one(place, usual.is_some()));
+                all.push(one(&place, At::Listed { is_usual }));
             }
         }
-        let single = |list: String, path: &std::path::Path| Asked {
+        let single = |list: String, path: &Path, at| Asked {
             list,
             place: path.to_string_lossy().into_owned(),
-            is_usual: false,
             sockets: false,
-            single: true,
+            at,
         };
-        for one in &self.running.picked {
-            if rules.protects(&one.thing) {
-                let files = one.files.iter().map(|file| single(picked(one), file));
-                all.extend(files);
-            }
+        for (name, pick) in self.picks() {
+            let files = pick.files.iter();
+            all.extend(files.map(|file| single(name.clone(), file, At::Picked)));
         }
-        for (item, thing) in &self.kept.trashed {
-            if rules.protects(thing) {
-                all.push(single(in_trash(item), item));
+        for (item, of) in &self.kept.in_trash {
+            if rules.protects(&of.thing) {
+                all.push(single(in_trash(item), item, At::Trash(of.trash.clone())));
             }
         }
         all
@@ -289,34 +364,39 @@ impl World {
         if !self.kept.rules.on || !self.is_ready {
             return want;
         }
-        for id in self.kept.rules.protected() {
-            let usual = Thing::of(id);
-            let list = List {
-                open: usual.map_or(Vec::new(), |thing| {
-                    thing.open.iter().map(|name| (*name).into()).collect()
-                }),
-                only_root: usual.is_some(),
-                programs: self.programs(id),
-                processes: self.processes(id),
-                places: Vec::new(),
-            };
-            want.lists.insert(id.into(), list);
-        }
-        let like = |thing: &str| List {
+        let like = |thing: &str, rank, above| List {
+            thing: thing.into(),
+            rank,
+            above,
             programs: self.programs(thing),
             processes: self.processes(thing),
             ..List::default()
         };
-        for one in &self.running.picked {
-            if self.kept.rules.protects(&one.thing) {
-                let mut list = like(&one.thing);
-                list.processes.insert(one.who, (one.reach, None));
-                want.lists.insert(picked(one), list);
-            }
+        for id in self.kept.rules.protected() {
+            let usual = Thing::of(id);
+            let above = match usual {
+                Some(_) => Above::Root,
+                None => Above::Explorer,
+            };
+            let open = usual.into_iter().flat_map(|thing| thing.open);
+            let list = List {
+                open: open.map(|name| (*name).into()).collect(),
+                ..like(id, Rank::Thing, above)
+            };
+            want.lists.insert(id.into(), list);
         }
-        for (item, thing) in &self.kept.trashed {
-            if self.kept.rules.protects(thing) {
-                want.lists.insert(in_trash(item), like(thing));
+        for (name, pick) in self.picks() {
+            // The folders around it are those of the thing.
+            let mut list = like(pick.thing, Rank::Picked, Above::Nothing);
+            let who = pick.who.into_iter();
+            list.processes
+                .extend(who.map(|(who, reach)| (who, (reach, None))));
+            want.lists.insert(name, list);
+        }
+        for (item, of) in &self.kept.in_trash {
+            if self.kept.rules.protects(&of.thing) {
+                let list = like(&of.thing, Rank::Trash, Above::Explorer);
+                want.lists.insert(in_trash(item), list);
             }
         }
         for (asked, mut place) in places {
@@ -330,6 +410,27 @@ impl World {
         want.guarded = self.found.own.clone();
         want.code = self.found.code.clone();
         want
+    }
+
+    /// Something on the list has another name now, and so has everything that belongs to it.
+    fn moved(&mut self, from: &str, to: &str) {
+        let new = |thing: &mut String| {
+            let rest = thing.strip_prefix(from);
+            let rest = rest.filter(|rest| rest.is_empty() || rest.starts_with('/'));
+            if let Some(rest) = rest {
+                *thing = format!("{to}{rest}");
+            }
+        };
+        self.kept
+            .in_trash
+            .values_mut()
+            .for_each(|of| new(&mut of.thing));
+        let running = &mut self.running;
+        running
+            .picked
+            .iter_mut()
+            .for_each(|one| new(&mut one.thing));
+        running.given.iter_mut().for_each(|one| new(&mut one.thing));
     }
 
     fn wanted(&self) -> Wanted {
@@ -535,35 +636,51 @@ impl Files {
         self.watch(who);
     }
 
-    /// An app starts in its room. What the owner should hear if it may not, and whether something protected can be opened in there.
+    /// An app starts in its room. Why it may not, or whether something protected can be opened in there.
+    ///
+    /// **It never waits for something that its files don't wait for:** while nothing is protected, every app starts.
     pub(crate) fn enters(
         self: &Arc<Self>,
         who: Key,
         room: InRoom,
-        is_real: bool,
-    ) -> Result<bool, String> {
+        proof: Proof,
+    ) -> Result<bool, No> {
+        let is_real = proof == Proof::Real;
         let opened = OpenRoom { who, room, is_real };
         let app = opened.room.app.clone();
         let mut may: Vec<(String, Reach)> = Vec::new();
         {
+            let side = locked(&self.side);
             let mut world = self.world();
+            let is_old = side.before.as_ref().is_some_and(|old| !old.is_empty());
             let home = Thing::of_room(&app)
                 .filter(|thing| world.kept.rules.on && world.kept.rules.protects(thing.id));
             if let Some(home) = home
                 && !world.is_on(home.id, &opened)
+                && (world.is_ready || is_old)
             {
+                if !world.is_ready {
+                    return Err(No::Later);
+                }
                 let name = doma_guard::clean(&opened.room.name, 60);
                 let name = if name.is_empty() { app } else { name };
-                return Err(
-                    match opened.room.is(&opened.room.listed()) && !opened.is_real {
-                        true => format!(
-                            "{name} doesn't start, because its files are protected and Doma can't tell whether this is the real one. You can change that in Control Panel, under Protected files."
-                        ),
-                        false => format!(
-                            "This doesn't start in the room of {name}, because the files in there are protected. Only {name} may open them."
-                        ),
-                    },
-                );
+                let is_named = opened.room.is(&opened.room.listed());
+                let way_out = "You can turn that off in Control Panel, under Protected files.";
+                if is_named && proof == Proof::Unsure {
+                    world.all_anew = true;
+                    self.wakes.programs.notify_one();
+                    return Err(No::Says(format!(
+                        "{name} can't start right now. Its files are protected, and Doma can't find out whether this is the real one, because Nix doesn't answer. Try again in a moment. {way_out}"
+                    )));
+                }
+                return Err(No::Says(match is_named && !is_real {
+                    true => format!(
+                        "{name} doesn't start, because its files are protected and Doma can't tell whether this is the real one. {way_out}"
+                    ),
+                    false => format!(
+                        "This doesn't start in the room of {name}, because the files in there are protected. Only {name} may open them."
+                    ),
+                }));
             }
             let things: Vec<String> = world
                 .kept
@@ -605,13 +722,18 @@ impl Files {
     pub(crate) async fn are_picked(self: &Arc<Self>, files: Vec<PathBuf>, who: Key, reach: Reach) {
         let home = self.home.clone();
         let found = tokio::task::spawn_blocking(move || {
-            let real = files.iter().filter_map(|file| {
-                let place = places::single(&home, file, true)?;
-                (!place.is_folder).then_some(place.path)
-            });
+            let real = files
+                .iter()
+                .filter_map(|file| match places::single(&home, file, true) {
+                    Place::Here(place) if !place.is_folder => Some(place.path),
+                    _ => None,
+                });
             real.collect::<Vec<PathBuf>>()
         });
         let Ok(Ok(found)) = tokio::time::timeout(DRIVE, found).await else {
+            tracing::warn!(
+                "Files that were picked can't be found, because their drive doesn't answer"
+            );
             return;
         };
         let mut by_thing: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
@@ -625,28 +747,48 @@ impl Files {
             if by_thing.is_empty() {
                 return;
             }
+            let reach = reach as u8;
+            let picked = &mut world.running.picked;
             for (thing, files) in by_thing {
-                let last = world.running.picked.iter().map(|one| one.number).max();
-                world.running.picked.push(Picked {
-                    number: last.unwrap_or(0) + 1,
-                    thing,
-                    files,
-                    who,
-                    reach: reach as u8,
-                });
+                let is_same =
+                    |one: &&mut Picked| (one.who, one.reach) == (who, reach) && one.thing == thing;
+                match picked.iter_mut().find(is_same) {
+                    Some(one) => {
+                        one.files.retain(|file| !files.contains(file));
+                        one.files.extend(files);
+                    }
+                    None => picked.push(Picked {
+                        thing,
+                        files,
+                        who,
+                        reach,
+                    }),
+                }
             }
             // The oldest ones have been opened long ago.
-            let over = world.running.picked.len().saturating_sub(MOST_PICKED);
-            world.running.picked.drain(..over);
+            let all: usize = picked.iter().map(|one| one.files.len()).sum();
+            let mut over = all.saturating_sub(MOST_PICKED);
+            for one in picked.iter_mut() {
+                let some = over.min(one.files.len());
+                one.files.drain(..some);
+                over -= some;
+            }
+            picked.retain(|one| !one.files.is_empty());
         }
         self.write_running();
         self.watch(who);
         self.refresh().await;
     }
 
-    /// Which thing a file belongs to, also behind a link.
-    pub(crate) fn thing_at(&self, world: &World, file: &std::path::Path) -> Option<String> {
-        let mut links = world.kept.links.iter();
+    /// Which thing a file belongs to, also behind a link and in the Trash.
+    pub(crate) fn thing_at(&self, world: &World, file: &Path) -> Option<String> {
+        let trashed = world.kept.in_trash.iter();
+        let trashed = trashed.filter(|(item, _)| file.starts_with(item));
+        if let Some((_, of)) = trashed.max_by_key(|(item, _)| item.as_os_str().len()) {
+            return Some(of.thing.clone()).filter(|thing| world.kept.rules.protects(thing));
+        }
+        let links = world.kept.led_to.iter();
+        let mut links = links.flat_map(|(name, all)| all.iter().map(move |real| (name, real)));
         let behind = links.find_map(|(name, real)| {
             let rest = file.strip_prefix(real).ok()?.to_str()?;
             Some(if rest.is_empty() {
@@ -659,23 +801,52 @@ impl Files {
         world.kept.rules.thing_of(&name).map(String::from)
     }
 
-    /// Explorer has moved something to the Trash.
-    pub(crate) async fn is_trashed(self: &Arc<Self>, thing: String, item: PathBuf) {
-        self.world().kept.trashed.insert(item, thing);
+    /// Explorer has moved something to the Trash. `false` if it isn't there.
+    pub(crate) async fn is_trashed(self: &Arc<Self>, thing: String, item: PathBuf) -> bool {
+        let Some(trash) = places::trash_of(&self.home, &item) else {
+            return false;
+        };
+        let (home, asked) = (self.home.clone(), item.clone());
+        let real = tokio::task::spawn_blocking(move || places::really_in_the_trash(&home, &asked));
+        let (item, trash) = match tokio::time::timeout(DRIVE, real).await {
+            Ok(Ok(Some(real))) => real,
+            Ok(Ok(None)) => return false,
+            // Its drive doesn't answer, and most of them have no link on the way.
+            _ => (item, trash),
+        };
+        let of = Trashed { thing, trash };
+        self.world().kept.in_trash.insert(item, of);
         self.write_kept();
         self.refresh().await;
+        true
     }
 
     /// Changes the list, and has the kernel know it when this comes back. `false` if there was nothing to change.
     pub(crate) async fn apply(self: &Arc<Self>, steps: &[Step]) -> bool {
-        let done = {
+        let (done, is_moved) = {
             let mut world = self.world();
+            let world = &mut *world;
             let before = world.kept.rules.clone();
+            let mut is_moved = false;
             for step in steps {
-                world.kept.rules.apply(step);
+                let is_new = world.kept.rules.apply(step);
+                if let Step::Move { from, to } = step
+                    && is_new
+                {
+                    world.moved(from, to);
+                    is_moved = true;
+                }
             }
-            world.kept.rules != before
+            // Whoever takes something off the list lets go of all places that a link has led to.
+            let Kept { rules, led_to, .. } = &mut world.kept;
+            let names: BTreeSet<String> =
+                rules.protected().into_iter().flat_map(places_of).collect();
+            led_to.retain(|name, _| names.contains(name));
+            (world.kept.rules != before, is_moved)
         };
+        if is_moved {
+            self.write_running();
+        }
         if done {
             self.write_kept();
             // New programs have to be found first, or they would be refused for a moment.
@@ -713,6 +884,12 @@ impl Files {
                 .all(|line| world.names.contains_key(line));
             (wanted, (!all && is_known).then_some(new))
         };
+        // An app that started while nobody knew this is what it says now. Otherwise it would lose its files while it runs.
+        let rooms: Vec<OpenRoom> = {
+            let world = self.world();
+            let open = world.running.rooms.iter().filter(|room| !room.is_real);
+            open.cloned().collect()
+        };
         let store = self.store.clone();
         let known = tokio::task::spawn_blocking(move || {
             let found = match first {
@@ -720,13 +897,22 @@ impl Files {
                 false => store.search(&wanted, new.as_deref()),
             };
             let names = look::names(&found, &wanted.programs);
-            (found, names)
+            let is_real = |room: &OpenRoom| run::is_real(&store, &room.room) == Proof::Real;
+            let rooms: BTreeSet<Key> = rooms
+                .iter()
+                .filter(|room| is_real(room))
+                .map(|room| room.who)
+                .collect();
+            (found, names, rooms)
         });
-        let Ok((found, names)) = known.await else {
+        let Ok((found, names, rooms)) = known.await else {
             tracing::error!("Looking for programs has failed");
             return;
         };
         let mut world = self.world();
+        for room in &mut world.running.rooms {
+            room.is_real |= rooms.contains(&room.who);
+        }
         if !found.is_unsure {
             world.found = found;
             world.names = names;
@@ -775,43 +961,100 @@ impl Files {
         true
     }
 
+    /// Whose list a folder is on already that a link leads into. Every program can make such a link, and it would let the programs of one list
+    /// open what is on the other one. If it has led there before, that is as the owner had it.
+    fn is_on_another(&self, asked: &Asked, real: &Path) -> Option<String> {
+        let world = self.world();
+        let known = world.kept.led_to.get(&asked.place);
+        if known.is_some_and(|all| all.iter().any(|one| one == real)) {
+            return None;
+        }
+        self.thing_at(&world, real)
+            .filter(|thing| *thing != asked.list)
+    }
+
+    /// Notes what has come of a look for something.
+    fn has_looked(&self, round: &mut Round, asked: Asked, found: Option<Place>) {
+        let whole = self.home.whole(&asked.place);
+        match (&asked.at, found) {
+            (At::Listed { .. }, Some(Place::Here(place))) => {
+                if place.path != whole {
+                    round.linked.push(whole);
+                    if let Some(other) = self.is_on_another(&asked, &place.path) {
+                        let words = doma_guard::files::in_words(&other);
+                        let why = format!(
+                            "This folder leads into {words}, and there only that list counts."
+                        );
+                        round.troubles.insert(asked.list, why);
+                        return;
+                    }
+                    round.links.insert(asked.place.clone(), place.path.clone());
+                }
+                round.places.push((asked, place));
+            }
+            (_, Some(Place::Here(place))) => round.places.push((asked, place)),
+            (At::Trash(_), Some(Place::Missing)) => round.gone.push(whole),
+            (At::Trash(_) | At::Picked, _) => {}
+            (At::Before(name), Some(Place::Missing)) => {
+                round.lost.push((name.clone(), whole.clone()));
+                round.missing.push(whole);
+            }
+            (At::Before(_), Some(Place::Not(_))) => {}
+            (At::Listed { .. }, Some(Place::Missing)) => {
+                round.linked.push(whole.clone());
+                round.missing.push(whole);
+            }
+            (At::Listed { .. }, Some(Place::Not(why))) => {
+                round.linked.push(whole);
+                round.troubles.insert(asked.list, why);
+            }
+            (_, Some(Place::Hidden)) => {
+                round.is_hidden |= Thing::of(&asked.list).is_some();
+                round.troubles.insert(asked.list, places::SLOW.into());
+            }
+            (_, None) => {
+                round.is_hidden |= Thing::of(&asked.list).is_some();
+                round
+                    .troubles
+                    .insert(asked.list, "Its drive doesn't answer.".into());
+            }
+        }
+    }
+
     /// Looks for all folders of the list, and tells the kernel what is different.
     pub async fn refresh(self: &Arc<Self>) {
         let _turn = self.turn.lock().await;
         let asked = self.world().asked();
-        let looks: Vec<_> = asked.into_iter().map(|one| self.look_for(one)).collect();
-        let mut places = Vec::new();
-        let mut missing: Vec<PathBuf> = Vec::new();
-        let mut troubles: BTreeMap<String, String> = BTreeMap::new();
-        let mut links: BTreeMap<String, PathBuf> = BTreeMap::new();
-        let mut gone: Vec<PathBuf> = Vec::new();
-        for look in looks {
-            let (asked, found) = look.await;
-            match found {
-                Some(Place::Here(place)) => {
-                    if asked.is_usual || (!asked.single && !asked.place.starts_with('/')) {
-                        let wanted = self.home.whole(&asked.place);
-                        if place.path != wanted {
-                            links.insert(asked.place.clone(), place.path.clone());
-                        }
-                    }
-                    places.push((asked, place));
-                }
-                Some(Place::Missing) if asked.single => gone.push(asked.place.into()),
-                Some(Place::Missing) => missing.push(self.home.whole(&asked.place)),
-                Some(Place::Not(why)) => _ = troubles.insert(asked.list, why),
-                None => _ = troubles.insert(asked.list, "Its drive doesn't answer.".into()),
+        let mut round = Round::default();
+        for one in asked {
+            let (asked, found) = self.look_for(one).await;
+            self.has_looked(&mut round, asked, found);
+        }
+        // Nobody has to have done that who may.
+        for (asked, place) in &round.places {
+            if let At::Before(name) = &asked.at
+                && round.links.get(name) != Some(&place.path)
+            {
+                let short = self.home.short(&place.path).unwrap_or_default();
+                let short = doma_guard::clean(&short, 100);
+                let why = format!(
+                    "{name} led to {short} before, and both stay protected. If you have changed that, take this off the list and protect it again."
+                );
+                round.troubles.entry(asked.list.clone()).or_insert(why);
             }
         }
+        let (missing, linked) = (
+            std::mem::take(&mut round.missing),
+            std::mem::take(&mut round.linked),
+        );
         let files = self.clone();
-        let done =
-            tokio::task::spawn_blocking(move || files.tell(places, &gone, &links, troubles)).await;
+        let done = tokio::task::spawn_blocking(move || files.tell(round)).await;
         let Ok((searches, is_new)) = done else {
             tracing::error!("Telling the kernel has failed");
             return;
         };
         if let Some(expected) = locked(&self.expected).as_mut() {
-            expected.wait_for(&missing);
+            expected.wait_for(&missing, &linked);
         }
         if !searches.is_empty() {
             let files = self.clone();
@@ -834,13 +1077,13 @@ impl Files {
             return (asked, None);
         }
         let (home, stuck) = (self.home.clone(), self.stuck.clone());
-        let (is_usual, single) = (asked.is_usual, asked.single);
+        let at = asked.at.clone();
         let look = tokio::task::spawn_blocking(move || {
-            let found = match single {
-                true => {
-                    places::single(&home, name.as_ref(), false).map_or(Place::Missing, Place::Here)
-                }
-                false => places::find(&home, &name, is_usual),
+            let found = match at {
+                At::Listed { is_usual } => places::find(&home, &name, is_usual),
+                At::Before(_) => places::find(&home, &name, false),
+                At::Picked => places::single(&home, name.as_ref(), false),
+                At::Trash(trash) => places::in_the_trash(&home, name.as_ref(), &trash),
             };
             locked(&stuck).remove(&name);
             found
@@ -852,36 +1095,55 @@ impl Files {
     }
 
     /// Tells the kernel the difference. Returns where to look for other names, and whether the window has something new to show.
-    fn tell(
-        &self,
-        places: Vec<(Asked, places::Place)>,
-        gone: &[PathBuf],
-        links: &BTreeMap<String, PathBuf>,
-        troubles: BTreeMap<String, String>,
-    ) -> (Vec<Search>, bool) {
+    fn tell(&self, round: Round) -> (Vec<Search>, bool) {
+        let Round {
+            places,
+            links,
+            lost,
+            gone,
+            troubles,
+            is_hidden,
+            ..
+        } = round;
         let mut side = locked(&self.side);
         let mut world = self.world();
         let is_there: BTreeSet<String> =
             places.iter().map(|(asked, _)| asked.list.clone()).collect();
-        let new = |asked: &Asked, id: FileId| !side.told.has_place(&asked.list, id);
-        let searches = places
-            .iter()
-            .filter(|(asked, place)| place.is_folder && new(asked, place.id))
-            .map(|(asked, place)| Search {
+        let mut folders: BTreeMap<(String, FileId), (Search, bool)> = BTreeMap::new();
+        for (asked, place) in places.iter().filter(|(_, place)| place.is_folder) {
+            let search = Search {
                 list: asked.list.clone(),
                 path: place.path.clone(),
                 sockets: asked.sockets,
-            })
-            .collect();
+            };
+            let is_new = !side.told.has_place(&asked.list, place.id);
+            folders.insert((asked.list.clone(), place.id), (search, is_new));
+        }
         // The Trash was emptied, or something was put back.
-        let trashed = world.kept.trashed.len();
-        world.kept.trashed.retain(|item, _| !gone.contains(item));
+        let trashed = world.kept.in_trash.len();
+        world.kept.in_trash.retain(|item, _| !gone.contains(item));
         let want = world.want(places);
         let (is_ready, is_on) = (world.is_ready, world.kept.rules.on);
-        let mut is_kept_new = world.kept.trashed.len() != trashed;
+        let mut is_kept_new = world.kept.in_trash.len() != trashed;
         for (name, real) in links {
-            is_kept_new |=
-                world.kept.links.insert(name.clone(), real.clone()).as_ref() != Some(real);
+            let all = world.kept.led_to.entry(name.clone()).or_default();
+            if all.contains(&real) {
+                continue;
+            }
+            if all.len() >= MOST_LINKS {
+                let is_lost = |old: &PathBuf| lost.contains(&(name.clone(), old.clone()));
+                if let Some(at) = all.iter().position(is_lost) {
+                    all.remove(at);
+                }
+            }
+            if all.len() >= MOST_LINKS {
+                tracing::error!(
+                    "{name} has led to too many folders, so the last one isn't remembered"
+                );
+                continue;
+            }
+            all.push(real);
+            is_kept_new = true;
         }
         let is_first = is_ready && is_on && !world.kept.has_begun;
         if is_first {
@@ -899,12 +1161,17 @@ impl Files {
             told,
             before,
         } = &mut *side;
+        let mut look_again = false;
         if let Some(kernel) = kernel {
             for problem in told.bring(want, kernel.as_mut()) {
                 tracing::error!("The kernel wasn't told everything: {problem}");
             }
-            // Only now the old one may go. What it refused, this one refuses as well.
+            look_again = told.looks_again();
+            // Only now the old one may go. What it refused, this one refuses as well. If something is hidden from this one, the old one still
+            // knows it: whoever hides a folder of keys for a moment would open it otherwise.
+            let may_go = |old: &Before| !is_hidden || old.is_empty();
             if is_ready
+                && before.as_ref().is_some_and(may_go)
                 && let Some(before) = before.take()
                 && let Err(error) = kernel.keep(before)
             {
@@ -920,37 +1187,51 @@ impl Files {
         if is_kept_new {
             self.write_kept();
         }
-        (searches, is_new)
+        let folders = folders.into_values();
+        let searches = folders.filter(|(_, is_new)| *is_new || look_again);
+        (searches.map(|(search, _)| search).collect(), is_new)
+    }
+
+    /// Where the lists of others are: they have their own programs, and files with a second name in there are theirs.
+    fn inner(&self, search: &Search) -> BTreeSet<PathBuf> {
+        let world = self.world();
+        let others = world.kept.rules.protected().into_iter();
+        let mut names = Vec::new();
+        for other in others.filter(|other| *other != search.list) {
+            names.extend(places_of(other));
+        }
+        let links = names
+            .iter()
+            .filter_map(|name| world.kept.led_to.get(name))
+            .flatten();
+        let mut all: BTreeSet<PathBuf> = links.cloned().collect();
+        all.extend(names.iter().map(|name| self.home.whole(name)));
+        all.extend(world.kept.in_trash.keys().cloned());
+        all
     }
 
     /// A file with another name outside of its folder could be opened by that.
     fn protect_other_names(&self, search: &Search) {
-        let Some(place) = places::single(&self.home, &search.path, false) else {
+        let Place::Here(place) = places::single(&self.home, &search.path, false) else {
             return;
         };
         let usual = Thing::of(&search.list);
-        let inner: BTreeSet<PathBuf> = {
-            let world = self.world();
-            let own = world.kept.rules.protected().into_iter();
-            own.filter(|name| *name != search.list && !name.contains(char::is_whitespace))
-                .map(|name| self.home.whole(name))
-                .collect()
-        };
-        let skips = |way: &std::path::Path| {
+        let inner = self.inner(search);
+        let skips = |way: &Path| {
             let is_open = way.components().count() == 1
                 && way
                     .to_str()
                     .is_some_and(|name| usual.is_some_and(|thing| thing.leaves_open(name)));
             is_open || inner.contains(&search.path.join(way))
         };
-        let found = |way: &std::path::Path, file: std::os::fd::BorrowedFd| {
+        let found = |way: &Path, file: std::os::fd::BorrowedFd| {
             // Something of the system can't be the owner's, whatever is in this folder.
             let is_own = rustix::fs::fstat(file).is_ok_and(|about| about.st_uid == self.home.user);
             let mut side = locked(&self.side);
             let Side { kernel, told, .. } = &mut *side;
-            if let (true, Some(number), Some(kernel)) =
-                (is_own, told.number_of(&search.list), kernel)
-                && let Err(error) = kernel.protect(file, number, search.sockets)
+            if let (true, Some(kernel)) = (is_own, kernel)
+                && let Err(error) =
+                    told.other_name(&search.list, file, search.sockets, kernel.as_mut())
             {
                 tracing::error!(
                     "{} has another name and isn't protected: {error}",

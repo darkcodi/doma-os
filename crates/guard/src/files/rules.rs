@@ -232,10 +232,12 @@ impl Rules {
                 self.change(thing, |change| change.open = true);
             }
             Step::Allow { thing, program } if self.is_known(thing) => {
-                let is_usual = is_usual(thing, program);
+                // `openssh:bin/ssh` is the usual `openssh*:bin/ssh`, and one line is enough for it.
+                let usual = Thing::of(thing).into_iter().flat_map(Thing::usual_programs);
+                let usual: Vec<Program> = usual.filter(|line| line.covers(program)).collect();
                 self.change(thing, |change| {
-                    change.refuse.remove(program);
-                    if !is_usual
+                    change.refuse.retain(|line| !usual.contains(line));
+                    if usual.is_empty()
                         && !program.does_what_others_say()
                         && change.allow.len() < MOST_PROGRAMS
                     {

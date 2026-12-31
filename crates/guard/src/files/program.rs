@@ -113,6 +113,20 @@ impl Program {
         matches!(self, Program::Package { package, .. } if fits(package, name))
     }
 
+    /// Whether this line lets in everybody that another one would.
+    pub fn covers(&self, other: &Program) -> bool {
+        match (self, other) {
+            (
+                Program::Package { package, file },
+                Program::Package {
+                    package: other,
+                    file: its,
+                },
+            ) => fits(package, other) && (file == "*" || fits_path(file, its)),
+            _ => self == other,
+        }
+    }
+
     /// Whether one name in a path fits one of a list, in which `*` stands for anything.
     pub fn part_fits(pattern: &str, name: &str) -> bool {
         fits(pattern, name)

@@ -157,6 +157,20 @@ impl By {
             (name, place) => format!("{name} in {place}"),
         }
     }
+
+    /// The same in the middle of a sentence: `this tab of Terminal`, `a build script of shop`. Other names stay as they are.
+    pub fn in_a_sentence(&self) -> String {
+        let words = self.words();
+        let is_plain = self.is_owner
+            || self.name.is_empty()
+            || ["A build script of ", "This tab of Terminal"]
+                .iter()
+                .any(|start| self.name.starts_with(start));
+        match (is_plain, words.split_at_checked(1)) {
+            (true, Some((first, rest))) => first.to_lowercase() + rest,
+            _ => words,
+        }
+    }
 }
 
 /// A line of the log.

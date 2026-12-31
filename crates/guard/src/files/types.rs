@@ -214,6 +214,9 @@ pub struct Refused {
     pub why: Why,
     /// For [`Why::ForeignCode`], where that is from: `~/miniconda3/lib`. Cleaned.
     pub from: String,
+    /// When the owner should have heard of it the last time. `None` if it isn't worth a balloon, and then it is only in the list. **The guard
+    /// alone decides that,** so whoever shows the balloons asks for nothing else.
+    pub balloon: Option<Timestamp>,
     /// **Allow** has something to offer. Without that, whoever wanted it has ended, and is no program that can be allowed for good.
     pub can_allow: bool,
 }
@@ -308,7 +311,10 @@ impl InRoom {
     pub fn is(&self, listed: &Program) -> bool {
         match (listed, self.of_package()) {
             (Program::Package { package, .. }, Some(found)) => {
-                fits(package, &found.package) && !self.listed().does_what_others_say()
+                // Outside of a room, `chromium` is only a script that starts `chromium-unwrapped`, so that is what stands on a list.
+                let bare = package.strip_suffix("-unwrapped").unwrap_or(package);
+                (fits(package, &found.package) || fits(bare, &found.package))
+                    && !self.listed().does_what_others_say()
             }
             (Program::App(id), None) => *id == self.app,
             _ => false,

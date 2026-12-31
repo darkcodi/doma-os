@@ -59,11 +59,11 @@ pub trait Nix: Send + Sync {
     /// The set of the owner's apps, wherever their own link leads.
     fn own_apps(&self) -> Option<PathBuf>;
     /// Everything that is in any of these.
-    fn everything_in(&self, systems: &[PathBuf]) -> BTreeSet<String>;
+    fn everything_in(&self, systems: &[PathBuf]) -> io::Result<BTreeSet<String>>;
     /// The apps of the owner and where they are, **as the owner's own list says it.** That is only a hint.
     fn apps(&self) -> Vec<(String, Vec<String>)>;
     /// Where an app of this name is, worked out from the running system's own packages.
-    fn works_out(&self, app: &str) -> BTreeSet<String>;
+    fn works_out(&self, app: &str) -> io::Result<BTreeSet<String>>;
 }
 
 /// The one of this computer.
@@ -192,14 +192,13 @@ impl Nix for Real {
         (set.parent()? == Path::new("/nix/store")).then_some(set)
     }
 
-    fn everything_in(&self, systems: &[PathBuf]) -> BTreeSet<String> {
+    fn everything_in(&self, systems: &[PathBuf]) -> io::Result<BTreeSet<String>> {
         let mut command = Command::new("nix-store");
         command.args(["--query", "--requisites"]).args(systems);
-        let text = or_nothing("what is in a system", said(&mut command));
+        let text = said(&mut command)?;
         let text = String::from_utf8_lossy(&text);
-        text.lines()
-            .filter_map(|line| name(Path::new(line)))
-            .collect()
+        let names = text.lines().filter_map(|line| name(Path::new(line)));
+        Ok(names.collect())
     }
 
     fn apps(&self) -> Vec<(String, Vec<String>)> {
@@ -230,7 +229,7 @@ impl Nix for Real {
         apps.map(|(app, part)| (app, names(part))).collect()
     }
 
-    fn works_out(&self, app: &str) -> BTreeSet<String> {
+    fn works_out(&self, app: &str) -> io::Result<BTreeSet<String>> {
         const WHERE: &str = "{ maker, apps }: (import maker { inherit apps; }).parts";
         let mut found = BTreeSet::new();
         // An app can still be of the system before.
@@ -245,10 +244,14 @@ impl Nix for Real {
             command.args([
                 "--expr", WHERE, "--argstr", "apps", &apps, "--argstr", "maker",
             ]);
-            let text = or_nothing("where an app is", said(command.arg(maker)));
+            let text = match said(command.arg(maker)) {
+                // An older system may not know this app. It says so with an error, and then that is its answer.
+                Err(error) if error.kind() != io::ErrorKind::Other => return Err(error),
+                answer => or_nothing("where an app is", answer),
+            };
             let paths: Vec<PathBuf> = serde_json::from_slice(&text).unwrap_or_default();
             found.extend(paths.iter().filter_map(|path| name(path)));
         }
-        found
+        Ok(found)
     }
 }

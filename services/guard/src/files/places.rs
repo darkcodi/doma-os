@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// A file on its drive: which drive, its number there, and when it was made. A number can be used again, and not in the same moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -39,7 +39,7 @@ pub struct Place {
     pub id: FileId,
     pub is_folder: bool,
     pub sockets: bool,
-    /// The folders that it is in, below the owner's home folder.
+    /// The folders that it is in, below the owner's home folder or on its drive.
     pub above: Vec<(OwnedFd, FileId)>,
 }
 
@@ -50,6 +50,8 @@ pub enum Found {
     Missing,
     /// It can't be protected, as a sentence.
     Not(String),
+    /// Another program shows something in its place. What is on the drive can still be behind that.
+    Hidden,
 }
 
 /// The owner's home folder.
@@ -58,6 +60,8 @@ pub struct Home {
     /// As in `/etc/passwd`, without links.
     pub path: PathBuf,
     pub user: u32,
+    /// `/run/media`, but for tests.
+    pub drives: PathBuf,
 }
 
 impl Home {
@@ -65,6 +69,7 @@ impl Home {
         Home {
             path: path.canonicalize().unwrap_or_else(|_| path.into()),
             user,
+            drives: "/run/media".into(),
         }
     }
 
@@ -85,11 +90,21 @@ impl Home {
         };
         Some(text)
     }
+
+    /// The folder around it that no program of the owner can rename: the home folder, or that of a drive.
+    fn root_of(&self, path: &Path) -> Option<PathBuf> {
+        if path.starts_with(&self.path) {
+            return Some(self.path.clone());
+        }
+        let mut rest = path.strip_prefix(&self.drives).ok()?.components();
+        let (user, drive) = (rest.next()?, rest.next()?);
+        Some(self.drives.join(user).join(drive))
+    }
 }
 
 const NOT_A_FOLDER: &str = "This isn't a folder.";
 const FOREIGN: &str = "This folder leads to a place that can't be protected.";
-const SLOW: &str = "Another program shows this folder, so Doma can't protect it.";
+pub const SLOW: &str = "Another program shows this folder, so Doma can't protect it.";
 
 /// Looks for a folder of a list. A usual one has to be where it belongs, or in another folder that could be protected.
 pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
@@ -104,7 +119,7 @@ pub fn find(home: &Home, name: &str, is_usual: bool) -> Found {
         return Found::Missing;
     };
     if is_shown_by_a_program(&path) {
-        return Found::Not(SLOW.into());
+        return Found::Hidden;
     }
     if path != wanted || !is_usual {
         // A link can lead to a folder that every program needs, and then nothing would start any more.
@@ -135,13 +150,16 @@ fn place(home: &Home, held: OwnedFd, path: PathBuf) -> Option<Place> {
         return None;
     }
     let mut above = Vec::new();
-    if let Ok(rest) = path.strip_prefix(&home.path) {
-        let folders = rest.ancestors().skip(1);
-        for folder in folders.filter(|folder| !folder.as_os_str().is_empty()) {
+    if let Some(root) = home.root_of(&path) {
+        let is_below = |folder: &&Path| *folder != root && folder.starts_with(&root);
+        for folder in path.ancestors().skip(1).take_while(is_below) {
             let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC;
-            let folder = open(home.path.join(folder), flags, Mode::empty()).ok()?;
-            let id = FileId::of(folder.as_fd())?;
-            above.push((folder, id));
+            // One that is gone in this moment is no reason to leave the place itself open.
+            if let Ok(folder) = open(folder, flags, Mode::empty())
+                && let Some(id) = FileId::of(folder.as_fd())
+            {
+                above.push((folder, id));
+            }
         }
     }
     Some(Place {
@@ -155,19 +173,65 @@ fn place(home: &Home, held: OwnedFd, path: PathBuf) -> Option<Place> {
 }
 
 /// A single file or folder that somebody has named by its whole path: picked in a dialog, or in the Trash. Links in it are followed only for
-/// `links`.
-pub fn single(home: &Home, path: &Path, links: bool) -> Option<Place> {
+/// `links`. **It is missing only if it is gone,** and not if something else is in the way.
+pub fn single(home: &Home, path: &Path, links: bool) -> Found {
     let follow = if links {
         OFlags::empty()
     } else {
         OFlags::NOFOLLOW
     };
-    let held = open(path, OFlags::PATH | OFlags::CLOEXEC | follow, Mode::empty()).ok()?;
-    let real = path_of(held.as_fd())?;
-    if is_shown_by_a_program(&real) || (!links && real != path) {
-        return None;
+    let held = match open(path, OFlags::PATH | OFlags::CLOEXEC | follow, Mode::empty()) {
+        Ok(held) => held,
+        Err(Errno::NOENT | Errno::NOTDIR) => return Found::Missing,
+        Err(error) => return Found::Not(format!("This can't be opened: {error}.")),
+    };
+    let Some(real) = path_of(held.as_fd()) else {
+        return Found::Missing;
+    };
+    if is_shown_by_a_program(&real) {
+        return Found::Hidden;
     }
-    place(home, held, real)
+    if !links && real != path {
+        return Found::Not(FOREIGN.into());
+    }
+    place(home, held, real).map_or(Found::Not(FOREIGN.into()), Found::Here)
+}
+
+/// Something in the Trash. It is gone only if its Trash is there without it: a drive can be out, and a folder that is kept comes a moment
+/// after the guard.
+pub fn in_the_trash(home: &Home, item: &Path, trash: &Path) -> Found {
+    let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let is_there = || {
+        let held = open(trash, flags, Mode::empty()).ok()?;
+        let is_it =
+            path_of(held.as_fd()).as_deref() == Some(trash) && !is_shown_by_a_program(trash);
+        // Nobody takes the drive out while this is held.
+        is_it.then_some(held)
+    };
+    let before = is_there();
+    match single(home, item, false) {
+        Found::Missing if before.is_none() || is_there().is_none() => {
+            Found::Not("Its Trash isn't there right now.".into())
+        }
+        found => found,
+    }
+}
+
+/// Where something in the Trash really is, and its Trash. If a link leads there, every program can change that, so only this counts from then
+/// on.
+pub fn really_in_the_trash(home: &Home, item: &Path) -> Option<(PathBuf, PathBuf)> {
+    let trash = trash_of(home, item)?;
+    if is_shown_by_a_program(&trash) {
+        return Some((item.into(), trash));
+    }
+    let real = trash.canonicalize().ok();
+    let above = item.parent()?.canonicalize().ok();
+    let (Some(real), Some(above)) = (real, above) else {
+        return Some((item.into(), trash));
+    };
+    // A folder in there can have links of its own.
+    let is_inside = above.starts_with(&real) && home.root_of(&real).is_some();
+    is_inside.then(|| (above.join(item.file_name().unwrap_or_default()), real))
 }
 
 /// Whether a drive is really a program that answers for one, such as `rclone mount`. It could let the guard wait for ever.
@@ -213,25 +277,23 @@ fn unescaped(text: &str) -> OsString {
     OsStr::from_bytes(&out).into()
 }
 
-/// Whether something is in the Trash: in that of the home folder, or in that of a drive.
-pub fn is_in_the_trash(home: &Home, item: &Path) -> bool {
-    let is_one = |folder: &Path| {
-        let rest = item.strip_prefix(folder.join("files"));
-        rest.is_ok_and(|rest| rest.components().count() == 1)
+/// The Trash that something is in: that of the home folder, or that of a drive. What was deleted together with a folder around it is somewhere
+/// below.
+pub fn trash_of(home: &Home, item: &Path) -> Option<PathBuf> {
+    let own = home.path.join(".local/share/Trash/files");
+    let trash = if item.starts_with(&own) {
+        own
+    } else {
+        let drive = home.root_of(item).filter(|root| *root != home.path)?;
+        drive.join(format!(".Trash-{}/files", home.user))
     };
-    if is_one(&home.path.join(".local/share/Trash")) {
-        return true;
-    }
-    let mut parts = item.components().map(|part| part.as_os_str());
-    let start: Vec<&OsStr> = parts.by_ref().take(6).collect();
-    let own = format!(".Trash-{}", home.user);
-    start.len() == 6
-        && start[..4] == ["/", "run", "media", start[3].to_str().unwrap_or_default()]
-        && start[5] == OsStr::new(&own)
-        && is_one(&start.iter().collect::<PathBuf>())
+    let rest = item.strip_prefix(&trash).ok()?;
+    let mut parts = rest.components();
+    let is_plain = parts.all(|part| matches!(part, Component::Normal(_)));
+    (!rest.as_os_str().is_empty() && is_plain).then_some(trash)
 }
 
-/// Waits for folders that aren't there yet: watches the last folder on the way that is.
+/// Waits for folders that aren't there yet: watches the last folder on the way that is. And for links that lead somewhere else.
 #[derive(Debug)]
 pub struct Expected {
     watch: OwnedFd,
@@ -252,9 +314,26 @@ impl Expected {
         Ok(rustix::io::fcntl_dupfd_cloexec(&self.watch, 0)?)
     }
 
-    /// Waits for these from now on, and for nothing else.
-    pub fn wait_for(&mut self, places: &[PathBuf]) {
+    fn look_into(&self, folder: &Path) -> Option<i32> {
+        let flags = inotify::WatchFlags::CREATE
+            | inotify::WatchFlags::MOVED_TO
+            | inotify::WatchFlags::DELETE_SELF
+            | inotify::WatchFlags::MOVE_SELF
+            | inotify::WatchFlags::ONLYDIR;
+        inotify::add_watch(&self.watch, folder, flags).ok()
+    }
+
+    /// Waits for these from now on, and for nothing else: for `places` to come, and for each link on the way to `linked` to be another one.
+    pub fn wait_for(&mut self, places: &[PathBuf], linked: &[PathBuf]) {
         let mut names: BTreeMap<i32, BTreeSet<OsString>> = BTreeMap::new();
+        for link in linked.iter().flat_map(|place| place.ancestors()) {
+            if link.is_symlink()
+                && let (Some(folder), Some(name)) = (link.parent(), link.file_name())
+                && let Some(number) = self.look_into(folder)
+            {
+                names.entry(number).or_default().insert(name.into());
+            }
+        }
         for place in places {
             // A folder can come while somebody looks for it, so it is one more round until nothing is new.
             for _ in 0..8 {
@@ -262,12 +341,7 @@ impl Expected {
                 let Some(folder) = above.find(|folder| folder.is_dir()) else {
                     break;
                 };
-                let flags = inotify::WatchFlags::CREATE
-                    | inotify::WatchFlags::MOVED_TO
-                    | inotify::WatchFlags::DELETE_SELF
-                    | inotify::WatchFlags::MOVE_SELF
-                    | inotify::WatchFlags::ONLYDIR;
-                let Ok(number) = inotify::add_watch(&self.watch, folder, flags) else {
+                let Some(number) = self.look_into(folder) else {
                     break;
                 };
                 let Ok(rest) = place.strip_prefix(folder) else {
@@ -336,6 +410,7 @@ mod tests {
             Found::Here(place) => Ok(place.path),
             Found::Missing => Err("missing".into()),
             Found::Not(why) => Err(why),
+            Found::Hidden => Err(SLOW.into()),
         }
     }
 
@@ -392,10 +467,13 @@ mod tests {
         let home = Home {
             path: "/home/sam".into(),
             user: 1000,
+            drives: "/run/media".into(),
         };
         for (item, is) in [
             ("/home/sam/.local/share/Trash/files/a", true),
-            ("/home/sam/.local/share/Trash/files/a/b", false),
+            // Its folder was deleted, and not the thing by itself.
+            ("/home/sam/.local/share/Trash/files/a/b", true),
+            ("/home/sam/.local/share/Trash/files/a/../../../b", false),
             ("/home/sam/.local/share/Trash/files", false),
             ("/home/sam/.local/share/Trash/info/a", false),
             ("/run/media/sam/USB/.Trash-1000/files/a", true),
@@ -403,7 +481,7 @@ mod tests {
             ("/run/media/sam/.Trash-1000/files/a", false),
             ("/etc/files/a", false),
         ] {
-            assert_eq!(is_in_the_trash(&home, Path::new(item)), is, "{item}");
+            assert_eq!(trash_of(&home, Path::new(item)).is_some(), is, "{item}");
         }
         assert_eq!(
             unescaped(r"/run/My\040Drive\134"),
@@ -417,19 +495,63 @@ mod tests {
         let home = home(folder.path());
         let mut expected = Expected::new().unwrap();
         let places = [home.whole("~/.config/gh"), home.whole("~/.ssh")];
-        expected.wait_for(&places);
+        expected.wait_for(&places, &[]);
         assert!(!expected.came());
         fs::create_dir(home.path.join("other")).unwrap();
         assert!(!expected.came(), "nobody waits for this one");
         fs::create_dir(home.path.join(".config")).unwrap();
         assert!(expected.came());
-        expected.wait_for(&places);
+        expected.wait_for(&places, &[]);
         fs::write(home.path.join(".config/other"), "").unwrap();
         assert!(!expected.came());
         fs::create_dir(home.path.join(".config/gh")).unwrap();
         assert!(expected.came());
-        expected.wait_for(&places[1..]);
+        expected.wait_for(&places[1..], &[]);
         fs::create_dir(home.path.join(".ssh")).unwrap();
         assert!(expected.came());
+    }
+
+    /// Any program can have a link lead somewhere else, and the folder that is behind it now has to be protected as well.
+    #[test]
+    fn a_link_that_leads_somewhere_else() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = home(folder.path());
+        let at = |name: &str| home.path.join(name);
+        fs::create_dir_all(at("dotfiles/config/gh")).unwrap();
+        fs::create_dir(at("other")).unwrap();
+        symlink("dotfiles/config", at(".config")).unwrap();
+        let mut expected = Expected::new().unwrap();
+        expected.wait_for(&[], &[home.whole("~/.config/gh")]);
+        fs::write(at("dotfiles/config/x"), "").unwrap();
+        fs::write(at("x"), "").unwrap();
+        assert!(!expected.came());
+        symlink("other", at("new")).unwrap();
+        fs::rename(at("new"), at(".config")).unwrap();
+        assert!(expected.came());
+    }
+
+    #[test]
+    fn the_folders_above_one_on_a_drive() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = Home {
+            drives: folder.path().canonicalize().unwrap().join("media"),
+            ..home(folder.path())
+        };
+        let usb = home.drives.join("sam/USB");
+        fs::create_dir_all(usb.join("Work/2026/Taxes")).unwrap();
+        let above = |path: &Path| match single(&home, path, false) {
+            Found::Here(place) => {
+                let above = place.above.iter();
+                above
+                    .map(|(held, _)| path_of(held.as_fd()).unwrap())
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        assert_eq!(
+            above(&usb.join("Work/2026/Taxes")),
+            [usb.join("Work/2026"), usb.join("Work")]
+        );
+        assert!(above(&usb).is_empty(), "nobody can rename the drive itself");
     }
 }

@@ -20,6 +20,8 @@ const OTHERS: Duration = Duration::from_secs(60);
 const APART: Duration = Duration::from_secs(10 * 60);
 /// A program that has been quiet for so long is over for now, and its number gets into the log.
 pub const QUIET: Duration = Duration::from_secs(10);
+/// For whoever has typed something. By itself in a window, and in the middle of a sentence after [`By::in_a_sentence`].
+const TAB: &str = "This tab of Terminal";
 /// What else a program was refused, for the question.
 const LATELY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -27,6 +29,7 @@ const LATELY: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Debug, Clone, Default)]
 pub struct Case {
     pub refused: Refused,
+    pub sort: Sort,
     /// The program for good, and for people. Two of these are the same if this is.
     pub program: String,
     /// What gets onto the list with **From now on**, if that helps.
@@ -39,6 +42,18 @@ pub struct Case {
     pub who: Key,
     /// The owner hears of this one, if nothing else speaks against it.
     pub is_loud: bool,
+}
+
+/// What a refusal was about. These never become one line: whoever begins with something harmless could hide what comes after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sort {
+    /// A file, whatever somebody wanted to do with it.
+    #[default]
+    File,
+    /// A new file, which most programs miss nothing without.
+    New,
+    /// The name of a folder around it.
+    Above,
 }
 
 #[derive(Debug)]
@@ -69,11 +84,11 @@ pub struct Then {
 
 impl Refusals {
     /// Another one of a process that is known already. `None` if it isn't.
-    pub fn again(&mut self, who: Key, thing: &str, now: Instant) -> Option<Then> {
-        let known = self.lines.iter().rev();
-        let mut known =
-            known.filter(|line| line.case.who == who && line.case.refused.thing == thing);
-        let case = known.next()?.case.clone();
+    pub fn again(&mut self, who: Key, thing: &str, sort: Sort, now: Instant) -> Option<Then> {
+        let is_it = |line: &&Line| {
+            line.case.who == who && line.case.sort == sort && line.case.refused.thing == thing
+        };
+        let case = self.lines.iter().rev().find(is_it)?.case.clone();
         // Whether the reason is still the same was found out a moment ago.
         Some(self.add(case, now))
     }
@@ -81,6 +96,7 @@ impl Refusals {
     pub fn add(&mut self, case: Case, now: Instant) -> Then {
         let is_same = |line: &&mut Line| {
             line.case.program == case.program
+                && line.case.sort == case.sort
                 && line.case.refused.thing == case.refused.thing
                 && line.case.refused.why == case.refused.why
                 && now.saturating_duration_since(line.last) < APART
@@ -105,6 +121,7 @@ impl Refusals {
                     .is_none_or(|at| now.saturating_duration_since(at) >= SAME);
             if balloon {
                 line.balloon = Some(now);
+                known.balloon = Some(known.last);
             }
             let (id, times) = (known.id, known.times);
             // The last one can do something about it, and the first one may have ended.
@@ -126,6 +143,7 @@ impl Refusals {
             first: at,
             last: at,
             times: 1,
+            balloon: is_loud.then_some(at),
             ..case.refused
         };
         self.lines.push_back(Line {
@@ -320,7 +338,7 @@ pub fn above(chain: &Chain) -> Vec<(Key, String)> {
         .skip(from)
         .map(|one| {
             let name = match one.kind {
-                Kind::Shell { interactive: true } => "This tab of Terminal".into(),
+                Kind::Shell { interactive: true } => TAB.into(),
                 _ => clean(&one.people(), 60),
             };
             (one.key(), name)
@@ -354,8 +372,10 @@ mod tests {
         let at = |seconds: u64| start + Duration::from_secs(seconds);
         let first = refusals.add(case("cat", "ssh-keys", 7), at(0));
         assert!(first.is_new && first.balloon);
-        assert_eq!(refusals.again((8, 1), "ssh-keys", at(1)), None);
-        let second = refusals.again((7, 1), "ssh-keys", at(1)).unwrap();
+        assert_eq!(refusals.again((8, 1), "ssh-keys", Sort::File, at(1)), None);
+        let second = refusals
+            .again((7, 1), "ssh-keys", Sort::File, at(1))
+            .unwrap();
         assert_eq!(
             (second.id, second.is_new, second.is_second, second.balloon),
             (first.id, false, true, false)
