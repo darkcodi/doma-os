@@ -31,6 +31,8 @@ in
         SocketUser = owner;
         SocketMode = "0600";
         DirectoryMode = "0755";
+        # `doma keys status` sees by this file that it is turned off.
+        RemoveOnStop = true;
       };
     };
 
