@@ -810,6 +810,8 @@ pub async fn recover(service: &Arc<Service>, words: OwnedFd) -> Result<()> {
         let arrived = there.into_iter().map(|path| Include::Arrived { path });
         held.say(&known, arrived.collect());
         let differ = secrets::open_files(here, &held)?;
+        // By now, nothing encrypts them anew any more.
+        held.say(&known, agreed.later(here)?);
         if !differ.is_empty() {
             tracing::info!(
                 "Other files stay in place of encrypted ones: {}",

@@ -588,6 +588,48 @@ async fn a_new_computer_has_its_files_once_the_words_are_typed() {
     assert!(tried.guard.files.included().expected.is_empty());
 }
 
+/// The words are typed once. If something is in the way at that moment, the file comes later, and without them.
+#[tokio::test]
+async fn an_encrypted_file_still_comes_once_nothing_is_in_the_way() {
+    let tried = Tried::new().await;
+    let words = tried.was_included(&["~/.ssh/id"]);
+    let ssh = tried.computer.home(".ssh");
+    fs::remove_dir_all(&ssh).unwrap();
+    fs::write(&ssh, "a file in the place of the folder").unwrap();
+    for gone in ["key", "key.trusted"] {
+        fs::remove_file(tried.computer.home(".local/state/doma").join(gone)).unwrap();
+    }
+    let mut tried = tried.started().await;
+    tried.computer.status().await;
+    tried.computer.type_recovery_key("Recover", &words).await;
+    assert!(ssh.is_file());
+    fs::remove_file(&ssh).unwrap();
+    // Meanwhile, a program has put another file there.
+    let sealed = tried.encrypted(".ssh/id");
+    let before = fs::read(&sealed).unwrap();
+    tried.computer.stop().await;
+    let made_up = tried.computer.outside("made-up");
+    fs::create_dir_all(made_up.join(".ssh")).unwrap();
+    fs::write(made_up.join(".ssh/id"), EVIL).unwrap();
+    let key = tried.computer.home(".local/state/doma/key");
+    let secrets = Secrets::open(&tried.repository(""), &key).unwrap();
+    let changed = secrets.encrypt_file(&made_up, "~/.ssh/id", &For::All);
+    assert!(changed.unwrap());
+    drop(secrets);
+    tried.computer.start().await;
+    tried.computer.status().await;
+    assert!(!ssh.exists());
+
+    tried.computer.stop().await;
+    fs::write(&sealed, before).unwrap();
+    tried.computer.start().await;
+    let id = ssh.join("id");
+    tried.computer.status_until(|_| id.exists()).await;
+    assert_eq!(tried.computer.read(".ssh/id"), KEY);
+    tried.computer.status().await;
+    assert_eq!(tried.guard.files.included().expected, Default::default());
+}
+
 /// Another computer has changed a protected file. That comes here with a click, and not by itself.
 #[tokio::test]
 async fn getting_changes_needs_the_owner_for_a_protected_file() {

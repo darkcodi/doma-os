@@ -634,6 +634,18 @@ pub fn place(writer: &Writer, loaded: &Loaded, held: &mut Held) -> Result<Vec<St
             }
         }
     }
+    let opened = secrets::open_agreed(places, &loaded.computer, held);
+    let opened = opened.unwrap_or_else(|failure| {
+        tracing::warn!("Encrypted files stay in the repository: {failure}");
+        Vec::new()
+    });
+    for path in opened {
+        if folder_state(&kept, &path) != FolderState::Temporary {
+            arrived.push(Include::Arrived { path: path.clone() });
+        }
+        crate::written::note(&path);
+        placed.push(path);
+    }
     held.say(writer.service, arrived);
     if !placed.is_empty() {
         seen.write(places)?;
