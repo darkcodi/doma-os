@@ -18,9 +18,10 @@ const MAX_TESTS: usize = 100_000;
 #[derive(Default)]
 pub(crate) struct Output {
     pub report: Report,
+    pub(crate) registry: crate::seed::Units,
     files: BTreeMap<PathBuf, bool>,
     libraries: BTreeMap<PathBuf, PathBuf>,
-    finished: bool,
+    pub(crate) finished: bool,
     suite: String,
     progress: progress::Progress,
     nextest_suites: BTreeMap<(String, String, String), usize>,
@@ -164,6 +165,7 @@ impl Output {
             && let Ok(value) = serde_json::from_slice::<Value>(&bytes)
             && let Some(reason) = value["reason"].as_str()
         {
+            self.registry.message(&value);
             match reason {
                 "compiler-artifact" => self.artifact(request, &value),
                 "build-finished" => self.finished = true,
@@ -354,9 +356,15 @@ impl Output {
                     .filter_map(Value::as_u64)
                     .fold(0u64, u64::saturating_add)
             };
-            self.report.cache_hits = count("cache_hits");
-            self.report.cache_misses = count("cache_misses");
-            self.report.cache_bypasses = stats["non_cacheable_compilations"].as_u64().unwrap_or(0);
+            self.report.cache_hits = self.report.cache_hits.saturating_add(count("cache_hits"));
+            self.report.cache_misses = self
+                .report
+                .cache_misses
+                .saturating_add(count("cache_misses"));
+            self.report.cache_bypasses = self
+                .report
+                .cache_bypasses
+                .saturating_add(stats["non_cacheable_compilations"].as_u64().unwrap_or(0));
         }
     }
 

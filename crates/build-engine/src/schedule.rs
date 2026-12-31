@@ -13,6 +13,11 @@ use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+// A build script that depends on another job must not deadlock the queue.
+// This is a single deadline, with no periodic checks while waiting.
+const MAX_WARMUP_WAIT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Default)]
 pub struct Cancellation(Arc<Signal>);
@@ -66,28 +71,56 @@ pub(crate) struct Queue {
 
 #[derive(Default)]
 struct Line {
-    running: Vec<Option<Key>>,
+    running: Vec<Running>,
     waiting: VecDeque<Waiting>,
     warm: VecDeque<Key>,
     bypasses: usize,
+}
+
+struct Running {
+    cold: Option<Key>,
+    ticket: Arc<Signal>,
+    deadline: Instant,
 }
 
 struct Waiting {
     interactive: bool,
     cold: Option<Key>,
     ticket: Arc<Signal>,
+    wait_for_cache: bool,
 }
 
 pub(crate) struct Permit<'a> {
     queue: &'a Queue,
-    cold: Option<Key>,
-    pub warm: bool,
+    ticket: Arc<Signal>,
     pub threads: usize,
+}
+
+impl Permit<'_> {
+    /// Return the dependency work to the queue before running any of the
+    /// project's own code. Keep our place for the actual Cargo command.
+    pub fn prepared(&mut self, warm: bool) {
+        let mut line = self.queue.line.lock().unwrap();
+        let job = line
+            .running
+            .iter_mut()
+            .find(|job| Arc::ptr_eq(&job.ticket, &self.ticket))
+            .unwrap();
+        let Some(key) = job.cold.take() else { return };
+        line.warm.retain(|entry| *entry != key);
+        if warm {
+            if line.warm.len() == 512 {
+                line.warm.pop_front();
+            }
+            line.warm.push_back(key);
+        }
+        line.admit(self.queue.parallel);
+    }
 }
 
 impl Drop for Permit<'_> {
     fn drop(&mut self) {
-        self.queue.release(self.cold, self.warm);
+        self.queue.release(&self.ticket);
     }
 }
 
@@ -145,18 +178,42 @@ impl Queue {
             PollFd::new(stop.fd()?, PollFlags::IN),
         ];
         let mut line = self.line.lock().unwrap();
-        if line.running.len() < self.parallel {
-            line.running.push(cold);
-        } else {
-            line.waiting.push_back(Waiting {
-                interactive,
-                cold,
-                ticket: ticket.clone(),
+        let wait_for_cache = !interactive && cold.is_some();
+        line.waiting.push_back(Waiting {
+            interactive,
+            cold: cold.clone(),
+            ticket: ticket.clone(),
+            wait_for_cache,
+        });
+        line.admit(self.parallel);
+        if !ticket.ready.load(Ordering::Acquire) {
+            // A late arrival shares the first build's deadline. It must
+            // never start a fresh two-minute wait for a stalled job.
+            let mut until = wait_for_cache.then(|| {
+                cold.as_ref()
+                    .and_then(|key| line.blocked_until(key))
+                    .unwrap_or_else(|| Instant::now() + MAX_WARMUP_WAIT)
             });
             drop(line);
             let result = loop {
-                match poll(&mut fds, None) {
+                let timeout = until.map(|end| {
+                    rustix::event::Timespec::try_from(end.saturating_duration_since(Instant::now()))
+                        .expect("A two-minute deadline fits in a timespec")
+                });
+                match poll(&mut fds, timeout.as_ref()) {
                     Err(Errno::INTR) => continue,
+                    Ok(0) => {
+                        until = None;
+                        let mut line = self.line.lock().unwrap();
+                        if let Some(item) = line
+                            .waiting
+                            .iter_mut()
+                            .find(|item| Arc::ptr_eq(&item.ticket, &ticket))
+                        {
+                            item.wait_for_cache = false;
+                            line.admit(self.parallel);
+                        }
+                    }
                     result => break result,
                 }
             };
@@ -171,7 +228,7 @@ impl Queue {
                 } else {
                     // The previous worker handed the place to us at the same instant.
                     drop(line);
-                    self.release(cold, false);
+                    self.release(&ticket);
                 }
                 result?;
                 return Ok(None);
@@ -179,56 +236,70 @@ impl Queue {
         }
         Ok(Some(Permit {
             queue: self,
-            cold,
-            warm: false,
+            ticket,
             threads: (self.processors / line.running.len()).max(1),
         }))
     }
 
-    fn release(&self, cold: Option<Key>, warm: bool) {
+    fn release(&self, ticket: &Arc<Signal>) {
         let mut line = self.line.lock().unwrap();
-        let index = line.running.iter().position(|key| *key == cold).unwrap();
+        let index = line
+            .running
+            .iter()
+            .position(|job| Arc::ptr_eq(&job.ticket, ticket))
+            .unwrap();
         line.running.swap_remove(index);
-        if warm && let Some(key) = cold {
-            // A bounded hint, never a substitute for sccache checking its keys.
-            line.warm.retain(|entry| *entry != key);
-            if line.warm.len() == 512 {
-                line.warm.pop_front();
-            }
-            line.warm.push_back(key);
-        }
-        let first = line.next();
-        if let Some(next) = line.waiting.remove(first) {
-            if first > 0 {
-                line.bypasses += 1;
-            } else {
-                line.bypasses = 0;
-            }
-            line.running.push(next.cold);
-            next.ticket.wake();
-        }
+        line.admit(self.parallel);
     }
 }
 
 impl Line {
-    fn next(&self) -> usize {
-        // Never leave a place idle. When the queue is full, give a matching
-        // cold build a chance to publish while another waiting job goes ahead.
-        // Both preferences share the existing limit on passing the oldest job.
-        if self.bypasses >= 3 {
-            return 0;
-        }
-        self.waiting
+    fn blocked_until(&self, key: &Key) -> Option<Instant> {
+        let deadline = self
+            .running
             .iter()
-            .position(|job| job.interactive)
-            .or_else(|| {
-                self.waiting.iter().position(|job| {
-                    job.cold.is_none_or(|key| {
-                        !self.running.contains(&Some(key)) || self.warm.contains(&key)
-                    })
-                })
+            .filter_map(|job| {
+                key.benefits_from(job.cold.as_ref()?)
+                    .then_some(job.deadline)
             })
-            .unwrap_or(0)
+            .min()?;
+        // Once the common dependencies have been prepared, other packages
+        // using them can start together, including jobs that arrive later.
+        (!self.warm.iter().rev().any(|warm| key.benefits_from(warm))).then_some(deadline)
+    }
+
+    fn ready(&self, job: &Waiting) -> bool {
+        !job.wait_for_cache
+            || job
+                .cold
+                .as_ref()
+                .is_none_or(|key| self.blocked_until(key).is_none())
+    }
+
+    fn admit(&mut self, parallel: usize) {
+        // A publication can free many followers at once. Interactive requests
+        // may pass the oldest ready job at most three times.
+        while self.running.len() < parallel {
+            let Some(first) = self.waiting.iter().position(|job| self.ready(job)) else {
+                break;
+            };
+            let index = if self.bypasses < 3 {
+                self.waiting
+                    .iter()
+                    .position(|job| job.interactive)
+                    .unwrap_or(first)
+            } else {
+                first
+            };
+            self.bypasses = if index == first { 0 } else { self.bypasses + 1 };
+            let next = self.waiting.remove(index).unwrap();
+            next.ticket.wake();
+            self.running.push(Running {
+                cold: next.cold,
+                ticket: next.ticket,
+                deadline: Instant::now() + MAX_WARMUP_WAIT,
+            });
+        }
     }
 }
 
@@ -268,6 +339,7 @@ mod tests {
         let ticket = Arc::new(Signal::default());
         queue.line.lock().unwrap().waiting.push_back(Waiting {
             interactive,
+            wait_for_cache: !interactive && cold.is_some(),
             cold,
             ticket: ticket.clone(),
         });
@@ -275,97 +347,136 @@ mod tests {
     }
 
     #[test]
-    fn cold_duplicates_yield_only_when_another_job_is_waiting() {
-        let queue = two_places();
-        let key = Some([1; 32]);
+    fn one_warmup_releases_many_followers_before_the_real_build_finishes() {
+        let queue = Queue {
+            parallel: 4,
+            ..two_places()
+        };
+        let key = Some(Key::example(1, 1));
         let stop = Cancellation::default();
-        let first = queue.enter(false, key, &stop).unwrap().unwrap();
-        let second = queue.enter(false, None, &stop).unwrap().unwrap();
-        let duplicate = waiting(&queue, key, false);
-        let unrelated = waiting(&queue, Some([2; 32]), false);
-        drop(second);
-        assert!(unrelated.ready.load(Ordering::Acquire));
-        assert!(!duplicate.ready.load(Ordering::Acquire));
-        // Failure, cancellation or disconnect drops the permit without
-        // recording a successful publication. Its old place is usable now.
-        let later = waiting(&queue, None, false);
+        let mut leader = queue.enter(false, key.clone(), &stop).unwrap().unwrap();
+        let followers: Vec<_> = (0..32)
+            .map(|_| waiting(&queue, key.clone(), false))
+            .collect();
+        let unrelated = queue
+            .enter(false, Some(Key::example(2, 1)), &stop)
+            .unwrap()
+            .unwrap();
+        let warm = queue.enter(false, None, &stop).unwrap().unwrap();
+        assert_eq!(queue.line.lock().unwrap().running.len(), 3);
+        drop((unrelated, warm));
+        assert!(followers.iter().all(|f| !f.ready.load(Ordering::Acquire)));
+        leader.prepared(true);
+        assert!(
+            followers[..3]
+                .iter()
+                .all(|f| f.ready.load(Ordering::Acquire))
+        );
+        assert!(!followers[3].ready.load(Ordering::Acquire));
+        drop(leader);
+        assert!(followers[3].ready.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn overlapping_packages_can_start_together_after_the_common_dependencies_are_ready() {
+        let queue = Queue {
+            parallel: 3,
+            ..two_places()
+        };
+        let stop = Cancellation::default();
+        let mut leader = queue
+            .enter(false, Some(Key::example(1, 0b0011)), &stop)
+            .unwrap()
+            .unwrap();
+        leader.prepared(true);
+        let _second = queue
+            .enter(false, Some(Key::example(1, 0b0111)), &stop)
+            .unwrap()
+            .unwrap();
+        let late = waiting(&queue, Some(Key::example(1, 0b1011)), false);
+        queue.line.lock().unwrap().admit(queue.parallel);
+        assert!(late.ready.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn failure_or_disconnect_admits_a_replacement_without_marking_it_warm() {
+        let queue = two_places();
+        let key = Some(Key::example(1, 1));
+        let stop = Cancellation::default();
+        let first = queue.enter(false, key.clone(), &stop).unwrap().unwrap();
+        let second = waiting(&queue, key.clone(), false);
+        let third = waiting(&queue, key.clone(), false);
         drop(first);
-        assert!(duplicate.ready.load(Ordering::Acquire));
-        assert!(!later.ready.load(Ordering::Acquire));
+        assert!(second.ready.load(Ordering::Acquire));
+        assert!(!third.ready.load(Ordering::Acquire));
         assert!(queue.line.lock().unwrap().warm.is_empty());
+        queue.release(&second);
+        assert!(third.ready.load(Ordering::Acquire));
     }
 
     #[test]
-    fn cold_duplicates_fill_free_places_and_publication_restores_fifo() {
-        let queue = two_places();
-        let key = Some([1; 32]);
+    fn importing_an_unrelated_unit_after_failure_leaves_one_follower_to_retry() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (seed, target, file) = crate::seed::tests::partial(dir.path())?;
+        assert!(!seed.ready());
+        let queue = Queue {
+            parallel: 3,
+            ..two_places()
+        };
+        let key = Some(Key::example(1, 1));
         let stop = Cancellation::default();
-        let mut first = queue.enter(false, key, &stop).unwrap().unwrap();
-        let second = queue.enter(false, key, &stop).unwrap().unwrap();
-        let duplicate = waiting(&queue, key, false);
-        first.warm = true;
-        let later = waiting(&queue, None, false);
-        drop(first);
-        assert!(duplicate.ready.load(Ordering::Acquire));
-        assert!(!later.ready.load(Ordering::Acquire));
-        drop(second);
-        assert!(later.ready.load(Ordering::Acquire));
+        let mut leader = queue.enter(false, key.clone(), &stop)?.unwrap();
+        let first = waiting(&queue, key.clone(), false);
+        let second = waiting(&queue, key, false);
+        crate::restore_dependencies(&mut leader, Some(seed), &target, &stop);
+        assert_eq!(fs::read_to_string(file)?, "original");
+        assert!(queue.line.lock().unwrap().warm.is_empty());
+        assert!(first.ready.load(Ordering::Acquire));
+        assert!(!second.ready.load(Ordering::Acquire));
+        Ok(())
     }
 
     #[test]
-    fn cold_duplicate_never_waits_for_publication_in_an_empty_line() {
+    fn a_stalled_warmup_cannot_hold_an_open_place_past_the_deadline() {
         let queue = two_places();
-        let key = Some([1; 32]);
+        let key = Some(Key::example(1, 1));
         let stop = Cancellation::default();
-        let _leader = queue.enter(false, key, &stop).unwrap().unwrap();
-        let other = queue.enter(false, None, &stop).unwrap().unwrap();
-        let duplicate = waiting(&queue, key, false);
-        drop(other);
-        assert!(duplicate.ready.load(Ordering::Acquire));
+        let _leader = queue.enter(false, key.clone(), &stop).unwrap().unwrap();
+        queue.line.lock().unwrap().running[0].deadline = Instant::now();
+        let follower = queue.enter(false, key, &stop).unwrap();
+        assert!(follower.is_some());
     }
 
     #[test]
-    fn cold_priority_keeps_interactive_precedence_and_the_three_pass_limit() {
+    fn interactive_requests_can_pass_the_oldest_ready_job_only_three_times() {
         let queue = two_places();
-        let key = Some([1; 32]);
+        let key = Some(Key::example(1, 1));
         let stop = Cancellation::default();
-        let _leader = queue.enter(false, key, &stop).unwrap().unwrap();
+        let _leader = queue.enter(false, key.clone(), &stop).unwrap().unwrap();
         let running = queue.enter(false, None, &stop).unwrap().unwrap();
-        let oldest = waiting(&queue, key, false);
-        let warm = waiting(&queue, None, false);
-        let urgent = waiting(&queue, key, true);
-        let other = waiting(&queue, None, false);
-        let last = waiting(&queue, None, false);
+        let oldest = waiting(&queue, None, false);
+        let urgent: Vec<_> = (0..4).map(|_| waiting(&queue, key.clone(), true)).collect();
         drop(running);
-        assert!(urgent.ready.load(Ordering::Acquire));
-        queue.release(key, false);
-        assert!(warm.ready.load(Ordering::Acquire));
-        queue.release(None, false);
-        assert!(other.ready.load(Ordering::Acquire));
-        queue.release(None, false);
+        for ticket in &urgent[..3] {
+            assert!(ticket.ready.load(Ordering::Acquire));
+            assert!(!oldest.ready.load(Ordering::Acquire));
+            queue.release(ticket);
+        }
         assert!(oldest.ready.load(Ordering::Acquire));
-        assert!(!last.ready.load(Ordering::Acquire));
+        assert!(!urgent[3].ready.load(Ordering::Acquire));
     }
 
     #[test]
     fn cancellation_wakes_a_queued_job_and_releases_its_place() {
-        let dir = tempfile::tempdir().unwrap();
-        let queue = Queue::new(
-            &Config {
-                parallel: 1,
-                ..Config::default()
-            },
-            dir.path(),
-        )
-        .unwrap();
-        let key = Some([1; 32]);
+        let queue = two_places();
+        let key = Some(Key::example(1, 1));
         let first = queue
-            .enter(false, key, &Cancellation::default())
+            .enter(false, key.clone(), &Cancellation::default())
             .unwrap()
             .unwrap();
         let stop = Cancellation::default();
         std::thread::scope(|scope| {
-            let waiting = scope.spawn(|| queue.enter(true, key, &stop).unwrap().is_none());
+            let waiting = scope.spawn(|| queue.enter(false, key, &stop).unwrap().is_none());
             stop.cancel();
             assert!(waiting.join().unwrap());
         });
