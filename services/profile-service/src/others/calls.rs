@@ -254,7 +254,7 @@ pub async fn sources(service: &Arc<Service>, caller: &Caller) -> Result<Sources>
     Ok(sources)
 }
 
-/// System Properties can offer this folder again. Other programs only get the label.
+/// Doma Update can offer this folder again. Other programs only get the label.
 fn folder_name(places: &places::Places) -> String {
     local_build(places)
         .filter(|folder| Path::new(folder).is_absolute())
@@ -276,6 +276,10 @@ fn running(service: &Arc<Service>) -> Result<Sources> {
     let is_other = manifest
         .as_ref()
         .is_some_and(|manifest| is_other_code(places, manifest));
+    let folder_commit = manifest
+        .as_ref()
+        .and_then(|m| m.folder_revision.as_ref())
+        .map(|v| v.commit.clone());
     let (build, revision) = match manifest.map(|manifest| manifest.build) {
         Some(Build::Release { version }) => (Some(version), locked()),
         Some(Build::Repository { url, commit }) => {
@@ -283,7 +287,7 @@ fn running(service: &Arc<Service>) -> Result<Sources> {
             let named = named.filter(|named| names(named, &url));
             (named.or(Some(url)), Some(commit))
         }
-        Some(Build::Folder) => (Some(LOCAL.into()), None),
+        Some(Build::Folder) => (Some(LOCAL.into()), folder_commit),
         None => (named, locked()),
     };
     let build = match build {

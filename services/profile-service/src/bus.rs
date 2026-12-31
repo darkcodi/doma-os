@@ -553,6 +553,21 @@ impl Interface {
         json(others::builds_at(&self.service, &repository, &branch).await?)
     }
 
+    async fn folder_preview(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        folder: String,
+    ) -> Result<String, Error> {
+        self.confirm(
+            bus,
+            &header,
+            "read the commit history and file names of a Doma folder",
+        )
+        .await?;
+        json(others::folder_preview::preview(&self.service, folder).await?)
+    }
+
     async fn sources(
         &self,
         #[zbus(header)] header: Header<'_>,

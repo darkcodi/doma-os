@@ -426,3 +426,65 @@ async fn a_selected_server_never_falls_back_to_an_older_activation_helper() {
     assert_eq!(helper.calls(), before);
     assert_eq!(updates().await.list.len(), 1, "the owner can retry");
 }
+
+#[tokio::test]
+async fn the_folder_preview_reads_the_chosen_snapshot_without_selecting_it() {
+    use doma_bus::types::FolderPreview;
+    let computer = Computer::with(MINE).await;
+    a_doma_folder(&computer);
+    let folder = computer.home("src/doma");
+    let git = |args: &[&str]| common::git(&folder, args);
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "Installed"]);
+    let current = git(&["rev-parse", "HEAD"]);
+    let profile = computer.proxy().await;
+    let open = || async {
+        serde_json::from_str::<Opened>(&profile.open_on("", "", "~/src/doma").await.unwrap())
+            .unwrap()
+    };
+    let old = open().await;
+    let recorded = computer.outside("system/doma/snapshot.json");
+    let manifest = computer.read(&format!(
+        ".local/state/doma/snapshots/{}/snapshot.json",
+        common::id(&old.snapshot)
+    ));
+    std::fs::write(&recorded, &manifest).unwrap();
+    let running: Sources = serde_json::from_str(&profile.sources().await.unwrap()).unwrap();
+    assert_eq!(running.build_revision.as_deref(), Some(current.as_str()));
+    let local = computer.read(".local/state/doma/local.toml");
+    computer.write("src/doma/flake.nix", "# Changed");
+    git(&["commit", "-qam", "New version"]);
+    let latest = git(&["rev-parse", "HEAD"]);
+    std::fs::remove_file(folder.join("flake.lock")).unwrap();
+    let next = open().await;
+    computer.write(
+        "src/doma/flake.lock",
+        r#"{"nodes":{"root":{}},"root":"root","version":7}"#,
+    );
+    let (prompt, _present) = Prompt::on(&computer, "no").await;
+    assert!(profile.folder_preview(&next.snapshot).await.is_err());
+    *prompt.answer.lock().unwrap() = "yes";
+    let preview = async |name: String| {
+        let answer = profile.folder_preview(&name).await.unwrap();
+        serde_json::from_str::<FolderPreview>(&answer).unwrap()
+    };
+    let shown = preview(next.snapshot).await;
+    assert_eq!(shown.current.as_deref(), Some(current.as_str()));
+    assert_eq!(shown.latest, Some(latest));
+    assert_eq!(shown.behind, Some(1));
+    assert_eq!(shown.commits[0].title, "New version");
+    assert_eq!(shown.files, ["flake.lock", "flake.nix"]);
+    assert_eq!(shown.current_edits, Some(false));
+    assert_eq!(shown.edits, Some(true));
+    // Without a recorded base there is no honest count, but a file comparison still works.
+    let mut legacy: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    legacy.as_object_mut().unwrap().remove("folder-revision");
+    std::fs::write(recorded, legacy.to_string()).unwrap();
+    let shown = preview("~/src/doma".into()).await;
+    assert!(shown.current.is_none() && shown.behind.is_none());
+    assert_eq!(shown.files, ["flake.nix"]);
+    assert_eq!(shown.edits, Some(false));
+    assert_eq!(computer.read(".local/state/doma/local.toml"), local);
+    assert_eq!(computer.doma_toml(), MINE);
+}
