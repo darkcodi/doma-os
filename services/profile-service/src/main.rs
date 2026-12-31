@@ -137,6 +137,9 @@ fn serve(line: Line) -> Result<()> {
         let emitter = zbus::object_server::SignalEmitter::new(&bus, name.path)?.into_owned();
         tokio::spawn(speak(Arc::clone(&service), emitter, news));
         tokio::spawn(folders::follow(Arc::clone(&service)));
+        tokio::spawn(doma_profile_service::first_start::follow(Arc::clone(
+            &service,
+        )));
         tokio::spawn(doma_profile_service::printers::follow(Arc::clone(&service)));
         let settling = Arc::clone(&service);
         tokio::spawn(async move {

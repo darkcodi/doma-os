@@ -1,7 +1,7 @@
-# This session has no build service manager. Exercise the initial disabled
-# state here. The window harness connects to a private server with a real code.
+# This session has no build service manager, so only what comes before a server is here. The window harness connects to a
+# private server with a real code.
 schema = 1
-title = "Control Panel opens Build server with local and remote builds turned off"
+title = "Control Panel opens Build server, and setting it up asks where before anything starts"
 fixture = "studio"
 
 [[step]]
@@ -15,12 +15,20 @@ target = { id = "settings.item.build-server" }
 
 [[step]]
 do = "wait"
-target = { id = "builds.master" }
+target = { id = "builds.set-up" }
 until = { disabled = false }
 timeout-ms = 20000
 
+[[step]]
+do = "click"
+target = { id = "builds.set-up" }
+
 [[expect]]
 do = "wait"
-target = { id = "builds.add-server" }
+target = { id = "builds.wizard.next" }
 until = { disabled = true }
 timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+changed = []

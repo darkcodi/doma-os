@@ -40,6 +40,7 @@ impl Git {
 /// Each name is valid only between the move that introduced it and the next
 /// move. An in-place replacement keeps the history. Reusing a free name starts
 /// a different history, even if a computer with that name existed earlier.
+/// A merge introduces a name only when none of its parents has it.
 #[derive(Default)]
 pub(crate) struct Period {
     pub prefix: String,
@@ -49,73 +50,113 @@ pub(crate) struct Period {
 
 impl Git {
     pub(crate) fn lineage(&self) -> Result<Vec<Period>> {
+        let mut result: Vec<Period> = Vec::new();
+        let mut name = self.prefix.clone();
+        while let Some(prefix) = name.take() {
+            let from = result.last().map(|later| later.before.as_slice());
+            if let Some((period, old)) = self.period(prefix, from)? {
+                result.push(period);
+                name = old;
+            }
+        }
+        Ok(result)
+    }
+
+    /// The last time that this name was introduced before these commits, or before now, and the name that the computer
+    /// had until then.
+    fn period(
+        &self,
+        prefix: String,
+        from: Option<&[crate::tree::Id]>,
+    ) -> Result<Option<(Period, Option<String>)>> {
         use crate::tree::Id;
-        let Some(prefix) = &self.prefix else {
-            return Ok(Vec::new());
-        };
+        let path = format!("{prefix}installation");
         let list = self
             .call("follow this computer's names")
             .args([
                 "log",
-                "--follow",
+                // Never a parent before its child, whatever the clocks of the computers said.
+                "--date-order",
+                "--full-history",
+                // Only commits that touch this file, but with all of their files, to see where it came from.
+                "--full-diff",
                 "--find-renames=100%",
-                "--format=%P",
+                "--find-copies-harder",
+                // The first commit of all has something to say, and a merge as often as it has parents that it differs from.
+                "--root",
+                "--diff-merges=separate",
+                "--format=%H %P",
                 "--raw",
                 "--no-abbrev",
                 "-z",
-                "HEAD",
-                "--",
             ])
-            .arg(format!("{prefix}installation"))
+            .args(from.is_none().then_some("HEAD"))
+            .args(from.unwrap_or_default().iter().map(Id::as_str))
+            .args(["--", &path])
             .run()?;
-        let mut fields = list.stdout.split(|&b| b == 0);
         let mut period = Period {
-            prefix: prefix.clone(),
+            prefix,
             ..Period::default()
         };
-        let mut result = Vec::new();
-        while let Some(parents) = fields.next() {
-            let Some(raw) = fields.next() else { break };
-            let raw = std::str::from_utf8(raw).map_err(|_| Error::Replaced)?;
-            let mut data = raw.split_whitespace().skip(3);
+        let text = |bytes| std::str::from_utf8(bytes).map_err(|_| Error::Replaced);
+        let (mut commit, mut parents) = ("", Vec::new());
+        // How the file came here, compared with each parent.
+        let mut ways = Vec::new();
+        let mut fields = list.stdout.split(|&b| b == 0);
+        while let Some(field) = fields.next() {
+            let field = text(field)?.trim_start();
+            let Some(raw) = field.strip_prefix(':') else {
+                if field != commit {
+                    commit = field;
+                    parents = field.split(' ').skip(1).filter_map(Id::new).collect();
+                    ways.clear();
+                }
+                continue;
+            };
+            let mut data = raw.split(' ').skip(3);
             let marker = data.next().and_then(Id::new).ok_or(Error::Replaced)?;
             let status = data.next().ok_or(Error::Replaced)?;
-            let first = fields.next().ok_or(Error::Replaced)?;
-            let path = if status == "R100" {
-                fields.next().ok_or(Error::Replaced)?
-            } else {
-                first
+            let old = fields.next().ok_or(Error::Replaced)?;
+            let new = match status.starts_with(['R', 'C']) {
+                true => fields.next().ok_or(Error::Replaced)?,
+                false => old,
             };
-            if path != format!("{}installation", period.prefix).as_bytes() {
+            // Whoever had the name has left it. A merge may only have dropped what one of its sides brought along.
+            let gone = old == path.as_bytes() && status.starts_with(['D', 'R']);
+            if gone && parents.len() < 2 {
                 return Err(Error::Replaced);
             }
+            if gone || new != path.as_bytes() {
+                continue;
+            }
+            ways.push((status, old));
+            // A merge that has the file from one of its parents changes nothing.
+            if ways.len() < parents.len() {
+                continue;
+            }
             period.markers.insert(marker);
-            match status {
-                "M" => continue,
-                "A" | "R100" => {}
-                _ => return Err(Error::Replaced),
+            if ways.iter().any(|(status, _)| *status == "M") {
+                continue;
             }
-            period.before = std::str::from_utf8(parents)
-                .map_err(|_| Error::Replaced)?
-                .split_whitespace()
-                .filter_map(Id::new)
-                .collect();
-            result.push(period);
-            if status == "A" {
-                return Ok(result);
+            if ways.iter().any(|(way, _)| !matches!(*way, "A" | "R100")) {
+                return Err(Error::Replaced);
             }
-            let old = std::str::from_utf8(first)
-                .ok()
-                .and_then(|s| s.strip_prefix("hosts/"))
-                .and_then(|s| s.strip_suffix("/installation"))
-                .ok_or(Error::Replaced)?;
-            doma_profile::check_computer_name(old).map_err(|_| Error::Replaced)?;
-            period = Period {
-                prefix: format!("hosts/{old}/"),
-                ..Period::default()
-            };
+            let moved = ways.iter().find(|(status, _)| *status == "R100");
+            let old = moved
+                .map(|(_, old)| {
+                    let old = text(old)?
+                        .strip_prefix("hosts/")
+                        .and_then(|s| s.strip_suffix("/installation"))
+                        .ok_or(Error::Replaced)?;
+                    doma_profile::check_computer_name(old).map_err(|_| Error::Replaced)?;
+                    Ok(format!("hosts/{old}/"))
+                })
+                .transpose()?;
+            period.before = parents;
+            return Ok(Some((period, old)));
         }
-        Ok(result)
+        // Every file has a commit that added it, so this computer was never committed.
+        Ok(None)
     }
 }
 

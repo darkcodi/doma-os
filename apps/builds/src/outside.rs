@@ -3,9 +3,11 @@
 //! File notifications are coalesced while the worker is busy. There is no clock
 //! running in the background, even with the Output page open.
 
-use crate::{Message, News};
+use crate::{Hands, Message, News};
 use anyhow::{Context, Result};
-use doma_build_server::{Record, Server, Settings, State, ToolProject, ToolSettings};
+use doma_build_server::{
+    Record, Server, Settings, StartCancelled, State, ToolProject, ToolSettings, Wait,
+};
 use doma_toolkit::{Cx, Sender, Words};
 use notify::event::{AccessKind, AccessMode, EventKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -17,6 +19,7 @@ use std::sync::{Arc, Mutex};
 pub(crate) struct Changes {
     pub all: bool,
     pub settings: bool,
+    pub wait: bool,
     pub catalog: bool,
     pub jobs: BTreeSet<String>,
     pub logs: BTreeSet<String>,
@@ -24,7 +27,9 @@ pub(crate) struct Changes {
 
 impl Changes {
     pub fn empty(&self) -> bool {
-        !self.all && !self.settings && !self.catalog && self.jobs.is_empty() && self.logs.is_empty()
+        !(self.all || self.settings || self.wait || self.catalog)
+            && self.jobs.is_empty()
+            && self.logs.is_empty()
     }
 }
 
@@ -74,7 +79,15 @@ impl Pending {
                         EventKind::Access(AccessKind::Close(AccessMode::Write))
                     );
                     for file in event.paths {
-                        if event.kind.is_access() && !(closed && file.parent() == Some(&markers)) {
+                        // As long as somebody waits, the profile service holds this one. The kernel closes it even after a crash.
+                        let held = file.file_name().is_some_and(|name| name == "wait.lock");
+                        if event.kind.is_access()
+                            && !(closed && (held || file.parent() == Some(&markers)))
+                        {
+                            continue;
+                        }
+                        if held || file.file_name().is_some_and(|name| name == "wait.json") {
+                            changes.wait = true;
                             continue;
                         }
                         if file.parent() == Some(&projects)
@@ -135,6 +148,7 @@ pub(crate) struct Updates {
     pub all: bool,
     pub settings: Option<(Settings, Result<Option<Server>, String>)>,
     pub preferred_remote: Option<std::net::SocketAddr>,
+    pub wait: Option<Option<Wait>>,
     pub catalog: Option<(Vec<ToolProject>, ToolSettings)>,
     pub jobs: Vec<(String, Option<Record>)>,
     pub log: Option<(String, Words)>,
@@ -148,6 +162,9 @@ impl Updates {
         };
         if changes.catalog {
             updates.catalog = Some((state.tool_projects()?, state.tool_settings()?));
+        }
+        if changes.wait || changes.settings || changes.all {
+            updates.wait = Some(state.wait());
         }
         if changes.settings || changes.all {
             updates.settings = Some((state.settings()?, state.remote().map_err(|e| e.to_string())));
@@ -230,6 +247,7 @@ impl Reader {
         if !changes.all
             && !changes.catalog
             && !changes.settings
+            && !changes.wait
             && changes.jobs.is_empty()
             && !output.is_some_and(|id| changes.logs.contains(id))
         {
@@ -252,36 +270,38 @@ pub(crate) enum Action {
     Apply(Settings),
     Tools(ToolSettings),
     Connect(String, String),
-    Disconnect,
     Code,
     Cancel(String),
 }
 
 pub(crate) enum Done {
-    Applied(Settings),
+    /// What Cargo goes by now, and what is still on its way.
+    Applied(Settings, Option<Wait>),
     Tools(ToolSettings),
     Connected(Server),
-    Disconnected,
     Code(String),
     Cancelled,
 }
 
 impl Action {
-    pub fn execute(self, state: &State, set: fn(&State, &Settings) -> Result<()>) -> Result<Done> {
+    pub fn execute(self, state: &State, hands: Hands) -> Result<Done> {
         match self {
             Self::Tools(tools) => {
                 state.save_tool_settings(&tools)?;
                 Ok(Done::Tools(tools))
             }
             Self::Apply(settings) => {
-                set(state, &settings)?;
-                Ok(Done::Applied(settings))
+                let result = (hands.set)(state, &settings);
+                let wait = state.wait();
+                match result {
+                    // General says why the server didn't start, and somebody who stopped it knows that.
+                    Err(_) if settings.serving() && matches!(wait, Some(Wait::Failed(_))) => {}
+                    Err(error) if error.is::<StartCancelled>() => {}
+                    result => result?,
+                }
+                Ok(Done::Applied(state.settings_in_use()?, wait))
             }
-            Self::Connect(ip, code) => state.connect(&ip, Some(&code)).map(Done::Connected),
-            Self::Disconnect => {
-                state.disconnect()?;
-                Ok(Done::Disconnected)
-            }
+            Self::Connect(ip, code) => state.connect_alone(&ip, Some(&code)).map(Done::Connected),
             Self::Code => state.pairing_code().map(Done::Code),
             Self::Cancel(id) => {
                 state.cancel(&id)?;

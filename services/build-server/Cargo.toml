@@ -21,6 +21,7 @@ path = "src/bin/doma-cargo.rs"
 
 [dependencies]
 anyhow.workspace = true
+doma-activation-helper = { path = "../activation-helper" }
 doma-build-engine = { path = "../../crates/build-engine" }
 doma-profile.workspace = true
 doma-bus.workspace = true

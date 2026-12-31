@@ -1,6 +1,6 @@
 //! Exercise the property sheet against the server's actual per-project files.
 
-use super::{catalog, open, private, screenshot};
+use super::{catalog, local, open, private, screenshot};
 use doma_build_server::{Backend, Linker, ToolPackage, ToolProject};
 
 fn project() -> ToolProject {
@@ -55,6 +55,7 @@ fn pick_a_dependency_by_version_change_it_and_remove_the_override() {
         .packages
         .insert(p.packages[3].id.clone(), Backend::Llvm);
     state.save_tool_settings(&saved).unwrap();
+    local(&state);
     let mut app = open(&state, &["--settings"]);
     app.click("builds.properties.1");
     assert!(app.node("tools.add").disabled);
@@ -130,6 +131,7 @@ fn changing_a_project_and_package_preserves_the_other_scopes_and_manifest() {
     catalog(&state, &p);
     let file = dir.path().join("Cargo.toml");
     std::fs::write(&file, "[workspace]").unwrap();
+    local(&state);
     let mut app = open(&state, &["--settings"]);
     app.click("builds.properties.1");
     app.click("tools.linker");

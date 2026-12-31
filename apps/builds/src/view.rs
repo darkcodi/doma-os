@@ -98,7 +98,7 @@ pub(crate) fn main(app: &Monitor, cx: &ViewCx) -> View {
     if app.records.is_empty() {
         let blank = if !app.ready {
             empty("builds.empty", "Opening build history…", "")
-        } else if app.options.host.enabled {
+        } else if app.options.runs.in_use() {
             empty(
                 "builds.empty",
                 "No builds yet",
@@ -109,7 +109,7 @@ pub(crate) fn main(app: &Monitor, cx: &ViewCx) -> View {
                 spacer().grow(),
                 icon("builds",32.0),
                 text("Build Rust projects").strong(),
-                paragraph("Enable Build server to follow builds and tests on this computer or on a remote server.").text_center().max_width(s.server[0]),
+                paragraph("Set up a build server to follow builds and tests on this computer or on a remote one.").text_center().max_width(s.server[0]),
                 button("builds.setup","Build server…").first_focus(),
                 spacer().grow(),
             ];
