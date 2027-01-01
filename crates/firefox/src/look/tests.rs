@@ -943,6 +943,43 @@ mod wishes {
         desk.assert_everywhere(&Key::DefaultEngine, None);
     }
 
+    /// Doma has put an engine of the owner's own into it, and Firefox has added its own ones without a place.
+    #[test]
+    fn a_new_firefox_gets_the_whole_order() {
+        let mut desk = Desk::settled();
+        let list = |ids: &[&str]| Value::List(ids.iter().map(ToString::to_string).collect());
+        let own = "ac5a02f3-7d0e-4a3b-9a58-0d4b9b1c2d3e";
+        let docs = Value::Engine(Engine {
+            own: Some(OwnEngine {
+                name: "Docs".into(),
+                url: "https://docs.example/?q={searchTerms}".into(),
+                suggestions: None,
+            }),
+            ..Engine::default()
+        });
+        let mine = Key::Engine(own.into());
+        let all = list(&["google", "ddg", own]);
+        desk.firefox.click(mine.clone(), docs.clone());
+        desk.firefox.click(Key::EngineOrder, all.clone());
+        desk.look();
+        let mut new = desk::Firefox::new();
+        new.folder = "new.default".into();
+        new.facts.engines.clear();
+        new.settings.insert(mine, docs);
+        new.settings.insert(Key::EngineOrder, list(&[own]));
+        desk.edit(&[(Key::DefaultEngine, text("ddg"))]);
+        desk.trusts();
+        desk.firefox = new;
+        assert_eq!(desk.look().says, []);
+        desk.firefox.start();
+        desk.firefox.settings.insert(Key::EngineOrder, list(&[own]));
+        desk.firefox.facts.engines = ["google", "ddg"].map(String::from).into();
+        desk.firefox.quit();
+        desk.look();
+        assert_eq!(desk.firefox.settings.get(&Key::EngineOrder), Some(&all));
+        desk.assert_quiet();
+    }
+
     #[test]
     fn a_firefox_with_fewer_engines_has_not_changed_their_order() {
         let mut desk = known();

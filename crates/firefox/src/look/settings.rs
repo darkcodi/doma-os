@@ -817,7 +817,9 @@ fn engines(
         && have.get(&Key::DefaultEngine) != agreed.get(&Key::DefaultEngine)
         && !brings(id)
     {
-        if is_known {
+        // One that was never open doesn't say yet which ones it brings.
+        let says_which = own(agreed, id) || !now.facts.engines.is_empty();
+        if is_known && says_which {
             let engine = match agreed.get(&Key::Engine(id.clone())) {
                 Some(Value::Engine(engine)) => Some(engine),
                 _ => None,
@@ -846,7 +848,9 @@ fn engines(
         Some(Value::List(has)) => has.as_slice(),
         _ => &[],
     };
-    if order.is_empty() || !has.is_empty() && is_same_order(&order, has) {
+    // A new Firefox gives a place only to what somebody has put there, and everything without one comes behind it.
+    let is_whole = order.iter().all(|id| has.contains(id));
+    if order.is_empty() || is_whole && is_same_order(&order, has) {
         put(whole, &Key::EngineOrder, have.get(&Key::EngineOrder));
         return;
     }
