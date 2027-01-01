@@ -36,6 +36,31 @@ fn add(folder: &str) -> Step {
 }
 
 #[tokio::test]
+async fn the_shell_can_wait_for_gh_but_cannot_allow_it() {
+    let (_computer, files) = computer().await;
+    let guard = files.proxy().inner();
+    let gh = "/nix/store/01234567890123456789012345678901-gh-2.108.0/bin/.gh-wrapped";
+    files
+        .change(&Step::Refuse {
+            thing: "github-token".into(),
+            program: "gh:bin/gh".into(),
+        })
+        .await
+        .unwrap();
+    assert!(!guard.call::<_, _, bool>("WaitForGh", &gh).await.unwrap());
+    files
+        .change(&Step::Open {
+            thing: "github-token".into(),
+        })
+        .await
+        .unwrap();
+    assert!(guard.call::<_, _, bool>("WaitForGh", &gh).await.unwrap());
+    for other in ["/tmp/gh", "/etc/passwd", &"x".repeat(5000)] {
+        assert!(!guard.call::<_, _, bool>("WaitForGh", &other).await.unwrap());
+    }
+}
+
+#[tokio::test]
 async fn asking_whether_this_program_is_ready_grants_nothing() {
     let (_computer, files) = computer().await;
     let guard = files.proxy();

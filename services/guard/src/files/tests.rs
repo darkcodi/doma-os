@@ -740,6 +740,58 @@ async fn a_refusal_becomes_a_line_and_a_balloon() {
     );
 }
 
+/// A development shell can start gh as soon as Nix lets go of the package. The wrapper
+/// has to wait for the real program, including when it is hidden behind a shell script.
+#[tokio::test]
+async fn gh_waits_for_its_first_download_to_reach_the_kernel() {
+    let tried = Tried::new(&[".config/gh"]).await;
+    let files = &tried.files;
+    let store = tried.computer.folder.path().join("store");
+    let token = tried.number(".config/gh").unwrap();
+    for (package, bin) in [("gh-2.108.0", "bin/.gh-wrapped"), ("gh-2.109.0", "bin/gh")] {
+        let name = tried.computer.has(package, From::Cache, &[bin], &[]);
+        let path = format!("/nix/store/{name}/{bin}");
+        let lock = store.join(format!("{name}.lock"));
+        fs::write(&lock, []).unwrap();
+        let mut wait = std::pin::pin!(files.wait_for_gh(&path));
+        assert!(futures_util::FutureExt::now_or_never(&mut wait).is_none());
+        fs::remove_file(lock).unwrap();
+        assert!(wait.await);
+        assert!(
+            tried
+                .seen()
+                .allowed
+                .contains(&(store.join(name).join(bin), token))
+        );
+    }
+}
+
+#[tokio::test]
+async fn waiting_for_gh_cant_allow_a_program() {
+    let tried = Tried::new(&[".config/gh"]).await;
+    let files = &tried.files;
+    let name = tried.computer.has("gh-2", From::Added, &["bin/gh"], &[]);
+    let gh = format!("/nix/store/{name}/bin/gh");
+    assert!(!files.wait_for_gh("/tmp/gh").await);
+    assert!(!files.wait_for_gh(&format!("{gh}/extra")).await);
+    let mut wait = std::pin::pin!(files.wait_for_gh(&gh));
+    assert!(futures_util::FutureExt::now_or_never(&mut wait).is_none());
+    files.world().all_anew = true;
+    files.find_programs().await;
+    files.refresh().await;
+    assert!(futures_util::FutureExt::now_or_never(&mut wait).is_none());
+    assert!(tried.programs(".config/gh").is_empty());
+    assert!(
+        files
+            .apply(&[Step::Refuse {
+                thing: "github-token".into(),
+                program: "gh:bin/gh".into(),
+            }])
+            .await
+    );
+    assert!(!wait.await);
+}
+
 /// During a switch neither finding the program nor telling just the new kernel protection suffices.
 #[tokio::test]
 async fn the_helper_waits_until_the_kernel_knows_this_build() {

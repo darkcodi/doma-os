@@ -114,6 +114,8 @@ pub struct Files {
     /// Folders that somebody still waits for, because their drive doesn't answer.
     stuck: Arc<Mutex<HashSet<String>>>,
     pub(crate) slow: Arc<Semaphore>,
+    /// Waiting for a package must never use up the places for checking a refusal.
+    waiting_for_gh: Semaphore,
     pub(crate) wakes: Wakes,
 }
 
@@ -124,6 +126,10 @@ pub struct Wakes {
     pub places: Notify,
     /// There could be new programs.
     pub programs: Notify,
+    /// A new gh can already be asking for its token.
+    pub urgent: Notify,
+    /// A new list has reached the kernel. All waiting launches may check again.
+    pub registered: Notify,
     /// For the signal `files_changed`.
     pub changed: Notify,
     /// For the signal `refused_something`.
@@ -541,6 +547,7 @@ impl Files {
             turn: tokio::sync::Mutex::new(()),
             stuck: Arc::default(),
             slow: Arc::new(Semaphore::new(AT_ONCE)),
+            waiting_for_gh: Semaphore::new(AT_ONCE),
             wakes: Wakes::default(),
         }
     }
@@ -1200,6 +1207,7 @@ impl Files {
             });
         }
         if is_new {
+            self.wakes.registered.notify_waiters();
             self.wakes.changed.notify_one();
         }
     }

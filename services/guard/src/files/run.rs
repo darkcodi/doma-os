@@ -94,8 +94,14 @@ pub async fn begin(
 
 async fn looks_for_programs(files: Arc<Files>) {
     loop {
-        files.wakes.programs.notified().await;
-        tokio::time::sleep(SETTLES).await;
+        // A package that Nix has just finished can arrive in the middle of a batch.
+        tokio::select! {
+            () = files.wakes.urgent.notified() => {}
+            () = async {
+                files.wakes.programs.notified().await;
+                tokio::time::sleep(SETTLES).await;
+            } => {}
+        }
         files.find_programs().await;
         files.refresh().await;
     }
@@ -240,7 +246,8 @@ fn watching(folders: &[&Path], flags: inotify::WatchFlags) -> std::io::Result<Ow
 fn watch_the_store(files: &Arc<Files>) {
     let own = files.clone();
     let flags = inotify::WatchFlags::DELETE | inotify::WatchFlags::MOVED_TO;
-    match watching(&["/nix/store".as_ref()], flags) {
+    let store = files.store.at(Path::new("/nix/store"));
+    match watching(&[&store], flags) {
         Ok(watch) => each_time("new packages", watch, Interest::READABLE, move |watch| {
             let new: BTreeSet<String> = names(watch)
                 .into_iter()
@@ -257,10 +264,12 @@ fn watch_the_store(files: &Arc<Files>) {
             let known = own.store.packages();
             let mut world = own.world();
             let wanted = world.wanted().programs;
+            let mut urgent = false;
             let matters = |name: &String| {
                 let path = Path::new("/nix/store").join(name).join("x");
                 let found = doma_guard::files::InStore::of(&path);
                 found.is_some_and(|found| {
+                    urgent |= found.package == "gh";
                     known.contains(&found.package)
                         || wanted
                             .iter()
@@ -270,7 +279,11 @@ fn watch_the_store(files: &Arc<Files>) {
             let before = world.new.len();
             world.new.extend(new.into_iter().filter(matters));
             if world.new.len() != before {
-                own.wakes.programs.notify_one();
+                if urgent {
+                    own.wakes.urgent.notify_one();
+                } else {
+                    own.wakes.programs.notify_one();
+                }
             }
         }),
         Err(error) => tracing::error!("Nobody notices new packages: {error}"),

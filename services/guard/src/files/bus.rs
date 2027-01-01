@@ -6,13 +6,14 @@ use super::{Files, No};
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
 use doma_guard::clean;
-use doma_guard::files::{InProfile, InRoom, Include, Step, Thing};
+use doma_guard::files::{InProfile, InRoom, InStore, Include, Step, Thing};
 use doma_guard::proof::{Bus, Connection};
 use doma_protected::Reach;
 use doma_who::Chain;
 use std::os::fd::AsFd;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use zbus::message::Header;
 use zbus::names::BusName;
 use zbus::object_server::SignalEmitter;
@@ -129,6 +130,39 @@ impl Interface {
     }
 }
 
+impl Files {
+    /// Nix can start gh before the guard has heard that the download is done. This waits only for the
+    /// normal store watcher. The supplied name is never opened, sent to Nix or added to any list.
+    pub(super) async fn wait_for_gh(&self, program: &str) -> bool {
+        const TOKEN: &str = "github-token";
+        let file = Path::new(program);
+        let Some(found) = InStore::of(file).filter(|p| p.package == "gh" && p.file == "bin/gh")
+        else {
+            return false;
+        };
+        let path = self.store.at(file);
+        let Ok(_place) = self.waiting_for_gh.try_acquire() else {
+            return false;
+        };
+        let wait = async {
+            loop {
+                let changed = self.wakes.registered.notified();
+                if self.program_ready(TOKEN, &path) {
+                    return true;
+                }
+                let listed = self.world().kept.rules.programs(TOKEN);
+                if !listed.iter().any(|line| line.fits(&found)) {
+                    return false;
+                }
+                changed.await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), wait)
+            .await
+            .unwrap_or(false)
+    }
+}
+
 #[zbus::interface(name = "os.doma.GuardFiles1")]
 impl Interface {
     async fn state(
@@ -155,6 +189,20 @@ impl Interface {
                 Error::Unavailable("The program that asks can't be found.".into())
             })?;
         Ok(self.files.program_ready(usual.id, file))
+    }
+
+    /// Called by the development shell, before exec. Only the kernel decides who may read the token.
+    async fn wait_for_gh(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        program: &str,
+    ) -> Result<bool, Error> {
+        self.is_owner(bus, &header).await?;
+        if program.len() > 300 {
+            return Ok(false);
+        }
+        Ok(self.files.wait_for_gh(program).await)
     }
 
     async fn change(
