@@ -310,6 +310,8 @@ Drag a shortcut to move it. A line shows where it will go. Its right-click menu 
 
 **Balloons.** A notification, of Doma or of any other app, is a pale yellow balloon above the tray. There is one at a time, and the next one follows. That there are changes to commit is said once, and then the number in the tray is enough.
 
+A balloon from another app starts with the app’s name and its icon if Doma knows it. For a message from Marina in Telegram, the first line shows the paper plane and **Telegram**. Marina’s picture and name go below, above her message. For an app in a room, Doma uses the room to identify the app. The app can supply a picture for the message, but it cannot choose another app’s name or icon for the first line.
+
 **Notification Center.** The bell stays beside the clock on every display. With nothing unread it is silver with a grey badge showing **0**. Otherwise it is gold with a red badge. Like Telegram’s, the badge shows the full unread count at the lower right, even above 99.
 
 The list includes the balloon on screen, those still to come and the last 100 notifications, newest first. Scroll for older messages. Unread titles are bold. Opening or closing the list leaves them alone.

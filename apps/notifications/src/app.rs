@@ -88,6 +88,9 @@ impl Notifications {
         let mut before = std::mem::take(&mut self.sent);
         let mut files = Vec::new();
         if let Some(notice) = &self.desk.shown {
+            if let Some(Icon::File(path)) = &notice.app_icon {
+                files.push(path.clone());
+            }
             match &notice.picture {
                 Drawing::Icon(Icon::File(path)) => files.push(path.clone()),
                 Drawing::Icon(Icon::Look(_)) => {}
@@ -162,13 +165,22 @@ impl App for Notifications {
         let Some(notice) = self.find(window) else {
             return View::new();
         };
-        let (picture, name) = match &notice.picture {
-            Drawing::Icon(Icon::File(path)) => (self.pictures.get(path), "app"),
-            Drawing::Icon(Icon::Look(name)) => (None, name.as_str()),
-            Drawing::Pixels(_) => (
-                self.sent.get(&notice.id).map(|(_, ready)| ready.clone()),
-                "app",
-            ),
+        let size = cx.look().size.icon_small;
+        let pixels = |picture| image(picture, Fit::Whole).size(size, size);
+        let draw = |name: &Icon| match name {
+            Icon::Look(name) => Some(icon(name.as_str(), size)),
+            Icon::File(path) => self.pictures.get(path).map(pixels),
+        };
+        let app_icon = notice.app_icon.as_ref().and_then(draw);
+        // Some apps include their own icon in the message. Show that just once.
+        let picture = match &notice.picture {
+            Drawing::Icon(Icon::Look(name)) if name == "app" => None,
+            Drawing::Icon(name) if Some(name) == notice.app_icon.as_ref() => None,
+            Drawing::Icon(name) => draw(name),
+            Drawing::Pixels(_) => self
+                .sent
+                .get(&notice.id)
+                .map(|(_, ready)| pixels(ready.clone())),
         };
         let Some(text_height) = self.measured.get(&notice.id).cloned() else {
             return View::new();
@@ -179,7 +191,7 @@ impl App for Notifications {
             false => text_height,
         };
         let fold = self.folds.get(&notice.id).copied().unwrap_or_default();
-        view::notice(notice, picture, name, text_height, fold, cx)
+        view::notice(notice, app_icon, picture, text_height, fold, cx)
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {

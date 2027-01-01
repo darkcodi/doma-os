@@ -165,8 +165,9 @@ pub async fn follow(
             Some(_) = next(&mut menu) => read_menu = true,
             Some((what, answer)) = asked.recv() => {
                 let path = menu.as_ref().map(|(path, _)| path);
+                let opens = what == ItemUse::MenuOpens;
                 let result = remote.act(what, path, &empty).await;
-                if what == ItemUse::MenuOpens && result.is_ok() && path.is_some() {
+                if opens && result.is_ok() && path.is_some() {
                     // It may be another menu since it was told that it opens.
                     read_menu = true;
                     not_before = Instant::now();
@@ -385,7 +386,18 @@ impl Remote {
         // The place on the screen is a hint for apps that open a window there, and nobody on Wayland can say it.
         let nowhere = (0, 0);
         match what {
-            ItemUse::Activate => self.call(path, ITEM, "Activate", &nowhere).await.map(drop),
+            ItemUse::Activate(token) => {
+                // Qt uses the token when the app brings its window to the front. Send both messages
+                // in order on the same connection. An app without the extension still gets the click.
+                if !token.is_empty()
+                    && let Ok(item) =
+                        zbus::Proxy::new(&self.connection, self.address.owner.as_str(), path, ITEM)
+                            .await
+                {
+                    let _ = item.call_noreply("ProvideXdgActivationToken", &token).await;
+                }
+                self.call(path, ITEM, "Activate", &nowhere).await.map(drop)
+            }
             ItemUse::Secondary => self
                 .call(path, ITEM, "SecondaryActivate", &nowhere)
                 .await

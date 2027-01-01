@@ -59,6 +59,8 @@ const SAME_CLICK: Duration = Duration::from_millis(400);
 
 pub enum Msg {
     News(News),
+    /// A tray click, with the token for that click and the original address of the icon.
+    ActivateItem(String, String),
     /// Icon files that were read.
     Read(Vec<(PathBuf, Option<Picture>)>),
     /// It has shown long enough what keys have done, since one was pressed this many times.
@@ -719,7 +721,7 @@ impl Bar {
                     } else if let Some(window) = self.model.window_of(id) {
                         self.act(Act::Line(window), cx);
                     } else if let Some(Which::Item(key)) = self.model.menu_of(id) {
-                        self.act(Act::Item(key, ItemUse::Activate), cx);
+                        cx.activation_token(move |token| Msg::ActivateItem(key, token));
                     }
                     self.model.let_go();
                 }
@@ -1148,6 +1150,7 @@ impl App for Bar {
     fn message(&mut self, message: Msg, cx: &mut Cx<Msg>) {
         match message {
             Msg::News(news) => self.hear(news, cx),
+            Msg::ActivateItem(key, token) => self.act(Act::Item(key, ItemUse::Activate(token)), cx),
             Msg::Read(read) => self.pictures.learn(read),
             Msg::Shown(moved) if moved == self.moved => self.level = None,
             Msg::Shown(_) => {}

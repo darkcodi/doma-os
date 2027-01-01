@@ -12,6 +12,7 @@ use doma_notifications::model::Saved;
 use doma_notifications::refused::Guard;
 use doma_notifications::service::{Apps, StartError};
 use doma_taskbar::installed::Places;
+use doma_taskbar::model::apps::Icon;
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -192,6 +193,7 @@ async fn an_app_hears_what_the_owner_does() {
         (id, "Hello", "Example")
     );
     assert!(notice.text[0].bold);
+    assert_eq!(notice.app_icon, None);
     assert_eq!(notice.buttons.len(), 1);
     assert!(matches!(
         notice.picture,
@@ -221,6 +223,41 @@ async fn an_app_hears_what_the_owner_does() {
         other.hears().await,
         heard("NotificationClosed", &format!("{id} 2"))
     );
+}
+
+#[tokio::test]
+async fn a_contact_picture_keeps_the_icon_and_name_of_the_sending_room() {
+    let bus = Bus::start();
+    let apps = Apps::default().with_rooms(|_| Some("org.telegram.desktop".into()));
+    let mut desk = Desk::with(&bus, desk::IDLE, Saved::default(), apps).await;
+    let app = App::start(&bus).await;
+    let hints = [
+        ("desktop-entry", Variant::from("firefox")),
+        (
+            "image-data",
+            Variant::new((1i32, 1i32, 4i32, true, 8i32, 4i32, vec![1u8, 2, 3, 255])),
+        ),
+    ];
+    let id = app.notify("Mira", &[], &hints, 0).await;
+    let picture = desk.until(|p| p.shown.is_some()).await;
+    let notice = picture.shown.unwrap();
+    assert_eq!(notice.app, "Telegram");
+    assert_eq!(notice.entry.as_deref(), Some("org.telegram.desktop"));
+    assert_eq!(notice.app_icon, Some(Icon::look("telegram")));
+    assert!(matches!(
+        notice.picture,
+        doma_taskbar::model::tray::Picture::Pixels(_)
+    ));
+    let again = doma_notifications::model::Notices::restore(
+        picture.saved,
+        std::time::Instant::now(),
+        |entry| Apps::default().picture(entry),
+    );
+    let saved = again.shown().unwrap();
+    assert_eq!(saved.app_icon, notice.app_icon);
+    assert_eq!(saved.id, id);
+    assert_eq!(saved.entry, notice.entry);
+    assert_eq!(saved.app, notice.app);
 }
 
 #[tokio::test]
@@ -261,6 +298,7 @@ async fn an_app_that_has_just_come_is_known_by_its_name() {
     app.notify("Second", &[], &entry, -1).await;
     let second = desk.until(is("Second")).await.shown.unwrap();
     assert_eq!(second.app, "The new one");
+    assert_eq!(second.app_icon, Some(Icon::look("blender")));
 }
 
 #[tokio::test]

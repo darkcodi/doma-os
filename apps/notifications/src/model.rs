@@ -29,6 +29,8 @@ pub struct Asked {
     pub sender: String,
     /// The name of the app, for people.
     pub app: String,
+    /// Its own icon from the list of apps, independently of the picture sent with this message.
+    pub app_icon: Option<Icon>,
     /// Its short name or the ID of its desktop file.
     pub entry: Option<String>,
     /// Where a click leads if the app does nothing on one: `doma:explorer/show/~/Downloads/notes.txt`. That works after the
@@ -96,6 +98,7 @@ pub struct Notice {
     pub id: u32,
     sender: String,
     pub app: String,
+    pub app_icon: Option<Icon>,
     pub entry: Option<String>,
     /// See [`Asked::address`].
     address: Option<String>,
@@ -634,11 +637,18 @@ impl Notices {
             ..Notices::default()
         };
         for saved in saved.notices.into_iter().filter(|saved| saved.id != 0) {
+            let picture = picture(saved.entry.as_deref());
+            let icon = match &picture {
+                Picture::Icon(icon) => Some(icon.clone()),
+                Picture::Pixels(_) => None,
+            };
+            let (app, app_icon) = source(saved.app, saved.entry.as_deref(), icon);
             let notice = Notice {
-                picture: picture(saved.entry.as_deref()),
+                picture,
                 id: saved.id,
                 sender: saved.sender,
-                app: saved.app,
+                app,
+                app_icon,
                 entry: saved.entry,
                 address: saved.address,
                 title: saved.title,
@@ -736,9 +746,35 @@ fn app_of(address: &str) -> Option<String> {
     is_name.then(|| app.to_owned())
 }
 
+/// Even without a desktop file, some rooms have a name and a drawing we know.
+/// Keep unknown IDs whole: another app can have the same last word.
+fn source(name: String, entry: Option<&str>, icon: Option<Icon>) -> (String, Option<Icon>) {
+    let icon = icon.filter(|icon| !matches!(icon, Icon::Look(id) if id == "app"));
+    let id = entry.unwrap_or(&name);
+    if icon.is_none() || id == name {
+        match id.strip_prefix("flathub.").unwrap_or(id) {
+            "org.telegram.desktop" => return ("Telegram".into(), Some(Icon::look("telegram"))),
+            "org.mozilla.firefox" => return ("Firefox".into(), Some(Icon::look("firefox"))),
+            "com.onepassword.OnePassword" => return ("1Password".into(), icon),
+            _ => {}
+        }
+    }
+    let icon = icon.or_else(|| {
+        let short = name.to_lowercase();
+        doma_look::icon_names()
+            .find(|id| *id == short && *id != "app")
+            .map(Icon::look)
+    });
+    (name, icon)
+}
+
 /// Cuts everything to a size that fits, and leaves out what isn't text.
 fn check(asked: Asked, id: u32, time: String) -> Notice {
-    let mut app = plain(&asked.app, 60);
+    let (mut app, app_icon) = source(
+        plain(&asked.app, 60),
+        asked.entry.as_deref(),
+        asked.app_icon,
+    );
     let mut title = plain(&asked.title, 200);
     if app.is_empty() {
         app = "App".into();
@@ -766,6 +802,7 @@ fn check(asked: Asked, id: u32, time: String) -> Notice {
         id,
         sender: asked.sender,
         app,
+        app_icon,
         title,
         text: markup::read(&asked.text),
         buttons,
@@ -1363,6 +1400,26 @@ mod tests {
         let odd: Saved =
             serde_json::from_str(r#"{"notices":[{"id":7,"more":1},{}],"x":{}}"#).unwrap();
         assert_eq!(Notices::restore(odd, desk.now, any).missed().len(), 1);
+    }
+
+    #[test]
+    fn only_known_app_ids_turn_into_short_names() {
+        for (id, name, icon) in [
+            ("org.telegram.desktop", "Telegram", Some("telegram")),
+            ("flathub.org.telegram.desktop", "Telegram", Some("telegram")),
+            ("org.mozilla.firefox", "Firefox", Some("firefox")),
+            ("com.onepassword.OnePassword", "1Password", None),
+            (
+                "unrelated.telegram.desktop",
+                "unrelated.telegram.desktop",
+                None,
+            ),
+        ] {
+            assert_eq!(
+                source(id.into(), None, None),
+                (name.into(), icon.map(Icon::look))
+            );
+        }
     }
 
     #[test]

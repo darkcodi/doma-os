@@ -237,3 +237,88 @@ fn the_list_survives_a_restart_and_the_end_is_the_end() {
     screen.app.settle();
     assert!(screen.app.has_quit());
 }
+
+#[test]
+fn the_app_and_its_icon_stay_above_the_sender_and_their_picture() {
+    use doma_taskbar::model::tray::Pixels;
+    let avatar = [56, 182, 87, 255];
+    for scale in [1.0_f32, 1.5, 2.0] {
+        let mut screen = Screen::new();
+        screen.app.set_scale(scale);
+        let id = screen.notify(Asked {
+            app: "org.telegram.desktop".into(),
+            entry: Some("org.telegram.desktop".into()),
+            picture: Some(Drawing::Pixels(
+                Pixels {
+                    width: 1,
+                    height: 1,
+                    rgba: avatar.to_vec(),
+                }
+                .into(),
+            )),
+            ..asked("Marina", "Happy new year!", "telegram", &["Mark as read"])
+        });
+        let app = screen.app.node(&format!("notifications.app.{id}"));
+        let sender = screen.app.node(&format!("notifications.title.{id}"));
+        assert_eq!(app.name, "Telegram");
+        assert_eq!(sender.name, "Marina");
+        assert!(app.bounds.y + app.bounds.height <= sender.bounds.y);
+        let pixels = screen.app.picture_of(&format!("notifications.{id}"));
+        let px = |n: f64| (n * f64::from(scale)).round() as u32;
+        let colors = |x: f64, middle: f64| {
+            let y = px(middle);
+            (1..px(x)).map(|x| pixels.pixel(x, y)).collect::<Vec<_>>()
+        };
+        let top = colors(app.bounds.x, app.bounds.y + app.bounds.height / 2.0);
+        assert!(top.iter().any(|p| p[2] > p[0]));
+        assert!(!top.contains(&avatar));
+        assert!(
+            colors(
+                sender.bounds.x,
+                sender.bounds.y + sender.bounds.height / 2.0
+            )
+            .contains(&avatar)
+        );
+    }
+}
+
+#[test]
+fn a_long_app_name_has_room_beside_the_close_button() {
+    let mut screen = Screen::new();
+    let name = "org.example.an.unusually.long.name.for.a.messaging.program";
+    let id = screen.notify(Asked {
+        app: name.into(),
+        ..asked("A message", "Hello!", "app", &[])
+    });
+    let app = screen.app.node(&format!("notifications.app.{id}"));
+    let close = screen.app.node(&format!("notifications.close.{id}"));
+    let title = screen.app.node(&format!("notifications.title.{id}"));
+    assert_eq!(app.name, name);
+    assert!(app.bounds.x + app.bounds.width <= close.bounds.x);
+    assert!(app.bounds.height > title.bounds.height);
+    assert!(app.bounds.y + app.bounds.height <= title.bounds.y);
+}
+
+#[test]
+fn the_app_icon_appears_only_once_without_a_contact_picture() {
+    let mut first = None;
+    for name in ["telegram", "app"] {
+        let mut screen = Screen::new();
+        let id = screen.notify(Asked {
+            app: "Telegram".into(),
+            app_icon: Some(Icon::look("telegram")),
+            ..asked("New message", "Hello!", name, &[])
+        });
+        let app = screen.app.node(&format!("notifications.app.{id}"));
+        let title = screen.app.node(&format!("notifications.title.{id}"));
+        assert_eq!(app.name, "Telegram");
+        let pixels = screen.app.picture_of(&format!("notifications.{id}"));
+        let y = (title.bounds.y + title.bounds.height / 2.0) as u32;
+        let paper = pixels.pixel(2, y);
+        assert!((2..title.bounds.x as u32).all(|x| pixels.pixel(x, y) == paper));
+        if let Some(first) = first {
+            assert_eq!(pixels, first);
+        }
+        first = Some(pixels);
+    }
+}
