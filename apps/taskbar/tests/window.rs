@@ -949,7 +949,10 @@ fn telegram_keeps_the_plane_level_and_every_digit_visible() {
     desk.app.release_button(MouseButton::Left);
     assert_eq!(
         desk.orders(),
-        [Order::Item(telegram.key, ItemUse::Activate)]
+        [Order::Item(
+            telegram.key,
+            ItemUse::Activate("a-token".into())
+        )]
     );
 }
 #[test]
@@ -958,7 +961,10 @@ fn icons_of_other_apps_are_used_and_show_their_menu() {
     desk.app.click("tray.item.signal");
     assert_eq!(
         desk.orders(),
-        [Order::Item(":1.5/a".into(), ItemUse::Activate)]
+        [Order::Item(
+            ":1.5/a".into(),
+            ItemUse::Activate("a-token".into())
+        )]
     );
     desk.app.right_click("tray.item.signal");
     assert_eq!(

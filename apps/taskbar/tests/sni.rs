@@ -225,7 +225,10 @@ async fn an_icon_comes_changes_does_its_work_and_goes() {
     App::new_title(&emitter).await.unwrap();
     tray.until(|items| items[0].name == "3 new messages").await;
 
-    tray.ask(&app.key(), ItemUse::Activate).await.unwrap();
+    // This app has no method for receiving a token.
+    tray.ask(&app.key(), ItemUse::Activate("from-a-click".into()))
+        .await
+        .unwrap();
     tray.ask(&app.key(), ItemUse::Choose(1)).await.unwrap();
     assert_eq!(*app.calls.lock().unwrap(), ["activate 0 0", "clicked 1"]);
     tray.ask(&app.key(), ItemUse::MenuOpens).await.unwrap();
@@ -239,8 +242,49 @@ async fn an_icon_comes_changes_does_its_work_and_goes() {
     app.connection.close().await.unwrap();
     tray.until(|items| items.is_empty()).await;
     assert_eq!(
-        tray.ask(&key, ItemUse::Activate).await,
+        tray.ask(&key, ItemUse::Activate(String::new())).await,
         Err("The app has quit.".into())
+    );
+}
+
+#[tokio::test]
+async fn the_clicked_tray_icon_gets_the_token_before_activation() {
+    struct Telegram(Calls);
+
+    // As in Qt, the app handles the calls in the order in which they arrive.
+    #[zbus::interface(name = "org.kde.StatusNotifierItem", spawn = false)]
+    impl Telegram {
+        #[zbus(property)]
+        fn id(&self) -> &str {
+            "TelegramDesktop"
+        }
+        fn provide_xdg_activation_token(&self, token: &str) {
+            self.0.lock().unwrap().push(token.into());
+        }
+        fn activate(&self, _x: i32, _y: i32) {
+            self.0.lock().unwrap().push("activate".into());
+        }
+    }
+
+    let bus = Bus::start();
+    let mut tray = Tray::start(&bus, vec![]).await;
+    let app = bus.connect().await;
+    let calls = Calls::default();
+    app.object_server()
+        .at(ITEM_PATH, Telegram(calls.clone()))
+        .await
+        .unwrap();
+    soon(wait_for_tray(&app)).await;
+    register(&app, ITEM_PATH).await;
+    let shown = tray.until(|items| !items.is_empty()).await;
+    for token in ["first", "", "second"] {
+        tray.ask(&shown[0].key, ItemUse::Activate(token.into()))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        *calls.lock().unwrap(),
+        ["first", "activate", "activate", "second", "activate"]
     );
 }
 
