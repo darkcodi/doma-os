@@ -2,7 +2,9 @@
 
 mod common;
 
-use common::{Computer, two_computers};
+use common::{Computer, PROFILE, two_computers};
+use doma_bus::types::Question;
+use doma_firefox::{Changes, Key, Value};
 use doma_history::{Error, FIREFOX_KEY, FIRST_BOOKMARKS_KEY, FIRST_SETTINGS_KEY, NoKey};
 
 const SETTINGS: &str = "hosts/thinkpad/firefox.toml";
@@ -82,10 +84,10 @@ fn each_choice_goes_alone_and_comes_back_alone() {
     assert_eq!(
         computer.said(),
         [
-            "Firefox: https://meet.example: camera allowed",
+            "Firefox: camera allowed for https://meet.example",
             "Krita installed",
-            "Firefox: Open previous windows and tabs off",
-            "Firefox: https://news.example: camera not allowed",
+            "Firefox: turned off: Open previous windows and tabs",
+            "Firefox: camera not allowed for https://news.example",
         ]
     );
     let changes = computer.uncommitted();
@@ -237,14 +239,17 @@ fn what_comes_from_elsewhere_shows_what_it_opens_first() {
         said,
         [
             (true, "Bookmarks: 1 changed"),
-            (true, "Bookmark Bank: bonk.example instead of bank.example"),
             (
                 true,
-                "Firefox: uBlock Origin added, allowed in private windows (evil@example.org)"
+                "Bookmark “Bank”: bonk.example instead of bank.example"
             ),
             (
                 true,
-                "Firefox: uBlock Origin removed (uBlock0@raymondhill.net)"
+                "Firefox: “uBlock Origin” added, allowed in private windows (evil@example.org)"
+            ),
+            (
+                true,
+                "Firefox: “uBlock Origin” removed (uBlock0@raymondhill.net)"
             ),
             (false, "Krita installed"),
             (false, "Firefox removed"),
@@ -314,25 +319,53 @@ fn a_version_put_together_has_what_the_folder_has() {
     assert_eq!(head + "\n", theirs);
 }
 
-#[test]
-fn a_question_about_firefox_is_in_plain_words() {
+/// Both have this file. Then one of them changes it here, and the other one there. The questions as they are on screen.
+fn both_change(base: &str, here: &str, there: &str) -> (Computer, Vec<Question>, Vec<[String; 3]>) {
     let (shared, desktop, thinkpad) = two_computers();
-    let bar = "[firefox-window.toolbar]\nversion = 28\ntabs = [\"tabbrowser-tabs\"]\n\n";
-    thinkpad.write(SETTINGS, format!("{bar}{FIREFOX}"));
+    thinkpad.write(SETTINGS, base);
     thinkpad.commit("");
     thinkpad.push(&shared);
     desktop.get(&shared);
-    let moved = |button: &str| bar.replace("[\"tab", &format!("[\"{button}\", \"tab"));
-    desktop.write(SETTINGS, moved("a-button") + &FIREFOX.replace("= 3", "= 1"));
+    desktop.write(SETTINGS, there);
     desktop.commit("");
     desktop.push(&shared);
-    let page = "\"browser.startup.page\" = 3  # Open previous windows and tabs\n";
-    thinkpad.write(SETTINGS, moved("b-button") + &FIREFOX.replace(page, ""));
+    thinkpad.write(SETTINGS, here);
+    thinkpad.commit("");
     let questions = thinkpad.questions(&shared);
-    let asked: Vec<[&str; 3]> = questions
+    let asked = questions
         .iter()
-        .map(|one| [one.about.as_str(), &one.here, &one.there])
-        .collect();
+        .map(|one| [one.about.clone(), one.here.clone(), one.there.clone()]);
+    let asked = asked.collect();
+    (thinkpad, questions, asked)
+}
+
+#[test]
+fn a_question_about_firefox_is_in_plain_words() {
+    let bar = "[firefox-window.toolbar]\nversion = 28\ntabs = [\"tabbrowser-tabs\"]\n\n";
+    let moved = |button: &str| bar.replace("[\"tab", &format!("[\"{button}\", \"tab"));
+    let page = "\"browser.startup.page\" = 3  # Open previous windows and tabs\n";
+    let site = |rule: &str| {
+        format!("\n[site.\"https://meet.example\"]\ncamera = \"{rule}\"\nmicrophone = \"{rule}\"\n")
+    };
+    let private = "private-windows = true\nenabled = false\n";
+    let (thinkpad, questions, asked) = both_change(
+        &format!("{bar}{FIREFOX}{}", site("ask")),
+        // 1 is as Firefox comes, so both have turned it off, and nobody has to choose between two spellings of that.
+        &[
+            &moved("b-button"),
+            &FIREFOX.replace(page, ""),
+            "private-windows = false\n",
+            &site("block"),
+        ]
+        .concat(),
+        &[
+            &moved("a-button"),
+            &FIREFOX.replace("= 3", "= 1"),
+            private,
+            &site("allow"),
+        ]
+        .concat(),
+    );
     assert_eq!(
         asked,
         [
@@ -341,15 +374,270 @@ fn a_question_about_firefox_is_in_plain_words() {
                 "The one on this computer",
                 "The one from desktop"
             ],
-            ["Firefox: Open previous windows and tabs", "Off", "Off"],
+            [
+                "Firefox: private windows for extension uBlock0@raymondhill.net",
+                "Not allowed",
+                "Allowed"
+            ],
+            [
+                "Firefox: camera on https://meet.example",
+                "Not allowed",
+                "Allowed"
+            ],
+            [
+                "Firefox: microphone on https://meet.example",
+                "Not allowed",
+                "Allowed"
+            ],
         ]
+        .map(|one| one.map(String::from))
     );
-    let answers = [(&*questions[0].id, "there"), (&*questions[1].id, "here")];
-    thinkpad.answer(&answers);
+    let sides = ["there", "here", "here", "there"];
+    let ids = questions.iter().map(|one| one.id.as_str());
+    thinkpad.answer(&ids.zip(sides).collect::<Vec<_>>());
     let text = thinkpad.read(SETTINGS);
+    let has = |what: &str| text.contains(what);
+    assert!(has("a-button") && !has("b-button"), "{text}");
+    assert!(!has("browser.startup.page"), "{text}");
     assert!(
-        text.contains("a-button") && !text.contains("b-button"),
+        has("camera = \"block\"\nmicrophone = \"allow\"\n"),
         "{text}"
     );
-    assert!(!text.contains("browser.startup.page"), "{text}");
+    assert_eq!(thinkpad.uncommitted(), []);
+}
+
+/// Half an entry counts for nothing, so the owner would have chosen something and got nothing.
+#[test]
+fn what_one_side_has_removed_is_chosen_as_a_whole() {
+    let entries = [
+        (
+            "\n[extension.\"a@a.example\"]\nname = \"A\"\nshortcuts = { go = \"Ctrl+Alt+U\" }\n",
+            "name = \"A\"\n",
+            "name = \"A\"\nenabled = false\n",
+            ["Firefox: extension a@a.example", "Removed", "Off"],
+        ),
+        (
+            "\n[search-engine.ac5a02f3-7d0e-4a3b-9a58-0d4b9b1c2d3e]\nname = \"Docs\"\nurl = \"https://docs.example/?q={searchTerms}\"\n",
+            "docs.example",
+            "find.example",
+            [
+                "Firefox: search engine “Docs”",
+                "Removed",
+                "“Docs” (find.example)",
+            ],
+        ),
+        (
+            "\n[container.6]\nname = \"Shop\"\ncolor = \"blue\"\nicon = \"cart\"\n",
+            "blue",
+            "red",
+            ["Firefox: container “Shop”", "Removed", "“Shop”, red"],
+        ),
+        (
+            "\n[open-file.\"application/pdf\"]\ndo = \"app\"\napp = \"one.desktop\"\n",
+            "one.desktop",
+            "two.desktop",
+            ["Firefox: PDF files", "As usual", "Opened with two.desktop"],
+        ),
+    ];
+    let all: String = entries.iter().map(|one| one.0).collect();
+    let changed: String = entries
+        .iter()
+        .map(|(entry, from, to, _)| entry.replace(from, to))
+        .collect();
+    let texts = [&all, "", &changed].map(|more| FIREFOX.to_owned() + more);
+    let [base, here, there] = &texts;
+    for side in ["there", "here"] {
+        let (thinkpad, questions, asked) = both_change(base, here, there);
+        assert_eq!(asked, entries.map(|one| one.3.map(String::from)));
+        let ids = questions.iter().map(|one| (one.id.as_str(), side));
+        thinkpad.answer(&ids.collect::<Vec<_>>());
+        let read = doma_firefox::read(&thinkpad.read(SETTINGS)).unwrap();
+        assert_eq!(read.notes, [], "nothing half is left");
+        let wanted = if side == "there" { there } else { here };
+        assert_eq!(read.known, doma_firefox::read(wanted).unwrap().known);
+        assert_eq!(thinkpad.uncommitted(), []);
+    }
+}
+
+/// The service writes each click behind the one before, and both go into one version.
+#[test]
+fn two_clicks_that_commit_themselves_leave_nothing() {
+    let computer = thinkpad();
+    let click = |name: &str, value: Value| {
+        let clicks = Changes::from([(Key::preference(name), Some(value))]);
+        let text = doma_firefox::write(&computer.read(SETTINGS), &clicks);
+        computer.write(SETTINGS, text.unwrap());
+    };
+    click("general.autoScroll", Value::Flag(true));
+    click("browser.uidensity", Value::Number(2));
+    let edits = computer.repository.edits().unwrap();
+    assert_eq!(edits.len(), 2);
+    computer.repository.commit_edits(&edits).unwrap();
+    assert_eq!(computer.uncommitted(), []);
+}
+
+/// Otherwise the same row would be there again after the next look at Firefox.
+#[test]
+fn discarding_the_first_file_leaves_firefox_alone() {
+    let computer = Computer::with_profile("thinkpad");
+    computer.write("hosts/thinkpad/doma.toml", "");
+    computer.commit("Mine");
+    computer.write(SETTINGS, FIREFOX);
+    computer.write(BOOKMARKS, MARKS);
+    let first = |key: &str| {
+        let changes = computer.uncommitted();
+        let first = changes.iter().find(|one| one.difference.key == key);
+        first.map(|one| one.id.clone())
+    };
+    let marks = first(FIRST_BOOKMARKS_KEY).unwrap();
+    computer.repository.undo(&[marks]).unwrap();
+    assert!(!computer.has(BOOKMARKS));
+    let text = computer.read(SETTINGS);
+    assert_eq!(text, format!("{FIREFOX}\n[firefox]\nbookmarks = false\n"));
+    assert_eq!(
+        computer.said(),
+        ["Firefox: what you have chosen there so far, Firefox bookmarks in your profile: off"]
+    );
+    computer.repository.undo(&[]).unwrap();
+    let off = "Firefox settings in your profile: off";
+    assert_eq!(computer.said(), [off]);
+    assert_eq!(first(FIRST_SETTINGS_KEY), None, "the file came again");
+    computer.commit("");
+    assert_eq!(computer.messages()[0], "Firefox settings");
+    // Whoever takes the line out, or the whole file, turns it on again.
+    computer.remove(SETTINGS);
+    let changes = computer.uncommitted();
+    let said = &changes[0].difference;
+    assert_eq!(said.text, "Firefox settings in your profile: on");
+    assert!(said.sensitive);
+    computer.repository.undo(&[]).unwrap();
+    assert!(computer.read(SETTINGS).ends_with("settings = false\n"));
+}
+
+/// Not what the owner has chosen in Firefox, but whether Doma may take it along at all.
+#[test]
+fn the_switches_stay_as_they_are_today() {
+    let computer = thinkpad();
+    let first = computer.head();
+    let before = computer.versions().pop().unwrap().id;
+    let off = "\n[firefox]\nsettings = false\n";
+    let today = FIREFOX.replace("= 3", "= 1") + off;
+    computer.write(SETTINGS, &today);
+    computer.commit("");
+    // Doma leaves Firefox alone, so nothing changes there.
+    let visit = computer.repository.visit(&first).unwrap();
+    assert_eq!(visit.differences, []);
+    assert_eq!(computer.read(SETTINGS), FIREFOX.to_owned() + off);
+    assert_eq!(computer.uncommitted(), []);
+    computer.repository.visit(&before).unwrap();
+    assert!(computer.read(SETTINGS).ends_with(off));
+    computer.repository.end_visit().unwrap();
+    assert_eq!(computer.read(SETTINGS), today);
+    assert_eq!(computer.uncommitted(), []);
+}
+
+/// Firefox had nothing taken away on the way there, so nothing comes back.
+#[test]
+fn on_the_way_back_from_a_version_from_before_nothing_is_added() {
+    let computer = thinkpad();
+    let today = computer.head();
+    let before = computer.versions().pop().unwrap().id;
+    computer.repository.visit(&before).unwrap();
+    assert_eq!(computer.repository.compare(&today).unwrap().differences, []);
+    assert_eq!(computer.repository.end_visit().unwrap().differences, []);
+}
+
+/// It doesn't know this file, so it took it along into the past.
+#[test]
+fn an_older_doma_that_began_the_visit_costs_no_bookmarks() {
+    let computer = thinkpad();
+    let before = computer.versions().pop().unwrap().id;
+    computer.repository.visit(&before).unwrap();
+    computer.remove(BOOKMARKS);
+    let index = computer.git(&["write-tree"]);
+    computer.git(&["read-tree", "refs/doma/visit/placed"]);
+    computer.git(&["rm", "--quiet", "--cached", BOOKMARKS]);
+    let placed = computer.git(&["write-tree"]);
+    computer.git(&["read-tree", &index]);
+    computer.git(&["update-ref", "refs/doma/visit/placed", &placed]);
+    // Something else has changed in the meantime, so the folder isn't as it was put there.
+    let answers = "hosts/thinkpad/permissions.toml";
+    computer.write(answers, "app.blender.camera = \"yes\"\n");
+    computer.repository.end_visit().unwrap();
+    assert_eq!(computer.read(BOOKMARKS), MARKS);
+    assert_eq!(computer.read(SETTINGS), FIREFOX);
+    assert!(computer.has(answers));
+    assert_eq!(computer.uncommitted().len(), 1);
+}
+
+/// A settings file of the owner's own can have any name. It was there before Doma wrote one that is called like that.
+#[test]
+fn a_file_that_another_one_imports_is_the_owners() {
+    let computer = Computer::empty("thinkpad");
+    let apps = |more: &str| format!("[software]\napps = [\"firefox\"{more}]\n");
+    let imports = "schema = 1\nimports = [\"firefox.toml\"]\n";
+    let profile = PROFILE.replace("schema = 1\n", imports);
+    computer.write(
+        "doma.toml",
+        profile.replace("[software]\napps = [\n  \"firefox\",\n]\n", ""),
+    );
+    computer.write("assets/default.jpg", "a picture");
+    computer.write("flake.lock", common::lock(1, 1));
+    let missing = computer.repository.commit("", &[]).unwrap_err();
+    assert!(missing.to_string().contains("firefox.toml"), "{missing}");
+    computer.write("firefox.toml", apps(""));
+    let first = computer.commit("Start");
+    computer.write("firefox.toml", apps(", \"krita\""));
+    assert_eq!(computer.said(), ["Krita installed"]);
+    computer.commit("");
+    let visit = computer.repository.visit(&first).unwrap();
+    assert_eq!(visit.differences[0].text, "Krita removed");
+    assert_eq!(computer.read("firefox.toml"), apps(""));
+    let folder = computer.dir.path().join("system");
+    computer.repository.lay_out(&first, &folder).unwrap();
+    assert!(folder.join("firefox.toml").exists());
+    computer.repository.end_visit().unwrap();
+    assert_eq!(computer.read("firefox.toml"), apps(", \"krita\""));
+}
+
+#[test]
+fn a_file_of_the_owners_own_merges_like_all_settings() {
+    let (shared, desktop, thinkpad) = two_computers();
+    let apps = |more: &str| format!("[software]\napps = [\"firefox\"{more}]\n");
+    let imports = "schema = 1\nimports = [\"modules/firefox.toml\"]\n";
+    let file = "modules/firefox.toml";
+    desktop.edit("doma.toml", "schema = 1\n", imports);
+    desktop.edit("doma.toml", "[software]\napps = [\n  \"firefox\",\n]\n", "");
+    desktop.write(file, apps(""));
+    desktop.commit("Modules");
+    desktop.push(&shared);
+    thinkpad.get(&shared);
+    desktop.write(file, apps(", \"krita\""));
+    desktop.commit("");
+    desktop.push(&shared);
+    thinkpad.write(file, apps(", \"blender\""));
+    let got = thinkpad.get(&shared);
+    assert_eq!(got.differences[0].text, "Krita installed");
+    let both = "[software]\napps = [\n  \"firefox\",\n  \"blender\",\n  \"krita\",\n]\n";
+    assert_eq!(thinkpad.read(file), both);
+}
+
+/// A newer Doma can write something into a line that this one doesn't know. It would be gone without a word.
+#[test]
+fn bookmarks_that_a_newer_doma_has_written_are_a_question() {
+    let (shared, desktop, thinkpad) = two_computers();
+    thinkpad.write(BOOKMARKS, MARKS);
+    thinkpad.commit("");
+    thinkpad.push(&shared);
+    desktop.get(&shared);
+    let there = MARKS.replace("menu = []", "menu = [{ later = \"a new kind of line\" }]");
+    desktop.write(BOOKMARKS, &there);
+    desktop.commit("");
+    desktop.push(&shared);
+    thinkpad.write(BOOKMARKS, MARKS.replace("Doma", "Doma OS"));
+    let questions = thinkpad.questions(&shared);
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0].about, BOOKMARKS);
+    thinkpad.answer(&[(&questions[0].id, "there")]);
+    assert_eq!(thinkpad.read(BOOKMARKS), there);
 }

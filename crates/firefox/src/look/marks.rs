@@ -142,19 +142,14 @@ pub(super) fn settle(
     let mut pending = None;
     let mut is_wish = false;
     if let FileNow::Says { checksum, .. } = &sight.bookmarks {
-        let is_other = !file.is_like(&agreed);
-        if is_other && !memory.knows(checksum) {
+        is_wish = !file.is_like(&agreed);
+        if is_wish && memory.knows(checksum) {
+            agreed = file.clone();
+        } else if is_wish {
             pending = Some(file.clone());
-        } else {
-            if is_other {
-                is_wish = true;
-                agreed = file.clone();
-            }
-            if is_whole && !memory.knows(checksum) {
-                memory.learn(checksum.clone());
-            }
         }
     }
+    let had_nothing = pending.is_none();
 
     let mut marked = Marked::default();
     let mut is_first = false;
@@ -196,29 +191,33 @@ pub(super) fn settle(
     let new = pending.as_ref().unwrap_or(&agreed);
     marked.tree = (!new.is_like(file)).then(|| new.clone());
     marked.is_agreed = pending.is_none() && is_whole;
+    if let FileNow::Says { checksum, .. } = &sight.bookmarks
+        && is_whole
+        && (had_nothing || pending.is_none() && marked.tree.is_none())
+        && !memory.knows(checksum)
+    {
+        memory.learn(checksum.clone());
+    }
     let is_quiet = is_first || is_much || back.is_some();
     marked.commits_itself = marked.tree.is_some() && is_in_a_version && !is_quiet;
 
-    if is_wish && let Some(import) = &mut seen.import {
+    if is_wish
+        && had_nothing
+        && let Some(import) = &mut seen.import
+    {
         import.rounds = 0;
     }
-    if let (Some(now), Some(there)) = (bookmarks, &there) {
+    if let (Some(now), Some(bookmarks), Some(there)) = (now, bookmarks, &there) {
         if there.left_out > 0 {
             says.push(Sentence::LeftOut(there.left_out));
         }
-        let has_sync = sight
-            .firefox
-            .as_ref()
-            .is_some_and(|firefox| firefox.facts.sync.bookmarks);
-        marked.plan = wish(seen, now, there, &agreed, has_sync, says);
+        marked.plan = wish(seen, (now, bookmarks), there, &agreed, says);
     } else if let Some(now) = now
         && now.is_running
         && !now.facts.sync.bookmarks
         && seen.import.is_none()
-        && seen
-            .bookmarks
-            .as_ref()
-            .is_some_and(|had| !had.is_like(&agreed))
+        && let Some(had) = &seen.bookmarks
+        && !had.is_like(&agreed)
     {
         // Nobody reads them while somebody browses, and this is known without that.
         says.push(Sentence::Waits);
@@ -233,14 +232,16 @@ pub(super) fn settle(
 /// Which tree Firefox has to import, if any.
 fn wish(
     seen: &mut Seen,
-    now: &BookmarksNow,
+    (firefox, now): (&FirefoxNow, &BookmarksNow),
     there: &There,
     agreed: &Tree,
-    has_sync: bool,
     says: &mut Vec<Sentence>,
 ) -> Plan {
-    let is_half = there.progress == Progress::Unfinished || there.is_missing;
-    let is_wanted = is_half || !agreed.is_like(&there.has);
+    if firefox.is_running && now.import_waits && there.progress == Progress::Unfinished {
+        // It is putting them in right now, which can take some seconds.
+        return Plan::default();
+    }
+    let is_wanted = there.is_missing || !agreed.is_like(&there.has);
     // Somebody else wants an import, or it is one of ours that isn't needed any more.
     let is_ours = seen.import.is_some();
     let ends = Plan {
@@ -253,7 +254,7 @@ fn wish(
         }
         return ends;
     }
-    if has_sync {
+    if firefox.facts.sync.bookmarks {
         says.push(Sentence::SyncHasBookmarks);
         return ends;
     }
@@ -301,11 +302,4 @@ pub(super) fn begin(seen: &mut Seen, now: Option<&BookmarksNow>, tree: &Tree) {
         rounds: rounds + 1,
         ..Import::default()
     });
-}
-
-/// It didn't come to that.
-pub(super) fn take_back(seen: &mut Seen) {
-    if let Some(import) = &mut seen.import {
-        import.rounds = import.rounds.saturating_sub(1);
-    }
 }

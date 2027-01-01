@@ -52,6 +52,9 @@ pub(crate) struct Layers {
     parts: BTreeMap<Name, Parts>,
     /// Files that aren't TOML at the moment. They can only be taken as a whole.
     pub unreadable: BTreeSet<Name>,
+    /// Files of the owner's own that are called like [one of Firefox](is_firefox), whether they are there or not. A settings file imports them, so
+    /// they are settings files, too. **What somebody has chosen in Firefox is never in one of these.**
+    pub own: BTreeSet<Name>,
 }
 
 /// A setting and the file it is in.
@@ -59,17 +62,34 @@ pub(crate) type Place<'l> = (&'l Name, &'l Json);
 
 impl Layers {
     pub(crate) fn of(store: &Store, tree: &Tree) -> Result<Layers> {
+        let mut own = BTreeSet::new();
+        loop {
+            let layers = Layers::with(store, tree, &own)?;
+            // Nearly always at once. An own one can import another one.
+            if layers.own == own {
+                return Ok(layers);
+            }
+            own = layers.own;
+        }
+    }
+
+    /// `own` are those that are known so far. What is chosen in Firefox can be long, so nobody reads it for nothing.
+    fn with(store: &Store, tree: &Tree, own: &BTreeSet<Name>) -> Result<Layers> {
         let toml: Vec<(&Name, &Entry)> = tree
             .iter()
             .filter(|(name, entry)| {
                 name.bytes().ends_with(b".toml")
                     && entry.kind != Kind::Link
                     && may_be_settings(name)
+                    && (!is_firefox(name) || own.contains(name))
             })
             .collect();
         let ids: Vec<&Id> = toml.iter().map(|(_, e)| &e.id).collect();
         let mut all: BTreeMap<&Name, String> = BTreeMap::new();
-        let mut layers = Layers::default();
+        let mut layers = Layers {
+            own: own.clone(),
+            ..Layers::default()
+        };
         for ((name, _), bytes) in toml.iter().zip(store.read(&ids)?) {
             match String::from_utf8(bytes) {
                 Ok(text) => {
@@ -107,7 +127,11 @@ impl Layers {
                     self.texts.insert(name.clone(), text.clone());
                     // The last one is taken first, so they wait in the opposite order.
                     let imports = parts::imports(text).into_iter().rev();
-                    waiting.extend(imports.filter_map(|path| beside(&name, &path)));
+                    let imports = imports.filter_map(|path| beside(&name, &path));
+                    let imports: Vec<Name> = imports.collect();
+                    let own = imports.iter().filter(|name| is_firefox(name));
+                    self.own.extend(own.cloned());
+                    waiting.extend(imports);
                     files.push(name);
                 }
                 None => {
@@ -179,10 +203,9 @@ fn inside(name: &Name) -> &[u8] {
     }
 }
 
-/// `secrets/keys.toml` says who can read the secrets, which is no setting of the desktop. What is chosen in Firefox can be long, and no setting
-/// is in there.
+/// `secrets/keys.toml` says who can read the secrets, which is no setting of the desktop.
 fn may_be_settings(name: &Name) -> bool {
-    !is_file_of_owner(name) && !is_secret(name) && !is_firefox(name)
+    !is_file_of_owner(name) && !is_secret(name)
 }
 
 /// A file from the home folder, as it is.
@@ -205,7 +228,7 @@ pub(crate) fn is_protected(name: &Name) -> bool {
     inside(name) == crate::protected::PROTECTED.as_bytes()
 }
 
-/// What somebody has chosen in Firefox, or the bookmarks there. No setting names it: see `firefox.rs`.
+/// What somebody has chosen in Firefox, or the bookmarks there: see `firefox.rs`. It goes by the name alone, so look at [`Layers::own`], too.
 pub(crate) fn is_firefox(name: &Name) -> bool {
     inside(name) == doma_firefox::SETTINGS.as_bytes() || is_bookmarks(name)
 }

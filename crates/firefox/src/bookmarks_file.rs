@@ -19,7 +19,8 @@
 //! **No list is ever dropped.** One that no folder names, as after a merge, becomes a folder of its own.
 
 use crate::bookmarks::{
-    Folder, Item, Keyword, Mark, Root, Tree, address_of_mark, may_be_in_profile,
+    Folder, Item, Keyword, Mark, Root, Tree, address_of_mark, is_long_tag, may_be_in_profile,
+    tags_of_mark,
 };
 use crate::check::Why;
 use crate::file::{Broken, Note, begun, parsed, without_comments};
@@ -80,15 +81,19 @@ fn entry(value: &Value) -> Result<Entry, Why> {
     if !may_be_in_profile(&url) {
         return Err(Why::Password);
     }
-    let tags = table.get("tags").and_then(Value::as_array);
-    let tags = tags.into_iter().flat_map(|tags| tags.iter());
     Ok(Entry::Mark {
         title: text("name").unwrap_or_default(),
         url,
-        tags: tags.filter_map(Value::as_str).map(String::from).collect(),
+        tags: tags_of_mark(tags(value)),
         keyword: text("keyword").unwrap_or_default(),
         post: text("post").unwrap_or_default(),
     })
+}
+
+fn tags(line: &Value) -> impl Iterator<Item = &str> {
+    let table = line.as_inline_table();
+    let tags = table.and_then(|table| table.get("tags")?.as_array());
+    tags.into_iter().flatten().filter_map(Value::as_str)
 }
 
 /// Its place in the list, and what it says.
@@ -204,10 +209,20 @@ impl Lists<'_> {
             }
         }
         for (path, list) in lists(self.file).into_iter().flat_map(|lists| lists.iter()) {
-            if !list.is_array() {
+            let Some(list) = list.as_array() else {
                 notes.push(Note {
                     entry: format!("{FOLDERS}.{path}"),
                     why: Why::NoSuchLine,
+                });
+                continue;
+            };
+            // The bookmark counts, but Firefox doesn't take this tag.
+            let long = |line: &Value| tags(line).flat_map(|tag| tag.split(',')).any(is_long_tag);
+            for (at, _) in list.iter().enumerate().filter(|(_, line)| long(line)) {
+                let path = toml_edit::Key::new(path);
+                notes.push(Note {
+                    entry: format!("{FOLDERS}.{} [{}] tags", path.display_repr(), at + 1),
+                    why: Why::TooLong,
                 });
             }
         }
@@ -651,6 +666,24 @@ menu = [
         }
         deep += &format!("\"{path}\" = []\n");
         assert_eq!(self::read(&deep), Err(Broken::TooLong));
+    }
+
+    #[test]
+    fn a_tag_that_firefox_cannot_keep_stays_only_in_the_file() {
+        let long = "x".repeat(limits::TAG + 1);
+        let line =
+            format!(r#"{{ name = "A", url = "https://a.example/", tags = ["dev", "{long}"] }}"#);
+        let text = format!("[folders]\nmenu = [\n  {line},\n]\n");
+        let read = read(&text).unwrap();
+        assert!(!read.is_whole);
+        let note = &read.notes[0];
+        assert_eq!((read.notes.len(), note.why), (1, Why::TooLong));
+        assert_eq!(note.entry, "folders.menu [1] tags");
+        let mut tree = read.tree;
+        assert_eq!(tree.marks()[0].1.tags, ["dev"]);
+        // Nobody has changed this line, so it stays as it is.
+        tree.menu.push(mark("B", "https://b.example/"));
+        assert!(write(&text, &tree).unwrap().contains(&line));
     }
 
     /// As many as there can be, half of them in folders with the same name. Some seconds would mean that something looks at all others for each.

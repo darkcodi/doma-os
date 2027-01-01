@@ -5,12 +5,18 @@
 //!   an extension has another ID on each computer, and one of a website can't be written down as an address.
 //! - The default is only written if Firefox brings that engine. For another one, Firefox wants a checksum with a sentence that says that Firefox
 //!   itself has made it. **Doma doesn't write that sentence,** so the owner has to choose such a default in Firefox.
+//! - **The engine that Firefox uses now stays where it is** until another default can be written. If it were hidden or gone, Firefox would take the
+//!   next one and write that down, which looks like a choice of the owner.
 //! - Firefox takes a file without an engine for damaged, and drops an engine with a name that is there already. Neither is ever written.
+//! - Firefox takes the engine of an extension out when somebody turns the extension off there, and never later. If Doma turns it off, the engine
+//!   has to [go with it](Away), or all searches still go there.
 
 use crate::{Trouble, Wish, json};
-use doma_firefox::{Engine, Key, Known, OwnEngine, Part, Settings, Value, is_uuid, limits};
-use serde_json::{Value as Json, json};
-use std::collections::BTreeSet;
+use doma_firefox::{
+    Changes, Engine, Key, Known, OwnEngine, Part, Settings, Value, is_uuid, limits,
+};
+use serde_json::{Map, Value as Json, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAGIC: &[u8; 8] = b"mozLz40\0";
 const VERSION: i64 = 14;
@@ -21,14 +27,24 @@ pub struct FoundEngines {
     pub known: Known,
     /// The IDs of those that this Firefox brings.
     pub engines: BTreeSet<String>,
+    /// The one whose engine is the default, also if the owner has chosen it themselves.
+    pub extension: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WrittenEngines {
-    /// `None`: nothing of it can be written, so the file stays as it is.
+    /// `None`: nothing changes, so the file stays as it is.
     pub file: Option<Vec<u8>>,
     /// Only a click in Firefox can do these, or this Firefox doesn't have the engine.
     pub left: BTreeSet<Key>,
+}
+
+/// Extensions that go off with the same step.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Away {
+    pub extensions: BTreeSet<String>,
+    /// The name of the engine that the owner had before one of them took over the searches.
+    pub before: Option<String>,
 }
 
 pub fn read(file: Option<&[u8]>) -> FoundEngines {
@@ -37,7 +53,7 @@ pub fn read(file: Option<&[u8]>) -> FoundEngines {
         Ok(None) => FoundEngines::default(),
         Err(_) => FoundEngines {
             known: Known::unknown(Part::Search),
-            engines: BTreeSet::new(),
+            ..FoundEngines::default()
         },
     }
 }
@@ -76,11 +92,15 @@ fn engines(json: &Json) -> impl Iterator<Item = &Json> {
     json["engines"].as_array().into_iter().flatten()
 }
 
+fn is_hidden(engine: &Json) -> bool {
+    json::is(&engine["_metaData"], "hidden")
+}
+
 fn found(json: &Json) -> FoundEngines {
     let mut found = FoundEngines::default();
     let mut settings = Settings::new();
     let mut unknown = BTreeSet::new();
-    let mut order: Vec<(i64, &str)> = Vec::new();
+    let mut order: BTreeMap<i64, &str> = BTreeMap::new();
     for engine in engines(json).filter(|engine| whose(engine) != Whose::Other) {
         let key = Key::Engine(id(engine).into());
         let own = match whose(engine) {
@@ -98,23 +118,20 @@ fn found(json: &Json) -> FoundEngines {
         };
         let meta = &engine["_metaData"];
         // Two with the same place: Firefox has numbered those that it has now, and the second one is from another country.
-        if let Some(place) = meta["order"].as_i64()
-            && !order.iter().any(|(taken, _)| *taken == place)
-        {
-            order.push((place, id(engine)));
+        if let Some(place) = meta["order"].as_i64() {
+            order.entry(place).or_insert(id(engine));
         }
         let keyword = json::text(meta, "alias").filter(|alias| !alias.is_empty());
         let engine = Engine {
             own,
             keyword: keyword.map(String::from),
-            hidden: json::is(meta, "hidden"),
+            hidden: is_hidden(engine),
         };
         settings.insert(key, Value::Engine(engine));
     }
     let meta = &json["metaData"];
     if json::is(meta, "useSavedOrder") {
-        order.sort();
-        let order = order.into_iter().map(|(_, id)| id.into()).collect();
+        let order = order.into_values().map(String::from).collect();
         settings.insert(Key::EngineOrder, Value::List(order));
     }
     let of_firefox = json::text(meta, "appDefaultEngineId");
@@ -124,7 +141,12 @@ fn found(json: &Json) -> FoundEngines {
         match taken.any(|engine| id(engine) == default) {
             true => _ = settings.insert(Key::DefaultEngine, Value::Text(default.into())),
             // One of an extension or a website. Nobody else has it under this ID.
-            false => _ = unknown.insert(Key::DefaultEngine),
+            false => {
+                unknown.insert(Key::DefaultEngine);
+                let engine = engines(json).find(|engine| id(engine) == default);
+                let extension = engine.and_then(|engine| json::text(engine, "_extensionID"));
+                found.extension = extension.map(String::from);
+            }
         }
     }
     found.known = Known::of(settings);
@@ -169,13 +191,126 @@ fn address(url: &Json) -> Option<String> {
     Some(address)
 }
 
-pub fn write(file: Option<&[u8]>, wish: &Wish) -> Result<WrittenEngines, Trouble> {
-    let mut json = match file {
+pub fn write(file: Option<&[u8]>, wish: &Wish, away: &Away) -> Result<WrittenEngines, Trouble> {
+    let old = match file {
         Some(file) => parse(file)?,
         None => json!({"version": VERSION, "engines": [], "metaData": {}}),
     };
-    let mut left = BTreeSet::new();
     let changes = &wish.plan.changes;
+    let without = without(&old, away, &wish.plan.whole)?;
+    let mut stays = BTreeSet::new();
+    let (mut new, mut left) = loop {
+        let mut changes = changes.clone();
+        changes.retain(|key, _| !stays.contains(key));
+        let (new, left) = changed(&without, &changes, file.is_none())?;
+        let used = used_and_gone(&without, &new, &changes);
+        if used.is_empty() {
+            break (new, left);
+        }
+        stays.extend(used);
+    };
+    left.extend(stays);
+    // Firefox would turn one of them on again by itself. A new file has only some of them, so nobody can say.
+    if file.is_some() && engines(&new).all(is_hidden) {
+        let search = changes.keys().filter(|key| key.part() == Part::Search);
+        left.extend(search.cloned());
+        new = without;
+    }
+    let is_empty = engines(&new).next().is_none();
+    let file = match is_empty || new == old {
+        true => None,
+        false => Some(pack(&json::write(&new))?),
+    };
+    Ok(WrittenEngines { file, left })
+}
+
+/// The file without the engines of some extensions. If one of them was the default, that is again the one of the profile, or the one from before, if
+/// Firefox brings it. Otherwise nothing is said, and Firefox takes its own.
+fn without(json: &Json, away: &Away, whole: &Settings) -> Result<Json, Trouble> {
+    let is_away = |engine: &Json| {
+        let names = [
+            json::text(engine, "_extensionID"),
+            json::text(engine, "_loadPath").and_then(|path| path.strip_prefix("[addon]")),
+        ];
+        let is_one = |id: &str| away.extensions.contains(id);
+        whose(engine) == Whose::Other && names.into_iter().flatten().any(is_one)
+    };
+    let mut new = json.clone();
+    let mut gone = Vec::new();
+    let mut all: Vec<Json> = Vec::new();
+    for engine in engines(json) {
+        match is_away(engine) {
+            true => gone.push(id(engine)),
+            false => all.push(engine.clone()),
+        }
+    }
+    if gone.is_empty() {
+        return Ok(new);
+    }
+    let is_free = |engine: &&Json| whose(engine) == Whose::Firefox && !is_hidden(engine);
+    let of_profile = match whole.get(&Key::DefaultEngine) {
+        Some(Value::Text(wanted)) => all.iter().find(|engine| id(engine) == wanted),
+        _ => None,
+    };
+    let before = away.before.as_deref();
+    let is_before = |engine: &&Json| before.is_some() && json::text(engine, "_name") == before;
+    let default = of_profile.filter(is_free);
+    let default = default.or_else(|| all.iter().find(is_before).filter(is_free));
+    let default = default.map(|engine| id(engine).to_owned());
+    let meta = json::inside(&mut new, "metaData")?;
+    // The second one is for private windows, if they have one of their own.
+    for (name, wanted) in [
+        ("defaultEngineId", default.as_deref()),
+        ("privateDefaultEngineId", None),
+    ] {
+        let has = meta.get(name).and_then(Json::as_str);
+        if has.is_some_and(|has| gone.contains(&has)) {
+            set_default(meta, name, wanted);
+        }
+    }
+    new["engines"] = Json::Array(all);
+    Ok(new)
+}
+
+/// Only for an engine of Firefox, because it doesn't ask for a checksum with these. `None`: the one that it takes by itself.
+fn set_default(meta: &mut Map<String, Json>, name: &str, engine: Option<&str>) {
+    let is_usual = meta.get("appDefaultEngineId").and_then(Json::as_str) == engine;
+    match engine.filter(|_| !is_usual) {
+        Some(engine) => _ = meta.insert(name.into(), engine.into()),
+        None => _ = meta.shift_remove(name),
+    }
+    meta.shift_remove(&format!("{name}Hash"));
+}
+
+/// Engines that these changes take away from a Firefox that would still use them.
+fn used_and_gone(old: &Json, new: &Json, changes: &Changes) -> Vec<Key> {
+    let find =
+        |json: &'_ Json, wanted: &str| engines(json).find(|one| id(one) == wanted).map(is_hidden);
+    let meta = |name| json::text(&new["metaData"], name).filter(|id| !id.is_empty());
+    let is_fine = |id: &&str| [old, new].iter().any(|json| find(json, id) == Some(false));
+    let default = meta("defaultEngineId").filter(is_fine);
+    let used = default.or_else(|| meta("appDefaultEngineId"));
+    let is_used = |id: &str| match used {
+        Some(used) => used == id,
+        // This Firefox was never open. It has one of its own, and nobody knows which.
+        None => !is_uuid(id),
+    };
+    let goes = |id: &str| match (find(old, id), find(new, id)) {
+        (Some(false), after) => after != Some(false),
+        (None, after) => after == Some(true),
+        (Some(true), _) => false,
+    };
+    let engines = changes.keys().filter(|key| match key {
+        Key::Engine(id) => is_used(id) && goes(id),
+        _ => false,
+    });
+    engines.cloned().collect()
+}
+
+/// The file with these changes, and those that can't be.
+fn changed(json: &Json, changes: &Changes, is_new: bool) -> Result<(Json, BTreeSet<Key>), Trouble> {
+    let mut json = json.clone();
+    let mut left = BTreeSet::new();
     let mut all: Vec<Json> = engines(&json).cloned().collect();
     // First those that go and those with another name, because a new one may have the name of one of them.
     for goes in [true, false] {
@@ -183,7 +318,7 @@ pub fn write(file: Option<&[u8]>, wish: &Wish) -> Result<WrittenEngines, Trouble
             let Key::Engine(id) = key else { continue };
             let is_done = match value {
                 None if goes => take_out(&mut all, id),
-                Some(Value::Engine(engine)) if !goes => put(&mut all, id, engine, file.is_none()),
+                Some(Value::Engine(engine)) if !goes => put(&mut all, id, engine, is_new),
                 _ => true,
             };
             if !is_done {
@@ -194,7 +329,7 @@ pub fn write(file: Option<&[u8]>, wish: &Wish) -> Result<WrittenEngines, Trouble
     let meta = json::inside(&mut json, "metaData")?;
     match changes.get(&Key::EngineOrder) {
         Some(Some(Value::List(order))) => {
-            if file.is_none() {
+            if is_new {
                 for id in order.iter().filter(|id| !is_uuid(id)) {
                     find(&mut all, id, true);
                 }
@@ -211,36 +346,27 @@ pub fn write(file: Option<&[u8]>, wish: &Wish) -> Result<WrittenEngines, Trouble
     match changes.get(&Key::DefaultEngine) {
         Some(Some(Value::Text(id))) => {
             let is_of_firefox = meta.get("appDefaultEngineId").and_then(Json::as_str) == Some(id);
-            let engine = find(&mut all, id, file.is_none() && !is_uuid(id));
-            let is_fine = engine.is_some_and(|engine| {
-                whose(engine) == Whose::Firefox && !json::is(&engine["_metaData"], "hidden")
-            });
+            let engine = find(&mut all, id, is_new && !is_uuid(id));
+            let is_fine =
+                engine.is_some_and(|engine| whose(engine) == Whose::Firefox && !is_hidden(engine));
             if is_fine && !is_of_firefox {
-                meta.insert("defaultEngineId".into(), id.as_str().into());
-                // Firefox doesn't ask for one with its own engines.
-                meta.shift_remove("defaultEngineIdHash");
+                set_default(meta, "defaultEngineId", Some(id));
             } else {
                 left.insert(Key::DefaultEngine);
             }
         }
         Some(_) => {
-            meta.shift_remove("defaultEngineId");
-            meta.shift_remove("defaultEngineIdHash");
+            let usual = meta.get("appDefaultEngineId").and_then(Json::as_str);
+            let is_off = |engine: &Json| Some(self::id(engine)) == usual && is_hidden(engine);
+            match all.iter().any(is_off) {
+                true => _ = left.insert(Key::DefaultEngine),
+                false => set_default(meta, "defaultEngineId", None),
+            }
         }
         None => {}
     }
-    // Firefox would turn one of them on again by itself. A new file has only some of them, so nobody can say.
-    let is_hidden = |engine: &Json| json::is(&engine["_metaData"], "hidden");
-    if all.is_empty() || (file.is_some() && all.iter().all(is_hidden)) {
-        let search = changes.keys().filter(|key| key.part() == Part::Search);
-        left.extend(search.cloned());
-        return Ok(WrittenEngines { file: None, left });
-    }
     json["engines"] = Json::Array(all);
-    Ok(WrittenEngines {
-        file: Some(pack(&json::write(&json))?),
-        left,
-    })
+    Ok((json, left))
 }
 
 /// As Firefox comes: without one that somebody has added, and with nothing special about one of Firefox.
@@ -472,6 +598,18 @@ mod tests {
         }
     }
 
+    /// No extension goes off.
+    fn written(file: Option<&[u8]>, wish: &Wish) -> WrittenEngines {
+        write(file, wish, &Away::default()).unwrap()
+    }
+
+    fn hidden() -> Engine {
+        Engine {
+            hidden: true,
+            ..Engine::default()
+        }
+    }
+
     fn all_kinds() -> Changes {
         let engine = |engine| Some(Value::Engine(engine));
         let mut weather = docs();
@@ -484,10 +622,7 @@ mod tests {
             keyword: Some("d".into()),
             ..Engine::default()
         };
-        let hidden = Engine {
-            hidden: true,
-            ..Engine::default()
-        };
+        let hidden = hidden();
         Changes::from([
             (Key::Engine(DOCS.into()), engine(docs())),
             (Key::Engine(WEATHER.into()), engine(weather)),
@@ -516,16 +651,16 @@ mod tests {
         let mut wanted = Settings::new();
         apply(&mut wanted, &changes);
         for file in [None, Some(packed(&firefox()))] {
-            let written = write(file.as_deref(), &wish(changes.clone())).unwrap();
+            let written = written(file.as_deref(), &wish(changes.clone()));
             assert_eq!(written.left, BTreeSet::new());
             let new = written.file.unwrap();
             assert_eq!(read(Some(&new)).known.settings, wanted);
             // The same once more changes nothing.
-            let again = write(Some(&new), &wish(changes.clone())).unwrap();
-            assert_eq!(again.file.as_ref(), Some(&new));
+            let again = self::written(Some(&new), &wish(changes.clone()));
+            assert_eq!(again, WrittenEngines::default());
             // And nothing at all: as Firefox comes.
             let nothing = changes.keys().map(|key| (key.clone(), None)).collect();
-            let back = write(Some(&new), &wish(nothing)).unwrap();
+            let back = self::written(Some(&new), &wish(nothing));
             let back = read(back.file.as_deref());
             assert_eq!(back.known, Known::default());
         }
@@ -536,7 +671,7 @@ mod tests {
         let mut file = firefox();
         file["engines"][0]["later"] = json!({"a": [1]});
         file["later"] = 3.into();
-        let new = write(Some(&packed(&file)), &wish(all_kinds())).unwrap();
+        let new = written(Some(&packed(&file)), &wish(all_kinds()));
         let new = parse(&new.file.unwrap()).unwrap();
         assert_eq!(new["engines"][0]["later"], json!({"a": [1]}));
         assert_eq!(new["later"], 3);
@@ -557,12 +692,12 @@ mod tests {
         };
         // One of the person, one that isn't in this country, and one that Firefox takes by itself.
         for id in [DOCS, "qwant", "google"] {
-            let new = write(Some(&packed(&file)), &with(id)).unwrap();
+            let new = written(Some(&packed(&file)), &with(id));
             assert_eq!(new.left, BTreeSet::from([Key::DefaultEngine]), "{id}");
             let new = parse(&new.file.unwrap()).unwrap();
             assert_eq!(new["metaData"], file["metaData"]);
         }
-        let new = write(Some(&packed(&file)), &with("ddg")).unwrap();
+        let new = written(Some(&packed(&file)), &with("ddg"));
         let new = parse(&new.file.unwrap()).unwrap();
         assert_eq!(new["metaData"]["defaultEngineId"], "ddg");
         assert_eq!(new["metaData"].get("defaultEngineIdHash"), None);
@@ -574,6 +709,7 @@ mod tests {
         file["metaData"]["defaultEngineId"] = file["engines"][3]["id"].clone();
         let found = read(Some(&packed(&file)));
         assert!(found.known.unknown.has(&Key::DefaultEngine));
+        assert_eq!(found.extension.as_deref(), Some("a@b"));
         // Firefox writes this if somebody chooses the one that it takes anyway.
         for id in ["google", ""] {
             file["metaData"]["defaultEngineId"] = id.into();
@@ -587,33 +723,141 @@ mod tests {
         google.own.as_mut().unwrap().name = "Google".into();
         let key = Key::Engine(DOCS.into());
         let file = packed(&firefox());
-        let new = write(
+        let new = written(
             Some(&file),
             &wish(Changes::from([(key.clone(), Some(Value::Engine(google)))])),
         );
-        assert_eq!(new.unwrap().left, BTreeSet::from([key]));
-        // None of them is left to search with.
+        assert_eq!(new.left, BTreeSet::from([key]));
+        // None of them is left to search with, and Firefox would bring back the one that it takes by itself.
         let mut only = firefox();
         only["engines"].as_array_mut().unwrap().truncate(2);
-        let hidden = Value::Engine(Engine {
-            hidden: true,
-            ..Engine::default()
-        });
-        let both = ["google", "bing"].map(|id| (Key::Engine(id.into()), Some(hidden.clone())));
-        let new = write(Some(&packed(&only)), &wish(Changes::from(both))).unwrap();
-        assert_eq!((new.file, new.left.len()), (None, 2));
+        only["engines"][0]["_metaData"]["hidden"] = true.into();
+        only["metaData"]["defaultEngineId"] = "gone".into();
+        let hidden = Value::Engine(hidden());
+        let bing = Key::Engine("bing".into());
+        let hides = Changes::from([(bing.clone(), Some(hidden.clone()))]);
+        let new = written(Some(&packed(&only)), &wish(hides));
+        assert_eq!((new.file, new.left), (None, BTreeSet::from([bing])));
         // A country without it. The order has only what is there.
         let qwant = Changes::from([
             (Key::Engine("qwant".into()), Some(hidden)),
             (Key::EngineOrder, Some(list(&["qwant", "bing", "google"]))),
         ]);
-        let new = write(Some(&file), &wish(qwant)).unwrap();
+        let new = written(Some(&file), &wish(qwant));
         assert_eq!(new.left, BTreeSet::from([Key::Engine("qwant".into())]));
         let found = read(new.file.as_deref()).known.settings;
         assert_eq!(
             found,
             Settings::from([(Key::EngineOrder, list(&["bing", "google"]))])
         );
+    }
+
+    /// Otherwise Firefox takes the next one at its start and writes that down, and then it is the default on all computers.
+    #[test]
+    fn the_engine_that_firefox_uses_stays_until_there_is_another_default() {
+        let google = Key::Engine("google".into());
+        let mut without_google = Changes::from([
+            (Key::Engine(DOCS.into()), Some(Value::Engine(docs()))),
+            (google.clone(), Some(Value::Engine(hidden()))),
+        ]);
+        // The owner has to choose their own engine here first.
+        without_google.insert(Key::DefaultEngine, Some(Value::Text(DOCS.into())));
+        let file = packed(&firefox());
+        let new = written(Some(&file), &wish(without_google.clone()));
+        let waits = BTreeSet::from([Key::DefaultEngine, google.clone()]);
+        assert_eq!(new.left, waits);
+        let mut new = parse(&new.file.unwrap()).unwrap();
+        assert_eq!(new["engines"][0], firefox()["engines"][0]);
+        assert_eq!(id(&new["engines"][4]), DOCS);
+        new["metaData"]["defaultEngineId"] = DOCS.into();
+        without_google.remove(&Key::DefaultEngine);
+        let chosen = packed(&new);
+        let new = written(Some(&chosen), &wish(without_google.clone()));
+        assert_eq!(new.left, BTreeSet::new());
+        let new = read(new.file.as_deref()).known.settings;
+        assert_eq!(new[&google], Value::Engine(hidden()));
+        // And that one doesn't go while it is the default.
+        let docs = Key::Engine(DOCS.into());
+        let gone = wish(Changes::from([(docs.clone(), None)]));
+        let new = written(Some(&chosen), &gone);
+        assert_eq!((new.file, new.left), (None, BTreeSet::from([docs])));
+        // A new Firefox hasn't said yet which one it takes.
+        let new = written(None, &wish(without_google.clone()));
+        assert_eq!(new.left, BTreeSet::from([google.clone()]));
+        let ddg = Some(Value::Text("ddg".into()));
+        without_google.insert(Key::DefaultEngine, ddg);
+        for file in [None, Some(file)] {
+            let new = written(file.as_deref(), &wish(without_google.clone()));
+            assert_eq!(new.left, BTreeSet::new());
+        }
+        // Back to its own, which is off.
+        let mut off = firefox();
+        off["engines"][0]["_metaData"]["hidden"] = true.into();
+        off["metaData"]["defaultEngineId"] = "ddg".into();
+        let own = wish(Changes::from([(Key::DefaultEngine, None)]));
+        let new = written(Some(&packed(&off)), &own);
+        assert_eq!(new.left, BTreeSet::from([Key::DefaultEngine]));
+        assert_eq!(new.file, None);
+    }
+
+    /// Firefox only takes it out if somebody turns the extension off there.
+    #[test]
+    fn the_engine_of_an_extension_goes_with_it() {
+        let mut file = firefox();
+        let startpage = file["engines"][3]["id"].clone();
+        for name in ["defaultEngineId", "privateDefaultEngineId"] {
+            file["metaData"][name] = startpage.clone();
+            file["metaData"][format!("{name}Hash")] = "3jwl".into();
+        }
+        file["engines"][1]["_metaData"]["hidden"] = true.into();
+        let away = |before: Option<&str>| Away {
+            extensions: BTreeSet::from(["a@b".into()]),
+            before: before.map(String::from),
+        };
+        let has = |id: &str| Settings::from([(Key::DefaultEngine, Value::Text(id.into()))]);
+        for (whole, before, default) in [
+            (has("ddg"), Some("Google"), Some("ddg")),
+            (Settings::new(), Some("DuckDuckGo"), Some("ddg")),
+            // None of these can be written: Firefox takes it anyway, it is hidden, it is the owner's own, or it isn't there.
+            (has("google"), None, None),
+            (has("bing"), Some("Bing"), None),
+            (has(DOCS), Some("Doma docs"), None),
+            (Settings::new(), None, None),
+        ] {
+            let mut wish = wish(Changes::new());
+            wish.plan.whole = whole;
+            let new = write(Some(&packed(&file)), &wish, &away(before)).unwrap();
+            assert_eq!(new.left, BTreeSet::new());
+            let new = parse(&new.file.unwrap()).unwrap();
+            assert_eq!(engines(&new).count(), 3);
+            assert_eq!(json::text(&new["metaData"], "defaultEngineId"), default);
+            let meta = new["metaData"].as_object().unwrap();
+            assert!(!meta.contains_key("privateDefaultEngineId"));
+            assert!(meta.keys().all(|name| !name.ends_with("Hash")));
+            assert!(
+                !read(Some(&packed(&new)))
+                    .known
+                    .unknown
+                    .has(&Key::DefaultEngine)
+            );
+        }
+        // The default of the owner stays, whatever else goes.
+        file["metaData"]["defaultEngineId"] = DOCS.into();
+        let new = write(
+            Some(&packed(&file)),
+            &wish(Changes::new()),
+            &away(Some("Google")),
+        );
+        let new = parse(&new.unwrap().file.unwrap()).unwrap();
+        assert_eq!(new["metaData"]["defaultEngineId"], DOCS);
+        assert_eq!(new["metaData"]["defaultEngineIdHash"], "3jwl");
+        // Another extension has nothing there, and the file stays.
+        let mut other = away(None);
+        other.extensions = BTreeSet::from(["c@d".into()]);
+        let new = write(Some(&packed(&file)), &wish(Changes::new()), &other);
+        assert_eq!(new, Ok(WrittenEngines::default()));
+        let new = write(None, &wish(Changes::new()), &away(None));
+        assert_eq!(new, Ok(WrittenEngines::default()));
     }
 
     #[test]
@@ -637,7 +881,7 @@ mod tests {
         let mut other = library;
         other.keyword = Some("lib".into());
         let wishes = Changes::from([(key.clone(), Some(Value::Engine(other)))]);
-        let new = write(Some(&packed(&file)), &wish(wishes)).unwrap();
+        let new = written(Some(&packed(&file)), &wish(wishes));
         let new = parse(&new.file.unwrap()).unwrap();
         assert_eq!(new["engines"][4]["_urls"], file["engines"][4]["_urls"]);
         // An address isn't all of these.
@@ -703,7 +947,7 @@ mod tests {
                     let mut changed = file.clone();
                     changed[at] = byte;
                     let _ = read(Some(&changed));
-                    let _ = write(Some(&changed), &wish(all_kinds()));
+                    let _ = write(Some(&changed), &wish(all_kinds()), &Away::default());
                 }
             }
         }

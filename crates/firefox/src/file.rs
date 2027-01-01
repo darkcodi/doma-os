@@ -12,12 +12,16 @@
 //! camera = "allow"
 //! ```
 //!
+//! `[firefox]` in it has the two [switches](Switch), and nothing that somebody has chosen in Firefox. They are in here and not in `doma.toml`,
+//! because an older Doma refuses a key there that it doesn't know, and takes this file along as it is.
+//!
 //! Whoever writes changes only the lines that have to change. Comments, the order and lines of a newer Doma stay.
 
 use crate::check::{Why, check, is_uuid};
 use crate::key::{Key, Part, Permission, Row};
 use crate::limits;
 use crate::list;
+use crate::look::Switches;
 use crate::value::{
     Changes, Container, Does, Engine, Extension, ExtensionKind, Handler, Known, OwnEngine, Rule,
     Settings, Value, apply, containers_in_order, tidy,
@@ -31,6 +35,7 @@ pub const SETTINGS: &str = "firefox.toml";
 
 const ABOUT: &str = "# What you have chosen in Firefox. Doma writes it as you click there. Firefox takes a change of this file at its next start.\n";
 
+const SWITCHES: &str = "firefox";
 const PREFERENCES: &str = "firefox-settings";
 const WINDOW: &str = "firefox-window";
 const TOOLBAR: &str = "toolbar";
@@ -42,9 +47,37 @@ const SITE: &str = "site";
 const FILE: &str = "open-file";
 const LINK: &str = "open-link";
 
+/// One of the two lines below `[firefox]`. Both are on, and only `false` is ever written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Switch {
+    /// Whether what somebody chooses in Firefox gets into the profile, and what the profile says into Firefox.
+    Settings,
+    /// The same for the bookmarks. They have a file of their own, and their switch is in this one.
+    Bookmarks,
+}
+
+impl Switch {
+    pub const ALL: [Switch; 2] = [Switch::Settings, Switch::Bookmarks];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Switch::Settings => "settings",
+            Switch::Bookmarks => "bookmarks",
+        }
+    }
+
+    pub fn is_on(self, switches: Switches) -> bool {
+        match self {
+            Switch::Settings => switches.settings,
+            Switch::Bookmarks => switches.bookmarks,
+        }
+    }
+}
+
 /// What a file says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Read {
+    pub switches: Switches,
     /// What counts. A key with something in it that is refused is unknown: it doesn't move, and that isn't the same as taken out.
     pub known: Known,
     /// What doesn't count, for **Your changes**.
@@ -99,6 +132,14 @@ pub(crate) fn parsed(text: &str, longest: usize) -> Result<DocumentMut, Broken> 
 pub fn is_blank(text: &str) -> bool {
     let is_nothing = |line: &str| line.trim().is_empty() || line.trim_start().starts_with('#');
     text.trim_start_matches('\u{feff}').lines().all(is_nothing)
+}
+
+/// Whether `firefox.toml` says nothing about what somebody has chosen in Firefox: it is [blank](is_blank), or it has only the
+/// [switches](Switch). **Such a file takes nothing away either.**
+pub fn is_silent(text: &str) -> bool {
+    let is_switches = |(group, item): (&str, &Item)| group == SWITCHES && item.is_table_like();
+    let has_only_switches = |file: DocumentMut| file.iter().all(is_switches);
+    is_blank(text) || parsed(text, limits::SETTINGS_FILE).is_ok_and(has_only_switches)
 }
 
 fn name(text: &str) -> String {
@@ -203,6 +244,7 @@ pub fn read(text: &str) -> Result<Read, Broken> {
     for (group, item) in file.iter() {
         // A table of a newer Doma stays, and nobody needs to hear of it.
         let is_known = [
+            SWITCHES,
             PREFERENCES,
             WINDOW,
             SEARCH,
@@ -222,6 +264,19 @@ pub fn read(text: &str) -> Result<Read, Broken> {
             continue;
         };
         match group {
+            SWITCHES => {
+                let mut fields = Fields::new(table);
+                // Whoever has written something else there didn't want it on.
+                let mut is_on = |one: Switch| {
+                    let flag = fields.flag(one.name());
+                    flag.unwrap_or(!table.contains_key(one.name()))
+                };
+                read.switches = Switches {
+                    settings: is_on(Switch::Settings),
+                    bookmarks: is_on(Switch::Bookmarks),
+                };
+                read.rest(group, fields);
+            }
             PREFERENCES => {
                 for (preference, item) in table.iter() {
                     let entry = format!("{group}.{}", name(preference));
@@ -561,12 +616,17 @@ fn places(order: &[u32]) -> BTreeMap<u32, usize> {
     places
 }
 
-/// The text with these changes and no others. An empty text begins a file. If nothing is left, the text is empty, and then there is no file.
+/// The text with these changes and no others. An empty text begins a file, and stays empty if nothing comes.
+///
+/// **Once somebody has chosen something, it never says nothing again.** If the last choice goes, a table without a line stays. Otherwise the other
+/// computers would take that for a [silent](is_silent) file, and bring back what somebody has just taken back.
 pub fn write(text: &str, changes: &Changes) -> Result<String, Broken> {
     let mut file = parsed(without_comments(text), limits::SETTINGS_FILE)?;
     let mut later = read(text)?.known.settings;
     apply(&mut later, changes);
-    for (key, value) in changes {
+    // What goes comes last. Otherwise a table that is empty in between would go, too, and the comment above it.
+    let (new, gone): (Vec<_>, Vec<_>) = changes.iter().partition(|(_, value)| value.is_some());
+    for (key, value) in new.into_iter().chain(gone) {
         put(&mut file, key, value.as_ref());
     }
     if changes.keys().any(|key| key.part() == Part::Containers) {
@@ -583,6 +643,26 @@ pub fn write(text: &str, changes: &Changes) -> Result<String, Broken> {
             set_in(&mut file, &[CONTAINER, &number.to_string()], "place", place);
         }
     }
+    let new = finished(text, &file)?;
+    if is_silent(text) || !is_silent(&new) {
+        return Ok(new);
+    }
+    let table = format!("[{PREFERENCES}]\n");
+    Ok(match new.trim_end() {
+        "" => begun("", &table, ABOUT),
+        above => format!("{above}\n\n{table}"),
+    })
+}
+
+/// The text with this switch on or off. If nothing is left, it is empty.
+pub fn turn(text: &str, which: Switch, is_on: bool) -> Result<String, Broken> {
+    let mut file = parsed(without_comments(text), limits::SETTINGS_FILE)?;
+    let line = (!is_on).then(|| false.into());
+    set_in(&mut file, &[SWITCHES], which.name(), line);
+    finished(text, &file)
+}
+
+fn finished(text: &str, file: &DocumentMut) -> Result<String, Broken> {
     let mut new = file.to_string();
     if is_blank(text) {
         new = begun(text, &new, ABOUT);
@@ -945,10 +1025,16 @@ fn keep_above(file: &mut DocumentMut, above: &str, position: Option<isize>) {
     }
 }
 
+/// The parts of a key in this file: `extension`, `a@b` and `enabled` for `extension."a@b".enabled`.
+pub(crate) fn path_of(line: &str) -> Vec<String> {
+    let path = toml_edit::Key::parse(line).unwrap_or_default();
+    path.iter().map(|key| key.get().into()).collect()
+}
+
 /// What a key in this file is about, such as `extension."a@b".enabled`. For the question about a line that two computers have changed.
 pub fn key_of(line: &str) -> Option<Key> {
-    let path = toml_edit::Key::parse(line).ok()?;
-    let path: Vec<&str> = path.iter().map(|key| key.get()).collect();
+    let path = path_of(line);
+    let path: Vec<&str> = path.iter().map(String::as_str).collect();
     let row = |name: &str| Row::ALL.into_iter().find(|row| row.name() == name);
     Some(match path[..] {
         [PREFERENCES, preference] => Key::preference(preference),
@@ -1078,10 +1164,8 @@ url = "https://mail.google.com/mail/?extsrc=mailto&url=%s"
         };
         assert_eq!(tables(&new), tables(TEXT));
         // And all gone again.
-        assert_eq!(
-            write(&new, &changes(&settings, &Settings::new())).unwrap(),
-            ""
-        );
+        let none = write(&new, &changes(&settings, &Settings::new())).unwrap();
+        assert_eq!(none, format!("{ABOUT}\n[firefox-settings]\n"));
     }
 
     #[test]
@@ -1148,6 +1232,16 @@ later = { y = 1 }
         );
         let new = write(&text, &Changes::from([(page, None)])).unwrap();
         assert_eq!(new, format!("{ABOUT}\n[firefox-window]\nzoom = 125\n"));
+        // The only line goes, and another one comes in the same step.
+        let text = "# Mine.\n[firefox-settings]\n\"browser.startup.page\" = 3\n\n[firefox-window]\nzoom = 125\n";
+        let other = Key::preference("general.autoScroll");
+        let page = Key::preference("browser.startup.page");
+        let both = Changes::from([(page, None), (other, Some(Value::Flag(true)))]);
+        let line = "\"general.autoScroll\" = true  # Use autoscrolling";
+        assert_eq!(
+            write(text, &both).unwrap(),
+            text.replace("\"browser.startup.page\" = 3", line)
+        );
     }
 
     #[test]
@@ -1317,6 +1411,74 @@ app = "/bin/sh"
         let new = "[firefox-settings]\n\"browser.startup.page\" = 1\n\"general.autoScroll\" = true\n[firefox-window]\nzoom = 90\n";
         let taken = take(old, new, |key| *key == Key::Zoom).unwrap();
         assert_eq!(taken, format!("{old}\n[firefox-window]\nzoom = 90\n"));
+    }
+
+    #[test]
+    fn a_switch_is_a_line_of_its_own_and_only_off_is_written() {
+        let off = |text: &str| {
+            let is_on = read(text).unwrap().switches;
+            Switch::ALL.map(|one| !one.is_on(is_on))
+        };
+        assert_eq!(off(TEXT), [false; 2]);
+        let one = turn("", Switch::Settings, false).unwrap();
+        assert_eq!(one, format!("{ABOUT}\n[firefox]\nsettings = false\n"));
+        assert_eq!(off(&one), [true, false]);
+        let both = turn(&one, Switch::Bookmarks, false).unwrap();
+        assert_eq!(both, format!("{one}bookmarks = false\n"));
+        let again = turn(&both, Switch::Settings, true).unwrap();
+        assert_eq!(off(&again), [false, true]);
+        assert_eq!(turn(&one, Switch::Settings, true).unwrap(), "");
+        // Whatever else is there stays, and so does a switch when something else changes.
+        let with = turn(TEXT, Switch::Bookmarks, false).unwrap();
+        assert_eq!(settings(&with), settings(TEXT));
+        assert_eq!(turn(&with, Switch::Bookmarks, true).unwrap(), TEXT);
+        let zoom = Changes::from([(Key::Zoom, None)]);
+        assert_eq!(off(&write(&with, &zoom).unwrap()), [false, true]);
+        assert_eq!(turn(TEXT, Switch::Settings, true).unwrap(), TEXT);
+        assert!(turn("[", Switch::Settings, false).is_err());
+        // A word that is no switch turns nothing on.
+        let odd = read("[firefox]\nsettings = \"no\"\nlater = 1\n").unwrap();
+        assert!(!odd.switches.settings && odd.switches.bookmarks && !odd.is_whole);
+        let odd: Vec<&str> = odd.notes.iter().map(|note| note.entry.as_str()).collect();
+        assert_eq!(odd, ["firefox.settings", "firefox.later"]);
+    }
+
+    #[test]
+    fn a_file_with_only_switches_says_nothing_about_firefox() {
+        for silent in [
+            "",
+            "# Mine\n",
+            "[firefox]\nsettings = false\n",
+            "[firefox]\n",
+        ] {
+            assert!(is_silent(silent), "{silent}");
+        }
+        for says in [TEXT, "[", "[later]\nx = 1\n", "firefox = 1\n"] {
+            assert!(!is_silent(says), "{says}");
+        }
+        assert!(!is_blank("[firefox]\nsettings = false\n"));
+    }
+
+    #[test]
+    fn a_file_without_its_last_choice_still_takes_it_away() {
+        let page = Key::preference("browser.startup.page");
+        let comes = Changes::from([(page.clone(), Some(Value::Number(3)))]);
+        let goes = Changes::from([(page, None)]);
+        let one = write("", &comes).unwrap();
+        let none = write(&one, &goes).unwrap();
+        assert_eq!(none, format!("{ABOUT}\n[firefox-settings]\n"));
+        assert!(!is_silent(&none) && settings(&none) == Settings::new());
+        assert_eq!(write(&none, &goes).unwrap(), none);
+        assert_eq!(write(&none, &comes).unwrap(), one);
+        // Beside a switch and with somebody's own comment, too.
+        let zoom = Changes::from([(Key::Zoom, None)]);
+        let text = "# Mine\n\n[firefox]\nbookmarks = false\n";
+        let with = format!("{text}\n[firefox-window]\nzoom = 90\n");
+        let none = write(&with, &zoom).unwrap();
+        assert_eq!(none, format!("{text}\n[firefox-settings]\n"));
+        // Where nobody has chosen anything, nothing comes.
+        assert_eq!(write(text, &zoom).unwrap(), text);
+        assert_eq!(write("", &zoom).unwrap(), "");
     }
 
     #[test]

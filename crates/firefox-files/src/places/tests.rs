@@ -253,13 +253,27 @@ fn what_an_import_would_lose_is_known_before() {
     let fine = "https://example.org/";
     let long_tag = "x".repeat(101);
     let long_url = format!("https://example.org/{}", "x".repeat(ADDRESS));
+    let longer_url = format!("ssh://example.org/{}", "^".repeat(ADDRESS / 2));
     type Case<'c> = (&'c str, &'c dyn Fn(&mut Made));
-    let cases: [Case<'_>; 8] = [
+    let cases: [Case<'_>; 11] = [
         ("no address", &|made| {
             _ = made.mark(MENU_AT, 0, "", "http://")
         }),
         ("a long one", &|made| {
             _ = made.mark(MENU_AT, 0, "", &long_url)
+        }),
+        ("one that gets longer in the file", &|made| {
+            _ = made.mark(MENU_AT, 0, "", &longer_url)
+        }),
+        ("a way to a folder that gets another name", &|made| {
+            made.row([FOLDER, MENU_AT, 0], Cell::Null, "Work", 0, "zKTm5d1MG46d");
+            let way = "place:sort=1&parent=zKTm5d1MG46d";
+            made.mark(MENU_AT, 1, "", way);
+        }),
+        ("two words from before Firefox knew better", &|made| {
+            made.mark(MENU_AT, 0, "", fine);
+            made.keyword("a", fine, "");
+            made.keyword("b", fine, "");
         }),
         ("a comma", &|made| made.tag("a,b", fine)),
         ("a long tag", &|made| made.tag(&long_tag, fine)),
@@ -291,12 +305,17 @@ fn what_an_import_would_lose_is_known_before() {
     made.mark(TOOLBAR_AT, 0, "Fine", fine);
     made.mark(MENU_AT, 0, "Too", fine);
     made.keyword("a", fine, "");
-    made.keyword("b", fine, "");
+    made.keyword("b", fine, "x=%s");
+    // The folders that are always there keep their names, and what leads nowhere has nothing to lose.
+    made.mark(MENU_AT, 1, "", "place:parent=toolbar_____&sort=8");
+    made.mark(MENU_AT, 2, "", "place:parent=zKTm5d1MG46d");
+    made.mark(MENU_AT, 3, "", "https://example.org/?parent=y");
+    made.folder(MENU_AT, 4, "Its name is y");
     assert!(!made.found().unwrap().cant_be_carried);
     assert!(!made.found().unwrap().has_mobile);
     made.mark(MOBILE_AT, 0, "On the phone", fine);
     let now = made.found().unwrap();
-    assert!(now.has_mobile && now.tree.marks().len() == 2);
+    assert!(now.has_mobile && now.tree.marks().len() == 5);
 }
 
 #[test]

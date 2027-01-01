@@ -583,6 +583,10 @@ impl Desk {
 
     /// Without news, nothing happens.
     pub fn assert_quiet(&mut self) {
+        // The rules have to come to an end by themselves, and not because of this.
+        for seen in self.memory.seen.values_mut() {
+            seen.done = None;
+        }
         let (memory, writes, plans) = (self.memory.clone(), self.writes, self.plans.len());
         self.look();
         let [before, after] =

@@ -309,7 +309,8 @@ async fn end(firefox: &Arc<Firefox>, watch: &Watch, last: Option<u64>) -> Result
 
 /// Calls `look` whenever something has happened in Firefox, one after the other. Never ends, except if the kernel refuses to help.
 ///
-/// It begins with a look, because something may have happened since the last one.
+/// It begins with a look, because something may have happened since the last one. Start it once the guard knows this service, and call
+/// [`Firefox::is_another`] whenever it has begun to know it again.
 pub async fn follow<F: Future<Output = ()>>(
     firefox: Arc<Firefox>,
     mut look: impl FnMut(Why) -> F,
@@ -339,12 +340,16 @@ pub async fn follow<F: Future<Output = ()>>(
             }
             firefox.hands_over(None);
         }
-        let found = apart(&firefox, Firefox::found).await?;
-        if Aim::at(&found).map_err(failed)? != watch.aim {
-            // First listen and then look, or something in between would get lost.
-            watch = Watch::on(found)?;
-            why = Some(Why::News);
-            continue;
+        match apart(&firefox, Firefox::found).await {
+            Ok(found) if Aim::at(&found).map_err(failed)? != watch.aim => {
+                // First listen and then look, or something in between would get lost.
+                watch = Watch::on(found)?;
+                why = Some(Why::News);
+                continue;
+            }
+            Ok(_) => {}
+            // The guard has begun anew and doesn't know this service yet. Everything is still watched.
+            Err(failure) => tracing::info!("Nobody knows which Firefox takes part: {failure}"),
         }
         watch.listen_for_the_end();
         let mut heard = tokio::select! {
@@ -362,11 +367,15 @@ pub async fn follow<F: Future<Output = ()>>(
             Heard::Nothing => None,
             Heard::Another => Some(Why::News),
             Heard::News => {
-                let is_same = move |firefox: &Firefox| firefox.is_as_seen();
-                (!apart(&firefox, is_same).await?).then_some(Why::News)
+                let is_same = apart(&firefox, Firefox::is_as_seen).await;
+                (!is_same.unwrap_or(false)).then_some(Why::News)
             }
             Heard::Unlocked => {
-                let end = end(&firefox, &watch, last_end).await?;
+                let end = end(&firefox, &watch, last_end).await;
+                let end = end.unwrap_or_else(|failure| {
+                    tracing::info!("Nobody knows whether Firefox has ended: {failure}");
+                    None
+                });
                 let is_new = end.is_some() && end != last_end;
                 last_end = end.or(last_end);
                 is_new.then_some(Why::End)

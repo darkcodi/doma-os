@@ -170,8 +170,7 @@ fn what_somebody_trusted_has_put_there_needs_no_question() {
     let computer = Computer::settled();
     let (key, value) = camera();
     computer.wishes(key, Some(value));
-    let folder = Root::open(&computer.profile_folder()).unwrap();
-    computer.firefox.trusts(&folder).unwrap();
+    computer.trusts();
     assert_eq!(computer.look().question, None);
     assert!(computer.files().has("permissions.sqlite"));
     computer.is_even();
@@ -319,6 +318,19 @@ fn both_switches_are_in_the_file() {
     assert!(looked.changed.settings);
     let text = computer.text(SETTINGS);
     assert!(text.contains("bookmarks = false") && text.contains(PAGE));
+    // A file with a mistake turns nothing on, and a click in a window of Doma needs no question.
+    computer.writes(SETTINGS, "[firefox]\nsettings = false\n");
+    computer.look();
+    computer.writes(SETTINGS, "[firefox\n");
+    assert_eq!(computer.look().question, None);
+    let on = Which {
+        settings: true,
+        bookmarks: true,
+    };
+    computer.firefox.turns_on(on).unwrap();
+    computer.writes(SETTINGS, "");
+    let looked = computer.look();
+    assert!(looked.question.is_none() && looked.changed.settings);
 }
 
 #[test]
@@ -403,11 +415,37 @@ fn an_extension_comes_from_elsewhere_first() {
     // Gone from the profile, it is off here, and its file stays.
     let wish = write(&computer.text(SETTINGS), &[(key.clone(), None)].into()).unwrap();
     computer.writes(SETTINGS, &wish);
-    let folder = Root::open(&computer.profile_folder()).unwrap();
-    computer.firefox.trusts(&folder).unwrap();
+    computer.trusts();
     computer.look();
     assert!(computer.files().has(&file));
     assert!(computer.seen().parked.contains(id));
+}
+
+/// Firefox would take its file for one that another program has put there.
+#[test]
+fn an_extension_that_is_not_wanted_any_more_goes_before_it_arrives() {
+    let mut computer = Computer::settled();
+    let id = "uBlock0@raymondhill.net";
+    let key = Key::Extension(id.into());
+    let wanted = Value::Extension(Extension {
+        name: "uBlock Origin".into(),
+        ..Extension::default()
+    });
+    computer.wishes(page(), Some(Value::Number(3)));
+    computer.wishes(key.clone(), Some(wanted));
+    computer.trusts();
+    computer.firefox.keep_extension(id, b"signed").unwrap();
+    computer.fetched.here.insert(id.into(), false);
+    computer.look();
+    let file = format!("extensions/{id}.xpi");
+    assert!(computer.files().has(&file));
+    computer.wishes(key, None);
+    computer.trusts();
+    computer.look();
+    assert!(!computer.files().has(&file));
+    assert!(!computer.files().text("extensions.json").contains(id));
+    computer.is_even();
+    computer.is_quiet();
 }
 
 #[test]
@@ -522,8 +560,7 @@ fn a_visit_brings_an_earlier_version_and_a_return_brings_today_back() {
     let earlier = "[firefox-window]\nmenu-bar = false\n";
     computer.writes(SETTINGS, earlier);
     computer.is_visit = true;
-    let folder = Root::open(&computer.profile_folder()).unwrap();
-    computer.firefox.trusts(&folder).unwrap();
+    computer.trusts();
     computer.look();
     assert!(!computer.files().has_line(OPENS));
     // A click waits, and nothing is written into the profile.
@@ -556,8 +593,7 @@ fn a_new_firefox_begins_with_everything() {
         "[folders]\ntoolbar = [{ name = \"doma\", url = \"https://doma.example/\" }, { folder = \"More\" }]\n\
          \"toolbar/More\" = [{ name = \"Rust\", url = \"https://www.rust-lang.org/\", tags = [\"dev\"], keyword = \"r\" }]\n",
     );
-    let folder = Root::open(&computer.profile_folder()).unwrap();
-    computer.firefox.trusts(&folder).unwrap();
+    computer.trusts();
     computer.is_visit = true;
     computer.look();
     assert!(

@@ -22,6 +22,7 @@
 "browser.ai.control.pdfjsAltText" = "enabled"
 "browser.ai.control.linkPreviewKeyPoints" = "blocked"
 "browser.ai.control.sidebarChatbot" = "blocked"
+"browser.ai.control.speechRecognition" = "available"
 "network.trr.mode" = 3
 "network.trr.uri" = "https://dns.example/dns-query"
 "network.trr.custom_uri" = "https://dns.example/dns-query"

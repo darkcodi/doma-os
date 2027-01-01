@@ -32,6 +32,29 @@ pub fn merge_toml(
     ours: &str,
     theirs: &str,
 ) -> Result<(String, Vec<Conflict>), Problem> {
+    merged(file, base, ours, theirs, Of::Doma(entries(file)))
+}
+
+/// The same for what somebody has chosen in Firefox, which is no part of the schema. Everything merges field by field, but for what
+/// [makes sense only as a whole](is_one_in_firefox). `crates/firefox` says what is in there.
+///
+/// **Only the caller knows whether it is such a file.** A file with settings of Doma can have the same name, if another one imports it.
+pub fn merge_firefox(
+    file: &str,
+    base: &str,
+    ours: &str,
+    theirs: &str,
+) -> Result<(String, Vec<Conflict>), Problem> {
+    merged(file, base, ours, theirs, Of::Firefox)
+}
+
+fn merged(
+    file: &str,
+    base: &str,
+    ours: &str,
+    theirs: &str,
+    of: Of,
+) -> Result<(String, Vec<Conflict>), Problem> {
     let base = read(file, base, "the last version that both sides had")?;
     let ours = read(file, ours, "this version")?;
     let theirs = read(file, theirs, "the version in the repository")?;
@@ -42,7 +65,7 @@ pub fn merge_toml(
         return Ok((theirs.into_string(), Vec::new()));
     }
 
-    let mut merge = Merge::new(file, false);
+    let mut merge = Merge::new(file, of, false);
     merge.tables(
         &mut Vec::new(),
         [&base.value()?, &ours.value()?, &theirs.value()?],
@@ -53,7 +76,7 @@ pub fn merge_toml(
     let wanted = text.value()?;
 
     let proposal = merge_lines(base.as_str(), ours.as_str(), theirs.as_str());
-    if let Some(better) = corrected(file, proposal, &wanted, &theirs) {
+    if let Some(better) = corrected(file, of, proposal, &wanted, &theirs) {
         text = better;
     }
     Ok((text.into_string(), conflicts))
@@ -61,22 +84,15 @@ pub fn merge_toml(
 
 /// Answers a conflict in a merged file with what the other computer has.
 pub fn take_theirs(text: &str, conflict: &Conflict) -> Result<String, Problem> {
-    let mut text = read(&conflict.file, text, "this version")?;
     let entries = entries(&conflict.file);
     let item = entries.iter().find_map(|entry| {
         let id = conflict.key.strip_prefix(&entry.key)?.strip_prefix('.')?;
         is_keyed(entry).then_some((entry, id))
     });
     let Some((entry, id)) = item else {
-        let keys = toml_edit::Key::parse(&conflict.key).map_err(|_| stuck())?;
-        let path: Vec<Step> = keys.iter().map(|key| Step::from(key.get())).collect();
-        if conflict.theirs.is_null() {
-            text.remove(&path)?;
-        } else {
-            text.set(&path, &conflict.theirs)?;
-        }
-        return Ok(text.into_string());
+        return take_place(text, conflict);
     };
+    let mut text = read(&conflict.file, text, "this version")?;
     let list: Vec<Step> = entry.key.split('.').map(Step::from).collect();
     let items = items(entry, text.get(&list).as_ref());
     let there = items.iter().find(|item| item.id == id);
@@ -88,6 +104,23 @@ pub fn take_theirs(text: &str, conflict: &Conflict) -> Result<String, Problem> {
             text.set(&below(&list, id), &conflict.theirs)?;
         }
         (None, false) => text.insert(&list, usize::MAX, &conflict.theirs, None)?,
+    }
+    Ok(text.into_string())
+}
+
+/// The same for a conflict of [`merge_firefox`]. There, each key is a place in the file and no item of a list.
+pub fn take_theirs_in_firefox(text: &str, conflict: &Conflict) -> Result<String, Problem> {
+    take_place(text, conflict)
+}
+
+fn take_place(text: &str, conflict: &Conflict) -> Result<String, Problem> {
+    let mut text = read(&conflict.file, text, "this version")?;
+    let keys = toml_edit::Key::parse(&conflict.key).map_err(|_| stuck())?;
+    let path: Vec<Step> = keys.iter().map(|key| Step::from(key.get())).collect();
+    if conflict.theirs.is_null() {
+        text.remove(&path)?;
+    } else {
+        text.set(&path, &conflict.theirs)?;
     }
     Ok(text.into_string())
 }
@@ -118,19 +151,52 @@ fn read(file: &str, text: &str, which: &str) -> Result<Text, Problem> {
     }
 }
 
-/// What somebody has chosen in Firefox. It is no part of the schema, and `crates/firefox` says what is in there.
-fn is_firefox(file: &str) -> bool {
-    file == "firefox.toml" || file.ends_with("/firefox.toml")
-}
-
 fn entries(file: &str) -> &'static [Entry] {
     let schema = Schema::current();
-    if is_firefox(file) {
-        &[]
-    } else if file == "hardware.toml" || file.ends_with("/hardware.toml") {
+    if file == "hardware.toml" || file.ends_with("/hardware.toml") {
         &schema.hardware
     } else {
         &schema.profile
+    }
+}
+
+/// Whose file it is.
+#[derive(Clone, Copy)]
+enum Of {
+    /// These settings can be in it.
+    Doma(&'static [Entry]),
+    Firefox,
+}
+
+impl Of {
+    fn entries(self) -> &'static [Entry] {
+        match self {
+            Of::Doma(entries) => entries,
+            Of::Firefox => &[],
+        }
+    }
+}
+
+/// Whether this place in `firefox.toml` is one value, however many lines it has. Put together field by field, half of a choice could be left.
+fn is_one_in_firefox(path: &[String], sides: [Option<&Json>; 3]) -> bool {
+    let [group, name] = path else {
+        return false;
+    };
+    match group.as_str() {
+        // A button is in one row only. If each side has moved it into another one, two rows put together would have it twice.
+        "firefox-window" => name == "toolbar",
+        // What happens to such a file, and with which app, are one choice.
+        "open-file" | "open-link" => true,
+        // Each field is a choice, as long as both sides have the entry. If one of them has taken it out, a single field of the other one says
+        // nothing, because nobody knows any more what it is about.
+        "extension" | "search-engine" | "container" => {
+            let is_here = |side: Option<&Json>| {
+                side.is_some_and(|side| side.get("gone").and_then(Json::as_bool) != Some(true))
+            };
+            let is_new = sides[0].is_none() && (sides[1].is_none() || sides[2].is_none());
+            is_here(sides[1]) != is_here(sides[2]) && !is_new
+        }
+        _ => false,
     }
 }
 
@@ -207,7 +273,7 @@ fn winner(base: Option<&Json>, ours: Option<&Json>, theirs: Option<&Json>) -> Wi
 
 struct Merge {
     file: String,
-    entries: &'static [Entry],
+    of: Of,
     /// Leaves lists alone that only have another order.
     any_order: bool,
     changes: Vec<Change>,
@@ -215,10 +281,10 @@ struct Merge {
 }
 
 impl Merge {
-    fn new(file: &str, any_order: bool) -> Merge {
+    fn new(file: &str, of: Of, any_order: bool) -> Merge {
         Merge {
             file: file.into(),
-            entries: entries(file),
+            of,
             any_order,
             changes: Vec::new(),
             conflicts: Vec::new(),
@@ -250,15 +316,12 @@ impl Merge {
         let there = || sides.iter().flatten();
         // App choices and those in Firefox merge field by field, even inside a map. A color, a
         // window size, the palette or a row of buttons is one value, never a set.
-        let firefox = is_firefox(&self.file);
+        let firefox = matches!(self.of, Of::Firefox);
         let preferences = path.first().is_some_and(|key| key == "preferences") || firefox;
-        let entry = self
-            .entries
-            .iter()
-            .find(|entry| entry.key == name && !preferences);
-        // A button is in one row only. If each side has moved it into another one, two rows put together would have it twice.
-        let toolbar = firefox && name == "firefox-window.toolbar";
-        let tables = there().all(|side| side.is_object()) && !toolbar;
+        let mut entries = self.of.entries().iter();
+        let entry = entries.find(|entry| entry.key == name && !preferences);
+        let one = firefox && is_one_in_firefox(path, sides);
+        let tables = there().all(|side| side.is_object()) && !one;
         let lists = there().all(|side| side.is_array());
         match entry.map(|entry| (entry, &entry.value)) {
             Some((entry, Kind::List { .. })) if lists => {
@@ -520,13 +583,13 @@ fn put_in_order(base: &[String], ours: &[String], theirs: &[String]) -> (Vec<Str
 }
 
 /// Makes a text that was put together line by line say what it should. `None` if it can't be read at all.
-fn corrected(file: &str, text: String, wanted: &Json, theirs: &Text) -> Option<Text> {
+fn corrected(file: &str, of: Of, text: String, wanted: &Json, theirs: &Text) -> Option<Text> {
     let mut text = Text::new(text).ok()?;
     let now = text.value().ok()?;
-    let mut rest = Merge::new(file, true);
+    let mut rest = Merge::new(file, of, true);
     rest.tables(&mut Vec::new(), [&now, &now, wanted]);
     rest.carry_out(&mut text, theirs).ok()?;
-    let says = |json: Json| comparable(entries(file), "", without_empty(json));
+    let says = |json: Json| comparable(of.entries(), "", without_empty(json));
     (says(text.value().ok()?) == says(wanted.clone())).then_some(text)
 }
 
@@ -637,7 +700,7 @@ mod tests {
         let [base, mut text, theirs] =
             [base, ours, &theirs].map(|text| Text::new(text).expect("valid TOML"));
         let sides = [&base, &text, &theirs].map(|text| text.value().expect("a table"));
-        let mut merge = Merge::new("doma.toml", false);
+        let mut merge = Merge::new("doma.toml", Of::Doma(entries("doma.toml")), false);
         merge.tables(&mut Vec::new(), sides.each_ref());
         merge
             .carry_out(&mut text, &theirs)

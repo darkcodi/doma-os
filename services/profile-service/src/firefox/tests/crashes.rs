@@ -112,8 +112,7 @@ fn wishes_much(computer: &Computer) {
     );
     computer.wishes(camera, Some(Value::Site(doma_firefox::Rule::Allow)));
     computer.wishes_bookmarks(&toolbar(&["doma"]));
-    let folder = Root::open(&computer.profile_folder()).unwrap();
-    computer.firefox.trusts(&folder).unwrap();
+    computer.trusts();
 }
 
 /// Firefox was faster than the next service: it has read half of the files, and has written its own.
@@ -227,8 +226,7 @@ fn a_new_firefox_is_there_whole_or_not_at_all() {
     let computer = Computer::new();
     computer.wishes(page(), Some(Value::Number(3)));
     computer.wishes_bookmarks(&toolbar(&["doma"]));
-    let folder = Root::open(&computer.profile_folder()).unwrap();
-    computer.firefox.trusts(&folder).unwrap();
+    computer.trusts();
     let steps = stop_everywhere(&computer, &looks, &|computer| {
         // Firefox doesn't start if the list names a folder that isn't there.
         let list = fs::read_to_string(computer.place().join("profiles.ini"));

@@ -1,8 +1,8 @@
 //! One look, and what an answer does. The service saves each step that comes back before it does the next one.
 
 use super::{
-    Answer, Decision, FileNow, FirefoxNow, Memory, Question, Refused, Seen, Sight, Switches,
-    VERSION, Which, marks, settings,
+    Answer, Decision, FileNow, FirefoxNow, Memory, Plan, Question, Refused, Seen, Sight, Switches,
+    VERSION, Which, marks, settings, steps,
 };
 use crate::key::Key;
 use crate::value::{apply, is_like, tidy};
@@ -55,6 +55,11 @@ fn agree(memory: &mut Memory, sight: &Sight, question: &Question) {
         && shown.is_like(what)
     {
         memory.agreed_bookmarks = Some(what.clone());
+        // Another wish is another try.
+        let imports = memory.seen.values_mut();
+        for import in imports.filter_map(|seen| seen.import.as_mut()) {
+            import.rounds = 0;
+        }
     }
     memory.switches.settings |= question.turns_on.settings;
     memory.switches.bookmarks |= question.turns_on.bookmarks;
@@ -125,6 +130,9 @@ fn decide(memory: &Memory, sight: &Sight, back: &Refused) -> Decision {
     plan.bookmarks = marked.plan.bookmarks;
     plan.ends_import = marked.plan.ends_import;
     if let Some(now) = now {
+        if seen.done == Some(steps::mark(&plan, now.start)) {
+            plan = Plan::default();
+        }
         if is_on.settings {
             let unknown = now.known.unknown.parts.iter();
             says.extend(unknown.map(|part| Sentence::Unreadable(*part)));
@@ -133,7 +141,9 @@ fn decide(memory: &Memory, sight: &Sight, back: &Refused) -> Decision {
             remember(&mut seen, now);
         }
         seen.files.extend(now.files.clone());
-        if now.is_running && !plan.is_empty() {
+        // Two lines of Doma's own that have to go are nobody's business.
+        let has_wish = !plan.changes.is_empty() || plan.bookmarks.is_some();
+        if now.is_running && has_wish {
             says.push(Sentence::Waits);
         }
     }

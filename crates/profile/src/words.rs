@@ -333,8 +333,6 @@ mod rank {
     pub const LID: u8 = 7;
     /// Doma no longer asks about something that could do harm.
     pub const ASK: u8 = 8;
-    /// Something private gets into a file that every program can read.
-    pub const PRIVATE: u8 = 9;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
     pub const SERVICE: u8 = 11;
@@ -1784,26 +1782,6 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
     ] {
         if before != now {
             let rank = if now { rank::OWNER } else { without };
-            out.push(Said::new(key, rank, title).then(": ", on_or_off(now)));
-        }
-    }
-    // The other way round: only turning them on can do harm.
-    for (key, title, before, now) in [
-        (
-            "firefox.settings",
-            "Firefox settings in your profile",
-            old.firefox.settings,
-            new.firefox.settings,
-        ),
-        (
-            "firefox.bookmarks",
-            "Firefox bookmarks in your profile",
-            old.firefox.bookmarks,
-            new.firefox.bookmarks,
-        ),
-    ] {
-        if before != now {
-            let rank = if now { rank::PRIVATE } else { rank::OWNER };
             out.push(Said::new(key, rank, title).then(": ", on_or_off(now)));
         }
     }

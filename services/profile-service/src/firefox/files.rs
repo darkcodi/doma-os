@@ -24,7 +24,11 @@ const BOOKMARKS: [Kind; 3] = [Kind::Bookmarks, Kind::BookmarksLog, Kind::Prefs];
 
 /// What was read last, so that files that nobody has written since aren't read again.
 #[derive(Debug, Default)]
-pub struct Last(Mutex<OfOne>);
+pub struct Last {
+    one: Mutex<OfOne>,
+    /// Whether nobody has anything of their own in the profile with this path, and how its files were.
+    fresh: Mutex<Option<(String, Stamps, bool)>>,
+}
 
 #[derive(Debug, Default)]
 struct OfOne {
@@ -99,11 +103,31 @@ impl Last {
     /// Whether the settings are as they were read last.
     pub fn is_same(&self, folder: &Folder) -> io::Result<bool> {
         let there = stamps(folder, &Kind::SETTINGS)?;
-        let last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(last
             .settings
             .as_ref()
             .is_some_and(|(files, _)| *files == there))
+    }
+
+    /// Whether nobody has anything of their own in a profile that doesn't take part, see [`profiles_ini::is_fresh`].
+    pub fn is_fresh(&self, folder: &Folder, place: &Place) -> io::Result<bool> {
+        let kinds = Kind::SETTINGS.into_iter().chain(BOOKMARKS);
+        let there = stamps(folder, &kinds.collect::<Vec<_>>())?;
+        let mut last = self.fresh.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, known, is_fresh)) = &*last
+            && (of, known) == (&place.folder, &there)
+        {
+            return Ok(*is_fresh);
+        }
+        let found = steady(folder, &Kind::SETTINGS, |files| reader::look(files, place))?;
+        let Ok((found, _)) = found else {
+            return Ok(false);
+        };
+        let (bookmarks, _) = OfOne::default().bookmarks(folder)?;
+        let is_fresh = profiles_ini::is_fresh(&found.known, bookmarks.as_ref());
+        *last = Some((place.folder.clone(), there, is_fresh));
+        Ok(is_fresh)
     }
 
     /// `place` is where this Firefox thinks that it is. `seen` is what Doma knows about it.
@@ -133,7 +157,7 @@ impl Last {
         with_bookmarks: bool,
     ) -> io::Result<Got> {
         let folder = &target.folder;
-        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut last = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         if last.place != *place {
             *last = OfOne {
                 place: place.clone(),

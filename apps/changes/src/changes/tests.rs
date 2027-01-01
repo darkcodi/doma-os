@@ -935,7 +935,7 @@ fn what_could_do_harm_comes_first_when_changes_arrive() {
             versions: Vec::new(),
             differences: vec![
                 one("Firefox: 3 websites", false),
-                one("Firefox: a@b added", true),
+                one("Firefox: a@b\u{a0}\u{a0}\u{a0} added", true),
             ],
             questions: vec![Question {
                 id: "bar".into(),

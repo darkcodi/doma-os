@@ -224,7 +224,7 @@ impl One<'_> {
         // The step waits for none of them.
         let mut plan = plan.without(&later);
         self.looked.get = later;
-        let place = self.place(&target.place, &target.chosen.folder);
+        let place = self.firefox.place(&target.place, &target.chosen.folder);
         let import = bookmarks_html::name(&place);
         let seen = self.memory.seen.get(&target.chosen.folder);
         let is_ours = seen.is_some_and(|seen| seen.import.is_some());
@@ -265,6 +265,7 @@ impl One<'_> {
         let Prepared {
             contents,
             forgets_extensions,
+            gone,
             left,
         } = prepared;
         let mut files: BTreeMap<String, Vec<u8>> = contents
@@ -314,6 +315,15 @@ impl One<'_> {
             }
             return Ok(!is_held);
         }
+        // Before all others, or Firefox takes the file for one that another program has put there.
+        for id in &gone {
+            let name = format!("{EXTENSIONS}/{}", file_of(id));
+            let remove = within(&target.folder, &name).and_then(|(folder, name)| {
+                folder.remove(name)?;
+                folder.sync()
+            });
+            remove.map_err(Self::failed(target))?;
+        }
         let names = in_order(ready.0.keys());
         put(target, &names, forgets_extensions).map_err(Self::failed(target))?;
         if let Some(now) = self.look_again(target)? {
@@ -356,7 +366,7 @@ impl One<'_> {
         let is_over = imports(&self.memory) && !imports(&memory);
         self.save(memory)?;
         if is_over {
-            let file = bookmarks_html::name(&self.place(&target.place, name));
+            let file = bookmarks_html::name(&self.firefox.place(&target.place, name));
             let gone = target.folder.remove(file);
             gone.map_err(Self::failed(target))?;
         }
@@ -395,6 +405,11 @@ impl One<'_> {
             sweep().map_err(Self::failed(target))?;
             return Ok(now);
         };
+        if step.ready.is_empty() {
+            // The profile for a new Firefox. It is in the list, so all of it is there.
+            self.save_for(target, written(&self.memory, &now))?;
+            return Ok(now);
+        }
         let failed = Self::failed(target);
         let found = there(&target.folder, step.ready.keys()).map_err(&failed)?;
         if let Resume::Finish(left) = resume(&step, now.start, &found)
@@ -450,7 +465,7 @@ impl One<'_> {
         let name = &now.folder;
         let wish = Wish {
             plan: plan.clone(),
-            place: self.place(place, name),
+            place: self.firefox.place(place, name),
             now: super::look::now(),
             searches: BTreeSet::new(),
         };

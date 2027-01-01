@@ -496,6 +496,30 @@ fn all_changes_go_with_one_question() {
     app.wait_until("the end of all changes", |app| app.has("changes.nothing"));
 }
 
+/// Two changes can begin with the same words, and the end says what they do.
+#[test]
+fn a_change_that_is_cut_off_shows_all_of_it_in_a_tooltip() {
+    let tip = |name: &str| {
+        let mut world = World::studio();
+        world.edit_all(|setup| {
+            let wallpaper = setup.appearance.wallpaper.get_or_insert_default();
+            wallpaper.file = format!("assets/{name}.jpg");
+        });
+        let stage = Stage::new(world);
+        let mut app = open(&stage);
+        let row = app.node("changes.change.wallpaper").bounds;
+        app.move_to(row.x + row.width + 60.0, row.y + row.height / 2.0);
+        app.pass(std::time::Duration::from_secs(1));
+        let tree = app.tree();
+        let tip = tree.children.iter().find(|node| node.role == "tooltip");
+        tip.map(|node| node.name.clone())
+    };
+    assert_eq!(tip("harbor"), None);
+    let long = "the harbor in the morning, seen from the lighthouse";
+    let whole = format!("Wallpaper: {long}.jpg");
+    assert_eq!(tip(long), Some(whole));
+}
+
 /// The harness looks at each window in its least size, too, so nothing is compared here.
 fn show_bad_news(name: &str, shows: &str, change: impl Fn(&mut World)) {
     let mut world = World::studio();

@@ -176,6 +176,13 @@ impl Computer {
         self.writes(BOOKMARKS, &new);
     }
 
+    /// The owner has clicked in a window of Doma, and both files come from that.
+    fn trusts(&self) {
+        let texts = [SETTINGS, BOOKMARKS].map(|name| self.text(name));
+        let texts: Vec<&[u8]> = texts.iter().map(String::as_bytes).collect();
+        self.firefox.learns(&texts).unwrap();
+    }
+
     /// What `firefox.toml` says.
     fn says(&self) -> Settings {
         read(&self.text(SETTINGS)).unwrap().known.settings

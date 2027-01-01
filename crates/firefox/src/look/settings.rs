@@ -56,6 +56,7 @@ pub(super) fn settle(
     };
     let returned = visits(memory, sight.is_visit);
     let mut pending = Changes::new();
+    let mut is_all = true;
     if let FileNow::Says { checksum, .. } = &sight.settings {
         let mut wanted = changes(&memory.agreed, &file.settings);
         wanted.retain(|key, _| !file.unknown.has(key));
@@ -64,18 +65,16 @@ pub(super) fn settle(
             let sync = now.map_or(seen.facts.sync, |now| now.facts.sync);
             wanted.retain(|key, _| !stays_on_a_visit(key, sync.extensions));
         }
-        let is_all = wanted.len() == all;
+        is_all = wanted.len() == all;
         if !memory.knows(checksum) {
             let asked = asks(&memory.agreed, &wanted);
             (pending, wanted) = wanted.into_iter().partition(|(key, _)| asked.contains(key));
-            if pending.is_empty() && is_clear && is_all {
-                memory.learn(checksum.clone());
-            }
         }
         apply(&mut memory.agreed, &wanted);
         tidy(&mut memory.agreed);
     }
     memory.last_container = containers::last(&memory.agreed).max(memory.last_container);
+    let had_nothing = pending.is_empty();
 
     let clicks = match now {
         Some(now) => {
@@ -88,6 +87,7 @@ pub(super) fn settle(
     if let Some(visit) = &mut memory.visit {
         let changed = changes(&visit.agreed, &memory.agreed);
         visit.changed.extend(changed.into_keys());
+        visit.clicked.extend(clicks.waiting.iter().cloned());
     }
 
     // A click can have settled it.
@@ -105,6 +105,7 @@ pub(super) fn settle(
     };
     let question = pending.iter().filter(|one| !is_refused(one));
     let question = question.map(|(key, wish)| (key.clone(), wish.clone()));
+    let question: Changes = question.collect();
 
     let mut new = memory.agreed.clone();
     apply(&mut new, &pending);
@@ -121,8 +122,17 @@ pub(super) fn settle(
     {
         for_file.remove(&Key::ContainerOrder);
     }
+    let is_settled = pending.is_empty() && for_file.is_empty();
     if sight.is_visit {
         for_file.clear();
+    }
+    if let FileNow::Says { checksum, .. } = &sight.settings
+        && is_clear
+        && is_all
+        && (had_nothing || is_settled)
+        && !memory.knows(checksum)
+    {
+        memory.learn(checksum.clone());
     }
     let plan = now.map(|now| wishes(memory, seen, now, sight, &clicks.waiting, says));
     Settled {
@@ -133,7 +143,7 @@ pub(super) fn settle(
             && back.is_empty(),
         is_agreed: pending.is_empty() && is_clear,
         changes: for_file,
-        question: question.collect(),
+        question,
         plan: plan.unwrap_or_default(),
         is_compared: true,
     }
@@ -145,7 +155,7 @@ fn visits(memory: &mut Memory, is_visit: bool) -> Option<(Visit, Settings)> {
         (true, None) => {
             memory.visit = Some(Visit {
                 agreed: memory.agreed.clone(),
-                changed: BTreeSet::new(),
+                ..Visit::default()
             });
             None
         }
@@ -215,7 +225,7 @@ fn is_off(extension: &Extension) -> bool {
     !extension.enabled || extension.kind == ExtensionKind::Theme
 }
 
-fn put(settings: &mut Settings, key: &Key, value: Option<&Value>) {
+pub(super) fn put(settings: &mut Settings, key: &Key, value: Option<&Value>) {
     match value {
         Some(value) => _ = settings.insert(key.clone(), value.clone()),
         None => _ = settings.remove(key),
@@ -263,14 +273,24 @@ impl Clicks {
         containers::sort(seen, &memory.agreed, &was);
 
         let mut news = changes(&was, &found.settings);
-        news.retain(|key, _| !found.unknown.has(key) && !seen.unseen.has(key));
         orders(&mut news, &was, &found.settings);
+        news.retain(|key, _| !found.unknown.has(key) && !seen.unseen.has(key));
         let mut news = by_itself(news, memory, seen, now);
         if let Some(returned) = returned {
+            for key in &returned.0.clicked {
+                // A number that is gone means nothing any more.
+                if !found.unknown.has(key) && !matches!(key, Key::Container(_)) {
+                    let value = found.settings.get(key).cloned();
+                    news.entry(key.clone()).or_insert(value);
+                }
+            }
             keep_today(&mut news, seen, &was, &memory.agreed, returned);
         }
         if sight.is_visit {
             self.waiting = news.into_keys().collect();
+            // Doma doesn't write over it either, also if it is what it was.
+            let before = memory.visit.iter().flat_map(|visit| &visit.clicked);
+            self.waiting.extend(before.cloned());
         } else {
             let mut parts = Part::SETTINGS.into_iter();
             self.is_much = parts.any(|part| much_is_gone(&was, &news, part).is_some());
@@ -466,7 +486,7 @@ fn arrivals(seen: &mut Seen, now: &FirefoxNow, was: &mut Settings) {
     }
 }
 
-/// A new engine or container at the end of its list isn't another order, and neither is one that is gone.
+/// A new engine at the end of its list isn't another order, a new container is none anywhere, and neither is one that is gone.
 fn orders(news: &mut Changes, was: &Settings, found: &Settings) {
     let engines = |settings: &Settings| match settings.get(&Key::EngineOrder) {
         Some(Value::List(order)) => Some(order.clone()),
@@ -478,7 +498,9 @@ fn orders(news: &mut Changes, was: &Settings, found: &Settings) {
         news.remove(&Key::EngineOrder);
     }
     if news.keys().any(|key| key.part() == Part::Containers) {
-        let [old, new] = [was, found].map(crate::containers_in_order);
+        let [old, mut new] = [was, found].map(crate::containers_in_order);
+        // During a visit, a new one isn't in the old list for a while, and others come behind it.
+        new.retain(|here| old.contains(here));
         match is_same_order(&old, &new) {
             true => _ = news.remove(&Key::ContainerOrder),
             false => {
@@ -516,6 +538,14 @@ fn by_itself(news: Changes, memory: &Memory, seen: &mut Seen, now: &FirefoxNow) 
                 None => continue,
                 _ => {}
             }
+        }
+        if key == Key::DefaultEngine
+            && new.is_none()
+            && seen.facts.controlled.contains_key(&key)
+            && matches!(wish, Some(Value::Text(id)) if !now.facts.engines.contains(id))
+        {
+            // An extension had it and is off now. Only a click in Firefox can bring back an engine of the owner's own.
+            continue;
         }
         if new.is_none() && seen.unstarted.contains_key(&key) {
             seen.unstarted.remove(&key);
@@ -623,7 +653,7 @@ fn wishes(
 ) -> Plan {
     let agreed = &memory.agreed;
     let have = seen.settings.clone().unwrap_or_default();
-    let (mut whole, mut numbers) = containers::target(seen, agreed, &have, now.start.is_none());
+    let (mut whole, mut numbers) = containers::target(seen, agreed, &have, now, waiting);
     let others = agreed
         .iter()
         .filter(|(key, _)| key.part() != Part::Containers);

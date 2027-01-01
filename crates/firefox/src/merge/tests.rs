@@ -95,6 +95,22 @@ fn if_both_have_renamed_it_both_are_there() {
     assert_eq!(merge(&base, &both, &theirs), both);
 }
 
+/// Two with the same address: which is which depends on what the other side has.
+#[test]
+fn once_more_does_not_mix_up_two_with_one_address() {
+    let two = |title: &str| mark(title, "https://two.example/");
+    let base = bar(vec![two("X"), two("Y")]);
+    let ours = bar(vec![two("Y")]);
+    let theirs = bar(vec![
+        mark("Y", "https://new.example/"),
+        two("X"),
+        two("Renamed"),
+    ]);
+    let both = merge(&base, &ours, &theirs);
+    assert_eq!(print(&both), "Y Renamed");
+    assert_eq!(merge(&base, &both, &theirs), both);
+}
+
 #[test]
 fn what_one_has_removed_and_the_other_one_changed_stays() {
     let base = bar(vec![
@@ -342,17 +358,20 @@ proptest! {
             prop_assert!(is_there > 0 || !is_kept, "{:?} is gone", name(mark));
             prop_assert!(is_there <= us + them, "too many {:?}", name(mark));
         }
-        // After a crash, it is done once more. Then the order can be another one, and nobody can say which of two with the same address is which.
+        // After a crash, it is done once more. Nothing vanishes then but what they have deleted. An old version of one can come back where folders beside
+        // each other have the same name, because then nobody can say which is which.
         let again = merge(&base, &both, &theirs);
         let of = |tree: &Tree, url: &str| {
             let marks = tree.marks();
             marks.iter().filter(|(_, mark)| mark.url == url).count()
         };
-        for (_, mark) in both.marks().into_iter().chain(again.marks()) {
-            let (once, twice) = (of(&both, &mark.url), of(&again, &mark.url));
+        for (_, mark) in both.marks() {
+            let twice = of(&again, &mark.url);
             let is_alone = [&base, &ours, &theirs].iter().all(|tree| of(tree, &mark.url) < 2);
-            prop_assert!(twice == once || !is_alone, "{:?}: {once}, {twice}\n{}\n{}\n{}\n{}\n{}", name(mark), show(&base), show(&ours), show(&theirs), show(&both), show(&again));
+            let is_deleted = of(&base, &mark.url) > 0 && of(&theirs, &mark.url) == 0;
+            prop_assert!(twice > 0 || !is_alone || is_deleted, "{:?} is gone\n{}\n{}\n{}\n{}\n{}", name(mark), show(&base), show(&ours), show(&theirs), show(&both), show(&again));
         }
+        prop_assert!(again.marks().len() <= both.marks().len() + theirs.marks().len());
         prop_assert!(merge(&base, &base, &theirs).is_like(&theirs));
         prop_assert!(merge(&base, &ours, &base).is_like(&ours));
     }

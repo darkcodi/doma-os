@@ -4,8 +4,8 @@
 use super::folder::Folder;
 use crate::places::Places;
 use crate::sets;
-use doma_firefox::look::{Chosen, Stamp};
-use doma_firefox_files::profiles_ini::{Profile, chosen};
+use doma_firefox::look::{Chosen, Memory, Stamp};
+use doma_firefox_files::profiles_ini::{Choice, Profile, chosen};
 use doma_firefox_files::{File as Kind, Trouble, reader};
 use doma_guard::files::{Thing, room_home};
 use doma_permissions::files::Here;
@@ -97,6 +97,8 @@ fn version(desktop_file: &Path) -> Option<String> {
 #[derive(Debug)]
 pub struct Target {
     pub chosen: Chosen,
+    /// Firefox opens this one by now, and somebody has things of their own in there. See [`Choice::opens`].
+    pub opens: Option<Chosen>,
     pub folder: Folder,
     pub place: Place,
 }
@@ -183,12 +185,13 @@ impl Profiles {
     }
 }
 
-/// `owner`: the home folder of the owner. `before`: the one that took part the last time.
+/// `owner`: the home folder of the owner. `memory` says which ones have taken part before. `is_fresh`: whether nobody has anything of their own in there.
 pub fn find(
     owner: &Folder,
     installed: Option<&Installed>,
     profiles: &Profiles,
-    before: Option<&Chosen>,
+    memory: &Memory,
+    is_fresh: &IsFresh<'_>,
 ) -> io::Result<Found> {
     let Some(installed) = installed else {
         return Ok(Found::Nobody);
@@ -212,11 +215,12 @@ pub fn find(
         Err(error) if error.kind() == ErrorKind::InvalidData => return Ok(Found::Alone(old)),
         Err(error) => return Err(error),
     };
-    match chosen_in(&place, elsewhere.as_ref(), profiles, before) {
+    match chosen_in(&place, elsewhere.as_ref(), profiles, memory, is_fresh) {
         Ok(In::Never) => Ok(Found::Never(place)),
         Ok(In::Nobody) => Ok(Found::Alone(place)),
-        Ok(In::This(chosen, folder)) => Ok(Found::Here(Box::new(Target {
-            chosen,
+        Ok(In::This(choice, folder)) => Ok(Found::Here(Box::new(Target {
+            chosen: choice.takes_part,
+            opens: choice.opens,
             folder,
             place,
         }))),
@@ -229,11 +233,14 @@ pub fn find(
     }
 }
 
+/// Says it for the folder of a profile, by its name in this place.
+pub type IsFresh<'a> = dyn Fn(&Place, &Folder, &str) -> bool + 'a;
+
 /// What a folder with profiles has for this.
 enum In {
     Never,
     Nobody,
-    This(Chosen, Folder),
+    This(Choice, Folder),
 }
 
 /// `elsewhere`: the other place, where this Firefox doesn't look.
@@ -241,7 +248,8 @@ fn chosen_in(
     place: &Place,
     elsewhere: Option<&Place>,
     profiles: &Profiles,
-    before: Option<&Chosen>,
+    memory: &Memory,
+    is_fresh: &IsFresh<'_>,
 ) -> io::Result<In> {
     let Some(folder) = place.folder()? else {
         return Ok(In::Never);
@@ -256,13 +264,18 @@ fn chosen_in(
         });
     };
     let is_there = |name: &str| matches!(folder.folder(name), Ok(Some(_)));
-    let Some(chosen) = chosen(&list, before, is_there) else {
+    let is_fresh = |name: &str| match folder.folder(name) {
+        Ok(Some(profile)) => is_fresh(place, &profile, name),
+        _ => false,
+    };
+    let Some(choice) = chosen(&list, memory, is_there, is_fresh) else {
         return Ok(In::Nobody);
     };
+    let name = &choice.takes_part.folder;
     // Every program may write a file with such a name.
-    let is_open = Thing::of(APP).is_some_and(|thing| thing.leaves_open(&chosen.folder));
-    Ok(match folder.folder(&chosen.folder)? {
-        Some(profile) if !is_open => In::This(chosen, profile),
+    let is_open = Thing::of(APP).is_some_and(|thing| thing.leaves_open(name));
+    Ok(match folder.folder(name)? {
+        Some(profile) if !is_open => In::This(choice, profile),
         _ => In::Nobody,
     })
 }

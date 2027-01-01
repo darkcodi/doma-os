@@ -68,8 +68,7 @@ fn the_one_in_the_start_menu_takes_part() {
     fs::create_dir_all(&place).unwrap();
     let files = Files::make(&place);
     computer.wishes_bookmarks(&toolbar(&["doma"]));
-    let folder = Root::open(&computer.profile_folder()).unwrap();
-    computer.firefox.trusts(&folder).unwrap();
+    computer.trusts();
     computer.look();
     let seen = computer.files().path("doma-bookmarks.html");
     assert!(files.has_line(seen.to_str().unwrap()));
@@ -178,6 +177,37 @@ fn another_default_is_a_first_look_and_another_of_the_menu_is_not() {
     assert_eq!(looked.changed, Which::default(), "nothing is taken away");
     assert!(new.has_line("browser.startup.page\", 3"));
     assert_eq!(computer.memory().seen.len(), 2);
+}
+
+/// Nothing goes from one to the other before the owner has agreed to it.
+#[test]
+fn two_that_somebody_uses_are_never_mixed() {
+    let computer = Computer::with_firefox();
+    computer.files().sets(PAGE, Some("3"));
+    computer.look();
+    let work = Files(computer.place().join("work0000.x"));
+    let mut copy = Command::new("cp");
+    let done = copy.arg("-a").arg(&computer.files().0).arg(&work.0);
+    assert!(done.status().unwrap().success());
+    work.sets(PAGE, None);
+    work.makes_container(6, "Client");
+    let list = computer.place().join("profiles.ini");
+    let own = fs::read_to_string(&list).unwrap();
+    let other = "\n[Profile1]\nName=work\nIsRelative=1\nPath=work0000.x\nDefault=1\n";
+    fs::write(&list, own.replace("Default=1\n", "") + other).unwrap();
+    let before = computer.says();
+    let looked = computer.look();
+    let opens = looked.opens.unwrap();
+    assert_eq!(opens.folder, "work0000.x");
+    assert_eq!(computer.says(), before);
+    assert!(!work.has_line("browser.startup.page\", 3"));
+    computer.is_quiet();
+
+    computer.firefox.takes_over(opens).unwrap();
+    let looked = computer.look();
+    assert!(looked.opens.is_none() && looked.changed.settings);
+    assert!(work.has_line("browser.startup.page\", 3"));
+    assert!(computer.text(SETTINGS).contains("Client"));
 }
 
 #[test]

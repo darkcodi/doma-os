@@ -337,11 +337,16 @@ impl Known {
 /// The one form that each set has, so that comparing is enough: what is as Firefox comes with Doma goes away, and so does what counts for
 /// nothing.
 pub fn tidy(settings: &mut Settings) {
-    let custom = settings.get(&Key::preference(list::CATEGORY));
-    let is_custom = custom == Some(&Value::Text("custom".into()));
+    let is = |name: &str, word: &str| {
+        settings.get(&Key::preference(name)) == Some(&Value::Text(word.into()))
+    };
+    let is_custom = is(list::CATEGORY, "custom");
+    let blocks_ai = is(list::AI_SWITCH, "blocked");
     settings.retain(|key, value| match (key, &mut *value) {
         (Key::Preference(name), value) => match list::find(name) {
             Some(one) if one.is_part() && !is_custom => false,
+            // Then no line means that it is blocked, too.
+            Some(one) if blocks_ai && one.is_let_through(value) => true,
             Some(one) => !one.is_usual(value),
             None => true,
         },
@@ -529,6 +534,28 @@ mod tests {
         settings.insert(previews, Value::Flag(false));
         tidy(&mut settings);
         assert_eq!(settings.len(), 2, "somebody has turned the previews off");
+    }
+
+    /// Somebody has blocked all of it and then let one feature through again. Without a line for that, it is blocked on the next computer.
+    #[test]
+    fn what_is_let_through_counts_only_beside_the_block() {
+        let word = |word: &str| Value::Text(word.into());
+        let points = Key::preference("browser.ai.control.linkPreviewKeyPoints");
+        let mut settings = Settings::from([
+            (Key::preference(list::AI_SWITCH), word("blocked")),
+            (points.clone(), word("available")),
+            (
+                Key::preference("browser.ai.control.translations"),
+                word("default"),
+            ),
+        ]);
+        tidy(&mut settings);
+        assert_eq!(settings.len(), 2);
+        assert_eq!(settings[&points], word("available"));
+        // Nothing is blocked any more. Firefox writes `available` for that as well.
+        settings.insert(Key::preference(list::AI_SWITCH), word("available"));
+        tidy(&mut settings);
+        assert_eq!(settings, Settings::new());
     }
 
     /// `tidy` takes a menu bar that shows for "as Firefox comes".

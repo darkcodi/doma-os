@@ -97,7 +97,8 @@ struct Entries<'p> {
 }
 
 impl<'p> Entries<'p> {
-    fn of(number: u32, page: &'p [u8]) -> Result<Entries<'p>, Trouble> {
+    /// `root`: the first page of the table.
+    fn of(number: u32, page: &'p [u8], root: u32) -> Result<Entries<'p>, Trouble> {
         let start = if number == 1 { 100 } else { 0 };
         let is_leaf = match page[start] {
             0x0d => true,
@@ -110,8 +111,13 @@ impl<'p> Entries<'p> {
             list: start + if is_leaf { 8 } else { 12 },
             count: big(&page[start + 3..start + 5]) as usize,
         };
+        // Only a table without rows has a page without entries, its first one, and page 1 can be above another one without any, because it has less
+        // room. Everywhere else, rows are missing, and nobody has deleted them.
+        let has_entries = entries.count > 0 || number == root && (is_leaf || number == 1);
         let fits = entries.list + 2 * entries.count <= page.len();
-        fits.then_some(entries).ok_or(Trouble::Damaged)
+        (has_entries && fits)
+            .then_some(entries)
+            .ok_or(Trouble::Damaged)
     }
 
     fn entry(&self, at: usize) -> Result<&'p [u8], Trouble> {
@@ -309,7 +315,7 @@ impl<'a> Pages<'a> {
                 return Err(Trouble::Damaged);
             }
             let page = self.page(number)?;
-            let entries = Entries::of(number, &page)?;
+            let entries = Entries::of(number, &page, root)?;
             if !entries.is_leaf {
                 // The first one has to come out first.
                 for at in (0..=entries.count).rev() {
@@ -341,7 +347,7 @@ impl<'a> Pages<'a> {
         let mut number = root;
         for _ in 0..FLOORS {
             let page = self.page(number)?;
-            let entries = Entries::of(number, &page)?;
+            let entries = Entries::of(number, &page, root)?;
             // The first one that is at least as high.
             let (mut low, mut high) = (0, entries.count);
             while low < high {

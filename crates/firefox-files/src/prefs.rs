@@ -12,7 +12,8 @@
 
 use crate::{Lines, Place, Trouble, Wish};
 use doma_firefox::list::{
-    self, CATEGORY, CLEAR_FORMS, CLEARING_MARK, DOWNLOAD_FOLDER, DOWNLOAD_PLACE, Preference,
+    self, AI_SWITCH, CATEGORY, CLEAR_FORMS, CLEARING_MARK, DOWNLOAD_FOLDER, DOWNLOAD_PLACE,
+    Preference,
 };
 use doma_firefox::look::{Plan, Sync};
 use doma_firefox::{Changes, Key, Known, Part, Settings, Unknown, Value};
@@ -27,9 +28,10 @@ const NO_TEXT: Value = Value::Numbers(Vec::new());
 /// What Firefox writes above the lines of a new file.
 const HEAD: &str = "// Mozilla User Preferences\n\n";
 
-/// `None` and an empty file are a Firefox without a line.
+/// `None` is a Firefox without a line. An empty file is damaged: Firefox always writes [something above the lines](HEAD), and whoever took it for
+/// one without a line would write a new one without everything that the owner has.
 pub fn parse(file: Option<&[u8]>) -> Result<Prefs, Trouble> {
-    let lines = Reader::lines(file.unwrap_or_default())?;
+    let lines = Reader::lines(file.unwrap_or(HEAD.as_bytes()))?;
     let lines = lines.into_iter().map(|line| (line.name, line.value));
     Ok(lines.collect())
 }
@@ -97,10 +99,15 @@ pub fn read(prefs: &Prefs, user: &Prefs, place: &Place) -> Known {
     if known.unknown.has(&Key::preference(DOWNLOAD_FOLDER)) {
         known.unknown.keys.insert(Key::preference(DOWNLOAD_PLACE));
     }
-    // Without it, nobody knows whether they count.
+    // Without these two, nobody knows what counts of the others.
     if known.unknown.has(&Key::preference(CATEGORY)) {
         let parts = list::parts().map(|part| Key::preference(&part.name));
         known.unknown.keys.extend(parts);
+    }
+    if known.unknown.has(&Key::preference(AI_SWITCH)) {
+        let names = list::all().iter().map(|one| one.name.as_str());
+        let features = names.filter(|name| list::is_ai_feature(name));
+        known.unknown.keys.extend(features.map(Key::preference));
     }
     let Known { settings, unknown } = &mut known;
     settings.retain(|key, _| !unknown.has(key));
@@ -193,7 +200,6 @@ pub(crate) fn tracking_protection(whole: &Settings) -> Lines {
 
 /// The file with these lines and all others as they are. `None`: a new one.
 pub fn write(file: Option<&[u8]>, lines: &Lines) -> Result<Vec<u8>, Trouble> {
-    let file = file.filter(|file| !file.is_empty());
     let file = file.unwrap_or(HEAD.as_bytes());
     let mut new = Vec::with_capacity(file.len());
     let mut at = 0;
@@ -212,7 +218,8 @@ pub fn write(file: Option<&[u8]>, lines: &Lines) -> Result<Vec<u8>, Trouble> {
             None => continue,
             Some(Value::Flag(flag)) => flag.to_string(),
             Some(Value::Number(number)) if i32::try_from(*number).is_ok() => number.to_string(),
-            Some(Value::Text(text)) => quoted(text),
+            // Firefox drops a line with a zero in it, and everything behind it.
+            Some(Value::Text(text)) if !text.contains('\0') => quoted(text),
             Some(_) => return Err(Trouble::NotTheSame),
         };
         new.extend_from_slice(format!("user_pref({}, {value});\n", quoted(name)).as_bytes());
@@ -252,6 +259,9 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn lines(file: &[u8]) -> Result<Vec<Line>, Trouble> {
+        if file.is_empty() {
+            return Err(Trouble::Damaged);
+        }
         let mut reader = Reader { file, at: 0 };
         let mut lines = Vec::new();
         loop {
@@ -470,15 +480,17 @@ mod tests {
         assert_eq!(flag(&prefs, "a.flag"), Some(false));
         assert_eq!(prefs.len(), 4);
         assert_eq!(parse(None), Ok(Prefs::new()));
-        assert_eq!(parse(Some(b"")), Ok(Prefs::new()));
+        assert_eq!(parse(Some(HEAD.as_bytes())), Ok(Prefs::new()));
     }
 
     #[test]
     fn half_a_file_is_damaged_and_never_empty() {
         let line = "user_pref(\"browser.startup.page\", 3);";
-        for end in 1..line.len() {
+        for end in 0..line.len() {
             let half = &line.as_bytes()[..end];
             assert_eq!(parse(Some(half)), Err(Trouble::Damaged), "{end}");
+            // Nobody makes a new one of it, without the lines that were there.
+            assert!(write(Some(half), &Lines::new()).is_err(), "{end}");
         }
         for wrong in [
             "pref(\"a\", 1);",
@@ -551,6 +563,9 @@ mod tests {
         let new = write(None, &Lines::from([("a".into(), Some(Value::Number(3)))])).unwrap();
         assert!(new.starts_with(HEAD.as_bytes()));
         assert_eq!(parse(Some(&new)).unwrap().len(), 1);
+        // An extension can bring one along.
+        let zero = Lines::from([("a".into(), Some(word("b\0c")))]);
+        assert_eq!(write(Some(&new), &zero), Err(Trouble::NotTheSame));
     }
 
     /// What a new Firefox writes by itself, and a line that says no more than no line.
@@ -641,7 +656,7 @@ mod tests {
     #[test]
     fn clearing_has_its_mark_and_never_clears_more() {
         let new = wished(
-            "",
+            HEAD,
             &[
                 (
                     "privacy.sanitize.sanitizeOnShutdown",
@@ -670,13 +685,13 @@ mod tests {
         has(&other, CLEAR_FORMS, None);
         assert_eq!(wished(&off, &[(CLEAR_FORMS, None)]).lines().count(), 6);
         // Without the mark nobody knows what no line means.
-        assert_eq!(look(""), nothing());
+        assert_eq!(look(HEAD), nothing());
     }
 
     #[test]
     fn a_switch_for_ai_brings_what_firefox_really_reads() {
         let chat = "browser.ai.control.linkPreviewKeyPoints";
-        let blocked = wished("", &[(chat, Some(word("blocked")))]);
+        let blocked = wished(HEAD, &[(chat, Some(word("blocked")))]);
         has(
             &blocked,
             "browser.ml.linkPreview.enabled",
@@ -687,7 +702,7 @@ mod tests {
         has(&back, "browser.ml.linkPreview.enabled", None);
         // Somebody has turned the previews off themselves, and that stays.
         let own = wished(
-            "",
+            HEAD,
             &[("browser.ml.linkPreview.enabled", Some(Value::Flag(false)))],
         );
         let own = wished(&own, &[(chat, Some(word("enabled")))]);
@@ -697,6 +712,35 @@ mod tests {
             Some(Value::Flag(false)),
         );
         assert_eq!(look(&own).settings.len(), 2);
+    }
+
+    /// As Firefox 162 writes it after a click on **Block AI enhancements** and one on key points.
+    #[test]
+    fn a_feature_that_is_let_through_after_the_block_stays_so() {
+        let points = "browser.ai.control.linkPreviewKeyPoints";
+        let chat = "browser.ai.control.sidebarChatbot";
+        let file = format!(
+            "user_pref(\"{AI_SWITCH}\", \"blocked\");\nuser_pref(\"{chat}\", \"blocked\");\nuser_pref(\"{points}\", \"available\");\n"
+        );
+        let settings = look(&file).settings;
+        assert_eq!(settings[&Key::preference(points)], word("available"));
+        assert_eq!(settings.len(), 3);
+        // The next computer has all three lines. Without the last one, Firefox blocks key points there.
+        let wishes: Vec<(&str, Option<Value>)> = [AI_SWITCH, chat, points]
+            .map(|name| (name, settings.get(&Key::preference(name)).cloned()))
+            .to_vec();
+        let next = wished(HEAD, &wishes);
+        has(&next, points, Some(word("available")));
+        assert_eq!(look(&next).settings, settings);
+        // It follows the others again.
+        let back = wished(&next, &[(points, None)]);
+        has(&back, points, None);
+        assert_eq!(look(&back).settings.len(), 2);
+        // `user.js` says it at each start, and nobody can say what counts for the features then.
+        let prefs = parse(Some(file.as_bytes())).unwrap();
+        let user = Prefs::from([(AI_SWITCH.into(), word("available"))]);
+        let known = read(&prefs, &user, &place());
+        assert!(known.unknown.has(&Key::preference(points)) && known.settings.is_empty());
     }
 
     #[test]
@@ -717,14 +761,14 @@ mod tests {
             "/home/me/.config/autostart",
             "/home/me/../you",
             "~/Files",
-            "",
+            HEAD,
         ] {
             let known = look(&file(elsewhere));
             assert!(known.settings.is_empty(), "{elsewhere}");
             assert!(known.unknown.has(&folder), "{elsewhere}");
             assert!(known.unknown.has(&Key::preference(DOWNLOAD_PLACE)));
         }
-        let new = wished("", &[(DOWNLOAD_FOLDER, Some(word("~/Files/~x")))]);
+        let new = wished(HEAD, &[(DOWNLOAD_FOLDER, Some(word("~/Files/~x")))]);
         has(&new, DOWNLOAD_FOLDER, Some(word("/home/me/Files/~x")));
     }
 
@@ -748,7 +792,7 @@ mod tests {
     #[test]
     fn sync_takes_along_what_nobody_has_turned_off() {
         let of = |file: &str| sync(&parse(Some(file.as_bytes())).unwrap());
-        assert_eq!(of(""), Sync::default());
+        assert_eq!(of(HEAD), Sync::default());
         let account = "user_pref(\"services.sync.username\", \"me@example.org\");";
         assert_eq!(
             of(&format!(

@@ -712,6 +712,22 @@ mod clicks {
         assert!(desk.plans.is_empty());
     }
 
+    /// Otherwise the other computer takes the file for one that says nothing, and brings the choice back on both.
+    #[test]
+    fn the_last_choice_can_be_taken_back_on_another_computer_too() {
+        let [mut pc, mut laptop] = [Desk::settled(), Desk::settled()];
+        for choice in [number(3), None] {
+            pc.firefox.click(page(), choice.clone());
+            pc.look();
+            laptop.settings = pc.settings.clone();
+            laptop.look();
+            laptop.assert_everywhere(&page(), choice.as_ref());
+            assert_eq!(laptop.settings, pc.settings);
+            pc.assert_quiet();
+            laptop.assert_quiet();
+        }
+    }
+
     #[test]
     fn an_update_of_firefox_is_no_click() {
         let mut desk = known();
@@ -805,6 +821,23 @@ mod wishes {
         desk.assert_quiet();
     }
 
+    /// Whatever goes wrong: each step wakes the service, so the same one again would go on all day.
+    #[test]
+    fn the_same_step_is_never_done_twice_after_one_start() {
+        let mut desk = known();
+        desk.edit(&[(density(), number(2))]);
+        desk.look();
+        let seen = desk.memory.seen.values_mut().next().unwrap();
+        seen.settings.as_mut().unwrap().remove(&density());
+        desk.firefox.settings.remove(&density());
+        desk.look();
+        desk.look();
+        assert_eq!(desk.plans.len(), 1);
+        desk.restart();
+        assert_eq!(desk.plans.len(), 2);
+        desk.assert_everywhere(&density(), number(2).as_ref());
+    }
+
     #[test]
     fn another_wish_does_not_wait() {
         let mut desk = known();
@@ -850,6 +883,27 @@ mod wishes {
         desk.firefox.click(Key::DefaultEngine, text(id));
         assert_eq!(desk.look().says, []);
         desk.assert_quiet();
+        // An extension takes over the searches. Once it is off, Firefox has none of the owner's, and nobody has clicked that.
+        let default = Key::DefaultEngine;
+        desk.firefox.unknown.keys.insert(default.clone());
+        desk.firefox
+            .facts
+            .controlled
+            .insert(default.clone(), "a@b".into());
+        desk.look();
+        desk.firefox.unknown.keys.clear();
+        desk.firefox.facts.controlled.clear();
+        desk.firefox.click(default.clone(), None);
+        let decision = desk.look();
+        assert_eq!(decision.says, [Sentence::ChooseEngine("Docs".into())]);
+        assert_eq!(desk.agreed(&default), text(id).as_ref());
+        assert_eq!(desk.file().get(&default), text(id).as_ref());
+        // Without an extension it is a click.
+        desk.firefox.click(default.clone(), text(id));
+        desk.look();
+        desk.firefox.click(default.clone(), None);
+        desk.look();
+        desk.assert_everywhere(&default, None);
     }
 
     /// Firefox in this country doesn't have it, and throws the wish away some seconds after its start.
@@ -1045,6 +1099,45 @@ mod extensions {
 
 mod containers {
     use super::*;
+
+    /// It is the one that everybody has. With another number, its cookies would stay in one with the old name.
+    #[test]
+    fn one_of_the_usual_four_keeps_its_number_with_another_name() {
+        let mut desk = known();
+        let (key, office) = (Key::Container(2), container("Office"));
+        desk.firefox.click(key.clone(), office.clone());
+        desk.look();
+        desk.restart();
+        desk.assert_everywhere(&key, Some(&office));
+        assert!(desk.plans.is_empty(), "nobody has asked for that");
+        // On the first contact, the name in the profile wins, and there is still only one.
+        desk.firefox = desk::Firefox::new();
+        desk.firefox.click(key.clone(), container("Work"));
+        desk.memory = Memory::default();
+        desk.trusts();
+        desk.look();
+        desk.restart();
+        desk.assert_everywhere(&key, Some(&office));
+        let made = desk.agreed(&Key::Container(7));
+        assert_eq!(made, None);
+    }
+
+    /// One of them has an icon that only a newer Firefox knows, so nobody can say in which order all of them are.
+    #[test]
+    fn an_order_that_nobody_can_say_is_no_click() {
+        let mut desk = known();
+        let order = Some(Value::Numbers(vec![3, 6, 1, 2, 4]));
+        desk.firefox.click(Key::ContainerOrder, order.clone());
+        desk.look();
+        let unknown = [Key::Container(6), Key::ContainerOrder];
+        desk.firefox.unknown.keys.extend(unknown);
+        desk.firefox.click(Key::Container(2), container("Office"));
+        desk.look();
+        let file = desk.file();
+        assert_eq!(file.get(&Key::Container(2)), Some(&container("Office")));
+        assert_eq!(file.get(&Key::ContainerOrder), order.as_ref());
+        assert_eq!(desk.agreed(&Key::ContainerOrder), order.as_ref());
+    }
 
     #[test]
     fn one_never_leaves_firefox() {
@@ -1389,6 +1482,30 @@ mod bookmarks {
         desk
     }
 
+    /// With 5,000 bookmarks it takes ten seconds, and somebody opens **Your changes** meanwhile.
+    #[test]
+    fn a_look_in_the_middle_of_an_import_waits_for_its_end() {
+        let mut desk = many();
+        desk.edit_bookmarks(|tree| tree.menu.truncate(5));
+        desk.trusts();
+        desk.look();
+        desk.firefox.start_with(Start::Killed(1));
+        desk.firefox.is_running = true;
+        let decision = desk.look();
+        assert_eq!((decision.says, decision.plan), (vec![], None));
+        assert_eq!(desk.file_tree().marks().len(), 25);
+        let whole = desk.firefox.import.clone().unwrap();
+        let now = desk.firefox.bookmarks.as_mut().unwrap();
+        now.tree = whole;
+        now.import_waits = false;
+        desk.look();
+        desk.firefox.quit();
+        desk.look();
+        assert_eq!(desk.file_tree().marks().len(), 25);
+        assert!(desk.has_the_same_bookmarks() && desk.plans.len() == 1);
+        desk.assert_quiet();
+    }
+
     #[test]
     fn a_file_that_doma_has_not_written_is_asked_about() {
         let mut desk = known();
@@ -1399,7 +1516,7 @@ mod bookmarks {
             question.lines(&desk.memory, &|_| None),
             [
                 "Bookmarks: 1 changed",
-                "Bookmark A: evil.example instead of a.example"
+                "Bookmark “A”: evil.example instead of a.example"
             ]
         );
         desk.restart();
@@ -1481,6 +1598,25 @@ mod bookmarks {
         assert_eq!(desk.firefox.tree().marks().len(), 30);
         assert_eq!(desk.file_tree().marks().len(), 30);
         desk.assert_quiet();
+    }
+
+    /// The first import still waits for Firefox, and the service stops while it writes another one.
+    #[test]
+    fn a_stop_does_not_mix_up_two_imports() {
+        for steps in 0..9 {
+            let mut desk = many();
+            desk.edit_bookmarks(|tree| tree.menu.truncate(5));
+            desk.trusts();
+            desk.look();
+            desk.edit_bookmarks(|tree| tree.other.truncate(5));
+            desk.trusts();
+            desk.look_until(steps);
+            desk.look();
+            desk.restart();
+            assert_eq!(desk.file_tree().marks().len(), 20, "stopped after {steps}");
+            assert!(desk.has_the_same_bookmarks(), "stopped after {steps}");
+            desk.assert_quiet();
+        }
     }
 
     #[test]

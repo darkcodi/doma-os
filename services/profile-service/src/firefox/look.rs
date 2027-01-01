@@ -9,13 +9,13 @@ use super::who::{self, Found, Place, Profiles, Target};
 use crate::error::{Failure, Result};
 use crate::places::Places;
 use doma_firefox::look::{
-    Answer, Chosen, Decision, FileNow, FirefoxNow, Memory, Question, Sight, Switches, Which,
-    answered, checksum, look,
+    Answer, Chosen, Decision, FileNow, FirefoxNow, Memory, Question, Seen, Sight, Which, answered,
+    checksum, look,
 };
 use doma_firefox::words::Sentence;
 use doma_firefox::{
-    BOOKMARKS, Broken, Known, SETTINGS, Tree, is_blank, limits, read, read_bookmarks, write,
-    write_bookmarks,
+    BOOKMARKS, Broken, Known, SETTINGS, Settings, Tree, is_blank, is_silent, limits, read,
+    read_bookmarks, write, write_bookmarks,
 };
 use doma_firefox_files as firefox;
 use doma_history::Root;
@@ -38,10 +38,36 @@ pub struct Firefox {
     pub(super) last: Last,
     /// Rings when another Firefox may take part than before.
     pub(super) changed: Notify,
-    /// One look at a time. The profile that was looked at last, and which one that is.
-    turn: Mutex<Option<(Folder, Chosen)>>,
+    /// One look at a time.
+    turn: Mutex<Option<Turn>>,
     /// From the moment in which somebody hears of an end until the look at it.
     early: Mutex<Option<Lock>>,
+}
+
+/// What the last look was about.
+struct Turn {
+    folder: Folder,
+    /// Of that folder.
+    name: String,
+    memory: Memory,
+}
+
+/// As much of the memory as says which profile takes part, so that nobody has to read all of it again for that.
+fn about_profiles(memory: &Memory) -> Memory {
+    let all = memory.seen.iter();
+    let taken_part = all.filter(|(_, seen)| seen.settings.is_some() || seen.bookmarks.is_some());
+    let taken_part = taken_part.map(|(name, _)| {
+        let seen = Seen {
+            settings: Some(Settings::new()),
+            ..Seen::default()
+        };
+        (name.clone(), seen)
+    });
+    Memory {
+        firefox: memory.firefox.clone(),
+        seen: taken_part.collect(),
+        ..Memory::default()
+    }
 }
 
 /// Why somebody looks.
@@ -92,6 +118,9 @@ pub struct Looked {
     pub question: Option<Question>,
     /// Extensions that have to be fetched. They get into Firefox at its next end, or right away if it is closed.
     pub get: BTreeSet<String>,
+    /// Firefox opens this profile by now, and somebody has things of their own in there. The one from before still takes part. Somebody has to ask the
+    /// owner, and to call [`Firefox::takes_over`] after a yes.
+    pub opens: Option<Chosen>,
     /// For **Your changes**.
     pub says: Vec<Sentence>,
     /// With it, a question [says what it is about](Question::lines).
@@ -149,21 +178,6 @@ impl Text {
     }
 }
 
-/// The table with the two switches at the top of `firefox.toml`. `None`: nothing else is in the file.
-fn switches(text: &str) -> (Switches, bool) {
-    let table: toml::Table = toml::from_str(text).unwrap_or_default();
-    let own = table.get("firefox").and_then(toml::Value::as_table);
-    let is_on = |name: &str| {
-        let one = own.and_then(|own| own.get(name));
-        one.and_then(toml::Value::as_bool) != Some(false)
-    };
-    let switches = Switches {
-        settings: is_on("settings"),
-        bookmarks: is_on("bookmarks"),
-    };
-    (switches, table.keys().all(|name| name == "firefox"))
-}
-
 pub(super) fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -216,8 +230,8 @@ impl Firefox {
         // First of all, because every moment counts. Whoever comes first takes it over.
         let early = locked(&self.early).take().filter(|lock| !lock.is_old());
         let lock = match (about.why, &*turn) {
-            (Why::End, Some((folder, chosen))) => {
-                early.or_else(|| self.lock_at_the_end(folder, &chosen.folder))
+            (Why::End, Some(last)) => {
+                early.or_else(|| self.lock_at_the_end(&last.folder, &last.name))
             }
             _ => early,
         };
@@ -248,8 +262,12 @@ impl Firefox {
             looked,
             ..
         } = one;
-        *turn = match self.find(&home, memory.firefox.as_ref())? {
-            Found::Here(target) => Some((target.folder, target.chosen)),
+        *turn = match self.find(&home, &memory)? {
+            Found::Here(target) => Some(Turn {
+                folder: target.folder,
+                name: target.chosen.folder,
+                memory: about_profiles(&memory),
+            }),
             _ => None,
         };
         Ok(Looked { memory, ..looked })
@@ -264,33 +282,54 @@ impl Firefox {
         }
     }
 
-    /// `before`: the one that took part the last time.
-    fn find(&self, home: &Folder, before: Option<&Chosen>) -> Result<Found> {
+    /// `memory` says which ones have taken part before.
+    fn find(&self, home: &Folder, memory: &Memory) -> Result<Found> {
         let installed = who::installed(&self.places);
-        let found = who::find(home, installed.as_ref(), &self.profiles, before);
+        let is_fresh = |place: &Place, folder: &Folder, name: &str| {
+            let fresh = self.last.is_fresh(folder, &self.place(place, name));
+            fresh.unwrap_or(false)
+        };
+        let found = who::find(home, installed.as_ref(), &self.profiles, memory, &is_fresh);
         found.map_err(Failure::io(&self.home))
+    }
+
+    /// Where this Firefox thinks that it is. In a room, the home folder is called as that of the owner.
+    pub(super) fn place(&self, place: &Place, name: &str) -> firefox::Place {
+        let home = self.home.display().to_string();
+        firefox::Place {
+            folder: format!("{home}/{}/{name}", place.name),
+            home,
+        }
     }
 
     /// The Firefox that takes part, for whoever watches it.
     pub(super) fn found(&self) -> Result<Found> {
         let turn = locked(&self.turn);
         let home = Folder::home(&self.home).map_err(Failure::io(&self.home))?;
-        if let Some((_, chosen)) = &*turn {
-            return self.find(&home, Some(chosen));
+        if let Some(last) = &*turn {
+            return self.find(&home, &last.memory);
         }
         let memory = Keeper::open(&home, &self.places)?;
-        let before = memory.and_then(|(_, memory)| memory.firefox);
-        self.find(&home, before.as_ref())
+        let memory = memory.map(|(_, memory)| memory).unwrap_or_default();
+        self.find(&home, &memory)
     }
 
     /// Nobody has written a setting since the last look.
     pub(super) fn is_as_seen(&self) -> Result<bool> {
         let turn = locked(&self.turn);
-        let Some((folder, chosen)) = &*turn else {
+        let Some(last) = &*turn else {
             return Ok(false);
         };
-        let is_same = self.last.is_same(folder);
-        is_same.map_err(Failure::io(&chosen.folder))
+        let is_same = self.last.is_same(&last.folder);
+        is_same.map_err(Failure::io(&last.name))
+    }
+
+    /// The owner wants the profile that Firefox opens by now to take part, see [`Looked::opens`]. What both have goes from one to the other then.
+    pub fn takes_over(&self, chosen: Chosen) -> Result<()> {
+        self.remember(|memory| memory.firefox = Some(chosen))?;
+        *locked(&self.turn) = None;
+        self.is_another();
+        Ok(())
     }
 
     /// The file of an extension from addons.mozilla.org, whose checksum, size and ID somebody has checked. It waits where no other program can
@@ -304,29 +343,35 @@ impl Firefox {
         }
     }
 
-    /// Somebody whom Doma trusts has put both files there as they are now: with **Discard**, **Get changes**, or on the way to another version. So they
-    /// count without a question.
-    pub fn trusts(&self, folder: &Root) -> Result<()> {
+    fn remember(&self, change: impl FnOnce(&mut Memory)) -> Result<()> {
         let _turn = locked(&self.turn);
         let home = Folder::home(&self.home).map_err(Failure::io(&self.home))?;
         let Some((mut keeper, mut memory)) = Keeper::open(&home, &self.places)? else {
             return Ok(());
         };
-        let folder = Folder::of(folder).map_err(Failure::io(folder.path()))?;
-        for (name, most) in FILES {
-            let text = Text::read(&folder, name, most)?.text;
-            if !is_blank(&text) {
-                memory.learn(checksum(&text));
-            }
-        }
+        change(&mut memory);
         keeper.save(&memory)
     }
-}
 
-const FILES: [(&str, usize); 2] = [
-    (SETTINGS, limits::SETTINGS_FILE),
-    (BOOKMARKS, limits::BOOKMARKS_FILE),
-];
+    /// These texts count without a question, because the owner has clicked in a window of Doma: **Discard**, **Get changes**, or an earlier version. Call
+    /// this before they are in their place, with the very bytes: what is there a moment later can be from somebody else. Not for today's text at the
+    /// end of a visit, in which something can still wait for an answer.
+    pub fn learns(&self, texts: &[&[u8]]) -> Result<()> {
+        self.remember(|memory| {
+            for text in texts {
+                memory.learn(checksum(text));
+            }
+        })
+    }
+
+    /// The owner has turned this on in a window of Doma. Whoever does it otherwise is asked.
+    pub fn turns_on(&self, which: Which) -> Result<()> {
+        self.remember(|memory| {
+            memory.switches.settings |= which.settings;
+            memory.switches.bookmarks |= which.bookmarks;
+        })
+    }
+}
 
 /// A look that is under way.
 pub(super) struct One<'a> {
@@ -368,10 +413,12 @@ impl One<'_> {
             .filter_map(Text::sentence)
             .collect();
 
-        let found = self
-            .firefox
-            .find(&self.home, self.memory.firefox.as_ref())?;
+        let found = self.firefox.find(&self.home, &self.memory)?;
         self.take_back_new(&found)?;
+        let opens = match &found {
+            Found::Here(target) => target.opens.clone(),
+            _ => None,
+        };
         let (goal, now) = match found {
             Found::Nobody | Found::Alone(_) => (Goal::Nobody, None),
             Found::Never(place) => (Goal::New(place), Some(new_one()?)),
@@ -405,6 +452,7 @@ impl One<'_> {
         says.append(&mut decision.says);
         self.looked.question = decision.question.take();
         self.looked.get.clear();
+        self.looked.opens = opens;
         let now = sight.firefox;
         if let (Goal::New(_), Some(now)) = (&goal, &now) {
             // It is only there once its folder is made.
@@ -463,7 +511,7 @@ impl One<'_> {
         let seen = self.memory.seen.get(name);
         let got = self.firefox.last.look(
             target,
-            &self.place(&target.place, name),
+            &self.firefox.place(&target.place, name),
             &state,
             seen,
             with_bookmarks,
@@ -476,7 +524,7 @@ impl One<'_> {
         let name = &target.chosen.folder;
         let got = self.firefox.last.look(
             target,
-            &self.place(&target.place, name),
+            &self.firefox.place(&target.place, name),
             &State::Closed,
             self.memory.seen.get(name),
             true,
@@ -487,15 +535,6 @@ impl One<'_> {
         })
     }
 
-    /// Where this Firefox thinks that it is. A room has the home folder of the owner's name.
-    pub fn place(&self, place: &Place, name: &str) -> firefox::Place {
-        let home = self.firefox.home.display().to_string();
-        firefox::Place {
-            folder: format!("{home}/{}/{name}", place.name),
-            home,
-        }
-    }
-
     fn sight(
         &self,
         settings: &Text,
@@ -503,7 +542,8 @@ impl One<'_> {
         firefox: Option<FirefoxNow>,
         says: &mut Vec<Sentence>,
     ) -> Result<Sight> {
-        let (wanted, is_nothing_else) = switches(&settings.text);
+        // A broken file says nothing about them. And an earlier version has its own, which would have to be asked about at the return.
+        let mut switches = self.memory.switches;
         let is_in_a_version = self.about.is_in_a_version;
         let settings_now = match read(&settings.text) {
             _ if settings.broken.is_some() => FileNow::Broken,
@@ -511,8 +551,10 @@ impl One<'_> {
                 says.push(Sentence::Broken(SETTINGS, why));
                 FileNow::Broken
             }
-            Ok(_) if is_blank(&settings.text) || is_nothing_else => FileNow::Silent,
             Ok(read) => {
+                if !self.about.is_visit {
+                    switches = read.switches;
+                }
                 let notes = read.notes.into_iter();
                 says.extend(notes.map(|note| Sentence::Line(SETTINGS, note)));
                 FileNow::<Known>::Says {
@@ -523,9 +565,10 @@ impl One<'_> {
                 }
             }
         };
-        // A broken file says nothing about them. And an earlier version has its own, which would have to be asked about at the return.
-        let keeps = self.about.is_visit || settings_now == FileNow::Broken;
-        let switches = if keeps { self.memory.switches } else { wanted };
+        let settings_now = match is_silent(&settings.text) && settings.broken.is_none() {
+            true => FileNow::Silent,
+            false => settings_now,
+        };
         let bookmarks_now = match read_bookmarks(&bookmarks.text) {
             _ if bookmarks.broken.is_some() => FileNow::Broken,
             _ if is_blank(&bookmarks.text) => FileNow::Silent,

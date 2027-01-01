@@ -35,7 +35,7 @@ pub fn merge(base: &Tree, ours: &Tree, theirs: &Tree) -> Tree {
 /// them new.
 pub fn with_dates(tree: &mut Tree, from: &Tree) {
     let (new, old) = (Flat::of(tree), Flat::of(from));
-    let of = matches(&old, &new);
+    let of = matches(&old, &new, None);
     let dates: Vec<i64> = of
         .iter()
         .map(|at| at.map_or(0, |at| old.nodes[at].added()))
@@ -169,9 +169,19 @@ fn name(mark: &Mark) -> (&str, &str) {
 struct Pairs {
     of: Vec<Option<usize>>,
     is_taken: Vec<bool>,
+    /// It was none, so nobody has to look for one.
+    is_new: Vec<bool>,
 }
 
 impl Pairs {
+    fn new(old: usize, new: usize) -> Pairs {
+        Pairs {
+            of: vec![None; new],
+            is_taken: vec![false; old],
+            is_new: vec![false; new],
+        }
+    }
+
     fn pair(&mut self, new: usize, old: usize) {
         self.of[new] = Some(old);
         self.is_taken[old] = true;
@@ -192,6 +202,7 @@ impl Pairs {
         // From the top, so the folder of each node has been looked at before.
         for at in 0..self.of.len() {
             if self.of[at].is_none()
+                && !self.is_new[at]
                 && let Some(key) = new(self, at)
                 && let Some(found) = there.get_mut(&key).and_then(VecDeque::pop_front)
             {
@@ -201,12 +212,53 @@ impl Pairs {
     }
 }
 
+/// The other side, and which node of the old tree each of its nodes was.
+type Guide<'a, 't> = (&'a Flat<'t>, &'a [Option<usize>]);
+
+/// What stands in the same folder on both sides now is the same one on both, whatever it was before. Without this, two bookmarks with the same
+/// address get mixed up if both sides are put together once more.
+fn follow(pairs: &mut Pairs, new: &Flat, (guide, was): Guide) {
+    // A folder that wasn't there before has only its path.
+    fn paths(flat: &Flat, of: &[Option<usize>]) -> Vec<(Option<usize>, String)> {
+        let mut paths: Vec<(Option<usize>, String)> = Vec::new();
+        for (at, node) in flat.nodes.iter().enumerate() {
+            let path = match (of[at], flat.title(at)) {
+                (None, Some(title)) => {
+                    let (above, path) = &paths[node.parent];
+                    format!("{above:?}{path}/{title}")
+                }
+                _ => String::new(),
+            };
+            paths.push((of[at], path));
+        }
+        paths
+    }
+    let (here, theirs) = (paths(new, &pairs.of), paths(guide, was));
+    let mut there: BTreeMap<_, VecDeque<Option<usize>>> = BTreeMap::new();
+    for (at, node) in guide.nodes.iter().enumerate() {
+        let is_open = was[at].is_none_or(|old| !pairs.is_taken[old]);
+        if let Some(mark) = guide.mark(at).filter(|_| is_open) {
+            let key = (&theirs[node.parent], name(mark));
+            there.entry(key).or_default().push_back(was[at]);
+        }
+    }
+    for (at, node) in new.nodes.iter().enumerate() {
+        if pairs.of[at].is_none()
+            && let Some(mark) = new.mark(at)
+            && let Some(found) = there.get_mut(&(&here[node.parent], name(mark)))
+            && let Some(was) = found.pop_front()
+        {
+            match was {
+                Some(old) => pairs.pair(at, old),
+                None => pairs.is_new[at] = true,
+            }
+        }
+    }
+}
+
 /// Which node of the old tree each node of the new one was. The surest pairs come first.
-fn matches(old: &Flat, new: &Flat) -> Vec<Option<usize>> {
-    let mut pairs = Pairs {
-        of: vec![None; new.nodes.len()],
-        is_taken: vec![false; old.nodes.len()],
-    };
+fn matches(old: &Flat, new: &Flat, guide: Option<Guide>) -> Vec<Option<usize>> {
+    let mut pairs = Pairs::new(old.nodes.len(), new.nodes.len());
     for root in 0..Root::ALL.len() {
         pairs.pair(root, root);
     }
@@ -234,6 +286,9 @@ fn matches(old: &Flat, new: &Flat) -> Vec<Option<usize>> {
         |at| Some((parent(at), name(one(at)?))),
         |pairs, at| Some((was_in(pairs, at)?, name(other(at)?))),
     );
+    if let Some(guide) = guide {
+        follow(&mut pairs, new, guide);
+    }
     pairs.pass(
         |at| Some((parent(at), &one(at)?.url)),
         |pairs, at| Some((was_in(pairs, at)?, &other(at)?.url)),
@@ -322,7 +377,8 @@ struct Merged<'t> {
 
 impl<'t> Merged<'t> {
     fn new(base: &'t Flat<'t>, ours: &'t Flat<'t>, theirs: &'t Flat<'t>) -> Merged<'t> {
-        let of = [matches(base, ours), matches(base, theirs)];
+        let was = matches(base, theirs, None);
+        let of = [matches(base, ours, Some((theirs, &was))), was];
         let mut count = base.nodes.len();
         let mut fresh = || {
             count += 1;
@@ -334,10 +390,8 @@ impl<'t> Merged<'t> {
             .collect();
         // What both have added is one thing.
         let is_new = |side: usize, at: usize| of[side][at].is_none();
-        let mut pairs = Pairs {
-            of: vec![None; theirs.nodes.len()],
-            is_taken: (0..ours.nodes.len()).map(|at| !is_new(0, at)).collect(),
-        };
+        let mut pairs = Pairs::new(ours.nodes.len(), theirs.nodes.len());
+        pairs.is_taken = (0..ours.nodes.len()).map(|at| !is_new(0, at)).collect();
         let number = |pairs: &Pairs, at: usize| {
             let same = pairs.of[at].map(|at| own[at]);
             same.or(of[1][at])

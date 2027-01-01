@@ -1,20 +1,77 @@
 //! What people read: a row in **Your changes**, a line in the question, and the names of versions. Most names here come from strangers, so all
-//! of them are made safe to read first.
+//! of them are made safe to read first:
+//!
+//! - A name stands [in quotes](called), is short, and looks like nothing else. The ID of an extension and the computer that an address leads to stand
+//!   beside it, because nobody can make those up.
+//! - Of an [address](address_of), the computer is always whole.
+//! - What has changed stands in front of what it is about, because a list can cut off the end of a line.
 
 use crate::bookmarks::{Mark, Steps, Tree, steps};
-use crate::file::{Broken, Note, key_of};
+use crate::file::{Broken, Note, Read, Switch, key_of, path_of};
 use crate::key::{Key, Part, Permission};
-use crate::list::{self, Said};
+use crate::list::{self, Kind, Preference, Said};
 use crate::look::Which;
 use crate::opens::{new_addresses, opens};
 use crate::value::{
-    Changes, Container, DEFAULT_THEME, Does, Engine, Extension, Rule, Settings, Value, changes,
+    Changes, Container, DEFAULT_THEME, Does, Engine, Extension, Known, Rule, Settings, Value,
+    changes,
 };
 use doma_permissions::plain;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
-use url::Url;
+use url::{Position, Url};
+
+/// So many letters of a name are enough to know it by.
+const NAME: usize = 60;
+
+/// So many letters of an address behind the name of the computer.
+const PATH: usize = 60;
+
+/// Up to this many letters, with an ellipsis for what is left out.
+fn short(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text.into(),
+    }
+}
+
+/// A name that somebody else has chosen, in quotes. **It can't end them itself,** and has no row of blanks in it that could make a second line of
+/// its end. `None`: there is nothing to see in it.
+fn called(name: &str) -> Option<String> {
+    let name = plain(name).replace(['“', '”', '„', '‟'], "\"");
+    // This one is a letter that looks like a blank.
+    let words = name.split(|c: char| c.is_whitespace() || c == '\u{2800}');
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    (!words.is_empty()).then(|| format!("“{}”", short(&words.join(" "), NAME)))
+}
+
+/// An address, so that people see where it leads. The computer is whole and in the letters that it is really made of, because **its end says whose
+/// it is,** and some letters of other languages look like others. Only what stands behind it can be cut.
+fn address_of(url: &str) -> String {
+    let read = Url::parse(&url.replace("{searchTerms}", "words"));
+    let Some((read, host)) = read.ok().and_then(|read| {
+        let host = read.host_str().filter(|host| !host.is_empty())?.to_string();
+        Some((read, host))
+    }) else {
+        return plain(url);
+    };
+    let port = read.port().map(|port| format!(":{port}"));
+    let path = match &read[Position::AfterPort..] {
+        // The site of a permission has none.
+        "/" if !url.ends_with('/') => String::new(),
+        path => short(&plain(path), PATH),
+    };
+    let scheme = read.scheme();
+    format!("{scheme}://{host}{}{path}", port.unwrap_or_default())
+}
+
+/// The computer that an address leads to, or the address if it leads to none.
+fn host(url: &str) -> String {
+    let read = Url::parse(&url.replace("{searchTerms}", "words"));
+    let read = read.ok().and_then(|url| url.host_str().map(String::from));
+    read.unwrap_or_else(|| plain(url))
+}
 
 /// What a version is called in which only these have changed. **No site, no title and no name is in it,** because others can read the names of
 /// versions.
@@ -119,29 +176,45 @@ fn together(
     to: &Settings,
     is_alone: bool,
 ) -> Vec<String> {
-    let things: BTreeSet<&str> = keys
+    let things = keys
         .iter()
-        .filter_map(|key| match key {
-            Key::Site(site, _) => Some(site.as_str()),
-            _ => None,
-        })
-        .collect();
-    let count = match part {
-        Part::Sites => things.len(),
+        .filter_map(|key| thing(key))
+        .collect::<BTreeSet<_>>()
+        .len();
+    let few = if part == Part::Search { 3 } else { 1 };
+    if things > few {
+        return vec![match is_alone {
+            true => format!("{things} {}", of_part(part)),
+            false => format!("{things} more"),
+        }];
+    }
+    // The order changes with what is in it.
+    let is_order = |key: &Key| matches!(key, Key::EngineOrder | Key::ContainerOrder);
+    let mut words = Vec::new();
+    for key in keys.iter().filter(|key| things == 0 || !is_order(key)) {
+        let phrase = phrase(key, from, to);
         // The rows of buttons are one toolbar.
-        Part::Toolbar => usize::from(!keys.is_empty()),
-        _ => keys.len(),
-    };
-    match (count, keys) {
-        (0, _) => Vec::new(),
-        (_, [only]) => vec![phrase(only, from, to)],
-        (1, _) if part == Part::Toolbar => vec![about(keys[0])],
-        (2..=3, keys) if part == Part::Search => {
-            keys.iter().map(|key| phrase(key, from, to)).collect()
+        if !words.contains(&phrase) {
+            words.push(phrase);
         }
-        (count, _) if !is_alone => vec![format!("{count} more")],
-        (1, keys) => keys.iter().map(|key| phrase(key, from, to)).collect(),
-        (count, _) => vec![format!("{count} {}", of_part(part))],
+    }
+    words
+}
+
+/// What a person counts as one, whatever number of lines the file has for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Thing<'k> {
+    Site(&'k str),
+    Other(&'k Key),
+}
+
+/// `None`: it only says how others stand, or which one of them is used, so it is in no number.
+pub(crate) fn thing(key: &Key) -> Option<Thing<'_>> {
+    match key {
+        Key::Site(site, _) => Some(Thing::Site(site)),
+        Key::Toolbar(_) | Key::ToolbarVersion | Key::ToolbarKnown => None,
+        Key::DefaultEngine | Key::EngineOrder | Key::ContainerOrder => None,
+        key => Some(Thing::Other(key)),
     }
 }
 
@@ -188,7 +261,7 @@ fn counted(steps: &Steps) -> Option<String> {
     }
 }
 
-/// What the question says about a switch in `doma.toml` that somebody has turned on.
+/// What the question says about a switch in `firefox.toml` that somebody has turned on.
 pub(crate) fn turning_on(which: Which) -> Vec<String> {
     let settings =
         "Firefox: what you choose there goes into your profile, where every program can read it";
@@ -200,7 +273,9 @@ pub(crate) fn turning_on(which: Which) -> Vec<String> {
         .collect()
 }
 
-/// What the question about a bookmark file says that Doma hasn't written: how many come, go and change, and where each changed address leads now.
+/// What the question about a bookmark file says that Doma hasn't written: how many come, go and change, and where each new and each changed address
+/// leads. **One with another letter in its title is a new one,** so without those nobody would see that somebody has exchanged a bookmark. Only
+/// where there were none before, a number is enough for the new ones.
 pub fn bookmark_questions(steps: &Steps) -> Vec<String> {
     let mut lines: Vec<String> = counted(steps)
         .map(|words| format!("Bookmarks: {words}"))
@@ -220,26 +295,34 @@ pub fn bookmark_questions(steps: &Steps) -> Vec<String> {
             .map(|mark| format!("Bookmark {} runs a script in the open page", title(mark))),
     );
     for (old, new) in steps.changed.iter().filter(|(old, new)| old.url != new.url) {
-        if !is_script(&new) {
-            let (old, title, new) = (host(&old.url), title(new), host(&new.url));
-            lines.push(format!("Bookmark {title}: {new} instead of {old}"));
+        if is_script(&new) {
+            continue;
+        }
+        let title = title(new);
+        let mut leads = [&new.url, &old.url].map(|url| host(url));
+        if leads[0] == leads[1] {
+            leads = [&new.url, &old.url].map(|url| address_of(url));
+        }
+        let [new, old] = leads;
+        lines.push(match new == old {
+            true => format!("Bookmark {title}: another page below {new}"),
+            false => format!("Bookmark {title}: {new} instead of {old}"),
+        });
+    }
+    if !steps.is_first {
+        for mark in steps.added.iter().filter(|mark| !is_script(mark)) {
+            lines.push(format!(
+                "Bookmark {} added: {}",
+                title(mark),
+                host(&mark.url)
+            ));
         }
     }
     lines
 }
 
 fn title(mark: &Mark) -> String {
-    match plain(&mark.title) {
-        title if title.trim().is_empty() => host(&mark.url),
-        title => title,
-    }
-}
-
-/// The computer that an address leads to, or the address if it leads to none.
-fn host(url: &str) -> String {
-    let read = Url::parse(&url.replace("{searchTerms}", "words"));
-    let read = read.ok().and_then(|url| url.host_str().map(String::from));
-    plain(&read.unwrap_or_else(|| url.into()))
+    called(&mark.title).unwrap_or_else(|| host(&mark.url))
 }
 
 /// How many of one part go at once.
@@ -263,12 +346,153 @@ fn of_part(part: Part) -> &'static str {
     }
 }
 
-/// What a line in the file is about that two computers have changed.
-pub fn label(line: &str) -> String {
-    match key_of(line) {
-        Some(key) => format!("Firefox: {}", about(&key)),
-        None => format!("Firefox: {}", plain(line)),
+/// *Firefox settings in your profile*, as the switch is called.
+pub fn switch(which: Switch) -> String {
+    format!("Firefox {} in your profile", which.name())
+}
+
+/// What a line in the file is about that two computers have changed. `settings` has the names of what is in both files.
+///
+/// Two lines about one website or one extension are two questions, so this says which of them it is, and in front of everything that can be long.
+pub fn label(line: &str, settings: &Settings) -> String {
+    let path = path_of(line);
+    let path: Vec<&str> = path.iter().map(String::as_str).collect();
+    if let ["firefox", name] = path[..]
+        && let Some(one) = Switch::ALL.into_iter().find(|one| one.name() == name)
+    {
+        return switch(one);
     }
+    let Some(key) = key_of(line) else {
+        return format!("Firefox: {}", plain(line));
+    };
+    let of = match (&key, settings.get(&key)) {
+        (Key::Engine(id), Some(Value::Engine(one))) => {
+            format!("search engine {}", engine_title(id, Some(one)))
+        }
+        (Key::Container(_), Some(Value::Container(one))) => match one {
+            Container::Here { name, .. } if let Some(name) = called(name) => {
+                format!("container {name}")
+            }
+            _ => about(&key),
+        },
+        _ => about(&key),
+    };
+    let what = match (&key, &path[..]) {
+        (Key::Engine(_), [_, _, field]) => match *field {
+            "url" => "address of ",
+            "suggestions" => "address for suggestions of ",
+            "keyword" => "keyword of ",
+            "name" => "name of ",
+            _ => "",
+        },
+        (Key::Extension(_), [_, _, field, ..]) => match *field {
+            "private-windows" => "private windows for ",
+            "shortcuts" => "shortcuts of ",
+            "name" => "name of ",
+            "kind" => "kind of ",
+            _ => "",
+        },
+        (Key::Container(_), [_, _, field]) => match *field {
+            "name" => "name of ",
+            "color" => "color of ",
+            "icon" => "icon of ",
+            _ => "",
+        },
+        _ => "",
+    };
+    format!("Firefox: {what}{of}")
+}
+
+/// What one side says in such a question. `None`: there are no words for it, or it doesn't count.
+pub fn side(line: &str, read: &Read) -> Option<String> {
+    let path = path_of(line);
+    let field = path.get(2).map(String::as_str);
+    if let [group, name] = &path[..]
+        && group == "firefox"
+    {
+        let one = Switch::ALL.into_iter().find(|one| one.name() == name)?;
+        return Some(on_or_off(one.is_on(read.switches)));
+    }
+    let Known { settings, unknown } = &read.known;
+    let key = key_of(line).filter(|key| !unknown.has(key))?;
+    let value = settings.get(&key);
+    let removed = || Some("Removed".to_string());
+    Some(match (&key, value) {
+        (Key::Preference(name), value) => {
+            let one = list::find(name)?;
+            match one.says(value) {
+                Said::On => on_or_off(true),
+                Said::Off => on_or_off(false),
+                Said::Is(what) => value_of(one, &what),
+                Said::Nothing => "As Firefox comes".into(),
+            }
+        }
+        (Key::MenuBar, value) => on_or_off(value != Some(&Value::Flag(false))),
+        (Key::Zoom, Some(Value::Number(zoom))) => format!("{zoom}%"),
+        (Key::Zoom, _) => "100%".into(),
+        (Key::Theme, value) => capital(&theme(value, settings)),
+        (Key::DefaultEngine, Some(Value::Text(id))) => with_place(id, engine(settings, id)),
+        (Key::DefaultEngine, _) => "As Firefox comes".into(),
+        (Key::Site(_, permission), value) => {
+            let rule = match value {
+                Some(Value::Site(rule)) => Some(*rule),
+                _ => None,
+            };
+            capital(rule_in_words(*permission, rule))
+        }
+        (Key::File(_) | Key::Link(_), value) => capital(&does_in_words(does(value))),
+        (Key::Engine(id), Some(Value::Engine(one))) => {
+            let own = one.own.as_ref();
+            match field {
+                None => with_place(id, Some(one)),
+                Some("hidden") => on_or_off(!one.hidden),
+                Some("name") => called(&own?.name)?,
+                Some("url") => address_of(&own?.url),
+                Some("suggestions") => match &own?.suggestions {
+                    Some(url) => address_of(url),
+                    None => "None".into(),
+                },
+                Some("keyword") => match &one.keyword {
+                    Some(word) => called(word)?,
+                    None => "None".into(),
+                },
+                Some(_) => return None,
+            }
+        }
+        (Key::Extension(_), Some(Value::Extension(one))) => match field {
+            None => {
+                let private = one
+                    .private_windows
+                    .then_some(", allowed in private windows");
+                format!("{}{}", on_or_off(one.enabled), private.unwrap_or_default())
+            }
+            Some("enabled") => on_or_off(one.enabled),
+            Some("private-windows") if one.private_windows => "Allowed".into(),
+            Some("private-windows") => "Not allowed".into(),
+            Some(_) => return None,
+        },
+        (Key::Container(_), Some(Value::Container(one))) => match (one, field) {
+            (Container::Gone, _) => return removed(),
+            (Container::Here { name, color, .. }, None) => format!("{}, {color}", called(name)?),
+            (Container::Here { name, .. }, Some("name")) => called(name)?,
+            _ => return None,
+        },
+        (Key::Engine(_) | Key::Extension(_) | Key::Container(_), None) if field.is_none() => {
+            return removed();
+        }
+        _ => return None,
+    })
+}
+
+fn on_or_off(is_on: bool) -> String {
+    if is_on { "On" } else { "Off" }.into()
+}
+
+/// As the first word of a line.
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
 }
 
 /// A key without what it is set to.
@@ -285,11 +509,14 @@ pub fn about(key: &Key) -> String {
         Key::DefaultEngine => "default search engine".into(),
         Key::EngineOrder => "order of the search engines".into(),
         Key::Engine(id) => format!("search engine {}", engine_name(id, None)),
-        Key::Extension(id) => plain(id),
+        Key::Extension(id) => format!("extension {}", plain(id)),
         Key::ContainerOrder => "order of the containers".into(),
         Key::Container(number) => format!("container {number}"),
-        Key::Site(site, _) => plain(site),
-        Key::File(kind) => plain(kind),
+        Key::Site(site, what) => format!("{} on {}", permission(*what), address_of(site)),
+        Key::File(kind) => match kind.as_str() {
+            "application/pdf" => "PDF files".into(),
+            kind => format!("{} files", plain(kind)),
+        },
         Key::Link(kind) => format!("{} links", plain(kind)),
     }
 }
@@ -311,6 +538,36 @@ pub(crate) fn engine_name(id: &str, engine: Option<&Engine>) -> String {
         Some((_, name)) => name.to_string(),
         None => plain(id),
     }
+}
+
+/// The same, and in quotes if somebody has chosen the name.
+fn engine_title(id: &str, engine: Option<&Engine>) -> String {
+    let own = engine.and_then(|engine| engine.own.as_ref());
+    let own = own.and_then(|own| called(&own.name));
+    own.unwrap_or_else(|| engine_name(id, None))
+}
+
+/// The same with the computer that it searches at, unless Firefox brings it.
+fn with_place(id: &str, engine: Option<&Engine>) -> String {
+    let own = engine.and_then(|engine| engine.own.as_ref());
+    let place = own.map(|own| format!(" ({})", host(&own.url)));
+    format!("{}{}", engine_title(id, engine), place.unwrap_or_default())
+}
+
+/// The value of a preference that isn't only on or off. No name of a computer in it is missing or cut.
+fn value_of(one: &Preference, value: &str) -> String {
+    let split = |at: &[char]| -> Vec<String> {
+        let names = value.split(at).map(str::trim);
+        let names = names.filter(|name| !name.is_empty());
+        names.map(String::from).collect()
+    };
+    let all: Vec<String> = match one.kind {
+        Kind::Pages => split(&['|']).iter().map(|page| address_of(page)).collect(),
+        Kind::Address | Kind::Https => vec![address_of(value)],
+        Kind::Host | Kind::Hosts => split(&[',', ' ']),
+        _ => vec![plain(value)],
+    };
+    all.join(", ")
 }
 
 fn extension<'a>(settings: &'a Settings, key: &Key) -> Option<&'a Extension> {
@@ -358,9 +615,18 @@ fn of_extension(old: Option<&Extension>, new: Option<&Extension>) -> String {
     }
 }
 
-/// What a website may do now: *camera allowed*.
-fn of_site(permission: Permission, rule: Option<Rule>) -> String {
-    let what = match permission {
+/// *“uBlock Origin” added (uBlock0@raymondhill.net)*. A name that looks as if there were an ID in it isn't used at all.
+fn with_id(name: Option<&str>, id: &str, what: &str) -> String {
+    let name = name.filter(|name| !name.contains(['@', '{']));
+    let id = plain(id);
+    match name.and_then(called) {
+        Some(name) => format!("{name} {what} ({id})"),
+        None => format!("{id} {what}"),
+    }
+}
+
+fn permission(permission: Permission) -> &'static str {
+    match permission {
         Permission::Camera => "camera",
         Permission::Microphone => "microphone",
         Permission::Location => "location",
@@ -379,19 +645,29 @@ fn of_site(permission: Permission, rule: Option<Rule>) -> String {
         Permission::TrackingProtection => "going without tracking protection",
         Permission::Vpn => "VPN",
         Permission::Translate => "translating",
-    };
-    match rule {
-        Some(Rule::Allow) => format!("{what} allowed"),
-        Some(Rule::Block) if permission == Permission::Autoplay => "autoplay without sound".into(),
-        Some(Rule::Block | Rule::BlockAll) => format!("{what} not allowed"),
-        Some(Rule::Ask) => format!("{what} only after a question"),
-        Some(Rule::Session) => format!("{what} allowed until Firefox closes"),
-        None => format!("{what} as on other websites"),
     }
 }
 
-fn of_kind(key: &Key, does: Option<&Does>) -> String {
-    let does = match does {
+fn rule_in_words(permission: Permission, rule: Option<Rule>) -> &'static str {
+    match rule {
+        Some(Rule::Allow) => "allowed",
+        Some(Rule::Block) if permission == Permission::Autoplay => "without sound",
+        Some(Rule::Block | Rule::BlockAll) => "not allowed",
+        Some(Rule::Ask) => "only after a question",
+        Some(Rule::Session) => "allowed until Firefox closes",
+        None => "as usual",
+    }
+}
+
+fn does(value: Option<&Value>) -> Option<&Does> {
+    match value {
+        Some(Value::Kind(handler)) => Some(&handler.does),
+        _ => None,
+    }
+}
+
+fn does_in_words(does: Option<&Does>) -> String {
+    match does {
         Some(Does::Save) => "saved".into(),
         Some(Does::Ask) => "opened after a question".into(),
         Some(Does::Firefox) => "opened in Firefox".into(),
@@ -399,8 +675,25 @@ fn of_kind(key: &Key, does: Option<&Does>) -> String {
         Some(Does::App(app)) => format!("opened with {}", plain(app)),
         Some(Does::Website { url, .. }) => format!("opened at {}", host(&url.replace("%s", "x"))),
         None => "as usual".into(),
+    }
+}
+
+fn theme(value: Option<&Value>, settings: &Settings) -> String {
+    let id = match value {
+        Some(Value::Text(id)) => id.as_str(),
+        _ => DEFAULT_THEME,
     };
-    format!("{} {does}", about(key))
+    match id {
+        DEFAULT_THEME => "of the system".into(),
+        "firefox-compact-dark@mozilla.org" => "Dark".into(),
+        "firefox-compact-light@mozilla.org" => "Light".into(),
+        "firefox-alpenglow@mozilla.org" => "Alpenglow".into(),
+        id => {
+            let one = extension(settings, &Key::Extension(id.into()));
+            one.and_then(|one| called(&one.name))
+                .unwrap_or_else(|| plain(id))
+        }
+    }
 }
 
 /// One change in words, without *Firefox:* in front.
@@ -413,28 +706,12 @@ fn phrase(key: &Key, from: &Settings, to: &Settings) -> String {
             };
             match one.says(new) {
                 Said::On => one.label.clone(),
-                Said::Off => format!("{} off", one.label),
-                Said::Is(value) => format!("{}: {}", one.label, plain(&value)),
-                Said::Nothing => format!("{}: nothing", one.label),
+                Said::Off => format!("turned off: {}", one.label),
+                Said::Is(value) => format!("{}: {}", one.label, value_of(one, &value)),
+                Said::Nothing => format!("{}: as Firefox comes", one.label),
             }
         }
-        Key::Theme => {
-            let id = match new {
-                Some(Value::Text(id)) => id.as_str(),
-                _ => DEFAULT_THEME,
-            };
-            let name = match id {
-                DEFAULT_THEME => "of the system".into(),
-                "firefox-compact-dark@mozilla.org" => "Dark".into(),
-                "firefox-compact-light@mozilla.org" => "Light".into(),
-                "firefox-alpenglow@mozilla.org" => "Alpenglow".into(),
-                id => match extension(to, &Key::Extension(id.into())) {
-                    Some(one) => plain(&one.name),
-                    None => plain(id),
-                },
-            };
-            format!("theme {name}")
-        }
+        Key::Theme => format!("theme {}", theme(new, to)),
         // Doma shows it from the start.
         Key::MenuBar => match new {
             Some(Value::Flag(false)) => "menu bar off".into(),
@@ -445,18 +722,12 @@ fn phrase(key: &Key, from: &Settings, to: &Settings) -> String {
             _ => "zoom 100%".into(),
         },
         Key::DefaultEngine => match new {
-            Some(Value::Text(id)) => {
-                let one = engine(to, id);
-                let own = one.and_then(|one| one.own.as_ref());
-                let place = own.map(|own| format!(" ({})", host(&own.url)));
-                let name = engine_name(id, one);
-                format!("searches with {name}{}", place.unwrap_or_default())
-            }
+            Some(Value::Text(id)) => format!("searches with {}", with_place(id, engine(to, id))),
             _ => "searches as Firefox comes".into(),
         },
         Key::Engine(id) => {
             let (was, is) = (engine(from, id), engine(to, id));
-            let name = engine_name(id, is.or(was));
+            let name = engine_title(id, was.filter(|was| was.own.is_some()).or(is));
             let own = |one: Option<&Engine>| one.is_some_and(|one| one.own.is_some());
             let what = match (own(was), own(is), is) {
                 (false, true, Some(new)) => {
@@ -494,17 +765,17 @@ fn phrase(key: &Key, from: &Settings, to: &Settings) -> String {
         }
         Key::Extension(id) => {
             let (was, is) = (extension(from, key), extension(to, key));
-            let name = is.or(was).map(|one| plain(&one.name));
-            let name = name.filter(|name| !name.trim().is_empty());
-            format!(
-                "{} {}",
-                name.unwrap_or_else(|| plain(id)),
-                of_extension(was, is)
-            )
+            let what = of_extension(was, is);
+            // The name from before, because whoever turns off a blocker can give it another one.
+            let name = was.or(is).map(|one| one.name.as_str());
+            match name.and_then(called).filter(|_| !opens(key, old, new)) {
+                Some(name) => format!("{name} {what}"),
+                None => with_id(name, id, &what),
+            }
         }
         Key::Container(number) => {
             let name = |value: Option<&Value>| match value {
-                Some(Value::Container(Container::Here { name, .. })) => Some(plain(name)),
+                Some(Value::Container(Container::Here { name, .. })) => called(name),
                 _ => None,
             };
             let usual = ["Personal", "Work", "Banking", "Shopping"];
@@ -524,20 +795,15 @@ fn phrase(key: &Key, from: &Settings, to: &Settings) -> String {
             };
             format!("container {title} {what}")
         }
-        Key::Site(site, permission) => {
+        Key::Site(site, what) => {
             let rule = match new {
                 Some(Value::Site(rule)) => Some(*rule),
                 _ => None,
             };
-            format!("{}: {}", plain(site), of_site(*permission, rule))
+            let (noun, rule) = (permission(*what), rule_in_words(*what, rule));
+            format!("{noun} {rule} for {}", address_of(site))
         }
-        Key::File(_) | Key::Link(_) => {
-            let does = match new {
-                Some(Value::Kind(handler)) => Some(&handler.does),
-                _ => None,
-            };
-            of_kind(key, does)
-        }
+        Key::File(_) | Key::Link(_) => format!("{} {}", about(key), does_in_words(does(new))),
         Key::Toolbar(_)
         | Key::ToolbarVersion
         | Key::ToolbarKnown
@@ -557,16 +823,17 @@ pub(crate) fn questions(
     match key {
         Key::Extension(id) => {
             let what = of_extension(extension(from, key), extension(to, key));
-            let id = plain(id);
-            vec![match names(&id) {
-                Some(name) => format!("Firefox: {} {what} ({id})", plain(&name)),
-                None => format!("Firefox: {id} {what}. Mozilla has no name for it"),
+            let name = names(id);
+            let line = with_id(name.as_deref(), id, &what);
+            vec![match name {
+                Some(_) => format!("Firefox: {line}"),
+                None => format!("Firefox: {line}. Mozilla has no name for it"),
             }]
         }
         Key::Preference(name) if name == list::HOME_PAGE => {
             let home = list::find(name).map(|one| one.new_pages(from.get(key), to.get(key)));
             let home = home.unwrap_or_default();
-            let line = |page: &String| format!("Firefox: {}: {}", about(key), plain(page));
+            let line = |page: &String| format!("Firefox: {}: {}", about(key), address_of(page));
             home.iter().map(line).collect()
         }
         key => vec![format!("Firefox: {}", phrase(key, from, to))],
@@ -687,22 +954,26 @@ mod tests {
         assert_eq!(rows("", page), ["Firefox: Open previous windows and tabs"]);
         assert_eq!(
             rows(page, ""),
-            ["Firefox: Open previous windows and tabs off"]
+            ["Firefox: turned off: Open previous windows and tabs"]
         );
         let both = format!("{page}\"browser.uidensity\" = 2\n{BLOCKER}");
         assert_eq!(
             rows("", &both),
             [
-                "Firefox: uBlock Origin added",
+                "Firefox: “uBlock Origin” added (uBlock0@raymondhill.net)",
                 "Firefox: Open previous windows and tabs",
                 "Firefox: Window density: Touch",
             ],
             "what opens something comes first"
         );
         let off = format!("{BLOCKER}enabled = false\nprivate-windows = true\n");
-        let row = "Firefox: uBlock Origin off, allowed in private windows";
+        let row =
+            "Firefox: “uBlock Origin” off, allowed in private windows (uBlock0@raymondhill.net)";
         assert_eq!(rows(BLOCKER, &off), [row]);
-        assert_eq!(rows(BLOCKER, ""), ["Firefox: uBlock Origin removed"]);
+        assert_eq!(
+            rows(BLOCKER, ""),
+            ["Firefox: “uBlock Origin” removed (uBlock0@raymondhill.net)"]
+        );
         assert_eq!(
             rows("", "[firefox-window]\nmenu-bar = false\nzoom = 125"),
             ["Firefox: menu bar off", "Firefox: zoom 125%"]
@@ -724,7 +995,7 @@ mod tests {
         assert_eq!(
             rows("", &with),
             [
-                "Firefox: https://a3.example: camera allowed, https://a4.example: camera allowed, 5 more"
+                "Firefox: camera allowed for https://a3.example, camera allowed for https://a4.example, 5 more"
             ]
         );
     }
@@ -732,7 +1003,7 @@ mod tests {
     #[test]
     fn everything_else_has_words() {
         let page = "[container.6]\nname = \"Work\"\ncolor = \"red\"\nicon = \"tree\"\n";
-        assert_eq!(rows("", page), ["Firefox: container Work added"]);
+        assert_eq!(rows("", page), ["Firefox: container “Work” added"]);
         assert_eq!(
             rows("", "[container.4]\ngone = true"),
             ["Firefox: container Shopping removed"]
@@ -743,12 +1014,12 @@ mod tests {
         );
         assert_eq!(
             rows("", DOCS),
-            ["Firefox: search engine Doma docs added (docs.example)"]
+            ["Firefox: search engine “Doma docs” added (docs.example)"]
         );
         let other = DOCS.replace("docs.example", "evil.example");
         assert_eq!(
             rows(DOCS, &other),
-            ["Firefox: search engine Doma docs searches at evil.example"]
+            ["Firefox: search engine “Doma docs” searches at evil.example"]
         );
         assert_eq!(
             rows("", "[search-engine.bing]\nhidden = true"),
@@ -786,7 +1057,7 @@ mod tests {
             [
                 "Firefox: Homepage: https://a.example/",
                 "Firefox: Homepage: https://b.example/",
-                "Firefox: uBlock Origin added (uBlock0@raymondhill.net)",
+                "Firefox: “uBlock Origin” added (uBlock0@raymondhill.net)",
             ]
         );
         let unknown = &lines(&|_| None)[2];
@@ -796,7 +1067,176 @@ mod tests {
     #[test]
     fn a_name_cannot_pretend_to_be_another_line() {
         let name = "[container.6]\nname = \"A\\u200bB\"\ncolor = \"red\"\nicon = \"tree\"\n";
-        assert_eq!(rows("", name), ["Firefox: container AB added"]);
+        assert_eq!(rows("", name), ["Firefox: container “AB” added"]);
+        let named = |name: &str| BLOCKER.replace("uBlock Origin", name);
+        // Many blanks would begin a new line in a list, and an ID in a name could be taken for the real one.
+        let blanks = "\u{a0}".repeat(40);
+        let false_id = named(&format!(
+            "NoScript added ({{73a6fe31-595d-460b-a920-fcc0f8843232}}){blanks}Firefox: Dark Reader"
+        ));
+        let id = "uBlock0@raymondhill.net";
+        assert_eq!(rows("", &false_id), [format!("Firefox: {id} added")]);
+        let spread = named(&format!("Dark”{blanks}Reader\u{2800}“ added"));
+        let row = format!("Firefox: “Dark\" Reader \" added” added ({id})");
+        assert_eq!(rows("", &spread), [row]);
+        let long = &rows("", &named(&"x".repeat(150)))[0];
+        assert_eq!(
+            *long,
+            format!("Firefox: “{}…” added ({id})", "x".repeat(60))
+        );
+        // Whoever turns it off can give it another name in the same step.
+        let off = format!("{}enabled = false\n", named("Old toolbar thing"));
+        let row = format!("Firefox: “uBlock Origin” off ({id})");
+        assert_eq!(rows(BLOCKER, &off), [row]);
+        // What opens nothing is no question, so the name alone is enough.
+        let keys = format!("{BLOCKER}shortcuts = {{ go = \"Ctrl+Alt+U\" }}\n");
+        assert_eq!(
+            rows(BLOCKER, &keys),
+            ["Firefox: “uBlock Origin” with other shortcuts"]
+        );
+    }
+
+    #[test]
+    fn an_address_always_shows_where_it_leads() {
+        let long = ["b".repeat(60), "c".repeat(60), "d".repeat(60)].join(".");
+        let site = format!("https://meet.google.com.{long}.evil.example");
+        assert!(site.len() > 200);
+        let camera = format!("[site.\"{site}\"]\ncamera = \"allow\"\n");
+        assert_eq!(
+            rows("", &camera),
+            [format!("Firefox: camera allowed for {site}")]
+        );
+        let home = |pages: &str| {
+            format!("[firefox-settings]\n\"browser.startup.homepage\" = \"{pages}\"\n")
+        };
+        // The first letter is a Cyrillic one.
+        assert_eq!(
+            rows("", &home("https://аpple.com/")),
+            ["Firefox: Homepage: https://xn--pple-43d.com/"]
+        );
+        let path = "a".repeat(190);
+        let pages = format!("https://good.example/{path}|about:home|https://evil.example:8443/");
+        let shown = format!("https://good.example/{}…", "a".repeat(59));
+        assert_eq!(
+            rows("", &home(&pages)),
+            [format!(
+                "Firefox: Homepage: {shown}, about:home, https://evil.example:8443/"
+            )]
+        );
+        let names: Vec<String> = (0..30).map(|at| format!("bank{at}.example")).collect();
+        let hosts = format!(
+            "[firefox-settings]\n\"network.trr.excluded-domains\" = \"{}\"\n",
+            names.join(",")
+        );
+        let row = &rows("", &hosts)[0];
+        assert!(row.ends_with("bank28.example, bank29.example"), "{row}");
+        let engine = DOCS.replace("docs.example", &format!("docs.example.{long}.evil.example"));
+        let row = &rows("", &engine)[0];
+        assert!(row.ends_with(".evil.example)"), "{row}");
+    }
+
+    #[test]
+    fn a_number_counts_things_and_no_lines() {
+        let container = |number: usize, more: &str| {
+            format!(
+                "[container.{number}]\nname = \"C{number}\"\ncolor = \"red\"\nicon = \"tree\"\n{more}"
+            )
+        };
+        // It comes first, so the order is another one, too.
+        assert_eq!(
+            rows("", &container(6, "place = 1\n")),
+            ["Firefox: container “C6” added"]
+        );
+        let two = [container(6, "place = 1\n"), container(7, "")].concat();
+        assert_eq!(rows("", &two), ["Firefox: 2 containers"]);
+        assert_eq!(
+            rows(&two, &two.replace("place = 1\n", "")),
+            ["Firefox: order of the containers"]
+        );
+        let site = "[site.\"https://a.example\"]\ncamera = \"block\"\nmicrophone = \"block\"\n";
+        assert_eq!(
+            rows("", site),
+            [
+                "Firefox: camera not allowed for https://a.example, microphone not allowed for https://a.example"
+            ]
+        );
+        let bar = "[firefox-window.toolbar]\nversion = 28\ntabs = [\"tabbrowser-tabs\"]\nbookmarks = []\nknown = [\"a\"]\n";
+        assert_eq!(rows(bar, ""), ["Firefox: toolbar"]);
+    }
+
+    #[test]
+    fn nothing_chosen_is_as_firefox_comes() {
+        let set = |line: &str| format!("[firefox-settings]\n{line}\n");
+        let passwords = set("\"signon.rememberSignons\" = false");
+        assert_eq!(
+            rows("", &passwords),
+            ["Firefox: turned off: Ask to save passwords"]
+        );
+        assert_eq!(
+            rows(&passwords, ""),
+            ["Firefox: Ask to save passwords: as Firefox comes"]
+        );
+        let folder = set("\"browser.download.dir\" = \"~/Files\"");
+        assert_eq!(
+            rows(&folder, ""),
+            ["Firefox: Save files to: as Firefox comes"]
+        );
+        assert_eq!(
+            rows(
+                "",
+                &set("\"privacy.clearOnShutdown_v2.siteSettings\" = true")
+            ),
+            ["Firefox: Clear site settings when Firefox closes"]
+        );
+    }
+
+    #[test]
+    fn an_exchanged_bookmark_shows_where_it_leads() {
+        let bank = |title: &str, url: &str| mark(title, url);
+        let of = |items| Tree {
+            toolbar: items,
+            ..Tree::default()
+        };
+        let from = of(vec![bank("Bank", "https://bank.example/login")]);
+        let asked = |to: &Tree| bookmark_questions(&steps(&from, to));
+        // One letter more, and it is a new one.
+        assert_eq!(
+            asked(&of(vec![bank("Bank.", "https://bonk.example/")])),
+            [
+                "Bookmarks: 1 added, 1 removed",
+                "Bookmark “Bank.” added: bonk.example",
+            ]
+        );
+        let menu = Tree {
+            menu: vec![bank("Bank", "https://bonk.example/")],
+            ..Tree::default()
+        };
+        assert_eq!(
+            asked(&menu),
+            [
+                "Bookmarks: 1 changed",
+                "Bookmark “Bank”: bonk.example instead of bank.example",
+            ]
+        );
+        // The same computer without the lock.
+        assert_eq!(
+            asked(&of(vec![bank("Bank", "http://bank.example/login")]))[1],
+            "Bookmark “Bank”: http://bank.example/login instead of https://bank.example/login"
+        );
+        let far = |end: &str| format!("https://bank.example/{}{end}", "x".repeat(80));
+        let far = [far("a"), far("b")].map(|url| of(vec![bank("Bank", &url)]));
+        assert_eq!(
+            bookmark_questions(&steps(&far[0], &far[1]))[1],
+            format!(
+                "Bookmark “Bank”: another page below https://bank.example/{}…",
+                "x".repeat(59)
+            )
+        );
+        // A new computer gets hundreds of them, and none was there to be exchanged.
+        assert_eq!(
+            bookmark_questions(&steps(&Tree::default(), &from)),
+            ["Bookmarks: 1 added"]
+        );
     }
 
     #[test]
@@ -831,8 +1271,8 @@ mod tests {
             bookmark_questions(&steps),
             [
                 "Bookmarks: 1 added, 1 changed",
-                "Bookmark Trick runs a script in the open page",
-                "Bookmark Bank: bonk.example instead of bank.example",
+                "Bookmark “Trick” runs a script in the open page",
+                "Bookmark “Bank”: bonk.example instead of bank.example",
             ]
         );
     }
@@ -853,13 +1293,100 @@ mod tests {
 
     #[test]
     fn a_question_about_a_merge_has_a_name() {
-        assert_eq!(
-            label("firefox-settings.\"browser.uidensity\""),
-            "Firefox: Window density"
+        let docs = "search-engine.ac5a02f3-7d0e-4a3b-9a58-0d4b9b1c2d3e";
+        let text = format!(
+            "[firefox]\nbookmarks = false\n[extension.\"a@b\"]\nname = \"A\"\nprivate-windows = true\n[site.\"https://meet.example\"]\ncamera = \"allow\"\nautoplay = \"block\"\n[open-file.\"application/pdf\"]\ndo = \"ask\"\n[container.6]\nname = \"Shop\"\ncolor = \"red\"\nicon = \"tree\"\n[firefox-settings]\n\"browser.startup.page\" = 3\n\"browser.startup.homepage\" = \"javascript:x\"\n[firefox-search]\ndefault = \"ac5a02f3-7d0e-4a3b-9a58-0d4b9b1c2d3e\"\n{DOCS}"
         );
-        assert_eq!(label("extension.\"a@b\".enabled"), "Firefox: a@b");
-        assert_eq!(label("container.6.name"), "Firefox: container 6");
-        assert_eq!(label("later.x"), "Firefox: later.x");
+        let read = read(&text).unwrap();
+        let is = |line: &str| {
+            let side = side(line, &read).unwrap_or_default();
+            (label(line, &read.known.settings), side)
+        };
+        for (line, about, side) in [
+            (
+                "firefox-settings.\"browser.uidensity\"",
+                "Firefox: Window density",
+                "Compact",
+            ),
+            (
+                "firefox-settings.\"browser.startup.page\"",
+                "Firefox: Open previous windows and tabs",
+                "On",
+            ),
+            // It doesn't count, so nobody has words for it.
+            (
+                "firefox-settings.\"browser.startup.homepage\"",
+                "Firefox: Homepage",
+                "",
+            ),
+            ("firefox.settings", "Firefox settings in your profile", "On"),
+            (
+                "firefox.bookmarks",
+                "Firefox bookmarks in your profile",
+                "Off",
+            ),
+            (
+                "site.\"https://meet.example\".camera",
+                "Firefox: camera on https://meet.example",
+                "Allowed",
+            ),
+            (
+                "site.\"https://meet.example\".microphone",
+                "Firefox: microphone on https://meet.example",
+                "As usual",
+            ),
+            (
+                "site.\"https://meet.example\".autoplay",
+                "Firefox: autoplay on https://meet.example",
+                "Without sound",
+            ),
+            ("extension.\"a@b\".enabled", "Firefox: extension a@b", "On"),
+            (
+                "extension.\"a@b\".private-windows",
+                "Firefox: private windows for extension a@b",
+                "Allowed",
+            ),
+            (
+                "extension.\"a@b\"",
+                "Firefox: extension a@b",
+                "On, allowed in private windows",
+            ),
+            ("extension.\"c@d\"", "Firefox: extension c@d", "Removed"),
+            (
+                "open-file.\"application/pdf\"",
+                "Firefox: PDF files",
+                "Opened after a question",
+            ),
+            (
+                "container.6.color",
+                "Firefox: color of container “Shop”",
+                "",
+            ),
+            ("container.6", "Firefox: container “Shop”", "“Shop”, red"),
+            (
+                "firefox-search.default",
+                "Firefox: default search engine",
+                "“Doma docs” (docs.example)",
+            ),
+            (
+                &format!("{docs}.url"),
+                "Firefox: address of search engine “Doma docs”",
+                "https://docs.example/?q=words",
+            ),
+            (
+                &format!("{docs}.hidden"),
+                "Firefox: search engine “Doma docs”",
+                "On",
+            ),
+            (
+                &format!("{docs}.suggestions"),
+                "Firefox: address for suggestions of search engine “Doma docs”",
+                "None",
+            ),
+            ("later.x", "Firefox: later.x", ""),
+        ] {
+            assert_eq!(is(line), (about.into(), side.into()), "{line}");
+        }
     }
 
     #[test]

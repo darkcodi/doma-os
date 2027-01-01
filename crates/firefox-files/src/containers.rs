@@ -101,11 +101,18 @@ fn found(json: &Json) -> FoundContainers {
             settings.insert(Key::Container(number), Value::Container(Container::Gone));
         }
     }
-    if !order.is_sorted() {
+    let is_sorted = order.is_sorted();
+    if !is_sorted {
         settings.insert(Key::ContainerOrder, Value::Numbers(order));
     }
+    let mut known = Known::of(settings);
+    // An order without one of them is another one, and nobody has chosen that.
+    if !is_sorted && !known.unknown.keys.is_empty() {
+        known.settings.remove(&Key::ContainerOrder);
+        known.unknown.keys.insert(Key::ContainerOrder);
+    }
     FoundContainers {
-        known: Known::of(settings),
+        known,
         last: last(json),
     }
 }
@@ -375,6 +382,12 @@ mod tests {
             Settings::from([(Key::Container(8), here("Fine", "gray", "pet").unwrap())])
         );
         assert!(known.unknown.has(&Key::Container(6)) && known.unknown.has(&Key::Container(7)));
+        assert!(!known.unknown.has(&Key::ContainerOrder), "nobody moved one");
+        // Its place is a part of the order, so nobody can say that one either.
+        file["identities"].as_array_mut().unwrap().rotate_right(3);
+        let known = read(Some(&json::write(&file))).known;
+        assert!(known.unknown.has(&Key::ContainerOrder));
+        assert_eq!(known.settings.len(), 1);
     }
 
     #[test]

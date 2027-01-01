@@ -177,10 +177,6 @@ doma-keys = false
 firefox = false
 close-with-screen = false
 
-[firefox]
-settings = false
-bookmarks = false
-
 [software.flathub]
 "org.gimp.GIMP" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 

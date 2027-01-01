@@ -1,7 +1,8 @@
 //! A step that writes into Firefox: what is remembered before the first file is touched, what comes of it, and what happens to one that a crash has
 //! interrupted.
 
-use super::{Failed, FirefoxNow, Memory, Plan, Progress, Seen, Step, marks, progress};
+use super::settings::put;
+use super::{Failed, FirefoxNow, Memory, Plan, Seen, Step, checksum, is_same_order, marks};
 use crate::key::{Key, Part};
 use crate::value::{Settings, Value, is_like};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +25,11 @@ impl Plan {
     }
 }
 
+/// For [`Seen::done`].
+pub(super) fn mark(plan: &Plan, start: Option<u64>) -> String {
+    checksum(format!("{start:?} {plan:?}"))
+}
+
 /// Goes into the memory once all new files are `ready` beside the old ones, and before the first one is in its place. If the computer stops then,
 /// [`resume`] knows what this was about.
 pub fn begin(
@@ -34,14 +40,15 @@ pub fn begin(
 ) -> Memory {
     let mut memory = memory.clone();
     let seen = memory.seen.entry(now.folder.clone()).or_default();
-    if let Some(tree) = &plan.bookmarks {
-        marks::begin(seen, now.bookmarks.as_ref(), tree);
-    }
     seen.step = Some(Step {
         plan: plan.clone(),
         start: now.start,
         ready,
+        import: seen.import.clone(),
     });
+    if let Some(tree) = &plan.bookmarks {
+        marks::begin(seen, now.bookmarks.as_ref(), tree);
+    }
     memory
 }
 
@@ -80,9 +87,18 @@ fn end(memory: &Memory, now: &FirefoxNow, is_done: bool) -> Memory {
     let Some(seen) = memory.seen.get_mut(&now.folder) else {
         return memory;
     };
-    let Some(Step { plan, start, .. }) = seen.step.take() else {
+    let Some(Step {
+        plan,
+        start,
+        import,
+        ..
+    }) = seen.step.take()
+    else {
         return memory;
     };
+    if is_done {
+        seen.done = Some(mark(&plan, now.start));
+    }
     let mut have = seen.settings.take().unwrap_or_default();
     for (key, wish) in &plan.changes {
         one(seen, &mut have, now, &plan, (key, wish.as_ref()), is_done);
@@ -101,13 +117,9 @@ fn end(memory: &Memory, now: &FirefoxNow, is_done: bool) -> Memory {
         seen.facts.last_container = now.facts.last_container.or(seen.facts.last_container);
         seen.facts.arriving = now.facts.arriving.clone();
         seen.files.extend(now.files.clone());
-    } else if plan.bookmarks.is_some()
-        && start == now.start
-        && let (Some(bookmarks), Some(import)) = (&now.bookmarks, &seen.import)
-        && !bookmarks.import_waits
-        && progress(bookmarks, import) == Progress::NotBegun
-    {
-        marks::take_back(seen);
+    } else if start == now.start {
+        // None of the files got to its place, so this is still the one that Firefox takes.
+        seen.import = import;
     }
     memory
 }
@@ -122,8 +134,17 @@ fn one(
     is_done: bool,
 ) {
     let there = now.known.settings.get(key);
-    let is_known = !now.known.unknown.has(key);
-    let mut is_there = is_known && is_like(there, wish);
+    let is_wish = match (key, there, wish) {
+        // Behind those of the wish can be others.
+        (Key::ContainerOrder, Some(Value::Numbers(has)), Some(Value::Numbers(wish))) => {
+            is_same_order(wish, has)
+        }
+        (Key::EngineOrder, Some(Value::List(has)), Some(Value::List(wish))) => {
+            is_same_order(wish, has)
+        }
+        _ => is_like(there, wish),
+    };
+    let mut is_there = is_wish && !now.known.unknown.has(key);
     if let Key::Extension(id) = key {
         if plan.park.contains(id) {
             is_there = matches!(there, Some(Value::Extension(one)) if !one.enabled);
@@ -152,9 +173,11 @@ fn one(
         return;
     }
     if is_there {
-        match there {
-            Some(value) => _ = have.insert(key.clone(), value.clone()),
-            None => _ = have.remove(key),
+        put(have, key, there);
+        if key.part() == Part::Containers {
+            // A new one has its place now, and nobody has chosen that.
+            let order = &Key::ContainerOrder;
+            put(have, order, now.known.settings.get(order));
         }
         // Firefox takes a line out that is its default anyway, and it knows its own engines and themes. It never throws anything else away, so what is
         // missing there was removed by a person.

@@ -12,6 +12,7 @@ use crate::repository::{Repository, Turn};
 use crate::step::Step;
 use crate::tree::{Entry, Kind, Name, Store, Tree, differing};
 use doma_bus::types::Uncommitted;
+use doma_firefox::Switch;
 use doma_profile::Setup;
 use doma_profile::{
     Activation, Difference, PICTURE_KEY, Setups, activation_of, app_title, differences_everywhere,
@@ -27,7 +28,7 @@ enum Piece {
     /// What one app may do, in this file.
     Answers(Name, String),
     /// One choice in Firefox, in this file.
-    Firefox(Name, doma_firefox::Key),
+    Firefox(Name, firefox::Choice),
     /// A file as a whole, contents and all.
     File(Name),
 }
@@ -123,8 +124,11 @@ impl<'t> Changes<'t> {
             changes.whole.extend(difference);
         }
         for (name, _, _) in differing(old, new).filter(|(name, _, _)| layers::is_firefox(name)) {
+            if changes.before.own.contains(name) || changes.after.own.contains(name) {
+                continue;
+            }
             match firefox::news(store, name, old, new) {
-                Some(firefox::News::Rows(both)) => _ = changes.firefox.insert(name.clone(), both),
+                Some(firefox::News::Rows(both)) => _ = changes.firefox.insert(name.clone(), *both),
                 Some(firefox::News::Whole(row)) => _ = changes.whole.insert(name.clone(), row),
                 None => {}
             }
@@ -496,14 +500,14 @@ impl<'t> Changes<'t> {
             if !files.contains(name) {
                 continue;
             }
-            if both.is_only_text {
+            if let Some(what) = both.only {
                 files.remove(name);
                 found.push(Change {
                     id: id(&["text", &name.escaped()]),
                     pieces: [Piece::File(name.clone())].into(),
                     difference: difference(
                         format!("text.{name}"),
-                        format!("Comments and order in {name}"),
+                        format!("{what} in {name}"),
                         Activation::Immediate,
                     ),
                 });
@@ -516,10 +520,11 @@ impl<'t> Changes<'t> {
                 }
                 difference.computers.clone_from(&computers);
                 files.remove(name);
-                let keys = row.keys.iter().cloned();
+                let choices = row.choices.iter().cloned();
+                let pieces = choices.map(|choice| Piece::Firefox(name.clone(), choice));
                 found.push(Change {
                     id: id(&["firefox", &name.escaped(), &difference.key]),
-                    pieces: keys.map(|key| Piece::Firefox(name.clone(), key)).collect(),
+                    pieces: pieces.collect(),
                     difference,
                 });
             }
@@ -702,9 +707,9 @@ impl<'t> Changes<'t> {
                     let lines = both.map(|both| both.map(|answers| answers.apps.get(app)));
                     hash.update(format!("{app:?}{lines:?}"));
                 }
-                Piece::Firefox(name, key) => {
+                Piece::Firefox(name, choice) => {
                     hash.update(name.bytes());
-                    let both = self.firefox.get(name).map(|both| both.about(key));
+                    let both = self.firefox.get(name).map(|both| both.about(choice));
                     hash.update(both.unwrap_or_default());
                 }
                 Piece::File(name) => {
@@ -753,19 +758,19 @@ impl<'t> Changes<'t> {
             put(&mut tree, name, entry.as_ref());
         }
         for (name, both) in &self.firefox {
-            let keys = picked.iter().filter_map(|piece| match piece {
-                Piece::Firefox(file, key) if file == name => Some(key),
+            let choices = picked.iter().filter_map(|piece| match piece {
+                Piece::Firefox(file, choice) if file == name => Some(choice),
                 _ => None,
             });
-            let keys: BTreeSet<&doma_firefox::Key> = keys.collect();
-            if keys.is_empty() {
+            let choices: BTreeSet<&firefox::Choice> = choices.collect();
+            if choices.is_empty() {
                 continue;
             }
-            if take_whole && both.is_all(&keys) {
+            if take_whole && both.is_all(&choices) {
                 put(&mut tree, name, self.new.get(name));
                 continue;
             }
-            let entry = self.entry_with(store, name, &both.with(name, &keys)?)?;
+            let entry = self.entry_with(store, name, &both.with(name, &choices)?)?;
             put(&mut tree, name, entry.as_ref());
         }
         for layer in self.layers() {
@@ -864,6 +869,50 @@ impl<'t> Changes<'t> {
         // Firefox on the way here has a row of its own, and goes with others on the way back.
         let back = Changes::between(store, self.new, self.old, None)?;
         back.compose(store, &self.pieces_of(ids), true)
+    }
+
+    /// Turns off the part of Firefox whose file goes away with these changes, although no version has it yet. **Without that, the next look at Firefox
+    /// would bring the same file again.** Firefox itself keeps everything.
+    fn leave_firefox_alone(
+        &self,
+        store: &Store,
+        ids: &[String],
+        computer: Option<&str>,
+        tree: &mut Tree,
+    ) -> Result<()> {
+        for change in &self.changes {
+            let which = match change.difference.key.as_str() {
+                firefox::FIRST_SETTINGS => Switch::Settings,
+                firefox::FIRST_BOOKMARKS => Switch::Bookmarks,
+                _ => continue,
+            };
+            let Some(Piece::File(file)) = change.pieces.first() else {
+                continue;
+            };
+            // Another computer looks at its own Firefox.
+            let is_here = layers::computer_of(file).is_none_or(|of| Some(of.as_str()) == computer);
+            let settings = beside(file, doma_firefox::SETTINGS);
+            let Some(settings) = settings.filter(|_| is_here) else {
+                continue;
+            };
+            let is_own = self.before.own.contains(&settings) || self.after.own.contains(&settings);
+            if is_own || !ids.is_empty() && !ids.contains(&change.id) {
+                continue;
+            }
+            let old = tree.get(&settings);
+            let text = match old {
+                Some(entry) => store.text(&settings, entry)?,
+                None => String::new(),
+            };
+            let text = doma_firefox::turn(&text, which, false)
+                .map_err(|_| Error::NotAlone(settings.to_string()))?;
+            let entry = Entry {
+                kind: old.map_or(Kind::File, |entry| entry.kind),
+                id: store.write(text.as_bytes())?,
+            };
+            tree.insert(settings, entry);
+        }
+        Ok(())
     }
 }
 
@@ -1130,6 +1179,8 @@ impl Repository {
 
     /// Takes these uncommitted changes back out of the profile. The state before stays on the timeline as a version of
     /// its own, so nothing is lost. Returns that version.
+    ///
+    /// If one of them is a file about Firefox that no version has yet, `firefox.toml` says afterwards that Doma leaves this part of it alone.
     pub fn undo(&self, changes: &[String]) -> Result<String> {
         let turn = self.turn()?;
         turn.not_visiting()?;
@@ -1149,6 +1200,7 @@ impl Repository {
         // An unknown change is noticed here, with the right words.
         all.with(&store, changes)?;
         let mut new = all.without(&store, changes)?;
+        all.leave_firefox_alone(&store, changes, turn.computer(), &mut new)?;
         if self.git.prefix.is_some()
             && old.get(&Name::from("installation")) != disk.tree.get(&Name::from("installation"))
             && ["installation", "hardware.toml", "secrets/keys.toml"]
