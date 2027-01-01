@@ -2,6 +2,7 @@
 
 use crate::changes::has_profile;
 use crate::error::{Error, Result, is_newer};
+use crate::firefox::Moved;
 use crate::home::{Arriving, HomeFiles, Left};
 use crate::layers::{self, Layer};
 use crate::merge::{Judge, Keep, KeyHolder, Merge, Merged, question_id};
@@ -36,6 +37,8 @@ pub struct Got {
     /// Files from the home folder that changed in the repository and concern this computer. Until they are written,
     /// [`Repository::arriving`] knows them, too.
     pub files: Vec<FileChange>,
+    /// What has become of the files about Firefox.
+    pub firefox: Moved,
     /// Something the owner should know.
     pub notes: Vec<String>,
 }
@@ -604,6 +607,7 @@ impl Repository {
                     from: Vec::new(),
                     differences: Vec::new(),
                     files: changes(&left),
+                    firefox: Moved::default(),
                     notes: Vec::new(),
                 }),
                 _ => Outcome::Nothing,
@@ -631,6 +635,7 @@ impl Repository {
                 files.push(older);
             }
         }
+        let firefox = Moved::between(&store, &disk.tree, &plan.folder, turn.computer());
         let step = Step {
             left: Some(left),
             ..Step::default().files(&disk.tree, &plan.folder).advance(
@@ -645,6 +650,7 @@ impl Repository {
             from,
             differences: plan.differences,
             files,
+            firefox,
             notes: plan.notes,
         }))
     }

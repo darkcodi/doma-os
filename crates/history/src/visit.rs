@@ -6,7 +6,7 @@
 use crate::answers;
 use crate::disk::Disk;
 use crate::error::{Error, Result};
-use crate::firefox;
+use crate::firefox::{self, Texts};
 use crate::layers::{self, LOCK, Layer, Layers};
 use crate::parts::{Address, take};
 use crate::protected;
@@ -373,6 +373,20 @@ impl Repository {
             leaves_doma_keys: false,
             restart: None,
         })
+    }
+
+    /// The files about Firefox as [`Repository::visit`] would put them there. `None`: this leads back to where the visit began, and that is the text of
+    /// today and not that of a version.
+    pub fn firefox_on_a_visit(&self, version: &str) -> Result<Option<Texts>> {
+        let turn = self.turn()?;
+        let id = turn.find(version)?;
+        if turn.commit_at(refs::RETURN)?.as_ref() == Some(&id) {
+            return Ok(None);
+        }
+        let store = turn.passing()?;
+        let (base, disk) = turn.whole_disk(&store)?;
+        let placed = turn.place(&store, &store.historical(&id)?, &disk.tree, &base)?;
+        Ok(Some(Texts::of(&store, &placed, turn.computer())))
     }
 
     /// Writes the profile as it would be after going to a version into an empty folder, so that its system can be built

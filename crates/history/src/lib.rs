@@ -65,7 +65,7 @@ pub use changes::Edit;
 pub use error::{Error, Result};
 pub use firefox::{
     FIRST_BOOKMARKS as FIRST_BOOKMARKS_KEY, FIRST_SETTINGS as FIRST_SETTINGS_KEY,
-    KEY as FIREFOX_KEY, differences as differences_in_firefox,
+    KEY as FIREFOX_KEY, Moved, Texts, differences as differences_in_firefox,
 };
 pub use git::standing_clock;
 pub use incoming::{FileChange, Got, Outcome, Place};
