@@ -253,6 +253,12 @@ impl Taskbar {
                 Entry::new("menu.show-desktop", "Show the desktop", Act::ToggleDesktop)
                     .icon(Icon::look("show-desktop")),
                 Entry::separator(),
+                Entry::new(
+                    "menu.tray-icons",
+                    "Tray Icons…",
+                    Act::Settings("tray-icons".into()),
+                )
+                .icon(Icon::look("settings")),
                 adjust_clock(),
             ],
             Menu::Missed => self.missed_menu(),

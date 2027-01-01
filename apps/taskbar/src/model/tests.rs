@@ -1889,7 +1889,7 @@ fn ctrl_alt_del_opens_a_box_and_signing_out_asks_first() {
 
 #[test]
 fn the_empty_taskbar_has_a_menu() {
-    let bar = bar();
+    let mut bar = bar();
     let menu = bar.menu_of("taskbar").unwrap();
     let ids: Vec<String> = bar.menu(&menu).into_iter().map(|entry| entry.id).collect();
     let ids: Vec<&str> = ids
@@ -1899,7 +1899,19 @@ fn the_empty_taskbar_has_a_menu() {
         .collect();
     assert_eq!(
         ids,
-        ["menu.tasks", "menu.show-desktop", "taskbar.clock.adjust"]
+        [
+            "menu.tasks",
+            "menu.show-desktop",
+            "menu.tray-icons",
+            "taskbar.clock.adjust"
+        ]
+    );
+    assert_eq!(
+        one(bar.choose(&menu, "menu.tray-icons")).1,
+        Order::Open {
+            app: "settings".into(),
+            files: vec!["doma:settings/tray-icons".into()],
+        }
     );
 }
 

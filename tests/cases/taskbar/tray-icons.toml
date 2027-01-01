@@ -1,0 +1,86 @@
+# The empty taskbar can restore icons, even when the tray itself has none.
+schema = 1
+title = "Tray Icons moves Stay awake behind the arrow and its menu still works"
+fixture = "studio"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.awake" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "taskbar" }
+button = "right"
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "menu.tray-icons" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "menu.tray-icons" }
+
+[[step]]
+do = "wait"
+target = { window = "settings", id = "settings.tray-icons.choice.tray.awake" }
+until = { value = "In the tray" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.tray-icons.choice.tray.awake" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.tray-icons.choice.tray.awake.1" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.tray-icons.choice.tray.awake.1" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.tray-icons.choice.tray.awake" }
+until = { value = "Behind the arrow" }
+timeout-ms = 10000
+
+[[step]]
+do = "check"
+target = { window = "taskbar", id = "tray.awake" }
+until = { value = "Off" }
+
+[[step]]
+do = "click"
+target = { id = "settings.tray-icons.ok" }
+
+[[step]]
+do = "wait"
+target = { window = "taskbar", id = "tray.arrow" }
+timeout-ms = 20000
+
+[[step]]
+do = "check"
+target = { id = "tray.awake" }
+until = { gone = true }
+
+[[step]]
+do = "click"
+target = { window = "taskbar", id = "tray.arrow" }
+
+[[step]]
+do = "wait"
+target = { id = "tray.awake" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "tray.awake" }
+
+[[expect]]
+do = "wait"
+target = { id = "tray.awake.0" }
+until = { disabled = false }
+timeout-ms = 10000
