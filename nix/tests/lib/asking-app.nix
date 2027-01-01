@@ -31,6 +31,8 @@ in
     #!${final.runtimeShell}
     # What Doma has put in front stays there, such as the programs from outside of a room.
     export PATH="\$PATH:${lib.makeBinPath tools}"
+    # The same protected program, inside and outside the room, without a stand-in from PATH.
+    export PROBE_SSH=${final.openssh}/bin/ssh
     exec ${final.foot}/bin/foot --app-id=probe --title=Probe $out/libexec/hands
     END
     chmod +x $out/bin/probe $out/libexec/hands
