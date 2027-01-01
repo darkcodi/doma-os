@@ -243,10 +243,15 @@ in
     '';
   });
 
-  # Older apps talk to an X server. This one is a client of Doma's compositor.
   environment.systemPackages = [
     dress
+    # Older apps talk to an X server. This one is a client of Doma's compositor.
     pkgs.xwayland-satellite
+    # The profile service verifies the Debian and publisher catalogs with a separate keyring for each source.
+    (pkgs.runCommandLocal "doma-verify-debian" { } ''
+      mkdir -p $out/bin
+      ln -s ${pkgs.gnupg}/bin/gpgv $out/bin/gpgv
+    '')
   ];
 
   # Opens apps such as htop in Doma's Terminal, or in the one that the owner names in ~/.config/xdg-terminals.list.

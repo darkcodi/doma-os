@@ -34,10 +34,19 @@ pub fn windows(software: &Software) -> Vec<WindowSpec> {
         "Install" => WindowSpec::dialog(QUESTION, dialog.title, MAIN, open.install[0]),
         _ => WindowSpec::alert(QUESTION, dialog.title, MAIN),
     });
-    std::iter::once(main).chain(question).collect()
+    let mut windows: Vec<_> = std::iter::once(main).chain(question).collect();
+    if let Some(settings) = &software.settings {
+        settings.windows(&mut windows);
+    }
+    windows
 }
 
 pub fn view(software: &Software, window: &str, cx: &ViewCx) -> View {
+    if let Some(settings) = &software.settings
+        && let Some(view) = settings.view(window, cx)
+    {
+        return view;
+    }
     if window == QUESTION {
         return software
             .model
@@ -51,7 +60,11 @@ pub fn view(software: &Software, window: &str, cx: &ViewCx) -> View {
         Menu::new(
             "software.menu.file",
             "File",
-            [MenuItem::new("software.close", "Close").keys("Alt+W")],
+            [
+                MenuItem::new("software.settings", "Settings…"),
+                MenuItem::line(),
+                MenuItem::new("software.close", "Close").keys("Alt+W"),
+            ],
         ),
         Menu::new(
             "software.menu.show",

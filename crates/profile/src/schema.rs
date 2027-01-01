@@ -2321,6 +2321,7 @@ mod tests {
                 "mail",
                 "build-server",
                 "build-tools",
+                "preferences.software",
                 "services.tailscale-incoming",
                 "network.open-ports",
                 "network.dns",

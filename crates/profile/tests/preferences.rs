@@ -142,6 +142,38 @@ fn mail_and_build_choices_round_trip_but_credentials_and_bad_limits_do_not() {
 }
 
 #[test]
+fn software_keeps_its_sources_separate_from_the_installed_filter() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut profile = Profile::create(folder.path(), "Test", "1.0").unwrap();
+    let initial = profile.setup(None).unwrap();
+    let repo = format!(
+        "https://packages.example.org/ stable main https://example.org/key.asc {}",
+        "ab".repeat(32)
+    );
+    let value = json!({"only-installed": true, "extrepo":false, "extra":[repo]});
+    for (setting, sensitive) in [
+        (json!({"only-installed":true}), false),
+        (value.clone(), true),
+    ] {
+        profile
+            .apply(&set("preferences.software", setting))
+            .unwrap();
+        let diff = differences(&initial, &profile.setup(None).unwrap());
+        assert_eq!(diff.len(), 1);
+        assert_eq!(diff[0].sensitive, sensitive);
+    }
+    profile.save().unwrap();
+    let loaded = Profile::load(folder.path(), None)
+        .unwrap()
+        .setup(None)
+        .unwrap();
+    assert_eq!(loaded.preferences("software"), value);
+    assert!(differences(&initial, &loaded)[0].sensitive);
+    assert!(doma_profile::check_preferences("software", &json!({"extra": [false]})).is_err());
+    assert!(doma_profile::check_preferences("software", &json!({"extrepo": "no"})).is_err());
+}
+
+#[test]
 fn app_preferences_accept_only_known_choices_on_import_and_in_the_profile() {
     use doma_profile::check_preferences;
     let folder = tempfile::tempdir().unwrap();

@@ -36,6 +36,10 @@ pub enum Ask {
     InstallFromFlathub(String),
     /// Fetches the list of the apps of Flathub.
     ReadFlathub,
+    /// Refreshes Debian's catalog and publisher repositories matching the search.
+    ReadDebian(String),
+    /// Also gets a newer version of an installed app, with the same identity.
+    InstallFromDebian(String),
     /// Takes an app away that came as a file, with everything it kept.
     RemoveDownload(String),
     /// Starts one of the installed apps or of Doma's own, or shows it.
@@ -312,6 +316,11 @@ impl Services {
                     .await?
             }
             Ask::ReadFlathub => self.started("list", profile.read_flathub()).await?,
+            Ask::ReadDebian(words) => self.started("list", profile.read_debian(words)).await?,
+            Ask::InstallFromDebian(id) => {
+                self.started("apps", profile.install_from_debian(id))
+                    .await?
+            }
             Ask::RemoveDownload(id) => {
                 profile.remove_download(id).await?;
                 Reply::Done

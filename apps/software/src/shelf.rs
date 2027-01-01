@@ -2,7 +2,7 @@
 
 use doma_updates::Catalog;
 use doma_updates::catalog::Renown;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -23,6 +23,8 @@ pub struct App {
     pub size: Option<u64>,
     pub maker: Option<String>,
     pub website: Option<String>,
+    /// Which publisher or distribution supplies this version of a Debian package.
+    pub repository: Option<String>,
     /// The name of its icon, if it isn't called like the app.
     pub icon: Option<String>,
     /// Its icon as a file.
@@ -40,6 +42,7 @@ impl App {
     pub fn source(name: &str) -> Option<&'static str> {
         match name {
             name if name.starts_with(FLATHUB) => Some("Flathub"),
+            name if name.starts_with(DEBIAN) => Some("Debian package"),
             name if name.starts_with(DOWNLOAD) => Some("A file"),
             _ => None,
         }
@@ -90,6 +93,7 @@ impl From<doma_updates::App> for App {
             size: None,
             maker: app.maker,
             website: app.homepage,
+            repository: None,
             icon: app.icon,
             icon_file: app.picture,
             unfree: app.unfree,
@@ -99,11 +103,15 @@ impl From<doma_updates::App> for App {
     }
 }
 
-/// The apps of nixpkgs, and behind them those of Flathub that nixpkgs doesn't have.
-pub struct Both {
+/// Apps of nixpkgs first, then those of Flathub that nixpkgs doesn't have,
+/// then Debian packages. Each publisher of a package is a distinct source.
+pub struct Catalogs {
     nixpkgs: Catalog,
     /// `None` until somebody has searched for the first time.
     flathub: Option<Catalog>,
+    /// A search can run on each keystroke. Keep its text in lowercase beside each entry.
+    debian: Vec<(doma_debian::App, String)>,
+    by_id: HashMap<String, u32>,
     /// How the apps of nixpkgs are called, for finding the same ones. Made for the first search.
     known: OnceLock<HashSet<String>>,
 }
@@ -112,6 +120,8 @@ pub struct Both {
 pub const FLATHUB: &str = "flathub.";
 /// The same for apps that came as a file.
 pub const DOWNLOAD: &str = "download.";
+/// Stable across versions, unlike IDs of files opened by hand.
+pub const DEBIAN: &str = "download.debian.";
 /// How long the list of Flathub is good for, in seconds.
 const FRESH: i64 = 24 * 60 * 60;
 
@@ -121,13 +131,37 @@ fn squeezed(title: &str) -> String {
     letters.flat_map(char::to_lowercase).collect()
 }
 
-impl Both {
-    pub fn new(nixpkgs: Catalog, flathub: Option<Catalog>) -> Both {
-        Both {
+impl Catalogs {
+    pub fn new(nixpkgs: Catalog, flathub: Option<Catalog>) -> Catalogs {
+        Catalogs {
             nixpkgs,
             flathub,
+            debian: Vec::new(),
+            by_id: HashMap::new(),
             known: OnceLock::new(),
         }
+    }
+
+    fn debian_start(&self) -> u32 {
+        self.nixpkgs.count() + self.flathub.as_ref().map_or(0, Catalog::count)
+    }
+
+    pub fn with_debian(mut self, apps: Vec<doma_debian::App>) -> Self {
+        let start = self.debian_start();
+        for app in apps {
+            if self.by_id.contains_key(&app.id) {
+                continue;
+            }
+            let words = format!(
+                "{} {} {} {}",
+                app.package, app.title, app.source, app.summary
+            )
+            .to_lowercase();
+            self.by_id
+                .insert(app.id.clone(), start + self.debian.len() as u32);
+            self.debian.push((app, words));
+        }
+        self
     }
 
     fn known(&self) -> &HashSet<String> {
@@ -161,13 +195,29 @@ impl Both {
     }
 }
 
-impl Shelf for Both {
+impl Shelf for Catalogs {
     fn count(&self) -> usize {
-        let flathub = self.flathub.as_ref().map_or(0, Catalog::count);
-        (self.nixpkgs.count() + flathub) as usize
+        self.debian_start() as usize + self.debian.len()
     }
 
     fn app(&self, place: u32) -> App {
+        if let Some(index) = place.checked_sub(self.debian_start()) {
+            let Some((app, _)) = self.debian.get(index as usize) else {
+                return App::default();
+            };
+            return App {
+                name: app.id.clone(),
+                title: app.title.clone(),
+                summary: app.summary.clone(),
+                version: Some(app.version.clone()),
+                size: Some(app.size),
+                repository: Some(app.source.clone()),
+                website: (!app.website.is_empty()).then(|| app.website.clone()),
+                unfree: app.unfree,
+                has_window: Some(true),
+                ..App::default()
+            };
+        }
         let Some(behind) = place.checked_sub(self.nixpkgs.count()) else {
             return Shelf::app(&self.nixpkgs, place);
         };
@@ -183,6 +233,9 @@ impl Shelf for Both {
     }
 
     fn place(&self, name: &str) -> Option<u32> {
+        if name.starts_with(DEBIAN) {
+            return self.by_id.get(name).copied();
+        }
         match name.strip_prefix(FLATHUB) {
             Some(id) => Some(self.nixpkgs.count() + self.flathub.as_ref()?.place(id)?),
             None => self.nixpkgs.place(name),
@@ -195,16 +248,6 @@ impl Shelf for Both {
 
     fn search(&self, words: &str) -> Vec<u32> {
         let mut found = self.nixpkgs.search(words);
-        let Some(flathub) = &self.flathub else {
-            return found;
-        };
-        let more = flathub.search(words).into_iter();
-        let more = more.filter(|place| {
-            flathub
-                .app(*place)
-                .is_some_and(|app| !self.is_in_nixpkgs(&app))
-        });
-        let more = more.map(|place| self.nixpkgs.count() + place);
         // Parts of other programs come last. Nobody who looks for an app means them.
         let is_app = |place: &u32| {
             self.nixpkgs
@@ -212,7 +255,32 @@ impl Shelf for Both {
                 .is_some_and(|app| app.renown < Renown::Part)
         };
         let parts: Vec<u32> = found.extract_if(.., |place| !is_app(place)).collect();
-        found.extend(more);
+        if let Some(flathub) = &self.flathub {
+            let more = flathub.search(words).into_iter().filter(|place| {
+                flathub
+                    .app(*place)
+                    .is_some_and(|app| !self.is_in_nixpkgs(&app))
+            });
+            found.extend(more.map(|place| self.nixpkgs.count() + place));
+        }
+        let words = words.to_lowercase();
+        let terms: Vec<_> = words.split_whitespace().collect();
+        let mut debian: Vec<_> = self
+            .debian
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, text))| terms.iter().all(|term| text.contains(term)))
+            .collect();
+        debian.sort_by_key(|(_, (app, _))| {
+            let title = app.title.to_lowercase();
+            (
+                title != words && app.package != words,
+                !title.starts_with(&words),
+                title,
+            )
+        });
+        let start = self.debian_start();
+        found.extend(debian.into_iter().map(|(at, _)| start + at as u32));
         found.extend(parts);
         found
     }
@@ -307,8 +375,33 @@ mod tests {
     }
 
     #[test]
+    fn debian_is_searchable_by_package_publisher_and_title_with_or_without_flathub() {
+        let app = doma_debian::App {
+            id: "download.debian.0123456789abcdef0123456789abcdef".into(),
+            package: "sketch-studio".into(),
+            title: "Sketch Studio".into(),
+            summary: "Paint".into(),
+            source: "example.org".into(),
+            ..Default::default()
+        };
+        for flat in [None, Some(flathub(1))] {
+            let catalogs =
+                Catalogs::new(nixpkgs(), flat).with_debian(vec![app.clone(), app.clone()]);
+            let at = catalogs.place(&app.id).unwrap();
+            assert_eq!(catalogs.count(), at as usize + 1);
+            assert_eq!(catalogs.app(at).repository.as_deref(), Some("example.org"));
+            assert!(!catalogs.well_known().contains(&at));
+            for query in ["sketch studio", "sketch-studio", "example.org"] {
+                assert_eq!(catalogs.search(query), [at]);
+            }
+            let found = catalogs.search("paint");
+            assert_eq!(found[found.len() - 2], at);
+        }
+    }
+
+    #[test]
     fn flathub_comes_after_nixpkgs_and_only_with_what_that_lacks() {
-        let both = Both::new(nixpkgs(), Some(flathub(1)));
+        let both = Catalogs::new(nixpkgs(), Some(flathub(1)));
         let found: Vec<String> = both
             .search("paint")
             .iter()
@@ -332,11 +425,11 @@ mod tests {
 
     #[test]
     fn the_list_of_flathub_is_wanted_once_a_day() {
-        assert!(Both::new(nixpkgs(), None).wants_flathub());
-        assert!(Both::new(nixpkgs(), Some(flathub(1))).wants_flathub());
+        assert!(Catalogs::new(nixpkgs(), None).wants_flathub());
+        assert!(Catalogs::new(nixpkgs(), Some(flathub(1))).wants_flathub());
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();
-        assert!(!Both::new(nixpkgs(), Some(flathub(now.as_secs() as i64))).wants_flathub());
+        assert!(!Catalogs::new(nixpkgs(), Some(flathub(now.as_secs() as i64))).wants_flathub());
     }
 }

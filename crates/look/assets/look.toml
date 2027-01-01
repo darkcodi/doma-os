@@ -884,6 +884,12 @@ between = 14
 detail-gap = 12
 detail-icon = 32
 picture = 154
+settings = 466           # Software Settings and Add Repository
+repositories = 96        # list in Software Settings
+settings-padding = 10
+form-gap = 5
+form-padding = 7
+check-indent = 19
 
 [size.changes]
 padding = 8               # around everything below the tools

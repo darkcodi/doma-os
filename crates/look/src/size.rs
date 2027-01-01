@@ -175,7 +175,8 @@ sizes! {
     /// Software.
     SoftwareSize {
         list: f32, field: f32, row: f32, row_gap: f32, row_padding: f32, between: f32, detail_gap: f32,
-        detail_icon: f32, picture: f32,
+        detail_icon: f32, picture: f32, settings: f32, repositories: f32, settings_padding: f32, form_gap: f32,
+        form_padding: f32, check_indent: f32,
     }
     /// Your changes.
     ChangesSize {

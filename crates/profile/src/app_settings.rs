@@ -83,7 +83,15 @@ pub(super) fn entries() -> Vec<Entry> {
             ],
         ),
         preferences("updates", vec![may_have("details", Switch)]),
-        preferences("software", vec![may_have("only-installed", Switch)]),
+        preferences(
+            "software",
+            vec![
+                may_have("only-installed", Switch),
+                may_have("extrepo", Switch),
+                may_have("extra", ordered_list(text(Format::Line))),
+            ],
+        )
+        .sensitive(),
         preferences(
             "terminal",
             vec![

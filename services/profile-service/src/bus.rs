@@ -424,6 +424,20 @@ impl Interface {
         Ok(flathub::read_catalog(&self.service))
     }
 
+    async fn read_debian(&self, query: String) -> Result<String, Error> {
+        Ok(crate::debian::read(&self.service, query)?)
+    }
+
+    async fn install_from_debian(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        id: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(crate::debian::install(&self.service, &caller, id).await?)
+    }
+
     async fn get_usual_linux(&self) -> Result<String, Error> {
         Ok(downloads::get_usual_linux(&self.service))
     }

@@ -311,6 +311,10 @@ pub trait Profile {
     fn install_from_flathub(&self, id: &str) -> zbus::Result<String>;
     /// Fetches the list of all apps of Flathub, and makes a catalog of it: `~/.cache/doma/flathub/catalog.bin`. Returns a job ID.
     fn read_flathub(&self) -> zbus::Result<String>;
+    /// Refreshes the Debian catalog and any enabled publisher repositories matching the search. Returns a job ID.
+    fn read_debian(&self, query: &str) -> zbus::Result<String>;
+    /// Installs or updates a Debian app by the stable ID in the catalog. The job ends with its ID in the list of downloads.
+    fn install_from_debian(&self, id: &str) -> zbus::Result<String>;
     /// Gets the usual Linux that these apps need, if it isn't there yet. Returns a job ID. The job ends with `{"path": …}`.
     fn get_usual_linux(&self) -> zbus::Result<String>;
     /// Which computers have which app. Returns a map from the app's name in nixpkgs to the names of its computers.

@@ -87,6 +87,27 @@ async fn reply(services: &Services, ask: Ask) -> Result<Reply, Trouble> {
 }
 
 #[tokio::test]
+async fn debian_uses_the_search_for_the_list_and_the_stable_id_for_installation() {
+    let bus = Bus::start();
+    let doma = Shared::new(FakeDoma::new());
+    let server = bus.connect().await;
+    doma.serve(&server).await.unwrap();
+    let (services, _heard) = app(&bus).await;
+    let id = "download.debian.0123456789abcdef0123456789abcdef";
+    for (ask, kind) in [
+        (Ask::ReadDebian("sketch".into()), "list"),
+        (Ask::InstallFromDebian(id.into()), "apps"),
+    ] {
+        let Ok(Reply::Job(job)) = reply(&services, ask.clone()).await else {
+            panic!("no job");
+        };
+        assert_eq!(job.kind, kind);
+        assert!(doma.lock().asked.contains(&ask));
+    }
+    assert_eq!(doma.lock().downloads[0].id, id);
+}
+
+#[tokio::test]
 async fn an_app_of_the_set_comes_over_the_bus() {
     let bus = Bus::start();
     let doma = Shared::new(FakeDoma::new());

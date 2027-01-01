@@ -484,9 +484,10 @@ About 300 names are in [`needs-system.txt`](../crates/profile/src/needs-system.t
 These apps aren't in the set, because Nix doesn't make them. They are in folders of their own in `~/.local/share/doma`, always run in [a room](APP_ISOLATION_DESIGN.md#flathub-and-downloaded-files), and need neither a build nor root. [App isolation](APP_ISOLATION.md#where-apps-come-from) says what you see of them.
 
 - **An app from Flathub is in the profile,** with its version. The profile service compares that with what is there, as with every other app, and the program `flatpak` gets or removes what differs, one after the other. So **Discard**, **Get changes** and History work for them, too.
-- **An app from a file isn't.** The program `doma-downloads` has it unpacked, with a job of the profile service.
+- **A [Debian package](APP_ISOLATION.md#debian-packages) stays on this computer.** The profile holds the choice of repositories. Software reads the local lists. The profile service gets the signed lists and packages, then installs the app and its dependencies in the same place as apps from files. Newer versions come through Software.
+- **An app from a file also stays on this computer.** The program `doma-downloads` has it unpacked, with a job of the profile service.
 - **Each needs a part that nobody has before:** `flatpak`, or the usual Linux around downloaded apps (`nix/rooms/fhs.nix`). It comes with the first of these apps, from the nixpkgs of the running system, and a link keeps it from being cleared away.
-- **Newer versions come with [Doma Update](DESIGN.md#doma-update).** A check asks Flathub for one list, some kilobytes if nothing is new, and once more for each app that has another version there. **Install** gets the new versions beside the old ones and then writes all of them into the profile in one step. This doesn't wait for the system, and doesn't fail with it.
+- **Newer versions from Flathub come with [Doma Update](DESIGN.md#doma-update).** A check asks Flathub for one list, some kilobytes if nothing is new, and once more for each app that has another version there. **Install** gets the new versions beside the old ones and then writes all of them into the profile in one step. This doesn't wait for the system, and doesn't fail with it.
 - **What hangs is stopped:** `flatpak` after 10 minutes without a word, and unpacking after 2. Both can also be cancelled.
 
 ### Which version an app has
@@ -519,7 +520,7 @@ A second link keeps each set from being cleared away. It is made once all of the
 | The maker, and how a system brings it along | `nix/app-set`, `nix/modules/apps.nix` |
 | The sets on the disk, and the link | `services/profile-service/src/sets.rs` |
 | What is wanted and what is there, and the jobs between them | `services/profile-service/src/apps.rs` |
-| Apps from Flathub, and from files | `crates/updates/src/flathub.rs`, `crates/downloads`, and `flathub.rs` and `downloads.rs` in `services/profile-service/src` |
+| Apps from Flathub, Debian packages and files | `crates/updates/src/flathub.rs`, `crates/debian`, `crates/downloads`, and `flathub.rs`, `debian.rs` and `downloads.rs` in `services/profile-service/src` |
 | Which system and which set each version had | `services/profile-service/src/notes.rs` |
 | The way to a version before the sign-in | `services/profile-service/src/start.rs`, `nix/modules/arrival.nix` |
 | The list for the menu before the start | `services/activation-helper/src/names.rs` |
