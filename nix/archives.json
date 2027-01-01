@@ -2,7 +2,7 @@
   "format": 2,
   "version": "0.3.0",
   "system": "x86_64-linux",
-  "source": "b477ecee0508775245cbdbb8b6de9c127a066463",
+  "source": "248076d9c6d309c90bb84135ea539f359b117276",
   "programs": {
     "cargo-credential-doma": {
       "bucket": "programs",
@@ -286,11 +286,11 @@
     },
     "doma-keys-1password": {
       "bucket": "programs",
-      "archive": "doma-keys-1password-5ac0f54f63af71ed2e40adf2faebb63166f93722ff36c562fad941359b9d638e.tar.zst",
-      "sha256": "5ac0f54f63af71ed2e40adf2faebb63166f93722ff36c562fad941359b9d638e",
-      "fileSize": 5926578,
-      "binarySha256": "972b64233b77d4b1f4037972f6df84efc5aabf47572c03b17e2a12451193559e",
-      "unpackedSize": 24247096
+      "archive": "doma-keys-1password-97ba89c20bb45fdd44d07f4d2f5af49440b01e98ff7bdd8866ff33bb3d5cd08c.tar.zst",
+      "sha256": "97ba89c20bb45fdd44d07f4d2f5af49440b01e98ff7bdd8866ff33bb3d5cd08c",
+      "fileSize": 5925388,
+      "binarySha256": "edd87ea7f56c84d3867f339356deea3381207beebc0833c274fe9a10a7a76a78",
+      "unpackedSize": 24247184
     },
     "doma-keys-desk": {
       "bucket": "programs",
@@ -326,11 +326,11 @@
     },
     "doma-keys-service": {
       "bucket": "programs",
-      "archive": "doma-keys-service-f729ca8ff122889e1ab00d919fbbd9b8585f58b69b4aa69d6c1767bdb2bf02b1.tar.zst",
-      "sha256": "f729ca8ff122889e1ab00d919fbbd9b8585f58b69b4aa69d6c1767bdb2bf02b1",
-      "fileSize": 10806457,
-      "binarySha256": "eb841a657f76ae84cd7bd512e0dda66a7d9329eb0d64b0e044e99863d6e6d513",
-      "unpackedSize": 49374464
+      "archive": "doma-keys-service-990afd921255e85bc0af94d21a21efdbd49a4093a7074b7c475953872d1e0e49.tar.zst",
+      "sha256": "990afd921255e85bc0af94d21a21efdbd49a4093a7074b7c475953872d1e0e49",
+      "fileSize": 10836206,
+      "binarySha256": "b0aaf33f819b03224d4b20df73edc59448482c77984d4fd032a397d697fcbeb1",
+      "unpackedSize": 49447960
     },
     "doma-keys-sign-in": {
       "bucket": "programs",
