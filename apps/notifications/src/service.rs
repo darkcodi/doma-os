@@ -297,6 +297,7 @@ impl Standard {
         let asked = Asked {
             sender: header.sender().map(|s| s.to_string()).unwrap_or_default(),
             app: known.as_ref().map_or(app_name, |app| app.name.clone()),
+            app_icon: known.as_ref().map(|app| app.icon.clone()),
             entry: known.map(|app| app.id).or(entry),
             address: hints.text(ADDRESS).filter(|_| is_free),
             replaces: replaces_id,
