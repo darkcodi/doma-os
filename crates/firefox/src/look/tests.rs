@@ -712,6 +712,22 @@ mod clicks {
         assert!(desk.plans.is_empty());
     }
 
+    /// Otherwise the other computer takes the file for one that says nothing, and brings the choice back on both.
+    #[test]
+    fn the_last_choice_can_be_taken_back_on_another_computer_too() {
+        let [mut pc, mut laptop] = [Desk::settled(), Desk::settled()];
+        for choice in [number(3), None] {
+            pc.firefox.click(page(), choice.clone());
+            pc.look();
+            laptop.settings = pc.settings.clone();
+            laptop.look();
+            laptop.assert_everywhere(&page(), choice.as_ref());
+            assert_eq!(laptop.settings, pc.settings);
+            pc.assert_quiet();
+            laptop.assert_quiet();
+        }
+    }
+
     #[test]
     fn an_update_of_firefox_is_no_click() {
         let mut desk = known();

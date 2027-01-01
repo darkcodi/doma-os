@@ -96,7 +96,7 @@ pub fn openings(from: &Settings, changes: &Changes, names: Names<'_>) -> Vec<Ope
     let mut found = Vec::new();
     for part in Part::SETTINGS {
         let of_part = changes.iter().filter(|(key, _)| key.part() == part);
-        let alone = of_part.filter(|(key, new)| opens(key, from.get(key), new.as_ref()));
+        let alone = of_part.filter(|(key, _)| opens(key, in_force(from, key), in_force(&to, key)));
         let mut alone: Vec<Opening> = alone
             .map(|(key, _)| Opening {
                 keys: BTreeSet::from([key.clone()]),
@@ -121,6 +121,14 @@ pub fn openings(from: &Settings, changes: &Changes, names: Names<'_>) -> Vec<Ope
         found.extend(alone);
     }
     found
+}
+
+/// What counts for a key, also if the file says it only once for all of them: [every AI feature is blocked](list::AI_SWITCH).
+fn in_force<'a>(settings: &'a Settings, key: &Key) -> Option<&'a Value> {
+    let is_feature = matches!(key, Key::Preference(name) if list::is_ai_feature(name));
+    let for_all = || settings.get(&Key::preference(list::AI_SWITCH));
+    let own = settings.get(key);
+    own.or_else(|| is_feature.then(for_all).flatten())
 }
 
 /// More than half and more than five entries of one part go at once. Nobody does that by mistake with one click, and a program or a damaged
@@ -271,6 +279,27 @@ mod tests {
         assert!(!opens(&key, Some(&app), Some(&does(Does::Firefox))));
         assert!(!opens(&key, None, Some(&does(Does::Save))));
         assert!(opens(&key, None, Some(&does(Does::System))));
+    }
+
+    /// A program could let one of them through with a line that says no more than `available`.
+    #[test]
+    fn an_exception_from_the_block_for_ai_is_asked_about() {
+        let known = |lines: &str| {
+            let text = format!("[firefox-settings]\n{lines}");
+            crate::read(&text).unwrap().known.settings
+        };
+        let asked = |from: &Settings, to: &Settings| {
+            let found = openings(from, &crate::changes(from, to), &|_| None);
+            found.len()
+        };
+        let block = "\"browser.ai.control.default\" = \"blocked\"\n";
+        let through = "\"browser.ai.control.translations\" = \"available\"\n";
+        let [nothing, all, one] = ["", block, &[block, through].concat()].map(known);
+        assert_eq!(one.len(), 2);
+        assert_eq!(asked(&all, &one), 1);
+        // Back again is less. On a computer where nothing is blocked, both together are less, too.
+        assert_eq!((asked(&one, &all), asked(&nothing, &one)), (0, 0));
+        assert_eq!(asked(&all, &nothing), 1);
     }
 
     #[test]

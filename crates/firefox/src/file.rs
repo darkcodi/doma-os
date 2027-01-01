@@ -616,7 +616,10 @@ fn places(order: &[u32]) -> BTreeMap<u32, usize> {
     places
 }
 
-/// The text with these changes and no others. An empty text begins a file. If nothing is left, the text is empty, and then there is no file.
+/// The text with these changes and no others. An empty text begins a file, and stays empty if nothing comes.
+///
+/// **Once somebody has chosen something, it never says nothing again.** If the last choice goes, a table without a line stays. Otherwise the other
+/// computers would take that for a [silent](is_silent) file, and bring back what somebody has just taken back.
 pub fn write(text: &str, changes: &Changes) -> Result<String, Broken> {
     let mut file = parsed(without_comments(text), limits::SETTINGS_FILE)?;
     let mut later = read(text)?.known.settings;
@@ -640,10 +643,18 @@ pub fn write(text: &str, changes: &Changes) -> Result<String, Broken> {
             set_in(&mut file, &[CONTAINER, &number.to_string()], "place", place);
         }
     }
-    finished(text, &file)
+    let new = finished(text, &file)?;
+    if is_silent(text) || !is_silent(&new) {
+        return Ok(new);
+    }
+    let table = format!("[{PREFERENCES}]\n");
+    Ok(match new.trim_end() {
+        "" => begun("", &table, ABOUT),
+        above => format!("{above}\n\n{table}"),
+    })
 }
 
-/// The text with this switch on or off. If nothing is left, it is empty, as with [`write()`].
+/// The text with this switch on or off. If nothing is left, it is empty.
 pub fn turn(text: &str, which: Switch, is_on: bool) -> Result<String, Broken> {
     let mut file = parsed(without_comments(text), limits::SETTINGS_FILE)?;
     let line = (!is_on).then(|| false.into());
@@ -1153,10 +1164,8 @@ url = "https://mail.google.com/mail/?extsrc=mailto&url=%s"
         };
         assert_eq!(tables(&new), tables(TEXT));
         // And all gone again.
-        assert_eq!(
-            write(&new, &changes(&settings, &Settings::new())).unwrap(),
-            ""
-        );
+        let none = write(&new, &changes(&settings, &Settings::new())).unwrap();
+        assert_eq!(none, format!("{ABOUT}\n[firefox-settings]\n"));
     }
 
     #[test]
@@ -1448,6 +1457,28 @@ app = "/bin/sh"
             assert!(!is_silent(says), "{says}");
         }
         assert!(!is_blank("[firefox]\nsettings = false\n"));
+    }
+
+    #[test]
+    fn a_file_without_its_last_choice_still_takes_it_away() {
+        let page = Key::preference("browser.startup.page");
+        let comes = Changes::from([(page.clone(), Some(Value::Number(3)))]);
+        let goes = Changes::from([(page, None)]);
+        let one = write("", &comes).unwrap();
+        let none = write(&one, &goes).unwrap();
+        assert_eq!(none, format!("{ABOUT}\n[firefox-settings]\n"));
+        assert!(!is_silent(&none) && settings(&none) == Settings::new());
+        assert_eq!(write(&none, &goes).unwrap(), none);
+        assert_eq!(write(&none, &comes).unwrap(), one);
+        // Beside a switch and with somebody's own comment, too.
+        let zoom = Changes::from([(Key::Zoom, None)]);
+        let text = "# Mine\n\n[firefox]\nbookmarks = false\n";
+        let with = format!("{text}\n[firefox-window]\nzoom = 90\n");
+        let none = write(&with, &zoom).unwrap();
+        assert_eq!(none, format!("{text}\n[firefox-settings]\n"));
+        // Where nobody has chosen anything, nothing comes.
+        assert_eq!(write(text, &zoom).unwrap(), text);
+        assert_eq!(write("", &zoom).unwrap(), "");
     }
 
     #[test]
