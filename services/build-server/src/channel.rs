@@ -7,6 +7,9 @@
 //! The coordinator rewrites the working copy key, keeps the report and handles
 //! cancellation. Between typed requests and replies the compressed file streams
 //! pass through in bounded pieces without another round of compression.
+//!
+//! The room of an app has the same line (`services/room/src/builds.rs`). There, each build has a process of its own outside,
+//! `doma-build-server for-room`, which looks up what the owner has chosen in Build server. Everything from the room is hostile.
 
 use crate::auth;
 use crate::files;
@@ -35,6 +38,14 @@ const SEND: u8 = 1;
 const READ: u8 = 2;
 const REPLY: u8 = 3;
 const LIMIT: usize = 16;
+/// How a build from a room begins at the private socket. As a length it is too long, so an older server refuses it.
+pub(crate) const ROOM: [u8; 4] = 0xffff_ff04u32.to_be_bytes();
+/// Where the line shows in a room.
+const ROOM_SOCKET: &str = "/run/doma-room/build.sock";
+/// The first byte of an answer. Anything else is a no.
+const NORMAL: u8 = 0;
+const READY: u8 = 1;
+const READY_OFFLINE: u8 = 3;
 
 /// The server selected by the owner, fixed for the duration of one task.
 #[derive(Clone, Debug)]
@@ -42,6 +53,18 @@ pub struct Destination {
     state: State,
     server: Server,
     source: Option<Source>,
+    room: Option<Room>,
+}
+
+/// The app that builds from its room.
+#[derive(Clone, Debug)]
+struct Room {
+    /// What people call it.
+    name: String,
+    /// The server is on this computer.
+    local: bool,
+    /// A build may name any address as the place of a dependency, and the server gets it. So this is for apps that may not go everywhere.
+    offline: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -68,6 +91,7 @@ impl Destination {
             state,
             server,
             source: None,
+            room: None,
         }))
     }
 
@@ -161,6 +185,45 @@ impl Destination {
         })
     }
 
+    fn connect(&self) -> Result<Wire> {
+        if self.room.as_ref().is_some_and(|room| room.local) {
+            let mut socket = UnixStream::connect(self.state.local_path()).context(
+                "Cannot reach the local build server. Check Build server in Control Panel.",
+            )?;
+            crate::local::owner(&socket)?;
+            socket.write_all(&ROOM)?;
+            return Ok(Wire::plain(socket));
+        }
+        auth::connect(&self.state, &self.server)
+            .context("Cannot reach the build server for this task")
+    }
+
+    /// What the sandbox has no say in.
+    fn assign(&self, request: &mut Request, namespace: &str, interactive: bool) -> Result<()> {
+        if let Some(source) = &self.source {
+            request.project.clone_from(&source.project);
+            request.branch.clone_from(&source.branch);
+            request.commit.clone_from(&source.commit);
+        }
+        request.validate()?;
+        request.key = files::digest(format!("task/{namespace}/{}", request.key).as_bytes())?;
+        request.workspace_key.clone_from(&request.key);
+        request.tools_key.clear();
+        request.place = Default::default();
+        request.client = computer();
+        request.interactive = interactive;
+        if let Some(room) = &self.room {
+            // A room doesn't see the rule of this computer, and an app could send another one.
+            request.young = crate::young::rule();
+            if room.offline {
+                request
+                    .env
+                    .insert("CARGO_NET_OFFLINE".into(), "true".into());
+            }
+        }
+        Ok(())
+    }
+
     fn forward(
         &self,
         guest: &mut UnixStream,
@@ -169,7 +232,9 @@ impl Destination {
         peer: &Mutex<Option<TcpStream>>,
         stop: &Cancellation,
     ) -> Result<()> {
-        guest.set_read_timeout(Some(Duration::from_secs(60)))?;
+        // In a room, the launcher looks through the project only now.
+        let patience = if self.room.is_some() { 600 } else { 60 };
+        guest.set_read_timeout(Some(Duration::from_secs(patience)))?;
         guest.set_write_timeout(Some(Duration::from_secs(60)))?;
         let mut request: Request = wire::receive(guest)?;
         // Wait for the first reply request even if the PC is offline, so an
@@ -177,21 +242,8 @@ impl Destination {
         let mut first = [0];
         guest.read_exact(&mut first)?;
         ensure!(first[0] == REPLY, "Missing build channel handshake.");
-        let prepare = |request: &mut Request| -> Result<()> {
-            if let Some(source) = &self.source {
-                request.project.clone_from(&source.project);
-                request.branch.clone_from(&source.branch);
-                request.commit.clone_from(&source.commit);
-            }
-            request.validate()?;
-            request.key = files::digest(format!("task/{namespace}/{}", request.key).as_bytes())?;
-            request.workspace_key.clone_from(&request.key);
-            request.tools_key.clear();
-            request.place = Default::default();
-            request.client = computer();
-            request.interactive = interactive;
-            Ok(())
-        };
+        guest.set_read_timeout(Some(Duration::from_secs(60)))?;
+        let prepare = |request: &mut Request| self.assign(request, namespace, interactive);
         prepare(&mut request)?;
         let mut record = Recorder::start(
             &self.state,
@@ -203,14 +255,18 @@ impl Destination {
                 server: self.server.name.clone(),
                 server_id: self.server.key.clone(),
                 args: request.display.clone(),
+                by: self
+                    .room
+                    .as_ref()
+                    .map(|room| room.name.clone())
+                    .unwrap_or_default(),
                 stage: "Connecting".into(),
                 ..Record::default()
             },
         )?;
         record.record.transfer.scan_ms = request.scan_ms;
         let result = (|| -> Result<i32> {
-            let mut server = auth::connect(&self.state, &self.server)
-                .context("Cannot reach the build server for this task")?;
+            let mut server = self.connect()?;
             server.socket.set_read_timeout(None)?;
             server
                 .socket
@@ -248,11 +304,96 @@ impl Destination {
                 } else {
                     let _ = record.log(format!("{error:#}\n").as_bytes());
                     record.finish(101)?;
-                    Message::Error(format!("{error:#}"))
+                    // The whole of it has the address of the other computer, which no room may learn.
+                    Message::Error(match self.room {
+                        Some(_) => error.to_string(),
+                        None => format!("{error:#}"),
+                    })
                 };
                 wire::send(guest, &message)
             }
         }
+    }
+}
+
+/// One build of an app in a room, whose launcher is at the other end of `socket`. The owner has allowed the app to start Cargo.
+pub fn for_room(mut socket: UnixStream, app: &str, name: String, offline: bool) -> Result<()> {
+    let state = State::discover()?;
+    state.settle()?;
+    let (server, local) = match state.mode()? {
+        crate::BuildMode::Normal => return Ok(socket.write_all(&[NORMAL])?),
+        crate::BuildMode::Local => {
+            let here = Server {
+                name: computer(),
+                address: ([127, 0, 0, 1], crate::PORT).into(),
+                key: "local".into(),
+                tailscale: false,
+            };
+            (here, true)
+        }
+        crate::BuildMode::Remote => (
+            state
+                .selected_remote()?
+                .context("Add a remote build server first.")?,
+            false,
+        ),
+    };
+    socket.write_all(&[if offline { READY_OFFLINE } else { READY }])?;
+    let destination = Destination {
+        state,
+        server,
+        source: None,
+        room: Some(Room {
+            name,
+            local,
+            offline,
+        }),
+    };
+    // With the room, its end of the socket goes, and that stops the build.
+    let (_stop, end) = UnixStream::pair()?;
+    let namespace = files::digest(format!("room/{app}").as_bytes())?;
+    destination.handle(socket, &namespace, false, &end)
+}
+
+/// The way out of the room that this launcher is in.
+pub(crate) enum Way {
+    /// It isn't in one, or an older Doma has made it.
+    None,
+    /// The owner uses ordinary Cargo.
+    Normal,
+    Ready {
+        socket: UnixStream,
+        offline: bool,
+    },
+}
+
+fn room_socket() -> PathBuf {
+    // For tests, which have no room.
+    std::env::var_os("DOMA_ROOM_BUILDS").map_or_else(|| ROOM_SOCKET.into(), PathBuf::from)
+}
+
+pub(crate) fn has_way_out() -> bool {
+    room_socket().exists()
+}
+
+/// Waits while the owner is asked. Without an answer there is no build, and never another one in its place.
+pub(crate) fn way_out() -> Result<Way> {
+    if !has_way_out() {
+        return Ok(Way::None);
+    }
+    const LOST: &str = "The build server can't be reached from the room of this app.";
+    let mut socket = UnixStream::connect(room_socket()).context(LOST)?;
+    let mut answer = [0];
+    socket.read_exact(&mut answer).context(LOST)?;
+    match answer[0] {
+        NORMAL => Ok(Way::Normal),
+        READY | READY_OFFLINE => Ok(Way::Ready {
+            socket,
+            offline: answer[0] == READY_OFFLINE,
+        }),
+        _ => bail!(
+            "This app may not use the build server. App Permissions in Control Panel has the answer about cargo."
+        ),
     }
 }
 
@@ -399,13 +540,18 @@ pub(crate) struct Guest {
 
 impl Guest {
     pub(crate) fn connect(path: &Path) -> Result<Self> {
-        Ok(Self {
-            socket: UnixStream::connect(path)
-                .context("The task's build channel is no longer available")?,
+        let socket =
+            UnixStream::connect(path).context("The task's build channel is no longer available")?;
+        Ok(Self::new(socket))
+    }
+
+    pub(crate) fn new(socket: UnixStream) -> Self {
+        Self {
+            socket,
             data: vec![0; u16::MAX as usize],
             start: 0,
             end: 0,
-        })
+        }
     }
 }
 
@@ -507,9 +653,97 @@ mod tests {
                 state,
                 server,
                 source: None,
+                room: None,
             },
             pc,
         ))
+    }
+
+    fn film(state: State) -> Destination {
+        Destination {
+            state,
+            server: Server {
+                name: "here".into(),
+                address: ([127, 0, 0, 1], crate::PORT).into(),
+                key: "local".into(),
+                tailscale: false,
+            },
+            source: None,
+            room: Some(Room {
+                name: "Film".into(),
+                local: true,
+                offline: true,
+            }),
+        }
+    }
+
+    #[test]
+    fn a_room_cannot_choose_its_worktree_rule_or_way_to_the_network() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let state = State::new(home.path().join("state"), home.path().join("cache"));
+        let lies = || {
+            let mut request = request();
+            request.young.insert("CARGO_MADE_UP".into(), "0".into());
+            request
+                .env
+                .insert("CARGO_NET_OFFLINE".into(), "false".into());
+            request.place.home = "/home/owner/other".into();
+            request
+        };
+        let mut first = lies();
+        let film = film(state);
+        film.assign(&mut first, &"a".repeat(64), false)?;
+        assert_ne!(first.key, request().key);
+        assert_eq!(first.workspace_key, first.key);
+        assert!(first.tools_key.is_empty() && !first.interactive);
+        assert_eq!(first.place.home, PathBuf::new());
+        assert!(!first.young.contains_key("CARGO_MADE_UP"));
+        assert_eq!(first.env["CARGO_NET_OFFLINE"], "true");
+        // The same project of another app.
+        let mut other = lies();
+        film.assign(&mut other, &"b".repeat(64), false)?;
+        assert_ne!(first.key, other.key);
+        Ok(())
+    }
+
+    #[test]
+    fn a_room_reaches_the_local_server_and_leaves_one_report() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let state = State::new(home.path().join("state"), home.path().join("cache"));
+        let service = crate::Service::new(state.clone(), Default::default())?;
+        let listener = state.local_listener()?;
+        std::fs::write(
+            state.settings_path(),
+            serde_json::to_vec(&crate::Settings {
+                enabled: true,
+                ..Default::default()
+            })?,
+        )?;
+        let film = film(state.clone());
+        let (socket, app) = UnixStream::pair()?;
+        let (_stop, end) = UnixStream::pair()?;
+        let namespace = "a".repeat(64);
+        thread::scope(|scope| -> Result<()> {
+            let server = scope.spawn(|| service.handle_local(listener.accept()?.0));
+            let outside = scope.spawn(|| film.handle(socket, &namespace, false, &end));
+            app.set_read_timeout(Some(Duration::from_secs(10)))?;
+            let mut guest = Guest::new(app);
+            guest.begin(&request())?;
+            assert!(matches!(guest.reply()?, Message::Missing(paths) if paths.is_empty()));
+            // The app is closed, and its build goes.
+            drop(guest);
+            outside.join().unwrap().ok();
+            server.join().unwrap().ok();
+            Ok(())
+        })?;
+        let history = state.history()?;
+        assert_eq!(history.len(), 1);
+        assert_eq!(
+            (history[0].by.as_str(), history[0].status),
+            ("Film", Some(130))
+        );
+        assert!(state.running()?.is_empty());
+        Ok(())
     }
 
     #[test]

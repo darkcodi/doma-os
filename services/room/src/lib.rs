@@ -12,6 +12,7 @@
 //! What a part adds to the room goes into [`Extras`], before the room is made.
 
 pub mod bubble;
+pub mod builds;
 pub mod bus;
 pub mod etc;
 pub mod gate;

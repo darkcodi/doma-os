@@ -7,7 +7,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use snow::TransportState;
 use std::io::{self, BufRead, Read, Write};
 use std::net::TcpStream;
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 
 const PACKET: usize = u16::MAX as usize;
 const PAYLOAD: usize = PACKET - 16;
@@ -15,7 +16,8 @@ const CONTROL: usize = 64 * 1024 * 1024;
 
 pub(crate) struct Wire {
     pub(crate) socket: TcpStream,
-    cipher: TransportState,
+    /// `None` between two processes of the same user on this computer.
+    cipher: Option<TransportState>,
     block: Vec<u8>,
     plain: Vec<u8>,
     start: usize,
@@ -46,6 +48,15 @@ pub(crate) fn frame(socket: &mut impl Read, buf: &mut [u8]) -> io::Result<usize>
 
 impl Wire {
     pub(crate) fn new(socket: TcpStream, cipher: TransportState) -> Self {
+        Self::with(socket, Some(cipher))
+    }
+
+    /// The same messages over a private Unix socket. Everything that is asked of the socket here works for both kinds.
+    pub(crate) fn plain(socket: UnixStream) -> Self {
+        Self::with(OwnedFd::from(socket).into(), None)
+    }
+
+    fn with(socket: TcpStream, cipher: Option<TransportState>) -> Self {
         Self {
             socket,
             cipher,
@@ -134,10 +145,15 @@ impl BufRead for Wire {
         if self.start == self.end {
             let n = frame(&mut self.socket, &mut self.block)?;
             self.received += (n + 2) as u64;
-            self.end = self
-                .cipher
-                .read_message(&self.block[..n], &mut self.plain)
-                .map_err(io::Error::other)?;
+            self.end = match &mut self.cipher {
+                Some(cipher) => cipher
+                    .read_message(&self.block[..n], &mut self.plain)
+                    .map_err(io::Error::other)?,
+                None => {
+                    self.plain[..n].copy_from_slice(&self.block[..n]);
+                    n
+                }
+            };
             self.start = 0;
             if self.end == 0 {
                 return Err(io::Error::new(
@@ -158,10 +174,15 @@ impl Write for Wire {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let n = buf.len().min(PAYLOAD);
         if n != 0 {
-            let written = self
-                .cipher
-                .write_message(&buf[..n], &mut self.block[2..])
-                .map_err(io::Error::other)?;
+            let written = match &mut self.cipher {
+                Some(cipher) => cipher
+                    .write_message(&buf[..n], &mut self.block[2..])
+                    .map_err(io::Error::other)?,
+                None => {
+                    self.block[2..n + 2].copy_from_slice(&buf[..n]);
+                    n
+                }
+            };
             self.block[..2].copy_from_slice(&(written as u16).to_be_bytes());
             self.socket.write_all(&self.block[..written + 2])?;
             self.sent += (written + 2) as u64;
@@ -178,6 +199,8 @@ impl Write for Wire {
 pub(crate) enum First<T> {
     Cargo(T),
     Folder,
+    /// From the room of an app, see [`crate::channel`]. Only the private socket takes it.
+    Room,
 }
 
 /// The first frame of a Cargo job is unchanged, including for older launchers.
@@ -188,6 +211,7 @@ pub(crate) fn first<T: DeserializeOwned>(input: &mut impl Read) -> Result<First<
     input.read_exact(&mut bytes)?;
     match bytes {
         crate::folder::V3 => Ok(First::Folder),
+        crate::channel::ROOM => Ok(First::Room),
         _ => receive(&mut bytes.as_slice().chain(input)).map(First::Cargo),
     }
 }

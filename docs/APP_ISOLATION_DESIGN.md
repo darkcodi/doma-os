@@ -153,6 +153,7 @@ These questions were open on 28 December 2026. They were answered while the part
 | Do Firefox and an Electron app run in the room, with their own sandbox? | Yes, both whole. Firefox 162 has its content sandbox at level 6. VSCodium 1.143 and GIMP 3.2 open and work, too | On a virtual screen, with the programs of nixpkgs |
 | Can a program be held before it starts? | Yes, with a seccomp listener and without root. 1,000 starts take 0.85 instead of 0.72 seconds | `services/room/tests/programs.rs`, also with programs that lie |
 | How is a program from outside asked for? | With a stand-in for each name, which becomes the program after a yes | `services/room/tests/outside.rs` and `whole.rs` |
+| How does Cargo in a room reach the build server? | Over a line of its own, `build.sock`. Each build gets a process outside, `doma-build-server for-room`, which takes no path and no address from the room | `services/room/tests/builds.rs` and `services/build-server/tests/room.rs` |
 | Does a game run? | SuperTux does, through an X server of its own | On a virtual screen |
 | How quickly does crosvm open a real app? | The app starts after 0.57 seconds at best, and its window comes [after 1.5 to 12](PERFORMANCE.md#what-the-vm-costs) | Two AppImages and a `.deb` on a virtual screen, and `services/vm/tests/machine.rs` |
 | Where are the answers kept? | In Doma's own state, and since 29 December 2026 also in the profile | `services/profile-service/src/answers.rs`, with a crash after each step |

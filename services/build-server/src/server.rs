@@ -8,7 +8,7 @@ use crate::protocol::{Message, Request};
 use crate::state::{State, computer, private};
 use crate::store::Store;
 use crate::wire::Wire;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use doma_build_engine::{Cancellation, Config, Engine, Event, Job, Outcome, ToolProject};
 use rustix::event::{PollFd, PollFlags, poll};
 use std::fs::File;
@@ -122,13 +122,27 @@ impl Service {
                     &Cancellation::default(),
                 );
             }
+            crate::wire::First::Room => {
+                bail!("A room has no way to a build server on another computer.")
+            }
         };
+        self.answer(&mut wire, &peer, request, &self.state)
+    }
+
+    /// One job. `history` has its report.
+    pub(crate) fn answer(
+        &self,
+        wire: &mut Wire,
+        peer: &str,
+        request: Request,
+        history: &State,
+    ) -> Result<()> {
         request.validate()?;
         let mut record = Recorder::start(
-            &self.state,
+            history,
             Record {
                 project: request.project.clone(),
-                project_key: request.project_key(&peer)?,
+                project_key: request.project_key(peer)?,
                 branch: request.branch.clone(),
                 commit: request.commit.clone(),
                 client: request.client.clone(),
@@ -141,13 +155,13 @@ impl Service {
         )?;
         let stop = Cancellation::default();
         let _watch = Watch::start(
-            &self.state,
+            history,
             &record.record.id,
             &wire.socket,
             stop.clone(),
             Side::Server,
         )?;
-        match self.build(&mut wire, &peer, request, &mut record, &stop) {
+        match self.build(wire, peer, request, &mut record, &stop) {
             Ok(status) => record.finish(status),
             Err(_) if stop.cancelled() => {
                 let _ = wire.send(&Message::Cancelled(

@@ -5,6 +5,7 @@ use doma_build_server::{BuildMode, Limits, PORT, Service, StartCancelled, State}
 use rustix::net::{AddressFamily, SocketFlags, SocketType, bind, listen, socket_with, sockopt};
 use std::io::Write;
 use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6, TcpListener};
+use std::os::fd::AsFd;
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr as UnixAddr, UnixDatagram};
 use std::path::PathBuf;
@@ -64,6 +65,16 @@ enum Action {
     Log { id: String },
     /// Stop a queued or running build.
     Cancel { id: String },
+    /// What doma-room runs for one build in the room of an app, with the line to it as standard input.
+    #[command(hide = true)]
+    ForRoom {
+        #[arg(long)]
+        app: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        offline: bool,
+    },
     /// What doma-build-tools.service runs.
     #[command(hide = true)]
     GetTools {
@@ -276,6 +287,10 @@ fn main() -> Result<()> {
         }
         Action::Log { id } => print!("{}", state.log(&id)?),
         Action::Cancel { id } => state.cancel(&id)?,
+        Action::ForRoom { app, name, offline } => {
+            let socket = std::io::stdin().as_fd().try_clone_to_owned()?;
+            doma_build_server::for_room(socket.into(), &app, name, offline)?
+        }
         Action::GetTools { nix, from } => state.get_tools(&nix, &from)?,
         Action::RenewTools { from } => state.renew_tools(&from)?,
     }

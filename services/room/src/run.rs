@@ -561,8 +561,9 @@ impl Opening {
             }
             crate::keys::open(&room, &mut extras);
             let sound = sound::open(&room, &mut extras).await?;
+            let builds = crate::builds::open(&room, &mut extras)?;
             let programs = Arc::new(programs::open(&room, &mut extras).await?);
-            parts = Some((bus, screen, x11, sound, programs));
+            parts = Some((bus, screen, x11, sound, builds, programs));
             tracing::debug!(after = ?begun(), "everything around the room is there");
         }
         let programs = parts.as_ref().map(|(.., programs)| programs.clone());

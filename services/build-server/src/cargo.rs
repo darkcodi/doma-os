@@ -1,6 +1,7 @@
 //! A small front door for normal Cargo commands. All unsupported subcommands
 //! go through the existing Cargo installation, with their original arguments.
 
+use crate::channel::Way;
 use crate::source::{Source, as_toml};
 use crate::state::State;
 use anyhow::{Context, Result, bail, ensure};
@@ -9,7 +10,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::IsTerminal;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -317,27 +318,36 @@ fn local(args: &[OsString]) -> Result<i32> {
     let me = fs::metadata(env::current_exe()?)?;
     let explicit = env::var_os("DOMA_LOCAL_CARGO").map(PathBuf::from);
     let path = env::var_os("PATH").unwrap_or_default();
-    for binary in explicit
-        .into_iter()
-        .chain(env::split_paths(&path).map(|dir| dir.join("cargo")))
+    let wanted = args
+        .first()
+        .and_then(|arg| arg.as_encoded_bytes().strip_prefix(b"+"))
+        .map(OsStr::from_bytes);
+    let Some(cargo) = crate::ordinary::find(&me, explicit, &path, wanted)
+        .context("Cannot find Cargo from the room of this app")?
+    else {
+        bail!("No local Cargo installation was found. Install Cargo or set DOMA_LOCAL_CARGO.");
+    };
+    let args = &args[usize::from(cargo.in_room && wanted.is_some())..];
+    if cargo.in_room
+        && !crate::channel::has_way_out()
+        && !on("DOMA_BUILD_LOCAL")
+        && command(args).is_some()
+        && builds_remotely(args)
     {
-        let Ok(meta) = binary.metadata() else {
-            continue;
-        };
-        if !meta.is_file()
-            || meta.mode() & 0o111 == 0
-            || (meta.dev(), meta.ino()) == (me.dev(), me.ino())
-        {
-            continue;
-        }
-        if let Some(code) = crate::young::update(binary.as_os_str(), args)? {
-            return Ok(code);
-        }
-        // Preserve the final name, which may be rustup's Cargo proxy.
-        return Err(Command::new(&binary).args(args).exec())
-            .with_context(|| format!("Cannot start {}", binary.display()));
+        eprintln!(
+            "warning: An app in a room can't see what you chose in Build server, so this runs without the build server."
+        );
     }
-    bail!("No local Cargo installation was found. Install Cargo or set DOMA_LOCAL_CARGO.")
+    if let Some(code) = crate::young::update(cargo.program.as_os_str(), args)? {
+        return Ok(code);
+    }
+    // Preserve the final name, which may be rustup's Cargo proxy.
+    let mut start = Command::new(&cargo.program);
+    if let Some(toolchain) = &cargo.toolchain {
+        start.env("RUSTUP_TOOLCHAIN", toolchain);
+    }
+    Err(start.args(args).exec())
+        .with_context(|| format!("Cannot start {}", cargo.program.display()))
 }
 
 pub(crate) fn execute(target: &Path, binaries: &[PathBuf], args: &[OsString]) -> Result<i32> {
@@ -426,6 +436,11 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
     state.settle()?;
     let destination = if let Some(path) = env::var_os(crate::TASK_CHANNEL) {
         crate::client::Route::Task(path.into())
+    } else if let way @ (Way::Normal | Way::Ready { .. }) = crate::channel::way_out()? {
+        match way {
+            Way::Ready { socket, offline } => crate::client::Route::Room { socket, offline },
+            _ => return local(&args),
+        }
     } else if state.mode()? == crate::BuildMode::Local {
         crate::client::Route::Local
     } else if let Some(server) = state.selected_remote()? {

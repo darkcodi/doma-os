@@ -17,6 +17,7 @@ use serde_json::Value;
 use std::env;
 use std::fs::File;
 use std::io::{IsTerminal, Write, stderr, stdout};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -24,6 +25,11 @@ pub(crate) enum Route {
     Local,
     Direct(Server),
     Task(PathBuf),
+    /// Out of the room of an app.
+    Room {
+        socket: UnixStream,
+        offline: bool,
+    },
 }
 
 /// Whose command this is, by the programs that have started it. Empty if nobody can tell, such as in a sandbox.
@@ -48,14 +54,14 @@ pub(crate) fn build(state: &State, route: &Route, call: Call) -> Result<i32> {
             server: match route {
                 Route::Local => computer(),
                 Route::Direct(server) => server.name.clone(),
-                Route::Task(_) => "Build server".to_owned(),
+                Route::Task(_) | Route::Room { .. } => "Build server".to_owned(),
             },
             server_id: match route {
                 Route::Local => "local".into(),
                 Route::Direct(server) => server.key.clone(),
                 // A sandbox has a single channel. The outside coordinator,
                 // which owns the real history, uses the paired computer's key.
-                Route::Task(_) => "task".into(),
+                Route::Task(_) | Route::Room { .. } => "task".into(),
             },
             project: cwd
                 .file_name()
@@ -71,6 +77,15 @@ pub(crate) fn build(state: &State, route: &Route, call: Call) -> Result<i32> {
     )?;
     let stop = Cancellation::default();
     let result = send(state, route, &call, &cwd, &mut recorder, &stop);
+    if matches!(route, Route::Room { offline: true, .. })
+        && !matches!(result, Ok((0, ..)))
+        && !stop.cancelled()
+    {
+        eprintln!(
+            "note: The build server downloads nothing for this app, because the app may not use every address. \
+            If a package is missing, build once in Terminal."
+        );
+    }
     match result {
         Ok((status, target, bins)) => {
             recorder.finish(status)?;
@@ -115,6 +130,10 @@ fn send(
     let server = match route {
         Route::Local => return crate::local::build(state, call, cwd, record, stop),
         Route::Task(path) => return exchange(state, call, cwd, record, || Guest::connect(path)),
+        Route::Room { socket, .. } => {
+            let socket = socket.try_clone()?;
+            return exchange(state, call, cwd, record, || Ok(Guest::new(socket)));
+        }
         Route::Direct(server) => server,
     };
     let wire = auth::connect(state, server).context(

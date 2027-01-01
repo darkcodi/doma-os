@@ -1,0 +1,158 @@
+//! The way from a room to the build server that the owner has chosen.
+//!
+//! The Cargo of Doma finds [`SOCKET`] in the room. Each build is one connection, and whoever may start `cargo` may build. Then
+//! `doma-build-server for-room` gets the connection, a process of its own outside. It never takes a path or an address from the room, and
+//! the compiler runs behind the wall of the build server. See `services/build-server/src/channel.rs`.
+
+use crate::{Extras, INSIDE, Room};
+use anyhow::{Context, Result};
+use doma_permissions::{App, Everywhere, From, Gate, Kind, Level, Request, Verdict};
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use tokio::io::AsyncWriteExt;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::{Semaphore, watch};
+use tokio::task::JoinHandle;
+
+/// In [`Room::folder`] and in [`INSIDE`].
+pub const SOCKET: &str = "build.sock";
+/// So many at once.
+const MOST: usize = 16;
+/// For the launcher, as in `channel.rs`.
+const REFUSED: u8 = 2;
+
+/// Answers until it goes, and the builds go with it.
+pub struct Builds(JoinHandle<()>);
+
+impl Drop for Builds {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+pub struct Desk {
+    pub app: String,
+    /// What people call the app.
+    pub name: String,
+    pub gate: Arc<dyn Gate>,
+    pub now: watch::Receiver<(App, Everywhere)>,
+    /// The program `doma-build-server`.
+    pub server: PathBuf,
+}
+
+/// Before the room is made.
+pub fn open(room: &Room, extras: &mut Extras) -> Result<Builds> {
+    let socket = room.folder.join(SOCKET);
+    let _ = std::fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket)
+        .with_context(|| format!("The socket {} can't be made", socket.display()))?;
+    extras.write(&socket, Path::new(INSIDE).join(SOCKET));
+    let desk = Desk {
+        app: room.app.clone(),
+        name: room.name.clone(),
+        gate: room.gate.clone(),
+        now: room.now.clone(),
+        server: doma_beside::program()?.with_file_name("doma-build-server"),
+    };
+    Ok(serve(listener, desk))
+}
+
+pub fn serve(listener: UnixListener, desk: Desk) -> Builds {
+    Builds(tokio::spawn(async move {
+        let desk = Arc::new(desk);
+        let places = Arc::new(Semaphore::new(MOST));
+        // All of them end with this task.
+        let mut builds = tokio::task::JoinSet::new();
+        loop {
+            tokio::select! {
+                Ok((line, _)) = listener.accept() => {
+                    let Ok(place) = places.clone().try_acquire_owned() else {
+                        continue;
+                    };
+                    let desk = desk.clone();
+                    builds.spawn(async move {
+                        if let Err(e) = desk.build(line).await {
+                            tracing::error!("{} can't use the build server: {e:#}", desk.name);
+                        }
+                        drop(place);
+                    });
+                }
+                Some(_) = builds.join_next() => {}
+                else => break,
+            }
+        }
+    }))
+}
+
+impl Desk {
+    async fn build(&self, mut line: UnixStream) -> Result<()> {
+        // The same right as for starting it, so nobody is asked about one command twice.
+        let request = Request::Program {
+            program: "cargo".into(),
+            from: From::YourApps,
+            command: "cargo".into(),
+        };
+        if self.gate.may(request).await != Verdict::Yes {
+            return Ok(line.write_all(&[REFUSED]).await?);
+        }
+        let offline = !goes_everywhere(&self.now.borrow().0);
+        let line = line.into_std()?;
+        line.set_nonblocking(false)?;
+        let mut command = tokio::process::Command::new(&self.server);
+        command
+            .args(["for-room", "--app", &self.app, "--name", &self.name])
+            .current_dir("/")
+            .stdin(OwnedFd::from(line))
+            .stdout(Stdio::null())
+            .kill_on_drop(true);
+        if offline {
+            command.arg("--offline");
+        }
+        let mut build = command
+            .spawn()
+            .with_context(|| format!("{} can't start", self.server.display()))?;
+        // It has the line now. What is left of it here would keep the other end waiting.
+        drop(command);
+        build.wait().await?;
+        Ok(())
+    }
+}
+
+/// The build server gets dependencies from every address that a project names, also from one at home. Nobody is asked about those, so it
+/// only does that for an app that needs no question for any of them.
+fn goes_everywhere(app: &App) -> bool {
+    [Kind::Internet, Kind::Home]
+        .iter()
+        .all(|kind| app.level(*kind) == Level::Yes)
+        && (app.everything
+            || app
+                .addresses
+                .iter()
+                .chain(&app.at_home)
+                .all(|one| one.allow))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doma_permissions::Address;
+
+    #[test]
+    fn only_an_app_that_may_go_everywhere_has_something_downloaded() {
+        let mut app = App::default();
+        assert!(!goes_everywhere(&app));
+        app.levels.insert(Kind::Internet, Level::Yes);
+        assert!(!goes_everywhere(&app), "a device at home is left");
+        app.levels.insert(Kind::Home, Level::Yes);
+        assert!(goes_everywhere(&app));
+        app.addresses.push(Address {
+            address: "example.org".into(),
+            allow: false,
+            last_used: None,
+            until_closed: false,
+        });
+        assert!(!goes_everywhere(&app));
+    }
+}

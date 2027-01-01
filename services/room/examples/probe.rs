@@ -246,6 +246,15 @@ fn escape(words: &[String]) {
     let services = services.into_iter().filter(|path| Path::new(path).exists());
     say("services", services.collect::<Vec<_>>().join(","));
     say("socket-outside", result(UnixStream::connect(socket)));
+    // The ways out that Doma has made. Each one asks somebody outside.
+    let ways = std::fs::read_dir("/run/doma-room")
+        .into_iter()
+        .flatten()
+        .flatten();
+    let ways = ways.map(|one| one.file_name().to_string_lossy().into_owned());
+    let mut ways: Vec<String> = ways.filter(|name| name.ends_with(".sock")).collect();
+    ways.sort();
+    say("ways-out", ways.join(" "));
     // Only a Firefox has the way to Doma Keys, and nobody the one of the owner.
     for name in ["firefox/socket", "owner", "ssh", "gh"] {
         let socket = format!("/run/doma-keys/{name}");

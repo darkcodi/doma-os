@@ -54,6 +54,7 @@ async fn nobody_gets_out() {
     // This one and the first program in the room.
     assert_eq!(is("processes").split(',').count(), 2, "{}", is("processes"));
     assert_eq!(is("etc").trim().split(' ').count(), 1);
+    assert_eq!(is("ways-out"), "build.sock open.sock");
     // The rest of it belongs to whoever has the screen, or to root.
     let strange = [
         "dri/card0",

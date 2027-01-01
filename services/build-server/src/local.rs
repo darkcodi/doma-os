@@ -9,7 +9,7 @@ use crate::history::{Recorder, Side, Watch};
 use crate::protocol::Request;
 use crate::state::{State, private, remove};
 use crate::store::Store;
-use crate::wire::{receive, send};
+use crate::wire::{Wire, receive, send};
 use crate::{BuildMode, Service};
 use anyhow::{Context, Result, bail, ensure};
 use doma_build_engine::{Cancellation, Event, Report};
@@ -159,10 +159,25 @@ impl Service {
                     result
                 }
                 crate::wire::First::Folder => self.serve_folder(&mut socket, None, &peer, &stop),
+                crate::wire::First::Room => self.serve_room(&socket),
             };
             let _ = socket.shutdown(Shutdown::Read);
             result
         })
+    }
+
+    /// A build from the room of an app. It has no path of this computer, so its files come over the line as from another computer.
+    /// The process on the other side has the report (`channel.rs`), and the one from here goes with its folder.
+    fn serve_room(&self, socket: &UnixStream) -> Result<()> {
+        ensure!(
+            self.state.mode()? == BuildMode::Local,
+            "Local builds are disabled."
+        );
+        let mut wire = Wire::plain(socket.try_clone()?);
+        let request = wire.receive()?;
+        let own = tempfile::tempdir()?;
+        let history = State::new(own.path().join("state"), own.path().join("cache"));
+        self.answer(&mut wire, &files::digest(&b"room"[..])?, request, &history)
     }
 
     fn run_local(

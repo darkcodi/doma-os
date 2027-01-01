@@ -15,6 +15,7 @@ pub mod folder;
 mod folder_worker;
 mod history;
 mod local;
+mod ordinary;
 mod preferences;
 mod protocol;
 mod server;
@@ -33,7 +34,7 @@ pub use tool_settings::ToolSettings;
 pub use usage::{UsageTotal, usage_totals};
 
 pub use cargo::{active, builds_remotely, launch};
-pub use channel::{Destination, TASK_CHANNEL, TaskChannel};
+pub use channel::{Destination, TASK_CHANNEL, TaskChannel, for_room};
 pub use history::{Record, Transfer};
 pub use server::Service;
 pub use settings::{BuildMode, Limits, Permissions, Settings, StartCancelled};
