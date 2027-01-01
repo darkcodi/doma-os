@@ -114,13 +114,44 @@ fn compare(seen: &mut Seen, now: &BookmarksNow) -> There {
     there
 }
 
-/// The switch is off. What was prepared before that goes, too.
-pub(super) fn leave(seen: &Seen, now: &FirefoxNow) -> Plan {
-    let waits = now.bookmarks.as_ref().is_some_and(|now| now.import_waits);
-    Plan {
-        ends_import: waits && seen.import.is_some(),
-        ..Plan::default()
+/// The switch is off. What was prepared before that goes, too. **But an import that has erased something has to get to its end first,** because
+/// nobody else can bring the rest back.
+pub(super) fn leave(
+    seen: &mut Seen,
+    firefox: &FirefoxNow,
+    is_visit: bool,
+    says: &mut Vec<Sentence>,
+) -> Plan {
+    let Some(now) = firefox.bookmarks.as_ref().filter(|_| !is_visit) else {
+        return Plan::default();
+    };
+    let Some(half) = seen.import.as_ref().map(|import| import.half) else {
+        return Plan::default();
+    };
+    let there = compare(seen, now);
+    let is_half = seen.import.as_ref().is_some_and(Import::has_erased);
+    if !is_half {
+        if there.progress == Progress::Whole {
+            seen.bookmarks = there.was;
+        } else if !now.import_waits {
+            seen.import = None;
+        }
+        return Plan {
+            ends_import: now.import_waits,
+            ..Plan::default()
+        };
     }
+    // What somebody has done since counts. It stays different from `C` until all of it is written.
+    let nothing = Tree::default();
+    let wanted = merge(
+        there.was.as_ref().unwrap_or(&nothing),
+        &there.known,
+        &there.now,
+    );
+    if seen.import.as_ref().and_then(|import| import.half) != half {
+        seen.bookmarks = Some(there.has.clone());
+    }
+    wish(seen, (firefox, now), &there, &wanted, says)
 }
 
 pub(super) fn settle(

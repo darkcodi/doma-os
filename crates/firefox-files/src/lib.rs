@@ -170,6 +170,8 @@ pub struct Found {
     pub facts: doma_firefox::look::Facts,
     /// `LastVersion` in `compatibility.ini`, such as `162.0.2_20261218144139/20261218144139`.
     pub last_version: Option<String>,
+    /// Firefox still has to do an import of bookmarks, or is doing it.
+    pub import_waits: bool,
 }
 
 /// What a writer needs to know beside the file.

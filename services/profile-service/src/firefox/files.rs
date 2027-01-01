@@ -202,7 +202,9 @@ impl Last {
             ..FirefoxNow::default()
         };
         let mut all = files;
-        if with_bookmarks {
+        // Right after an import, before somebody changes the bookmarks that tell whether all of them have come.
+        let has_imported = || seen.is_some_and(|seen| seen.import.is_some()) && !found.import_waits;
+        if with_bookmarks || has_imported() {
             let (bookmarks, files) = last.bookmarks(folder)?;
             now.bookmarks = bookmarks;
             for (kind, stamp) in files {

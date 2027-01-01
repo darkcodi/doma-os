@@ -73,7 +73,8 @@ fn about_profiles(memory: &Memory) -> Memory {
 /// Why somebody looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
-    /// Firefox has written something. Bookmarks aren't read then: each page that somebody opens is in the same file.
+    /// Firefox has written something. Bookmarks aren't read then, because each page that somebody opens is in the same file. Only an import that
+    /// has just ended is looked at.
     News,
     /// Firefox has just ended. The look begins with its lock, because after **Restart** the next one comes within the blink of an eye.
     End,

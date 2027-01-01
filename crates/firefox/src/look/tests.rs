@@ -790,6 +790,46 @@ mod clicks {
     }
 }
 
+mod files_that_are_gone {
+    use super::*;
+
+    #[test]
+    fn nobody_has_clicked_away_what_was_in_one() {
+        for file in ["containers.json", "prefs.js"] {
+            let mut desk = known();
+            desk.firefox.files.insert(file.into(), Stamp::default());
+            desk.look();
+            let (text, settings) = (desk.settings.clone(), desk.firefox.settings.clone());
+            let was_there = desk.firefox.files.remove(file).unwrap();
+            let goes = |key: &Key| file == "prefs.js" || key.part() == Part::Containers;
+            desk.firefox.settings.retain(|key, _| !goes(key));
+            for _ in 0..2 {
+                let decision = desk.look();
+                assert_eq!((decision.plan, decision.question), (None, None), "{file}");
+                assert!(
+                    decision
+                        .says
+                        .contains(&Sentence::Unreadable(Part::Containers))
+                );
+                assert_eq!(desk.settings, text, "{file}");
+            }
+            // Firefox has made it anew, with nothing in it. So the profile brings all of it back.
+            desk.firefox.files.insert(
+                file.into(),
+                Stamp {
+                    changed: 9,
+                    ..was_there
+                },
+            );
+            desk.look();
+            desk.restart();
+            assert_eq!(desk.settings, text, "{file}");
+            assert_eq!(desk.firefox.settings.len(), settings.len(), "{file}");
+            desk.assert_quiet();
+        }
+    }
+}
+
 mod wishes {
     use super::*;
 
@@ -1647,6 +1687,40 @@ mod bookmarks {
                 assert_eq!(desk.firefox.tree().marks().len(), 30, "{how:?}");
                 desk.assert_quiet();
             }
+        }
+    }
+
+    /// Without the rest of the import, Firefox would keep only a part of them for good.
+    #[test]
+    fn turning_it_off_waits_for_the_end_of_an_import() {
+        for at in 0..16 {
+            let (pieces, looks_before) = (at % 4, at % 8 < 4);
+            let how = match at < 8 {
+                true => Start::Quit(pieces),
+                false => Start::Killed(pieces),
+            };
+            let mut desk = many();
+            desk.edit_bookmarks(|tree| _ = tree.menu.remove(0));
+            desk.trusts();
+            desk.look();
+            desk.firefox.start_with(how);
+            if looks_before {
+                desk.look();
+            }
+            desk.switches.bookmarks = false;
+            desk.look();
+            desk.look();
+            desk.firefox.tree().menu.push(named("New"));
+            desk.look();
+            desk.restart();
+            assert_eq!(desk.firefox.tree().marks().len(), 30, "{how:?}");
+            assert!(!desk.firefox.bookmarks.as_ref().unwrap().import_waits);
+            assert_eq!(desk.seen().import, None);
+            desk.assert_quiet();
+            // From now on, nobody looks after them.
+            desk.firefox.tree().menu.clear();
+            desk.restart();
+            assert!(desk.firefox.tree().menu.is_empty());
         }
     }
 

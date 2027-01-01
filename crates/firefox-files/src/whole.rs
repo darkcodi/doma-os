@@ -74,6 +74,8 @@ pub fn read(contents: &Contents, place: &Place) -> Found {
         Some(Value::Number(version)) => Some(*version),
         _ => None,
     };
+    found.import_waits =
+        lines.get("browser.places.importBookmarksHTML") == Some(&Value::Flag(true));
     found.facts = Facts {
         migration,
         last_container: containers.last,

@@ -473,6 +473,55 @@ fn an_extension_that_nobody_has_is_tried_once_for_each_start() {
     assert_eq!(computer.look().get, [id.into()].into());
 }
 
+/// The last piece of an import tells whether all of it has come, and somebody can delete just that one.
+#[test]
+fn an_import_is_over_while_firefox_is_still_open() {
+    let mut computer = Computer::with_firefox();
+    computer.files().has_bookmarks(&toolbar(&["one", "two"]), 5);
+    computer.look();
+    computer.commits();
+    computer.wishes_bookmarks(&toolbar(&["one", "three", "two"]));
+    computer.trusts();
+    computer.look();
+    let mut tree = computer.seen().import.unwrap().tree;
+    let files = computer.files();
+    let process = Process::start(&files);
+    files.has_bookmarks(&tree, 7);
+    computer.try_look(Why::News).unwrap();
+    assert!(
+        computer.seen().import.is_some(),
+        "it still says that it goes on"
+    );
+    files.sets("browser.places.importBookmarksHTML", Some("false"));
+    computer.try_look(Why::News).unwrap();
+    assert!(computer.seen().import.is_none());
+    let (root, last) = doma_firefox::look::last_piece(&tree).unwrap();
+    tree.root_mut(root).remove(last);
+    files.has_bookmarks(&tree, 7);
+    files.quits();
+    process.ends();
+    computer.look();
+    assert_eq!(computer.says_bookmarks().marks().len(), 2);
+    assert!(
+        !computer
+            .files()
+            .has_line("\"browser.places.importBookmarksHTML\", true")
+    );
+}
+
+#[test]
+fn a_file_of_firefox_that_is_gone_takes_nothing_with_it() {
+    let computer = Computer::with_firefox();
+    computer.files().makes_container(6, "Work");
+    computer.look();
+    let text = computer.text(SETTINGS);
+    assert!(text.contains("Work"));
+    fs::remove_file(computer.files().path("containers.json")).unwrap();
+    assert_eq!(computer.look().changed, Which::default());
+    computer.is_quiet();
+    assert_eq!(computer.text(SETTINGS), text);
+}
+
 #[test]
 fn bookmarks_get_into_firefox_by_its_own_import() {
     let mut computer = Computer::with_firefox();

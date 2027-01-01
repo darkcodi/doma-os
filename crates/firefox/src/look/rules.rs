@@ -4,8 +4,8 @@ use super::{
     Answer, Decision, FileNow, FirefoxNow, Memory, Plan, Question, Refused, Seen, Sight, Switches,
     VERSION, Which, marks, settings, steps,
 };
-use crate::key::Key;
-use crate::value::{apply, is_like, tidy};
+use crate::key::{Key, Part};
+use crate::value::{Known, apply, is_like, tidy};
 use crate::words::{Names, Sentence, bookmark_questions, turning_on};
 
 /// Compares everything and says what has to happen. Without news, nothing has to.
@@ -106,6 +106,8 @@ fn decide(memory: &Memory, sight: &Sight, back: &Refused) -> Decision {
     let is_whole = before.as_ref().is_none_or(|seen| seen.step.is_none());
     let now = sight.firefox.as_ref().filter(|_| is_whole);
     let mut seen = before.clone().unwrap_or_default();
+    let without = now.and_then(|now| without_the_gone(&mut seen, now));
+    let now = without.as_ref().or(now);
     let mut says = Vec::new();
 
     let marked = match is_on.bookmarks {
@@ -114,7 +116,9 @@ fn decide(memory: &Memory, sight: &Sight, back: &Refused) -> Decision {
             marks::settle(&mut memory, &mut seen, now, sight, back, &mut says)
         }
         false => marks::Marked {
-            plan: now.map_or_else(Default::default, |now| marks::leave(&seen, now)),
+            plan: now.map_or_else(Default::default, |now| {
+                marks::leave(&mut seen, now, sight.is_visit, &mut says)
+            }),
             ..Default::default()
         },
     };
@@ -193,6 +197,46 @@ fn decide(memory: &Memory, sight: &Sight, back: &Refused) -> Decision {
         plan: Some(plan).filter(|plan| !plan.is_empty()),
         says: unique,
     }
+}
+
+/// A file that was there at a look before and isn't any more: nobody has clicked everything away that was in it, so nobody can say what Firefox has
+/// there. Once it is there again, Firefox can have made it anew, so that is a first contact. `None`: all of them are there.
+fn without_the_gone(seen: &mut Seen, now: &FirefoxNow) -> Option<FirefoxNow> {
+    use Part::{Containers, Extensions, Kinds, MenuBar, Search, Sites, Theme, Zoom};
+    const FILES: [(&str, &[Part]); 10] = [
+        ("prefs.js", &Part::SETTINGS),
+        ("extensions.json", &[Extensions, Theme]),
+        ("extension-preferences.json", &[Extensions]),
+        ("extension-settings.json", &[Extensions]),
+        ("search.json.mozlz4", &[Search]),
+        ("containers.json", &[Containers]),
+        ("handlers.json", &[Kinds]),
+        ("xulstore.json", &[MenuBar]),
+        ("permissions.sqlite", &[Sites]),
+        ("content-prefs.sqlite", &[Zoom]),
+    ];
+    let is_gone = |file: &str| seen.files.contains_key(file) && !now.files.contains_key(file);
+    let gone: Vec<_> = FILES.iter().filter(|(file, _)| is_gone(file)).collect();
+    if gone.is_empty() {
+        return None;
+    }
+    let mut now = now.clone();
+    for (file, parts) in gone {
+        now.known.unknown.parts.extend(*parts);
+        seen.unseen.parts.extend(*parts);
+        if *file == "prefs.js" {
+            // It also says what Firefox Sync takes along, and whether an import waits.
+            now.facts = seen.facts.clone();
+            now.bookmarks = None;
+        } else if file.starts_with("extension") {
+            let controlled = seen.facts.controlled.clone();
+            now.known.unknown.keys.extend(controlled.keys().cloned());
+            now.facts.controlled = controlled;
+        }
+    }
+    let Known { settings, unknown } = &mut now.known;
+    settings.retain(|key, _| !unknown.has(key));
+    Some(now)
 }
 
 fn remember(seen: &mut Seen, now: &FirefoxNow) {

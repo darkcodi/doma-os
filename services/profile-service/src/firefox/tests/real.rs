@@ -19,7 +19,11 @@ fn one_look_at_a_real_firefox() {
     computer.commits();
     let is_open = std::env::var_os("DOMA_TRIED_IS_OPEN").is_some();
     let before = [SETTINGS, BOOKMARKS].map(|name| computer.text(name));
-    let mut looked = computer.look();
+    // An open one is looked at as after each of its writes.
+    let mut looked = match is_open {
+        true => computer.try_look(Why::News).unwrap(),
+        false => computer.look(),
+    };
     println!("says {:?}", looked.says);
     if let Some(question) = looked.question.clone() {
         for line in question.lines(&looked.memory, &|_| None) {
