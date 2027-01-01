@@ -579,7 +579,7 @@ impl Taskbar {
                 opens: Opens::Panel,
                 ..Sign::new(
                     "tray.builds",
-                    "tray-build-hammer",
+                    "tray-build-level",
                     "Build server",
                     tray::build_count(jobs),
                 )

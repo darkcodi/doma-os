@@ -328,7 +328,6 @@ impl Shown<'_> {
             (_, Some(number)) => NumberedIcon {
                 icon: sign.icon.clone(),
                 number: number.clone(),
-                raised: sign.id == "tray.builds",
             }
             .view(cx),
             ("tray.layout", _) => (doma_layouts::badge(&sign.value), sizes.tray_step),
@@ -387,7 +386,6 @@ impl Shown<'_> {
             NumberedIcon {
                 icon: "telegram".into(),
                 number: count.to_string(),
-                raised: false,
             }
             .view(cx)
         } else {

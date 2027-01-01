@@ -8,30 +8,20 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// The bell and Telegram stay level with the other signs. Only the hammer rises to make room for its count.
+/// The hammer, bell and Telegram stay level with the other signs. Their counts grow to the right.
 #[derive(Debug, PartialEq)]
 pub struct NumberedIcon {
     pub icon: String,
     pub number: String,
-    pub raised: bool,
 }
 
 impl NumberedIcon {
     pub fn view(self, cx: &ViewCx) -> (View, f32) {
         let sizes = &cx.look().size.taskbar;
-        let width = if self.raised {
-            match self.number.len() {
-                1 => sizes.bell_width[0],
-                2 => sizes.bell_width[1],
-                _ => sizes.bell_width[2],
-            }
-        } else {
-            // Allow half a line per digit, with round ends even for a single digit.
-            let line = cx.look().text(Type::Unread).line;
-            let badge =
-                (self.number.len() as f32 * line / 2.0 + 2.0 * sizes.badge_padding).max(line);
-            cx.look().size.icon_small + badge + sizes.tray_gap / 2.0
-        };
+        // Allow half a line per digit, with round ends even for a single digit.
+        let line = cx.look().text(Type::Unread).line;
+        let badge = (self.number.len() as f32 * line / 2.0 + 2.0 * sizes.badge_padding).max(line);
+        let width = cx.look().size.icon_small + badge + sizes.tray_gap / 2.0;
         let drawing = View::of("", Role::None, self)
             .size(width, sizes.button)
             .rigid();
@@ -45,22 +35,13 @@ impl Control for NumberedIcon {
         let sizes = &cx.look.size.taskbar;
         let icon = cx.look.size.icon_small;
         let side = cx.px(icon);
-        let top = if self.raised {
-            cx.px(sizes.bell_top)
-        } else {
-            middle(area.height, side, cx.scale())
-        };
+        let top = middle(area.height, side, cx.scale());
         let place = Rect::new(area.x + cx.px(sizes.tray_gap), area.y + top, side, side);
         cx.icon(&self.icon, icon, Default::default(), place);
         let text = cx.lay_out_as(&TextSpec::new(self.number.as_str(), Type::Unread));
         let height = cx.px(cx.look.text(Type::Unread).line);
         let width = (text.size().width + 2 * cx.px(sizes.badge_padding)).max(height);
-        let left = if self.raised {
-            area.right() - cx.px(1.0) - width
-        } else {
-            // Grow to the right from the rim of the icon.
-            (place.right() - cx.px(sizes.tray_gap)).min(area.right() - width)
-        };
+        let left = (place.right() - cx.px(sizes.tray_gap)).min(area.right() - width);
         let badge = Rect::new(
             left,
             area.bottom() - cx.px(sizes.badge_bottom) - height,
