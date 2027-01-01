@@ -24,7 +24,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 /// Each time others. After a change of the rules, let it try 3,000 once, which takes two minutes.
-const DAYS: u32 = 3000;
+const DAYS: u32 = 150;
 
 const ROUTER: &str = "https://me:secret@router.example/";
 
