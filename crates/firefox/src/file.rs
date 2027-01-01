@@ -24,7 +24,7 @@ use crate::list;
 use crate::look::Switches;
 use crate::value::{
     Changes, Container, Does, Engine, Extension, ExtensionKind, Handler, Known, OwnEngine, Rule,
-    Settings, Value, apply, containers_in_order, tidy,
+    Settings, Value, apply, containers_in_order, sleeps_until, tidy,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -236,6 +236,11 @@ impl Read {
 
 /// Reads the whole file. `Err`: it says nothing at all.
 pub fn read(text: &str) -> Result<Read, Broken> {
+    read_lines(text).map(|(read, _)| read)
+}
+
+/// The same with all lines as they stand there, also those that say nothing. So two texts tell which lines somebody has changed.
+pub(crate) fn read_lines(text: &str) -> Result<(Read, Settings), Broken> {
     let file = parsed(text, limits::SETTINGS_FILE)?;
     let mut read = Read::default();
     let mut settings = Settings::new();
@@ -416,6 +421,15 @@ pub fn read(text: &str) -> Result<Read, Broken> {
         let order = Value::Numbers(placed(&settings, &places));
         settings.insert(Key::ContainerOrder, order);
     }
+    for (key, value) in &settings {
+        if let Some(what) = sleeps_until(&settings, key, value)
+            && let Key::Preference(preference) = key
+        {
+            let entry = format!("{PREFERENCES}.{}", name(preference));
+            read.note(entry, Why::Until(what));
+        }
+    }
+    let lines = settings.clone();
     tidy(&mut settings);
     for part in Part::SETTINGS {
         if settings.keys().filter(|key| key.part() == part).count() > limits::ENTRIES {
@@ -427,7 +441,7 @@ pub fn read(text: &str) -> Result<Read, Broken> {
     settings.retain(|key, _| !unknown.has(key));
     read.known.settings = settings;
     read.is_whole = !is_newer && read.notes.is_empty();
-    Ok(read)
+    Ok((read, lines))
 }
 
 impl Read {
@@ -618,16 +632,26 @@ fn places(order: &[u32]) -> BTreeMap<u32, usize> {
 
 /// The text with these changes and no others. An empty text begins a file, and stays empty if nothing comes.
 ///
+/// **A line that said nothing until now goes if it would say something afterwards.** Nobody has asked for it: whoever chooses Custom in Firefox would
+/// get what a program has written there weeks ago.
+///
 /// **Once somebody has chosen something, it never says nothing again.** If the last choice goes, a table without a line stays. Otherwise the other
 /// computers would take that for a [silent](is_silent) file, and bring back what somebody has just taken back.
 pub fn write(text: &str, changes: &Changes) -> Result<String, Broken> {
     let mut file = parsed(without_comments(text), limits::SETTINGS_FILE)?;
     let mut later = read(text)?.known.settings;
     apply(&mut later, changes);
-    // What goes comes last. Otherwise a table that is empty in between would go, too, and the comment above it.
-    let (new, gone): (Vec<_>, Vec<_>) = changes.iter().partition(|(_, value)| value.is_some());
-    for (key, value) in new.into_iter().chain(gone) {
-        put(&mut file, key, value.as_ref());
+    tidy(&mut later);
+    put_all(&mut file, changes);
+    // Each line that goes can wake up another one, and there are only a few kinds of them.
+    for _ in 0..3 {
+        let now = read(&file.to_string())?.known;
+        let mut woken = crate::changes(&now.settings, &later);
+        woken.retain(|key, _| !now.unknown.has(key) && *key != Key::ContainerOrder);
+        if woken.is_empty() {
+            break;
+        }
+        put_all(&mut file, &woken);
     }
     if changes.keys().any(|key| key.part() == Part::Containers) {
         let order = containers_in_order(&later);
@@ -709,6 +733,14 @@ fn text(text: &str) -> Option<Toml> {
 
 fn row(list: &[String]) -> Option<Toml> {
     Some(Toml::Array(list.iter().map(String::as_str).collect()))
+}
+
+fn put_all(file: &mut DocumentMut, changes: &Changes) {
+    // What goes comes last. Otherwise a table that is empty in between would go, too, and the comment above it.
+    let (new, gone): (Vec<_>, Vec<_>) = changes.iter().partition(|(_, value)| value.is_some());
+    for (key, value) in new.into_iter().chain(gone) {
+        put(file, key, value.as_ref());
+    }
 }
 
 /// Writes one key, field by field, so that whatever else is there stays.
@@ -1479,6 +1511,50 @@ app = "/bin/sh"
         // Where nobody has chosen anything, nothing comes.
         assert_eq!(write(text, &zoom).unwrap(), text);
         assert_eq!(write("", &zoom).unwrap(), "");
+    }
+
+    /// Somebody else has written it, and the click that wakes it up comes weeks later.
+    #[test]
+    fn a_line_that_sleeps_is_said_and_never_wakes_up() {
+        let cookies = "\"network.cookie.cookieBehavior\" = 0\n";
+        let translations = "\"browser.ai.control.translations\" = \"available\"\n";
+        let previews = "\"browser.ml.linkPreview.enabled\" = false\n";
+        let points = "\"browser.ai.control.linkPreviewKeyPoints\" = \"blocked\"\n";
+        let of = |name: &str, word: &str| {
+            let value = (!word.is_empty()).then(|| Value::Text(word.into()));
+            Changes::from([(Key::preference(name), value)])
+        };
+        for (lines, line, click, is_said) in [
+            (cookies, cookies, of(list::CATEGORY, "custom"), true),
+            (translations, translations, of(list::AI_SWITCH, "blocked"), true),
+            // Firefox writes this one with the other, so it says nothing of its own.
+            (
+                &[points, previews].concat(),
+                previews,
+                of("browser.ai.control.linkPreviewKeyPoints", ""),
+                false,
+            ),
+        ] {
+            let text = format!("[firefox-settings]\n{lines}");
+            let now = read(&text).unwrap();
+            assert_eq!((now.is_whole, now.notes.len()), (!is_said, usize::from(is_said)));
+            let mut wanted = now.known.settings;
+            apply(&mut wanted, &click);
+            let new = write(&text, &click).unwrap();
+            assert!(!new.contains(line), "{new}");
+            let new = read(&new).unwrap();
+            assert_eq!((new.known.settings, new.is_whole), (wanted, true));
+        }
+        let why = read(&format!("[firefox-settings]\n{cookies}")).unwrap().notes[0].why;
+        assert_eq!(
+            why.to_string(),
+            "It only counts while Enhanced Tracking Protection is Custom."
+        );
+        // Beside what it needs, each of them counts.
+        let both = format!(
+            "[firefox-settings]\n\"browser.contentblocking.category\" = \"custom\"\n{cookies}\"browser.ai.control.default\" = \"blocked\"\n{translations}"
+        );
+        assert_eq!(settings(&both).len(), 4);
     }
 
     #[test]

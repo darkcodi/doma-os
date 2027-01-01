@@ -63,6 +63,7 @@ pub enum ExtensionKind {
 pub struct Extension {
     /// What it calls itself. For people, and no choice: see [`Value::is_like`].
     pub name: String,
+    /// What it is, and no choice either. **Only Firefox knows it:** a file can call a blocker a theme.
     pub kind: ExtensionKind,
     /// Always `true` for a theme. Which one is on says [`Key::Theme`].
     pub enabled: bool,
@@ -215,12 +216,14 @@ pub type Settings = BTreeMap<Key, Value>;
 pub type Changes = BTreeMap<Key, Option<Value>>;
 
 impl Value {
-    /// The same choice. The name of an extension and the endings of a kind of file aren't chosen, and Firefox changes them by itself.
+    /// The same choice. The name and the kind of an extension and the endings of a kind of file aren't chosen, and Firefox changes them by
+    /// itself.
     pub fn is_like(&self, other: &Value) -> bool {
         match (self, other) {
             (Value::Extension(one), Value::Extension(other)) => {
                 let named = Extension {
                     name: one.name.clone(),
+                    kind: one.kind,
                     ..other.clone()
                 };
                 *one == named
@@ -332,6 +335,27 @@ impl Known {
         let Known { settings, unknown } = self;
         settings.retain(|key, _| !unknown.has(key));
     }
+}
+
+/// What has to be so before this line says anything, if it isn't. **Such a line sleeps, and somebody's click on something else wakes it up.**
+/// `settings` are all lines beside it, before they are [tidy](tidy()).
+pub(crate) fn sleeps_until(
+    settings: &Settings,
+    key: &Key,
+    value: &Value,
+) -> Option<&'static str> {
+    let Key::Preference(name) = key else {
+        return None;
+    };
+    let one = list::find(name)?;
+    let is = |name: &str, word: &str| {
+        settings.get(&Key::preference(name)) == Some(&Value::Text(word.into()))
+    };
+    if one.is_part() && !one.is_usual(value) && !is(list::CATEGORY, "custom") {
+        return Some("Enhanced Tracking Protection is Custom");
+    }
+    let is_exception = one.is_let_through(value) && !is(list::AI_SWITCH, "blocked");
+    is_exception.then_some("AI enhancements are blocked")
 }
 
 /// The one form that each set has, so that comparing is enough: what is as Firefox comes with Doma goes away, and so does what counts for

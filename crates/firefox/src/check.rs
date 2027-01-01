@@ -20,6 +20,8 @@ pub enum Why {
     NoChoice,
     /// The entry lacks this, so it counts as not there.
     Lacks(&'static str),
+    /// It says nothing before this is so.
+    Until(&'static str),
     NoAddress,
     NotHttps,
     Password,
@@ -49,6 +51,7 @@ impl fmt::Display for Why {
             Why::NoSuchLine => "Doma doesn't know this line.",
             Why::NoChoice => "Firefox has no such choice.",
             Why::Lacks(what) => return write!(f, "It has no {what}."),
+            Why::Until(what) => return write!(f, "It only counts while {what}."),
             Why::NoAddress => "It isn't an address that Doma can use here.",
             Why::NotHttps => "The address has to begin with https://.",
             Why::Password => "There is a name or a password in the address.",

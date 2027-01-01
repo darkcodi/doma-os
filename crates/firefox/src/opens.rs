@@ -2,7 +2,7 @@
 //! less is free, and what allows more isn't.
 
 use crate::bookmarks::Tree;
-use crate::key::{Key, Part};
+use crate::key::{Key, Part, Permission};
 use crate::list;
 use crate::value::{Changes, Does, Engine, Extension, ExtensionKind, Rule, Settings, Value};
 use crate::words::{self, Names};
@@ -25,7 +25,8 @@ pub fn opens(key: &Key, old: Option<&Value>, new: Option<&Value>) -> bool {
             }
             match (of(old), of(new)) {
                 (None, Some(_)) => true,
-                // What blocks something, such as an ad blocker, lets it in when it goes.
+                // What blocks something, such as an ad blocker, lets it in when it goes. A theme blocks nothing, but ask Firefox whether it is
+                // one: see `Extension::kind`.
                 (Some(old), None) => old.kind == ExtensionKind::Extension && old.enabled,
                 (Some(old), Some(new)) => {
                     old.enabled != new.enabled || new.private_windows && !old.private_windows
@@ -33,18 +34,20 @@ pub fn opens(key: &Key, old: Option<&Value>, new: Option<&Value>) -> bool {
                 (None, None) => false,
             }
         }
-        (Key::Site(..), old, Some(Value::Site(new))) => {
-            let allows = |rule: Rule| match rule {
-                // It asks each time, whatever else counts.
-                Rule::Block | Rule::BlockAll | Rule::Ask => 0,
-                Rule::Session => 1,
-                Rule::Allow => 2,
+        (Key::Site(_, permission), old, new) => {
+            let of = |value: Option<&Value>| match value {
+                Some(Value::Site(rule)) => Some(*rule),
+                _ => None,
             };
-            let old = match old {
-                Some(Value::Site(old)) => allows(*old),
-                _ => 0,
-            };
-            allows(*new) > old
+            let (old, new) = (of(old), of(new));
+            // Something else can block it on all websites. So no line lets in as little as it can where something comes, and as much where it goes.
+            let was = lets_in(old.unwrap_or(Rule::Ask));
+            let is = lets_in(new.unwrap_or(match permission {
+                Permission::Cookies => Rule::Allow,
+                Permission::Autoplay => Rule::Block,
+                _ => Rule::Ask,
+            }));
+            old != new && is > was
         }
         (Key::File(_) | Key::Link(_), old, Some(Value::Kind(new))) => {
             let was = match old {
@@ -55,6 +58,17 @@ pub fn opens(key: &Key, old: Option<&Value>, new: Option<&Value>) -> bool {
             is_outside && was != Some(&new.does)
         }
         _ => false,
+    }
+}
+
+/// How much a website may do, from nothing to everything.
+fn lets_in(rule: Rule) -> u8 {
+    match rule {
+        Rule::BlockAll => 0,
+        Rule::Block => 1,
+        Rule::Ask => 2,
+        Rule::Session => 3,
+        Rule::Allow => 4,
     }
 }
 
@@ -95,7 +109,14 @@ pub fn openings(from: &Settings, changes: &Changes, names: Names<'_>) -> Vec<Ope
     crate::apply(&mut to, changes);
     let mut found = Vec::new();
     for part in Part::SETTINGS {
+        let gone = Gone::of(from, changes, part);
+        // Of a website that is gone, the number says all there is. Nobody would read a line for each of 300.
+        let is_counted = |key: &Key| {
+            let gone = gone.as_ref().filter(|_| part == Part::Sites);
+            gone.is_some_and(|gone| gone.keys.contains(key))
+        };
         let of_part = changes.iter().filter(|(key, _)| key.part() == part);
+        let of_part = of_part.filter(|(key, _)| !is_counted(key));
         let alone = of_part.filter(|(key, _)| opens(key, in_force(from, key), in_force(&to, key)));
         let mut alone: Vec<Opening> = alone
             .map(|(key, _)| Opening {
@@ -103,7 +124,7 @@ pub fn openings(from: &Settings, changes: &Changes, names: Names<'_>) -> Vec<Ope
                 lines: words::questions(key, from, &to, names),
             })
             .collect();
-        if let Some(gone) = Gone::of(from, changes, part) {
+        if let Some(gone) = gone {
             let line = words::goes(part, gone.things, gone.of);
             // What protects somebody has a line of its own, also if it goes together with many others.
             let mut keys = gone.keys;
@@ -179,7 +200,6 @@ pub fn many_bookmarks_are_gone(from: &Tree, to: &Tree) -> bool {
 mod tests {
     use super::*;
     use crate::bookmarks::tests::mark;
-    use crate::key::Permission;
     use crate::value::{Handler, OwnEngine};
 
     fn extension(change: impl FnOnce(&mut Extension)) -> Value {
@@ -262,6 +282,32 @@ mod tests {
             Some(Rule::Session)
         ));
         assert!(is(Permission::TrackingProtection, None, Some(Rule::Allow)));
+    }
+
+    #[test]
+    fn a_website_is_asked_about_when_it_is_not_blocked_any_more() {
+        let is = |permission, old: Option<Rule>, new: Option<Rule>| {
+            let key = Key::Site("https://a.example".into(), permission);
+            let (old, new) = (old.map(Value::Site), new.map(Value::Site));
+            opens(&key, old.as_ref(), new.as_ref())
+        };
+        let can_be = |one: &Permission, rule| one.number(rule).is_some();
+        for one in Permission::ALL {
+            if can_be(&one, Rule::Block) && one != Permission::Autoplay {
+                assert!(is(one, Some(Rule::Block), None), "{one:?}");
+            }
+            if one != Permission::Cookies {
+                assert!(!is(one, Some(Rule::Allow), None), "{one:?}");
+            }
+        }
+        // Without a line, cookies are allowed and stay, and a video plays without its sound.
+        let (cookies, videos) = (Permission::Cookies, Permission::Autoplay);
+        assert!(is(cookies, Some(Rule::Session), None) && !is(cookies, Some(Rule::Allow), None));
+        assert!(is(videos, Some(Rule::BlockAll), None) && !is(videos, Some(Rule::Block), None));
+        // What has never asked asks again.
+        let camera = Permission::Camera;
+        assert!(is(camera, Some(Rule::Block), Some(Rule::Ask)));
+        assert!(!is(camera, Some(Rule::Ask), None) && !is(camera, None, Some(Rule::Ask)));
     }
 
     #[test]

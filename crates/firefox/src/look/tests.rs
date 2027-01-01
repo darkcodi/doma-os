@@ -455,7 +455,7 @@ mod questions {
     fn half_a_file_is_asked_about() {
         let mut desk = Desk::new();
         for at in 0..10 {
-            desk.firefox.click(site(at), Value::Site(Rule::Block));
+            desk.firefox.click(site(at), Value::Site(Rule::Allow));
         }
         let many: Vec<Item> = (0..30).map(|at| named(&format!("N{at}"))).collect();
         desk.firefox.tree().menu = many;

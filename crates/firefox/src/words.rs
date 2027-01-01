@@ -273,9 +273,9 @@ pub(crate) fn turning_on(which: Which) -> Vec<String> {
         .collect()
 }
 
-/// What the question about a bookmark file says that Doma hasn't written: how many come, go and change, and where each new and each changed address
-/// leads. **One with another letter in its title is a new one,** so without those nobody would see that somebody has exchanged a bookmark. Only
-/// where there were none before, a number is enough for the new ones.
+/// What the question about a bookmark file says that Doma hasn't written: how many come, go and change, and a line for each way in which one can lead
+/// somewhere else than people think. Two can have exchanged their titles, one with another letter in its title is a new one, and a keyword opens a
+/// bookmark without anybody seeing it. Only where there were none before, a number is enough for the new ones.
 pub fn bookmark_questions(steps: &Steps) -> Vec<String> {
     let mut lines: Vec<String> = counted(steps)
         .map(|words| format!("Bookmarks: {words}"))
@@ -294,11 +294,18 @@ pub fn bookmark_questions(steps: &Steps) -> Vec<String> {
             .iter()
             .map(|mark| format!("Bookmark {} runs a script in the open page", title(mark))),
     );
-    for (old, new) in steps.changed.iter().filter(|(old, new)| old.url != new.url) {
+    for (old, new) in &steps.changed {
         if is_script(&new) {
             continue;
         }
         let title = title(new);
+        if old.url == new.url {
+            if old.title != new.title {
+                let (was, leads) = (self::title(old), host(&new.url));
+                lines.push(format!("Bookmark {title} instead of {was}: {leads}"));
+            }
+            continue;
+        }
         let mut leads = [&new.url, &old.url].map(|url| host(url));
         if leads[0] == leads[1] {
             leads = [&new.url, &old.url].map(|url| address_of(url));
@@ -309,13 +316,31 @@ pub fn bookmark_questions(steps: &Steps) -> Vec<String> {
             false => format!("Bookmark {title}: {new} instead of {old}"),
         });
     }
-    if !steps.is_first {
-        for mark in steps.added.iter().filter(|mark| !is_script(mark)) {
-            lines.push(format!(
-                "Bookmark {} added: {}",
-                title(mark),
-                host(&mark.url)
-            ));
+    if steps.is_first {
+        return lines;
+    }
+    for mark in steps.added.iter().filter(|mark| !is_script(mark)) {
+        lines.push(format!(
+            "Bookmark {} added: {}",
+            title(mark),
+            host(&mark.url)
+        ));
+    }
+    let nothing = Mark::default();
+    let added = steps.added.iter().map(|new| (&nothing, new));
+    let changed = steps.changed.iter().map(|(old, new)| (old, new));
+    // Each bookmark with the same address has the same ones.
+    let mut said = BTreeSet::new();
+    for (old, new) in changed.chain(added) {
+        let words = new.keywords.iter().filter(|one| !old.keywords.contains(one));
+        for word in words.filter_map(|one| called(&one.word)) {
+            if said.insert((word.clone(), &new.url)) {
+                let line = format!("{word} in the address bar opens the bookmark {}", title(new));
+                lines.push(match is_script(&new) {
+                    true => line,
+                    false => format!("{line}: {}", host(&new.url)),
+                });
+            }
         }
     }
     lines
@@ -1236,6 +1261,60 @@ mod tests {
         assert_eq!(
             bookmark_questions(&steps(&Tree::default(), &from)),
             ["Bookmarks: 1 added"]
+        );
+    }
+
+    /// A number would hide all of these.
+    #[test]
+    fn a_bookmark_with_another_title_or_keyword_shows_where_it_leads() {
+        let of = |items| Tree {
+            toolbar: items,
+            ..Tree::default()
+        };
+        let (bank, evil) = ("https://bank.example/", "https://evil.example/");
+        let from = of(vec![mark("Bank", bank), mark("News", evil)]);
+        let asked = |to: Vec<_>| bookmark_questions(&steps(&from, &of(to)));
+        assert_eq!(
+            asked(vec![mark("News", bank), mark("Bank", evil)]),
+            [
+                "Bookmarks: 2 changed",
+                "Bookmark “News” instead of “Bank”: bank.example",
+                "Bookmark “Bank” instead of “News”: evil.example",
+            ]
+        );
+        let with = |title: &str, url: &str| {
+            let keyword = crate::Keyword {
+                word: "bank".into(),
+                post: String::new(),
+            };
+            crate::Item::Mark(Mark {
+                title: title.into(),
+                url: url.into(),
+                keywords: vec![keyword],
+                ..Mark::default()
+            })
+        };
+        let word = "“bank” in the address bar opens the bookmark";
+        assert_eq!(
+            asked(vec![mark("Bank", bank), with("News", evil)]),
+            [
+                "Bookmarks: 1 changed".into(),
+                format!("{word} “News”: evil.example")
+            ]
+        );
+        let other = "https://other.example/";
+        assert_eq!(
+            asked(vec![
+                mark("Bank", bank),
+                mark("News", evil),
+                with("A", other),
+                with("B", other)
+            ])[1..],
+            [
+                "Bookmark “A” added: other.example".to_string(),
+                "Bookmark “B” added: other.example".to_string(),
+                format!("{word} “A”: other.example"),
+            ]
         );
     }
 
