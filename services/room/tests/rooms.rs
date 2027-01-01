@@ -404,3 +404,88 @@ async fn an_app_from_before_finds_its_things_again() {
     allows(false);
     assert_eq!(read().await, "new");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloaded_electron_app_gets_password_store_only_with_everything() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let find_tool = |name: &str| {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file())
+            .and_then(|path| fs::canonicalize(path).ok())
+    };
+    let (Some(env_bin), Some(sh_bin)) = (find_tool("env"), find_tool("sh")) else {
+        eprintln!("skipped: env or sh not found on PATH");
+        return;
+    };
+    let store_item = |path: &std::path::Path| -> Option<std::path::PathBuf> {
+        let rest = path.strip_prefix("/nix/store").ok()?;
+        let first = rest.components().next()?;
+        Some(std::path::Path::new("/nix/store").join(first))
+    };
+    let Some(sh_package) = store_item(&sh_bin) else {
+        eprintln!("skipped: sh is not in /nix/store");
+        return;
+    };
+
+    // Fake Debian-style Electron download (like Claude Desktop) under home.
+    let folder = computer.home().join("download-claude");
+    let bundle = folder.join("files/usr/lib/claude-desktop");
+    fs::create_dir_all(bundle.join("resources")).unwrap();
+    fs::create_dir_all(folder.join("files/usr/bin")).unwrap();
+    fs::write(bundle.join("chrome_100_percent.pak"), "").unwrap();
+    fs::write(bundle.join("resources/app.asar"), "").unwrap();
+    let app = bundle.join("claude-desktop");
+    fs::write(
+        &app,
+        format!("#!{}\nprintf 'args=%s\\n' \"$*\"\n", sh_bin.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
+    let link = folder.join("files/usr/bin/claude-desktop");
+    symlink("../lib/claude-desktop/claude-desktop", &link).unwrap();
+
+    let dir = folder.to_str().unwrap();
+    let pkg = sh_package.to_str().unwrap();
+    let link_s = link.to_str().unwrap();
+    let options = ["--app-dir", dir, "--package", pkg];
+    let id = "download.debian.0123456789abcdef0123456789abcdef";
+
+    // Isolated room: must NOT pass --password-store=gnome-libsecret.
+    computer.said.lock().unwrap().app.everything = false;
+    let (said, code) = computer
+        .run(id, &options, &env_bin, &[link_s, "claude://auth"])
+        .end()
+        .await;
+    assert_eq!(code, 0, "{said:?}");
+    assert_eq!(said["args"], "claude://auth");
+
+    // Allow everything: MUST pass --password-store=gnome-libsecret right after the app path.
+    computer.said.lock().unwrap().app.everything = true;
+    let (said, code) = computer
+        .run(id, &options, &env_bin, &[link_s, "claude://auth"])
+        .end()
+        .await;
+    assert_eq!(code, 0, "{said:?}");
+    assert_eq!(
+        said["args"],
+        format!("{} claude://auth", doma_who::electron::KEEPS_PASSWORDS)
+    );
+
+    // Already passed: do not duplicate or override.
+    let (said, code) = computer
+        .run(
+            id,
+            &options,
+            &env_bin,
+            &[link_s, "--password-store=basic", "claude://auth"],
+        )
+        .end()
+        .await;
+    assert_eq!(code, 0, "{said:?}");
+    assert_eq!(said["args"], "--password-store=basic claude://auth");
+}

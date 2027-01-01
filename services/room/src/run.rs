@@ -340,11 +340,10 @@ async fn first(
         let _ = fs::remove_dir_all(&folder);
         drop(lock);
         // Without a room, it is as if this program had never been there.
-        let mut app = Command::new(&wanted.program);
-        if doma_who::electron::runs_in(&wanted.program) {
-            app.arg(doma_who::electron::KEEPS_PASSWORDS);
-        }
-        let problem = app.args(&wanted.arguments).exec();
+        let mut arguments = wanted.arguments;
+        let path = std::env::var_os("PATH");
+        doma_who::electron::keep_passwords(&wanted.program, &mut arguments, path.as_deref());
+        let problem = Command::new(&wanted.program).args(&arguments).exec();
         bail!("Its program doesn't start: {problem}.");
     }
     let found = looking.await??;
@@ -655,6 +654,7 @@ impl Opening {
             environment,
             folder: std::env::current_dir().unwrap_or_else(|_| "/".into()),
             files: Some(limit),
+            keeps_passwords: !isolated,
         };
         let asked = in_room(&wanted, &found.program);
         let mut watch = Watch::new(room.clone(), asked, to_room, started)?;
@@ -1109,6 +1109,7 @@ impl Watch {
             environment,
             folder: join.folder,
             files: self.pattern.files,
+            keeps_passwords: self.pattern.keeps_passwords,
         };
         self.next += 1;
         self.look_at = None;

@@ -38,6 +38,9 @@ pub struct Start {
     pub folder: PathBuf,
     /// How many files it may have open, unless it asks for more.
     pub files: Option<u64>,
+    /// The app can reach the owner's Secret Service, so tell Electron to use it.
+    #[serde(default)]
+    pub keeps_passwords: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +116,19 @@ fn go(socket: &UnixStream) -> io::Result<()> {
     }
 }
 
-fn start(socket: &UnixStream, wanted: Start, running: &mut HashMap<Pid, u64>) -> io::Result<()> {
+fn prepare(wanted: &mut Start) {
+    if wanted.keeps_passwords {
+        let path = wanted.environment.get("PATH").map(OsString::as_os_str);
+        doma_who::electron::keep_passwords(&wanted.program, &mut wanted.arguments, path);
+    }
+}
+
+fn start(
+    socket: &UnixStream,
+    mut wanted: Start,
+    running: &mut HashMap<Pid, u64>,
+) -> io::Result<()> {
+    prepare(&mut wanted);
     let id = wanted.id;
     let mut command = Command::new(&wanted.program);
     command
@@ -199,5 +214,66 @@ fn child_signals() -> io::Result<OwnedFd> {
             -1 => Err(io::Error::last_os_error()),
             number => Ok(OwnedFd::from_raw_fd(number)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn electron_gets_password_store_only_when_it_can_reach_secret_service() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        fs::create_dir_all(root.join("usr/lib/claude-desktop/resources")).unwrap();
+        fs::create_dir_all(root.join("usr/bin")).unwrap();
+        fs::write(
+            root.join("usr/lib/claude-desktop/chrome_100_percent.pak"),
+            "",
+        )
+        .unwrap();
+        fs::write(root.join("usr/lib/claude-desktop/resources/app.asar"), "").unwrap();
+        fs::write(root.join("usr/lib/claude-desktop/claude-desktop"), "").unwrap();
+        let link = root.join("usr/bin/claude-desktop");
+        symlink("../lib/claude-desktop/claude-desktop", &link).unwrap();
+
+        let make = |keeps_passwords| Start {
+            id: 0,
+            program: PathBuf::from("/usr/bin/env"),
+            arguments: vec![
+                OsString::from("LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu"),
+                link.as_os_str().to_owned(),
+                OsString::from("claude://auth"),
+            ],
+            environment: BTreeMap::new(),
+            folder: PathBuf::from("/"),
+            files: None,
+            keeps_passwords,
+        };
+
+        let mut isolated = make(false);
+        prepare(&mut isolated);
+        assert_eq!(
+            isolated.arguments,
+            [
+                OsString::from("LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu"),
+                link.as_os_str().to_owned(),
+                OsString::from("claude://auth"),
+            ]
+        );
+
+        let mut everything = make(true);
+        prepare(&mut everything);
+        assert_eq!(
+            everything.arguments,
+            [
+                OsString::from("LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu"),
+                link.as_os_str().to_owned(),
+                OsString::from(doma_who::electron::KEEPS_PASSWORDS),
+                OsString::from("claude://auth"),
+            ]
+        );
     }
 }
