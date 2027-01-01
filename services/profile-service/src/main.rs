@@ -160,6 +160,9 @@ pub fn serve(line: Line, theirs: impl FnOnce(&Places) -> Option<Theirs>) -> Resu
             {
                 tracing::warn!("{failure}");
             }
+            if let Err(failure) = doma_profile_service::flathub::add_links(&settling).await {
+                tracing::warn!("The links of apps from Flathub can't be added: {failure}");
+            }
         });
         tokio::spawn(firefox::stay(Arc::clone(&service)));
         tokio::spawn(arrivals::follow(Arc::clone(&service)));

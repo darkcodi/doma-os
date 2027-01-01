@@ -436,12 +436,7 @@ impl Downloads {
             .iter()
             .map(|name| format!("{name};"))
             .collect();
-        let links: String = found
-            .links
-            .iter()
-            .flatten()
-            .map(|name| format!("x-scheme-handler/{name};"))
-            .collect();
+        let links = entry::kinds(found.links.as_deref().unwrap_or_default());
         let icon = download.icon.as_deref().map(text).unwrap_or_default();
         let entry = desktop_file(
             &download.title,

@@ -31,7 +31,7 @@ put() { # ID COMMIT
     ln -sfn "$2" "$place/active"
     ln -sfn x86_64/stable "$dir/app/$1/current"
     : >"$place/$2/export/share/icons/hicolor/64x64/apps/$1.png"
-    printf '[Desktop Entry]\nName=The Painter\nCategories=Graphics;\nExec=/usr/bin/flatpak run --command=paint %s @@u %%U @@\n' "$1" \
+    printf '[Desktop Entry]\nName=The Painter\nCategories=Graphics;\nMimeType=x-scheme-handler/paint;x-scheme-handler/https;image/png;\nExec=/usr/bin/flatpak run --command=paint %s @@u %%U @@\n' "$1" \
         >"$place/$2/export/share/applications/$1.desktop"
 }
 

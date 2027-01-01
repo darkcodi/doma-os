@@ -130,6 +130,10 @@ async fn an_app_comes_with_its_version_and_goes_again() {
         "{text}"
     );
     assert!(
+        text.contains("\nMimeType=x-scheme-handler/paint;\n"),
+        "{text}"
+    );
+    assert!(
         text.contains(&format!("\"--command=paint\" \"{PAINT}\" %U\n")),
         "{text}"
     );
