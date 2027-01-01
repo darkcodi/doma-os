@@ -35,8 +35,9 @@ fn one_look_at_a_real_firefox() {
     }
     let now = [SETTINGS, BOOKMARKS].map(|name| computer.text(name));
     println!("changed {}, moved {}", before != now, looked.has_moved);
-    // One look is enough, whatever it had to do.
+    // One look is enough. Only a Firefox that Doma has just made is still a new one.
     if !is_open {
+        computer.look();
         computer.is_quiet();
     }
     assert_eq!(leftovers(&computer.root), Vec::<PathBuf>::new());
