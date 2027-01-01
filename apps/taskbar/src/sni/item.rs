@@ -80,6 +80,7 @@ pub async fn follow(
     let remote = Remote {
         connection,
         address,
+        program: tokio::sync::OnceCell::new(),
     };
     let mut leaves = remote.leaves().await?;
     let mut signals = remote.signals(ITEM, remote.address.path.as_str()).await?;
@@ -116,7 +117,6 @@ pub async fn follow(
                     }
                     match item.take() {
                         Some(old) => {
-                            new.preference = old.preference;
                             new.menu = old.menu;
                             new.only_menu |= old.only_menu;
                         }
@@ -209,6 +209,7 @@ async fn gone(leaves: &mut MessageStream) {
 struct Remote {
     connection: Connection,
     address: Address,
+    program: tokio::sync::OnceCell<Option<String>>,
 }
 
 impl Remote {
@@ -288,15 +289,15 @@ impl Remote {
         // Chromium numbers its icons. An address or a number changes with every start,
         // and the title often contains an unread count or the name of a document.
         let program = if name.is_empty() || counted_id(&id) {
-            self.program().await
+            self.program.get_or_init(|| self.program()).await.as_deref()
         } else {
             None
         };
         if name.is_empty() {
-            name = program.clone().unwrap_or_else(|| id.clone());
+            name = program.unwrap_or(&id).to_owned();
         }
         let preference = if counted_id(&id) {
-            program.as_deref().unwrap_or("Unknown")
+            program.unwrap_or("Unknown")
         } else {
             &id
         };
@@ -530,7 +531,9 @@ fn control_id(id: &str, name: &str) -> String {
 }
 
 fn counted_id(id: &str) -> bool {
-    id.starts_with("chrome_status_icon") || id.chars().all(|c| !c.is_alphabetic())
+    id.starts_with("chrome_status_icon")
+        || id.starts_with([':', '/'])
+        || id.chars().all(|c| !c.is_alphabetic())
 }
 
 #[cfg(test)]

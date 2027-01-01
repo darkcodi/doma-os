@@ -8,6 +8,7 @@ use doma_taskbar::installed::Places;
 use doma_taskbar::model::ItemUse;
 use doma_taskbar::model::tray::{Item, ItemStatus, Picture};
 use doma_taskbar::sni::{self, Request};
+use doma_taskbar::tray_icons;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -192,6 +193,83 @@ async fn wait_for_tray(connection: &Connection) {
     let name = zbus::names::BusName::try_from("org.kde.StatusNotifierWatcher").unwrap();
     while !bus.name_has_owner(name.clone()).await.unwrap() {
         futures_util::StreamExt::next(&mut changes).await;
+    }
+}
+
+#[tokio::test]
+async fn tray_icons_gets_independent_keys_without_bus_names_or_changing_titles() {
+    let bus = Bus::start();
+    let mut tray = Tray::start(&bus, vec![]).await;
+    let panel = bus.connect().await;
+    soon(wait_for_tray(&panel)).await;
+    let one = Running::start(&bus).await;
+    let two = Running::start(&bus).await;
+    register(&one.connection, ITEM_PATH).await;
+    tray.until(|items| items.len() == 1).await;
+    register(&two.connection, ITEM_PATH).await;
+    let items = tray.until(|items| items.len() == 2).await;
+    let rows = soon(tray_icons::apps(&panel)).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].name, "Example");
+    assert_eq!(rows[1].name, "Example (2)");
+    assert_eq!(rows[0].picture, items[0].picture);
+    assert_eq!(rows[0].key, "app.Example App");
+    assert_ne!(rows[0].key, rows[1].key);
+    one.connection.close().await.unwrap();
+    tray.until(|items| items.len() == 1).await;
+    *two.title.lock().unwrap() = "153 new messages".into();
+    let emitter = zbus::object_server::SignalEmitter::new(&two.connection, ITEM_PATH).unwrap();
+    App::new_title(&emitter).await.unwrap();
+    let items = tray
+        .until(|items| items[0].name == "153 new messages")
+        .await;
+    assert_eq!(items[0].preference, rows[1].key);
+    two.connection.close().await.unwrap();
+    tray.until(|items| items.is_empty()).await;
+    assert!(soon(tray_icons::apps(&panel)).await.unwrap().is_empty());
+    let again = Running::start(&bus).await;
+    register(&again.connection, ITEM_PATH).await;
+    let items = tray.until(|items| items.len() == 1).await;
+    assert_eq!(items[0].preference, rows[0].key);
+}
+
+#[tokio::test]
+async fn an_app_without_an_id_keeps_its_choice_when_the_title_and_address_change() {
+    struct Icon(String, String);
+
+    #[zbus::interface(name = "org.kde.StatusNotifierItem")]
+    impl Icon {
+        #[zbus(property)]
+        fn id(&self) -> &str {
+            &self.0
+        }
+        #[zbus(property)]
+        fn title(&self) -> &str {
+            &self.1
+        }
+    }
+
+    let bus = Bus::start();
+    let mut tray = Tray::start(&bus, vec![]).await;
+    let mut previous = None;
+    for (id, title) in [
+        ("", "Inbox (10)"),
+        ("chrome_status_icon_2", "Inbox (153)"),
+        (":1.4321/Item", "A document"),
+    ] {
+        let app = bus.connect().await;
+        app.object_server()
+            .at(ITEM_PATH, Icon(id.into(), title.into()))
+            .await
+            .unwrap();
+        soon(wait_for_tray(&app)).await;
+        register(&app, ITEM_PATH).await;
+        let items = tray.until(|items| items.len() == 1).await;
+        let key = &items[0].preference;
+        assert!(key.starts_with("app.") && !key.contains(title) && !key.contains(':'));
+        assert_eq!(previous.get_or_insert_with(|| key.clone()), key);
+        app.close().await.unwrap();
+        tray.until(|items| items.is_empty()).await;
     }
 }
 

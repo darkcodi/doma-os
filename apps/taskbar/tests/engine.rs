@@ -19,7 +19,7 @@ use doma_taskbar::engine::{self, System};
 use doma_taskbar::installed::Places;
 use doma_taskbar::model::changes::Changes;
 use doma_taskbar::model::menu::Menu;
-use doma_taskbar::model::tray::{Night, Wish};
+use doma_taskbar::model::tray::{Night, Place, Wish};
 use doma_taskbar::model::{Act, How, News, Order, Sent, Taskbar};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -114,6 +114,7 @@ impl Running {
 struct Profile {
     status: Arc<Mutex<Status>>,
     night: Arc<Mutex<bool>>,
+    bell: Arc<Mutex<Place>>,
     /// Every call, as it came.
     calls: Arc<Mutex<Vec<String>>>,
     at_risk: Arc<Mutex<Vec<String>>>,
@@ -134,7 +135,12 @@ impl Profile {
     }
     fn setup(&self) -> String {
         let on = *self.night.lock().unwrap();
-        format!(r#"{{"schema":1,"name":"x","build":"1.0","night-light":{{"on":{on}}}}}"#)
+        let bell = *self.bell.lock().unwrap();
+        serde_json::json!({
+            "schema": 1, "name": "x", "build": "1.0", "night-light": { "on": on },
+            "tray-icons": { "taskbar.missed": bell }
+        })
+        .to_string()
     }
     fn apply(&self, changes: String) -> Result<String, doma_bus::Error> {
         self.calls.lock().unwrap().push(changes);
@@ -340,6 +346,34 @@ async fn without_any_service_there_is_still_a_clock() {
         }
     })
     .await;
+}
+
+#[tokio::test]
+async fn the_tray_follows_the_profile_at_start_and_after_a_change() {
+    let bus = Bus::start();
+    let profile = Profile::default();
+    *profile.bell.lock().unwrap() = Place::Hidden;
+    let connection = profile.serve(&bus).await;
+    let mut running = Running::start(Some(&bus)).await;
+    let bell = |bar: &Taskbar| {
+        let sign = bar
+            .signs()
+            .into_iter()
+            .find(|sign| sign.id == "taskbar.missed")
+            .unwrap();
+        bar.sign_place(&sign)
+    };
+    running.until(|bar| bell(bar) == Place::Hidden).await;
+    for (key, place) in [
+        ("tray-icons.taskbar.missed", Place::Arrow),
+        ("tray-icons", Place::Tray),
+    ] {
+        *profile.bell.lock().unwrap() = place;
+        Profile::changed(&emitter(&connection), vec![key.into()])
+            .await
+            .unwrap();
+        running.until(|bar| bell(bar) == place).await;
+    }
 }
 
 #[tokio::test]

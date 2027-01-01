@@ -5,6 +5,7 @@
 //! The taskbar owns the name with which apps announce their icons. Each icon then has a task of its own, so that an app that
 //! doesn't answer holds up nothing else. Between two signals, nothing here wakes up.
 
+mod inventory;
 mod item;
 mod menu;
 mod picture;
@@ -80,6 +81,11 @@ pub async fn run(
         addresses: addresses.clone(),
     };
     connection.object_server().at(watcher::PATH, served).await?;
+    let (inventory, mut requests_for_icons) = inventory::channel();
+    connection
+        .object_server()
+        .at(watcher::PATH, inventory)
+        .await?;
     let mut shown: Vec<Shown> = Vec::new();
     for address in before.iter().filter_map(|key| Address::parse(key)) {
         add(&connection, &places, address, &mut shown, &news);
@@ -112,7 +118,8 @@ pub async fn run(
             Some((key, fate)) = heard.recv() => {
                 let Some(at) = shown.iter().position(|other| other.key == key) else { continue };
                 match fate {
-                    Fate::Shown(item) => {
+                    Fate::Shown(mut item) => {
+                        inventory::keep_key(&mut item, &shown, at);
                         if shown[at].item.as_ref() == Some(&*item) {
                             continue;
                         }
@@ -126,6 +133,9 @@ pub async fn run(
                     }
                 }
                 tell(shown.iter().filter_map(|shown| shown.item.clone()).collect());
+            }
+            Some(answer) = requests_for_icons.recv() => {
+                let _ = answer.send(inventory::collect(&shown));
             }
             Some(request) = requests.recv() => {
                 match shown.iter().find(|shown| shown.key == request.key) {
