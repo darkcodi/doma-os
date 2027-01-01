@@ -347,6 +347,26 @@ fn without_a_listener_nothing_starts() {
     );
 }
 
+#[test]
+fn a_read_belongs_only_to_the_program_that_is_still_waiting() {
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child.arg("--list");
+    let (child, listener) = bubble::start(child);
+    let listener = doma_room::programs::listener::Listener::new(listener);
+    let held = listener.next().unwrap().unwrap();
+    assert_eq!(listener.inspect(held.id, || held.pid), Some(held.pid));
+    let stale = listener.inspect(held.id, || {
+        listener.answer(held.id, None);
+        held.pid
+    });
+    assert_eq!(stale, None);
+    assert_eq!(
+        listener.inspect(held.id, || panic!("read after release")),
+        None::<()>
+    );
+    assert!(child.join().unwrap().output().unwrap().status.success());
+}
+
 /// The thread ends with the room, and so do the files that it has open.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_thread_ends_with_the_room() {
