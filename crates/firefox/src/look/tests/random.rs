@@ -244,7 +244,7 @@ impl Owner {
         self.looks();
         self.desk.edit(changes);
         let text = self.desk.settings.clone().unwrap_or_default();
-        if is_trusted || self.desk.memory.knows(&checksum(&text)) {
+        if is_trusted || self.desk.memory.settings_texts.knows(&checksum(&text)) {
             self.desk.trusts();
             self.trusts_all();
             self.trusts_bookmarks();
@@ -281,13 +281,13 @@ impl Owner {
         if !self.has_waiting || self.visit.is_some() {
             return;
         }
-        let is_known = |text: &Option<String>| {
+        let is_known = |texts: &crate::look::Texts, text: &Option<String>| {
             let text = text.clone().unwrap_or_default();
-            self.desk.memory.knows(&checksum(&text))
+            texts.knows(&checksum(&text))
         };
         let (settings, bookmarks) = (
-            is_known(&self.desk.settings),
-            is_known(&self.desk.bookmarks),
+            is_known(&self.desk.memory.settings_texts, &self.desk.settings),
+            is_known(&self.desk.memory.bookmark_texts, &self.desk.bookmarks),
         );
         if settings {
             self.trusts_all();
@@ -354,7 +354,7 @@ impl Owner {
             false => self.desk.return_to_today(),
         }
         let text = self.desk.settings.clone().unwrap_or_default();
-        let is_known = self.desk.memory.knows(&checksum(&text));
+        let is_known = self.desk.memory.settings_texts.knows(&checksum(&text));
         if !keeps && is_known && !is_silent(&self.desk.settings) {
             // The owner has looked at a version with something in it that waited for an answer.
             let file = self.desk.file();
@@ -440,7 +440,7 @@ impl Owner {
             }
         });
         let text = self.desk.bookmarks.clone().unwrap_or_default();
-        if is_trusted || self.desk.memory.knows(&checksum(&text)) {
+        if is_trusted || self.desk.memory.bookmark_texts.knows(&checksum(&text)) {
             self.desk.trusts();
             self.trusts_all();
             self.trusts_bookmarks();

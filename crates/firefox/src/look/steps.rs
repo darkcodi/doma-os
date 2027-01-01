@@ -111,7 +111,8 @@ fn end(memory: &Memory, now: &FirefoxNow, is_done: bool) -> Memory {
     seen.settings = Some(have);
     if is_done {
         if plan.ends_import {
-            seen.import = None;
+            // What an import has erased and never brought back was deleted by nobody, and a part of it is only in this tree.
+            seen.import = seen.import.take().filter(|import| import.has_erased());
         }
         // Doma has given out numbers of containers, and new extensions are on their way.
         seen.facts.last_container = now.facts.last_container.or(seen.facts.last_container);
@@ -120,6 +121,10 @@ fn end(memory: &Memory, now: &FirefoxNow, is_done: bool) -> Memory {
     } else if start == now.start {
         // None of the files got to its place, so this is still the one that Firefox takes.
         seen.import = import;
+    } else if plan.bookmarks.is_some()
+        && let Some(import) = &mut seen.import
+    {
+        import.is_unsure = true;
     }
     memory
 }

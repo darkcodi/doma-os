@@ -5,6 +5,7 @@ mod random;
 
 use super::*;
 use crate::bookmarks::tests::{folder, mark};
+use crate::value::ExtensionKind;
 use crate::{
     Container, Engine, Item, OwnEngine, Part, Permission, Root, Row, Rule, limits, list, tidy,
 };
@@ -67,11 +68,11 @@ fn known() -> Desk {
 
 #[test]
 fn a_text_is_known_until_many_others_were_there() {
-    let mut memory = Memory::default();
+    let mut memory = Texts::default();
     memory.learn(checksum("first"));
     memory.learn(checksum("second"));
     memory.learn(checksum("first"));
-    assert_eq!(memory.texts.len(), 2);
+    assert_eq!(memory.0.len(), 2);
     for at in 0..TEXTS - 1 {
         memory.learn(checksum(at.to_string()));
     }
@@ -535,11 +536,11 @@ mod questions {
         desk.settings.as_mut().unwrap().push_str("[later]\nx = 1\n");
         desk.look();
         let text = desk.settings.clone().unwrap();
-        assert!(!desk.memory.knows(&checksum(&text)));
+        assert!(!desk.memory.settings_texts.knows(&checksum(&text)));
         desk.firefox.click(density(), number(0));
         desk.look();
         let text = desk.settings.clone().unwrap();
-        assert!(text.contains("[later]") && !desk.memory.knows(&checksum(&text)));
+        assert!(text.contains("[later]") && !desk.memory.settings_texts.knows(&checksum(&text)));
         desk.assert_quiet();
     }
 
@@ -1356,9 +1357,9 @@ mod visits {
         desk.firefox.click(blocker(), None);
         desk.look();
         // Whoever it was has not clicked in Doma, so nobody has learned the text now.
-        let learned = desk.memory.texts.clone();
+        let learned = desk.memory.settings_texts.clone();
         desk.visit(monday);
-        desk.memory.texts = learned;
+        desk.memory.settings_texts = learned;
         desk.look();
         assert_eq!(desk.question, None);
         desk.restart();
@@ -1373,9 +1374,9 @@ mod visits {
         let mut desk = known();
         let mut text = desk.settings.clone().unwrap();
         text.push_str("[site.\"https://evil.example\"]\ncamera = \"allow\"\n");
-        let learned = desk.memory.texts.clone();
+        let learned = desk.memory.settings_texts.clone();
         desk.visit(Some(text.clone()));
-        desk.memory.texts = learned;
+        desk.memory.settings_texts = learned;
         desk.look();
         assert!(desk.question.is_some());
         desk.answer(Answer::No);
@@ -1579,6 +1580,82 @@ mod bookmarks {
         desk.restart();
         assert_eq!(desk.firefox.tree().marks().len(), 28);
         desk.assert_quiet();
+    }
+
+    /// The next round waits, and somebody looks, or kills Firefox before it begins. Firefox has erased nothing since, but it still has only a half.
+    #[test]
+    fn a_half_stays_one_over_all_rounds() {
+        for pieces in 0..4 {
+            for how in [Start::Quit(pieces), Start::Killed(pieces)] {
+                let mut desk = many();
+                let router = mark("Router", "https://me:secret@192.168.1.1/");
+                desk.firefox.tree().toolbar.push(router);
+                desk.look();
+                desk.edit_bookmarks(|tree| _ = tree.menu.remove(0));
+                desk.trusts();
+                desk.look();
+                desk.firefox.start_with(how);
+                for _ in 0..3 {
+                    desk.look();
+                    desk.look();
+                    assert!(desk.seen().import.as_ref().unwrap().has_erased());
+                    desk.firefox.start_with(Start::TooSoon);
+                    assert_eq!(desk.file_tree().marks().len(), 29, "{how:?}");
+                }
+                desk.look();
+                desk.firefox.start_with(how);
+                desk.look();
+                assert_eq!(desk.file_tree().marks().len(), 29, "{how:?}");
+                desk.restart();
+                assert_eq!(desk.firefox.tree().marks().len(), 30, "{how:?}");
+                desk.assert_quiet();
+            }
+        }
+    }
+
+    /// Something else is in the way for a while. What only the file of the import has isn't forgotten with that.
+    #[test]
+    fn a_half_that_has_to_wait_is_still_one() {
+        let mut desk = many();
+        let router = mark("Router", "https://me:secret@192.168.1.1/");
+        desk.firefox.tree().toolbar.push(router);
+        desk.look();
+        desk.edit_bookmarks(|tree| _ = tree.menu.remove(0));
+        desk.trusts();
+        desk.look();
+        desk.firefox.start_with(Start::Killed(0));
+        desk.firefox.facts.sync.bookmarks = true;
+        desk.look();
+        assert!(!desk.firefox.bookmarks.as_ref().unwrap().import_waits);
+        desk.look();
+        desk.firefox.facts.sync.bookmarks = false;
+        desk.look();
+        desk.restart();
+        assert_eq!(desk.file_tree().marks().len(), 29);
+        assert!(titles(desk.firefox.tree()).contains(&"Router".into()));
+        desk.assert_quiet();
+    }
+
+    /// Doma stops while it writes another import, and Firefox starts before anybody has looked. Both files have the same last piece.
+    #[test]
+    fn nobody_knows_which_of_two_files_firefox_took() {
+        for steps in 0..9 {
+            let mut desk = many();
+            desk.edit_bookmarks(|tree| tree.menu.truncate(5));
+            desk.trusts();
+            desk.look();
+            desk.edit_bookmarks(|tree| tree.toolbar.insert(0, named("New")));
+            desk.trusts();
+            desk.look_until(steps);
+            desk.firefox.start();
+            desk.firefox.quit();
+            desk.look();
+            desk.restart();
+            desk.restart();
+            assert_eq!(desk.file_tree().marks().len(), 26, "stopped after {steps}");
+            assert!(desk.has_the_same_bookmarks(), "stopped after {steps}");
+            desk.assert_quiet();
+        }
     }
 
     /// The half of it was deleted by mistake and is discarded, but Firefox still had the file and imported the half.
@@ -1920,4 +1997,178 @@ fn the_tests_use_values_that_count() {
     tidy(&mut desk.firefox.settings);
     assert_eq!(desk.firefox.settings, before);
     assert_eq!(Root::ALL.len(), 3);
+}
+
+/// What two reviewers have found: ways to get something into Firefox that the owner hasn't agreed to, or that no question has shown.
+mod around_the_question {
+    use super::*;
+
+    fn lines(desk: &Desk) -> Vec<String> {
+        let question = desk.question.as_ref().expect("somebody asks");
+        question.lines(&desk.memory, &|_| None)
+    }
+
+    #[test]
+    fn a_text_of_one_file_is_none_of_the_other() {
+        let mut desk = known();
+        desk.settings = desk.bookmarks.clone();
+        desk.look();
+        assert!(!lines(&desk).is_empty());
+        assert!(desk.plans.iter().all(|plan| plan.park.is_empty()));
+
+        let mut desk = known();
+        desk.bookmarks = desk.settings.clone();
+        desk.look();
+        assert!(!lines(&desk).is_empty());
+        desk.restart();
+        assert_eq!(titles(desk.firefox.tree()), ["A", "B", "C"]);
+    }
+
+    /// An older Doma had both files in one list.
+    #[test]
+    fn a_memory_with_one_list_can_be_read() {
+        let mut desk = known();
+        let mut json = serde_json::to_value(&desk.memory).unwrap();
+        let all = json.as_object_mut().unwrap();
+        let mut texts = all.remove("settings-texts").unwrap();
+        let more = all.remove("bookmark-texts").unwrap();
+        let list = texts.as_array_mut().unwrap();
+        list.extend(more.as_array().unwrap().iter().cloned());
+        all.insert("texts".into(), texts);
+        desk.memory = serde_json::from_value(json).unwrap();
+        let (settings, bookmarks) = (desk.settings.clone(), desk.bookmarks.clone());
+        let decision = desk.look();
+        assert_eq!((decision.question, decision.plan), (None, None));
+        let knows = |texts: &Texts, text: Option<String>| texts.knows(&checksum(text.unwrap()));
+        assert!(knows(&desk.memory.settings_texts, settings.clone()));
+        assert!(knows(&desk.memory.bookmark_texts, bookmarks.clone()));
+        // And nothing of the old list counts for the other file.
+        assert!(!knows(&desk.memory.settings_texts, bookmarks));
+        assert!(!knows(&desk.memory.bookmark_texts, settings));
+    }
+
+    #[test]
+    fn what_waits_still_waits_in_an_earlier_version() {
+        let mut desk = known();
+        let before = desk.settings.clone().unwrap();
+        desk.edit(&[(site(7), Some(Value::Site(Rule::Allow)))]);
+        desk.look();
+        desk.answer(Answer::Nobody);
+        // Somebody has committed the line without an answer.
+        let now = desk.settings.clone().unwrap();
+        let version = now.replace(
+            "\"browser.startup.page\" = 3",
+            "\"browser.startup.page\" = 1",
+        );
+        assert_ne!(version, now);
+        desk.memory.goes_to(&now, &version);
+        let texts = &desk.memory.settings_texts;
+        assert!(!texts.knows(&checksum(&version)));
+        // One without it needs no question.
+        let other = before.replace(
+            "\"browser.startup.page\" = 3",
+            "\"browser.startup.page\" = 0",
+        );
+        desk.memory.goes_to(&now, &other);
+        assert!(desk.memory.settings_texts.knows(&checksum(&other)));
+    }
+
+    /// A file can call a blocker a theme, and a theme goes without a question.
+    #[test]
+    fn only_firefox_says_what_an_extension_is() {
+        for kind in [
+            ExtensionKind::Theme,
+            ExtensionKind::Dictionary,
+            ExtensionKind::Language,
+        ] {
+            for private in [false, true] {
+                let mut desk = used();
+                let with = |kind, private_windows| {
+                    let Value::Extension(one) = extension("Blocker") else {
+                        unreachable!()
+                    };
+                    Some(Value::Extension(Extension {
+                        kind,
+                        private_windows,
+                        ..one
+                    }))
+                };
+                desk.firefox
+                    .click(blocker(), with(ExtensionKind::Extension, private));
+                desk.look();
+                desk.commit();
+                // With less than before, so that it isn't asked about either.
+                desk.edit(&[(blocker(), with(kind, false))]);
+                desk.look();
+                assert_eq!(desk.question, None);
+                desk.edit(&[(blocker(), None)]);
+                desk.look();
+                assert!(!lines(&desk).is_empty(), "{kind:?} {private}");
+                assert!(desk.plans.iter().all(|plan| plan.park.is_empty()));
+            }
+        }
+    }
+
+    #[test]
+    fn bookmarks_that_nobody_has_seen_get_a_line_for_each_new_one() {
+        let mut desk = used();
+        desk.firefox.is_running = true;
+        let unread = desk.firefox.bookmarks.take();
+        desk.look();
+        desk.edit_bookmarks(|tree| tree.toolbar.push(mark("Bank", "https://bonk.example/")));
+        desk.look();
+        assert_eq!(
+            lines(&desk),
+            ["Bookmarks: 1 added", "Bookmark “Bank” added: bonk.example"]
+        );
+        desk.firefox.bookmarks = unread;
+    }
+
+    #[test]
+    fn a_forgotten_firefox_gets_no_right_back() {
+        let mut desk = known();
+        desk.firefox.click(site(0), None);
+        let mut off = extension("B");
+        if let Value::Extension(one) = &mut off {
+            one.enabled = false;
+        }
+        let b = Key::Extension("b@b".into());
+        desk.firefox.click(b.clone(), off.clone());
+        desk.memory.forget_firefox();
+        let decision = desk.look();
+        assert_eq!(
+            (decision.plan, decision.commits_itself.settings),
+            (None, false)
+        );
+        desk.restart();
+        desk.assert_everywhere(&site(0), None);
+        desk.assert_everywhere(&b, Some(&off));
+        assert_eq!(desk.seen().forgotten, None);
+        desk.assert_quiet();
+    }
+
+    /// Six of ten are many, and one more isn't.
+    #[test]
+    fn every_question_has_a_line() {
+        let mut desk = used();
+        for at in 0..10 {
+            desk.firefox.click(site(at), Value::Site(Rule::Allow));
+        }
+        desk.look();
+        desk.commit();
+        let gone = |to| (0..to).map(|at| (site(at), None)).collect::<Vec<_>>();
+        let before = desk.settings.clone();
+        desk.edit(&gone(6));
+        desk.look();
+        assert_eq!(lines(&desk).len(), 1);
+        desk.answer(Answer::No);
+        assert_eq!(
+            desk.file().len(),
+            crate::read(&before.unwrap()).unwrap().known.settings.len()
+        );
+        desk.edit(&gone(7));
+        desk.look();
+        assert_eq!(desk.question, None);
+        assert!(desk.plans.is_empty());
+    }
 }

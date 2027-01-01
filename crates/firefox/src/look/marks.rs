@@ -84,6 +84,13 @@ fn compare(seen: &mut Seen, now: &BookmarksNow) -> There {
     };
     if !import.is_whole {
         there.progress = progress(now, import);
+        if import.is_unsure && there.progress == Progress::Whole {
+            // Firefox can have taken the file before this one, which can have had the same last piece.
+            let both = merge(&Tree::default(), &import.tree, &now.tree);
+            if both.marks().len() != now.tree.marks().len() {
+                there.progress = Progress::Unfinished;
+            }
+        }
         if there.progress == Progress::Whole {
             import.is_whole = true;
             there.was = Some(view(&import.tree).0);
@@ -143,7 +150,7 @@ pub(super) fn settle(
     let mut is_wish = false;
     if let FileNow::Says { checksum, .. } = &sight.bookmarks {
         is_wish = !file.is_like(&agreed);
-        if is_wish && memory.knows(checksum) {
+        if is_wish && memory.bookmark_texts.knows(checksum) {
             agreed = file.clone();
         } else if is_wish {
             pending = Some(file.clone());
@@ -194,9 +201,9 @@ pub(super) fn settle(
     if let FileNow::Says { checksum, .. } = &sight.bookmarks
         && is_whole
         && (had_nothing || pending.is_none() && marked.tree.is_none())
-        && !memory.knows(checksum)
+        && !memory.bookmark_texts.knows(checksum)
     {
-        memory.learn(checksum.clone());
+        memory.bookmark_texts.learn(checksum.clone());
     }
     let is_quiet = is_first || is_much || back.is_some();
     marked.commits_itself = marked.tree.is_some() && is_in_a_version && !is_quiet;
@@ -291,8 +298,8 @@ fn wish(
 
 /// A tree that is about to be written.
 pub(super) fn begin(seen: &mut Seen, now: Option<&BookmarksNow>, tree: &Tree) {
-    let rounds = seen.import.as_ref().filter(|import| !import.is_whole);
-    let rounds = rounds.map_or(0, |import| import.rounds);
+    let before = seen.import.take().filter(|import| !import.is_whole);
+    let rounds = before.as_ref().map_or(0, |import| import.rounds);
     seen.import = Some(Import {
         tree: tree.clone(),
         // A new Firefox has no such date.
@@ -300,6 +307,7 @@ pub(super) fn begin(seen: &mut Seen, now: Option<&BookmarksNow>, tree: &Tree) {
             .filter(|now| now.made != 0)
             .map(|now| now.mobile_changed),
         rounds: rounds + 1,
+        is_half: before.is_some_and(|import| import.has_erased()),
         ..Import::default()
     });
 }

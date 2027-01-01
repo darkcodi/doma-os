@@ -421,6 +421,10 @@ impl Desk {
             self.version[1] = self.bookmarks.clone();
         }
         self.question = decision.question.clone();
+        if let Some(question) = &self.question {
+            let lines = question.lines(&self.memory, &|_| None);
+            assert!(!lines.is_empty(), "a question without a line: {question:?}");
+        }
         self.says = decision.says.clone();
         if let Some(plan) = &decision.plan
             && !self.firefox.is_running
@@ -504,8 +508,11 @@ impl Desk {
 
     /// Somebody whom Doma trusts has put this text there.
     pub fn trusts(&mut self) {
-        for text in [&self.settings, &self.bookmarks].into_iter().flatten() {
-            self.memory.learn(checksum(text));
+        if let Some(text) = &self.settings {
+            self.memory.settings_texts.learn(checksum(text));
+        }
+        if let Some(text) = &self.bookmarks {
+            self.memory.bookmark_texts.learn(checksum(text));
         }
     }
 
@@ -523,7 +530,7 @@ impl Desk {
         let today = std::mem::replace(&mut self.settings, text);
         self.today.get_or_insert(today);
         if let Some(text) = &self.settings {
-            self.memory.learn(checksum(text));
+            self.memory.settings_texts.learn(checksum(text));
         }
     }
 

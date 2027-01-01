@@ -20,9 +20,9 @@
 //!
 //! What the service does beside that:
 //!
-//! - It [learns](Memory::learn) a text before it puts it in its place, if the owner has clicked in a window of Doma: **Get changes**, **Discard**, or
-//!   an earlier version. For anybody else, it learns nothing. **It never learns today's text at the end of a visit,** because something in there can
-//!   still wait for an answer. Whatever counted before is known anyway.
+//! - **A click agrees only to what it has changed,** because another line in the same file can still wait for an answer. After **Discard** and **Get
+//!   changes** in a window of Doma, that is an [`Answer::Yes`] to a [`Question`] with the difference. Before the owner goes to an earlier version, it
+//!   is [`Memory::goes_to`]. If anybody else did it, or at the end of a visit, the memory hears nothing of it: whatever counted before is known anyway.
 //! - **Discard** of a file that no version has yet takes the file away and turns its switch off. A missing file alone would say nothing. Both are one
 //!   step in `crates/history`, so no look can come in between.
 //! - A switch that the owner turns on in a window of Doma goes into [`Memory::switches`], too. Otherwise a look asks about it.
@@ -85,9 +85,12 @@ pub struct Memory {
     pub last_container: u32,
     /// `A` for `firefox-bookmarks.toml`. `None`: there were never any.
     pub agreed_bookmarks: Option<Tree>,
-    /// [Checksums](checksum) of texts that Doma has written or that the owner has agreed to on this computer, the newest last. Such a text counts
-    /// without a question.
-    pub texts: VecDeque<String>,
+    /// Each `firefox.toml` that needs no question. An older Doma had both files in one list, `texts`. Nobody reads that one any more, and the file that
+    /// is there is known again after one look.
+    pub settings_texts: Texts,
+    /// Each `firefox-bookmarks.toml` that needs none. **Never the two together:** each file can be read as the other one and says something else then,
+    /// such as that every bookmark is gone.
+    pub bookmark_texts: Texts,
     /// What the owner has said no to. The same wish isn't asked about again before the next sign-in.
     pub refused: Option<Refused>,
     /// The switches at the last look.
@@ -101,25 +104,55 @@ pub struct Memory {
 }
 
 impl Memory {
-    /// Whether a text needs no question.
-    pub fn knows(&self, checksum: &str) -> bool {
-        self.texts.iter().any(|known| known == checksum)
-    }
-
-    /// Doma has written this text, the owner has agreed to it, or somebody whom Doma trusts has put it there.
-    pub fn learn(&mut self, checksum: String) {
-        self.texts.retain(|known| *known != checksum);
-        self.texts.push_back(checksum);
-        while self.texts.len() > TEXTS {
-            self.texts.pop_front();
+    /// The owner goes from the `firefox.toml` that is there `now` to this one of an earlier version, and has seen what that changes. So it counts without
+    /// a question, unless a line in it is one that waits for an answer now: the owner hasn't seen that one as a change.
+    pub fn goes_to(&mut self, now: &str, text: &str) {
+        // With a line that this Doma doesn't know, a newer one could find something in there that nobody has seen.
+        let Some(new) = crate::read(text).ok().filter(|new| new.is_whole) else {
+            return;
+        };
+        let is_same = |(key, wish): (&Key, &Option<Value>)| {
+            crate::value::is_like(new.known.settings.get(key), wish.as_ref())
+        };
+        let waits = || {
+            crate::read(now).map_or(true, |now| {
+                let open = crate::changes(&self.agreed, &now.known.settings);
+                open.iter().any(is_same)
+            })
+        };
+        if crate::is_silent(now) || self.settings_texts.knows(&checksum(now)) || !waits() {
+            self.settings_texts.learn(checksum(text));
         }
     }
 
     /// Nobody knows any more what any Firefox had. The next look is a first contact, and takes nothing out of it.
+    ///
+    /// The number that says so is in an open file. So the profile gives no right back that somebody has just taken away in Firefox.
     pub fn forget_firefox(&mut self) {
         for seen in self.seen.values_mut() {
-            seen.settings = None;
+            seen.forgotten = seen.settings.take().or(seen.forgotten.take());
             seen.bookmarks = None;
+        }
+    }
+}
+
+/// [Checksums](checksum) of texts that Doma has written or that the owner has agreed to on this computer, the newest last. Everything in such a text
+/// counts without a question.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Texts(VecDeque<String>);
+
+impl Texts {
+    /// Whether a text needs no question.
+    pub fn knows(&self, checksum: &str) -> bool {
+        self.0.iter().any(|known| known == checksum)
+    }
+
+    /// Only if nothing in it waits for an answer.
+    pub fn learn(&mut self, checksum: String) {
+        self.0.retain(|known| *known != checksum);
+        self.0.push_back(checksum);
+        while self.0.len() > TEXTS {
+            self.0.pop_front();
         }
     }
 }
@@ -180,6 +213,8 @@ pub struct Seen {
     pub settings: Option<Settings>,
     /// What couldn't be read at any look so far, or has begun anew: there is no `C` for it. Its first contact is still to come.
     pub unseen: Unknown,
+    /// `C` from before [nobody knew any more](Memory::forget_firefox), until the first contact is over.
+    pub forgotten: Option<Settings>,
     /// `C` for bookmarks, [as the profile has them](Tree::for_profile).
     pub bookmarks: Option<Tree>,
     /// When its bookmark database was made. If it is another one, Firefox has restored a backup, and there is no `C` for bookmarks.
@@ -261,6 +296,11 @@ pub struct Import {
     /// [`BookmarksNow::mobile_changed`] when somebody has found half of it. While it is the same, that half is what Firefox had at the last look,
     /// and a person can delete something in there.
     pub half: Option<i64>,
+    /// An import before this one has erased something and never got to its end. So Firefox has only a part of everything, whatever this one does, until
+    /// its last piece was seen.
+    pub is_half: bool,
+    /// Firefox was opened while Doma put this file in the place of another one, so nobody knows which of the two it took.
+    pub is_unsure: bool,
 }
 
 /// A visit to an earlier version. During it, nothing is written into the profile.

@@ -133,6 +133,7 @@ impl State {
         }
         let before = known.files.replace(files);
         let is_new = known.says != says
+            || looked.has_moved
             || looked.changed != Which::default()
             || before.is_some_and(|before| before != files);
         // The memory knows these by now, until Firefox was open once more. Then it is time to try again, whoever looks first.
@@ -354,7 +355,7 @@ pub fn clicked(writer: &Writer, moved: &Moved) {
     };
     let known = match is_blank(&moved.from.bookmarks) {
         true => Ok(true),
-        false => firefox.knows(&moved.from.bookmarks),
+        false => firefox.knows_bookmarks(&moved.from.bookmarks),
     };
     let question = agreed(moved, known.unwrap_or(false));
     if question == Question::default() {
@@ -401,10 +402,9 @@ pub fn goes_to(service: &Service, version: &str) -> Result<()> {
     let _writer = service.write()?;
     let texts = service.repository()?.firefox_on_a_visit(version)?;
     let text = texts.map(|texts| texts.settings);
-    // With a line that this Doma doesn't know, a newer one could find something in there that nobody has seen.
-    match text.filter(|text| read(text).is_ok_and(|read| read.is_whole)) {
-        Some(text) => firefox.learns(&[text.as_bytes()]),
-        None => Ok(()),
+    match (text, folder(service)) {
+        (Some(text), Some(folder)) => firefox.goes_to(&Root::open(&folder)?, &text),
+        _ => Ok(()),
     }
 }
 

@@ -114,6 +114,8 @@ pub struct Looked {
     pub changed: Which,
     /// And this is a click, so it goes into a version by itself.
     pub commits_itself: Which,
+    /// Doma has written into Firefox, or somebody has answered. So whoever shows what waits has to look again.
+    pub has_moved: bool,
     /// Somebody has to ask the owner, and to come back with [`Firefox::answer`].
     pub question: Option<Question>,
     /// Extensions that have to be fetched. They get into Firefox at its next end, or right away if it is closed.
@@ -323,12 +325,12 @@ impl Firefox {
         Some(around.join(firefox::File::Profiles.name()))
     }
 
-    /// Whether this text of the profile counts as a whole, so that nothing in it waits for an answer.
-    pub(super) fn knows(&self, text: &str) -> Result<bool> {
+    /// Whether this `firefox-bookmarks.toml` counts as a whole, so that nothing in it waits for an answer.
+    pub(super) fn knows_bookmarks(&self, text: &str) -> Result<bool> {
         let _turn = locked(&self.turn);
         let home = Folder::home(&self.home).map_err(Failure::io(&self.home))?;
         let memory = Keeper::open(&home, &self.places)?;
-        Ok(memory.is_some_and(|(_, memory)| memory.knows(&checksum(text))))
+        Ok(memory.is_some_and(|(_, memory)| memory.bookmark_texts.knows(&checksum(text))))
     }
 
     /// Nobody has written a setting since the last look.
@@ -360,7 +362,7 @@ impl Firefox {
         }
     }
 
-    fn remember(&self, change: impl FnOnce(&mut Memory)) -> Result<()> {
+    pub(super) fn remember(&self, change: impl FnOnce(&mut Memory)) -> Result<()> {
         let _turn = locked(&self.turn);
         let home = Folder::home(&self.home).map_err(Failure::io(&self.home))?;
         let Some((mut keeper, mut memory)) = Keeper::open(&home, &self.places)? else {
@@ -370,14 +372,14 @@ impl Firefox {
         keeper.save(&memory)
     }
 
-    /// These texts count as a whole and without a question, because the owner has agreed to go to the version that they are from. Call this before they
-    /// are in their place, with the very bytes: what is there a moment later can be from somebody else. Not for a text in which something can still
-    /// wait for an answer, such as today's at the end of a visit, or the one after **Discard** and **Get changes**: there, [`Firefox::answer`] is for
-    /// what the click has changed.
-    pub fn learns(&self, texts: &[&[u8]]) -> Result<()> {
+    /// The owner has agreed to go to the version with this text. Call it before the text is in its place, with the very bytes: what is there a moment
+    /// later can be from somebody else. See [`Memory::goes_to`].
+    pub fn goes_to(&self, folder: &Root, text: &str) -> Result<()> {
+        let profile = Folder::of(folder).map_err(Failure::io(folder.path()))?;
+        let now = Text::read(&profile, SETTINGS, limits::SETTINGS_FILE)?;
         self.remember(|memory| {
-            for text in texts {
-                memory.learn(checksum(text));
+            if now.broken.is_none() {
+                memory.goes_to(&now.text, text);
             }
         })
     }
@@ -455,6 +457,7 @@ impl One<'_> {
             memory.firefox = Some(target.chosen.clone());
         }
         let sight = self.sight(&settings, &bookmarks, now, &mut says)?;
+        self.looked.has_moved |= answer.is_some();
         let mut decision = match answer {
             Some((question, answer)) => answered(&memory, &sight, question, answer),
             None => look(&memory, &sight),
@@ -481,6 +484,8 @@ impl One<'_> {
             return Ok(false);
         }
         self.may_be_waited_for();
+        let is_closed = now.as_ref().is_some_and(|now| !now.is_running);
+        let writes = decision.plan.is_some() && is_closed;
         let done = match (goal, now, decision.plan) {
             (Goal::Here(target), Some(now), Some(plan)) if !now.is_running => {
                 self.step(&target, &now, &plan, &mut says)?
@@ -494,6 +499,7 @@ impl One<'_> {
             }
             _ => true,
         };
+        self.looked.has_moved |= writes;
         self.looked.says = says;
         Ok(done)
     }

@@ -160,7 +160,8 @@ fn decide(memory: &Memory, sight: &Sight, back: &Refused) -> Decision {
     }
     let first = Memory {
         version: then.version,
-        texts: then.texts.clone(),
+        settings_texts: then.settings_texts.clone(),
+        bookmark_texts: then.bookmark_texts.clone(),
         refused: then.refused.clone(),
         switches: then.switches,
         ..old.clone()
@@ -206,16 +207,16 @@ impl Decision {
     /// Call this with the checksum of the new `firefox.toml` before anything is saved.
     pub fn wrote_settings(&mut self, checksum: &str) {
         if self.is_agreed.settings {
-            self.first.learn(checksum.into());
-            self.then.learn(checksum.into());
+            self.first.settings_texts.learn(checksum.into());
+            self.then.settings_texts.learn(checksum.into());
         }
     }
 
     /// The same for `firefox-bookmarks.toml`.
     pub fn wrote_bookmarks(&mut self, checksum: &str) {
         if self.is_agreed.bookmarks {
-            self.first.learn(checksum.into());
-            self.then.learn(checksum.into());
+            self.first.bookmark_texts.learn(checksum.into());
+            self.then.bookmark_texts.learn(checksum.into());
         }
     }
 }
@@ -231,7 +232,15 @@ impl Question {
         if let Some(tree) = &self.bookmarks {
             let nothing = crate::Tree::default();
             let agreed = memory.agreed_bookmarks.as_ref().unwrap_or(&nothing);
-            lines.extend(bookmark_questions(&crate::steps(agreed, tree)));
+            let mut steps = crate::steps(agreed, tree);
+            // Nobody reads the bookmarks of an open Firefox, so the owner can have many that nobody has seen yet.
+            let is_of_now = |folder: &String| {
+                let chosen = memory.firefox.as_ref();
+                chosen.is_none_or(|chosen| chosen.folder == *folder)
+            };
+            let mut seen = memory.seen.iter().filter(|(folder, _)| is_of_now(folder));
+            steps.is_first &= seen.all(|(_, seen)| seen.bookmarks.is_some());
+            lines.extend(bookmark_questions(&steps));
         }
         lines
     }

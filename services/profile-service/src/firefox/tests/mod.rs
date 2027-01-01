@@ -6,6 +6,7 @@ mod ends;
 mod looks;
 mod made_up;
 mod others;
+mod real;
 
 use super::folder::cuts;
 use super::lock::LOCK;
@@ -14,7 +15,7 @@ use super::memory::{FILE, NUMBER, PLACE};
 use super::{About, Fetched, Firefox, Looked, Why};
 use crate::error::Result;
 use crate::places::Places;
-use doma_firefox::look::{Answer, Memory, Question, Seen, Which};
+use doma_firefox::look::{Answer, Memory, Question, Seen, Which, checksum};
 use doma_firefox::{
     BOOKMARKS, Item, Key, Mark, SETTINGS, Settings, Tree, Value, changes, is_blank, read,
     read_bookmarks, write, write_bookmarks,
@@ -179,9 +180,13 @@ impl Computer {
 
     /// The owner has clicked in a window of Doma, and both files come from that.
     fn trusts(&self) {
-        let texts = [SETTINGS, BOOKMARKS].map(|name| self.text(name));
-        let texts: Vec<&[u8]> = texts.iter().map(String::as_bytes).collect();
-        self.firefox.learns(&texts).unwrap();
+        let texts = [SETTINGS, BOOKMARKS].map(|name| checksum(self.text(name)));
+        let [settings, bookmarks] = texts;
+        let learns = |memory: &mut Memory| {
+            memory.settings_texts.learn(settings);
+            memory.bookmark_texts.learn(bookmarks);
+        };
+        self.firefox.remember(learns).unwrap();
     }
 
     /// What `firefox.toml` says.

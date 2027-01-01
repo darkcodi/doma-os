@@ -9,7 +9,7 @@ use super::{
 };
 use crate::key::{Key, Part};
 use crate::list;
-use crate::opens::{much_is_gone, openings};
+use crate::opens::{much_is_gone, openings, opens};
 use crate::value::{
     Changes, Extension, ExtensionKind, Known, Settings, Unknown, Value, apply, changes, is_like,
     tidy,
@@ -55,6 +55,8 @@ pub(super) fn settle(
         }
     };
     let returned = visits(memory, sight.is_visit);
+    let found = now.map(|now| &now.known.settings);
+    real_kinds(&mut memory.agreed, [found, seen.settings.as_ref(), None]);
     let mut pending = Changes::new();
     let mut is_all = true;
     if let FileNow::Says { checksum, .. } = &sight.settings {
@@ -66,11 +68,14 @@ pub(super) fn settle(
             wanted.retain(|key, _| !stays_on_a_visit(key, sync.extensions));
         }
         is_all = wanted.len() == all;
-        if !memory.knows(checksum) {
+        if !memory.settings_texts.knows(checksum) {
             let asked = asks(&memory.agreed, &wanted);
             (pending, wanted) = wanted.into_iter().partition(|(key, _)| asked.contains(key));
         }
+        let before = memory.agreed.clone();
         apply(&mut memory.agreed, &wanted);
+        let kinds = [found, seen.settings.as_ref(), Some(&before)];
+        real_kinds(&mut memory.agreed, kinds);
         tidy(&mut memory.agreed);
     }
     memory.last_container = containers::last(&memory.agreed).max(memory.last_container);
@@ -105,7 +110,10 @@ pub(super) fn settle(
     };
     let question = pending.iter().filter(|one| !is_refused(one));
     let question = question.map(|(key, wish)| (key.clone(), wish.clone()));
-    let question: Changes = question.collect();
+    let mut question: Changes = question.collect();
+    // Without what was refused, the rest can be few enough to need no question of its own, and then it would have no line.
+    let asked = asks(&memory.agreed, &question);
+    question.retain(|key, _| asked.contains(key));
 
     let mut new = memory.agreed.clone();
     apply(&mut new, &pending);
@@ -130,9 +138,9 @@ pub(super) fn settle(
         && is_clear
         && is_all
         && (had_nothing || is_settled)
-        && !memory.knows(checksum)
+        && !memory.settings_texts.knows(checksum)
     {
-        memory.learn(checksum.clone());
+        memory.settings_texts.learn(checksum.clone());
     }
     let plan = now.map(|now| wishes(memory, seen, now, sight, &clicks.waiting, says));
     Settled {
@@ -146,6 +154,19 @@ pub(super) fn settle(
         question,
         plan: plan.unwrap_or_default(),
         is_compared: true,
+    }
+}
+
+/// What an extension is, only Firefox knows: a file can call a blocker a theme, which goes without a question. The first of these that has it says it.
+fn real_kinds(agreed: &mut Settings, from: [Option<&Settings>; 3]) {
+    for (key, value) in agreed {
+        let Value::Extension(one) = value else {
+            continue;
+        };
+        let mut from = from.iter().flatten();
+        if let Some(Value::Extension(real)) = from.find_map(|settings| settings.get(key)) {
+            one.kind = real.kind;
+        }
     }
 }
 
@@ -275,6 +296,16 @@ impl Clicks {
         let mut news = changes(&was, &found.settings);
         orders(&mut news, &was, &found.settings);
         news.retain(|key, _| !found.unknown.has(key) && !seen.unseen.has(key));
+        if let Some(before) = &seen.forgotten {
+            // At a first contact the profile wins, but not over somebody who has taken a right away since.
+            let taken = changes(before, &found.settings).into_iter();
+            let taken = taken.filter(|(key, new)| {
+                let is_first = seen.unseen.has(key) && !found.unknown.has(key);
+                is_first && opens(key, new.as_ref(), memory.agreed.get(key))
+            });
+            news.extend(taken);
+            self.is_first |= !news.is_empty();
+        }
         let mut news = by_itself(news, memory, seen, now);
         if let Some(returned) = returned {
             for key in &returned.0.clicked {
@@ -319,6 +350,9 @@ impl Clicks {
             };
             let still = before.keys.into_iter().filter(|key| found.unknown.has(key));
             seen.unseen.keys.extend(still);
+            if seen.unseen == Unknown::default() {
+                seen.forgotten = None;
+            }
         }
         containers::sort(seen, &memory.agreed, &was);
         parked(seen, &memory.agreed, &was);

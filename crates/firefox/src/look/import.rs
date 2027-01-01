@@ -5,6 +5,13 @@
 use super::{BookmarksNow, Import};
 use crate::bookmarks::{Item, Root, Tree};
 
+impl Import {
+    /// Firefox has only a part of everything, whatever this import has done itself.
+    pub(super) fn has_erased(&self) -> bool {
+        !self.is_whole && (self.is_half || self.half.is_some())
+    }
+}
+
 /// How far Firefox has come with an import.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Progress {
