@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::firefox::folder::Folder;
-use crate::firefox::who::{Found, home_of_the_owner, installed};
+use crate::firefox::who::{Found, installed, of_the_owner};
 
 fn found(computer: &Computer) -> Found {
     computer.firefox.found().unwrap()
@@ -18,10 +18,10 @@ fn chosen(computer: &Computer) -> Option<String> {
 #[test]
 fn no_test_and_no_command_gets_near_a_real_firefox() {
     let places = Places::here().unwrap();
-    assert_eq!(places.firefox, None);
+    assert!(places.firefox.is_none());
     assert!(Firefox::of(&places).is_none());
     // This test program isn't the service that the session has started, whatever its places are.
-    assert_eq!(home_of_the_owner(&places), None);
+    assert!(of_the_owner(&places).is_none());
 }
 
 #[test]

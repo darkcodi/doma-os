@@ -1,7 +1,7 @@
 //! A made-up Firefox: files as the real one had them after its first two starts, a hand that changes them as the real one does, and a process that has
-//! the lock.
+//! the lock. `tests/firefox.rs` of this package has it, too.
 
-use crate::firefox::lock::LOCK;
+use super::LOCK;
 use doma_firefox::{Item, Root, Tree};
 use doma_firefox_files::sqlite::{self, Cell, Form, Object, Tables};
 use serde_json::Value as Json;
@@ -258,6 +258,12 @@ fn put_items(tables: &mut Tables, items: &[Item], folder: i64) {
 
 const FOLDER: &str = "DOMA_MADE_UP_FIREFOX";
 
+/// What `process` below is called in this test program.
+fn itself() -> String {
+    let module = module_path!().split_once("::");
+    format!("{}::process", module.unwrap_or_default().1)
+}
+
 /// A process of its own that has the lock. It ends with this, also if somebody kills the tests, because it reads until its input is over.
 pub struct Process {
     child: Child,
@@ -269,7 +275,7 @@ impl Process {
     pub fn start(files: &Files) -> Process {
         files.starts();
         let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "firefox::tests::made_up::process", "--nocapture"])
+            .args(["--exact", &itself(), "--nocapture"])
             .env(FOLDER, &files.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

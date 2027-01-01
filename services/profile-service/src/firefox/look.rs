@@ -192,7 +192,7 @@ impl Firefox {
     /// `None` for everybody but the real service.
     pub fn of(places: &Places) -> Option<Firefox> {
         Some(Firefox {
-            home: places.firefox.clone()?,
+            home: places.firefox.as_ref()?.home.clone(),
             places: places.clone(),
             process: Process::default(),
             profiles: Profiles::default(),
@@ -314,6 +314,23 @@ impl Firefox {
         self.find(&home, &memory)
     }
 
+    /// Firefox's own list of its profiles, for a question about it.
+    pub(super) fn list(&self) -> Option<PathBuf> {
+        let Ok(Found::Here(target)) = self.found() else {
+            return None;
+        };
+        let around = target.folder.path().parent()?;
+        Some(around.join(firefox::File::Profiles.name()))
+    }
+
+    /// Whether this text of the profile counts as a whole, so that nothing in it waits for an answer.
+    pub(super) fn knows(&self, text: &str) -> Result<bool> {
+        let _turn = locked(&self.turn);
+        let home = Folder::home(&self.home).map_err(Failure::io(&self.home))?;
+        let memory = Keeper::open(&home, &self.places)?;
+        Ok(memory.is_some_and(|(_, memory)| memory.knows(&checksum(text))))
+    }
+
     /// Nobody has written a setting since the last look.
     pub(super) fn is_as_seen(&self) -> Result<bool> {
         let turn = locked(&self.turn);
@@ -353,22 +370,15 @@ impl Firefox {
         keeper.save(&memory)
     }
 
-    /// These texts count without a question, because the owner has clicked in a window of Doma: **Discard**, **Get changes**, or an earlier version. Call
-    /// this before they are in their place, with the very bytes: what is there a moment later can be from somebody else. Not for today's text at the
-    /// end of a visit, in which something can still wait for an answer.
+    /// These texts count as a whole and without a question, because the owner has agreed to go to the version that they are from. Call this before they
+    /// are in their place, with the very bytes: what is there a moment later can be from somebody else. Not for a text in which something can still
+    /// wait for an answer, such as today's at the end of a visit, or the one after **Discard** and **Get changes**: there, [`Firefox::answer`] is for
+    /// what the click has changed.
     pub fn learns(&self, texts: &[&[u8]]) -> Result<()> {
         self.remember(|memory| {
             for text in texts {
                 memory.learn(checksum(text));
             }
-        })
-    }
-
-    /// The owner has turned this on in a window of Doma. Whoever does it otherwise is asked.
-    pub fn turns_on(&self, which: Which) -> Result<()> {
-        self.remember(|memory| {
-            memory.switches.settings |= which.settings;
-            memory.switches.bookmarks |= which.bookmarks;
         })
     }
 }

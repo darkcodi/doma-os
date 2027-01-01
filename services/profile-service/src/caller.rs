@@ -3,7 +3,7 @@
 
 use crate::error::{Failure, Result};
 use crate::places::Places;
-use doma_bus::types::Ask;
+use doma_bus::types::{Ask, Said};
 use doma_guard::proof::Bus;
 use doma_profile::Difference;
 use doma_who::Fellow;
@@ -195,7 +195,7 @@ impl Caller {
             pid,
             wants: wants.into(),
             differences,
-            files: Vec::new(),
+            ..Ask::default()
         };
         let ask = serde_json::to_string(&ask)?;
         let answer = match self.prompt().await {
@@ -216,6 +216,20 @@ impl Caller {
             }
         }
     }
+}
+
+/// Asks the owner about something that no program has asked for. **It always asks:** nobody is trusted here, and without the real prompt there is no answer.
+pub(crate) async fn ask(bus: &zbus::Connection, ask: &Ask) -> Result<Said> {
+    let own = Caller {
+        bus: bus.clone(),
+        name: None,
+    };
+    let said = own
+        .prompt()
+        .await?
+        .ask(&serde_json::to_string(ask)?)
+        .await?;
+    Ok(Said::of(&said))
 }
 
 /// Whether this is one of the programs that came with this one. `programs` can have links to them, and a program that runs is

@@ -101,7 +101,7 @@ impl Confirm {
         let mut words = vec![
             paragraph(shown.text.as_str()).id("confirm.text"),
             facts(shown).margins(10.0, 0.0, 10.0, 0.0),
-            paragraph(shown.more),
+            paragraph(shown.more.as_str()),
         ];
         if shown.behind > 0 {
             let waiting = match shown.behind {

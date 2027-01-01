@@ -1389,6 +1389,11 @@ struct NetworkManager(Arc<AtomicU32>);
 #[zbus::interface(name = "org.freedesktop.NetworkManager")]
 impl NetworkManager {
     #[zbus(property)]
+    fn state(&self) -> u32 {
+        70
+    }
+
+    #[zbus(property)]
     fn metered(&self) -> u32 {
         self.0.load(Ordering::Relaxed)
     }

@@ -92,6 +92,8 @@ pub struct Service {
     pub answers: crate::answers::Seen,
     /// The state of [`crate::protected`].
     pub protected: crate::protected::Turn,
+    /// The state of [`crate::firefox`].
+    pub firefox: crate::firefox::State,
     /// The state of [`crate::held`].
     pub held: crate::held::Known,
     /// The state of [`crate::others`].
@@ -273,6 +275,7 @@ impl Service {
         let service = Service {
             app_settings: std::sync::OnceLock::new(),
             first_start: crate::first_start::FirstStart::default(),
+            firefox: crate::firefox::State::of(&places),
             places,
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),

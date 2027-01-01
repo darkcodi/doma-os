@@ -10,7 +10,7 @@
 use doma_firefox::look::Answer;
 use doma_firefox_files::extensions::manifest;
 use doma_history::Root;
-use doma_profile_service::firefox::{About, Fetched, Firefox, Looked, Why, follow};
+use doma_profile_service::firefox::{About, Fetched, Firefox, Looked, Theirs, Why, follow};
 use doma_profile_service::places::Places;
 use std::error::Error;
 use std::path::PathBuf;
@@ -105,7 +105,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let places = Places {
         system: PathBuf::from(system),
-        firefox: Some(here.home.clone()),
+        firefox: Some(Theirs::at(here.home.clone())),
         ..here
     };
     let trial = Arc::new(Trial {

@@ -49,6 +49,11 @@ struct Waiting {
     closed: bool,
 }
 
+/// Another text after each sign-in.
+pub(crate) fn this_session() -> String {
+    hex::encode(session())
+}
+
 /// Tokio instants cannot be shared between processes. CLOCK_MONOTONIC has
 /// the same origin in both services and ignores changes to the wall clock.
 fn monotonic() -> Duration {
@@ -118,6 +123,11 @@ pub(crate) fn begin(service: &Service, window: Option<Window>) -> Option<Click> 
 
 impl Click {
     pub fn finish(self, service: &Service, loaded: &Loaded, keys: Vec<String>) {
+        self.finish_with(service, loaded, |key| keys.iter().any(|one| one == key));
+    }
+
+    /// `is_one` says by its key whether a change belongs to the click.
+    pub fn finish_with(self, service: &Service, loaded: &Loaded, is_one: impl Fn(&str) -> bool) {
         let auto = &service.automatic;
         if !loaded.setup.changes.auto_commit {
             auto.clear(service);
@@ -129,7 +139,7 @@ impl Click {
         let mut state = auto.state();
         let now = Instant::now();
         let mut added = false;
-        for edit in after.iter().filter(|edit| keys.contains(&edit.key)) {
+        for edit in after.iter().filter(|edit| is_one(&edit.key)) {
             if edit.takes_file_from(&self.before)
                 || edit.key.starts_with("files.")
                 || edit.key.starts_with("secrets.")

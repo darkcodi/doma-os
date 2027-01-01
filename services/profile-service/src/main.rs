@@ -3,6 +3,7 @@
 use clap::{Parser, Subcommand};
 use doma_profile_service::bus::{Interface, speak};
 use doma_profile_service::error::{Failure, Result};
+use doma_profile_service::firefox::Theirs;
 use doma_profile_service::places::{Places, boot};
 use doma_profile_service::service::Service;
 use doma_profile_service::{
@@ -20,7 +21,7 @@ const LAST_ANSWERS: Duration = Duration::from_secs(5);
 /// The only program that writes your profile. Started by the session.
 #[derive(Parser)]
 #[command(version)]
-struct Line {
+pub struct Line {
     /// The system that is running. /run/current-system, unless named, and the made-up one on a virtual screen.
     #[arg(long)]
     system: Option<PathBuf>,
@@ -55,7 +56,7 @@ fn main() -> ExitCode {
     leave_doma_keys_alone();
     doma_who::settle();
     doma_log::start("info");
-    match serve(line) {
+    match serve(line, firefox::of_the_owner) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             tracing::error!("{failure}");
@@ -74,7 +75,8 @@ fn leave_doma_keys_alone() {
     }
 }
 
-fn serve(line: Line) -> Result<()> {
+/// `theirs` says which Firefox this service looks after. Tests have one of their own.
+pub fn serve(line: Line, theirs: impl FnOnce(&Places) -> Option<Theirs>) -> Result<()> {
     let here = Places::here()?;
     let on_a_screen = std::env::var_os("DOMA_SCREEN").and(here.home.parent());
     // For the owner's session, there is one system. Everybody can have systemd start this program with other words, and it copies from there.
@@ -93,7 +95,7 @@ fn serve(line: Line) -> Result<()> {
         start::arrive(&places, &boot(), Duration::from_secs(patience));
         return Ok(());
     }
-    places.firefox = firefox::home_of_the_owner(&places);
+    places.firefox = theirs(&places);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -121,6 +123,7 @@ fn serve(line: Line) -> Result<()> {
             Ok(())
         };
         service.apart(first).await?;
+        firefox::begin(&service).await;
         // Nobody knew anything before, so nothing has changed.
         while news.try_recv().is_ok() {}
         let interface = Interface {
@@ -152,6 +155,7 @@ fn serve(line: Line) -> Result<()> {
                 tracing::warn!("Included files can't be written: {failure}");
             }
         });
+        tokio::spawn(firefox::stay(Arc::clone(&service)));
         tokio::spawn(arrivals::follow(Arc::clone(&service)));
         tokio::spawn(doma_profile_service::protected::follow(Arc::clone(
             &service,

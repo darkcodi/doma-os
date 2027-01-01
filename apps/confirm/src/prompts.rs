@@ -36,7 +36,7 @@ pub struct Shown {
     /// What would change, with sensitive settings first.
     pub changes: Vec<Change>,
     pub by: By,
-    pub more: &'static str,
+    pub more: String,
     /// **Allow** can be clicked.
     pub can_allow: bool,
     /// How many others wait behind this one.
@@ -134,6 +134,10 @@ impl Prompts {
             .collect();
         // The sort keeps the order of the rest.
         changes.sort_by_key(|change| !change.sensitive);
+        let or = |own: &str, usual: &str| match own.is_empty() {
+            true => usual.to_owned(),
+            false => plain(own),
+        };
         let (who, by, more) = match ask.files.is_empty() {
             true => (
                 short(name, 60),
@@ -144,7 +148,7 @@ impl Prompts {
                 "This program isn't part of Doma. If you don't know why it asks, don't allow it.",
             ),
             false => (
-                "Your profile".into(),
+                or(&ask.who, "Your profile"),
                 By::Files(ask.files.iter().map(|file| plain(file)).collect()),
                 "Every program can write into your profile. If you don't know where this comes from, don't allow it. Doma then takes it out again.",
             ),
@@ -155,7 +159,7 @@ impl Prompts {
             text: format!("{who} wants to {wants}."),
             changes,
             by,
-            more,
+            more: or(&ask.more, more),
             can_allow: question.seen,
             behind: self.waiting.len() - 1,
         })
@@ -183,7 +187,7 @@ mod tests {
                 difference("Printing on", false),
                 difference("Network port 22 opened", true),
             ],
-            files: Vec::new(),
+            ..Ask::default()
         }
     }
 
@@ -199,6 +203,18 @@ mod tests {
         assert_eq!(shown.text, "Your profile wants to change Firefox.");
         assert_eq!(shown.by, By::Files(vec![file.into()]));
         assert!(!shown.more.contains("program isn't part"));
+
+        let list = "/home/ana/.config/mozilla/firefox/profiles.ini";
+        let about = Ask {
+            who: "Firefox".into(),
+            more: "If you haven't chosen it, don't allow it.".into(),
+            ..Ask::about_files(vec![list.into()], "share a profile", Vec::new())
+        };
+        let mut prompts = Prompts::default();
+        assert!(prompts.ask(1, about));
+        let shown = prompts.shown().unwrap();
+        assert_eq!(shown.text, "Firefox wants to share a profile.");
+        assert_eq!(shown.more, "If you haven't chosen it, don't allow it.");
     }
 
     #[test]
@@ -287,7 +303,7 @@ mod tests {
             pid: 1,
             wants: " ".into(),
             differences: Vec::new(),
-            files: Vec::new(),
+            ..Ask::default()
         };
         assert!(prompts.ask(1, nameless));
         assert_eq!(

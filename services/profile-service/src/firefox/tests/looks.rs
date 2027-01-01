@@ -323,13 +323,15 @@ fn both_switches_are_in_the_file() {
     computer.look();
     computer.writes(SETTINGS, "[firefox\n");
     assert_eq!(computer.look().question, None);
-    let on = Which {
-        settings: true,
-        bookmarks: true,
+    let on = Question {
+        turns_on: Which {
+            settings: true,
+            bookmarks: true,
+        },
+        ..Question::default()
     };
-    computer.firefox.turns_on(on).unwrap();
     computer.writes(SETTINGS, "");
-    let looked = computer.look();
+    let looked = computer.answers(&on, Answer::Yes);
     assert!(looked.question.is_none() && looked.changed.settings);
 }
 

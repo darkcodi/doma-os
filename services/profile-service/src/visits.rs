@@ -465,6 +465,11 @@ pub async fn visit(service: &Arc<Service>, caller: &Caller, version: &str) -> Re
         .confirm(&service.places, &wants, visit.differences)
         .await?;
     has_room(service).await?;
+    let id = visit.version.id.clone();
+    let agreed = service.apart(move |service| crate::firefox::goes_to(service, &id));
+    if let Err(failure) = agreed.await {
+        tracing::info!("What this version opens in Firefox needs a question: {failure}");
+    }
     let text = format!("Going to \"{}\"", first_line(&visit.version.message));
     let (traveller, id) = (Arc::clone(service), visit.version.id);
     Ok(service
@@ -772,6 +777,7 @@ fn put_there(
 fn moved(writer: &Writer) {
     writer.service.forget_visit();
     writer.reload();
+    crate::firefox::look(writer);
     writer.service.tell(News::Status);
 }
 

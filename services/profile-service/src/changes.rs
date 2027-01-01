@@ -10,12 +10,12 @@ use crate::own::Agreed;
 use crate::places::{Places, write_whole};
 use crate::service::{Loaded, News, Now, Service, Writer};
 use crate::{
-    apps, arrivals,
+    apps, arrivals, firefox,
     included::{self, Found, LeftOut, Stamp},
     others::git_host,
 };
 use doma_bus::types::{Status, Uncommitted};
-use doma_history::{ANSWERS_KEY, Cancel, Pushed, Repository};
+use doma_history::{ANSWERS_KEY, Cancel, FIREFOX_KEY, Moved, Pushed, Repository, Texts};
 use doma_profile::{Difference, differences};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -170,6 +170,7 @@ pub fn gather(writer: &Writer, loaded: &Loaded) -> Result<Found> {
     if let Err(failure) = crate::answers::settle(writer) {
         tracing::warn!("What apps may do isn't in the profile yet: {failure}");
     }
+    firefox::look(writer);
     let mut held = Held::now(writer.service);
     held.begin(writer, loaded);
     let (mut seen, _) = arrivals::bring_in(writer, &mut held)?;
@@ -311,6 +312,7 @@ fn compute(service: &Arc<Service>) -> Result<(Status, bool)> {
         status.pending = builds::pending(service, loaded)?;
         status.restart = builds::restart(places, &status.pending);
     }
+    status.firefox = service.firefox.says();
     status.notice = notices.into_iter().next();
     Ok((status, busy))
 }
@@ -617,9 +619,11 @@ pub async fn undo(service: &Arc<Service>, caller: &Caller, change: &str) -> Resu
         let Some(apps) = done.await? else {
             return Ok(());
         };
-        let wants = match apps.iter().any(|one| one.key.starts_with(ANSWERS_KEY)) {
-            true => "take back what you have answered about an app".into(),
-            false => apps::in_the_question(&apps),
+        let is_about = |what: &str| apps.iter().any(|one| one.key.starts_with(what));
+        let wants = match () {
+            () if is_about(ANSWERS_KEY) => "take back what you have answered about an app".into(),
+            () if is_about(FIREFOX_KEY) => "take back what has changed in Firefox".into(),
+            () => apps::in_the_question(&apps),
         };
         caller
             .confirm(&service.places, &wants, apps.clone())
@@ -661,6 +665,13 @@ pub(crate) fn take_back(
         sensitive: true,
         ..found.difference.clone()
     }));
+    // And it can open something in Firefox again.
+    let in_firefox = found.filter(|found| firefox::is_about(found));
+    let in_firefox = in_firefox.map(|found| repository.if_undone(std::slice::from_ref(&found.id)));
+    let in_firefox = in_firefox.transpose()?;
+    let opens = in_firefox.as_ref().map(firefox::openings);
+    let opens = opens.unwrap_or_default();
+    asks.extend(opens.iter().cloned());
     if let Agreed::To(agreed) = agreed
         && asks.iter().any(|one| !agreed.contains(one))
     {
@@ -676,6 +687,18 @@ pub(crate) fn take_back(
         }
         writer.reload();
         crate::answers::settle_after_a_click(&writer)?;
+        match in_firefox {
+            // Whoever isn't a window has shown it in the question, if there was something to show.
+            Some(moved) if !matches!(agreed, Agreed::To(_)) || !opens.is_empty() => {
+                // All bookmarks are one change. So these are those of the last version, whatever was waiting in the file.
+                let from = Texts {
+                    bookmarks: String::new(),
+                    ..moved.from
+                };
+                firefox::clicked(&writer, &Moved { from, ..moved });
+            }
+            _ => firefox::look(&writer),
+        }
         service.protected.after_a_click();
         service.tell(News::Status);
         return Ok(None);

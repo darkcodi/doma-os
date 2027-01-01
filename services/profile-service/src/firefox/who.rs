@@ -22,9 +22,27 @@ const DESKTOP_FILE: &str = "share/applications/firefox.desktop";
 const OLD_PLACE: &str = ".mozilla/firefox";
 const PLACE: &str = ".config/mozilla/firefox";
 
-/// The home folder of the owner, if this is the one service that looks after their Firefox: [`Places::firefox`]. The real one of their session, with
+/// The Firefox that a service looks after.
+#[derive(Debug, Clone)]
+pub struct Theirs {
+    /// The home folder with it.
+    pub home: PathBuf,
+    /// Where its extensions come from. Tests have another one.
+    pub store: String,
+}
+
+impl Theirs {
+    pub fn at(home: PathBuf) -> Theirs {
+        Theirs {
+            home,
+            store: super::store::STORE.into(),
+        }
+    }
+}
+
+/// The Firefox of the owner, if this is the one service that looks after it: [`Places::firefox`]. The real one of their session, with
 /// the usual profile. **The home folder is the one of the account,** because everybody can have systemd start this program with another one.
-pub fn home_of_the_owner(places: &Places) -> Option<PathBuf> {
+pub fn of_the_owner(places: &Places) -> Option<Theirs> {
     let me = rustix::process::getuid().as_raw();
     let home = doma_who::Reader::default().home_of(me)?;
     let own = i32::try_from(std::process::id()).ok()?;
@@ -36,7 +54,7 @@ pub fn home_of_the_owner(places: &Places) -> Option<PathBuf> {
         && places.home == home
         && places.profile == home.join(".config/doma")
         && places.state == home.join(".local/state/doma");
-    (is_real && is_usual).then_some(home)
+    (is_real && is_usual).then(|| Theirs::at(home))
 }
 
 /// The Firefox behind the entry in the Start menu.

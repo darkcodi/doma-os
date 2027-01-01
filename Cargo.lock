@@ -2907,6 +2907,7 @@ dependencies = [
  "jiff",
  "libc",
  "rustix 1.1.7",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
@@ -2915,9 +2916,11 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "ureq",
  "walkdir",
  "zbus",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

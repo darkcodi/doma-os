@@ -24,9 +24,9 @@ pub struct Places {
     pub about: PathBuf,
     /// Where the greeter finds out who signs in here. Not there on a virtual screen.
     pub greeter: PathBuf,
-    /// The home folder with the owner's Firefox. **Only the real service of the owner's session has one,** from
-    /// [`home_of_the_owner`](crate::firefox::home_of_the_owner). So no test and no other program gets near a Firefox that somebody uses.
-    pub firefox: Option<PathBuf>,
+    /// Where the owner's Firefox is. **Only the real service of the owner's session has one,** from
+    /// [`of_the_owner`](crate::firefox::of_the_owner). So no test and no other program gets near a Firefox that somebody uses.
+    pub firefox: Option<crate::firefox::Theirs>,
     /// The programs of this Doma build, next to this one.
     pub programs: PathBuf,
     /// The owner's links to sets of apps. See [`crate::sets`].

@@ -8,6 +8,7 @@ mod made_up;
 mod others;
 
 use super::folder::cuts;
+use super::lock::LOCK;
 use super::look::now;
 use super::memory::{FILE, NUMBER, PLACE};
 use super::{About, Fetched, Firefox, Looked, Why};
@@ -89,7 +90,7 @@ impl Computer {
         let places = Places {
             profile: home.join(".config/doma"),
             state: home.join(".local/state/doma"),
-            firefox: Some(home.clone()),
+            firefox: Some(super::Theirs::at(home.clone())),
             home,
             system: at("system"),
             about: at("system.json"),

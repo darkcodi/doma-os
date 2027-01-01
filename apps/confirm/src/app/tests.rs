@@ -30,7 +30,7 @@ fn ask(program: &str, differences: usize) -> Ask {
         pid: 4711,
         wants: "activate a new version".into(),
         differences: (0..differences).map(difference).collect(),
-        files: Vec::new(),
+        ..Ask::default()
     }
 }
 

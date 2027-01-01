@@ -6,6 +6,7 @@ use crate::builds::{self, Next, Running, build_present, not_active, switch};
 use crate::caller::Caller;
 use crate::changes::{address, gather, look_now};
 use crate::error::{Failure, Result};
+use crate::firefox;
 use crate::held::{self, Held};
 use crate::included::{self, Seen, Waiting};
 use crate::jobs::{Handle, Order};
@@ -16,7 +17,7 @@ use crate::service::{News, Now, Service, Writer};
 use crate::sets;
 use doma_bus::types::{Answer, Incoming};
 use doma_guard::files::{Closed, Include};
-use doma_history::{ANSWERS_KEY, FileChange, Outcome, Place, Repository};
+use doma_history::{ANSWERS_KEY, FIREFOX_KEY, FileChange, Outcome, Place, Repository};
 use doma_profile::{Activation, Difference};
 use doma_secrets::Replace;
 use futures_util::StreamExt;
@@ -38,6 +39,7 @@ pub fn incoming(service: &Service, is_owner: bool) -> Result<Incoming> {
     let named = protected(&service.places, &held, &files);
     let named: Vec<String> = named.map(|(path, _)| path.clone()).collect();
     if is_owner {
+        let mut shown = incoming.differences.clone();
         // A question names a file, too. What comes with the click depends on the answer.
         for keep in ["there", "both"] {
             let answers = incoming.questions.iter().map(|question| Answer {
@@ -46,10 +48,13 @@ pub fn incoming(service: &Service, is_owner: bool) -> Result<Incoming> {
             });
             let answers: Vec<Answer> = answers.collect();
             if !answers.is_empty() {
-                files.extend(repository.coming(&answers, &*holder)?.1);
+                let (with, more) = repository.coming(&answers, &*holder)?;
+                shown.extend(with.differences);
+                files.extend(more);
             }
         }
         held.were_named(service, &files);
+        service.firefox.shows(shown.into_iter());
     }
     incoming
         .differences
@@ -104,9 +109,10 @@ pub async fn get_changes(service: &Arc<Service>, caller: &Caller, answers: &str)
             .cloned()
             .collect();
         let mut asks = apps::at_once(&service.places, coming);
-        let wants = match more.is_empty() {
-            true => apps::in_the_question(&asks),
-            false => "let apps do more than now".into(),
+        let wants = match more.first() {
+            None => apps::in_the_question(&asks),
+            Some(_) if more.iter().all(is_in_firefox) => "change Firefox".into(),
+            Some(_) => "let apps do more than now".into(),
         };
         asks.extend(more.iter().cloned());
         if !asks.is_empty() {
@@ -131,9 +137,13 @@ pub async fn get_changes(service: &Arc<Service>, caller: &Caller, answers: &str)
     }))
 }
 
-/// Whether an app of this computer could do more afterwards. That counts at once, and no **Activate** comes later that would ask.
+/// Whether an app of this computer could do more afterwards, or something is open in Firefox. That counts without an **Activate** that would ask later.
 fn allows_more(change: &Difference) -> bool {
-    change.sensitive && change.key.starts_with(ANSWERS_KEY)
+    change.sensitive && (change.key.starts_with(ANSWERS_KEY) || is_in_firefox(change))
+}
+
+fn is_in_firefox(change: &Difference) -> bool {
+    change.key.starts_with(FIREFOX_KEY)
 }
 
 /// Returns the job's result: `version`, the last one there is now, and `notes`, what the owner should know about it.
@@ -158,19 +168,22 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
             ),
         ));
     }
+    let mut all = coming.differences.iter();
     if let Some(agreed) = agreed
-        && coming
-            .differences
-            .iter()
-            .any(|one| allows_more(one) && !agreed.contains(one))
+        && let Some(more) = all.find(|one| allows_more(one) && !agreed.contains(one))
     {
+        let what = match is_in_firefox(more) {
+            true => "Firefox would let in more than now.",
+            false => "An app would be allowed more than now.",
+        };
         return Err(Failure::new(
             "needs-answer",
-            "An app would be allowed more than now. Get the changes in Your changes. Nothing has changed yet.",
+            format!("{what} Get the changes in Your changes. Nothing has changed yet."),
         ));
     }
     // If this ends halfway, the guard knows already that they may come.
     expect(&writer, &repository, &mut held, &files);
+    let mut in_firefox = None;
     let (version, mut notes) = match repository.get_changes(answers, &*holder)? {
         Outcome::Nothing => {
             let last = repository.versions(1)?.into_iter().next();
@@ -194,6 +207,16 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
             };
             new.retain(|file| files.iter().any(|shown| is_shown(file, shown)));
             expect(&writer, &repository, &mut held, &new);
+            let mut opens = got.differences.iter();
+            let was_seen = match agreed {
+                None => service.firefox.was_shown(&got.differences),
+                // Without one among them, nobody has asked about Firefox.
+                Some(agreed) => {
+                    agreed.iter().any(is_in_firefox)
+                        && opens.all(|one| !allows_more(one) || agreed.contains(one))
+                }
+            };
+            in_firefox = Some(got.firefox).filter(|_| was_seen);
             (Some(got.version), got.notes)
         }
     };
@@ -202,6 +225,10 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
     writer.reload();
     if let Err(failure) = crate::answers::settle_after_a_click(&writer) {
         tracing::warn!("Not every app may do yet what your repository says: {failure}");
+    }
+    match in_firefox {
+        Some(moved) => firefox::clicked(&writer, &moved),
+        None => firefox::look(&writer),
     }
     service.protected.after_a_click();
     let after = service.loaded()?;

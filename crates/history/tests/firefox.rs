@@ -128,7 +128,10 @@ fn whoever_moves_the_files_says_what_they_were_and_what_they_are() {
     let moved = computer.repository.if_undone(&camera).unwrap();
     assert_eq!(moved.from.settings, new);
     assert_eq!(moved.to.settings, FIREFOX.replace("= 3", "= 1"));
-    assert_eq!((&*moved.from.bookmarks, &*moved.to.bookmarks), (MARKS, MARKS));
+    assert_eq!(
+        (&*moved.from.bookmarks, &*moved.to.bookmarks),
+        (MARKS, MARKS)
+    );
     assert_eq!(computer.read(SETTINGS), new, "nothing has changed");
     computer.repository.undo(&camera).unwrap();
     assert_eq!(computer.read(SETTINGS), moved.to.settings);

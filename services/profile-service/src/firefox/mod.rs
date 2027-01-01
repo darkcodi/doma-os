@@ -7,6 +7,9 @@
 //!
 //! | Module | Job |
 //! | --- | --- |
+//! | `state` | What the rest of this service calls, and what it gets to know: [`State`], [`look()`], [`clicked`], [`goes_to`] |
+//! | `question` | Asks the owner before something in the profile opens something in Firefox |
+//! | `store` | Gets extensions from addons.mozilla.org |
 //! | `look` | One look from beginning to end: [`Firefox::look`], and [`Firefox::answer`] after a question |
 //! | `step` | Writing into Firefox while it is closed, going on after a crash, and the profile for a new Firefox |
 //! | `who` | Which Firefox takes part, and which of its profiles |
@@ -17,8 +20,8 @@
 //! | `folder` | Folders and files without links |
 //!
 //! ```text
-//! Firefox::of ─▶ follow ── Why ──▶ Firefox::look ─▶ Looked ─┬─ a question ─▶ Firefox::answer
-//!                                        ▲                  ├─ extensions to get ─▶ Firefox::keep_extension, and look once more
+//! begin, stay ─▶ follow ── Why ──▶ Firefox::look ─▶ Looked ─┬─ a question ─▶ question ─▶ Firefox::answer
+//!                                        ▲                  ├─ extensions to get ─▶ store, and look once more
 //!        Your changes, the profile ──────┘                  └─ sentences for Your changes
 //! ```
 //!
@@ -30,13 +33,17 @@ mod folder;
 mod lock;
 mod look;
 mod memory;
+mod question;
+mod state;
 mod step;
+mod store;
 mod watch;
 mod who;
 
 pub use look::{About, Fetched, Firefox, Looked, Why};
+pub use state::{State, begin, clicked, goes_to, is_about, look, openings, stay};
 pub use watch::follow;
-pub use who::home_of_the_owner;
+pub use who::{Theirs, of_the_owner};
 
 #[cfg(test)]
 mod tests;

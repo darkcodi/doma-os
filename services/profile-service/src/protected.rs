@@ -184,11 +184,14 @@ pub async fn follow(service: Arc<Service>) {
     let mut is_new = true;
     let mut is_quiet = true;
     loop {
-        if std::mem::take(&mut is_new)
-            && let Err(error) = files.here().await
-        {
-            // Without a guard, nothing is different: the kernel knows what it was told.
-            tracing::info!("The guard doesn't know the profile service: {error}");
+        if std::mem::take(&mut is_new) {
+            match files.here().await {
+                Ok(()) => service.firefox.is_another(),
+                // Without a guard, nothing is different: the kernel knows what it was told.
+                Err(error) => {
+                    tracing::info!("The guard doesn't know the profile service: {error}");
+                }
+            }
         }
         if let Err(failure) = settle(&service, &files, &mut last, is_quiet).await {
             tracing::info!("Which files are protected isn't in the profile yet: {failure}");

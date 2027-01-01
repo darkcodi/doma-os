@@ -479,7 +479,7 @@ pub struct Cleared {
 }
 
 /// A program from outside Doma wants something, or somebody has changed a file of the profile.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Ask {
     pub program: String,
@@ -492,6 +492,11 @@ pub struct Ask {
     /// No program asks. The changes are in these files, and nobody knows who has written them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// Who wants it, if these files aren't the profile, and what to think about before the click.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub who: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub more: String,
 }
 
 impl Ask {
@@ -503,6 +508,7 @@ impl Ask {
             wants: wants.into(),
             differences,
             files,
+            ..Ask::default()
         }
     }
 }

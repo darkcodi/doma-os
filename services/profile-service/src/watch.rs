@@ -152,6 +152,7 @@ pub async fn follow(service: Arc<Service>) -> Result<()> {
                 if let Err(failure) = crate::answers::look(service) {
                     tracing::warn!("What apps may do isn't in the profile yet: {failure}");
                 }
+                crate::firefox::look(&service.write()?);
                 service.protected.look();
                 Ok(changed)
             };

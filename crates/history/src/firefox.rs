@@ -66,12 +66,7 @@ impl Texts {
 }
 
 impl Moved {
-    pub(crate) fn between(
-        store: &Store,
-        from: &Tree,
-        to: &Tree,
-        computer: Option<&str>,
-    ) -> Moved {
+    pub(crate) fn between(store: &Store, from: &Tree, to: &Tree, computer: Option<&str>) -> Moved {
         Moved {
             from: Texts::of(store, from, computer),
             to: Texts::of(store, to, computer),

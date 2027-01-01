@@ -725,6 +725,7 @@ impl State {
 /// nothing.
 pub async fn network_changed(service: &Arc<Service>) {
     service.notes.network_changed();
+    service.firefox.network_changed();
     service.start.network.notify_one();
     crate::first_start::network_changed(service).await;
     let from_flathub = crate::flathub::waits_for_network(service);
@@ -1283,6 +1284,7 @@ pub async fn take(service: &Arc<Service>, set: Option<&Set>) -> Result<()> {
         Some(set) => move_to(service, set).await,
         None => Ok(()),
     };
+    service.firefox.is_another();
     // Whatever is left to do, also if this didn't work.
     service.apps.matter.notify_one();
     moved

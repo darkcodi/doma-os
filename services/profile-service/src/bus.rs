@@ -370,6 +370,8 @@ impl Interface {
     }
 
     async fn answers_changed(&self) {
+        // One of them says where Firefox has its home folder.
+        self.service.firefox.is_another();
         let service = Arc::clone(&self.service);
         tokio::spawn(async move {
             let looked = service.apart(|service| crate::answers::look(service)).await;
