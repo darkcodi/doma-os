@@ -6,7 +6,7 @@ use jiff::{Timestamp, ToSpan};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 /// About 15,000 lines. Then the older half goes.
@@ -16,18 +16,68 @@ const DAYS: i64 = 180;
 /// A command can be megabytes long.
 const LONGEST: usize = 8000;
 
+/// Allowed file accesses can come by the thousand. They must never push out a refusal, a key use or a decision.
 pub struct Log {
+    decisions: Lines,
+    accesses: Lines,
+}
+
+impl Log {
+    pub fn new(folder: impl AsRef<Path>) -> Log {
+        let folder = folder.as_ref();
+        Log {
+            decisions: Lines::new(folder.join("log.jsonl")),
+            accesses: Lines::new(folder.join("accesses.jsonl")),
+        }
+    }
+
+    pub fn tidy_up(&self) {
+        self.decisions.tidy_up();
+        self.accesses.tidy_up();
+    }
+
+    pub fn write(&self, entry: Entry) {
+        self.decisions.write(entry);
+    }
+
+    /// No file name from a private log belongs in the journal, even if the disk is full.
+    pub(crate) fn accesses(&self, entries: &[Entry]) -> io::Result<()> {
+        self.accesses.add(entries)
+    }
+
+    pub fn read(&self, kind: Option<Kind>) -> io::Result<Vec<Entry>> {
+        self.for_reader(kind, true)
+    }
+
+    pub(crate) fn for_reader(&self, kind: Option<Kind>, owner: bool) -> io::Result<Vec<Entry>> {
+        let mut entries = self.decisions.read(kind)?;
+        if !owner {
+            entries.retain(|entry| !entry.private);
+        } else if matches!(kind, None | Some(Kind::File)) {
+            match self.accesses.read(Some(Kind::File)) {
+                Ok(lines) if !lines.is_empty() => {
+                    entries.extend(lines);
+                    entries.sort_by_key(|entry| std::cmp::Reverse(entry.at));
+                }
+                Ok(_) => {}
+                Err(error) => tracing::warn!("Allowed file accesses can't be read: {error}"),
+            }
+        }
+        Ok(entries)
+    }
+}
+
+struct Lines {
     file: PathBuf,
     largest: u64,
     /// One line at a time.
     writing: Mutex<()>,
 }
 
-impl Log {
-    /// In this folder, which is there already.
-    pub fn new(folder: impl Into<PathBuf>) -> Log {
-        Log {
-            file: folder.into().join("log.jsonl"),
+impl Lines {
+    fn new(file: PathBuf) -> Lines {
+        Lines {
+            file,
             largest: LARGEST,
             writing: Mutex::new(()),
         }
@@ -40,14 +90,17 @@ impl Log {
                 *text = doma_guard::clean(text, LONGEST);
             }
         }
-        if let Err(error) = self.add(&entry) {
+        if let Err(error) = self.add(std::slice::from_ref(&entry)) {
             tracing::error!("The log can't be written: {error}. It would say: {entry:?}");
         }
     }
 
-    fn add(&self, entry: &Entry) -> io::Result<()> {
-        let mut line = serde_json::to_vec(entry)?;
-        line.push(b'\n');
+    fn add(&self, entries: &[Entry]) -> io::Result<()> {
+        let mut line = Vec::new();
+        for entry in entries {
+            serde_json::to_writer(&mut line, entry)?;
+            line.push(b'\n');
+        }
         let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut options = File::options();
         options.create(true).read(true).append(true).mode(0o600);
@@ -63,7 +116,7 @@ impl Log {
             }
         }
         file.write_all(&line)?;
-        if length > self.largest {
+        if length + line.len() as u64 > self.largest {
             self.tidy(self.largest / 2)?;
         }
         Ok(())
@@ -186,7 +239,10 @@ mod tests {
         assert_eq!(whats(&log), ["two\nlines", "one"]);
         assert_eq!(log.read(Some(Kind::Root)).unwrap().len(), 1);
         use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(&log.file).unwrap().permissions().mode();
+        let mode = fs::metadata(&log.decisions.file)
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600, "commands can have passwords in them");
     }
 
@@ -195,19 +251,53 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let log = Log::new(folder.path());
         log.write(entry("one", 0));
-        let whole = fs::read(&log.file).unwrap();
-        fs::write(&log.file, [&whole[..], &whole[..20]].concat()).unwrap();
+        let whole = fs::read(&log.decisions.file).unwrap();
+        fs::write(&log.decisions.file, [&whole[..], &whole[..20]].concat()).unwrap();
         log.write(entry("two", 0));
         assert_eq!(whats(&log), ["two", "one"]);
     }
 
     #[test]
+    fn allowed_accesses_rotate_apart_from_answers_and_refusals() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut log = Log::new(folder.path());
+        log.accesses.largest = 20_000;
+        log.write(Entry {
+            answer: Answer::NotAllowed,
+            kind: Kind::File,
+            ..entry("refusal", 0)
+        });
+        log.write(Entry {
+            kind: Kind::Key,
+            ..entry("decision", 0)
+        });
+        for number in 0..1000 {
+            log.accesses(&[Entry {
+                answer: Answer::Allowed,
+                kind: Kind::File,
+                private: true,
+                ..entry(&format!("use {number}"), 0)
+            }])
+            .unwrap();
+        }
+        let about = fs::metadata(&log.accesses.file).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(about.permissions().mode() & 0o777, 0o600);
+        assert!(about.len() <= log.accesses.largest);
+        let log = Log::new(folder.path());
+        let all = whats(&log);
+        assert_eq!(all[0], "use 999");
+        assert!(!all.contains(&"use 0".into()));
+        assert_eq!(&all[all.len() - 2..], &["decision", "refusal"]);
+        assert_eq!(log.for_reader(None, false).unwrap().len(), 2);
+        assert_eq!(log.read(Some(Kind::Key)).unwrap().len(), 1);
+    }
+
+    #[test]
     fn a_flood_of_refusals_pushes_nothing_out() {
         let folder = tempfile::tempdir().unwrap();
-        let log = Log {
-            largest: 20_000,
-            ..Log::new(folder.path())
-        };
+        let mut log = Log::new(folder.path());
+        log.decisions.largest = 20_000;
         log.write(entry("read the key", 0));
         for at in 0..2000 {
             log.write(Entry {
@@ -219,7 +309,7 @@ mod tests {
             }
         }
         let all = whats(&log);
-        assert!(fs::metadata(&log.file).unwrap().len() < 22_000);
+        assert!(fs::metadata(&log.decisions.file).unwrap().len() < 22_000);
         assert_eq!(all[0], "noise 1999");
         let yes: Vec<&String> = all
             .iter()
@@ -231,17 +321,15 @@ mod tests {
     #[test]
     fn it_never_grows_without_end() {
         let folder = tempfile::tempdir().unwrap();
-        let log = Log {
-            largest: 20_000,
-            ..Log::new(folder.path())
-        };
+        let mut log = Log::new(folder.path());
+        log.decisions.largest = 20_000;
         log.write(entry("old", DAYS + 1));
         for at in 0..500 {
             log.write(entry(&format!("line {at}"), 0));
         }
         log.write(entry(&"x".repeat(1 << 20), 0));
         let all = whats(&log);
-        assert!(fs::metadata(&log.file).unwrap().len() < 40_000);
+        assert!(fs::metadata(&log.decisions.file).unwrap().len() < 40_000);
         assert!(all[0].len() < 10_000 && all[0].ends_with('…'));
         assert_eq!(all[1], "line 499");
         assert!(!all.contains(&"old".into()));

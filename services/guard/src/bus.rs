@@ -183,13 +183,11 @@ impl Interface {
             kind => Some(read(&format!("{kind:?}"))?),
         };
         let guard = self.guard.clone();
-        let read = tokio::task::spawn_blocking(move || guard.log.read(kind)).await;
+        let owner = self.speaks_for_the_owner(bus, &header).await;
+        let read = tokio::task::spawn_blocking(move || guard.log.for_reader(kind, owner)).await;
         let read = read.map_err(|error| Error::Failed(format!("{error}.")))?;
-        let mut read =
+        let read =
             read.map_err(|error| Error::Failed(format!("The log can't be read: {error}.")))?;
-        if !self.speaks_for_the_owner(bus, &header).await {
-            read.retain(|entry| !entry.private);
-        }
         json(&read)
     }
 

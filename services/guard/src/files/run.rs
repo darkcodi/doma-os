@@ -160,6 +160,9 @@ fn listen(files: &Arc<Files>, protection: &Protection) {
         }
         Err(error) => tracing::error!("Nobody hears what is refused: {error}"),
     }
+    if let Err(error) = super::audit::listen(files.clone(), protection) {
+        tracing::warn!("Allowed protected file operations aren't recorded: {error}");
+    }
     let files = files.clone();
     match protection.changes().try_clone_to_owned() {
         Ok(fd) => each_time("folders that move", fd, Interest::READABLE, move |_| {

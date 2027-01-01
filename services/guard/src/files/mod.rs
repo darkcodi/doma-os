@@ -6,6 +6,7 @@
 //! | `run.rs` | Waits for what happens: refusals, new folders, new packages |
 //! | `bus.rs` | `os.doma.GuardFiles1`, and who may call what |
 //! | `asks.rs` | Everything that the owner is asked |
+//! | `audit.rs` | Which protected file operations the kernel allowed, apart from decisions and refusals |
 //! | `notes.rs` | From a note of the kernel to a line in the list and a balloon |
 //! | `refusals.rs` | Many refusals are one line, and one balloon |
 //! | `look.rs` | What a program is called, and which programs use a folder |
@@ -20,6 +21,7 @@
 //! end, and what somebody else can add has a limit.
 
 pub mod asks;
+mod audit;
 pub mod bus;
 pub mod keep;
 pub mod kernel;

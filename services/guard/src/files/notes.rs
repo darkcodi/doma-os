@@ -273,7 +273,7 @@ impl Files {
     }
 
     /// `~/.ssh/id_ed25519`. For some hooks the kernel knows only the name of the file.
-    fn place(&self, file: &Path, thing: &str) -> String {
+    pub(super) fn place(&self, file: &Path, thing: &str) -> String {
         if file.is_absolute() {
             return clean(&self.guard.short(file), 200);
         }

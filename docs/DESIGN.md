@@ -949,7 +949,7 @@ Event Viewer shows what the system, Doma and apps have written into the journal,
 | --- | --- |
 | Apps | What your own programs have written, and that one of them has crashed |
 | As root | What has become root, and who allowed it. [Below](#as-root) |
-| Protected files | Which program was refused [what is protected](#protected-files), how often, and what you have allowed. As for root, what is allowed right now stands above the list, with **Take back**. **Allow...** for a selected refusal opens the same window as in the balloon |
+| Protected files | Which program wanted [what is protected](#protected-files), who started it, how often the guard allowed or refused it, and your answers. **Properties** gives the operation and why it was allowed. As for root, what is allowed right now stands above the list, with **Take back**. **Allow...** for a selected refusal opens the same window as in the balloon |
 | Doma | Doma's desktop, apps and services |
 | Security | Signing in and out, wrong passwords, `sudo`, and what the kernel watches |
 | System | The kernel and all other services |

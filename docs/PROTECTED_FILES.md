@@ -22,6 +22,15 @@ The owner chose this on 30 December 2026, by [two pictures](SECURITY_OPTIONS.md#
 - **Names stay visible.** `ls`, Search and file dialogs show what is in there. Opening, changing, deleting, renaming and new files are refused.
 - **Root may always.** So `sudo`, backups that run as root and Doma's own services work as before. [The window for `sudo`](SECURITY.md#becoming-root) is the other half of this.
 
+## What the log shows
+
+In **Event Viewer** open **Protected files**. If Claude Code starts `gh` and the guard lets it open `~/.config/gh/hosts.yml`, the line says **Allowed**. It says who started the program even when no question was needed. **Properties** shows what the program wanted to do and whether the program was on the list or the process had permission. **Filter** can look for the agent in the chain of programs.
+
+- **Allowed** means that the guard let the operation through. The file system can still say no. The log counts checks such as opening, creating and deleting a file. It cannot tell how many bytes a program read from an open file. A name left open to everybody and what root does without a check are outside this list.
+- Repeated checks of the same kind on the same file by the same process are counted together for half a second. Separate invocations get separate lines. Only refusals can bring a balloon.
+- Your answer to **Allow…** has a line of its own. For use of a key, including **Always**, see **Log** in [Doma Keys](DOMA_KEYS.md#always). A program can use a key without opening its file.
+- The guard keeps allowed uses separately, for at most half a year or 4 MB, so they cannot push out your answers or refusals. It saves names and paths, never file contents or command arguments. A line says how many checks were missed if too many arrived together. If recording is unavailable, protection still works. Earlier systems did not record these uses.
+
 ## When something is refused
 
 A balloon says so: *Refused: your SSH keys. A build script of the project shop wanted to open ~/.ssh/id_ed25519. Claude Code had started cargo there.*
@@ -123,7 +132,7 @@ allow = ["libreoffice:*", "restic:bin/restic"]
 
 ## What it doesn't stop
 
-- **Whoever uses an allowed program.** `git push` works for Claude Code, and `gh auth token` prints the token. Nothing of that is in the list of refusals, because nothing was refused.
+- **Whoever uses an allowed program.** Claude Code can run `git push`. The guard records the [protected file checks](#what-the-log-shows) that it allows, but it cannot tell what a program did with the contents.
 - **A program that was written to get around exactly this.** An allowed program does what it is told, whoever starts it, and Linux doesn't look at how that was. Somebody else can start `ssh` with settings of their own, and it signs with your key for them or hands it to a false agent. They can start Firefox so that their program controls it. **So your SSH keys are only safe from such a program in [Doma Keys](SECURITY_OPTIONS.md#f-doma-keys),** because a key never leaves it. Protected files stop everything that collects files, which is what such attacks have done so far.
 - **Passwords of apps over the message bus.** Only the files are protected here. [Doma Keys](DOMA_KEYS.md) answers on the bus, and gives an app only what it has saved itself. Every other program needs a click.
 - **What isn't on the list,** such as an old `.env` in a project, or other browsers. You can add their folders.
@@ -154,7 +163,7 @@ allow = ["libreoffice:*", "restic:bin/restic"]
 ```mermaid
 flowchart LR
     program["Any program"] -->|"opens a file"| kernel["Small programs in the kernel<br/>crates/protected"]
-    kernel -->|"a note about each refusal"| guard["doma-guard-service, root<br/>services/guard/src/files"]
+    kernel -->|"separate notes for allowed and refused operations"| guard["doma-guard-service, root<br/>services/guard/src/files"]
     guard -->|"which folders, which programs"| kernel
     guard <-->|"os.doma.GuardFiles1"| windows["Control Panel, Explorer,<br/>balloons, profile service"]
     guard -->|"starts"| question["doma-question"]
@@ -195,7 +204,7 @@ The guard looks for them when it starts, after each new system or set of apps, a
 - **In a user namespace, a program can say that it is anything,** so there its file counts for nothing. A unit of an allowed program must not have an option of systemd that makes one, such as `PrivateUsers=`, `ProtectSystem=` or `PrivateTmp=` in a user unit. The password store comes with some, and `nix/modules/session.nix` takes them away.
 - **Explorer and the profile service count as processes,** not as programs, because anybody can start a second Explorer on a screen of their own. They call `here`, and the guard checks that the session or systemd has started them. What they start gets nothing, but for copies of themselves.
 - **Keeping versions follows no link out of your profile.** Every program can write there and in its `.git`. So what the profile service does there for commits, visits, undo and changes from other computers goes through the open folder (`crates/history/src/beneath.rs`), and a link is refused or replaced. `git` runs without the rights of the service. As the public half of the SSH key for your Git host, the service gives out only what is a public key.
-- **A note about a refusal has the program and all that have started it,** up to ten of them, as they were in that moment. Many programs have ended before anybody could look into `/proc`.
+- **A note has the program and all that have started it,** up to ten of them, as they were in that moment. Many programs have ended before anybody could look into `/proc`. The guard drains allowed operations separately and batches them in `files/audit.rs`. Only the owner's trusted readers can see these lines from `/var/lib/doma/guard/accesses.jsonl`.
 - **A folder counts for as long as it is there.** The kernel knows a folder by its place in memory, and gives that to another one later. So a small program takes it off the list in the moment when it is gone.
 - **A single file is written anew by many programs,** which then put the new one in the place of the old one. For the kernel, that is another file. Only an allowed program or Explorer can do that, and the guard protects the new one within milliseconds, by its name.
 

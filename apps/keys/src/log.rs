@@ -64,7 +64,7 @@ pub fn answer(entry: &Entry, now: &ZonedDateTime) -> (&'static str, String) {
         Answer::No => ("error", "You said no"),
         Answer::NotAllowed => ("error", "Not allowed"),
         Answer::Nobody => ("error", "Nobody answered"),
-        Answer::Other => ("error", "Unknown"),
+        Answer::Allowed | Answer::Other => ("error", "Unknown"),
     };
     (words.0, words.1.into())
 }

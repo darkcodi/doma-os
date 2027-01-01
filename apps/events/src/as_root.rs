@@ -1,4 +1,4 @@
-//! **As root**: what has become root, and who allowed it. **Protected files**: what programs were refused, and what they were allowed. The
+//! **As root**: what has become root, and who allowed it. **Protected files**: what programs were allowed and refused, and the owner's answers. The
 //! guard keeps these lists (`services/guard`), and not the journal, because only the guard knows who was behind a program. Above each list
 //! stands what is allowed right now, with a way to take it back.
 
@@ -154,10 +154,24 @@ impl AsRoot {
         };
         let words = filter.words.trim().to_lowercase();
         let fits = |entry: &&Entry| {
-            let all = format!("{} {} {}", entry.program, entry.what, entry.by.words());
-            since.is_none_or(|since| entry.at >= since)
-                && until.is_none_or(|until| entry.at < until)
-                && all.to_lowercase().contains(&words)
+            if since.is_some_and(|since| entry.at < since)
+                || until.is_some_and(|until| entry.at >= until)
+            {
+                return false;
+            }
+            if words.is_empty() {
+                return true;
+            }
+            let all = format!(
+                "{} {} {} {} {} {}",
+                entry.program,
+                entry.what,
+                entry.by.words(),
+                entry.by.line,
+                entry.used,
+                answer(entry, now.time_zone()).1
+            );
+            all.to_lowercase().contains(&words)
         };
         let mut rows: Vec<usize> = (0..entries.len())
             .filter(|at| fits(&&entries[*at]))
@@ -209,6 +223,13 @@ pub fn answer(entry: &Entry, zone: &TimeZone) -> (&'static str, String) {
         Answer::Until => return ("ok", until.unwrap_or_else(|| "Allowed".into())),
         Answer::Typed => ("keyboard", "Typed"),
         Answer::Click => ("mouse", "Your click"),
+        Answer::Allowed => {
+            let words = match entry.times {
+                0 | 1 => "Allowed".into(),
+                times => format!("Allowed {times} times"),
+            };
+            return ("ok", words);
+        }
         Answer::No => ("error", "No"),
         Answer::NotAllowed if entry.kind == Kind::File => {
             let words = match entry.times {
@@ -239,7 +260,7 @@ fn time(at: Timestamp, now: &ZonedDateTime) -> String {
 
 pub fn as_row(entry: &Entry, zone: &TimeZone) -> String {
     let when = entry.at.to_zoned_datetime(zone.clone());
-    format!(
+    let mut row = format!(
         "{}\t{}\t{}\t{}\t{}\t{}",
         when.strftime("%Y-%m-%d\t%H:%M:%S"),
         entry.program,
@@ -247,15 +268,23 @@ pub fn as_row(entry: &Entry, zone: &TimeZone) -> String {
         entry.folder,
         entry.by.words(),
         answer(entry, zone).1
-    )
+    );
+    if entry.kind == Kind::File {
+        row.push_str(&format!("\t{}\t{}", entry.by.line, entry.used));
+    }
+    row
 }
 
 /// The first line of the file that **Save** writes.
 pub fn heads(kind: Kind) -> String {
-    format!(
+    let mut title = format!(
         "Date\tTime\tProgram\t{}\tFolder\tStarted by\tAnswer",
         what(kind).0
-    )
+    );
+    if kind == Kind::File {
+        title.push_str("\tIn detail\tWhy");
+    }
+    title
 }
 
 /// What **Copy** puts on the clipboard.
@@ -287,7 +316,7 @@ fn facts(entry: &Entry, zone: &TimeZone) -> Vec<(&'static str, String)> {
         ("Answer:", answer(entry, zone).1),
     ];
     if entry.kind == Kind::File {
-        // Why it was refused although it is on the list.
+        // What the kernel allowed and why, or why a program on the list was refused.
         facts.push(("Why:", entry.used.clone()));
         facts.insert(2, ("Program:", entry.program.clone()));
     }
@@ -329,7 +358,7 @@ pub fn list(app: &Viewer, root: &AsRoot, cx: &ViewCx) -> View {
         let what = match &root.said {
             None => "Reading...",
             Some(_) if app.filter != Filter::default() => "Nothing fits the filter",
-            Some(_) if root.kind == Kind::File => "Nothing was refused yet",
+            Some(_) if root.kind == Kind::File => "No protected file events yet",
             Some(_) => "Nothing has become root yet",
         };
         return empty("events.empty", what, "").surface(Part::Sunk);
@@ -348,6 +377,7 @@ pub fn list(app: &Viewer, root: &AsRoot, cx: &ViewCx) -> View {
             let (picture, answer) = answer(entry, now.time_zone());
             // The whole sentence is in the properties.
             let short = match (entry.answer, entry.times) {
+                (Answer::Allowed, 2..) => format!("Allowed ({})", entry.times),
                 (Answer::NotAllowed, 2..) => format!("Refused ({})", entry.times),
                 _ => answer.clone(),
             };
@@ -609,6 +639,42 @@ pub fn pretended(now: &ZonedDateTime) -> Said {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allowed_file_uses_show_the_caller_and_never_offer_allow() {
+        let now = "2026-12-30T14:12[UTC]".parse::<ZonedDateTime>().unwrap();
+        let mut said = pretended_files(&now);
+        let mut entry = said.entries[1].clone();
+        entry.answer = Answer::Allowed;
+        entry.used = "This process has permission to open this file.".into();
+        let zone = now.time_zone();
+        assert_eq!(answer(&entry, zone), ("ok", "Allowed".into()));
+        entry.times = 3;
+        assert_eq!(answer(&entry, zone), ("ok", "Allowed 3 times".into()));
+        assert!(as_text(&entry, zone).contains("claude › bash › cat"));
+        assert!(as_text(&entry, zone).contains("open this file"));
+        let row = as_row(&entry, zone);
+        assert_eq!(
+            heads(Kind::File).split('\t').count(),
+            row.split('\t').count()
+        );
+        assert!(row.contains("Allowed 3 times\tclaude › bash › cat"));
+        said.entries.insert(0, entry);
+        let mut root = AsRoot::of(Kind::File);
+        root.hears(said, &Filter::default(), &now);
+        root.row = Some(0);
+        assert_eq!(root.can_allow(), None);
+        root.row = Some(2);
+        assert_eq!(root.can_allow(), Some(2));
+        root.arrange(
+            &Filter {
+                words: "Allowed 3 times".into(),
+                ..Filter::default()
+            },
+            &now,
+        );
+        assert_eq!(root.rows, [0]);
+    }
 
     /// After **Allow...**, the answer is a new line above the one that somebody has selected.
     #[test]

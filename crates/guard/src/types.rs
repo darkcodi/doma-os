@@ -102,6 +102,8 @@ pub enum Answer {
     Click,
     /// A rule says no, and nobody asked.
     NotAllowed,
+    /// A kernel check let a protected file operation through. A log entry only, never a yes to a question.
+    Allowed,
     /// The question was open for too long, or nobody is signed in.
     Nobody,
     /// From a newer program. It is no yes.
