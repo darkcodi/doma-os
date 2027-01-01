@@ -162,7 +162,10 @@ impl Screen {
             let apps = super::protected_tests::apps(&folders.home);
             let guard = Arc::new(guard.clone());
             pages.push(Box::new(ProtectedFiles::new(guard, apps, folders.clone())));
-            pages.extend(of_the_profile(&folders));
+            pages.extend(of_the_profile(
+                &folders,
+                std::sync::Arc::new(crate::testing::Always::default()),
+            ));
             ControlPanel::new(
                 Arc::new(service.clone()),
                 Clock::fixed(NOW),

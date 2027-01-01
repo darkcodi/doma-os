@@ -1175,3 +1175,95 @@ fn a_passkey_that_is_dead_can_go() {
         world.keys.value(&id, "passkey/bWFkZS11cA").is_some()
     });
 }
+
+/// `back-entry.png` and `back-allowed-now.png` of the choice of 1 January 2027: what has no end stands beside the rest.
+#[test]
+fn what_is_allowed_always_is_taken_back_in_both_places() {
+    use doma_guard::{By, Grant, Kind};
+    use doma_keys::fake::content;
+    use jiff::ToSpan;
+    let world = World::of_the_pictures();
+    let now = content::now();
+    let grant = |id, name: &str, place: &str, line: &str, since| Grant {
+        id,
+        kind: Kind::Key,
+        item: format!("{}@git@SHA256:made-up-github.com", world.id("PC")),
+        wants: "fetch, push and sign at GitHub".into(),
+        by: By {
+            name: name.into(),
+            place: place.into(),
+            line: line.into(),
+            is_owner: false,
+        },
+        since,
+        ..Grant::default()
+    };
+    let program = "claude-code from nixpkgs, in every version";
+    let always = Grant {
+        always: true,
+        until: jiff::Timestamp::MAX,
+        ..grant(8, "Claude Code", "", program, now - 50.hours())
+    };
+    let line = "codex › bash › git › ssh";
+    let hours = grant(9, "Codex", "weather-bot", line, now - 20.minutes());
+    {
+        let mut said = world.guard.0.lock().unwrap();
+        let allowed = &mut said.guarded.allowed;
+        let codex = allowed
+            .iter()
+            .find(|one| one.by.name == "Codex")
+            .unwrap()
+            .pid;
+        let until = now + 220.minutes();
+        let pid = codex;
+        allowed.splice(
+            0..0,
+            [
+                always,
+                Grant {
+                    until,
+                    pid,
+                    ..hours
+                },
+            ],
+        );
+    }
+    let mut app = world.open();
+    world.choose(&mut app, "PC");
+    app.click("keys.tabs.1");
+    app.wait();
+    picture(&mut app, MAIN, "back-entry");
+    let all = all_of(&app, MAIN);
+    for words in [
+        "Ask, and let me allow it for 4 hours or always",
+        "Codex in weather-bot may fetch, push and sign at GitHub until 17:45",
+        "Claude Code may always fetch, push and sign at GitHub",
+        "3 programs allowed",
+    ] {
+        assert!(all.contains(words), "{words}");
+    }
+    app.click("keys.status.allowed");
+    app.wait();
+    app.click("keys.allowed.8");
+    app.wait();
+    picture(&mut app, MAIN, "back-allowed-now");
+    let all = all_of(&app, MAIN);
+    for words in [
+        "28 Dec",
+        "Always, until you take it back. Every program of yours can start it",
+        "Program:",
+        program,
+    ] {
+        assert!(all.contains(words), "{words}");
+    }
+    // The others end, and this one doesn't.
+    app.pass(Duration::from_secs(5 * 3600));
+    app.wait_until("the others are over", |app| {
+        value(app, "keys.place.allowed") == "1"
+    });
+    app.click("keys.allowed.8");
+    app.wait();
+    app.click("keys.take-back");
+    app.wait_until("it is over", |app| app.has("keys.empty"));
+    assert_eq!(world.guard.has_done(), ["take back [8]"]);
+}

@@ -558,7 +558,11 @@ fn who(app: &Keys, row: &Row, cx: &ViewCx) -> View {
             let choices = [
                 radio(
                     "keys.asks.while",
-                    "Ask, and let me allow it for 4 hours",
+                    if row.kind == Kind::SshKey || row.from == doma_keys::github::TOKEN {
+                        "Ask, and let me allow it for 4 hours or always"
+                    } else {
+                        "Ask, and let me allow it for 4 hours"
+                    },
                     !row.asks_always,
                 ),
                 radio("keys.asks.always", "Ask every time", row.asks_always),

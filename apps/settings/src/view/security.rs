@@ -2,7 +2,7 @@
 
 use crate::desk::Desk;
 use crate::page::Cx;
-use crate::pages::security::{MOST_DAYS, Piece, Security, Set};
+use crate::pages::security::{MOST_DAYS, Msg, Piece, Security, Set};
 use crate::panel;
 use doma_toolkit::{
     Align, Event, Value, View, What, check_box, column, label, link, number_field, paragraph, row,
@@ -11,12 +11,45 @@ use doma_toolkit::{
 
 /// The field with the number.
 pub const DAYS: &str = "settings.security.days";
+/// The sentence about what programs may do always, and its link to Doma Keys.
+pub const ALWAYS: &str = "settings.security.always";
+pub const ALWAYS_OPEN: &str = "settings.security.always.open";
 /// The words below a box begin where its name does.
 const INDENT: f32 = 18.0;
 
 pub fn view(page: &Security, desk: &Desk) -> View {
-    let lines = page.pieces().iter().map(|piece| line(page, piece, desk));
-    column([column(lines).gap(6.0)])
+    let always = page.without_a_question();
+    // One more line still has to fit on the screen of a small laptop.
+    let gap = if always.is_some() { 3.0 } else { 6.0 };
+    let mut lines = Vec::new();
+    for piece in page.pieces() {
+        lines.push(line(page, piece, desk));
+        if piece.key == "security.doma-keys" {
+            lines.extend(always.as_deref().map(without_a_question));
+        }
+    }
+    column([column(lines).gap(gap)])
+}
+
+/// It is there only as long as there is somebody who doesn't have to ask.
+fn without_a_question(who: &str) -> View {
+    let name = text("Programs that don't have to ask").margins(0.0, 0.0, 0.0, INDENT);
+    let window = panel::item_of("keys").map(|item| link(ALWAYS_OPEN, item.name));
+    let about = label(ALWAYS, who).soft().cut_end();
+    column([
+        beside(name, None),
+        beside(about, window).margins(1.0, 0.0, 0.0, INDENT),
+    ])
+    .rigid()
+}
+
+/// A sentence without a window beside it has all of the line.
+fn beside(view: View, end: Option<View>) -> View {
+    row([view.min_width(0.0).grow()]
+        .into_iter()
+        .chain(end.map(View::rigid)))
+    .gap(12.0)
+    .align(Align::Center)
 }
 
 fn line(page: &Security, piece: &Piece, desk: &Desk) -> View {
@@ -47,14 +80,6 @@ fn line(page: &Security, piece: &Piece, desk: &Desk) -> View {
         .map(|words| label(format!("{}.counts", piece.id()), words).soft());
     let window = piece.opens.and_then(panel::item_of);
     let window = window.map(|item| link(format!("{}.open", piece.id()), item.name));
-    // A sentence without a window beside it has all of the line.
-    let beside = |view: View, end: Option<View>| {
-        row([view.min_width(0.0).grow()]
-            .into_iter()
-            .chain(end.map(View::rigid)))
-        .gap(12.0)
-        .align(Align::Center)
-    };
     column([
         beside(name, counts),
         beside(about, window).margins(1.0, 0.0, 0.0, INDENT),
@@ -62,7 +87,7 @@ fn line(page: &Security, piece: &Piece, desk: &Desk) -> View {
     .rigid()
 }
 
-pub fn event(page: &mut Security, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
+pub fn event(page: &mut Security, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
     if event.id == DAYS {
         return match &event.what {
             What::Change(Value::Number(days)) => page.type_days(*days as u16),
@@ -70,6 +95,9 @@ pub fn event(page: &mut Security, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
             What::Cancel => page.undo(),
             _ => {}
         };
+    }
+    if event.id == ALWAYS_OPEN && matches!(event.what, What::Activate) {
+        return page.open_allowed(cx);
     }
     for piece in page.pieces() {
         match &event.what {

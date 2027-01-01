@@ -25,14 +25,18 @@ pub mod users;
 
 use crate::folders::Folders;
 use crate::page::AnyPage;
+use std::sync::Arc;
 
 /// The pages below Display Properties, which show the profile and what is on the disk.
-pub fn of_the_profile(folders: &Folders) -> Vec<Box<dyn AnyPage>> {
+pub fn of_the_profile(
+    folders: &Folders,
+    guard: Arc<dyn security::Allowed>,
+) -> Vec<Box<dyn AnyPage>> {
     vec![
         Box::new(shortcuts::Shortcuts::new()),
         Box::new(storage::Storage::new(folders.clone())),
         Box::new(git::Git::new(folders.clone())),
         Box::new(region::Region),
-        Box::new(security::Security::default()),
+        Box::new(security::Security::new(guard)),
     ]
 }

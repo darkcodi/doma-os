@@ -906,7 +906,10 @@ mod tests {
         let gallery = std::sync::Arc::new(crate::gallery::Look(doma_look::LookPlace::built_in()));
         let system = std::sync::Arc::new(crate::pages::devices::tests::system::Computer::default());
         let display = crate::pages::display::Display::new(folders.clone(), gallery, system);
-        let mut pages = crate::pages::of_the_profile(&folders);
+        let mut pages = crate::pages::of_the_profile(
+            &folders,
+            std::sync::Arc::new(crate::testing::Always::default()),
+        );
         pages.push(Box::new(display));
         let mut bench = Bench::new(Fake::new(), pages);
         bench.settle();

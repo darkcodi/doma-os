@@ -3,12 +3,67 @@
 
 use super::switches;
 use crate::desk::Desk;
+use crate::page::Watch;
 use crate::page::{Cx, Page, Wish};
 use crate::panel::{self, Opens};
 use crate::view;
+use doma_guard::{Grant, Guard};
+use doma_keys::window::{Page as KeysPage, Place};
 use doma_profile::{Activation, Change, Packages, Security as Switches, activation_of};
 use doma_toolkit::{Event, View, ViewCx};
+use futures_util::StreamExt;
 use serde_json::Value;
+use std::collections::BTreeSet;
+use std::pin::Pin;
+use std::sync::Arc;
+
+type Answer<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+/// Hears that the list is another one.
+pub type Tell = Arc<dyn Fn() + Send + Sync>;
+
+/// Who says what programs may do without a question.
+pub trait Allowed: Send + Sync + 'static {
+    /// Only what has no end. `None` if nobody knows.
+    fn always(&self) -> Answer<Option<Vec<Grant>>>;
+    /// Tells of changes for as long as it runs.
+    fn watch(&self, tell: Tell) -> Answer<()>;
+}
+
+/// The guard of this computer.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Bus;
+
+impl Allowed for Bus {
+    fn always(&self) -> Answer<Option<Vec<Grant>>> {
+        Box::pin(async {
+            let read = async { Guard::system().await?.allowed().await };
+            let read = read.await;
+            let read = read.inspect_err(|error| tracing::warn!("The guard: {error}"));
+            let mut all = read.ok()?;
+            all.retain(|grant| grant.always);
+            Some(all)
+        })
+    }
+
+    fn watch(&self, tell: Tell) -> Answer<()> {
+        Box::pin(async move {
+            let Ok(guard) = Guard::system().await else {
+                return;
+            };
+            let Ok(mut changes) = guard.proxy().receive_guard_changed().await else {
+                return;
+            };
+            while changes.next().await.is_some() {
+                tell();
+            }
+        })
+    }
+}
+
+pub enum Msg {
+    Changed,
+    Always(Option<Vec<Grant>>),
+}
 
 /// Where a piece is turned off.
 #[derive(Debug, Clone, Copy)]
@@ -145,22 +200,27 @@ impl Piece {
 
 pub struct Security {
     pieces: &'static [Piece],
+    guard: Arc<dyn Allowed>,
+    watch: Option<Watch>,
+    /// What programs may do without a question and without an end.
+    always: Vec<Grant>,
     /// What stands in the field while somebody types there.
     typed: Option<u16>,
     /// The days that come back when the box is ticked again.
     before: Option<u16>,
 }
 
-impl Default for Security {
-    fn default() -> Self {
-        Security::with(PIECES)
-    }
-}
-
 impl Security {
-    pub fn with(pieces: &'static [Piece]) -> Security {
+    pub fn new(guard: Arc<dyn Allowed>) -> Security {
+        Security::with(PIECES, guard)
+    }
+
+    pub fn with(pieces: &'static [Piece], guard: Arc<dyn Allowed>) -> Security {
         Security {
             pieces,
+            guard,
+            watch: None,
+            always: Vec::new(),
             typed: None,
             before: None,
         }
@@ -168,6 +228,41 @@ impl Security {
 
     pub fn pieces(&self) -> &'static [Piece] {
         self.pieces
+    }
+
+    /// Who doesn't have to ask, in one sentence. `None` if there is nobody, and then there is no line either.
+    pub fn without_a_question(&self) -> Option<String> {
+        let first = self.always.first()?;
+        let different = |of: fn(&Grant) -> &str| {
+            let all = self.always.iter().map(of);
+            all.collect::<BTreeSet<&str>>().into_iter().collect()
+        };
+        let programs: Vec<&str> = different(|one| &one.by.name);
+        let places: Vec<&str> = different(|one| &one.at);
+        let who = match programs[..] {
+            [_] => first.by.in_a_sentence(),
+            [one, other] => format!("{one} and {other}"),
+            _ => format!("{} programs", programs.len()),
+        };
+        let keys = match self.always.len() {
+            1 => "a key",
+            _ => "keys",
+        };
+        Some(match places[..] {
+            [""] => format!("{who} may always use {keys}."),
+            [place] => format!("{who} may always use {keys} at {place}."),
+            _ => format!("{who} may always use {keys} at {} places.", places.len()),
+        })
+    }
+
+    /// To **Allowed now** in Doma Keys, where somebody takes it back.
+    pub fn open_allowed(&self, cx: &mut Cx<Msg>) {
+        cx.open("keys", Place::page(KeysPage::Allowed).arguments());
+    }
+
+    fn read(&self, cx: &mut Cx<Msg>) {
+        let read = self.guard.always();
+        cx.ask(async { Msg::Always(read.await) });
     }
 
     /// `None` if nobody knows, or if the line has no box.
@@ -180,7 +275,7 @@ impl Security {
         }
     }
 
-    pub fn turn(&mut self, piece: &Piece, on: bool, desk: &Desk, cx: &mut Cx<()>) {
+    pub fn turn(&mut self, piece: &Piece, on: bool, desk: &Desk, cx: &mut Cx<Msg>) {
         match piece.set {
             Set::Switch(_) => set(piece.key, on.into(), desk, cx),
             Set::Days => {
@@ -206,7 +301,7 @@ impl Security {
         self.typed = Some(days.clamp(1, MOST_DAYS));
     }
 
-    pub fn finish(&mut self, desk: &Desk, cx: &mut Cx<()>) {
+    pub fn finish(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         let now = desk.setup().map(|setup| setup.packages.minimum_days);
         let days = self.typed.take().filter(|days| Some(*days) != now);
         let piece = self.pieces.iter().find(|p| matches!(p.set, Set::Days));
@@ -220,7 +315,7 @@ impl Security {
     }
 
     /// The window that has more about it.
-    pub fn open(&self, piece: &Piece, cx: &mut Cx<()>) {
+    pub fn open(&self, piece: &Piece, cx: &mut Cx<Msg>) {
         match piece.opens.and_then(panel::item_of).map(|item| item.opens) {
             Some(Opens::App(app)) => cx.open(app, Vec::new()),
             Some(Opens::Page(page)) => cx.wish(Wish::Go(format!("doma:settings/{page}"))),
@@ -229,7 +324,7 @@ impl Security {
     }
 }
 
-fn set(key: &str, value: Value, desk: &Desk, cx: &mut Cx<()>) {
+fn set(key: &str, value: Value, desk: &Desk, cx: &mut Cx<Msg>) {
     cx.apply(vec![Change::Set {
         key: key.into(),
         value,
@@ -238,25 +333,39 @@ fn set(key: &str, value: Value, desk: &Desk, cx: &mut Cx<()>) {
 }
 
 impl Page for Security {
-    type Msg = ();
+    type Msg = Msg;
 
     fn key(&self) -> &'static str {
         "security"
     }
 
-    fn show(&mut self, _: &Desk, _: &mut Cx<()>) {}
+    fn show(&mut self, _: &Desk, cx: &mut Cx<Msg>) {
+        let guard = self.guard.clone();
+        let watch =
+            cx.watch(move |sender| guard.watch(Arc::new(move || sender.send(Msg::Changed))));
+        self.watch = Some(watch);
+        self.read(cx);
+    }
 
-    fn leave(&mut self, desk: &Desk, cx: &mut Cx<()>) {
+    fn leave(&mut self, desk: &Desk, cx: &mut Cx<Msg>) {
         self.finish(desk, cx);
     }
 
     fn hide(&mut self) {
         self.typed = None;
+        self.watch = None;
     }
 
-    fn message(&mut self, (): (), _: &Desk, _: &mut Cx<()>) {}
+    fn message(&mut self, message: Msg, _: &Desk, cx: &mut Cx<Msg>) {
+        match message {
+            Msg::Changed => self.read(cx),
+            // Nobody knows, so what was there stays there.
+            Msg::Always(None) => {}
+            Msg::Always(Some(always)) => self.always = always,
+        }
+    }
 
-    fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<()>) -> Option<String> {
+    fn go_to(&mut self, place: &str, _: &Desk, _: &mut Cx<Msg>) -> Option<String> {
         let mut pieces = self.pieces.iter();
         Some(pieces.find(|piece| piece.place() == place)?.id())
     }
@@ -269,7 +378,7 @@ impl Page for Security {
         view::security::view(self, desk)
     }
 
-    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<()>) {
+    fn event(&mut self, event: &Event, desk: &Desk, cx: &mut Cx<Msg>) {
         view::security::event(self, event, desk, cx);
     }
 }

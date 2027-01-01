@@ -58,6 +58,16 @@ pub fn in_a_log(at: Timestamp, now: &ZonedDateTime) -> String {
     then.strftime(form).to_string()
 }
 
+/// `28 Dec`, and the time for today.
+pub fn short_day(at: Timestamp, now: &ZonedDateTime) -> String {
+    let then = at_home(at, now);
+    match then.date() == now.date() {
+        true => in_a_log(at, now),
+        false if then.year() == now.year() => then.strftime("%-d %b").to_string(),
+        false => then.strftime("%Y-%m-%d").to_string(),
+    }
+}
+
 pub fn is_same_day(a: Timestamp, b: Timestamp, zone: &TimeZone) -> bool {
     let day = |at: Timestamp| at.to_zoned_datetime(zone.clone()).date();
     day(a) == day(b)

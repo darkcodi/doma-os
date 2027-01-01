@@ -6,7 +6,7 @@ use crate::page::AnyPage;
 use crate::pages::security::{PIECES, Piece, Security, Set};
 use crate::pages::starts;
 use crate::service::News;
-use crate::testing::{Fake, NOW};
+use crate::testing::{Always, Fake, NOW};
 use crate::words::Clock;
 use doma_bus::types::{Pending, PendingState};
 use doma_profile::{Difference, Setup};
@@ -163,7 +163,10 @@ fn a_piece_with_its_switch_elsewhere_has_no_box_but_the_way_there() {
     let mut app = Harness::new(APP, |mut start, cx| {
         start.args = vec![PAGE.into()];
         let starts = starts::Starts::new(Arc::new(starts::fake::Fake::as_after_a_start()));
-        let pages: Vec<Box<dyn AnyPage>> = vec![Box::new(Security::with(LINE)), Box::new(starts)];
+        let pages: Vec<Box<dyn AnyPage>> = vec![
+            Box::new(Security::with(LINE, Arc::new(Always::default()))),
+            Box::new(starts),
+        ];
         let service = Arc::new(Fake::new());
         ControlPanel::new(service, Clock::fixed(NOW), pages, start, cx)
     });
@@ -173,4 +176,76 @@ fn a_piece_with_its_switch_elsewhere_has_no_box_but_the_way_there() {
     app.click("settings.security.starts.open");
     app.wait();
     assert_eq!(app.active_window(), "starts");
+}
+
+/// `back-control-panel.png` of the choice of 1 January 2027.
+#[test]
+fn programs_that_dont_have_to_ask_have_a_line_as_long_as_there_are_some() {
+    const ALWAYS: &str = "settings.security.always";
+    let grant = |id, name: &str, at: &str| doma_guard::Grant {
+        id,
+        always: true,
+        at: at.into(),
+        by: doma_guard::By {
+            name: name.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (guard, fake) = (Always::default(), Fake::new());
+    let (own, service) = (guard.clone(), fake.clone());
+    let mut app = Harness::new(APP, move |mut start, cx| {
+        start.args = vec![PAGE.into()];
+        let page = Security::new(Arc::new(own.clone()));
+        let pages: Vec<Box<dyn AnyPage>> = vec![Box::new(page)];
+        ControlPanel::new(
+            Arc::new(service.clone()),
+            Clock::fixed(NOW),
+            pages,
+            start,
+            cx,
+        )
+    });
+    app.wait();
+    assert!(!app.has(ALWAYS));
+    let claude = || grant(1, "Claude Code", "GitHub");
+    let server = "build-machine-7.internal.shop-and-sons.example.org";
+    let lists = [
+        (
+            vec![claude()],
+            "Claude Code may always use a key at GitHub.",
+        ),
+        (
+            vec![claude(), grant(2, "Claude Code", "GitHub")],
+            "Claude Code may always use keys at GitHub.",
+        ),
+        (
+            vec![claude(), grant(2, "Codex", server)],
+            "Claude Code and Codex may always use keys at 2 places.",
+        ),
+        (
+            vec![grant(1, "Claude Code", server)],
+            "Claude Code may always use a key at build-machine-7.internal.shop-and-sons.example.org.",
+        ),
+        (
+            vec![claude()],
+            "Claude Code may always use a key at GitHub.",
+        ),
+    ];
+    for (list, words) in lists {
+        guard.is(list);
+        app.wait();
+        assert_eq!(app.node(ALWAYS).name, words);
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            app.set_scale(scale);
+            let (_, height) = app.size_of("security");
+            assert!(height <= 473.0, "{height} at {scale}");
+        }
+    }
+    app.click("settings.security.always.open");
+    app.wait();
+    assert_eq!(fake.sent("open"), ["keys --page=allowed"]);
+    guard.is(Vec::new());
+    app.wait();
+    assert!(!app.has(ALWAYS));
 }

@@ -651,3 +651,35 @@ impl Bench {
         waits
     }
 }
+
+/// What programs may do always, for Security Settings.
+#[derive(Clone, Default)]
+pub struct Always {
+    pub list: Arc<Mutex<Vec<doma_guard::Grant>>>,
+    tell: Arc<Mutex<Option<crate::pages::security::Tell>>>,
+}
+
+impl Always {
+    /// The list is another one now.
+    pub fn is(&self, list: Vec<doma_guard::Grant>) {
+        *self.list.lock().unwrap() = list;
+        if let Some(tell) = &*self.tell.lock().unwrap() {
+            tell();
+        }
+    }
+}
+
+impl crate::pages::security::Allowed for Always {
+    fn always(&self) -> Pin<Box<dyn Future<Output = Option<Vec<doma_guard::Grant>>> + Send>> {
+        let list = self.list.lock().unwrap().clone();
+        Box::pin(async { Some(list) })
+    }
+
+    fn watch(
+        &self,
+        tell: crate::pages::security::Tell,
+    ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        *self.tell.lock().unwrap() = Some(tell);
+        Box::pin(std::future::pending())
+    }
+}

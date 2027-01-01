@@ -2121,9 +2121,14 @@ impl Keys {
     fn end_permissions(&mut self, cx: &mut Cx<Msg>) {
         let now = cx.now().timestamp();
         let all = self.guarded.iter().flat_map(|guarded| &guarded.allowed);
-        self.allowed = all.filter(|grant| grant.until > now).cloned().collect();
-        self.allowed.sort_by_key(|grant| (grant.until, grant.id));
-        let next = self.allowed.first().map(|grant| grant.until);
+        self.allowed = all
+            .filter(|grant| grant.always || grant.until > now)
+            .cloned()
+            .collect();
+        self.allowed
+            .sort_by_key(|grant| (grant.always, grant.until, grant.id));
+        let mut ends = self.allowed.iter().filter(|grant| !grant.always);
+        let next = ends.next().map(|grant| grant.until);
         let Some(next) = next.filter(|next| Some(*next) != self.ends) else {
             return;
         };

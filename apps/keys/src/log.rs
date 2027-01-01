@@ -58,7 +58,7 @@ pub fn answer(entry: &Entry, now: &ZonedDateTime) -> (&'static str, String) {
                 until.map_or_else(|| "For a while".into(), |until| format!("Until {until}"));
             return ("ok", words);
         }
-        Answer::Always => ("ok", "From now on"),
+        Answer::Always => ("ok", "Always"),
         Answer::Typed => ("keyboard", "You typed it"),
         Answer::Click => ("mouse", "Your click"),
         Answer::No => ("error", "You said no"),
@@ -73,7 +73,7 @@ pub fn answer(entry: &Entry, now: &ZonedDateTime) -> (&'static str, String) {
 fn how(entry: &Entry, now: &ZonedDateTime) -> String {
     match entry.answer {
         Answer::Once => "allowed once".into(),
-        Answer::Always => "allowed from now on".into(),
+        Answer::Always => "allowed always".into(),
         Answer::Until => match entry.until {
             Some(until) => format!("allowed until {}", when::clock(until, now.time_zone())),
             None => "allowed for a while".into(),
@@ -290,7 +290,8 @@ fn entry_name(grant: &Grant, rows: &[Row]) -> String {
 
 pub fn allowed_list(app: &Keys, cx: &ViewCx) -> View {
     if app.allowed.is_empty() {
-        let more = "If you choose “Everything it starts, for 4 hours” in a question, it is here until it ends.";
+        let more =
+            "If you allow something for 4 hours or always in a question, it is here until it ends.";
         let (what, more) =
             not_read(app, NOT_KNOWN).unwrap_or(("No program is allowed anything right now", more));
         return empty("keys.empty", what, more).surface(Part::Sunk);
@@ -308,8 +309,16 @@ pub fn allowed_list(app: &Keys, cx: &ViewCx) -> View {
                 text(grant.by.words()).cut_end(),
                 text(grant.wants.as_str()).cut_end(),
                 text(entry_name(grant, &app.rows)).cut_end(),
-                text(when::in_a_log(grant.since, now)),
-                text(when::until(grant.until, now)),
+                text(if grant.always {
+                    when::short_day(grant.since, now)
+                } else {
+                    when::in_a_log(grant.since, now)
+                }),
+                text(if grant.always {
+                    "Always".into()
+                } else {
+                    when::until(grant.until, now)
+                }),
             ];
             let name = format!("{} may {}", grant.by.words(), grant.wants);
             columns
@@ -331,16 +340,26 @@ pub fn allowed_details(app: &Keys, cx: &ViewCx) -> View {
     let head = lower::head(
         face(&grant.by.name),
         &format!("{} may {}", grant.by.words(), grant.wants),
-        format!(
-            "Until {}, with everything that it starts",
-            when::until(grant.until, cx.now())
-        ),
+        match grant.always {
+            true => "Always, until you take it back. Every program of yours can start it".into(),
+            false => format!(
+                "Until {}, with everything that it starts",
+                when::until(grant.until, cx.now())
+            ),
+        },
         [button(TAKE_BACK, "Take back")],
     );
     let facts = facts([
         ("Entry:", entry_name(grant, &app.rows)),
         ("Allowed:", when::last_with_time(grant.since, cx.now())),
-        ("Started by:", grant.by.line.clone()),
+        (
+            if grant.always {
+                "Program:"
+            } else {
+                "Started by:"
+            },
+            grant.by.line.clone(),
+        ),
     ]);
     lower::sheet([head, lower::line(), facts])
 }
@@ -356,16 +375,17 @@ pub fn grants_for(app: &Keys, row: &Row, cx: &ViewCx) -> View {
         .filter(|grant| entry_of(&grant.item).is_some_and(|(id, _)| id == row.id));
     let lines: Vec<View> = own
         .map(|grant| {
-            let until = when::until(grant.until, cx.now());
+            let (who, wants) = (grant.by.words(), &grant.wants);
+            let words = match grant.always {
+                true => format!("{who} may always {wants}"),
+                false => format!(
+                    "{who} may {wants} until {}",
+                    when::until(grant.until, cx.now())
+                ),
+            };
             self::row([
                 icon("ok", 16.0),
-                text(format!(
-                    "{} may {} until {until}",
-                    grant.by.words(),
-                    grant.wants
-                ))
-                .cut_end()
-                .grow(),
+                text(words).cut_end().grow(),
                 link(format!("{TAKE_ONE_BACK}{}", grant.id), "Take back").rigid(),
             ])
             .gap(6.0)
