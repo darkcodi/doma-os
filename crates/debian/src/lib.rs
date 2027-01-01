@@ -1,6 +1,13 @@
 //! The Debian archives, repositories named by the owner and those in Debian's extrepo directory.
 //! The list for Software is a cache. The profile service checks the source and packages again
 //! before installing, without asking a package manager to make changes to the system.
+mod catalog;
+mod sources;
+pub use catalog::{apps, refresh};
+mod packages;
+pub use packages::newer;
+mod signed;
+
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
