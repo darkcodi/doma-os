@@ -6,7 +6,10 @@ mod sources;
 pub use catalog::{apps, refresh};
 mod packages;
 pub use packages::newer;
+mod fetch;
+mod resolve;
 mod signed;
+pub use fetch::fetch;
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
