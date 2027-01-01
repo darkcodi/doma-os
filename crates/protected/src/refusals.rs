@@ -1,5 +1,5 @@
-//! What was refused, as the programs in the kernel note it: a ring that both sides have in memory. The kernel writes at one
-//! end, and whoever reads says how far it is.
+//! The kernel writes its decisions into rings that both sides have in memory. Each has a reader of its own, so even a program
+//! that opens thousands of files a second can't fill the ring for refusals with what it may open.
 
 use std::ffi::OsStr;
 use std::io;
@@ -8,7 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use crate::{Doubt, Hook, Thing};
+use crate::{Doubt, Hook, Thing, load::Table};
 
 /// For more than a hundred of them. What doesn't fit is refused without a note.
 pub const ROOM: usize = 1 << 17;
@@ -16,6 +16,8 @@ pub const ROOM: usize = 1 << 17;
 /// One note: the thing, the hook, why it was no clear case, then processes, each with its beginning, its number
 /// and its name, then a file, and the program of the first process.
 pub const SIZE: usize = PROGRAM + FILE_ROOM;
+/// The second ring adds the reason the kernel let it through.
+pub const ACCESS_SIZE: usize = SIZE + 8;
 pub const DOUBT: usize = 16;
 pub const CHAIN: usize = 24;
 pub const PROCESS: usize = 32;
@@ -43,6 +45,69 @@ pub struct Refusal {
     /// The file that the first process runs, as that process sees it. So in a room of its own, it is what somebody wants it to be. Empty if
     /// the kernel doesn't say it.
     pub program: PathBuf,
+}
+
+/// The kernel allowed this operation. The filesystem can still fail it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Access {
+    pub note: Refusal,
+    pub by: AllowedBy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum AllowedBy {
+    /// The executable was on the list.
+    Program = 1,
+    /// A process was allowed, possibly one of the parents.
+    Process = 2,
+}
+
+#[derive(Debug)]
+pub(crate) struct Audit {
+    pub ring: Table,
+    pub missed: Table,
+}
+
+impl Audit {
+    pub fn new() -> io::Result<Self> {
+        Ok(Self {
+            ring: Table::ring(ROOM)?,
+            missed: Table::list(1, 8)?,
+        })
+    }
+
+    pub fn reader(&self) -> io::Result<Accesses> {
+        Ok(Accesses {
+            ring: Refusals::new(self.ring.as_fd())?,
+            missed: self.missed.try_clone()?,
+        })
+    }
+}
+
+/// Decisions for protected files only. Names left open to everybody and unrestricted access by root aren't among them.
+#[derive(Debug)]
+pub struct Accesses {
+    ring: Refusals,
+    missed: Table,
+}
+
+impl AsFd for Accesses {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.ring.as_fd()
+    }
+}
+
+impl Accesses {
+    /// At most one ringful, even when a program is opening files faster than this can read.
+    pub fn read(&mut self) -> Vec<Access> {
+        self.ring.read_with(access, true)
+    }
+
+    /// How many didn't fit since this protection began.
+    pub fn missed(&self) -> io::Result<u64> {
+        self.missed.first().map(|[count]| count)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -110,12 +175,17 @@ impl Refusals {
     /// Everything that has come since the last time. This never waits: whoever wants to waits until there is something to read
     /// in [`Refusals::as_fd`].
     pub fn read(&mut self) -> Vec<Refusal> {
+        self.read_with(refusal, false)
+    }
+
+    fn read_with<T>(&mut self, decode: fn(&[u8]) -> Option<T>, bounded: bool) -> Vec<T> {
         let mut found = Vec::new();
         // SAFETY: Both are in memory for as long as this lives. Each note is finished once its length says so, which is asked
         // first, and it isn't overwritten before `read` has gone past it.
         unsafe {
             let mut at = (*self.read).load(Ordering::Acquire);
-            while at < (*self.written).load(Ordering::Acquire) {
+            let end = bounded.then(|| (*self.written).load(Ordering::Acquire));
+            while at < end.unwrap_or_else(|| (*self.written).load(Ordering::Acquire)) {
                 let place = self.page + (at as usize & (ROOM - 1));
                 let note = self.written.cast::<u8>().add(place);
                 let length = (*note.cast::<AtomicU32>()).load(Ordering::Acquire);
@@ -124,7 +194,7 @@ impl Refusals {
                 }
                 let size = (length & !NOTHING) as usize;
                 if length & NOTHING == 0 {
-                    found.extend(refusal(std::slice::from_raw_parts(note.add(8), size)));
+                    found.extend(decode(std::slice::from_raw_parts(note.add(8), size)));
                 }
                 at += (size as u64 + 8).next_multiple_of(8);
                 (*self.read).store(at, Ordering::Release);
@@ -182,6 +252,45 @@ fn refusal(note: &[u8]) -> Option<Refusal> {
         file: OsStr::from_bytes(text(note.get(FILE..PROGRAM)?)).into(),
         program: OsStr::from_bytes(text(note.get(PROGRAM..SIZE)?)).into(),
     })
+}
+
+fn access(bytes: &[u8]) -> Option<Access> {
+    if bytes.len() != ACCESS_SIZE {
+        return None;
+    }
+    let by = match number(bytes, SIZE)? {
+        n if n == AllowedBy::Program as u64 => AllowedBy::Program,
+        n if n == AllowedBy::Process as u64 => AllowedBy::Process,
+        _ => return None,
+    };
+    let note = refusal(bytes)?;
+    (note.what.is_about_a_file() && note.thing != 0 && !note.processes.is_empty())
+        .then_some(Access { note, by })
+}
+
+#[test]
+fn allowed_access_has_a_file_a_caller_and_a_reason() {
+    let mut note = [0_u8; ACCESS_SIZE];
+    note[0..8].copy_from_slice(&7_u64.to_ne_bytes());
+    note[CHAIN + 8..CHAIN + 16].copy_from_slice(&100_u64.to_ne_bytes());
+    note[CHAIN + 16..CHAIN + 18].copy_from_slice(b"gh");
+    let parent = CHAIN + PROCESS;
+    note[parent + 8..parent + 16].copy_from_slice(&42_u64.to_ne_bytes());
+    note[parent + 16..parent + 21].copy_from_slice(b"codex");
+    note[FILE..FILE + 9].copy_from_slice(b"hosts.yml");
+    assert!(access(&note).is_none());
+    for by in [AllowedBy::Program, AllowedBy::Process] {
+        note[SIZE..].copy_from_slice(&(by as u64).to_ne_bytes());
+        let event = access(&note).unwrap();
+        assert_eq!(event.by, by);
+        assert_eq!((event.note.thing, event.note.what), (7, Hook::Open));
+        assert_eq!(event.note.file, PathBuf::from("hosts.yml"));
+        assert_eq!(event.note.processes[0].name, "gh");
+        assert_eq!(event.note.processes[1].name, "codex");
+    }
+    assert!(access(&note[..SIZE]).is_none());
+    note[8..16].copy_from_slice(&(Hook::LoadCode as u64).to_ne_bytes());
+    assert!(access(&note).is_none());
 }
 
 #[test]

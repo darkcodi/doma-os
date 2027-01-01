@@ -12,6 +12,7 @@
 //! - **An allowed program** is a file that belongs to root ([`Protection::allow`]), and an allowed process can be anything
 //!   ([`Protection::allow_process`]). For root itself, nothing is refused.
 //! - **A refusal** comes back with the program and those that started it ([`Refusals`]).
+//! - **Allowed operations** have a ring of their own ([`Accesses`]). Protection works without it, too.
 //!
 //! # How long it lasts
 //!
@@ -48,7 +49,7 @@ use rustix::fs::{
 use types::Types;
 
 pub use programs::{DEEP, Doubt, EVERYTHING, Hook, Reach, Silent};
-pub use refusals::{Process, Refusal, Refusals};
+pub use refusals::{Access, Accesses, AllowedBy, Process, Refusal, Refusals};
 
 /// Number of a thing. What it means is up to whoever uses this. From 1 on, and below [`EVERYTHING`].
 pub type Thing = u32;
@@ -84,8 +85,27 @@ impl Protection {
     /// The error says what the kernel didn't like. A new kernel may have other names for something, and then nothing here works.
     pub fn start() -> io::Result<Protection> {
         let types = Types::read(Path::new("/sys/kernel/btf/vmlinux"))?;
-        let tables = Tables::new()?;
+        let mut tables = Tables::new()?;
         let watch = inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?;
+        let (hooks, cannot_supervise) = match Self::install(&types, &tables) {
+            Err(error) if tables.audit.is_ok() => {
+                // An older kernel may reject a program that records accesses. Keep the original protection in that case.
+                tables.audit = Err(error);
+                Self::install(&types, &tables)?
+            }
+            result => result?,
+        };
+        Ok(Protection {
+            hooks,
+            tables,
+            watch,
+            programs: HashMap::new(),
+            last: 0,
+            cannot_supervise,
+        })
+    }
+
+    fn install(types: &Types, tables: &Tables) -> io::Result<(Vec<OwnedFd>, Option<String>)> {
         let mut ready = Vec::new();
         let add = |name: &str, code: io::Result<Vec<u8>>| {
             let function = types.function(&format!("bpf_lsm_{name}"))?;
@@ -93,14 +113,14 @@ impl Protection {
         };
         // Before the others: whatever is written down has to be forgotten in time.
         for hook in Silent::ALL {
-            ready.push(add(hook.name(), programs::silent(hook, &types, &tables))?);
+            ready.push(add(hook.name(), programs::silent(hook, types, tables))?);
         }
         let mut cannot_supervise = None;
         for hook in Hook::ALL {
             let program = |says, supervise| {
                 add(
                     hook.name(),
-                    programs::code(hook, says, supervise, &types, &tables),
+                    programs::code(hook, says, supervise, types, tables),
                 )
             };
             ready.push(if hook == Hook::Control {
@@ -114,14 +134,8 @@ impl Protection {
                 program(false, false)?
             });
         }
-        Ok(Protection {
-            hooks: ready.iter().map(attach).collect::<io::Result<_>>()?,
-            tables,
-            watch,
-            programs: HashMap::new(),
-            last: 0,
-            cannot_supervise,
-        })
+        let hooks = ready.iter().map(attach).collect::<io::Result<_>>()?;
+        Ok((hooks, cannot_supervise))
     }
 
     /// Protects a file, or a folder with everything in it. With `sockets`, nobody else may talk to a program that listens
@@ -354,6 +368,14 @@ impl Protection {
         Refusals::new(self.tables.refused.as_fd())
     }
 
+    /// A separate reader for allowed operations. An error here never disables protection.
+    pub fn accesses(&self) -> io::Result<Accesses> {
+        match &self.tables.audit {
+            Ok(audit) => audit.reader(),
+            Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+        }
+    }
+
     /// Something to read means that a protected file or folder has gone or has another name now. If a new one has taken its
     /// place, it has to be protected, too. Read it with [`Protection::changed`].
     pub fn changes(&self) -> BorrowedFd<'_> {
@@ -501,6 +523,7 @@ impl Tables {
             lost: Table::hash(16, 8, 65_536)?,
             supervisors: Table::hash(16, 8, 4096)?,
             refused: Table::ring(refusals::ROOM)?,
+            audit: refusals::Audit::new(),
         })
     }
 }

@@ -45,6 +45,10 @@ fn descriptor(fd: impl AsFd) -> u64 {
 pub struct Table(OwnedFd);
 
 impl Table {
+    pub fn try_clone(&self) -> io::Result<Table> {
+        self.0.try_clone().map(Table)
+    }
+
     fn new(sort: u64, key: u64, value: u64, most: u64, flags: u64) -> io::Result<Table> {
         let numbers = [(0, sort), (4, key), (8, value), (12, most), (16, flags)];
         new_descriptor(NEW_TABLE, &numbers).map(Table)

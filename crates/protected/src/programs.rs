@@ -65,6 +65,7 @@ pub struct Tables {
     /// From a room supervisor's start time and process number to its registered program number.
     pub supervisors: Table,
     pub refused: Table,
+    pub audit: io::Result<crate::refusals::Audit>,
 }
 
 /// So many processes upward are looked at.
