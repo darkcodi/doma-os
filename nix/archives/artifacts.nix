@@ -15,6 +15,7 @@ let
   # What `sudo` loads into itself. The recipe of the build server calls it `LIBRARY`.
   gate = "libdoma_sudo_gate.so";
   local = folder != null;
+  bootInputs = import ./boot-inputs.nix ../..;
   wanted = names ++ [ firmware ];
   manifest = import ./manifest.nix {
     inherit lib;
@@ -148,7 +149,7 @@ else if
   local
   && (
     !(builtins.pathExists (folder + "/boot-inputs"))
-    || builtins.readFile (folder + "/boot-inputs") != import ./boot-inputs.nix
+    || !bootInputs.matches (builtins.readFile (folder + "/boot-inputs"))
   )
 then
   throw "The installed boot menu doesn't match this Folder. Install a matching release first."
@@ -159,7 +160,7 @@ else
     inherit binaries manifestFile version;
     recorded = {
       "boot-menu.efi" = "${binaries.${firmware}}/${firmware}";
-      "boot-inputs" = builtins.toFile "doma-boot-inputs" (import ./boot-inputs.nix);
+      "boot-inputs" = builtins.toFile "doma-boot-inputs" bootInputs.fingerprint;
     }
     // lib.optionalAttrs local (
       lib.mapAttrs' (name: file: lib.nameValuePair "folder-programs/${name}" file) raw

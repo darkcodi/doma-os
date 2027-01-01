@@ -1,15 +1,10 @@
 //! Compare immutable commits, never a checked-out historical build script.
 //! Use the same Cargo dependency closure as the Folder fingerprint.
 use anyhow::{Context, Result, ensure};
-use std::{fs, path::Path, process::Command};
+use std::{ffi::OsStr, fs, path::Path, process::Command};
 
-fn cargo_inputs_match(old: &Path, new: &Path) -> Result<bool> {
-    // Embed our own evaluator. Both historical trees are only data, and
-    // Nix has no reason to fetch or build anything here.
-    let expr = format!(
-        "let inputs = {}; in inputs (builtins.toPath (builtins.getEnv \"OLD_ROOT\")) == inputs (builtins.toPath (builtins.getEnv \"NEW_ROOT\"))",
-        include_str!("../../../nix/archives/boot-cargo.nix")
-    );
+/// What an expression says that only reads files.
+fn evaluate(expr: &str, variables: &[(&str, &OsStr)]) -> Result<serde_json::Value> {
     // Build-server sandboxes expose the system tools outside PATH. An
     // in-memory evaluator needs no Nix daemon or writable store.
     let installed = Path::new("/run/current-system/sw/bin/nix");
@@ -18,8 +13,7 @@ fn cargo_inputs_match(old: &Path, new: &Path) -> Result<bool> {
     } else {
         Path::new("nix")
     })
-    .env("OLD_ROOT", old)
-    .env("NEW_ROOT", new)
+    .envs(variables.iter().copied())
     .args([
         "--offline",
         "--store",
@@ -33,7 +27,7 @@ fn cargo_inputs_match(old: &Path, new: &Path) -> Result<bool> {
         "--impure",
         "--json",
         "--expr",
-        &expr,
+        expr,
     ])
     .output()
     .context("could not compare the boot menu dependencies")?;
@@ -43,6 +37,19 @@ fn cargo_inputs_match(old: &Path, new: &Path) -> Result<bool> {
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn cargo_inputs_match(old: &Path, new: &Path) -> Result<bool> {
+    // Embed our own evaluator. Both historical trees are only data, and
+    // Nix has no reason to fetch or build anything here.
+    let expr = format!(
+        "let inputs = {}; in inputs (builtins.toPath (builtins.getEnv \"OLD_ROOT\")) == inputs (builtins.toPath (builtins.getEnv \"NEW_ROOT\"))",
+        include_str!("../../../nix/archives/boot-cargo.nix")
+    );
+    Ok(serde_json::from_value(evaluate(
+        &expr,
+        &[("OLD_ROOT", old.as_os_str()), ("NEW_ROOT", new.as_os_str())],
+    )?)?)
 }
 
 /// What the boot menu is drawn from. Its build reads nothing else in
@@ -129,6 +136,18 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
 
+    // Files of the boot menu, one of each kind.
+    const REAL: [&str; 8] = [
+        "rust-toolchain.toml",
+        ".cargo/config.toml",
+        "crates/boot-menu/src/menu.rs",
+        "crates/splash/src/pen.rs",
+        "crates/look/assets/look.toml",
+        "crates/look/assets/icons/64/doma.svg",
+        "crates/look/assets/fonts/tahoma.ttf",
+        "crates/look/assets/fonts/tahomabd.ttf",
+    ];
+
     #[test]
     fn only_what_the_boot_menu_reads_needs_a_new_one() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -156,29 +175,83 @@ mod tests {
             git(&["commit", "--quiet", "-m", file])?;
             git(&["rev-parse", "HEAD"])
         };
-        let real = [
-            "rust-toolchain.toml",
-            ".cargo/config.toml",
-            "crates/boot-menu/src/menu.rs",
-            "crates/splash/src/pen.rs",
-            "crates/look/assets/look.toml",
-            "crates/look/assets/icons/64/doma.svg",
-            "crates/look/assets/fonts/tahoma.ttf",
-            "crates/look/assets/fonts/tahomabd.ttf",
-        ];
         git(&["init", "--quiet"])?;
-        for file in real {
+        for file in REAL {
             write(file, "before")?;
         }
         let mut before = git(&["rev-parse", "HEAD"])?;
         let icon = write("crates/look/assets/icons/16/new.svg", "an icon")?;
         assert!(same_in(root, &before, &icon)?);
         before = icon;
-        for file in real {
+        for file in REAL {
             let after = write(file, "after")?;
             assert!(!same_in(root, &before, &after)?, "{file}");
             before = after;
         }
+        Ok(())
+    }
+
+    /// A Folder brings no boot menu of its own. Its source compares what the
+    /// running system has recorded about the installed one.
+    #[test]
+    fn a_folder_keeps_the_installed_boot_menu_only_with_the_same_inputs() -> Result<()> {
+        // What the recipe up to 1 January 2027 says about these files.
+        const BEFORE: &str = "8ee51114a4e6810efd44ea181e64b52e75ac6131df6801baed4550cd9610153c";
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let write = |file: &str, text: &str| -> Result<()> {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap())?;
+            Ok(fs::write(path, text)?)
+        };
+        let lock = "version = 4\n[[package]]\nname = \"doma-boot-menu\"\nversion = \"1\"\n";
+        write(
+            "nix/archives/boot-inputs.nix",
+            include_str!("../../../nix/archives/boot-inputs.nix"),
+        )?;
+        write(
+            "nix/archives/boot-cargo.nix",
+            include_str!("../../../nix/archives/boot-cargo.nix"),
+        )?;
+        write(
+            "Cargo.toml",
+            "[workspace.dependencies]\n[profile.release]\n",
+        )?;
+        write("Cargo.lock", lock)?;
+        for file in REAL {
+            write(file, "before")?;
+        }
+        // The new fingerprint, and whether the recorded one is good enough.
+        let ask = |recorded: &str| -> Result<(String, bool)> {
+            let expr = r#"let
+              root = /. + builtins.getEnv "ROOT";
+              inputs = import (root + "/nix/archives/boot-inputs.nix") root;
+            in [ inputs.fingerprint (inputs.matches (builtins.getEnv "RECORDED")) ]"#;
+            let variables = [("ROOT", root.as_os_str()), ("RECORDED", recorded.as_ref())];
+            Ok(serde_json::from_value(evaluate(expr, &variables)?)?)
+        };
+        let (recorded, old_is_fine) = ask(BEFORE)?;
+        assert!(old_is_fine && recorded != BEFORE);
+        assert!(!ask("")?.1 && !ask(&"a".repeat(64))?.1);
+
+        write("crates/look/assets/icons/16/new.svg", "an icon")?;
+        assert_eq!(ask(&recorded)?, (recorded.clone(), true));
+        // The old one can't say what has changed.
+        assert!(!ask(BEFORE)?.1);
+        fs::remove_file(root.join("crates/look/assets/icons/16/new.svg"))?;
+        fs::remove_dir(root.join("crates/look/assets/icons/16"))?;
+
+        let changes = REAL.map(|file| (file, "before", "after".to_owned()));
+        let locked = ("Cargo.lock", lock, lock.replace("\"1\"", "\"2\""));
+        for (file, text, other) in changes.into_iter().chain([locked]) {
+            write(file, &other)?;
+            let (changed, fine) = ask(&recorded)?;
+            assert!(changed != recorded && !fine && !ask(BEFORE)?.1, "{file}");
+            write(file, text)?;
+        }
+        assert!(ask(&recorded)?.1 && ask(BEFORE)?.1);
+        fs::remove_file(root.join("crates/look/assets/look.toml"))?;
+        assert!(ask(&recorded).is_err());
         Ok(())
     }
 
@@ -196,8 +269,13 @@ mod tests {
         let ours = BTreeSet::from(ASSETS.map(String::from));
         let build = include_str!("../../../crates/boot-menu/build.rs");
         let worker = include_str!("../../../services/build-server/src/folder_worker.rs");
-        for (name, text) in [("build.rs", build), ("folder_worker.rs", worker)] {
-            let list = between(text, "for part in [", "]");
+        let folder = include_str!("../../../nix/archives/boot-inputs.nix");
+        for (name, text, start) in [
+            ("build.rs", build, "for part in ["),
+            ("folder_worker.rs", worker, "for part in ["),
+            ("boot-inputs.nix", folder, "pictures = ["),
+        ] {
+            let list = between(text, start, "]");
             assert_eq!(list.len(), 1, "{name}");
             let theirs = list[0].split('"').skip(1).step_by(2).map(String::from);
             assert_eq!(theirs.collect::<BTreeSet<_>>(), ours, "{name}");
