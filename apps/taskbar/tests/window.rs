@@ -883,6 +883,86 @@ fn a_shortcut_leads_to_the_taskbar_and_back() {
 }
 
 #[test]
+fn telegram_keeps_the_plane_level_and_every_digit_visible() {
+    use doma_look::{Look, Paint};
+    const ID: &str = "tray.item.telegramdesktop";
+    let look = Look::built_in();
+    let mut desk = Desk::new();
+    let mut plain = item(":1.4/a", "plain", [0; 4], false);
+    plain.picture = Picture::Icon(Icon::look("telegram"));
+    // Even when Telegram sends the very same picture for two different counts.
+    let mut telegram = item(":1.5/a", "telegramdesktop", [40, 90, 200, 255], false);
+    telegram.name = "TelegramDesktop".into();
+    for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+        desk.app.set_scale(scale);
+        let px = |n: f64| (n * f64::from(scale)).round() as u32;
+        let mut previous = Vec::new();
+        for count in [3, 103, 213, 999, u32::MAX, 0] {
+            telegram.hint = match count {
+                0 => "Telegram Desktop".into(),
+                _ => format!("Telegram Desktop ({count})"),
+            };
+            desk.hear(News::Items(vec![plain.clone(), telegram.clone()]));
+            let picture = desk.app.picture();
+            let app = desk.app.node(ID).bounds;
+            let other = desk.app.node("tray.item.plain").bounds;
+            let left = px(app.x);
+            let right = px(app.x + app.width);
+            assert_eq!(right, px(desk.app.node("taskbar.changes").bounds.x));
+            let rows = (px(app.y) + px(1.0))..(px(app.y + app.height) - px(1.0));
+            let side = px(look.size.icon_small.into());
+            // Everything to the left of the count matches an ordinary tray icon, including its height.
+            for y in rows.clone() {
+                for x in 0..side {
+                    assert_eq!(
+                        picture.pixel(left + x, y),
+                        picture.pixel(px(other.x) + x, y)
+                    );
+                }
+            }
+            let badge = if count == 0 {
+                Paint::Dark
+            } else {
+                Paint::Unread
+            };
+            let mut columns = Vec::new();
+            let mut fill = false;
+            for x in left + side..right {
+                let mut stroke = 0;
+                for y in rows.clone() {
+                    let dot = picture.pixel(x, y);
+                    fill |= dot == look.color(badge).to_array();
+                    stroke += u32::from(dot == look.color(Paint::Light).to_array());
+                }
+                columns.push(stroke);
+            }
+            assert!(fill);
+            // At whole scales the pixel font has a clear gap between digits. Fractional scales smooth them.
+            assert!(columns.iter().any(|&ink| ink > 0));
+            assert_eq!(columns.last(), Some(&0), "the last digit fits");
+            if scale.fract() == 0. {
+                let digits = columns
+                    .split(|&ink| ink == 0)
+                    .filter(|s| !s.is_empty())
+                    .count();
+                assert_eq!(digits, count.to_string().len(), "{count} at {scale}");
+            }
+            if count == 213 {
+                assert_ne!(columns, previous, "103 and 213 share their last digit");
+            }
+            previous = columns;
+        }
+    }
+    desk.orders();
+    desk.app.point_at(ID, 0.75, 0.65);
+    desk.app.press_button(MouseButton::Left);
+    desk.app.release_button(MouseButton::Left);
+    assert_eq!(
+        desk.orders(),
+        [Order::Item(telegram.key, ItemUse::Activate)]
+    );
+}
+#[test]
 fn icons_of_other_apps_are_used_and_show_their_menu() {
     let mut desk = laptop();
     desk.app.click("tray.item.signal");

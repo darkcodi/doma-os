@@ -8,11 +8,11 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// The bell and hammer carry a count over the lower right of their icon.
+/// The bell and hammer rise a little to make room for their number. Telegram stays level with the other apps.
 #[derive(Debug, PartialEq)]
-pub struct NumberedIcon {
-    pub icon: String,
-    pub number: String,
+pub enum NumberedIcon {
+    Sign { icon: String, number: String },
+    Telegram(String),
 }
 
 impl Control for NumberedIcon {
@@ -21,18 +21,22 @@ impl Control for NumberedIcon {
         let sizes = &cx.look.size.taskbar;
         let icon = cx.look.size.icon_small;
         let side = cx.px(icon);
-        let place = Rect::new(
-            area.x + cx.px(sizes.tray_gap),
-            area.y + cx.px(sizes.bell_top),
-            side,
-            side,
-        );
-        cx.icon(&self.icon, icon, Default::default(), place);
-        let text = cx.lay_out_as(&TextSpec::new(self.number.as_str(), Type::Unread));
+        let (name, number, top) = match self {
+            Self::Sign { icon, number } => (icon.as_str(), number, cx.px(sizes.bell_top)),
+            Self::Telegram(number) => ("telegram", number, middle(area.height, side, cx.scale())),
+        };
+        let place = Rect::new(area.x + cx.px(sizes.tray_gap), area.y + top, side, side);
+        cx.icon(name, icon, Default::default(), place);
+        let text = cx.lay_out_as(&TextSpec::new(number.as_str(), Type::Unread));
         let height = cx.px(cx.look.text(Type::Unread).line);
         let width = (text.size().width + 2 * cx.px(sizes.badge_padding)).max(height);
+        let left = match self {
+            Self::Sign { .. } => area.right() - cx.px(1.0) - width,
+            // Let the badge grow from the edge of the blue circle, keeping the white plane clear.
+            Self::Telegram(_) => (place.right() - cx.px(sizes.tray_gap)).min(area.right() - width),
+        };
         let badge = Rect::new(
-            area.right() - cx.px(1.0) - width,
+            left,
             area.bottom() - cx.px(sizes.badge_bottom) - height,
             width,
             height,
@@ -44,7 +48,12 @@ impl Control for NumberedIcon {
             badge.bottom().into(),
             f64::from(height) / 2.0,
         );
-        cx.shape(shape.to_path(0.1), cx.color(Paint::Unread));
+        let fill = if number == "0" {
+            Paint::Dark
+        } else {
+            Paint::Unread
+        };
+        cx.shape(shape.to_path(0.1), cx.color(fill));
         let at = Point::new(badge.centered(text.size()).x, cx.middle(badge, &text));
         cx.text_in(&text, at, cx.color(Paint::Light));
     }

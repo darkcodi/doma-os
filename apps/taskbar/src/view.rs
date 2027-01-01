@@ -303,9 +303,12 @@ impl Shown<'_> {
             .iter()
             .map(|sign| self.sign(sign, sizes.tray_step, cx))
             .collect();
-        let items = self.model.items().into_iter();
-        parts.extend(items.map(|(id, item)| self.item(id, item, cx)));
         let mut width = beside + parts.len() as f32 * sizes.tray_step + CLOCK;
+        for (id, item) in self.model.items() {
+            let (view, step) = self.item(id, item, cx);
+            width += step;
+            parts.push(view);
+        }
         for sign in self.model.signs() {
             let step = match sign.number.as_deref() {
                 None => sizes.tray_step,
@@ -333,7 +336,7 @@ impl Shown<'_> {
             (_, Some(number)) => View::of(
                 "",
                 Role::None,
-                NumberedIcon {
+                NumberedIcon::Sign {
                     icon: sign.icon.clone(),
                     number: number.clone(),
                 },
@@ -385,15 +388,28 @@ impl Shown<'_> {
         }
     }
 
-    fn item(&self, id: String, item: &Item, cx: &ViewCx) -> View {
+    fn item(&self, id: String, item: &Item, cx: &ViewCx) -> (View, f32) {
         let sizes = &cx.look().size.taskbar;
         let small = cx.look().size.icon_small;
-        let drawing = match (&item.picture, self.items.get(&item.key)) {
-            (ItemPicture::Pixels(_), Some(picture)) => {
-                image(picture.clone(), Fit::Whole).size(small, small)
-            }
-            (ItemPicture::Icon(name), _) => self.icon(name, small),
-            (ItemPicture::Pixels(_), None) => icon("app", small),
+        let (drawing, step) = if let Some(count) = item.telegram_unread() {
+            let number = count.to_string();
+            // Allow half a line per digit, with the same round ends as the bell. Only the blue rim overlaps.
+            let line = cx.look().text(Type::Unread).line;
+            let badge = (number.len() as f32 * line / 2.0 + 2.0 * sizes.badge_padding).max(line);
+            let step = small + badge + sizes.tray_gap / 2.0;
+            let drawing = View::of("", Role::None, NumberedIcon::Telegram(number))
+                .size(step, sizes.button)
+                .rigid();
+            (drawing, step)
+        } else {
+            let drawing = match (&item.picture, self.items.get(&item.key)) {
+                (ItemPicture::Pixels(_), Some(picture)) => {
+                    image(picture.clone(), Fit::Whole).size(small, small)
+                }
+                (ItemPicture::Icon(name), _) => self.icon(name, small),
+                (ItemPicture::Pixels(_), None) => icon("app", small),
+            };
+            (drawing, sizes.tray_step)
         };
         let mut hint = item.name.clone();
         if !item.hint.is_empty() && item.hint != item.name {
@@ -408,7 +424,7 @@ impl Shown<'_> {
                 ..Knob::default()
             },
         )
-        .size(sizes.tray_step, sizes.button)
+        .size(step, sizes.button)
         .rigid()
         .surface(Part::TraySign)
         .id(id)
@@ -422,7 +438,7 @@ impl Shown<'_> {
         if !item.menu.is_empty() {
             view = view.with_menu();
         }
-        view
+        (view, step)
     }
 
     /// An icon of the look, or one from a file once that has been read.
