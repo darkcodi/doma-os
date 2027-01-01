@@ -8,11 +8,35 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// The bell and hammer rise a little to make room for their number. Telegram stays level with the other apps.
+/// The bell and Telegram stay level with the other signs. Only the hammer rises to make room for its count.
 #[derive(Debug, PartialEq)]
-pub enum NumberedIcon {
-    Sign { icon: String, number: String },
-    Telegram(String),
+pub struct NumberedIcon {
+    pub icon: String,
+    pub number: String,
+    pub raised: bool,
+}
+
+impl NumberedIcon {
+    pub fn view(self, cx: &ViewCx) -> (View, f32) {
+        let sizes = &cx.look().size.taskbar;
+        let width = if self.raised {
+            match self.number.len() {
+                1 => sizes.bell_width[0],
+                2 => sizes.bell_width[1],
+                _ => sizes.bell_width[2],
+            }
+        } else {
+            // Allow half a line per digit, with round ends even for a single digit.
+            let line = cx.look().text(Type::Unread).line;
+            let badge =
+                (self.number.len() as f32 * line / 2.0 + 2.0 * sizes.badge_padding).max(line);
+            cx.look().size.icon_small + badge + sizes.tray_gap / 2.0
+        };
+        let drawing = View::of("", Role::None, self)
+            .size(width, sizes.button)
+            .rigid();
+        (drawing, width)
+    }
 }
 
 impl Control for NumberedIcon {
@@ -21,19 +45,21 @@ impl Control for NumberedIcon {
         let sizes = &cx.look.size.taskbar;
         let icon = cx.look.size.icon_small;
         let side = cx.px(icon);
-        let (name, number, top) = match self {
-            Self::Sign { icon, number } => (icon.as_str(), number, cx.px(sizes.bell_top)),
-            Self::Telegram(number) => ("telegram", number, middle(area.height, side, cx.scale())),
+        let top = if self.raised {
+            cx.px(sizes.bell_top)
+        } else {
+            middle(area.height, side, cx.scale())
         };
         let place = Rect::new(area.x + cx.px(sizes.tray_gap), area.y + top, side, side);
-        cx.icon(name, icon, Default::default(), place);
-        let text = cx.lay_out_as(&TextSpec::new(number.as_str(), Type::Unread));
+        cx.icon(&self.icon, icon, Default::default(), place);
+        let text = cx.lay_out_as(&TextSpec::new(self.number.as_str(), Type::Unread));
         let height = cx.px(cx.look.text(Type::Unread).line);
         let width = (text.size().width + 2 * cx.px(sizes.badge_padding)).max(height);
-        let left = match self {
-            Self::Sign { .. } => area.right() - cx.px(1.0) - width,
-            // Let the badge grow from the edge of the blue circle, keeping the white plane clear.
-            Self::Telegram(_) => (place.right() - cx.px(sizes.tray_gap)).min(area.right() - width),
+        let left = if self.raised {
+            area.right() - cx.px(1.0) - width
+        } else {
+            // Grow to the right from the rim of the icon.
+            (place.right() - cx.px(sizes.tray_gap)).min(area.right() - width)
         };
         let badge = Rect::new(
             left,
@@ -48,7 +74,7 @@ impl Control for NumberedIcon {
             badge.bottom().into(),
             f64::from(height) / 2.0,
         );
-        let fill = if number == "0" {
+        let fill = if self.number == "0" {
             Paint::Dark
         } else {
             Paint::Unread

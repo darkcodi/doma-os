@@ -298,28 +298,20 @@ impl Shown<'_> {
         // For the other mouse button. A click opens the month.
         .with_menu();
         // The sign that somebody is watching comes before all others.
-        let sharing = self.model.sharing();
-        let mut parts: Vec<View> = sharing
-            .iter()
-            .map(|sign| self.sign(sign, sizes.tray_step, cx))
-            .collect();
-        let mut width = beside + parts.len() as f32 * sizes.tray_step + CLOCK;
-        for (id, item) in self.model.items() {
-            let (view, step) = self.item(id, item, cx);
+        let mut parts = Vec::new();
+        let mut width = beside + CLOCK;
+        let mut add = |(view, step)| {
             width += step;
             parts.push(view);
+        };
+        if let Some(sharing) = self.model.sharing() {
+            add(self.sign(&sharing, cx));
+        }
+        for (id, item) in self.model.items() {
+            add(self.item(id, item, cx));
         }
         for sign in self.model.signs() {
-            let step = match sign.number.as_deref() {
-                None => sizes.tray_step,
-                Some(count) => match count.len() {
-                    1 => sizes.bell_width[0],
-                    2 => sizes.bell_width[1],
-                    _ => sizes.bell_width[2],
-                },
-            };
-            width += step;
-            parts.push(self.sign(&sign, step, cx));
+            add(self.sign(&sign, cx));
         }
         parts.push(clock);
         let tray = row(parts)
@@ -330,21 +322,20 @@ impl Shown<'_> {
         (tray, width)
     }
 
-    fn sign(&self, sign: &Sign, width: f32, cx: &ViewCx) -> View {
+    fn sign(&self, sign: &Sign, cx: &ViewCx) -> (View, f32) {
         let sizes = &cx.look().size.taskbar;
-        let drawing = match (sign.id, &sign.number) {
-            (_, Some(number)) => View::of(
-                "",
-                Role::None,
-                NumberedIcon::Sign {
-                    icon: sign.icon.clone(),
-                    number: number.clone(),
-                },
-            )
-            .size(width, sizes.button)
-            .rigid(),
-            ("tray.layout", _) => doma_layouts::badge(&sign.value),
-            _ => icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on),
+        let (drawing, width) = match (sign.id, &sign.number) {
+            (_, Some(number)) => NumberedIcon {
+                icon: sign.icon.clone(),
+                number: number.clone(),
+                raised: sign.id == "tray.builds",
+            }
+            .view(cx),
+            ("tray.layout", _) => (doma_layouts::badge(&sign.value), sizes.tray_step),
+            _ => (
+                icon(sign.icon.as_str(), cx.look().size.icon_small).disabled(!sign.on),
+                sizes.tray_step,
+            ),
         };
         let badge = sign
             .badge
@@ -382,25 +373,23 @@ impl Shown<'_> {
             .name(sign.name.as_str())
             .value(sign.value.as_str())
             .tooltip(sign.hint.as_str());
-        match sign.opens {
+        let view = match sign.opens {
             Opens::Menu => view.with_menu(),
             _ => view.expanded(self.open == Some(sign.id)),
-        }
+        };
+        (view, width)
     }
 
     fn item(&self, id: String, item: &Item, cx: &ViewCx) -> (View, f32) {
         let sizes = &cx.look().size.taskbar;
         let small = cx.look().size.icon_small;
         let (drawing, step) = if let Some(count) = item.telegram_unread() {
-            let number = count.to_string();
-            // Allow half a line per digit, with the same round ends as the bell. Only the blue rim overlaps.
-            let line = cx.look().text(Type::Unread).line;
-            let badge = (number.len() as f32 * line / 2.0 + 2.0 * sizes.badge_padding).max(line);
-            let step = small + badge + sizes.tray_gap / 2.0;
-            let drawing = View::of("", Role::None, NumberedIcon::Telegram(number))
-                .size(step, sizes.button)
-                .rigid();
-            (drawing, step)
+            NumberedIcon {
+                icon: "telegram".into(),
+                number: count.to_string(),
+                raised: false,
+            }
+            .view(cx)
         } else {
             let drawing = match (&item.picture, self.items.get(&item.key)) {
                 (ItemPicture::Pixels(_), Some(picture)) => {
