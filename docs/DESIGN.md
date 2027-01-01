@@ -259,7 +259,7 @@ The list of shortcuts in Control Panel has only keys without a picture. Any of t
 
 ### Sharing a window or display
 
-A red line runs around each shared window. A strip beside it says who sees it and has **Stop sharing**. It moves with the window, above it where there is room and below it otherwise. A hidden window keeps its named strip at the top. A shared display has the line along its edges and the strip at the top of that display. The tray still lists every session, also in full screen.
+A red line runs around each shared window. A strip beside it says who sees it and has **Stop sharing**. It moves with the window, above it where there is room and below it otherwise. A hidden window keeps its named strip at the top. A shared display has the line along its edges and the strip at the top of that display. The screen sharing icon lists every session, also in full screen. Hiding it in [Tray Icons](#tray-icons) leaves the line and the strip in place.
 
 When two apps see one window, each gets a row and its own button. When one app asked for two windows together, either button says **Stop sharing both**. Separate requests stay separate, even from the same app. [What an app sees of the screen](SECURITY.md#what-an-app-sees-of-the-screen) explains how this differs from sending one picture.
 
@@ -281,7 +281,7 @@ Drag a shortcut to move it. A line shows where it will go. Its right-click menu 
 
 **Where an app is and what it may do** is at the end of a right-click on the app in the Start menu, on its shortcut and on its button. **Open in Explorer** shows its program in its folder, and isn't there if nobody knows where that is. **Properties** opens [the properties of the app](APP_ISOLATION.md#the-properties-of-an-app), and is in the menu of a window's title, too. Every app has them, also Doma's own, and so does a window that belongs to nothing in the Start menu.
 
-**The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop** and **Adjust date and time**.
+**The buttons in the middle** are the open windows, in the order in which they were opened. A click brings a window to the front. A click on the one in front minimizes it. **A right-click where the bar is empty** has **Task Manager**, **Show the desktop**, [**Tray Icons…**](#tray-icons) and **Adjust date and time**.
 
 **The tray** is the lower right corner: small signs and the time. A sign is there only while it has something to say or to set. One for a [printer](#printers) comes and goes with what is printed.
 
@@ -308,19 +308,31 @@ The badge is grey for **0** and when Telegram’s tray icon shows that all unrea
 
 **Adjust date and time** opens that page of [Control Panel](#control-panel). It is below the calendar and also on a right-click on the clock.
 
-**Pointing at the first sign** also says what is under way, such as *Getting Blender ready* or *Building Steam*.
+**Pointing at the sign for Your changes** also says what is under way, such as *Getting Blender ready* or *Building Steam*.
 
 **Balloons.** A notification, of Doma or of any other app, is a pale yellow balloon above the tray. There is one at a time, and the next one follows. That there are changes to commit is said once, and then the number in the tray is enough.
 
 A balloon from another app starts with the app’s name and its icon if Doma knows it. For a message from Marina in Telegram, the first line shows the paper plane and **Telegram**. Marina’s picture and name go below, above her message. For an app in a room, Doma uses the room to identify the app. The app can supply a picture for the message, but it cannot choose another app’s name or icon for the first line.
 
-**Notification Center.** The bell stays beside the clock on every display. With nothing unread it is silver with a grey badge showing **0**. Otherwise it is gold with a red badge. Like Telegram’s, the badge shows the full unread count at the lower right, even above 99.
+**Notification Center.** By default the bell stays beside the clock on every display. With nothing unread it is silver with a grey badge showing **0**. Otherwise it is gold with a red badge. Like Telegram’s, the badge shows the full unread count at the lower right, even above 99.
 
 The list includes the balloon on screen, those still to come and the last 100 notifications, newest first. Scroll for older messages. Unread titles are bold. Opening or closing the list leaves them alone.
 
 Click a message to mark it as read. A navy border goes around it, and its full text and any buttons appear. **Open** keeps the message in the list. A button that needs an app to answer goes away when the app can no longer answer. An app can take a notification back or ask for it to last only as long as the balloon.
 
 The **×** in the top right of each message dismisses it in one click. **Mark all as read** keeps the messages. **Dismiss all** removes them.
+
+### Tray Icons
+
+Right-click an empty spot on the taskbar and choose **Tray Icons…**, or open **Tray Icons** from [Control Panel](#control-panel) or Search. You can get back here even if you hide every icon. The clock and date stay.
+
+The list includes the icons of apps you run and every sign of Doma, even the ones that only appear sometimes. You can decide where the printer goes before you print anything. An app you moved or hid stays on the list when you close it.
+
+- **In the tray** is the default. The icon appears beside the clock whenever it is in use.
+- **Behind the arrow** puts the icon in a small panel above the tray. Click the arrow to see it. The same clicks, menus, wheel and counts work there. The arrow goes away when there is nothing behind it.
+- **Hidden** takes the icon out of both places. The app or service keeps running and notifications still arrive.
+
+**OK** saves your choices in the [profile](PROFILES.md#the-taskbar) and applies them on every display. **Cancel** leaves the tray as it was. To bring everything back, choose **Restore Defaults** and then **OK**.
 
 ## Search
 
@@ -452,7 +464,7 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 
 [Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under six headings.
 
-- **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts and Sounds and Multimedia.
+- **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts, Sounds and Multimedia, and [Tray Icons](#tray-icons).
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
 - **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
@@ -462,7 +474,7 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 A click describes an item at the left. A double-click opens it. The headings stay with the icons as you scroll. **Views** also offers **Small icons**, **List** and **Details**, each in alphabetical order. Control Panel remembers the view.
 
 - **Each page has a window of its own,** like the properties of a file: as large as it needs to be, and with tabs if there is much on it. Several can be open at once. The tray and Search open only the page, without Control Panel.
-- **A change takes effect at once.** So there is no **OK** and no **Apply**, only **Close**. Only the properties of an app have them, as those of a file do. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
+- **Most changes take effect at once.** Those pages have only **Close**. The properties of an app have **OK** and **Apply**, as those of a file do. **Tray Icons** has **OK** and **Cancel**. `Esc` closes the window too, unless there is something typed that it can take back. At the lower left, the window says how many changes aren't committed, and leads to them.
 - **What is an app of its own** and still belongs here has an icon, too. Software, Doma Update, History, Your changes, System Properties, Device Manager, Event Viewer, Doma Keys, Keys in your files, Known holes, Printers and Services open directly. **Build server** opens the settings of Build Monitor.
 - **Search** in the tool bar finds pages and places on them, also by the names that they had in Windows XP. *Add or remove programs* finds Software.
 
@@ -1111,7 +1123,7 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 ### Build Monitor
 
-The steel hammer stays in the tray whenever **Build server** is on. Its badge shows the full count of running and queued jobs together, even above 99. The badge is grey with a **0** when idle and red while there are jobs. Point at the hammer to see how many jobs are running and how many are waiting.
+By default the steel hammer stays in the tray whenever **Build server** is on. Its badge shows the full count of running and queued jobs together, even above 99. The badge is grey with a **0** when idle and red while there are jobs. Point at the hammer to see how many jobs are running and how many are waiting.
 
 ![The hammer counts three builds while the bell shows one unread notification](images/builds/hammer.png)
 

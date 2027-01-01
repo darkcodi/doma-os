@@ -663,7 +663,7 @@ By default an agent has no access to your live desktop. You can share a single w
 - A separate broker shares one window that you pick, read-only, through [ScreenCast and PipeWire](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html).
 - The names and values of its controls need separate consent, and are filtered.
 - The lock screen and anything that asks you to authenticate can't be shared.
-- An indicator is visible the whole time. The tray has it, and the taskbar stays in front of a window that fills the screen for as long as something is shared.
+- The [red line and the strip with **Stop sharing**](DESIGN.md#sharing-a-window-or-display) stay even if you hide the screen sharing icon in the tray. The taskbar stays in front of a window that fills the screen for as long as something is shared.
 - Sharing ends when you revoke it, on a timeout, and when the window closes or the screen locks.
 - Nothing from a live window is saved in test results.
 

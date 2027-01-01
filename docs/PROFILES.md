@@ -123,6 +123,7 @@ Each setting declares three things. The rest of Doma relies on them: History rea
 | When the displays switch off and the computer sleeps, lid, power button, power mode and battery | `host` | `profile` | `live` |
 | Speed of the mouse, everything about the touchpad and the TrackPoint | `host` | `profile` | `live` |
 | Whether one click opens files | `system` | `profile` | `live` |
+| [Where each tray icon appears](#the-taskbar) | `system` | `profile` | `live` |
 | Left-handed, acceleration, direction of the wheel, speed of a double-click, size of the pointer, `Ctrl` twice | `private` | `profile` | `live` |
 | Which photos the screen saver shows | `private` | `profile` | `live` |
 | Apps | `system` | `profile` | `live`, or `rebuild` for the few that [need a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system) |
@@ -431,6 +432,16 @@ pins = ["explorer", "firefox", "notepad", "terminal"]
 ```
 
 Without this setting, Doma shows Explorer, a browser if one is installed, and Terminal. With `pins = []`, only Show the desktop stays. An app that is missing on one computer keeps its place in the profile.
+
+[Tray Icons](DESIGN.md#tray-icons) keeps one line for each icon you move or hide. The whole name goes in quotes, including the dots.
+
+```toml
+[tray-icons]
+"tray.awake" = "arrow"
+"app.TelegramDesktop" = "hidden"
+```
+
+Here the cup for Stay awake is behind the arrow and Telegram’s icon is hidden. An icon without a line appears in the tray whenever it is in use. Choosing **In the tray** removes the line and has the same effect as `"tray"`. The choices apply on every display and stay in the profile when an app closes.
 
 ## Which app opens a file
 
