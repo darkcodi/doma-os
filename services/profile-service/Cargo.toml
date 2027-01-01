@@ -23,6 +23,7 @@ doma-activation-helper = { path = "../activation-helper" }
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-build-server = { path = "../build-server" }
+doma-debian.workspace = true
 doma-downloads.workspace = true
 doma-guard.workspace = true
 doma-history.workspace = true

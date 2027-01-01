@@ -2866,6 +2866,7 @@ dependencies = [
  "doma-beside",
  "doma-build-server",
  "doma-bus",
+ "doma-debian",
  "doma-downloads",
  "doma-explorer",
  "doma-guard",

@@ -115,7 +115,7 @@ pub fn remove(service: &Service, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn why(name: &str, done: &str, error: Error) -> Failure {
+pub(crate) fn why(name: &str, done: &str, error: Error) -> Failure {
     let text = format!("{name} can't be {done}, because {error}.");
     match error {
         Error::Stopped => Failure::cancelled(),
@@ -130,7 +130,7 @@ pub(crate) struct Part {
     pub text: &'static str,
 }
 
-const USUAL_LINUX: Part = Part {
+pub(crate) const USUAL_LINUX: Part = Part {
     text: "Getting what downloaded apps need. This happens only once",
 };
 

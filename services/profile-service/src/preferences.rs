@@ -99,10 +99,14 @@ pub(crate) fn edits(app: &str, before: &str, after: &str) -> Result<Vec<Change>>
     };
     // As for ordinary Apply, own::for_this_computer resolves the destination
     // under the writer lock, including profiles with shared defaults.
+    let (before, after) = (read(before)?, read(after)?);
+    if app == "software" {
+        crate::debian::sources(after.clone())?;
+    }
     Ok(doma_profile::preference_changes(
         app,
-        &read(before)?,
-        &read(after)?,
+        &before,
+        &after,
         Computers::All,
     ))
 }
