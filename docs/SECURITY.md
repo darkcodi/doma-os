@@ -344,6 +344,7 @@ Every program of yours could read your SSH keys. Now the kernel lets only a few 
 | Code that somebody loads into a real one, or a debugger | It goes on as an ordinary program and opens nothing |
 | A guard that somebody makes crash | systemd holds the protection, and starts the guard again for as long as it takes |
 | Somebody who moves a key to where nobody looks for it at the next start: with another link, with a new name for a folder above it, or by waiting for the Trash | The folders above keep their names, and the guard remembers all places where a link has led and what is in the Trash |
+| A program that writes an extension, a proxy or a search engine into [`firefox.toml`](PROFILES.md#what-you-have-chosen-in-firefox), so that Firefox takes it | Doma asks you first and shows each of them. Only the profile service writes into Firefox, and a program without any rights reads its files |
 | A program that hides its refusal behind a harmless one | The guard marks each refusal that is worth a balloon, and the balloon is about all of them |
 | A program that has Doma copy a protected file, or write one, with a line in your profile | The profile service asks the guard what is protected and what you have [included with a click](PROTECTED_FILES.md#in-your-repository). Both are with root |
 | A click by a program on **Allow** | [The window for root](#becoming-root) and this one are the same: a user of its own, and only a real mouse and keyboard |

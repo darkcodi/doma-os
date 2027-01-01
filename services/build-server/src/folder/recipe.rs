@@ -26,6 +26,7 @@ pub const PROGRAMS: &[&str] = &[
     "doma-events",
     "doma-explorer",
     "doma-firefox-look",
+    "doma-firefox-reader",
     "doma-folder-helper",
     "doma-greeter",
     "doma-guard-service",

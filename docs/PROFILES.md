@@ -57,6 +57,7 @@ hosts/thinkpad/
     flake.lock        versions of all inputs, including Doma
     permissions.toml  what each app may do
     protected-files.toml  which files only some programs may open
+    firefox.toml      what you have chosen in Firefox, with firefox-bookmarks.toml
     installation      identifies this installation
     assets/           wallpaper, photos and other files the setup needs
     home/             included files
@@ -283,6 +284,37 @@ allow = ["libreoffice:*", "restic:bin/restic"]
 - **Editing it opens nothing.** What is stricter counts at once. For everything that opens something, Doma asks first. After **Don't allow**, the file says again what counts.
 - **Your changes** and History say it in words: *Protected files: protect ~/Documents*. The name that Doma suggests for a version is only *Protected files*.
 - **Going back in History leaves it alone,** as with what each app may do.
+
+### What you have chosen in Firefox
+
+What you set in Firefox is in two files in the folder of this computer, and Doma keeps both sides the same. Doma writes a file as you click in Firefox. What you change in a file gets into Firefox once it is closed.
+
+| File | What is in it |
+| --- | --- |
+| `firefox.toml` | Settings, the look and the buttons, search engines, extensions, containers, what each website may do, and what opens which file or link |
+| `firefox-bookmarks.toml` | Your bookmarks, a table for each folder |
+
+```toml
+# What you have chosen in Firefox. Doma writes it as you click there. Firefox takes a change of this file at its next start.
+
+[firefox-settings]
+"browser.startup.page" = 3  # Open previous windows and tabs
+
+[extension."uBlock0@raymondhill.net"]
+name = "uBlock Origin"
+private-windows = true
+
+[site."https://meet.example"]
+camera = "allow"
+```
+
+- **Two switches turn it off:** `settings = false` and `bookmarks = false` in the table `[firefox]` of `firefox.toml`. Without a line, each of them is on. Off, Doma leaves that part of Firefox alone.
+- **The first time, nothing goes into a version by itself.** What you have in Firefox stands in **Your changes**. **Discard** there takes the file away and turns that part off, and Firefox keeps everything. Later clicks are [automatic changes](#automatic-changes). If more than half of something is gone at once, it waits in **Your changes**, too.
+- **Whatever opens something is asked about,** if it is in a file and you haven't clicked on it: a new extension, a proxy, another search engine, a website that may use the camera. After **Don't allow**, the file says again what counts. Without an answer, nothing changes, and Doma asks again after the next sign-in.
+- **Extensions come from addons.mozilla.org** by their ID. One that is gone from the file is turned off and keeps its data.
+- **Logins, cookies, history, Firefox Sync and the zoom of single websites** are never in there. Doma doesn't take names that it doesn't know, and says so in **Your changes**.
+- **When you look at an earlier version,** Firefox gets its settings, and **Return** brings back those of today. Bookmarks stay as they are.
+- **Only the Firefox of the Start menu takes part,** with the profile that it opens. ESR, Beta, Developer Edition, one from Flathub and a profile of Home Manager are left alone.
 
 ## Folders to keep
 
