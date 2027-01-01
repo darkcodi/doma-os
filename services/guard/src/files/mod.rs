@@ -271,11 +271,16 @@ fn places_of(thing: &str) -> Vec<String> {
 }
 
 impl World {
-    /// Whom a line of the list means, in the store.
-    fn programs(&self, thing: &str) -> BTreeSet<PathBuf> {
+    /// The same list for looking in the store, telling the kernel and checking a refusal.
+    fn with_helpers(&self, thing: &str) -> impl Iterator<Item = Program> {
         let helpers = Thing::of(thing).into_iter().flat_map(|thing| thing.helpers);
         let lines = self.kept.rules.programs(thing).into_iter();
-        let lines = lines.chain(helpers.map(|helper| Program::from(*helper)));
+        lines.chain(helpers.map(|helper| Program::from(*helper)))
+    }
+
+    /// Whom a line of the list means, in the store.
+    fn programs(&self, thing: &str) -> BTreeSet<PathBuf> {
+        let lines = self.with_helpers(thing);
         let files = lines.filter_map(|line| self.found.programs.get(&line));
         files.flatten().cloned().collect()
     }
@@ -488,14 +493,12 @@ impl World {
 
     fn wanted(&self) -> Wanted {
         let rules = &self.kept.rules;
-        let mut programs: BTreeSet<Program> = BTreeSet::new();
-        for id in rules.protected() {
-            programs.extend(rules.programs(id));
-            let helpers = Thing::of(id).into_iter().flat_map(|thing| thing.helpers);
-            programs.extend(helpers.map(|helper| Program::from(*helper)));
-        }
+        let programs = rules
+            .protected()
+            .into_iter()
+            .flat_map(|id| self.with_helpers(id));
         Wanted {
-            programs,
+            programs: programs.collect(),
             own: OWN
                 .map(|name| (name.to_owned(), format!("bin/{name}")))
                 .into(),

@@ -119,7 +119,8 @@ impl Files {
                 let store = files.store.clone();
                 let proof = tokio::task::spawn_blocking(move || {
                     let _place = place;
-                    !store.prove(&BTreeSet::from([folder])).real.is_empty()
+                    // A system that has just been installed can prove a folder that was already in the store.
+                    store.are_real(&BTreeSet::from([folder]))
                 });
                 let mut case = case;
                 if proof.await.unwrap_or(false) {
@@ -233,8 +234,9 @@ impl Files {
             refused.why = why_of(note.doubt, false);
             return;
         };
-        let lines = world.kept.rules.programs(&refused.thing);
-        let is_named = lines.iter().any(|line| line.fits(&found));
+        let is_named = world
+            .with_helpers(&refused.thing)
+            .any(|line| line.fits(&found));
         let is_real = world
             .found
             .programs

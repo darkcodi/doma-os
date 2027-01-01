@@ -739,6 +739,51 @@ async fn a_refusal_becomes_a_line_and_a_balloon() {
     );
 }
 
+/// A new system starts its helper before the guard has heard of the switch.
+#[tokio::test]
+async fn the_new_helper_of_firefox_is_checked_before_a_balloon() {
+    let home = ".local/share/doma/rooms/firefox/home";
+    let tried = Tried::new(&[home]).await;
+    let firefox = tried.number(home).unwrap();
+    let ini = tried
+        .home(home)
+        .join(".config/mozilla/firefox/profiles.ini");
+    let bin = "bin/doma-firefox-look";
+    let built = |name| tried.computer.has(name, From::Built, &[bin], &[]);
+    let new = built("doma-assemble-doma-firefox-look");
+    let other = built("doma-firefox-look-0.3.1");
+    // It was in the store already, but no installed system had it yet.
+    let folders = BTreeSet::from([new.clone()]);
+    assert!(!tried.files.store.are_real(&folders));
+    tried
+        .computer
+        .nix
+        .0
+        .lock()
+        .unwrap()
+        .systems
+        .insert("/nix/store/new-system".into(), folders);
+
+    for (pid, folder, doubt, why, loud) in [
+        (5001, &new, Doubt::None, Why::TooNew, false),
+        (5002, &new, Doubt::Room, Why::InContainer, true),
+        (5003, &other, Doubt::None, Why::BuiltHere, true),
+    ] {
+        let mut refused = note(firefox, pid, &ini);
+        refused.processes[0].name = "doma-firefox-lo".into();
+        refused.program = Path::new("/nix/store").join(folder).join(bin);
+        refused.doubt = doubt;
+        let mut log = tried.files.guard.changed.listen();
+        tried.files.heard(vec![refused]).await;
+        tokio::time::timeout(Duration::from_secs(5), log.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let line = &tried.files.refused()[0];
+        assert_eq!((line.why, line.balloon.is_some()), (why, loud));
+    }
+}
+
 /// Firefox starts it each time it closes. It is refused, because it hands any file to a server on this computer, and nobody has to hear of it.
 #[tokio::test]
 async fn what_sends_the_reports_of_firefox_is_no_news() {
