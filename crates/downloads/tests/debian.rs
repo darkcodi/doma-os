@@ -10,7 +10,7 @@ use std::path::Path;
 
 const ID: &str = "download.debian.0123456789abcdef0123456789abcdef";
 
-fn package(home: &Home, name: &str, version: &str, things: Things) -> Deb {
+fn package(home: &Home, name: &str, version: &str, things: Vec<(&str, Thing)>) -> Deb {
     let bytes = named_deb(name, version, things, "gz");
     Deb {
         file: home.save(&format!("{name}-{version}.deb"), &bytes),
@@ -116,6 +116,49 @@ fn replacing_a_package_keeps_the_room_and_a_failed_update_keeps_the_app() {
     home.downloads.remove(ID).unwrap();
     assert!(!room.exists());
     assert!(!home.place(&new).exists());
+}
+
+#[test]
+fn hundreds_of_dependencies_can_share_directories_and_link_to_each_other() {
+    let home = Home::new();
+    let mut main = app("converter");
+    main.push(("usr/share/doc/converter", Thing::Link("lib425")));
+    main.push((
+        "usr/lib/x86_64-linux-gnu/libend.so",
+        Thing::Link("lib425.so.1"),
+    ));
+    let mut packages = vec![package(&home, "free-converter", "1", main)];
+    for at in 1..=425 {
+        let name = format!("lib{at}");
+        let library = format!("usr/lib/x86_64-linux-gnu/{name}.so.1");
+        let link = format!("usr/lib/x86_64-linux-gnu/{name}.so");
+        let copyright = format!("usr/share/doc/{name}/copyright");
+        let files = vec![
+            ("usr", Thing::Folder),
+            ("usr/lib", Thing::Folder),
+            ("usr/lib/x86_64-linux-gnu", Thing::Folder),
+            ("usr/share/doc", Thing::Folder),
+            (&library, file(0o644, &name)),
+            (&link, Thing::Link("libend.so")),
+            (&copyright, file(0o644, &name)),
+        ];
+        packages.push(package(&home, &name, "1", files));
+    }
+    let installed = install(&home, &packages).unwrap();
+    let files = home.place(&installed).join("files");
+    assert_eq!(
+        read(files.join("usr/share/doc/converter/copyright")),
+        "lib425"
+    );
+    assert_eq!(
+        read(files.join("usr/lib/x86_64-linux-gnu/lib1.so")),
+        "lib425"
+    );
+    assert_eq!(
+        read(files.join("usr/lib/x86_64-linux-gnu/lib1.so.1")),
+        "lib1"
+    );
+    assert_eq!(home.downloads.list().len(), 1);
 }
 
 #[test]

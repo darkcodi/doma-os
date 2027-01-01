@@ -183,7 +183,7 @@ pub fn packed(bytes: &[u8], how: &str) -> Vec<u8> {
     }
 }
 
-pub fn tar(things: Things) -> Vec<u8> {
+pub fn tar(things: Vec<(&str, Thing)>) -> Vec<u8> {
     let mut tar = tar::Builder::new(Vec::new());
     for (name, thing) in things {
         let mut header = tar::Header::new_gnu();
@@ -248,7 +248,7 @@ pub fn deb(things: Things, how: &str) -> Vec<u8> {
     named_deb("free-converter", "2.1-3", things, how)
 }
 
-pub fn named_deb(name: &str, version: &str, things: Things, how: &str) -> Vec<u8> {
+pub fn named_deb(name: &str, version: &str, things: Vec<(&str, Thing)>, how: &str) -> Vec<u8> {
     let arch = if cfg!(target_arch = "aarch64") {
         "arm64"
     } else {
