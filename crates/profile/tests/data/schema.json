@@ -1685,7 +1685,7 @@
       "scope": "private",
       "storage": "profile",
       "activation": "live",
-      "sensitive": false,
+      "sensitive": true,
       "required": false,
       "place": "anywhere",
       "value": {
@@ -1696,6 +1696,25 @@
             "required": false,
             "value": {
               "is": "switch"
+            }
+          },
+          {
+            "key": "extrepo",
+            "required": false,
+            "value": {
+              "is": "switch"
+            }
+          },
+          {
+            "key": "extra",
+            "required": false,
+            "value": {
+              "is": "list",
+              "of": {
+                "is": "text",
+                "format": "line"
+              },
+              "ordered": true
             }
           }
         ]
