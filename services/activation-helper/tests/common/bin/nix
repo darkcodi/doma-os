@@ -58,6 +58,14 @@ case "$1 $2" in
     ;;
 "build --json")
     echo "$*" >>"$here/builds"
+    # Nobody has Doma's program any more. With `needs-it`, the system can't be made without it either.
+    if [ -e "$here/gone" ]; then
+        case $* in *" --dry-run "*)
+            case $last in *-doma-1.0.drv^out) cat "$here/gone" >&2 ;; *) [ ! -e "$here/needs-it" ] || cat "$here/gone" >&2 ;; esac
+            exit 0
+            ;;
+        esac
+    fi
     if [ -e "$here/app-plan" ]; then
         case $* in *" --dry-run "*) cat "$here/app-plan" >&2; exit 0 ;; esac
     fi

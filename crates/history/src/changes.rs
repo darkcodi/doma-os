@@ -2,15 +2,16 @@
 //! them into a version.
 
 use crate::answers::{self, Both};
+use crate::disk::Disk;
 use crate::error::{Error, Result};
-use crate::firefox;
+use crate::firefox::{self, Moved};
 use crate::layers::{self, KEYS, LOCK, Layer, Layers, beside, home_path};
 use crate::merge::label;
 use crate::parts::{Address, take};
 use crate::protected;
 use crate::repository::{Repository, Turn};
 use crate::step::Step;
-use crate::tree::{Entry, Kind, Name, Store, Tree, differing};
+use crate::tree::{Entry, Id, Kind, Name, Store, Tree, differing};
 use doma_bus::types::Uncommitted;
 use doma_firefox::Switch;
 use doma_profile::Setup;
@@ -1183,24 +1184,46 @@ impl Repository {
     /// If one of them is a file about Firefox that no version has yet, `firefox.toml` says afterwards that Doma leaves this part of it alone.
     pub fn undo(&self, changes: &[String]) -> Result<String> {
         let turn = self.turn()?;
+        let store = turn.lasting()?;
+        let (head, disk, new, undone) = self.undone(&turn, &store, changes)?;
+        let message = format!("Before you undid \"{undone}\"");
+        let (saved, step) = turn.save_local(&store, &disk.tree, head.as_ref(), &message)?;
+        turn.run(&store, &disk, &step.files(&disk.tree, &new))?;
+        Ok(saved.to_string())
+    }
+
+    /// What [`Repository::undo`] would make of the files about Firefox. Changes nothing.
+    pub fn if_undone(&self, changes: &[String]) -> Result<Moved> {
+        let turn = self.turn()?;
+        let store = turn.passing()?;
+        let (_, disk, new, _) = self.undone(&turn, &store, changes)?;
+        Ok(Moved::between(&store, &disk.tree, &new, turn.computer()))
+    }
+
+    /// The last version, the folder as it is, the same without these changes, and what they are called.
+    fn undone(
+        &self,
+        turn: &Turn,
+        store: &Store,
+        changes: &[String],
+    ) -> Result<(Option<Id>, Disk, Tree, String)> {
         turn.not_visiting()?;
         turn.nothing_under_way()?;
         let head = turn.head()?;
-        let store = turn.lasting()?;
-        let old = turn.tree(&store, head.as_ref())?;
+        let old = turn.tree(store, head.as_ref())?;
         let mut disk = turn.disk(&old)?;
         let differing: Vec<Name> = differing(&old, &disk.tree)
             .map(|(n, _, _)| n.clone())
             .collect();
-        disk.store(&store, differing.iter())?;
-        let all = turn.between(&store, &old, &disk.tree)?;
+        disk.store(store, differing.iter())?;
+        let all = turn.between(store, &old, &disk.tree)?;
         if all.is_empty() {
             return Err(Error::NothingToCommit);
         }
         // An unknown change is noticed here, with the right words.
-        all.with(&store, changes)?;
-        let mut new = all.without(&store, changes)?;
-        all.leave_firefox_alone(&store, changes, turn.computer(), &mut new)?;
+        all.with(store, changes)?;
+        let mut new = all.without(store, changes)?;
+        all.leave_firefox_alone(store, changes, turn.computer(), &mut new)?;
         if self.git.prefix.is_some()
             && old.get(&Name::from("installation")) != disk.tree.get(&Name::from("installation"))
             && ["installation", "hardware.toml", "secrets/keys.toml"]
@@ -1210,18 +1233,15 @@ impl Repository {
         {
             return Err(Error::PushRefused("The installation ID, hardware and keys belong to this installation. They cannot be undone.".into()));
         }
-        turn.keep_named(&store, &mut new, &[&old, &disk.tree])?;
-        if let (Ok(_), Err(problems)) = (turn.load(&store, &disk.tree)?, turn.load(&store, &new)?) {
+        turn.keep_named(store, &mut new, &[&old, &disk.tree])?;
+        if let (Ok(_), Err(problems)) = (turn.load(store, &disk.tree)?, turn.load(store, &new)?) {
             return Err(Error::Needs(problems));
         }
         // By its name, the owner knows which state this is. There can be many.
         let listed = all.listed().into_iter();
         let undone = listed.filter(|c| changes.is_empty() || changes.contains(&c.id));
         let undone = suggested(&undone.map(|c| c.difference).collect::<Vec<_>>());
-        let message = format!("Before you undid \"{undone}\"");
-        let (saved, step) = turn.save_local(&store, &disk.tree, head.as_ref(), &message)?;
-        turn.run(&store, &disk, &step.files(&disk.tree, &new))?;
-        Ok(saved.to_string())
+        Ok((head, disk, new, undone))
     }
 }
 

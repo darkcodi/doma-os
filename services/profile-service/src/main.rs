@@ -6,7 +6,8 @@ use doma_profile_service::error::{Failure, Result};
 use doma_profile_service::places::{Places, boot};
 use doma_profile_service::service::Service;
 use doma_profile_service::{
-    apps, arrivals, builds, desktop, folders, included, names, notes, others, start, upkeep, watch,
+    apps, arrivals, builds, desktop, firefox, folders, included, names, notes, others, start,
+    upkeep, watch,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -52,6 +53,7 @@ fn main() -> ExitCode {
     }
     let line = Line::parse();
     leave_doma_keys_alone();
+    doma_who::settle();
     doma_log::start("info");
     match serve(line) {
         Ok(()) => ExitCode::SUCCESS,
@@ -75,24 +77,31 @@ fn leave_doma_keys_alone() {
 fn serve(line: Line) -> Result<()> {
     let here = Places::here()?;
     let on_a_screen = std::env::var_os("DOMA_SCREEN").and(here.home.parent());
-    let system = line
-        .system
-        .or(on_a_screen.map(|folder| folder.join("system")));
-    let places = Places {
+    // For the owner's session, there is one system. Everybody can have systemd start this program with other words, and it copies from there.
+    let is_named = on_a_screen.is_some() || line.instead.is_some();
+    let system = line.system.filter(|_| is_named);
+    let system = system.or(on_a_screen.map(|folder| folder.join("system")));
+    let mut places = Places {
         system: system.unwrap_or_else(|| here.system.clone()),
-        about: line.about,
+        about: match is_named {
+            true => line.about,
+            false => here.about.clone(),
+        },
         ..here
     };
     if let Some(Instead::Arrive { patience }) = line.instead {
         start::arrive(&places, &boot(), Duration::from_secs(patience));
         return Ok(());
     }
+    places.firefox = firefox::home_of_the_owner(&places);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| Failure::failed(format!("The profile service can't start: {error}")))?;
     runtime.block_on(async {
         let (service, mut news) = Service::new(places);
+        service.held.serves();
+        doma_profile_service::held::guards_snapshots(&service);
         doma_profile_service::printers::connect(&service);
         // Whoever asks first gets a real answer.
         let first = |service: &Arc<Service>| {
@@ -131,9 +140,14 @@ fn serve(line: Line) -> Result<()> {
         let emitter = zbus::object_server::SignalEmitter::new(&bus, name.path)?.into_owned();
         tokio::spawn(speak(Arc::clone(&service), emitter, news));
         tokio::spawn(folders::follow(Arc::clone(&service)));
+        tokio::spawn(doma_profile_service::first_start::follow(Arc::clone(
+            &service,
+        )));
         tokio::spawn(doma_profile_service::printers::follow(Arc::clone(&service)));
         let settling = Arc::clone(&service);
         tokio::spawn(async move {
+            // Otherwise the kernel refuses what goes into a protected folder.
+            doma_profile_service::protected::say_here(&settling).await;
             if let Err(failure) = settling.apart(|service| included::settle(service)).await {
                 tracing::warn!("Included files can't be written: {failure}");
             }

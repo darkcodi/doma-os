@@ -13,7 +13,7 @@ use crate::changes::gather;
 use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::notes::Notes;
-use crate::places::{Places, write_whole};
+use crate::places::Places;
 use crate::service::{Loaded, News, Now, Service, Writer};
 use crate::sets::{self, Set};
 use doma_activation_helper::machine::{
@@ -352,7 +352,7 @@ impl LaidOut {
 fn lay_out(service: &Service, version: &str) -> Result<LaidOut> {
     let places = &service.places;
     let place = places.state.join("visits");
-    std::fs::create_dir_all(&place).map_err(Failure::io(&place))?;
+    places.own()?.make("visits")?;
     let folder = tempfile::tempdir_in(&place).map_err(Failure::io(&place))?;
     let path = if let Some((_, name)) = doma_profile::host_of(&places.active()) {
         let path = doma_profile::host_folder(folder.path(), name)?;
@@ -404,7 +404,7 @@ impl Origin {
     }
 
     pub fn read(places: &Places) -> Option<Origin> {
-        let text = std::fs::read(Origin::path(places)).ok()?;
+        let text = places.read_own(&Origin::path(places)).ok()?;
         Origin::of(&text)
             .inspect_err(|error| tracing::warn!("Nobody knows where this visit began: {error}"))
             .ok()
@@ -445,7 +445,7 @@ impl Origin {
     }
 
     pub fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&Origin::path(places), &self.text()?)
+        places.write_own(&Origin::path(places), &self.text()?)
     }
 
     pub fn forget(places: &Places) {

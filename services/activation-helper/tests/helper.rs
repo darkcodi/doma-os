@@ -602,33 +602,93 @@ async fn a_build_that_fails_changes_nothing() {
 }
 
 #[tokio::test]
-async fn finished_programs_come_from_the_repository_of_the_build() {
+async fn an_official_build_asks_no_cache_that_nobody_signs() {
     let computer = Computer::started().await;
-    let programs = "--extra-substituters \
-        https://github.com/darkcodi/doma-os/releases/download/programs-releases?trusted=1&priority=50 \
-        https://github.com/darkcodi/doma-os/releases/download/programs-main?trusted=1&priority=50 ";
-    // This lock file has the former name of the repository, so it isn't clear where the programs are.
-    computer.prepare(&computer.snapshot()).await.unwrap();
-    assert!(!computer.read("builds").contains("substituters"));
-
     let lock = computer.read("profile/flake.lock");
     computer.write(
         "profile/flake.lock",
         &lock.replace(r#""repo":"doma""#, r#""repo":"doma-os""#),
     );
-    computer.write("builds", "");
     // Nix gives up when GitHub doesn't answer. It is asked once more, and compiles what it can't get.
     computer.write("github-is-down", "");
     computer.prepare(&computer.snapshot()).await.unwrap();
     let builds = computer.read("builds");
     let builds: Vec<&str> = builds.lines().collect();
     assert!(
-        matches!(builds[..], [first, second] if first.contains(programs)
-            && second.contains(programs)
-            && !first.contains("--fallback")
+        matches!(builds[..], [first, second] if !first.contains("--fallback")
             && second.contains("--fallback")),
         "{builds:?}"
     );
+    assert!(!builds.concat().contains("substituters"), "{builds:?}");
+}
+
+/// Its caches are gone from GitHub since Doma 0.3.0.
+#[tokio::test]
+async fn an_older_doma_without_its_programs_is_refused_and_never_compiled() {
+    let computer = Computer::started().await;
+    let snapshot = computer.snapshot();
+    let gone =
+        |path: &str| format!(r#"@nix {{"action":"msg","level":3,"msg":"  {path}.drv"}}"#) + "\n";
+    for listed in [NAMED, ""] {
+        let path = doma(&computer, listed, "null");
+        computer.write("gone", &gone(&path));
+        computer.write("needs-it", "");
+        computer.write("builds", "");
+        let (name, text) = error(computer.prepare(&snapshot).await);
+        assert_eq!(name, "BuildFailed");
+        assert!(text.contains("would take hours"), "{text}");
+        // The windows only show the first paragraph.
+        assert!(!text.contains('\n'), "{text}");
+        // Nix was only asked what it would do.
+        let builds = computer.read("builds");
+        assert_eq!(builds.lines().count(), 2, "{builds}");
+        assert!(
+            builds.lines().all(|call| call.contains(" --dry-run ")),
+            "{builds}"
+        );
+    }
+    assert_eq!(computer.running(), "first");
+    assert_eq!(computer.starts_with(), "first");
+    // Whoever has it in a folder wants it compiled.
+    let (folder, _) = folder_snapshots(&computer);
+    computer.prepare(&folder).await.unwrap();
+}
+
+/// History needs nothing of what is gone: neither for a version that is here, nor for one that is made again from what is here,
+/// such as with another password.
+#[tokio::test]
+async fn an_older_doma_on_this_computer_needs_no_download() {
+    let computer = Computer::started().await;
+    let path = doma(&computer, NAMED, r#"{"narHash":"sha256-right"}"#);
+    let older = computer.snapshot();
+    let prepared = computer.prepare(&older).await.unwrap();
+    let proxy = computer.proxy().await;
+    proxy.switch(&prepared.id, "now").await.unwrap();
+    computer.write("listed", "null");
+    computer.new_version("Newer").await;
+
+    let gone = format!(r#"@nix {{"action":"msg","level":3,"msg":"  {path}.drv"}}"#);
+    computer.write("gone", &gone);
+    computer.write("needs-it", "");
+    computer.write("github-is-down", "");
+    computer.write("builds", "");
+    proxy.switch_again(3, "now").await.unwrap();
+    assert_eq!(computer.running(), "next");
+    assert_eq!(
+        fs::read_link(computer.path("run/current-system")).unwrap(),
+        Path::new(&prepared.system)
+    );
+    proxy.go_to(4, "now").await.unwrap();
+    proxy.go_to(3, "now").await.unwrap();
+    assert_eq!(computer.prepare(&older).await.unwrap().id, prepared.id);
+    assert_eq!(computer.read("builds"), "");
+
+    // The program that draws the name of the computer isn't kept, and this system has its picture already.
+    fs::remove_file(computer.path("needs-it")).unwrap();
+    fs::remove_file(computer.path("github-is-down")).unwrap();
+    doma(&computer, NAMED, "null");
+    computer.rename_profile("Another password");
+    computer.prepare(&computer.snapshot()).await.unwrap();
 }
 
 /// What the source and Nix say about Doma's program. `store` is what the path in the store has.
@@ -866,8 +926,9 @@ async fn a_swapped_program_is_refused_before_anything_is_made_with_it() {
     assert!(text.ends_with("the next try downloads it again."), "{text}");
     // Only Doma's own program was asked for. It is gone, with everything that was made with it.
     let builds = computer.read("builds");
-    assert_eq!(builds.lines().count(), 1);
-    assert!(builds.trim_end().ends_with(&format!("{path}.drv^out")));
+    assert_eq!(builds.lines().count(), 2, "a look, and the download");
+    let asked = format!("{path}.drv^out");
+    assert!(builds.lines().all(|call| call.ends_with(&asked)));
     let deleted = computer.read("deleted");
     let both = format!("{path} {}", path.replace("8-doma-1.0", "9-made-with-it"));
     assert!(deleted.trim_end().ends_with(&both), "{deleted}");
@@ -917,11 +978,11 @@ async fn a_program_from_this_computer_can_be_another_one() {
 #[tokio::test]
 async fn programs_that_the_source_does_not_name_are_compiled() {
     let computer = Computer::started().await;
+    let (snapshot, _) = folder_snapshots(&computer);
     let built_here = r#"{"narHash":"sha256-another","ultimate":true}"#;
     doma(&computer, "", built_here);
     let compiles = computer.gate("compiles");
     let mut progress = computer.proxy().await.receive_preparing().await.unwrap();
-    let snapshot = computer.snapshot();
     let hears_it = async {
         loop {
             let signal = in_time(progress.next()).await.expect("it says so");

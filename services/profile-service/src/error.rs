@@ -99,6 +99,7 @@ impl Failure {
             "build-failed" => "build-failed",
             "unavailable" | "not-reachable" => "unavailable",
             "failed" | "cannot-write" | "edit-failed" => "failed",
+            "cancelled" => "cancelled",
             // Everything else is a wish that can't be granted, and the sentence says why.
             _ => "refused",
         }
@@ -121,6 +122,7 @@ impl From<Failure> for doma_bus::Error {
             "build-failed" => Error::BuildFailed,
             "unavailable" => Error::Unavailable,
             "failed" => Error::Failed,
+            "cancelled" => Error::Cancelled,
             _ => Error::Refused,
         };
         make(failure.text)
@@ -146,6 +148,7 @@ impl From<doma_bus::Error> for Failure {
             Error::BuildFailed(text) => ("build-failed", text),
             Error::Unavailable(text) => ("unavailable", text),
             Error::Failed(text) => ("failed", text),
+            Error::Cancelled(text) => ("cancelled", text),
         };
         Failure::new(code, text)
     }

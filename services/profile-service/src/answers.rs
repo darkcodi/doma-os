@@ -166,7 +166,9 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
     let Some(path) = place(service, &loaded) else {
         return Ok(false);
     };
-    let folder = service.places.state.join("permissions");
+    // Held open until the end, so that everything below goes into this very folder, and never through a link.
+    let own = service.places.own()?.make("permissions")?;
+    let folder = own.way();
     // Both at once, or an answer in between would look like one that has to go.
     let (now, here) = Here::read_both(&folder).map_err(Failure::io(&folder))?;
     let old_text = text(&path)?.filter(|text| by_doma || !text.trim().is_empty());
@@ -235,7 +237,6 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
 
     // In this order, each step can be done again after a crash.
     if !arriving.0.is_empty() {
-        std::fs::create_dir_all(&folder).map_err(Failure::io(&folder))?;
         write_json(&folder.join(ARRIVING), &arriving)?;
         tell(service);
     }
@@ -263,7 +264,6 @@ fn compare(writer: &Writer, by_doma: bool) -> Result<bool> {
         }
     }
     if before.as_ref() != Some(&counts.apps) && !(never && counts.apps.is_empty()) {
-        std::fs::create_dir_all(&folder).map_err(Failure::io(&folder))?;
         write_json(&known, &counts.apps)?;
     }
     if has_changed || agreed {
@@ -337,6 +337,7 @@ mod tests {
             system: at("system"),
             about: at("system.json"),
             greeter: at("greeter"),
+            firefox: None,
             programs: at("bin"),
             apps: at("apps"),
             profiles: at("profiles"),

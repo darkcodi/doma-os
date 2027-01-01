@@ -23,7 +23,7 @@ use crate::builds::{self, Keys};
 use crate::desktop::SWITCHING;
 use crate::error::{Failure, Result};
 use crate::layers;
-use crate::places::{Places, boot, write_whole};
+use crate::places::{Places, boot};
 use crate::service::{Now, Service};
 use crate::sets::{self, Set};
 use crate::visits::{LOOKED_AT, Origin, first_line, leads_of};
@@ -150,12 +150,12 @@ impl Notes {
 
     /// Without the file, or with a damaged one, the numbers begin again. The menu hears that at the next look.
     pub fn read(places: &Places) -> Notes {
-        let text = std::fs::read(Notes::path(places)).unwrap_or_default();
+        let text = places.read_own(&Notes::path(places)).unwrap_or_default();
         serde_json::from_slice(&text).unwrap_or_default()
     }
 
     fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&Notes::path(places), &serde_json::to_vec(self)?)
+        places.write_own(&Notes::path(places), &serde_json::to_vec(self)?)
     }
 
     /// The note with this number.
@@ -284,11 +284,12 @@ fn matters(places: &Places) -> bool {
 
 fn note(service: &Service) -> Result<Option<(Sent, Vec<Missing>)>> {
     let places = &service.places;
+    // Nobody changes the profile while this compares it with its versions. Whoever makes a new one holds this until its first version
+    // is there, and has everybody told before that. So only now it is certain whether there are any.
+    let writer = service.write()?;
     if !matters(places) {
         return Ok(None);
     }
-    // Nobody changes the profile while this compares it with its versions.
-    let writer = service.write()?;
     writer.reload();
     let all = service.repository()?.overview()?;
     let before = Notes::read(places);
@@ -795,6 +796,7 @@ mod tests {
             system: at("system"),
             about: at("system.json"),
             greeter: at("greeter"),
+            firefox: None,
             programs: at("bin"),
             apps: at("apps"),
             profiles: at("profiles"),

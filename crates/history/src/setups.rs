@@ -1,5 +1,6 @@
 //! What a version says, read by the profile library.
 
+use crate::beneath::Root;
 use crate::error::{Result, at};
 use crate::home::Rules;
 use crate::layers::{LOCK, Layers, is_firefox};
@@ -8,8 +9,8 @@ use crate::tree::{Entry, Id, Kind, Name, Store, Tree};
 use doma_profile::{Problems, Profile, Setups};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::ffi::OsStr;
+use std::path::Path;
 use std::sync::Arc;
 
 /// A profile that has been read and checked.
@@ -99,22 +100,22 @@ impl Turn<'_> {
         if let Some(known) = self.known().settings.get(&key) {
             return Ok(known.clone());
         }
-        let mut folder = store.temporary("profile");
-        if let Some(prefix) = &self.git().prefix {
-            folder = folder.join(prefix);
-            let parent = folder.parent().expect("host parent");
-            std::fs::create_dir_all(parent).map_err(at(parent))?;
-        }
+        let place = store.folder().fresh("profile")?;
+        // The library takes only a path.
+        let (folder, way) = match &self.git().prefix {
+            Some(prefix) => (place.make(prefix)?, place.way().join(prefix)),
+            None => (place.again()?, place.way()),
+        };
         lay_out(store, &files, &folder)?;
-        let loaded = read(&folder).map_err(|mut problems| {
+        let loaded = read(&way).map_err(|mut problems| {
             // Where this copy happens to be helps nobody.
             for problem in &mut problems.0 {
-                let folder = folder.display().to_string();
-                problem.message = problem.message.replace(&folder, "the profile");
+                let way = way.display().to_string();
+                problem.message = problem.message.replace(&way, "the profile");
             }
             problems
         });
-        std::fs::remove_dir_all(&folder).map_err(at(&folder))?;
+        store.folder().remove_all("profile")?;
         let mut known = self.known();
         if known.settings.len() >= MOST_KNOWN {
             known.settings.clear();
@@ -170,10 +171,9 @@ fn read(folder: &Path) -> Result<Arc<Loaded>, Problems> {
 
 /// Writes what the profile library needs to see. It reads the TOML files. For all others it only matters that they are
 /// there, so they stay empty, however large they are.
-fn lay_out(store: &Store, files: &[(&Name, &Entry)], folder: &Path) -> Result<()> {
+fn lay_out(store: &Store, files: &[(&Name, &Entry)], folder: &Root) -> Result<()> {
     let is_read =
         |name: &Name, entry: &Entry| name.bytes().ends_with(b".toml") || entry.kind == Kind::Link;
-    std::fs::create_dir(folder).map_err(at(folder))?;
     let (read, empty): (Vec<_>, Vec<_>) = files.iter().partition(|(name, e)| is_read(name, e));
     for (name, _) in empty {
         write_file(folder, name, &mut std::io::empty())?;
@@ -186,10 +186,10 @@ pub(crate) fn write_out(store: &Store, tree: &Tree, folder: &Path) -> Result<()>
     std::fs::create_dir_all(folder).map_err(at(folder))?;
     let own = Layers::of(store, tree)?.own;
     let files = tree.iter().filter(|(name, _)| counts(name, &own)).collect();
-    write_files(store, files, folder)
+    write_files(store, files, &Root::open(folder)?)
 }
 
-fn write_files(store: &Store, files: Vec<(&Name, &Entry)>, folder: &Path) -> Result<()> {
+fn write_files(store: &Store, files: Vec<(&Name, &Entry)>, folder: &Root) -> Result<()> {
     // Links come last. A name is never both a link and a folder, so nothing is written through one.
     let (links, files): (Vec<_>, Vec<_>) =
         files.into_iter().partition(|(_, e)| e.kind == Kind::Link);
@@ -199,24 +199,21 @@ fn write_files(store: &Store, files: Vec<(&Name, &Entry)>, folder: &Path) -> Res
     })?;
     let ids: Vec<&Id> = links.iter().map(|(_, e)| &e.id).collect();
     for ((name, _), leads_to) in links.iter().zip(store.read(&ids)?) {
-        let path = make_parents(folder, name)?;
-        let leads_to = std::ffi::OsStr::from_bytes(&leads_to);
-        std::os::unix::fs::symlink(leads_to, &path).map_err(at(&path))?;
+        let (parent, file) = make_parents(folder, name)?;
+        parent.link(&leads_to, file)?;
     }
     Ok(())
 }
 
-fn write_file(folder: &Path, name: &Name, content: &mut dyn std::io::Read) -> Result<()> {
-    let path = make_parents(folder, name)?;
-    let mut file = std::fs::File::create_new(&path).map_err(at(&path))?;
-    std::io::copy(content, &mut file).map_err(at(&path))?;
+fn write_file(folder: &Root, name: &Name, content: &mut dyn std::io::Read) -> Result<()> {
+    let (parent, file) = make_parents(folder, name)?;
+    let mut new = parent.create(file, 0o666)?;
+    std::io::copy(content, &mut new).map_err(at(folder.path().join(name.path())))?;
     Ok(())
 }
 
-fn make_parents(folder: &Path, name: &Name) -> Result<PathBuf> {
-    let path = folder.join(name.path());
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(at(parent))?;
-    }
-    Ok(path)
+fn make_parents<'n>(folder: &Root, name: &'n Name) -> Result<(Root, &'n OsStr)> {
+    let path = name.path();
+    let parent = folder.make(path.parent().unwrap_or(Path::new("")))?;
+    Ok((parent, path.file_name().unwrap_or_default()))
 }

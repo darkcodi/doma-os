@@ -12,6 +12,7 @@
 use crate::error::{Error, Result};
 use crate::layers;
 use crate::parts::{self, Parts};
+use crate::repository::Repository;
 use crate::tree::{Kind, Name, Store, Tree};
 use doma_firefox::words::{self, Topic};
 use doma_firefox::{
@@ -30,6 +31,63 @@ pub const FIRST_BOOKMARKS: &str = "in-firefox.first-bookmarks";
 
 /// The row of all bookmarks together.
 const OF_BOOKMARKS: &str = "in-firefox.bookmarks";
+
+/// Both files about Firefox that count on this computer. One that isn't there has no text, and neither has one that is a link.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Texts {
+    pub settings: String,
+    pub bookmarks: String,
+}
+
+/// The same before and after a step, as they were read and written. What is on the disk by now can be from somebody else.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Moved {
+    pub from: Texts,
+    pub to: Texts,
+}
+
+impl Texts {
+    pub(crate) fn of(store: &Store, tree: &Tree, computer: Option<&str>) -> Texts {
+        let own = computer.map(|computer| format!("hosts/{computer}"));
+        let own = own.filter(|own| tree.keys().any(|name| name.is_in(own)));
+        let read = |file: &str| {
+            let name = match &own {
+                Some(own) => format!("{own}/{file}"),
+                None => file.into(),
+            };
+            let name = Name::new(name)?;
+            text(store, &name, tree)
+        };
+        Texts {
+            settings: read(SETTINGS).unwrap_or_default(),
+            bookmarks: read(BOOKMARKS).unwrap_or_default(),
+        }
+    }
+}
+
+impl Moved {
+    pub(crate) fn between(
+        store: &Store,
+        from: &Tree,
+        to: &Tree,
+        computer: Option<&str>,
+    ) -> Moved {
+        Moved {
+            from: Texts::of(store, from, computer),
+            to: Texts::of(store, to, computer),
+        }
+    }
+}
+
+impl Repository {
+    /// Both files about Firefox in the last version.
+    pub fn firefox_in_the_last_version(&self) -> Result<Texts> {
+        let turn = self.turn()?;
+        let store = turn.passing()?;
+        let last = turn.tree(&store, turn.head()?.as_ref())?;
+        Ok(Texts::of(&store, &last, turn.computer()))
+    }
+}
 
 fn difference(key: impl Into<String>, text: impl Into<String>, sensitive: bool) -> Difference {
     Difference {

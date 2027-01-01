@@ -1,5 +1,6 @@
 //! What a version holds: names, kinds and contents, as lists in memory.
 
+use crate::beneath::{Passing, Root};
 use crate::error::{Error, Result};
 use crate::git::Git;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -211,28 +212,24 @@ pub(crate) struct Store<'a> {
     pub(crate) git: &'a Git,
     pub(crate) lineage: std::cell::OnceCell<Vec<crate::hosts::Period>>,
     /// Holds an index of its own, and the new objects unless they are meant to stay.
-    folder: tempfile::TempDir,
+    folder: Passing,
     stays: bool,
 }
 
 impl<'a> Store<'a> {
     /// New contents go into the repository and stay.
-    pub(crate) fn lasting(git: &'a Git, temporary: &Path) -> Result<Store<'a>> {
+    pub(crate) fn lasting(git: &'a Git, temporary: &Root) -> Result<Store<'a>> {
         Store::open(git, temporary, true)
     }
 
     /// New contents vanish with the store. For everything that only looks.
-    pub(crate) fn passing(git: &'a Git, temporary: &Path) -> Result<Store<'a>> {
+    pub(crate) fn passing(git: &'a Git, temporary: &Root) -> Result<Store<'a>> {
         Store::open(git, temporary, false)
     }
 
-    fn open(git: &'a Git, temporary: &Path, stays: bool) -> Result<Store<'a>> {
-        let folder = tempfile::Builder::new()
-            .prefix("store-")
-            .tempdir_in(temporary)
-            .map_err(crate::error::at(temporary))?;
-        let objects = folder.path().join("objects");
-        std::fs::create_dir(&objects).map_err(crate::error::at(&objects))?;
+    fn open(git: &'a Git, temporary: &Root, stays: bool) -> Result<Store<'a>> {
+        let folder = Passing::new(temporary)?;
+        folder.root.add_folder("objects", 0o777)?;
         Ok(Store {
             git,
             folder,
@@ -241,9 +238,15 @@ impl<'a> Store<'a> {
         })
     }
 
-    /// A path in the store for whatever else has to be written. Gone when the store is.
-    pub(crate) fn temporary(&self, name: &str) -> std::path::PathBuf {
-        self.folder.path().join(name)
+    /// A folder in the store for whatever else has to be written. Gone when the store is.
+    pub(crate) fn folder(&self) -> &Root {
+        &self.folder.root
+    }
+
+    /// The path of a file that `git` writes in there, and that isn't there yet.
+    pub(crate) fn draft(&self, name: &str) -> Result<std::path::PathBuf> {
+        self.folder().remove(name)?;
+        Ok(self.folder().path().join(name))
     }
 
     pub(crate) fn call(&self, doing: &'a str) -> crate::git::Call<'a> {
@@ -252,7 +255,7 @@ impl<'a> Store<'a> {
             // Its index is a draft that nobody reads after a power cut.
             call.setting("core.fsync=all,-index")
         } else {
-            call.objects(&self.folder.path().join("objects"))
+            call.objects(&self.folder().path().join("objects"))
         }
     }
 
@@ -339,14 +342,8 @@ impl<'a> Store<'a> {
 
     pub(crate) fn write_full(&self, tree: &Tree) -> Result<Id> {
         const DOING: &str = "save a version";
-        let index = self.temporary("tree-index");
         // Starting over: what an earlier tree left behind doesn't belong into this one.
-        match std::fs::remove_file(&index) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(crate::error::at(&index)(e));
-            }
-            _ => {}
-        }
+        let index = self.draft("tree-index")?;
         self.call(DOING)
             .index(&index)
             .args(["update-index", "--add", "-z", "--index-info"])

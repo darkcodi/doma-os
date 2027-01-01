@@ -25,6 +25,8 @@
 //!   began becomes a version of its own.
 //! - **Nothing else runs.** Git runs without the owner's settings, hooks, filters or helper programs, whatever the
 //!   repository contains. SSH uses one key and never asks anything.
+//! - **No link leads out.** Everything in the profile and in `.git` is opened, replaced and removed below the open folder. What is a link
+//!   there, or becomes one between two steps, is refused or replaced, and never followed.
 //!
 //! # Included files
 //!
@@ -33,6 +35,7 @@
 //! What it hasn't written yet when it ends is in [`Repository::arriving`] at the next start.
 
 mod answers;
+mod beneath;
 mod cancel;
 mod changes;
 mod disk;
@@ -56,12 +59,13 @@ mod versions;
 mod visit;
 
 pub use answers::{ANSWERS, Answers, KEY as ANSWERS_KEY, LARGEST as LARGEST_ANSWERS};
+pub use beneath::Root;
 pub use cancel::Cancel;
 pub use changes::Edit;
 pub use error::{Error, Result};
 pub use firefox::{
     FIRST_BOOKMARKS as FIRST_BOOKMARKS_KEY, FIRST_SETTINGS as FIRST_SETTINGS_KEY,
-    KEY as FIREFOX_KEY, differences as differences_in_firefox,
+    KEY as FIREFOX_KEY, Moved, Texts, differences as differences_in_firefox,
 };
 pub use git::standing_clock;
 pub use incoming::{FileChange, Got, Outcome, Place};
@@ -70,7 +74,7 @@ pub use protected::{
     KEY as PROTECTED_KEY, PROTECTED, read as read_protected, write as write_protected,
 };
 pub use remote::Pushed;
-pub use repository::{BeforePush, Options, Outgoing, Repository};
+pub use repository::{BeforePush, Options, Outgoing, Repository, git_folder};
 pub use sealed::{Sealed, SealedSent};
 pub use versions::{FileVersion, Listed, Overview};
 pub use visit::Arrived;

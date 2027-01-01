@@ -1,0 +1,30 @@
+#!/bin/sh
+# Stands in for Nix while it gets the tools of Build server. What the test wants is beside `bin`, in `systemd/`:
+#
+#   half     a pipe. Half of the download is here, and the rest waits until the test writes to it
+#   breaks   the download breaks off. The text is what Nix says
+#   alone    the cache doesn't answer, so Nix is about to compile everything
+here=$(cd "$(dirname "$0")/.." && pwd)
+for link; do :; done
+says() { echo "@nix $1" >&2; }
+says '{"action":"msg","level":3,"msg":"these derivations will be built:"}'
+says '{"action":"msg","level":3,"msg":"  /nix/store/22frcg7gw20ixnxq1aa8mp41swhn8vyb-doma-build-tools.drv"}'
+if [ -e "$here/systemd/alone" ]; then
+    says '{"action":"msg","level":0,"msg":"disabling binary cache '\''https://cache.nixos.org'\'' for 60 seconds"}'
+    says '{"action":"msg","level":3,"msg":"  /nix/store/22frcg7gw20ixnxq1aa8mp41swhn8vyb-rustc-1.100.1.drv"}'
+fi
+says '{"action":"msg","level":3,"msg":"these 2 paths will be fetched (1.0 KiB download, 5.9 KiB unpacked):"}'
+says '{"action":"start","fields":["/nix/store/wg49k82n3yfznxgfmqaknpndcahmqdhh-rustc-1.100.1","https://cache.nixos.org","daemon"],"id":30,"type":100}'
+says '{"action":"start","fields":["https://cache.nixos.org/nar/0a.nar.xz"],"id":31,"type":101}'
+says '{"action":"result","fields":[512,1024,0,0],"id":31,"type":105}'
+if [ -p "$here/systemd/half" ]; then
+    # Without a line, the test is over, and so is this.
+    read -r _ <"$here/systemd/half" || exit 1
+fi
+if [ -e "$here/systemd/breaks" ]; then
+    says "$(jq -cn --rawfile text "$here/systemd/breaks" '{action: "msg", level: 0, msg: "error: \($text)"}')"
+    exit 1
+fi
+mkdir -p "$here/tools/bin"
+: >"$here/tools/bin/doma-build-env"
+ln -sfn "$here/tools" "$link"

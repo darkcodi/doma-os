@@ -84,9 +84,8 @@ struct Piece {
 }
 
 impl Link {
-    pub fn peer(&self) -> Option<i32> {
-        let peer = rustix::net::sockopt::socket_peercred(&self.stream).ok()?;
-        Some(peer.pid.as_raw_nonzero().get())
+    pub fn socket(&self) -> BorrowedFd<'_> {
+        self.stream.as_fd()
     }
 
     /// Watches the stream with `epoll`, under this key.

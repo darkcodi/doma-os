@@ -46,13 +46,28 @@ fn builds() -> String {
     agent_says().1
 }
 
+/// What **Keep after restart** shows from now on is another folder on another drive, and the kernel has to know that one, too. In
+/// `services/guard/tests/kernel.rs`, that takes milliseconds.
+fn is_protected_soon() {
+    wait_until(
+        Duration::from_secs(5),
+        "the kept folder is protected",
+        || owner("sh -c ': > .ssh/early'").1.contains("not permitted"),
+    );
+}
+
 /// The owner's key, a project that wants it, and a repository to push to.
 fn is_there_before_the_restart() {
     amber("mkdir -m 700 -p .ssh; mkdir -p .config .local/state");
     for folder in ["~/.ssh", "~/.config", "~/.local/state"] {
         keep(folder);
+        if folder == "~/.ssh" {
+            is_protected_soon();
+        }
     }
     works("ssh-keygen -q -t ed25519 -N '' -f .ssh/work");
+    refused("cat .ssh/work");
+    // This one stays open to all.
     let config = "Host here\n  HostName localhost\n  User git\n  IdentityFile ~/.ssh/work\n  StrictHostKeyChecking accept-new\n";
     works(&format!("printf %s {} > .ssh/config", quote(config)));
     works(&format!(
@@ -118,8 +133,6 @@ pub fn test() {
             quote(text)
         ));
     }
-    let said = builds();
-    assert!(said.contains("not permitted"), "{said}");
     machine().succeed(format!(
         "cp {HOME}/.ssh/work.pub /run/git-keys && chmod 644 /run/git-keys && cd / && \
          runuser -u git -- git init -q --bare -b main /srv/git/notes.git"
@@ -135,6 +148,9 @@ pub fn test() {
     let there = machine()
         .succeed("runuser -u git -- git --git-dir=/srv/git/notes.git log --format=%s main");
     assert_eq!(there.trim(), "First");
+    // The last thing here, because its balloon goes by itself after a while.
+    let said = builds();
+    assert!(said.contains("not permitted"), "{said}");
 
     subtest("Allow… in the balloon lets the agent through, and nobody else");
     let shown = balloon_with(
@@ -156,7 +172,6 @@ pub fn test() {
     works("cp $(readlink -f $(command -v ssh-keygen)) keygen");
     refused("./keygen -y -f .ssh/work");
     refused("unshare -Ur ssh-keygen -y -f .ssh/work");
-    refused("mv .ssh other");
     // The token of gh.
     works(
         "mkdir -p .config/gh; echo x | gh auth login --with-token || true; gh config set prompt disabled",
@@ -165,6 +180,7 @@ pub fn test() {
         "cd {HOME}/.config/gh && printf 'github.com:\\n    oauth_token: gho_madeup\\n    user: sam\\n' > hosts.yml && chown amber hosts.yml"
     ));
     refused("cat .config/gh/hosts.yml");
+    refused("mv .config/gh other");
     assert_eq!(works("gh auth token"), "gho_madeup");
 
     subtest("A folder is protected in its properties, and Explorer goes on in there");

@@ -17,11 +17,15 @@ pub mod electron;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 mod kind;
+mod read;
+mod session;
 mod stat;
 
 pub use kind::Kind;
+pub use session::{is_own_desktop, other_end, settle};
 pub use stat::Stat;
 
+use read::up_to as read_up_to;
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use std::fs;
 use std::net::IpAddr;
@@ -92,6 +96,9 @@ pub struct Program {
     has_other_tools: bool,
     /// Its limit, by which the session manager marks what it starts, see [`MARK`]. 0 if nobody knows. Only for parts of Doma and terminals.
     mark: u64,
+    /// For a program of Doma: it is being looked into, or somebody can answer its calls in place of the kernel. Whoever starts a program can
+    /// arrange that, and it stays with `exec`. No service of Doma has such a filter of its own.
+    is_watched: bool,
     /// It has a user namespace of its own, as a sandbox does. In there, a program can be root for itself, and change even the file that
     /// the kernel names for it.
     is_elsewhere: bool,
@@ -109,6 +116,11 @@ impl Program {
 
     fn is_root(&self) -> bool {
         self.user == 0
+    }
+
+    /// For a service: it hasn't started anywhere else, and nobody is known to stand between it and the kernel.
+    fn is_untouched(&self) -> bool {
+        self.mark >= UNMARKED && !self.is_watched
     }
 }
 
@@ -135,6 +147,8 @@ pub struct Chain {
     pub end: End,
     /// Its last process belongs to the systemd that runs the owner's services, and to no program that calls itself that.
     by_systemd: bool,
+    /// The same without its group of the kernel, because every program of its user can move it to another one and back.
+    below_systemd: bool,
 }
 
 /// How many bytes a program may have in message queues, unless somebody has said less. The kernel gives everybody that much.
@@ -147,6 +161,9 @@ pub const MARK: u64 = UNMARKED - 1;
 
 /// The same for an app that another program has opened. A terminal like that runs what stands in `~/.bashrc`, and nobody has typed that.
 pub const UNASKED: u64 = MARK - 1;
+
+/// A program of Doma gives this limit to itself if it has started outside of the session, see [`session`].
+const OUTSIDE: u64 = UNASKED - 1;
 
 pub struct Reader {
     proc: PathBuf,
@@ -201,6 +218,17 @@ impl Reader {
     pub fn is_there(&self, (pid, start): (i32, u64)) -> bool {
         self.stat(pid)
             .is_some_and(|stat| stat.start == start && !stat.has_ended())
+    }
+
+    /// The home folder of an account, from the list of users, which nobody but root can change. It is beside `proc`.
+    pub fn home_of(&self, user: u32) -> Option<PathBuf> {
+        let list = fs::read_to_string(self.proc.with_file_name("etc/passwd")).ok()?;
+        // `sam:x:1000:100:Sam:/home/sam:/bin/bash`
+        list.lines().find_map(|line| {
+            let words: Vec<&str> = line.split(':').collect();
+            let is_it = words.get(2)?.parse() == Ok(user);
+            words.get(5).filter(|_| is_it).map(PathBuf::from)
+        })
     }
 
     /// The last part of its group of the kernel: `app-doma-firefox-4123.scope`, or `doma-notifications.service`.
@@ -273,6 +301,7 @@ impl Reader {
             is_at_home: false,
             has_other_tools: false,
             mark: 0,
+            is_watched: false,
             // Nobody may know that about a program of somebody else, but root.
             is_elsewhere: fs::read_link(folder.join("ns/user"))
                 .is_ok_and(|other| self.here.as_ref().is_some_and(|here| *here != other)),
@@ -297,12 +326,14 @@ impl Reader {
         let mut lines = environment.split(|byte| *byte == 0);
         let is_changed = lines.clone().any(|line| line.starts_with(b"LD_"));
         let has_other_tools = lines.clone().any(|line| line.starts_with(b"DOMA_ROOM"));
-        let is_at_home = lines.all(|line| is_usual(line, program.user));
+        let home = self.home_of(program.user);
+        let is_at_home = lines.all(|line| is_usual(line, program.user, home.as_deref()));
         Program {
             unit: self.unit(program.pid),
             is_at_home,
             has_other_tools,
             mark: self.mark(folder),
+            is_watched: is_watched(folder),
             is_real: !is_changed
                 && !program.is_elsewhere
                 && self.is_own(&program.name, &folder.join("exe")),
@@ -328,7 +359,7 @@ impl Reader {
 
     fn chain(&self, first: Program) -> Option<Chain> {
         let mut programs = vec![first];
-        let mut by_systemd = false;
+        let (mut by_systemd, mut below_systemd) = (false, false);
         let end = loop {
             let last = &programs[programs.len() - 1];
             if programs.len() > DEEPEST {
@@ -353,7 +384,8 @@ impl Reader {
                 };
             }
             if let Some(end) = self.end(&programs, &parent) {
-                by_systemd = end == End::Background && self.is_the_owners_systemd(&parent);
+                below_systemd = end == End::Background;
+                by_systemd = below_systemd && self.is_the_owners_systemd(&parent);
                 break end;
             }
             programs.push(parent);
@@ -362,6 +394,7 @@ impl Reader {
             programs,
             end,
             by_systemd,
+            below_systemd,
         };
         chain.name_projects();
         Some(chain)
@@ -426,10 +459,20 @@ impl Reader {
     }
 }
 
+/// See [`Program::is_watched`].
+fn is_watched(folder: &Path) -> bool {
+    let status = read::text(&folder.join("status")).unwrap_or_default();
+    status.lines().any(|line| {
+        let number = line.strip_prefix("Seccomp:");
+        let number = number.or_else(|| line.strip_prefix("TracerPid:"));
+        number.is_some_and(|number| number.trim() != "0")
+    })
+}
+
 /// Not whom the folder belongs to: that is root for every program that doesn't want to be looked at. For a program that got the rights
 /// of root from its file, it counts who has started it.
 fn user(folder: &Path) -> Option<u32> {
-    let status = fs::read_to_string(folder.join("status")).ok()?;
+    let status = read::text(&folder.join("status")).ok()?;
     let line = status.lines().find_map(|line| line.strip_prefix("Uid:"))?;
     let users: Vec<u32> = line
         .split_whitespace()
@@ -441,8 +484,9 @@ fn user(folder: &Path) -> Option<u32> {
     Some(real.max(now))
 }
 
-/// Whether a line of an environment leads to nothing but the desktop, the bus and the folder of this user.
-fn is_usual(line: &[u8], user: u32) -> bool {
+/// Whether a line of an environment leads to nothing but the desktop, the bus and the folders of this user. With another home folder, a service
+/// would take the files there for the owner's, and the protected ones for something else.
+fn is_usual(line: &[u8], user: u32, home: Option<&Path>) -> bool {
     let line = String::from_utf8_lossy(line);
     let Some((name, value)) = line.split_once('=') else {
         return true;
@@ -459,7 +503,13 @@ fn is_usual(line: &[u8], user: u32) -> bool {
             let name = private.unwrap_or(value);
             name.starts_with("wayland-") && !name.contains('/')
         }
-        "WAYLAND_SOCKET" | "DBUS_SYSTEM_BUS_ADDRESS" | "DOMA_SCREEN" | "DOMA_FOREIGN" => false,
+        "HOME" => home == Some(Path::new(value)),
+        "WAYLAND_SOCKET"
+        | "DBUS_SYSTEM_BUS_ADDRESS"
+        | "DOMA_SCREEN"
+        | "DOMA_FOREIGN"
+        | "DOMA_PROFILE"
+        | "DOMA_STATE" => false,
         _ => true,
     }
 }
@@ -479,9 +529,7 @@ pub enum Fellow {
 /// What this process is. With `named`, only a part or a service of this name counts.
 pub fn fellow(pid: i32, named: Option<&str>) -> Fellow {
     let reader = Reader::default();
-    let own = i32::try_from(std::process::id()).ok();
-    let own = own.and_then(|own| reader.of_pid(own));
-    if own.is_none_or(|own| own.part_of_doma().is_none() && own.service_of_doma().is_none()) {
+    if reader.knows_nobody() {
         return Fellow::Unknown;
     }
     let is_meant =
@@ -504,8 +552,7 @@ pub fn is_fellow_part(pid: i32, named: Option<&str>) -> bool {
 pub fn is_fellow_service(pid: i32, named: &str) -> bool {
     let reader = Reader::default();
     let is_it = |chain: Chain| chain.service_of_doma() == Some(named);
-    let own = || reader.of_pid(i32::try_from(std::process::id()).ok()?);
-    reader.of_pid(pid).is_some_and(is_it) || own().is_none_or(|own| !own.first().is_real)
+    reader.of_pid(pid).is_some_and(is_it) || reader.is_no_file_of_doma()
 }
 
 /// What a program may see of the screen, and of what somebody copies.
@@ -602,7 +649,9 @@ pub fn is_installed(build: &Path) -> bool {
 /// The programs in each system that root has installed: the one that runs now, the one that has started, and all that are in the menu
 /// before the start. The session can still be of an earlier one after an update.
 pub fn of_systems() -> Vec<PathBuf> {
-    let installed = fs::read_dir("/nix/var/nix/profiles").into_iter().flatten();
+    let installed = read::folder("/nix/var/nix/profiles".as_ref())
+        .into_iter()
+        .flatten();
     let installed = installed.flatten().filter(|entry| {
         let name = entry.file_name();
         let name = name.to_string_lossy();
@@ -614,15 +663,6 @@ pub fn of_systems() -> Vec<PathBuf> {
         .chain(installed.map(|entry| entry.path()))
         .map(|system| system.join("sw/bin"))
         .collect()
-}
-
-fn read_up_to(path: &Path, most: usize) -> Vec<u8> {
-    use std::io::Read;
-    let mut read = Vec::new();
-    if let Ok(file) = fs::File::open(path) {
-        let _ = file.take(most as u64).read_to_end(&mut read);
-    }
-    read
 }
 
 impl Chain {
@@ -777,6 +817,9 @@ impl Chain {
     /// The name of the first process, if it is a program of Doma that systemd has started under its own name, such as
     /// `doma-profile-service`, with the owner's own desktop around it.
     ///
+    /// Its parent alone doesn't say that, because systemd also gets what others have started, once these have ended. Such a program has marked
+    /// itself before, see [`settle`].
+    ///
     /// **This alone is no proof.** Everybody can have systemd start a program that turns into this one later, and that has left a connection to
     /// somebody else. So the program has to say itself which connection is its own, see `doma_guard::prove`.
     pub fn service_of_doma(&self) -> Option<&str> {
@@ -785,6 +828,7 @@ impl Chain {
         };
         let is_service = self.by_systemd
             && program.is_real
+            && program.is_untouched()
             && program.is_at_home
             && program.unit == format!("{}.service", program.name)
             && !does_what_others_say(&program.name);
@@ -816,6 +860,7 @@ impl Chain {
             let asked = one.words.iter().skip(1).map(String::as_str);
             one.name == "doma-portal"
                 && one.is_real
+                && one.is_untouched()
                 && one.is_at_home
                 && asked.eq(words.iter().copied())
         };

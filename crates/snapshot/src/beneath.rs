@@ -7,6 +7,23 @@ use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
+
+/// Whether this file may not be copied. See [`never_copy`].
+static CLOSED: OnceLock<Question> = OnceLock::new();
+
+type Question = Box<dyn Fn(&File) -> bool + Send + Sync>;
+
+/// For a program that may open more than others, such as protected files: asks this about each file before it is read. What is frozen lies open to
+/// every program. The first one counts, for as long as the program runs.
+pub fn never_copy(is_closed: impl Fn(&File) -> bool + Send + Sync + 'static) {
+    let _ = CLOSED.set(Box::new(is_closed));
+}
+
+/// Whether that was said about this file. For whoever makes another copy that lies open.
+pub fn may_be_copied(file: &File) -> bool {
+    !CLOSED.get().is_some_and(|is_closed| is_closed(file))
+}
 
 /// A folder that nothing gets out of.
 #[derive(Debug)]
@@ -69,6 +86,31 @@ impl Root {
         Ok(Root { folder })
     }
 
+    /// The same for a folder that isn't a link itself.
+    pub fn exactly(folder: &Path) -> io::Result<Root> {
+        let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let folder = openat2(CWD, folder, flags, Mode::empty(), ResolveFlags::empty())?;
+        Ok(Root { folder })
+    }
+
+    /// A folder in here. An error for a link and for everything else that isn't one.
+    pub fn folder(&self, name: impl AsRef<Path>) -> io::Result<Root> {
+        let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let how = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+        loop {
+            match openat2(&self.folder, name.as_ref(), flags, Mode::empty(), how) {
+                Err(Errno::AGAIN | Errno::INTR) => {}
+                opened => return Ok(Root { folder: opened? }),
+            }
+        }
+    }
+
+    /// For what takes only paths, in this process. It leads here, whatever has this folder's name by now.
+    pub fn way(&self) -> PathBuf {
+        use std::os::fd::AsRawFd;
+        format!("/proc/self/fd/{}", self.folder.as_raw_fd()).into()
+    }
+
     /// Opens an ordinary file to read.
     pub fn file(&self, path: impl AsRef<Path>, links: Links) -> Result<File, Trouble> {
         let mut resolve = ResolveFlags::BENEATH | ResolveFlags::NO_MAGICLINKS;
@@ -89,7 +131,11 @@ impl Root {
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
             return Err(Trouble::NotAFile);
         }
-        Ok(File::from(file))
+        let file = File::from(file);
+        match may_be_copied(&file) {
+            true => Ok(file),
+            false => Err(Trouble::Io(io::Error::other("it is protected"))),
+        }
     }
 
     /// Where a link points, without following it or any other.

@@ -11,7 +11,7 @@ use crate::error::{Failure, Result};
 use crate::jobs::{Handle, Order};
 use crate::others::{self, secrets};
 use crate::own::running_hardware;
-use crate::places::{Places, boot, git_key, write_whole};
+use crate::places::{Places, boot, git_key};
 use crate::service::{Loaded, News, Now, Service, this_computer};
 use crate::sets::{self, Set};
 use doma_activation_helper::flake::{Machine, Passwords};
@@ -21,6 +21,7 @@ use doma_activation_helper::initrd::{self, Part};
 use doma_activation_helper::machine::{self as systems_here, Differs};
 use doma_bus::ActivationProxy;
 use doma_bus::types::{Generation, Pending, PendingState, Prepared};
+use doma_history::Root;
 use doma_profile::{
     Activation, Change, Computers, Difference, Format, Hardware, Kind, NeedsSystem, Schema, Setup,
     differences,
@@ -228,7 +229,7 @@ fn systems_path(places: &Places) -> PathBuf {
 }
 
 pub fn systems(places: &Places) -> Systems {
-    let text = std::fs::read(systems_path(places)).unwrap_or_default();
+    let text = places.read_own(&systems_path(places)).unwrap_or_default();
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
@@ -244,7 +245,7 @@ fn remember(places: &Places, how: impl FnOnce(&mut Systems)) -> Result<()> {
         };
         systems.remove(&oldest);
     }
-    write_whole(&systems_path(places), &serde_json::to_vec(&systems)?)
+    places.write_own(&systems_path(places), &serde_json::to_vec(&systems)?)
 }
 
 // What is wanted, and what is running.
@@ -256,6 +257,17 @@ fn hash(bytes: &[u8]) -> String {
 /// The hash of a file, if it is there.
 fn hash_of(path: &Path) -> Option<String> {
     Some(hash(&std::fs::read(path).ok()?))
+}
+
+/// The same for a file of the profile in this folder, which may be a link to another file of it. Every program can make one that leads
+/// elsewhere, and the hash of a short secret is as good as the secret.
+fn hash_in(folder: &Path, name: &str) -> Option<String> {
+    let (root, inside) = match doma_profile::host_of(folder) {
+        Some((root, computer)) => (root, Path::new("hosts").join(computer)),
+        None => (folder, PathBuf::new()),
+    };
+    let text = Root::open(root).and_then(|root| root.read_linked(inside.join(name)));
+    Some(hash(&text.ok()??))
 }
 
 /// The computer that a system is for.
@@ -329,11 +341,11 @@ impl Keys {
 /// The [`Keys`] of a profile. `folder` holds it, or another version of it.
 pub fn keys(places: &Places, folder: &Path, setup: &Setup, machine: &Machine) -> Result<Keys> {
     let file = |format: Format, name: &str| match format {
-        _ if format.names_file(name) => hash_of(&folder.join(name)),
+        _ if format.names_file(name) => hash_in(folder, name),
         Format::Secret => password(places, &machine.computer, name),
         _ => None,
     };
-    let lock = hash_of(&folder.join("flake.lock"));
+    let lock = hash_in(folder, "flake.lock");
     keys_with(places, setup, machine, lock, &file)
 }
 
@@ -343,7 +355,7 @@ fn password(places: &Places, computer: &str, name: &str) -> Option<String> {
     let paths = [own, format!("secrets/{name}.age")];
     paths
         .iter()
-        .find_map(|path| hash_of(&places.active().join(path)))
+        .find_map(|path| hash_in(&places.active(), path))
 }
 
 /// `file` has the hash of a file that a setting names, such as a certificate or a password.
@@ -526,8 +538,7 @@ impl Running {
         // The first profile starts with the lock file that the system itself brings. It pins the same versions as the one in
         // the snapshot, in other words.
         let brought = recorded("flake.lock").map(|lock| hash(&lock));
-        let wanted = std::fs::read(places.active().join("flake.lock"));
-        let same = brought.is_some() && brought == wanted.ok().map(|lock| hash(&lock));
+        let same = brought.is_some() && brought == hash_in(&places.active(), "flake.lock");
         let lock = match of_snapshot {
             Some(lock) if !same => Some(lock.to_owned()),
             _ => brought,
@@ -549,7 +560,7 @@ impl Running {
         if let Some(running) = Running::recorded(places) {
             return Ok(running);
         }
-        if let Ok(text) = std::fs::read(Running::path(places))
+        if let Ok(text) = places.read_own(&Running::path(places))
             && let Ok(running) = serde_json::from_slice(&text)
         {
             return Ok(running);
@@ -585,10 +596,10 @@ impl Running {
 
     /// The system that the profile in this folder leads to.
     pub fn of(places: &Places, folder: &Path, loaded: &Loaded) -> Running {
-        let lock = std::fs::read(folder.join("flake.lock")).ok();
+        let lock = hash_in(folder, "flake.lock");
         Running {
             setup: loaded.setup.clone(),
-            lock: lock.map(|lock| hash(&lock)),
+            lock,
             hardware: Some(machine(places, loaded).hardware),
             // A version from History has the build that it names.
             from_folder: folder == places.active() && others::local_build(places).is_some(),
@@ -597,7 +608,7 @@ impl Running {
     }
 
     pub fn write(&self, places: &Places) -> Result<()> {
-        write_whole(&Running::path(places), &serde_json::to_vec(self)?)
+        places.write_own(&Running::path(places), &serde_json::to_vec(self)?)
     }
 }
 
@@ -1709,6 +1720,7 @@ mod tests {
             system: at("system"),
             about: at("system.json"),
             greeter: at("greeter"),
+            firefox: None,
             programs: at("bin"),
             apps: at("apps"),
             profiles: at("profiles"),

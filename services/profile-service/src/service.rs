@@ -85,12 +85,15 @@ pub enum Now {
 pub struct Service {
     pub(crate) printers: crate::printers::Printers,
     pub(crate) app_settings: std::sync::OnceLock<doma_build_server::State>,
+    pub(crate) first_start: crate::first_start::FirstStart,
     pub places: Places,
     pub jobs: Arc<Jobs>,
     /// The state of [`crate::answers`].
     pub answers: crate::answers::Seen,
     /// The state of [`crate::protected`].
     pub protected: crate::protected::Turn,
+    /// The state of [`crate::held`].
+    pub held: crate::held::Known,
     /// The state of [`crate::others`].
     pub others: Others,
     /// The state of [`crate::builds`].
@@ -215,7 +218,7 @@ pub fn this_computer(places: &Places) -> String {
     struct Local {
         computer: String,
     }
-    let text = std::fs::read_to_string(places.local()).unwrap_or_default();
+    let text = places.local_text();
     if let Ok(local) = toml::from_str::<Local>(&text) {
         return local.computer;
     }
@@ -269,10 +272,12 @@ impl Service {
         let (tell, news) = Teller::new();
         let service = Service {
             app_settings: std::sync::OnceLock::new(),
+            first_start: crate::first_start::FirstStart::default(),
             places,
             jobs: Jobs::new(tell.clone()),
             answers: crate::answers::Seen::default(),
             protected: crate::protected::Turn::default(),
+            held: crate::held::Known::default(),
             others: Others::default(),
             builds: Builds::default(),
             apps: Apps::default(),
@@ -351,29 +356,16 @@ impl Service {
     /// Waits for its turn to change something. Only for threads that may wait, as in [`Service::apart`].
     pub fn write(&self) -> Result<Writer<'_>> {
         let turn = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
-        let folder = self.places.profile.join(".git");
-        let lock = match folder.is_dir() {
-            true => {
-                let path = folder.join("doma.lock");
-                let lock = File::options()
-                    .create(true)
-                    .truncate(false)
-                    .write(true)
-                    .open(&path);
-                let lock = lock.map_err(Failure::io(&path))?;
-                rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive)
-                    .map_err(Failure::os(&path))?;
-                Some(lock)
-            }
-            false => None,
-        };
+        let folder = doma_history::git_folder(&self.places.profile)?;
+        let lock = folder.map(|folder| folder.lock("doma.lock")).transpose()?;
         let writer = Writer {
             service: self,
             _turn: turn,
             _lock: lock,
         };
         // Whoever holds the writer removes its note before it lets go. So this is about a program that was killed.
-        if others::use_here::take_back_interrupted(&self.places)? {
+        let closed = || crate::held::Held::now(self).closed;
+        if others::use_here::take_back_interrupted(&self.places, closed)? {
             writer.reload();
         }
         Ok(writer)
@@ -650,12 +642,8 @@ impl Writer<'_> {
             }) {
                 service.printers.changed.notify_one();
             }
-            if keys
-                .iter()
-                .any(|key| matches!(key.as_str(), "profile" | "build-server" | "build-tools"))
-            {
-                crate::preferences::project(service, &now, false);
-            }
+            let before = last.as_ref().map(|last| &last.setup);
+            crate::preferences::project(service, before, &now, false);
             service.apps.wish_changed(&keys);
             service.flathub.wish_changed(&keys);
             if keys.iter().any(|key| {

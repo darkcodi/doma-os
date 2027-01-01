@@ -7,8 +7,10 @@
 //! | [`jobs`] | Slow work: progress, cancelling, and how it ended |
 //! | [`own`] | Settings of this computer: reading, changing, which computer has what |
 //! | [`watch`], [`layers`] | Edits by hand, and which files they can be in |
+//! | [`first_start`] | Waiting for the tools of Build server, and going on once they are here |
 //! | [`folders`] | Folders to keep, with the folder helper |
 //! | [`included`] | Copies of the owner's files in the repository |
+//! | [`held`], [`protected`] | Which of these files are protected and what the owner has said about them, and the list of what is protected |
 //! | [`changes`] | What isn't committed, pushed or active yet: Your changes, commits, pushes |
 //! | [`builds`] | Building and activating, with the activation helper |
 //! | [`apps`], [`sets`] | Apps that need no part of the system: getting them, and the sets of them on the disk |
@@ -17,6 +19,7 @@
 //! | [`notes`] | Which system and which apps each version had, and which versions that menu offers |
 //! | [`start`] | Before anybody can sign in: going to the version that was chosen in that menu |
 //! | [`arrivals`] | **Get changes** from the owner's other computers |
+//! | [`firefox`] | What the owner sets in Firefox, between Firefox and the profile |
 //! | [`upkeep`] | What the greeter knows, and clearing old versions away |
 //! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
 //!
@@ -36,8 +39,11 @@ pub mod changes;
 pub mod desktop;
 pub mod downloads;
 pub mod error;
+pub mod firefox;
+pub mod first_start;
 pub mod flathub;
 pub mod folders;
+pub mod held;
 pub mod included;
 pub mod jobs;
 pub mod layers;

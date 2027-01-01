@@ -43,6 +43,7 @@ impl Bench {
             system: at("system"),
             about: at("system.json"),
             greeter: at("greeter"),
+            firefox: None,
             programs: at("programs"),
             apps: at("apps"),
             profiles: at("profiles"),

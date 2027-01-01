@@ -39,11 +39,11 @@ Open [Doma Update](DESIGN.md#doma-update) in the Start menu. Choose a source und
 - **A fork is named as `owner/name`,** or by the address of its repository on any Git host.
 - **Check now** shows what would change. You can still choose **Cancel**. For a folder, a fork or another source Doma cannot verify as an official release, the window warns that its code will run with full rights.
 - **Use this source** prepares the version you reviewed. When it is ready, choose **Activate** in the same window. The version before it stays in [History](DESIGN.md#history). For later updates from the same source, **Install** does both steps.
-- **Other versions…** goes to a certain release or commit. A commit stays as it is: nothing newer is offered until you choose a branch or the releases again.
+- **Other versions…** goes to a certain release or commit. A commit stays as it is: nothing newer is offered until you choose a branch or the releases again. From before 0.3.0, only a version that this computer had [still works](ARCHITECTURE.md#older-sources), and it is in History.
 - **Versions for testers,** such as `1.1-rc1`, come only to people who already have one, or if there is no finished version at all.
 - **Your packages follow.** [flake.lock](ARCHITECTURE.md#versions-before-a-build) then names the commit you chose and the packages it was made with. If yours are newer, they stay.
 
-A profile remembers which build it was made with. If the installer can [read the profile](#getting-everything-back), it can use that build for a restore.
+A profile remembers which build it was made with. If the installer can [read the profile](#getting-everything-back), it can use that build for a restore. One from before 0.3.0 [can't be downloaded any more](ARCHITECTURE.md#older-sources), so the setup gets the Doma of the installer, and the installer says so at the end.
 
 **Moving from an older Doma.** With **Official releases**, Doma Update can go straight from 0.2.6 to a published version with a [complete list of programs](ARCHITECTURE.md#finished-programs). The older updater may show an unknown download size.
 
@@ -62,7 +62,7 @@ Open **Doma Update** in the Start menu and choose **Install**. Sign out and in a
 - **Apps that you have already keep their access.** Only new ones ask. [Apps from before](APP_ISOLATION.md#apps-from-before) says how to have an older one ask, too.
 - **What starts by itself today goes on starting,** and the projects that you have now stay as they are. Doma asks only about new ones.
 - **[Mail](DESIGN.md#mail) needs an app password** from your Google Account, and that needs 2-Step Verification. Some accounts don't allow app passwords.
-- **The [build server](DEVELOPMENT.md#building-rust-on-another-computer) is off** until you turn it on in Control Panel.
+- **The [build server](DEVELOPMENT.md#building-rust-on-another-computer) is off** until you set it up in Control Panel. To build on this computer, it downloads about 1 GB first.
 - **Keep your profile repository private.** The entries of Doma Keys travel through it, encrypted, and only if nobody else can read it. It also has the addresses of your Gmail accounts and of senders whose pictures you allow, and that of another computer that builds for you. Messages, passwords of Mail and the keys of the build server stay out of it, so sign in to Gmail and pair the computers again on a new one.
 
 **To go back,** choose the version before in **History**. If Doma Keys has something that the older version won't have, Doma says so first and offers to [write your keys back into their files](DOMA_KEYS.md#turning-it-off). If you start an earlier version before the sign-in, check the keyboard layout: Doma can use the one from that version for the passphrase of the disk and for the password.

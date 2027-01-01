@@ -509,7 +509,7 @@ impl<'a> Place<'a> {
             };
             let flags = OFlags::PATH | OFlags::CLOEXEC;
             let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_MAGICLINKS;
-            let result = rustix::fs::openat2(&around, inside, flags, Mode::empty(), resolve);
+            let result = open_again(around.as_fd(), inside, flags, resolve);
             let why = match result {
                 Ok(_) => continue,
                 // It leads to something that isn't there, but would be inside.
@@ -568,10 +568,21 @@ fn open_beneath(root: BorrowedFd, path: &Path, how: OFlags) -> Result<OwnedFd, E
     };
     let flags = how | OFlags::DIRECTORY | OFlags::CLOEXEC;
     let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+    open_again(root, path, flags, resolve)
+}
+
+/// While anything on this computer is renamed or mounted, the kernel can't say where a `..` leads, and wants to be asked again. That says nothing
+/// about a link.
+fn open_again(
+    root: BorrowedFd,
+    path: &Path,
+    flags: OFlags,
+    resolve: ResolveFlags,
+) -> Result<OwnedFd, Errno> {
     let mut tries = 0;
     loop {
         match rustix::fs::openat2(root, path, flags, Mode::empty(), resolve) {
-            // The kernel asks to try again if something was renamed while it looked.
+            // Whoever renames all the time could keep it busy for ever.
             Err(Errno::AGAIN) if tries < 100 => tries += 1,
             result => return result,
         }

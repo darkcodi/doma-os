@@ -1,6 +1,9 @@
 # A release of Doma as people have it, for a test. Its modules come from its source, and its programs are the finished ones
 # that every computer downloads (docs/ARCHITECTURE.md, "Finished programs"). Nothing of it is compiled.
 #
+# From 0.3.0 on, that is the complete list in `nix/archives.json`, and the release puts its archives together by itself. The rest
+# of this file is for a release from before that.
+#
 # In the store, a program is under a name that only its own plan leads to, and that plan would compile it. So each program is
 # downloaded by the hash that `nix/programs.json` of the release has for it, and gets another place. What it says about its own
 # place, and about those of the others, is changed to that. Everything else in it stays as it is.

@@ -167,6 +167,14 @@ pub async fn prove_at(socket: &Path, connection: &zbus::Connection, bus: Bus) {
     let socket = socket.to_owned();
     let said = tokio::task::spawn_blocking(move || say(&socket, &own)).await;
     tracing::debug!("Whether the guard believes that {name} is ours: {said:?}");
+    let own = i32::try_from(std::process::id()).ok();
+    let own = own.and_then(|own| Reader::default().of_pid(own));
+    if let Some(name) = own.as_ref().and_then(Chain::is_no_service_any_more) {
+        tracing::warn!(
+            "Another program has marked {name}, or looks into it, so nobody believes it now. This makes it a service of Doma again: systemctl --user \
+             restart {name}"
+        );
+    }
 }
 
 /// Whether the service of Doma that has this name on that bus has proven it. `system` is a connection to the bus of the system.

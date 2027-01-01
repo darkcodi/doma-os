@@ -117,6 +117,34 @@ fn each_choice_goes_alone_and_comes_back_alone() {
     assert!(matches!(gone, Err(Error::NoSuchChange(_))));
 }
 
+/// The profile service lets count what Doma itself has written after a click, and by then the disk can say something else.
+#[test]
+fn whoever_moves_the_files_says_what_they_were_and_what_they_are() {
+    let computer = thinkpad();
+    let first = computer.head();
+    let new = FIREFOX.replace("= 3", "= 1") + CAMERA;
+    computer.write(SETTINGS, &new);
+    let camera = [computer.change("camera allowed")];
+    let moved = computer.repository.if_undone(&camera).unwrap();
+    assert_eq!(moved.from.settings, new);
+    assert_eq!(moved.to.settings, FIREFOX.replace("= 3", "= 1"));
+    assert_eq!((&*moved.from.bookmarks, &*moved.to.bookmarks), (MARKS, MARKS));
+    assert_eq!(computer.read(SETTINGS), new, "nothing has changed");
+    computer.repository.undo(&camera).unwrap();
+    assert_eq!(computer.read(SETTINGS), moved.to.settings);
+
+    computer.write(SETTINGS, "[firefox]\nbookmarks = false\n".to_owned() + &new);
+    computer.commit("Later");
+    let texts = computer.repository.firefox_in_the_last_version().unwrap();
+    assert_eq!(texts.settings, computer.read(SETTINGS));
+    let there = computer.repository.firefox_on_a_visit(&first).unwrap();
+    computer.repository.visit(&first).unwrap();
+    assert_eq!(there.unwrap().settings, computer.read(SETTINGS));
+    let today = computer.versions()[0].id.clone();
+    let back = computer.repository.firefox_on_a_visit(&today).unwrap();
+    assert_eq!(back, None, "that is no version but today's text");
+}
+
 #[test]
 fn many_choices_have_one_name() {
     let computer = thinkpad();
@@ -255,6 +283,11 @@ fn what_comes_from_elsewhere_shows_what_it_opens_first() {
             (false, "Firefox removed"),
         ]
     );
+    let here = thinkpad.read(SETTINGS);
+    let firefox = thinkpad.get(&shared).firefox;
+    assert_eq!(firefox.from.settings, here);
+    assert_eq!(firefox.to.settings, thinkpad.read(SETTINGS));
+    assert!(firefox.to.bookmarks.contains("bonk.example"));
     // The other computer has nothing to do with it.
     desktop.write("hosts/thinkpad/firefox.toml", FIREFOX);
     assert!(desktop.said()[0].ends_with("(on thinkpad)"));

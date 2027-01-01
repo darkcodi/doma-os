@@ -6,6 +6,7 @@
 #   PROGRAM   only these, such as doma-explorer. Without any, all of them
 #
 # It compiles in the dev profile, or for measurements in the release profile with DOMA_RELEASE=1, and copies the programs, so a session can run from STAGE while the next build is under way.
+# A release build believes no variable for tests, so its virtual screen has no Doma Keys and no made-up devices.
 # On top of the real package, it has doma-fake, and the bus of a virtual screen finds that in place of the helpers that run
 # as root. Its app catalog is a small one, made from the recorded package list in crates/updates/tests. DOMA_CATALOG can name
 # the whole one, which only Nix makes (nix/catalog). The folder app-pictures beside it comes along.

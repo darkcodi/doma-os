@@ -213,6 +213,7 @@ fn fault(error: zbus::Error) -> Fault {
         | Error::InvalidProfile(text)
         | Error::NewerSchema(text)
         | Error::BuildFailed(text)
+        | Error::Cancelled(text)
         | Error::Failed(text) => (FaultKind::Failed, text),
     };
     Fault {

@@ -65,6 +65,7 @@ impl Computer {
             system: folder.path().join("system"),
             about: folder.path().join("system.json"),
             greeter: folder.path().join("greeter"),
+            firefox: None,
             programs: folder.path().join("build/bin"),
             apps: folder.path().join("apps"),
             profiles: folder.path().join("profiles"),
@@ -622,6 +623,41 @@ fn a_key_for_the_git_host() {
     assert_eq!(git_host::key(me.here()).unwrap().path, key.path);
 }
 
+/// Everybody on the bus can ask for the public half.
+#[test]
+fn only_a_public_key_is_given_out_as_one() {
+    let me = mine();
+    let key = git_host::key(me.here()).unwrap();
+    let public = me.home(".ssh/doma_ed25519.pub");
+    let line = read(public.clone());
+    std::fs::write(me.home("note.txt"), "a private line\nand another\n").unwrap();
+    std::fs::write(
+        me.home("other.pub"),
+        line.replace("doma-desktop", "elsewhere"),
+    )
+    .unwrap();
+    for (what, to) in [("text", "note.txt"), ("a key", "other.pub")] {
+        std::fs::remove_file(&public).unwrap();
+        std::os::unix::fs::symlink(me.home(to), &public).unwrap();
+        // The private half says it again.
+        assert_eq!(git_host::key(me.here()).unwrap(), key, "a link to {what}");
+        assert_eq!(git_host::state(&me.places).key, Some(key.clone()));
+    }
+    std::fs::remove_file(&public).unwrap();
+    for text in [
+        "a private line\n",
+        "ssh-ed25519 a private line\n",
+        "ssh-rsa AAAAC3NzaC1lZDI1NTE5 a private line\n",
+        "",
+    ] {
+        std::fs::write(&public, text).unwrap();
+        assert_eq!(git_host::key(me.here()).unwrap(), key, "{text}");
+    }
+    std::fs::write(&public, line.replace("doma-desktop", "with my own words")).unwrap();
+    let own = git_host::key(me.here()).unwrap().public;
+    assert!(own.ends_with(" with my own words"), "{own}");
+}
+
 #[test]
 fn a_repository_can_be_reached_or_the_reason_why_not() {
     let me = mine();
@@ -687,7 +723,9 @@ fn an_earlier_version_comes_back_beside_the_present_one() {
     let first = &versions[1].version.id;
     let content = file_versions::read(me.here(), &repository, "~/notes.txt", first).unwrap();
     assert_eq!(content, b"first");
-    let path = file_versions::bring_back(me.here(), &repository, "~/notes.txt", first).unwrap();
+    let held = doma_profile_service::held::Held::default();
+    let path =
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", first, &held).unwrap();
     assert!(
         path.starts_with("~/notes (") && path.ends_with(".txt"),
         "{path}"
@@ -695,9 +733,12 @@ fn an_earlier_version_comes_back_beside_the_present_one() {
     assert_eq!(read(me.home(path.strip_prefix("~/").unwrap())), "first");
     assert_eq!(read(me.home("notes.txt")), "third, not committed");
     std::fs::remove_file(me.home("notes.txt")).unwrap();
-    let path = file_versions::bring_back(me.here(), &repository, "~/notes.txt", first).unwrap();
+    let path =
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", first, &held).unwrap();
     assert_eq!(path, "~/notes.txt");
-    assert!(file_versions::bring_back(me.here(), &repository, "~/notes.txt", "HEAD").is_err());
+    assert!(
+        file_versions::bring_back(me.here(), &repository, "~/notes.txt", "HEAD", &held).is_err()
+    );
 }
 
 #[test]
@@ -709,9 +750,9 @@ fn a_change_of_the_build_that_was_interrupted_is_taken_back_as_a_whole() {
     me.use_here(&snapshot).unwrap();
     assert_ne!(everything(&me.places.profile), before);
     // Killed here: nobody has said yet that it is done.
-    assert!(use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(use_here::take_back_interrupted(&me.places, Default::default).unwrap());
     assert_eq!(everything(&me.places.profile), before);
-    assert!(!use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(!use_here::take_back_interrupted(&me.places, Default::default).unwrap());
 
     let mut me = mine();
     let opened = me.on("1.1");
@@ -719,7 +760,7 @@ fn a_change_of_the_build_that_was_interrupted_is_taken_back_as_a_whole() {
     me.use_here(&snapshot).unwrap();
     use_here::is_done(&me.places);
     let after = everything(&me.places.profile);
-    assert!(!use_here::take_back_interrupted(&me.places).unwrap());
+    assert!(!use_here::take_back_interrupted(&me.places, Default::default).unwrap());
     assert_eq!(everything(&me.places.profile), after);
 }
 
@@ -885,6 +926,23 @@ fn a_build_is_official_only_after_somebody_has_checked_it() {
     // Written down, because System Properties has to know it when the build runs.
     let other = read(me.places.state.join("other-code"));
     assert_eq!(other.lines().count(), 1);
+
+    // A link in its place leads nowhere.
+    let (elsewhere, other) = (me.home("elsewhere"), me.places.state.join("other-code"));
+    std::fs::write(&elsewhere, "mine\n").unwrap();
+    std::fs::remove_file(&other).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &other).unwrap();
+    let again = open::Opener::default();
+    let opened = again.open(here, source, None, None).unwrap();
+    let world = Release::new(true);
+    let checked = again.check_build(here, &opened.snapshot, Some(&world), &Nobody);
+    assert!(!checked.unwrap().official_build);
+    assert_eq!(read(&elsewhere), "mine\n");
+    let other = read(&other);
+    assert!(
+        other.lines().count() == 1 && !other.contains("mine"),
+        "{other}"
+    );
 }
 
 /// A release that this computer doesn't use comes with the versions it was made with, never with those that the profile has.
@@ -913,4 +971,29 @@ fn a_release_that_isnt_here_is_asked_for() {
     assert!(lock.contains(RELEASED) && !lock.contains(FORK), "{lock}");
     // It stays known.
     assert_eq!(open(false).unwrap().snapshot, opened.snapshot);
+}
+
+/// A snapshot is open to everybody, so nothing gets into it from outside of the profile.
+#[test]
+fn a_lock_file_that_is_a_link_stays_out_of_a_snapshot() {
+    let files = [
+        ("doma.toml", MINE),
+        ("assets/harbor.jpg", "my harbor"),
+        ("flake.lock", &*lock_of(RELEASED)),
+    ];
+    let me = Computer::new("desktop", &files);
+    let (elsewhere, lock) = (me.home("elsewhere"), me.places.profile.join("flake.lock"));
+    std::fs::write(&elsewhere, lock_of(FORK)).unwrap();
+    std::fs::remove_file(&lock).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &lock).unwrap();
+    let source = me.places.profile.to_str().unwrap();
+    let world = Release::new(true);
+    let opener = open::Opener::default();
+    for build in [None, Some("1.0")] {
+        if let Ok(opened) = opener.open_with(me.here(), source, None, build, Some(&world)) {
+            let lock =
+                std::fs::read_to_string(me.snapshot(&opened.snapshot).folder.join("flake.lock"));
+            assert!(!lock.unwrap_or_default().contains(FORK), "{build:?}");
+        }
+    }
 }

@@ -1,7 +1,6 @@
 //! Only a successful click in one of Doma's own windows starts a quiet period.
 //! Changes seen by the file watcher, including edits to included files, never do.
 
-use crate::places::write_whole;
 use crate::service::{Loaded, News, Now};
 use crate::{Result, Service, builds, changes};
 use doma_history::Edit;
@@ -93,7 +92,7 @@ impl Outgoing {
         let path = service.places.state.join("automatic-push.json");
         if let Err(error) = serde_json::to_vec(self)
             .map_err(crate::Failure::from)
-            .and_then(|bytes| write_whole(&path, &bytes))
+            .and_then(|bytes| service.places.write_own(&path, &bytes))
         {
             tracing::warn!("The list of versions waiting to be pushed couldn't be saved: {error}");
         }
@@ -200,7 +199,7 @@ impl Automatic {
         let path = service.places.state.join("automatic-commits.json");
         if let Err(error) = serde_json::to_vec(&clicks)
             .map_err(crate::Failure::from)
-            .and_then(|bytes| write_whole(&path, &bytes))
+            .and_then(|bytes| service.places.write_own(&path, &bytes))
         {
             tracing::warn!(
                 "The list of changes waiting to be committed couldn't be saved: {error}"
@@ -218,7 +217,7 @@ impl Automatic {
         let at = monotonic();
         let now = Instant::now();
         let path = service.places.state.join("automatic-commits.json");
-        if let Ok(bytes) = std::fs::read(path)
+        if let Ok(bytes) = service.places.read_own(&path)
             && let Ok(clicks) = serde_json::from_slice::<SavedClicks>(&bytes)
         {
             let mut state = self.state();
@@ -235,7 +234,7 @@ impl Automatic {
             }
         }
         let path = service.places.state.join("automatic-push.json");
-        if let Ok(bytes) = std::fs::read(path)
+        if let Ok(bytes) = service.places.read_own(&path)
             && let Ok(outgoing) = serde_json::from_slice::<Outgoing>(&bytes)
         {
             let mut state = self.state();
@@ -537,6 +536,7 @@ mod tests {
             system: at("system"),
             about: at("system.json"),
             greeter: at("greeter"),
+            firefox: None,
             programs: at("bin"),
             apps: at("apps"),
             profiles: at("profiles"),

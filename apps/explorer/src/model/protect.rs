@@ -10,7 +10,7 @@
 //! the owner.
 
 use super::*;
-use doma_guard::files::{Seen, State, Step, folder_id, in_words, is_folder};
+use doma_guard::files::{Rules, Seen, State, Step, folder_id, in_words, is_folder};
 use doma_protected_windows::picker::Wanted;
 use doma_protected_windows::{Apps, Picker, Who};
 use std::sync::Arc;
@@ -18,6 +18,57 @@ use std::sync::Arc;
 /// Explorer couldn't open it itself.
 const SOMEBODY_ELSE: &str = "it belongs to the system or to somebody else";
 const REFUSED: &str = "it is protected, and Doma isn't sure that it is you. Try again in a moment";
+
+/// What is protected, for work that goes on without the windows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closed {
+    /// `None` if nobody knows.
+    rules: Option<Rules>,
+    home: Home,
+}
+
+/// What protects a file.
+#[derive(PartialEq)]
+enum By<'a> {
+    Thing(&'a str),
+    /// Only the guard knows where something in the Trash is from, so all of it counts as protected here.
+    Trash,
+}
+
+impl Closed {
+    fn by(&self, path: &Path) -> Option<By<'_>> {
+        let rules = self.rules.as_ref().filter(|rules| rules.on)?;
+        let is_trash = |folder: &Path| {
+            let above = folder.parent().and_then(Path::file_name);
+            let above = above.unwrap_or_default().to_string_lossy();
+            folder.ends_with("files") && (above == "Trash" || above.starts_with(".Trash"))
+        };
+        if path.ancestors().any(is_trash) {
+            return Some(By::Trash);
+        }
+        let short = self.home.short(path);
+        let short = short.or_else(|| path.to_str().map(str::to_owned))?;
+        rules.thing_of(&short).map(By::Thing)
+    }
+
+    /// Whether what comes out of this archive is as protected beside it as the archive itself.
+    pub(super) fn stays_closed_beside(&self, archive: &Path) -> bool {
+        match self.by(archive) {
+            None => true,
+            Some(By::Trash) => false,
+            by => archive.parent().is_some_and(|folder| self.by(folder) == by),
+        }
+    }
+
+    /// Somebody wants to unpack `archive`, and the file is really at `real`. Its name can lead elsewhere since then.
+    pub fn may_unpack(&self, archive: &Path, real: &Path) -> Result<(), String> {
+        let by = self.by(real);
+        match by.is_none() || real == archive || by == self.by(archive) {
+            true => Ok(()),
+            false => Err(REFUSED.into()),
+        }
+    }
+}
 
 /// What was changed on the tab, and what only counts for a folder that isn't on the list yet.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -58,6 +109,13 @@ impl Explorer {
 
     fn list(&self) -> Option<&State> {
         self.guarded.as_ref()?.as_ref().ok()
+    }
+
+    pub(super) fn closed(&self) -> Closed {
+        Closed {
+            rules: self.list().map(|state| state.rules.clone()),
+            home: self.home.clone(),
+        }
     }
 
     /// What a file belongs to, if something protects it.

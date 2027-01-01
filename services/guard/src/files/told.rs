@@ -216,16 +216,28 @@ impl Told {
         }
     }
 
-    /// Tells the kernel what is new and takes back what is over. Who may open something comes first, and then what is protected. So nobody is
-    /// refused for a moment who is allowed. What goes from one list to another belongs to the new one before the old one is forgotten, so it
-    /// is never open in between. What went wrong comes back, for the log. It is tried again the next time.
-    pub fn bring(&mut self, want: Want, kernel: &mut dyn Kernel) -> Vec<String> {
+    /// Folders with code that the kernel doesn't know yet.
+    pub fn new_code(&self, code: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+        code.difference(&self.code).cloned().collect()
+    }
+
+    /// After a start, these are thousands, and that can take seconds. What went wrong comes back, for the log.
+    pub fn know_code(&mut self, new: &[PathBuf], kernel: &mut dyn Kernel) -> Vec<String> {
         let mut problems = Problems::default();
-        for folder in want.code.difference(&self.code.clone()) {
+        for folder in new {
             if problems.note(folder.display(), kernel.know_code(folder)) {
                 self.code.insert(folder.clone());
             }
         }
+        problems.0
+    }
+
+    /// Tells the kernel what is new and takes back what is over. Who may open something comes first, and then what is protected. So nobody is
+    /// refused for a moment who is allowed. What goes from one list to another belongs to the new one before the old one is forgotten, so it
+    /// is never open in between. What went wrong comes back, for the log. It is tried again the next time.
+    pub fn bring(&mut self, want: Want, kernel: &mut dyn Kernel) -> Vec<String> {
+        let new = self.new_code(&want.code);
+        let mut problems = Problems(self.know_code(&new, kernel));
         for program in want.guarded.difference(&self.guarded.clone()) {
             if problems.note(program.display(), kernel.guard(program)) {
                 self.guarded.insert(program.clone());
@@ -283,7 +295,7 @@ impl Told {
             };
             known
                 .places
-                .extend(list.places.iter().map(|place| place.id));
+                .extend(list.places.iter().filter(|p| p.is_shown).map(|p| p.id));
             for program in known.programs.clone().difference(&list.programs) {
                 if problems.note(program.display(), kernel.take_back(program, known.number)) {
                     known.programs.remove(program);

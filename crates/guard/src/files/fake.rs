@@ -3,8 +3,8 @@
 //! It keeps the list as the real one does. It never protects anything, and everybody may change it.
 
 use super::{
-    InProfile, InRoom, InStore, Program, Refused, RoomSaid, Rules, Seen, Settled, State, Step,
-    Thing, Wanted, Why, rows,
+    Elsewhere, InProfile, InRoom, InStore, Include, Included, Program, Refused, RoomSaid, Rules,
+    Seen, Settled, State, Step, Thing, Wanted, Why, rows,
 };
 use crate::client::{json, read};
 use crate::{Answer, Verdict};
@@ -36,6 +36,8 @@ struct World {
     here: u32,
     picked: Vec<String>,
     trashed: Vec<(String, String)>,
+    included: Included,
+    elsewhere: Vec<Elsewhere>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -118,6 +120,7 @@ impl FakeFiles {
             rows: rows(&world.rules),
             rules: world.rules.clone(),
             began_with: world.began_with.clone(),
+            elsewhere: world.elsewhere.clone(),
         }
     }
 
@@ -185,6 +188,21 @@ impl FakeFiles {
     /// Things and what of them is in the Trash.
     pub fn are_trashed(&self) -> Vec<(String, String)> {
         self.world().trashed.clone()
+    }
+
+    /// What it remembers about files in the repository.
+    pub fn included(&self) -> Included {
+        self.world().included.clone()
+    }
+
+    /// What it remembered before.
+    pub fn has_included(&self, included: Included) {
+        self.world().included = included;
+    }
+
+    /// This is protected, too, because of a link or in the Trash.
+    pub fn has_elsewhere(&self, elsewhere: Elsewhere) {
+        self.world().elsewhere.push(elsewhere);
     }
 }
 
@@ -312,6 +330,15 @@ impl FakeFiles {
 
     fn trashed(&self, thing: &str, item: &str) {
         self.world().trashed.push((thing.into(), item.into()));
+    }
+
+    fn include(&self, changes: &str) -> Result<String, Error> {
+        let changes: Vec<Include> = read(changes)?;
+        let mut world = self.world();
+        for change in &changes {
+            world.included.apply(change);
+        }
+        json(&world.included)
     }
 
     #[zbus(signal)]

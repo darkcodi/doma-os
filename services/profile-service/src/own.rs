@@ -3,12 +3,16 @@
 use crate::apps;
 use crate::caller::Caller;
 use crate::error::{Failure, Result};
+use crate::first_start::{TOOLS_MISSING, Wish};
+use crate::held::Held;
 use crate::layers::{self, Layered};
 use crate::others;
+use crate::others::place::{folder_in, open, way};
 use crate::photo::{self, Photos};
 use crate::places::{Places, set_local};
 use crate::service::{Loaded, News, Service};
 use doma_bus::types::{Applied, Computer};
+use doma_guard::files::Closed;
 use doma_history::Repository;
 use doma_profile::{
     Activation, Change, Computers, Difference, Format, Hardware, Kind, PICTURE_KEY, Place, Problem,
@@ -18,7 +22,9 @@ use doma_profile::{
 use serde::Deserialize;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::io::{Read, Write};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -201,7 +207,26 @@ pub(crate) async fn apply_to(
         let (wish, to) = (Arc::clone(&request), agreed.clone());
         let target = target.clone();
         match service
-            .apart(move |service| change_to(service, &wish, &to, target.as_deref()))
+            .apart(move |service| {
+                let done = change_to(service, &wish, &to, target.as_deref());
+                let Err(failure) = &done else { return done };
+                let server = service.app_settings.get();
+                let Some(server) = server.filter(|_| failure.code == TOOLS_MISSING) else {
+                    return done;
+                };
+                // Nothing is saved yet. `first_start` does this again later.
+                let wish = Wish::Change {
+                    request: wish,
+                    agreed: to,
+                    target,
+                };
+                service.first_start.begin(server, wish)?;
+                Ok(Outcome::Done(Applied {
+                    changed: false,
+                    activation: Activation::Immediate,
+                    files: Vec::new(),
+                }))
+            })
             .await?
         {
             Outcome::Done(applied) => return Ok(applied),
@@ -230,7 +255,7 @@ pub fn change(service: &Service, changes: &[Change], agreed: &Agreed) -> Result<
     change_with(&writer, &before, changes, agreed)
 }
 
-fn change_to(
+pub(crate) fn change_to(
     service: &Service,
     request: &Request,
     agreed: &Agreed,
@@ -315,10 +340,11 @@ pub(crate) fn change_with(
     };
     // Before bringing a new wallpaper into assets, so it can be told apart
     // from a file that somebody had already edited there.
-    let automatic = match agreed {
+    let mut automatic = match agreed {
         Agreed::Window(window) => crate::automatic::begin(service, Some(window.clone())),
         _ => None,
     };
+    let outside = Outside::of(service);
     let mut copies = Copies::default();
     let mut photos = Photos::default();
     // From the disk, because somebody may have edited a file a moment ago.
@@ -349,10 +375,10 @@ pub(crate) fn change_with(
         {
             return Err(Failure::refused(format!("{path} isn't a regular file.")));
         }
-        if photos.take(places, &profile, &change)? {
+        if photos.take(&outside, &profile, &change)? {
             continue;
         }
-        copies.bring_in(places, &mut change)?;
+        copies.bring_in(&outside, &mut change)?;
         let edited = match profile.apply(&change) {
             Ok(edited) => edited,
             Err(problems) => {
@@ -383,16 +409,20 @@ pub(crate) fn change_with(
         && changes
             .iter()
             .any(|change| matches!(change, Change::Set { key, .. } if key == "build"));
+    // Build server can fail to follow a profile that arrives. The owner's next Apply tries again, also without a change.
+    let again = |name: &str| {
+        matches!(agreed, Agreed::ToAll | Agreed::Window(_))
+            && changes
+                .iter()
+                .any(|change| matches!(change, Change::Set { key, .. } if key == name))
+    };
     if !applied.changed {
-        // Starting Build server can fail after the profile was saved. Let
-        // the owner's next Apply retry without changing the profile again.
-        if matches!(agreed, Agreed::ToAll | Agreed::Window(_))
-            && changes.iter().any(|change| {
-                matches!(change, Change::Set { key, .. } if key == "build-server" || key == "build-tools")
-            })
-        {
-            crate::preferences::project(service, &service.now(), false);
+        let setup = &before.setup;
+        if let Some(ahead) = crate::preferences::go_ahead(service, setup, setup, again)? {
+            ahead.stay();
         }
+        // A program may have written the very same line before. If something above fails, nothing was said.
+        remember_clicks(service, agreed, changes, setup);
         if from_folder {
             set_local(places, "build", None)?;
             service.tell(News::Status);
@@ -418,6 +448,14 @@ pub(crate) fn change_with(
         }
     }
     let named = named_files(&before.profile, changes);
+    // It may not start, so it comes before the profile.
+    let ahead = crate::preferences::go_ahead(service, &before.setup, &after, again)?;
+    if ahead.is_some()
+        && let Agreed::Window(window) = agreed
+    {
+        // That can take minutes. What somebody has edited by hand meanwhile is no click.
+        automatic = crate::automatic::begin(service, Some(window.clone()));
+    }
     // This runs on a blocking writer thread. Hold the list lock until the new setup is visible
     // so a background refresh cannot put an older list back after the helper acknowledges it.
     let _carrying = if before.setup.keep.files != after.keep.files {
@@ -433,10 +471,13 @@ pub(crate) fn change_with(
         profile.save()?;
         None
     };
+    if let Some(ahead) = ahead {
+        ahead.stay();
+    }
     copies.stay();
-    photos.carry_out(places)?;
+    photos.carry_out(&outside)?;
     let named_now = named_files(&profile, changes);
-    remove_copies(places, named.difference(&named_now));
+    remove_copies(&outside, named.difference(&named_now));
     if from_folder {
         set_local(places, "build", None)?;
     }
@@ -447,6 +488,7 @@ pub(crate) fn change_with(
     if before.profile.root() == after.profile.root() && before.computer == after.computer {
         after.preference_target = before.preference_target;
     }
+    remember_clicks(service, agreed, changes, &after.setup);
     others::profile_changed(writer, before, &after, changes);
     if let Some(click) = automatic {
         click.finish(
@@ -457,6 +499,19 @@ pub(crate) fn change_with(
     }
     writer.take(Some(Ok(after)));
     Ok(Outcome::Done(applied))
+}
+
+/// Has the guard remember which files the owner has included with a click. Whoever only edits the profile, or asks from a program that isn't a
+/// window of Doma, says nothing by that.
+fn remember_clicks(service: &Service, agreed: &Agreed, changes: &[Change], after: &Setup) {
+    let is_click = matches!(agreed, Agreed::ToAll | Agreed::Window(_));
+    let is_about_files =
+        |change: &Change| matches!(change, Change::SetFile { .. } | Change::Moved { .. });
+    if is_click && changes.iter().any(is_about_files) {
+        let mut held = Held::now(service);
+        let said = crate::held::clicks(&held, changes, after);
+        held.say(service, said);
+    }
 }
 
 /// What this computer is called after these changes.
@@ -599,13 +654,13 @@ fn shortcut_key(keys: &str) -> String {
 
 /// Files that a change brings into the profile, such as a new wallpaper. They go away again if the change fails.
 #[derive(Default)]
-struct Copies(Vec<PathBuf>);
+struct Copies(Vec<(OwnedFd, OsString)>);
 
 impl Drop for Copies {
     fn drop(&mut self) {
-        for path in &self.0 {
-            if let Err(error) = std::fs::remove_file(path) {
-                tracing::warn!("{}: {error}", path.display());
+        for (folder, name) in &self.0 {
+            if let Err(error) = std::fs::remove_file(way(folder, name)) {
+                tracing::warn!("{}: {error}", name.display());
             }
         }
     }
@@ -617,7 +672,7 @@ impl Copies {
     }
 
     /// Copies every file that the change names outside of the profile to `assets/`, and names the copy instead.
-    fn bring_in(&mut self, places: &Places, change: &mut Change) -> Result<()> {
+    fn bring_in(&mut self, outside: &Outside, change: &mut Change) -> Result<()> {
         let Change::Set { key, value, .. } = change else {
             return Ok(());
         };
@@ -626,11 +681,11 @@ impl Copies {
             let inside = key.strip_prefix(entry.key.as_str());
             let Some(inside) = inside else { continue };
             match (inside.strip_prefix('.'), &entry.value) {
-                (None, kind) if inside.is_empty() => return self.look_in(places, kind, value),
+                (None, kind) if inside.is_empty() => return self.look_in(outside, kind, value),
                 (Some(name), Kind::Table { fields, .. }) => {
                     let field = fields.iter().find(|field| field.key == name);
                     if let Some(field) = field {
-                        return self.look_in(places, &field.value, value);
+                        return self.look_in(outside, &field.value, value);
                     }
                 }
                 _ => {}
@@ -639,21 +694,21 @@ impl Copies {
         Ok(())
     }
 
-    fn look_in(&mut self, places: &Places, kind: &Kind, value: &mut Json) -> Result<()> {
+    fn look_in(&mut self, outside: &Outside, kind: &Kind, value: &mut Json) -> Result<()> {
         match (kind, value) {
             (Kind::Text { format }, Json::String(path)) if format.names_file(path) => {
-                if let Some(copy) = self.copy(places, path)? {
+                if let Some(copy) = self.copy(outside, path)? {
                     *path = copy;
                 }
                 Ok(())
             }
             (Kind::List { of, .. }, Json::Array(items)) => items
                 .iter_mut()
-                .try_for_each(|item| self.look_in(places, of, item)),
+                .try_for_each(|item| self.look_in(outside, of, item)),
             (Kind::Table { fields, .. }, Json::Object(table)) => {
                 fields.iter().try_for_each(|field| {
                     let value = table.get_mut(&field.key);
-                    value.map_or(Ok(()), |value| self.look_in(places, &field.value, value))
+                    value.map_or(Ok(()), |value| self.look_in(outside, &field.value, value))
                 })
             }
             _ => Ok(()),
@@ -661,7 +716,8 @@ impl Copies {
     }
 
     /// The path in the profile that this file has from now on. `None` if it is a path in the profile already.
-    fn copy(&mut self, places: &Places, path: &str) -> Result<Option<String>> {
+    fn copy(&mut self, outside: &Outside, path: &str) -> Result<Option<String>> {
+        let places = outside.places();
         let from = match path {
             _ if path.starts_with("~/") => places.at_home(path),
             _ if path.starts_with('/') => PathBuf::from(path),
@@ -672,7 +728,7 @@ impl Copies {
         {
             return Ok(Some(inside.to_owned()));
         }
-        let bytes = read_file(&from, path)?;
+        let bytes = outside.read(&from, path)?;
         let name = from
             .file_name()
             .and_then(|name| name.to_str())
@@ -683,8 +739,8 @@ impl Copies {
                     path.escape_debug()
                 ))
             })?;
-        let folder = places.active().join("assets");
-        std::fs::create_dir_all(&folder).map_err(Failure::io(&folder))?;
+        // Held open until all is written: any program can put a link in its place.
+        let folder = outside.assets()?;
         let (stem, ending) = match name.rsplit_once('.') {
             Some((stem, ending)) if !stem.is_empty() => (stem, format!(".{ending}")),
             _ => (name, String::new()),
@@ -695,12 +751,16 @@ impl Copies {
                 1 => name.to_owned(),
                 _ => format!("{stem}-{number}{ending}"),
             };
-            let place = folder.join(&name);
-            match std::fs::read(&place) {
+            let place = way(&folder, name.as_ref());
+            let there = open(&place).and_then(|mut file| {
+                let mut there = Vec::new();
+                file.read_to_end(&mut there).map(|_| there)
+            });
+            match there {
                 Ok(there) if there == bytes => return Ok(Some(format!("assets/{name}"))),
                 Err(error)
                     if error.kind() == std::io::ErrorKind::NotFound
-                        && self.write(&place, &bytes)? =>
+                        && self.write(&folder, &name, &bytes)? =>
                 {
                     return Ok(Some(format!("assets/{name}")));
                 }
@@ -712,14 +772,15 @@ impl Copies {
     }
 
     /// Returns false if something has this name by now.
-    fn write(&mut self, place: &Path, bytes: &[u8]) -> Result<bool> {
+    fn write(&mut self, folder: &OwnedFd, name: &str, bytes: &[u8]) -> Result<bool> {
         use std::os::unix::fs::PermissionsExt;
-        let folder = place.parent().unwrap_or(Path::new("/"));
+        let held = folder.try_clone().map_err(Failure::io(name))?;
+        let place = &way(folder, name.as_ref());
         let mut file = tempfile::Builder::new()
             .prefix(".doma-")
             .permissions(std::fs::Permissions::from_mode(0o644))
-            .tempfile_in(folder)
-            .map_err(Failure::io(place))?;
+            .tempfile_in(way(folder, "".as_ref()))
+            .map_err(Failure::io(name))?;
         file.write_all(bytes)
             .and_then(|()| file.as_file().sync_all())
             .map_err(Failure::io(place))?;
@@ -727,7 +788,7 @@ impl Copies {
         let _ = rustix::fs::fsetxattr(file.as_file(), COPY, b"1", rustix::fs::XattrFlags::empty());
         match file.persist_noclobber(place) {
             Ok(_) => {
-                self.0.push(place.to_owned());
+                self.0.push((held, name.into()));
                 Ok(true)
             }
             Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
@@ -760,9 +821,16 @@ fn named_files(profile: &Profile, changes: &[Change]) -> BTreeSet<String> {
 
 /// Takes copies away that no setting names any more, such as the photo that was the wallpaper until now. The owner still
 /// has the original, and History has every copy that was committed.
-fn remove_copies<'a>(places: &Places, paths: impl Iterator<Item = &'a String>) {
+fn remove_copies<'a>(outside: &Outside, paths: impl Iterator<Item = &'a String>) {
     for path in paths {
-        let path = places.active().join(path);
+        let path = Path::new(path);
+        let (Some(above), Some(name)) = (path.parent(), path.file_name()) else {
+            continue;
+        };
+        let Ok(folder) = outside.folder(above) else {
+            continue;
+        };
+        let path = way(&folder, name);
         let mut note = [0; 1];
         if rustix::fs::lgetxattr(&path, COPY, &mut note).is_err() {
             continue;
@@ -773,8 +841,48 @@ fn remove_copies<'a>(places: &Places, paths: impl Iterator<Item = &'a String>) {
     }
 }
 
+/// Files outside of the profile that a change names, such as a photo for the wallpaper. What is copied from there lies open in the profile, and any
+/// program can ask for a change. So a protected file isn't read, whoever asks: the owner can give away a copy in Explorer.
+pub struct Outside<'a> {
+    service: &'a Service,
+    /// Only asked for once a change names a file.
+    held: std::cell::OnceCell<Held>,
+}
+
+impl<'a> Outside<'a> {
+    pub fn of(service: &'a Service) -> Outside<'a> {
+        Outside {
+            service,
+            held: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub fn places(&self) -> &'a Places {
+        &self.service.places
+    }
+
+    fn closed(&self) -> &Closed {
+        let held = self.held.get_or_init(|| Held::now(self.service));
+        &held.closed
+    }
+
+    pub fn read(&self, path: &Path, named: &str) -> Result<Vec<u8>> {
+        read_file(path, named, self.closed())
+    }
+
+    /// The other side: a folder of the profile to write into.
+    pub fn folder(&self, below: &Path) -> Result<OwnedFd> {
+        let profile = self.places().active();
+        folder_in(&profile, below, self.closed()).map_err(Failure::io(profile.join(below)))
+    }
+
+    fn assets(&self) -> Result<OwnedFd> {
+        self.folder(Path::new("assets"))
+    }
+}
+
 /// Reads an ordinary file that the owner chose, through a link if it is one.
-pub(crate) fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
+fn read_file(path: &Path, named: &str, closed: &Closed) -> Result<Vec<u8>> {
     use std::os::unix::fs::OpenOptionsExt;
     let shown = named.escape_debug();
     let open = std::fs::File::options()
@@ -791,6 +899,12 @@ pub(crate) fn read_file(path: &Path, named: &str) -> Result<Vec<u8>> {
     };
     if !file.metadata().map_err(Failure::io(path))?.is_file() {
         return Err(Failure::refused(format!("{shown} isn't an ordinary file.")));
+    }
+    // Only now is it sure which file this is.
+    if closed.opened(&file).map_err(Failure::io(path))?.is_some() {
+        return Err(Failure::refused(format!(
+            "{shown} is protected, and every program could open the copy in your profile. Copy it to another folder in Explorer first."
+        )));
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(Failure::io(path))?;
@@ -1012,6 +1126,7 @@ mod tests {
             system: root.join("system"),
             about: root.join("about"),
             greeter: root.join("greeter"),
+            firefox: None,
             programs: root.join("bin"),
             apps: root.join("apps"),
             profiles: root.join("profiles"),

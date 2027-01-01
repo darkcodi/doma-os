@@ -87,11 +87,7 @@ struct Present {
 impl Present {
     fn of(service: &Service) -> Result<Present> {
         let loaded = service.loaded()?;
-        let lock = match std::fs::read(service.places.active().join(LOCK)) {
-            Ok(lock) => Some(lock),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(Failure::io(LOCK)(error)),
-        };
+        let lock = super::open::own_lock(&service.places)?;
         let apps = crate::own::apps(&loaded)?.into_keys().collect();
         Ok(Present {
             loaded,
@@ -134,8 +130,8 @@ impl Present {
 /// Makes Software show the versions that the profile has now. Called after its lock file has changed.
 pub fn settle(places: &Places) {
     let settle = || -> Result<()> {
-        let path = places.active().join(LOCK);
-        let lock = std::fs::read(&path).map_err(Failure::io(&path))?;
+        let lock = super::open::own_lock(places)?;
+        let lock = lock.ok_or_else(|| Failure::not_found("The profile has no locked versions."))?;
         Ok(updates::settle(&lock, &folders(places))?)
     };
     if let Err(failure) = settle() {

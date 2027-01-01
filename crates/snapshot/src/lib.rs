@@ -27,6 +27,7 @@ mod web;
 
 pub use address::parse_source;
 pub use along::Along;
+pub use beneath::{may_be_copied, never_copy};
 pub use doma::{check_build, locked_commit, locked_time, new_files, pinned_commit};
 pub use folder::{FolderHistory, FolderRevision, folder_changes_from, folder_history};
 pub use limits::{Kept, Limits, Wanted};

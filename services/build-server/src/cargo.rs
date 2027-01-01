@@ -390,6 +390,7 @@ pub fn builds_remotely(args: &[OsString]) -> bool {
 /// own CPU and memory budget. A malformed configuration must not enable a local
 /// build by accident.
 pub fn active(state: &State) -> Result<bool> {
+    state.settle()?;
     Ok(!on("DOMA_BUILD_LOCAL")
         && (on("DOMA_BUILD_REMOTE")
             || env::var_os(crate::TASK_CHANNEL).is_some()
@@ -422,6 +423,7 @@ pub fn launch(args: Vec<OsString>) -> Result<i32> {
         return local(&args);
     }
     let state = State::discover()?;
+    state.settle()?;
     let destination = if let Some(path) = env::var_os(crate::TASK_CHANNEL) {
         crate::client::Route::Task(path.into())
     } else if state.mode()? == crate::BuildMode::Local {
