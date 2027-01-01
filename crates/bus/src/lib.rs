@@ -640,6 +640,9 @@ pub trait GuardFiles {
     /// Returns `State`: the list, and whether it is on. Only for the owner, like everything here.
     #[zbus(no_autostart)]
     fn state(&self) -> zbus::Result<String>;
+    /// Whether the kernel knows the caller's executable for this list, or the list is off. After a no, ask again on `files_changed`.
+    #[zbus(no_autostart)]
+    fn program_ready(&self, thing: &str) -> zbus::Result<bool>;
     /// Takes a `Step` and changes the list. For everybody but Control Panel and Explorer, the owner is asked first.
     #[zbus(no_autostart)]
     fn change(&self, step: &str) -> zbus::Result<()>;

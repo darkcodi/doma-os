@@ -6,7 +6,7 @@ use super::{Files, No};
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
 use doma_guard::clean;
-use doma_guard::files::{InProfile, InRoom, Include, Step};
+use doma_guard::files::{InProfile, InRoom, Include, Step, Thing};
 use doma_guard::proof::{Bus, Connection};
 use doma_protected::Reach;
 use doma_who::Chain;
@@ -138,6 +138,23 @@ impl Interface {
     ) -> Result<String, Error> {
         self.is_owner(bus, &header).await?;
         json(&self.files.state())
+    }
+
+    async fn program_ready(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+        thing: &str,
+    ) -> Result<bool, Error> {
+        let chain = self.caller(bus, &header).await?;
+        let Some(usual) = Thing::of(thing) else {
+            return Err(Error::Refused("This is no usual list.".into()));
+        };
+        let file =
+            chain.first().file.as_deref().ok_or_else(|| {
+                Error::Unavailable("The program that asks can't be found.".into())
+            })?;
+        Ok(self.files.program_ready(usual.id, file))
     }
 
     async fn change(

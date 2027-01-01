@@ -739,6 +739,59 @@ async fn a_refusal_becomes_a_line_and_a_balloon() {
     );
 }
 
+/// During a switch neither finding the program nor telling just the new kernel protection suffices.
+#[tokio::test]
+async fn the_helper_waits_until_the_kernel_knows_this_build() {
+    let tried = Tried::new(&[".local/share/doma/rooms/firefox/home"]).await;
+    let files = &tried.files;
+    let bin = "bin/doma-firefox-look";
+    let package = tried
+        .computer
+        .has("doma-assemble-doma-firefox-look", From::Cache, &[bin], &[]);
+    let file = tried
+        .computer
+        .folder
+        .path()
+        .join("store")
+        .join(package)
+        .join(bin);
+    let ready = |file: &Path| files.program_ready("firefox", file);
+    let other = Path::new("/elsewhere/bin/doma-firefox-look");
+    assert!(!ready(&file));
+    files.world().all_anew = true;
+    files.find_programs().await;
+    assert!(files.world().programs("firefox").contains(&file));
+    locked(&files.side).before = Some(Before::made_up());
+    files.tell(Round {
+        is_hidden: true,
+        ..Round::default()
+    });
+    assert!(tried.seen().allowed.iter().any(|(path, _)| path == &file));
+    assert!(!ready(&file), "the old protection is still there");
+    let (_, news) = files.tell(Round::default());
+    assert!(news && ready(&file));
+    assert!(!ready(other), "the name doesn't count");
+    // A file that has come back with the same name needs a new registration.
+    locked(&files.side).told.say_again(doma_protected::Changed {
+        some: true,
+        drive: false,
+    });
+    tried.seen().fails_to_allow = Some(file.clone());
+    files.tell(Round::default());
+    assert!(!ready(&file));
+    tried.seen().fails_to_allow = None;
+    files.tell(Round::default());
+    assert!(ready(&file));
+    assert!(files.apply(&[step("open", "firefox")]).await);
+    assert!(ready(other));
+    assert!(
+        files
+            .apply(&[step("close", "firefox"), Step::TurnOff])
+            .await
+    );
+    assert!(ready(other));
+}
+
 /// A new system starts its helper before the guard has heard of the switch.
 #[tokio::test]
 async fn the_new_helper_of_firefox_is_checked_before_a_balloon() {

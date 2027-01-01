@@ -1785,10 +1785,14 @@ name = "doma-firefox-look"
 version = "0.3.0"
 dependencies = [
  "clap",
+ "doma-bus",
  "doma-log",
+ "futures-util",
  "rustix 1.1.7",
  "tempfile",
+ "tokio",
  "tracing",
+ "zbus",
 ]
 
 [[package]]

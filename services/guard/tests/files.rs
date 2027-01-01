@@ -36,6 +36,22 @@ fn add(folder: &str) -> Step {
 }
 
 #[tokio::test]
+async fn asking_whether_this_program_is_ready_grants_nothing() {
+    let (_computer, files) = computer().await;
+    let guard = files.proxy();
+    assert!(!guard.program_ready("firefox").await.unwrap());
+    assert!(guard.program_ready("~/Documents").await.is_err());
+    assert!(!guard.program_ready("firefox").await.unwrap());
+    files
+        .change(&Step::Open {
+            thing: "firefox".into(),
+        })
+        .await
+        .unwrap();
+    assert!(guard.program_ready("firefox").await.unwrap());
+}
+
+#[tokio::test]
 async fn the_list_over_the_bus() {
     let (_computer, files) = computer().await;
     let state = files.state().await.unwrap();

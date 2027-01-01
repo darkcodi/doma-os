@@ -136,6 +136,8 @@ pub struct Seen {
     pub trusted_again: Vec<Key>,
     /// The next of these fails.
     pub fails: bool,
+    #[cfg(test)]
+    pub fails_to_allow: Option<std::path::PathBuf>,
 }
 
 impl Pretended {
@@ -184,6 +186,10 @@ impl Kernel for Pretended {
     }
 
     fn allow(&mut self, program: &Path, thing: Thing) -> io::Result<()> {
+        #[cfg(test)]
+        if self.seen().fails_to_allow.as_deref() == Some(program) {
+            return Err(io::Error::other("as it was told"));
+        }
         self.seen().allowed.insert((program.into(), thing));
         Ok(())
     }

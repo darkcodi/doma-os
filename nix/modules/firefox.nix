@@ -175,7 +175,7 @@ in
       # It waits a second for more to happen, and nobody has to wait for that.
       Type = "exec";
       ExecStart =
-        "${package}/bin/doma-firefox-look --sheets ${look.folder}"
+        "${package}/bin/doma-firefox-look --wait-for-guard --sheets ${look.folder}"
         + lib.optionalString keysAreOn " --keys /etc/${folder}/keys.json";
       Slice = "session.slice";
     };

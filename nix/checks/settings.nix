@@ -1837,6 +1837,7 @@ let
               ];
           # The page with the extensions takes them only from files.
           has-icons = lib.any (lib.hasPrefix "firefox/doma/icons/") (lib.attrNames etc);
+          waits-for-guard = lib.hasInfix "--wait-for-guard" user.services.doma-firefox-look.serviceConfig.ExecStart;
           started = map (unit: lib.elem "doma-session.target" unit.wantedBy) [
             user.paths.doma-firefox-look
             user.services.doma-firefox-look
@@ -1893,6 +1894,7 @@ let
           true
         ];
         has-icons = true;
+        waits-for-guard = true;
         started = [
           true
           true

@@ -12,9 +12,13 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
-rustix.workspace = true
-tracing.workspace = true
+doma-bus.workspace = true
 doma-log.workspace = true
+futures-util = { version = "0.3", default-features = false }
+rustix.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zbus.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

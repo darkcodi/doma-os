@@ -137,6 +137,8 @@ struct Side {
     before: Option<Before>,
     /// So many times somebody looks for files with a second name. Until then, only the old one has them.
     searching: usize,
+    /// A helper is waiting for the next change to reach the kernel.
+    waits_for_program: bool,
 }
 
 #[derive(Default)]
@@ -543,6 +545,19 @@ impl Files {
 
     pub(crate) fn world(&self) -> MutexGuard<'_, World> {
         locked(&self.world)
+    }
+
+    /// A new system can start its helpers before its guard. This grants nothing, and the old protection can still refuse a program
+    /// that the new one knows. Ask for the next signal under the same lock so that a refresh can't pass unnoticed.
+    fn program_ready(&self, thing: &str, file: &Path) -> bool {
+        let mut side = locked(&self.side);
+        let world = self.world();
+        let rules = &world.kept.rules;
+        let protected = side.kernel.is_some() && rules.on && rules.protects(thing);
+        let old = side.before.as_ref().is_some_and(|old| !old.is_empty());
+        let ready = !old && side.told.program_ready(thing, file, protected);
+        side.waits_for_program |= !ready;
+        ready
     }
 
     /// The kernel that everything goes to from now on, or why there is none.
@@ -1312,6 +1327,7 @@ impl Files {
             told,
             before,
             searching,
+            ..
         } = &mut *side;
         let mut searches: Vec<Search> = Vec::new();
         if let Some(kernel) = kernel {
@@ -1342,6 +1358,7 @@ impl Files {
         }
         let is_old = side.before.as_ref().is_some_and(|old| !old.is_empty());
         let is_closed = is_on && (is_ready && side.kernel.is_some() || is_old);
+        let is_new = std::mem::take(&mut side.waits_for_program) || is_new;
         drop(side);
         if self.world().counts_since(is_closed) || is_kept_new {
             self.write_kept();

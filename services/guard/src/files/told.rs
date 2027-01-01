@@ -77,9 +77,8 @@ struct Known {
     /// What was looked for in here before.
     places: BTreeSet<FileId>,
     open: BTreeSet<String>,
-    programs: BTreeSet<PathBuf>,
-    /// Some of these can be gone.
-    again: bool,
+    /// False until this path has been registered again. Keep it for taking back its old permission meanwhile.
+    programs: BTreeMap<PathBuf, bool>,
     processes: Processes,
 }
 
@@ -194,6 +193,14 @@ impl Told {
         known.is_some_and(|known| known.places.contains(&id))
     }
 
+    /// A verified program still has to reach the kernel. A list that was turned off has to have left it.
+    pub fn program_ready(&self, name: &str, file: &Path, protected: bool) -> bool {
+        match self.lists.get(name) {
+            Some(list) => list.programs.get(file) == Some(&true),
+            None => !protected,
+        }
+    }
+
     /// Whether it knows all that Doma protects by itself, as far as anybody has found it.
     pub fn is_whole(&self) -> bool {
         !self.is_missing
@@ -210,7 +217,9 @@ impl Told {
         self.guarded.clear();
         self.code.clear();
         for known in self.lists.values_mut() {
-            known.again |= !known.programs.is_empty();
+            for current in known.programs.values_mut() {
+                *current = false;
+            }
             if changed.drive {
                 known.places.clear();
             }
@@ -333,11 +342,10 @@ impl Told {
             known
                 .places
                 .extend(list.places.iter().filter(|p| p.is_shown).map(|p| p.id));
-            for program in known.programs.clone().difference(&list.programs) {
-                if problems.note(program.display(), kernel.take_back(program, known.number)) {
-                    known.programs.remove(program);
-                }
-            }
+            known.programs.retain(|program, _| {
+                list.programs.contains(program)
+                    || !problems.note(program.display(), kernel.take_back(program, known.number))
+            });
         }
         let is_over = |name: &&String| !want.lists.contains_key(*name);
         let over: Vec<String> = self.lists.keys().filter(is_over).cloned().collect();
@@ -402,13 +410,12 @@ impl Told {
             }
         }
         for program in &want.programs {
-            if (known.again || !known.programs.contains(program))
+            if known.programs.get(program) != Some(&true)
                 && problems.note(program.display(), kernel.allow(program, number))
             {
-                known.programs.insert(program.clone());
+                known.programs.insert(program.clone(), true);
             }
         }
-        known.again = false;
         processes(
             kernel,
             number,
