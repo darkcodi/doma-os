@@ -575,7 +575,7 @@ impl Taskbar {
         signs.extend(tray::printer_sign(&system));
         if let Some(jobs) = &self.builds {
             signs.push(Sign {
-                number: tray_number(jobs.len()),
+                number: Some(jobs.len().to_string()),
                 opens: Opens::Panel,
                 ..Sign::new(
                     "tray.builds",
@@ -1906,14 +1906,6 @@ impl Taskbar {
                 ],
             },
         })
-    }
-}
-
-fn tray_number(count: usize) -> Option<String> {
-    match count {
-        0 => None,
-        1..=99 => Some(count.to_string()),
-        _ => Some("99+".into()),
     }
 }
 
