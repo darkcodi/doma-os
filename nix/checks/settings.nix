@@ -1754,6 +1754,28 @@ let
       ];
     };
 
+    # Without a choice, a web address goes to a browser, whatever else says that it can open one.
+    web-addresses-go-to-a-browser = {
+      expr =
+        let
+          lines = lib.splitString "\n" plain.environment.etc."xdg/doma-mimeapps.list".text;
+        in
+        [ (lib.head lines) ]
+        ++ map (kind: lib.any (lib.hasPrefix "${kind}=firefox.desktop;") lines) [
+          "x-scheme-handler/http"
+          "x-scheme-handler/https"
+          "text/html"
+          "application/xhtml+xml"
+        ];
+      expected = [
+        "[Default Applications]"
+        true
+        true
+        true
+        true
+      ];
+    };
+
     # Every push goes past `services/push-check`, and what the owner has set for Git stays.
     git-looks-for-keys = {
       expr =

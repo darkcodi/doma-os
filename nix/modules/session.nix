@@ -22,6 +22,26 @@ let
       Slice = "session.slice";
     };
   };
+  # Browsers by their desktop files, the usual one first. Those that aren't installed are passed over. The IDs with `flathub.` are
+  # Doma's own, see `SOURCES` in `services/session-manager/src/apps.rs`.
+  browsers = [
+    "firefox"
+    "flathub.org.mozilla.firefox"
+    "firefox-esr"
+    "firefox-devedition"
+    "librewolf"
+    "flathub.io.gitlab.librewolf-community"
+    "flathub.app.zen_browser.zen"
+    "chromium-browser"
+    "flathub.org.chromium.Chromium"
+    "google-chrome"
+    "flathub.com.google.Chrome"
+    "brave-browser"
+    "flathub.com.brave.Browser"
+    "flathub.com.vivaldi.Vivaldi"
+    "microsoft-edge"
+    "flathub.com.microsoft.Edge"
+  ];
 in
 {
   # The login service is greetd. It checks the password with PAM and starts the session as its owner. What it shows
@@ -233,15 +253,28 @@ in
       }
     ];
   };
-  environment.etc = lib.genAttrs [ "xdg/gtk-3.0/settings.ini" "xdg/gtk-4.0/settings.ini" ] (_: {
-    text = ''
-      [Settings]
-      gtk-font-name=Tahoma 9
-      gtk-cursor-theme-name=doma
-      gtk-application-prefer-dark-theme=false
-      gtk-decoration-layout=:
-    '';
-  });
+  environment.etc =
+    lib.genAttrs [ "xdg/gtk-3.0/settings.ini" "xdg/gtk-4.0/settings.ini" ] (_: {
+      text = ''
+        [Settings]
+        gtk-font-name=Tahoma 9
+        gtk-cursor-theme-name=doma
+        gtk-application-prefer-dark-theme=false
+        gtk-decoration-layout=:
+      '';
+    })
+    // {
+      # Apps that are no browser also say that they open web addresses, such as ChatGPT, and without a choice the first one by name
+      # would get them. What somebody chooses is in `~/.config`, which counts before this.
+      "xdg/doma-mimeapps.list".text = lib.generators.toINI { } {
+        "Default Applications" = lib.genAttrs [
+          "x-scheme-handler/http"
+          "x-scheme-handler/https"
+          "text/html"
+          "application/xhtml+xml"
+        ] (_: lib.concatMapStrings (id: "${id}.desktop;") browsers);
+      };
+    };
 
   environment.systemPackages = [
     dress

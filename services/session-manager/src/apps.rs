@@ -890,6 +890,34 @@ mod tests {
     }
 
     #[test]
+    fn without_a_choice_the_browser_key_opens_a_browser() {
+        let web = |name: &str| entry(name) + "MimeType=x-scheme-handler/https;\n";
+        // What `nix/modules/session.nix` writes to /etc/xdg.
+        let list = "[Default Applications]\n\
+                    x-scheme-handler/https=librewolf.desktop;firefox.desktop;\n";
+        let files = [
+            ("shared/applications/chatgpt.desktop", web("chatgpt")),
+            ("shared/applications/firefox.desktop", web("firefox")),
+            ("system/doma-mimeapps.list", list.into()),
+        ];
+        let files = files.each_ref().map(|(path, text)| (*path, text.as_str()));
+        let mut installed = install(&["chatgpt", "firefox"], &files);
+        let system = installed.folder.path().join("system");
+        installed.places.settings.push(system);
+        let key = || of_kind(Kind::Browser, &installed.places);
+        assert_eq!(key().as_deref(), Some("firefox"));
+        let chosen = BTreeMap::from([(doma_bus::handler::WEB.into(), "chatgpt".into())]);
+        crate::openers::write(&installed.places.settings[0], &chosen).unwrap();
+        assert_eq!(key().as_deref(), Some("chatgpt"));
+        // The real folder is there, whatever the environment says, and after the owner's.
+        let real = Places::from_environment(|_| None, Path::new("/home/ada")).settings;
+        assert_eq!(
+            real,
+            [Path::new("/home/ada/.config"), Path::new("/etc/xdg")]
+        );
+    }
+
+    #[test]
     fn the_mail_key_opens_the_inbox_unless_somebody_chose_another_app() {
         let other = entry("other") + "MimeType=x-scheme-handler/mailto;\n";
         let programs = ["doma-mail", "other"];

@@ -457,6 +457,7 @@ Here the cup for Stay awake is behind the arrow and Telegram’s icon is hidden.
 - **The kind is a [MIME type](https://www.iana.org/assignments/media-types/media-types.xhtml),** because file managers and browsers on every Linux go by them. `text/plain` also counts for other files with text in them, such as `.toml`, unless they have a line of their own.
 - **The app is named by its desktop file,** as in the [Start menu](#the-start-menu).
 - **An app that isn't on this computer is no mistake.** The next one that can open the file takes over there.
+- **Without a choice, web addresses and web pages go to a browser,** Firefox first, and not to another app that says it can open them, such as ChatGPT.
 - **Other programs follow,** such as Firefox. Doma writes the choices to `~/.config/doma-mimeapps.list`, which counts before `~/.config/mimeapps.list` in a session of Doma. What you or other programs write into the second one stays, and counts for every kind that isn't in your profile. ([The standard](https://specifications.freedesktop.org/mime-apps-spec/latest/) for both files)
 
 **Your changes** says "Text files open with Terminal". ([Proposed](DECISIONS.md#filled-in-by-these-docs): the name of the key)

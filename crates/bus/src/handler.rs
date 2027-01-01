@@ -209,6 +209,32 @@ mod tests {
     }
 
     #[test]
+    fn without_a_choice_an_address_goes_to_a_browser_and_not_to_the_first_app() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        for name in ["apps", "own", "system"] {
+            std::fs::create_dir(at(name)).unwrap();
+        }
+        let (settings, apps) = ([at("own"), at("system")], [at("apps")]);
+        for name in ["chatgpt", "firefox"] {
+            let text = "[Desktop Entry]\nMimeType=x-scheme-handler/https;\n";
+            std::fs::write(at(&format!("apps/{name}.desktop")), text).unwrap();
+        }
+        let found = || find_in(WEB, &settings, &apps);
+        // What `nix/modules/session.nix` writes to /etc/xdg.
+        let list = "[Default Applications]\n\
+                    x-scheme-handler/https=librewolf.desktop;firefox.desktop;\n";
+        std::fs::write(at("system/doma-mimeapps.list"), list).unwrap();
+        assert_eq!(found().as_deref(), Some("firefox"));
+        let list = "[Default Applications]\nx-scheme-handler/https=chatgpt.desktop\n";
+        for own in LISTS {
+            std::fs::write(at("own").join(own), list).unwrap();
+            assert_eq!(found().as_deref(), Some("chatgpt"), "{own}");
+            std::fs::remove_file(at("own").join(own)).unwrap();
+        }
+    }
+
+    #[test]
     fn an_id_ending_in_desktop_survives_handler_selection() {
         let folder = tempfile::tempdir().unwrap();
         let files = [folder.path().to_owned()];
