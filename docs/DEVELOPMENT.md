@@ -272,7 +272,7 @@ With different inputs or no matching copy, set `efi="$work/firmware"` and run `"
 
 **With a paired server,** `--build "$efi"` stops and says what to do, because the other computer has a Nix store of its own. In a checkout of the same commit on that computer, run `nix build --out-link ~/boot-menu-tools .#boot-menu-tools` and keep the link until the end. Then use `"$tools/prepare-firmware" --build "$sysroot" "$linker" "$efi"` here. `sysroot` is where `~/boot-menu-tools/sysroot` leads, and `linker` is `bin/lld-link` in the folder that `~/boot-menu-tools/linker` leads to.
 
-All of these commands write the checked boot menu and `firmware.json` into a **new** directory. A mismatch stops preparation.
+All of these commands write the checked boot menu and `firmware.json` into a **new** directory. A mismatch stops preparation. The linker writes the time into the boot menu, so each new build has another SHA-256, also from the same source.
 
 **Prepare and pin the files.** The driver queues Cargo itself and checks its job and outputs. Choose a new `out` directory outside the checkout. The driver creates it. Review the results before committing the list. The first complete pin also removes the old Nix cache list. Earlier tags keep their own copies.
 
