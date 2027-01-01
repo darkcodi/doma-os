@@ -19,6 +19,26 @@ pub struct Tree {
 }
 
 impl Tree {
+    /// Whether the download has a glibc of its own and the loader for it, as apps from a Debian repository do. That loader is then the
+    /// one at `/lib64`. It looks by itself where Debian has libraries, so it needs no `LD_LIBRARY_PATH`. Programs of the usual Linux
+    /// would get that variable from the app, and can't start with the glibc of somebody else.
+    pub fn has_libc(&self) -> bool {
+        let Some(app) = self.app.as_ref().filter(|_| self.root.is_some()) else {
+            return false;
+        };
+        let usr = app.join("files/usr");
+        let places = [
+            ("x86_64-linux-gnu", "lib64/ld-linux-x86-64.so.2"),
+            ("aarch64-linux-gnu", "lib/ld-linux-aarch64.so.1"),
+        ];
+        // `lib` is mounted by itself, so it has to be a real folder.
+        fs::symlink_metadata(usr.join("lib")).is_ok_and(|lib| lib.is_dir())
+            && places.iter().any(|(folder, loader)| {
+                usr.join("lib").join(folder).join("libc.so.6").is_file()
+                    && fs::symlink_metadata(usr.join(loader)).is_ok()
+            })
+    }
+
     /// For [`Room::trees`].
     pub fn places(&self, home: &Path, source: Source) -> Vec<(PathBuf, PathBuf)> {
         let mut all = Vec::new();
@@ -240,6 +260,12 @@ fn folders_for_programs(all: &mut Arguments, room: &Room, tree: &Tree) {
         Some(own) => {
             all.add([&"--overlay-src", &root.join("usr"), &"--overlay-src", &own]);
             all.folder("--ro-overlay", "/usr");
+            if tree.has_libc() {
+                // Its loader looks here last. So what the package doesn't bring comes from the usual Linux.
+                let usual = root.join("usr/lib64");
+                all.add([&"--overlay-src", &usual, &"--overlay-src", &own.join("lib")]);
+                all.folder("--ro-overlay", "/usr/lib");
+            }
         }
         None => all.read(root.join("usr"), "/usr"),
     }
@@ -252,11 +278,12 @@ fn folders_for_programs(all: &mut Arguments, room: &Room, tree: &Tree) {
         }
     }
     // Programs from nixpkgs look for the list of libraries in the package of the C library, and not in `/etc`, where it is for all
-    // others. So it shows there, too.
+    // others. So it shows there, too. It comes straight from the tree, because `/etc` doesn't have it for an app with its own glibc, or
+    // for one that is allowed everything.
     if let Ok(settings) = fs::read_link(root.join("ld-etc")) {
         all.folder("--tmpfs", &settings);
         for name in LIBRARIES {
-            all.link(Path::new("/etc").join(name), settings.join(name));
+            all.link(root.join("etc").join(name), settings.join(name));
         }
         all.folder("--remount-ro", &settings);
     }

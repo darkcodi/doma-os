@@ -283,6 +283,56 @@ async fn a_download_finds_a_usual_linux_around_it() {
     }
 }
 
+/// Debian apps from Software bring Debian's own glibc. `DOMA_DEBIAN_APP` is the folder of an installed one with `gawk`, such as
+/// `~/.local/share/doma/downloads/debian.…`. It is only read.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_with_its_own_libc_can_start_programs_of_the_usual_linux() {
+    let (Some(computer), Some(root), Some(app)) = (
+        Computer::new().await,
+        std::env::var_os("DOMA_USUAL_LINUX"),
+        std::env::var_os("DOMA_DEBIAN_APP"),
+    ) else {
+        eprintln!("skipped: DOMA_USUAL_LINUX or DOMA_DEBIAN_APP is missing");
+        return;
+    };
+    let options = [
+        "--root",
+        root.to_str().unwrap(),
+        "--app-dir",
+        app.to_str().unwrap(),
+    ];
+    // `gawk` is from Debian, `sh`, `bash`, `env` and `grep` from nixpkgs. Each says which libc it has.
+    let script = r#"BEGIN {
+        while ((getline line < "/proc/self/maps") > 0) if (line ~ /libc\.so/) { sub(/.* /, "", line); mine = line }
+        print "debian=" mine; fflush()
+        system("echo nix=$(bash -c 'grep -m1 -o \"/nix/store.*libc.so.6\" /proc/self/maps')")
+        system("echo again=$(env gawk 'BEGIN { print 6 * 7 }')")
+        system("echo variable=$LD_LIBRARY_PATH")
+    }"#;
+    for everything in [false, true] {
+        computer.said.lock().unwrap().app.everything = everything;
+        let words = [
+            "LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu",
+            "/usr/bin/gawk",
+            script,
+        ];
+        let started = computer.run(
+            "download.debian.0123456789abcdef0123456789abcdef",
+            &options,
+            std::path::Path::new("/usr/bin/env"),
+            &words,
+        );
+        let (said, code) = started.end().await;
+        assert_eq!(code, 0, "{said:?}");
+        assert_eq!(said["debian"], "/usr/lib/x86_64-linux-gnu/libc.so.6");
+        assert!(said["nix"].starts_with("/nix/store/"), "{said:?}");
+        assert_eq!(said["again"], "42", "{said:?}");
+        if !everything {
+            assert_eq!(said["variable"], "", "{said:?}");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_starts_nothing_and_everything_needs_no_room() {
     let Some(computer) = Computer::new().await else {

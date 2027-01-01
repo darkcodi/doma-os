@@ -173,14 +173,19 @@ pub fn make_places(at: &Path, extras: &crate::Extras) -> Result<()> {
     Ok(())
 }
 
-/// What the tree of a download has in its `etc` beside that. The room's own files stay.
-pub fn add_tree(at: &Path, root: &Path) -> Result<()> {
+/// What the tree of a download has in its `etc` beside that. The room's own files stay. An app with its own glibc doesn't get the list
+/// of libraries, because its loader would take those of nixpkgs before its own.
+pub fn add_tree(at: &Path, root: &Path, has_libc: bool) -> Result<()> {
     for entry in fs::read_dir(root.join("etc"))
         .into_iter()
         .flatten()
         .flatten()
     {
-        let to = at.join(entry.file_name());
+        let name = entry.file_name();
+        if has_libc && crate::bubble::LIBRARIES.iter().any(|list| name == *list) {
+            continue;
+        }
+        let to = at.join(name);
         if !to.exists() && !to.is_symlink() {
             symlink(entry.path(), &to)
                 .with_context(|| format!("{} can't be made.", to.display()))?;

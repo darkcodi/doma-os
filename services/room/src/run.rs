@@ -106,7 +106,34 @@ impl Wanted {
         if wanted.name.is_empty() {
             wanted.name = wanted.app.clone();
         }
+        wanted.find_libraries();
         Ok(wanted)
+    }
+
+    /// The entry in the Start menu names the folders with the libraries of a download (`doma_downloads`). Here it is known what else is
+    /// around the app, so this has the last word. Entries stay as they are, because an earlier Doma needs them like that.
+    fn find_libraries(&mut self) {
+        const USUAL: [&str; 3] = [
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu",
+            "/usr/lib",
+        ];
+        if self.app_dir.is_none() || self.program != Path::new("/usr/bin/env") {
+            return;
+        }
+        let first = self.arguments.first().and_then(|word| word.to_str());
+        let Some(folders) = first.and_then(|word| word.strip_prefix("LD_LIBRARY_PATH=")) else {
+            return;
+        };
+        // Another value is the wish of whoever made the app.
+        if !folders.split(':').all(|folder| USUAL.contains(&folder)) {
+            return;
+        }
+        if self.tree().has_libc() {
+            self.arguments.remove(0);
+        } else {
+            self.arguments[0] = format!("LD_LIBRARY_PATH={folders}:{DRIVERS}").into();
+        }
     }
 
     /// The program in its package. `None`: it isn't from the store, or is only there in the room.
@@ -514,7 +541,7 @@ impl Opening {
             &found.system,
         )?;
         if let Some(root) = &tree.root {
-            etc::add_tree(&room.folder.join("etc"), root)?;
+            etc::add_tree(&room.folder.join("etc"), root, tree.has_libc())?;
         }
 
         // Each part ends when its value goes, at the end of this function.
@@ -700,7 +727,7 @@ fn environment(
         let mut all: BTreeMap<String, OsString> = all
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
             .collect();
-        if tree.root.is_some() {
+        if tree.root.is_some() && !tree.has_libc() {
             let before = all.get("LD_LIBRARY_PATH").cloned().unwrap_or_default();
             let both = [OsStr::new(DRIVERS), &before].join(OsStr::new(":"));
             all.insert("LD_LIBRARY_PATH".into(), both);
@@ -735,7 +762,7 @@ fn environment(
         "PATH".into(),
         std::env::join_paths(path).unwrap_or_default(),
     );
-    if tree.root.is_some() {
+    if tree.root.is_some() && !tree.has_libc() {
         // Its programs know nothing of Nix, and so not where the graphics drivers are.
         all.insert("LD_LIBRARY_PATH".into(), DRIVERS.into());
     }
@@ -1214,5 +1241,31 @@ mod tests {
         ] {
             assert!(read(wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    #[test]
+    fn the_libraries_of_a_download_leak_only_without_a_glibc() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = folder.path().to_str().unwrap();
+        let read = |variable: &str| {
+            let words = ["--app", "download.x", "--root", "/", "--app-dir", app, "--"];
+            let words = words
+                .into_iter()
+                .chain(["/usr/bin/env", variable, "/usr/bin/x"]);
+            Wanted::read(words.map(OsString::from)).unwrap().arguments
+        };
+        let usual = "LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu";
+        let usr = folder.path().join("files/usr");
+        fs::create_dir_all(usr.join("lib/x86_64-linux-gnu")).unwrap();
+        fs::create_dir_all(usr.join("lib64")).unwrap();
+        let with_drivers = format!("{usual}:{DRIVERS}");
+        assert_eq!(read(usual), [&*with_drivers, "/usr/bin/x"]);
+        fs::write(usr.join("lib/x86_64-linux-gnu/libc.so.6"), "").unwrap();
+        // Without its loader, that of nixpkgs starts the app.
+        assert_eq!(read(usual), [&*with_drivers, "/usr/bin/x"]);
+        fs::write(usr.join("lib64/ld-linux-x86-64.so.2"), "").unwrap();
+        assert_eq!(read(usual), ["/usr/bin/x"]);
+        let own = "LD_LIBRARY_PATH=/opt/x/lib";
+        assert_eq!(read(own), [own, "/usr/bin/x"]);
     }
 }
