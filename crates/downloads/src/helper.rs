@@ -19,7 +19,7 @@ pub(crate) const LOOK: Duration = Duration::from_millis(100);
 #[derive(Debug, Serialize, Deserialize)]
 enum Said {
     Progress(u64, u64),
-    Done(Result<Found, Error>),
+    Done(Result<Box<Found>, Error>),
 }
 
 /// The arguments after [`HELPER`] are the file and an empty folder. For a set of Debian packages, the first argument is
@@ -58,7 +58,7 @@ pub fn help(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> ExitCode
         }
         Some(_) => Err(Error::Unknown),
     };
-    say(&Said::Done(result));
+    say(&Said::Done(result.map(Box::new)));
     ExitCode::SUCCESS
 }
 
@@ -98,7 +98,7 @@ pub(crate) fn run(
         }
         match heard.recv_timeout(LOOK) {
             Ok(Said::Progress(bytes, bytes_done)) => tell(Progress { bytes, bytes_done }),
-            Ok(Said::Done(result)) => break result,
+            Ok(Said::Done(result)) => break result.map(|found| *found),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break Err(Error::Damaged),
         }

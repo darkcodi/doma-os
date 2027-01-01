@@ -32,6 +32,56 @@ fn install(home: &Home, packages: &[Deb]) -> Result<Download, Error> {
         .install_debian(app, program, &mut |_| {}, &|| false)
 }
 
+/// The browser finds the app again with such a link after a sign-in.
+#[test]
+fn an_app_opens_its_own_links_also_one_from_before() {
+    let home = Home::new();
+    let with = |name: &str, exec: &str, kinds: &str| {
+        let text = format!("[Desktop Entry]\nName={name}\nExec={exec} %U\nMimeType={kinds}\n");
+        file(0o644, text)
+    };
+    let own = "text/plain;x-scheme-handler/converter;x-scheme-handler/https;";
+    let mut things = app("converter");
+    things.retain(|(path, _)| !path.ends_with(".desktop"));
+    things.push((
+        "usr/share/applications/converter.desktop",
+        with("Free Converter", "converter", own),
+    ));
+    let main = package(&home, "free-converter", "1", things);
+    let other = vec![
+        (
+            "usr/share/applications/aaa.desktop",
+            with("Other", "other", "x-scheme-handler/other;"),
+        ),
+        ("usr/bin/other", file(0o755, "another program")),
+    ];
+    let other = package(&home, "other", "3", other);
+    let installed = install(&home, &[main, other]).unwrap();
+    let new = home.entry(&installed);
+    let line = "MimeType=x-scheme-handler/converter;\n";
+    assert!(new.contains(line), "{new}");
+    assert_eq!(home.downloads.add_links(), Ok(0));
+
+    // As Doma 0.3.1 has left it.
+    let about = home.place(&installed).join("found.json");
+    let mut found: serde_json::Value = serde_json::from_slice(&fs::read(&about).unwrap()).unwrap();
+    found.as_object_mut().unwrap().remove("links").unwrap();
+    let old = || fs::write(&about, found.to_string()).unwrap();
+    old();
+    let applications = home.downloads.folder().join("applications");
+    let entry = applications.join(format!("{ID}.desktop"));
+    fs::write(&entry, new.replace(line, "")).unwrap();
+    assert_eq!(home.downloads.add_links(), Ok(1));
+    assert_eq!(home.entry(&installed), new);
+    assert_eq!(home.downloads.add_links(), Ok(0));
+
+    // Whoever has deleted the entry doesn't get it back.
+    old();
+    fs::remove_file(&entry).unwrap();
+    assert_eq!(home.downloads.add_links(), Ok(1));
+    assert!(!entry.exists());
+}
+
 #[test]
 fn dependencies_share_the_room_but_never_supply_the_launcher() {
     let home = Home::new();
