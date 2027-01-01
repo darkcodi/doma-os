@@ -235,6 +235,7 @@ in
     // {
       inherit (build) doma doma-quick doma-system;
       boot-menu = build.bootMenu.program;
+      boot-menu-tools = sourceFor.${system}.bootMenu.tools;
       default = build.doma;
       deps-release = build.releaseDeps;
       deps-dev = build.devDeps;

@@ -266,9 +266,13 @@ if [[ -f nix/archives.json ]]; then
 fi
 ```
 
-**Choose the boot menu before building.** Leave `efi=-` to carry over the last complete pin if the firmware inputs still match. For the first complete list, set `efi="$work/firmware"` and run `"$tools/prepare-firmware" "$efi"` to reuse the installed 0.2.6 boot menu, or `"$tools/prepare-firmware" --from "$file" "$efi"` with a saved copy. Both check the original SHA-256 and firmware inputs against this commit. Keep the source history available for these checks.
+**Choose the boot menu before building.** Leave `efi=-` to carry over the last complete pin if the firmware inputs still match. These are the source of `crates/boot-menu` and `crates/splash`, their dependencies, the Rust version and the four files in `crates/look/assets` that the menu is drawn from. Any other icon keeps the boot menu. For the first complete list, set `efi="$work/firmware"` and run `"$tools/prepare-firmware" "$efi"` to reuse the installed 0.2.6 boot menu, or `"$tools/prepare-firmware" --from "$file" "$efi"` with a saved copy. Both check the original SHA-256 and firmware inputs against this commit. Keep the source history available for these checks.
 
-With different inputs or no matching copy, set `efi="$work/firmware"` and run `"$tools/prepare-firmware" --build "$efi"` instead. The selected server needs the pinned compiler's `x86_64-unknown-uefi` target and linker. If installed separately, use `"$tools/prepare-firmware" --build "$sysroot" "$linker" "$efi"` with the matching UEFI sysroot and `bin/lld-link` paths in that server's Nix store. All three commands write the checked boot menu and `firmware.json` into a **new** directory. A mismatch stops preparation.
+With different inputs or no matching copy, set `efi="$work/firmware"` and run `"$tools/prepare-firmware" --build "$efi"` instead. The compiler of a build server has no library for `x86_64-unknown-uefi`, so Nix gets that and the linker first, from `boot-menu-tools` in this checkout. Compiling the library takes less than a minute, and later builds find it in the store.
+
+**With a paired server,** `--build "$efi"` stops and says what to do, because the other computer has a Nix store of its own. In a checkout of the same commit on that computer, run `nix build --out-link ~/boot-menu-tools .#boot-menu-tools` and keep the link until the end. Then use `"$tools/prepare-firmware" --build "$sysroot" "$linker" "$efi"` here. `sysroot` is where `~/boot-menu-tools/sysroot` leads, and `linker` is `bin/lld-link` in the folder that `~/boot-menu-tools/linker` leads to.
+
+All of these commands write the checked boot menu and `firmware.json` into a **new** directory. A mismatch stops preparation.
 
 **Prepare and pin the files.** The driver queues Cargo itself and checks its job and outputs. Choose a new `out` directory outside the checkout. The driver creates it. Review the results before committing the list. The first complete pin also removes the old Nix cache list. Earlier tags keep their own copies.
 

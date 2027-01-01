@@ -6,6 +6,7 @@
   runCommand,
   writeShellApplication,
   lld,
+  linkFarm,
   coreutils,
   diffutils,
   efibootmgr,
@@ -111,6 +112,20 @@ in
   program = menu [ ];
   # For a test: it can be told to hang.
   breakable = menu [ "trouble" ];
+
+  # What the compiler of a build server lacks for this program. `prepare-firmware --build` (tools/programs) gets it from here. It
+  # isn't in nix/build-tools.nix, because cache.nixos.org doesn't have the library, and every build server would compile it.
+  # A library fits only the compiler of its own version, and a build server has that of rust-toolchain.toml.
+  tools =
+    let
+      wanted = (lib.importTOML ../../rust-toolchain.toml).toolchain.channel;
+    in
+    assert lib.assertMsg (rust.rustc.version == wanted)
+      "The boot menu's library would be for Rust ${rust.rustc.version}, and rust-toolchain.toml wants ${wanted}.";
+    linkFarm "doma-boot-menu-tools" {
+      sysroot = library;
+      linker = lld;
+    };
 
   # Puts it on the disk, and takes it away.
   command = writeShellApplication {

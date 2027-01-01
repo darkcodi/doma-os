@@ -10,7 +10,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn output(program: &str, args: &[&str]) -> Result<String> {
+pub fn output(program: &str, args: &[&str]) -> Result<String> {
     let result = Command::new(program).args(args).output()?;
     ensure!(
         result.status.success(),
