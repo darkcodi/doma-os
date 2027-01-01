@@ -392,6 +392,23 @@ impl FakeDoma {
                 Ok(self.over("apps", Some(id)))
             }
             Ask::ReadFlathub => Ok(self.over("list", None)),
+            Ask::ReadDebian(words) => Ok(self.over("list", Some(&format!("debian:{words}")))),
+            Ask::InstallFromDebian(id) => {
+                self.downloads.retain(|app| app.id != *id);
+                self.downloads.push(Download {
+                    id: id.clone(),
+                    kind: doma_downloads::Kind::Deb,
+                    title: "Sketch".into(),
+                    comment: "Paint pictures".into(),
+                    version: "2.0".into(),
+                    sha256: "0".repeat(64),
+                    file: "sketch (Debian)".into(),
+                    size: 9000,
+                    icon: None,
+                    added: 0,
+                });
+                Ok(self.over("apps", Some(id)))
+            }
             Ask::RemoveDownload(id) => {
                 self.downloads.retain(|download| download.id != *id);
                 Ok(Reply::Done)

@@ -132,6 +132,22 @@ impl Profile {
         self.job(Ask::LookForUpdates, connection).await
     }
 
+    async fn read_debian(
+        &self,
+        query: String,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> Result<String, Error> {
+        self.job(Ask::ReadDebian(query), connection).await
+    }
+
+    async fn install_from_debian(
+        &self,
+        id: String,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> Result<String, Error> {
+        self.job(Ask::InstallFromDebian(id), connection).await
+    }
+
     async fn update(
         &self,
         #[zbus(connection)] connection: &zbus::Connection,
