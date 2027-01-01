@@ -8,6 +8,8 @@ crates/fakes/data/os.doma.Confirm.service
 crates/fakes/data/os.doma.Folders.service
 crates/fakes/data/os.doma.Guard.service
 crates/fakes/data/os.doma.Starts.service
+crates/firefox/data/fonts.tsv
+crates/firefox/data/preferences.tsv
 crates/look/assets/fonts/LGPL-2.1.txt
 crates/look/assets/fonts/OFL.txt
 crates/look/assets/fonts/README.md
