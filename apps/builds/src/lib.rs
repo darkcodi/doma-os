@@ -34,9 +34,10 @@ pub struct Message(News);
 
 enum News {
     Changed,
+    Part(Box<Updates>),
     Read(
         Option<Result<RecommendedWatcher, String>>,
-        Box<Result<Updates, String>>,
+        Result<(), String>,
     ),
     Action(String, Result<Done, String>),
     /// Nobody waits for the local build server any more. What Cargo goes by, and what is left of the wait.
@@ -70,6 +71,8 @@ impl Default for Hands {
 struct Settings {
     /// What the profile says. The controls change this.
     host: Host,
+    /// Whether `runs` has been read. Until then, the window claims nothing about the server.
+    known: bool,
     /// What Cargo goes by. A profile that has just arrived can be ahead of it.
     runs: Host,
     wait: Option<Wait>,
@@ -80,6 +83,8 @@ struct Settings {
     projects: Vec<ToolProject>,
     /// Each with permissions of its own, so copies of one project aren’t together here.
     sandboxes: Vec<ToolProject>,
+    /// Whether both lists have been read.
+    listed: bool,
     resources: resources::Resources,
     tools: tools::Tools,
     remote: Option<Server>,
@@ -185,7 +190,7 @@ impl Monitor {
             } else {
                 None
             };
-            reader.read(output, self.settings, cx);
+            reader.read(output, self.settings, self.main, cx);
         }
     }
 
@@ -256,18 +261,19 @@ impl Monitor {
     }
 
     fn apply(&mut self, updates: Updates, cx: &mut Cx<Message>) {
-        if let Some((projects, saved)) = updates.catalog {
-            let saved = if self.preferences.write.is_some() {
-                self.options.tools.saved.clone()
-            } else {
-                saved
-            };
-            self.options.update_catalog(projects, saved);
+        if let Some(tools) = updates.tools
+            && self.preferences.write.is_none()
+        {
+            self.options.tools.saved = tools;
+        }
+        if let Some(projects) = updates.catalog {
+            self.options.update_catalog(projects);
         }
         if let Some(wait) = updates.wait {
             self.options.wait = wait;
         }
         if let Some((host, remote)) = updates.settings {
+            self.options.known = true;
             self.options.runs = host.clone();
             if self.preferences.write.is_none() {
                 self.options.preferred_remote = updates.preferred_remote;
@@ -289,9 +295,9 @@ impl Monitor {
         }
         let first = self.records.is_empty();
         let was_live = self.selected().is_some_and(|r| r.status.is_none());
-        let mut changed = updates.all;
-        let mut refresh = updates.all;
-        if updates.all {
+        let mut changed = updates.history;
+        let mut refresh = updates.history;
+        if updates.history {
             self.records.clear();
         }
         for (id, item) in updates.jobs {
@@ -300,7 +306,7 @@ impl Monitor {
             {
                 refresh = true;
             }
-            if !updates.all {
+            if !updates.history {
                 self.records.retain(|old| old.id != id);
             }
             if let Some(item) = item {
@@ -460,6 +466,15 @@ impl Monitor {
         });
     }
 
+    /// The reports are read only now, if Build server was open alone.
+    fn show_monitor(&mut self, cx: &mut Cx<Message>) {
+        if !std::mem::replace(&mut self.main, true) {
+            self.ready = self.reader.is_none();
+            self.read(cx);
+        }
+        cx.raise(MAIN);
+    }
+
     fn show_settings(&mut self, cx: &mut Cx<Message>) {
         if self.settings {
             cx.raise(SETTINGS);
@@ -500,9 +515,8 @@ impl Monitor {
             ("builds.invite", What::Activate) => self.act(Action::Code, cx),
             ("builds.monitor", What::Activate) => {
                 options.invitation = None;
-                self.main = true;
+                self.show_monitor(cx);
                 self.shows_settings(false);
-                cx.raise(MAIN);
             }
             ("builds.done", What::Activate) | ("", What::Close | What::Cancel)
                 if self.busy.is_none() || options.waits().is_some() =>
@@ -693,9 +707,10 @@ impl App for Monitor {
             News::SaveLayout => self.flush_layout(cx),
             News::LayoutSaved(target, result) => self.layout_saved(target, result, cx),
             News::Changed => self.read(cx),
-            News::Read(watch, update) => {
-                self.ready = true;
+            News::Part(updates) => self.apply(*updates, cx),
+            News::Read(watch, read) => {
                 if let Some(reader) = self.reader.as_mut() {
+                    self.ready = !self.main || !reader.unread;
                     reader.reading = false;
                     match watch {
                         Some(Ok(w)) => {
@@ -706,9 +721,8 @@ impl App for Monitor {
                         None => {}
                     }
                 }
-                match *update {
-                    Ok(updates) => self.apply(updates, cx),
-                    Err(e) => self.error = Some(e),
+                if let Err(e) = read {
+                    self.error = Some(e);
                 }
                 self.read(cx);
             }
@@ -742,12 +756,11 @@ impl App for Monitor {
         if settings_requested(&args) {
             self.show_settings(cx);
         } else {
-            self.main = true;
+            self.show_monitor(cx);
             let options = &self.options;
             if options.wizard.is_none() && !options.asks_off && !options.tools.picking() {
                 self.shows_settings(false);
             }
-            cx.raise(MAIN);
         }
     }
 

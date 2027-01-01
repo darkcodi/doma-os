@@ -1,4 +1,4 @@
-//! Lists as earlier versions left them.
+//! Lists as earlier versions left them, and what shows while they are read.
 
 use super::super::*;
 use std::path::Path;
@@ -80,4 +80,40 @@ fn copies_and_folders_that_are_gone_leave_one_row_for_the_project() {
     screenshot(&mut app, "tools-one-row");
     let folder = state.settings_path().with_file_name("tool-projects");
     assert_eq!(fs::read_dir(folder).unwrap().count(), 6);
+}
+
+#[test]
+fn the_window_claims_nothing_about_a_server_before_it_knows() {
+    let (_dir, state) = private();
+    local(&state);
+    let path = state.settings_path();
+    let (real, said) = (path.with_extension("real"), fs::read(&path).unwrap());
+    fs::rename(&path, &real).unwrap();
+    // Whoever reads it waits until the test writes something.
+    let (kind, mode) = (rustix::fs::FileType::Fifo, rustix::fs::Mode::RWXU);
+    rustix::fs::mknodat(rustix::fs::CWD, &path, kind, mode, 0).unwrap();
+    let held = state.clone();
+    let mut app = Harness::with(
+        APP,
+        1.0,
+        serde_json::Value::Null,
+        vec!["--settings".into()],
+        move |start, cx| Monitor::with(start, cx, Ok(held.clone()), Hands::default()),
+    );
+    let mut pipe = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    app.settle();
+    for claim in ["builds.where", "builds.set-up", "builds.enable"] {
+        assert!(!app.has(claim), "{claim} shows before anything is known");
+    }
+    fs::rename(&real, &path).unwrap();
+    std::io::Write::write_all(&mut pipe, &said).unwrap();
+    drop(pipe);
+    app.wait_until("the settings", |app| app.has("builds.where"));
+    let says = app.node("builds.where").name;
+    assert!(says.contains("use the build server on this"), "{says}");
+    app.wait();
+    // Build Monitor still gets its reports, although this window read none.
+    write(&state, &sample(1));
+    app.click("builds.monitor");
+    app.wait_until("the reports", |app| app.has("builds.history"));
 }

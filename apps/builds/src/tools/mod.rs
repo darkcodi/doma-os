@@ -222,7 +222,7 @@ impl Settings {
         )
     }
 
-    pub(super) fn update_catalog(&mut self, lists: Projects, saved: ToolSettings) {
+    pub(super) fn update_catalog(&mut self, lists: Projects) {
         let projects = lists.tools;
         for p in projects.iter().skip(1) {
             if !self.projects.iter().any(|before| p.key == before.key) {
@@ -231,7 +231,7 @@ impl Settings {
         }
         self.projects = projects;
         self.sandboxes = lists.permissions;
-        self.tools.saved = saved;
+        self.listed = true;
         let rows = self.rows().0;
         if !rows.contains(&self.tools.selected) {
             self.tools.selected = self

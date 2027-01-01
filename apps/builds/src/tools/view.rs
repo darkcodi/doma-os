@@ -146,7 +146,7 @@ impl Settings {
                 ])
                 .label_width(Track::Fit),
             ];
-            if self.projects.is_empty() {
+            if self.projects.is_empty() && self.listed {
                 controls.push(text("Build a project here to choose its own tools."));
             }
             return group("tools.chosen", "All projects", controls).gap(s.gap);

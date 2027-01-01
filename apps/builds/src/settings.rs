@@ -48,6 +48,9 @@ impl Settings {
     }
 
     pub(super) fn destination(&self) -> String {
+        if !self.known {
+            return String::new();
+        }
         match self.runs.mode_in_use() {
             BuildMode::Local => "Local build server".into(),
             BuildMode::Normal if self.runs.shared() => "Normal Cargo".into(),
@@ -240,11 +243,14 @@ fn incoming(settings: &Settings, cx: &ViewCx) -> View {
 fn general(app: &Monitor, cx: &ViewCx, busy: bool) -> View {
     let settings = &app.options;
     let mut groups = match settings.waits() {
+        _ if !settings.known => vec![],
         Some(wait) => vec![getting_ready(settings, wait, cx).disabled(settings.stopping)],
         None => vec![jobs(settings, cx).disabled(busy)],
     };
     // During a wait, there is nothing yet that other computers could use.
-    if settings.is_local() || settings.waits().is_none() && settings.host.incoming {
+    if settings.known
+        && (settings.is_local() || settings.waits().is_none() && settings.host.incoming)
+    {
         groups.push(incoming(settings, cx).disabled(busy));
     }
     if let Some(problem) = &settings.warning {
@@ -258,8 +264,9 @@ fn general(app: &Monitor, cx: &ViewCx, busy: bool) -> View {
 }
 
 pub(crate) fn server(app: &Monitor, cx: &ViewCx) -> View {
-    let busy = app.busy.is_some() || !app.ready || app.reader.is_none();
     let settings = &app.options;
+    let waits = !settings.known && !app.ready;
+    let busy = app.busy.is_some() || waits || app.reader.is_none();
     let pages = settings.pages();
     // The profile can bring another choice while one of the other pages shows.
     let page = if settings.page < pages.len() {

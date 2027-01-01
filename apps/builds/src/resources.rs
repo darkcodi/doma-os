@@ -175,7 +175,7 @@ impl Resources {
         let gap = cx.look().size.builds.gap;
         let settings = &app.options;
         let projects = &settings.sandboxes;
-        if projects.is_empty() {
+        if projects.is_empty() && settings.listed {
             return empty(
                 "limits.empty",
                 "No projects yet",
@@ -206,7 +206,8 @@ impl Resources {
             .unwrap_or_default();
         let choose = drop_down("limits.project", selected, names)
             .name("Project")
-            .unchosen("Choose a project");
+            .unchosen("Choose a project")
+            .disabled(!settings.listed);
         let allowed = group(
             "limits.choices",
             "Allow builds and tests to use",
