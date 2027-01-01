@@ -119,8 +119,12 @@ pub(super) fn number_for(
     last: u32,
 ) -> u32 {
     let known = in_profile(seen, here).filter(|number| {
-        // One that was here before, or the same one that both sides have made.
-        has(was, here) || *number != here || name_of(agreed, here) == name(Some(value))
+        // One that every Firefox has, one that was here before, or the same one that both sides have made. Nobody writes down the first kind as long
+        // as it is as it comes.
+        is_usual(here)
+            || has(was, here)
+            || *number != here
+            || name_of(agreed, here) == name(Some(value))
     });
     if let Some(number) = known {
         return number;

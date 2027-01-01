@@ -867,6 +867,27 @@ mod wishes {
         desk.firefox.click(Key::DefaultEngine, text(id));
         assert_eq!(desk.look().says, []);
         desk.assert_quiet();
+        // An extension takes over the searches. Once it is off, Firefox has none of the owner's, and nobody has clicked that.
+        let default = Key::DefaultEngine;
+        desk.firefox.unknown.keys.insert(default.clone());
+        desk.firefox
+            .facts
+            .controlled
+            .insert(default.clone(), "a@b".into());
+        desk.look();
+        desk.firefox.unknown.keys.clear();
+        desk.firefox.facts.controlled.clear();
+        desk.firefox.click(default.clone(), None);
+        let decision = desk.look();
+        assert_eq!(decision.says, [Sentence::ChooseEngine("Docs".into())]);
+        assert_eq!(desk.agreed(&default), text(id).as_ref());
+        assert_eq!(desk.file().get(&default), text(id).as_ref());
+        // Without an extension it is a click.
+        desk.firefox.click(default.clone(), text(id));
+        desk.look();
+        desk.firefox.click(default.clone(), None);
+        desk.look();
+        desk.assert_everywhere(&default, None);
     }
 
     /// Firefox in this country doesn't have it, and throws the wish away some seconds after its start.
@@ -1062,6 +1083,45 @@ mod extensions {
 
 mod containers {
     use super::*;
+
+    /// It is the one that everybody has. With another number, its cookies would stay in one with the old name.
+    #[test]
+    fn one_of_the_usual_four_keeps_its_number_with_another_name() {
+        let mut desk = known();
+        let (key, office) = (Key::Container(2), container("Office"));
+        desk.firefox.click(key.clone(), office.clone());
+        desk.look();
+        desk.restart();
+        desk.assert_everywhere(&key, Some(&office));
+        assert!(desk.plans.is_empty(), "nobody has asked for that");
+        // On the first contact, the name in the profile wins, and there is still only one.
+        desk.firefox = desk::Firefox::new();
+        desk.firefox.click(key.clone(), container("Work"));
+        desk.memory = Memory::default();
+        desk.trusts();
+        desk.look();
+        desk.restart();
+        desk.assert_everywhere(&key, Some(&office));
+        let made = desk.agreed(&Key::Container(7));
+        assert_eq!(made, None);
+    }
+
+    /// One of them has an icon that only a newer Firefox knows, so nobody can say in which order all of them are.
+    #[test]
+    fn an_order_that_nobody_can_say_is_no_click() {
+        let mut desk = known();
+        let order = Some(Value::Numbers(vec![3, 6, 1, 2, 4]));
+        desk.firefox.click(Key::ContainerOrder, order.clone());
+        desk.look();
+        let unknown = [Key::Container(6), Key::ContainerOrder];
+        desk.firefox.unknown.keys.extend(unknown);
+        desk.firefox.click(Key::Container(2), container("Office"));
+        desk.look();
+        let file = desk.file();
+        assert_eq!(file.get(&Key::Container(2)), Some(&container("Office")));
+        assert_eq!(file.get(&Key::ContainerOrder), order.as_ref());
+        assert_eq!(desk.agreed(&Key::ContainerOrder), order.as_ref());
+    }
 
     #[test]
     fn one_never_leaves_firefox() {

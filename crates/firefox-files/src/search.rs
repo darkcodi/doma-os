@@ -27,6 +27,8 @@ pub struct FoundEngines {
     pub known: Known,
     /// The IDs of those that this Firefox brings.
     pub engines: BTreeSet<String>,
+    /// The one whose engine is the default, also if the owner has chosen it themselves.
+    pub extension: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,7 +53,7 @@ pub fn read(file: Option<&[u8]>) -> FoundEngines {
         Ok(None) => FoundEngines::default(),
         Err(_) => FoundEngines {
             known: Known::unknown(Part::Search),
-            engines: BTreeSet::new(),
+            ..FoundEngines::default()
         },
     }
 }
@@ -139,7 +141,12 @@ fn found(json: &Json) -> FoundEngines {
         match taken.any(|engine| id(engine) == default) {
             true => _ = settings.insert(Key::DefaultEngine, Value::Text(default.into())),
             // One of an extension or a website. Nobody else has it under this ID.
-            false => _ = unknown.insert(Key::DefaultEngine),
+            false => {
+                unknown.insert(Key::DefaultEngine);
+                let engine = engines(json).find(|engine| id(engine) == default);
+                let extension = engine.and_then(|engine| json::text(engine, "_extensionID"));
+                found.extension = extension.map(String::from);
+            }
         }
     }
     found.known = Known::of(settings);
@@ -702,6 +709,7 @@ mod tests {
         file["metaData"]["defaultEngineId"] = file["engines"][3]["id"].clone();
         let found = read(Some(&packed(&file)));
         assert!(found.known.unknown.has(&Key::DefaultEngine));
+        assert_eq!(found.extension.as_deref(), Some("a@b"));
         // Firefox writes this if somebody chooses the one that it takes anyway.
         for id in ["google", ""] {
             file["metaData"]["defaultEngineId"] = id.into();

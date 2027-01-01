@@ -52,8 +52,11 @@ pub fn read(contents: &Contents, place: &Place) -> Found {
             return found;
         }
     };
-    let own = extensions::read(stored(contents), &lines);
+    let mut own = extensions::read(stored(contents), &lines);
     let engines = search::read(of(File::Search));
+    if let Some(id) = engines.extension {
+        own.controlled.entry(Key::DefaultEngine).or_insert(id);
+    }
     let containers = containers::read(of(File::Containers));
     known.add(own.known);
     known.add(engines.known);

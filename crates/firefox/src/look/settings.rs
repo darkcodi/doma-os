@@ -273,8 +273,8 @@ impl Clicks {
         containers::sort(seen, &memory.agreed, &was);
 
         let mut news = changes(&was, &found.settings);
-        news.retain(|key, _| !found.unknown.has(key) && !seen.unseen.has(key));
         orders(&mut news, &was, &found.settings);
+        news.retain(|key, _| !found.unknown.has(key) && !seen.unseen.has(key));
         let mut news = by_itself(news, memory, seen, now);
         if let Some(returned) = returned {
             for key in &returned.0.clicked {
@@ -538,6 +538,14 @@ fn by_itself(news: Changes, memory: &Memory, seen: &mut Seen, now: &FirefoxNow) 
                 None => continue,
                 _ => {}
             }
+        }
+        if key == Key::DefaultEngine
+            && new.is_none()
+            && seen.facts.controlled.contains_key(&key)
+            && matches!(wish, Some(Value::Text(id)) if !now.facts.engines.contains(id))
+        {
+            // An extension had it and is off now. Only a click in Firefox can bring back an engine of the owner's own.
+            continue;
         }
         if new.is_none() && seen.unstarted.contains_key(&key) {
             seen.unstarted.remove(&key);
