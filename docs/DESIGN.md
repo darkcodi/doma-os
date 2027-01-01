@@ -300,6 +300,8 @@ Drag a shortcut to move it. A line shows where it will go. Its right-click menu 
 | Two letters, white on navy blue | A menu with the [keyboard layouts](#the-keyboard), and a choice counts at once. It is the first sign, and only there with more than one layout |
 | Signs of third-party apps | Whatever the app has there |
 
+**Telegram Desktop** shortens numbers in the hundreds on its icon. Doma takes the full unread count from Telegram’s tooltip and draws it at the lower right of the paper plane. The badge is grey for **0** and red for anything higher. If Doma cannot tell the count from the tooltip, it shows Telegram’s own icon.
+
 **Click the clock** to see the current month with today marked. The arrows on either side of the month and year move one month at a time, including across New Year. Click today's date below the calendar to go back to the current month. Opening the calendar again also starts there. Browsing leaves the computer's date and time alone.
 
 **Adjust date and time** opens that page of [Control Panel](#control-panel). It is below the calendar and also on a right-click on the clock.
