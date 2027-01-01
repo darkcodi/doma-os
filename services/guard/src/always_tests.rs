@@ -328,13 +328,18 @@ async fn whoever_isnt_surely_claude_code_has_to_ask() {
             world.between(
                 SHELL,
                 CLAUDE,
-                "/nix/store/n-npm/bin/npm",
+                concat!("/nix/store/n-npm/bin/", "npm"),
                 &["npm", "run", "x"],
             );
         }),
         ("npm in node above it", |world| {
             let words = &["", "/nix/store/n-npm/lib/npm-cli.js", "install"];
-            world.between(SHELL, CLAUDE, "/nix/store/n-nodejs/bin/node", words);
+            world.between(
+                SHELL,
+                CLAUDE,
+                concat!("/nix/store/n-nodejs/bin/", "node"),
+                words,
+            );
         }),
         ("a build script above it", |world| {
             let script =
