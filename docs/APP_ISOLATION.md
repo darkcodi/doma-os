@@ -21,9 +21,9 @@ This page says what you see and what you can rely on. [How it works inside](APP_
 | App | Isolated |
 | --- | --- |
 | An app from nixpkgs that you install from now on | Yes |
-| [An app from Flathub, and a downloaded file](#where-apps-come-from) | Yes, from the first day |
+| [An app from Flathub, a Debian package or a downloaded file](#where-apps-come-from) | Yes, from the first day |
 | [An app from before](#apps-from-before) | No, until you want it |
-| An app with **Allow everything**, or with **Yes** in every row of its first window | No. It runs as every app did before. One from Flathub or from a file expects another system around it, so it keeps a room, but with all of your files and no questions |
+| An app with **Allow everything**, or with **Yes** in every row of its first window | No. It runs as every app did before. One from Flathub, a Debian package or a file expects another system around it, so it keeps a room, but with all of your files and no questions |
 | [An app that is a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), such as Steam and 1Password | No, because it needs that part |
 | Doma's own apps | No. They are a part of Doma, and some [give up what they never need](SECURITY.md#domas-own-apps) |
 | Terminal, and everything that you start in it | No. What you type there runs as you. An app from nixpkgs that opens in Terminal, such as `htop`, is a part of that |
@@ -301,11 +301,12 @@ These things don't work for an app in a room. **Allow everything** brings all bu
 | --- | --- | --- |
 | nixpkgs | First, as today | Built and signed by one project, and pinned by `flake.lock` |
 | [Flathub](https://flathub.org/) | Second | Many makers publish there themselves, and every app says what it needs |
-| A downloaded AppImage, `.deb` or `.rpm` | Third, always isolated | Some apps are nowhere else. Doma unpacks them and never runs their install scripts |
+| [Debian packages](#debian-packages) | Third | Apps from Debian and from their publishers' own repositories |
+| A downloaded AppImage, `.deb` or `.rpm` | Open the file | Some apps are nowhere else. Doma unpacks them and never runs their install scripts |
 | The [AUR](https://aur.archlinux.org/) | No | Build scripts by anybody, which nobody reviews. Nami [tried the 275 most used](https://namios.dev/docs/nami/aur), and 38 couldn't be built |
 | Homebrew | No | Its apps with windows are for the Mac |
 
-The owner agreed to these sources on 27 December 2026.
+The owner chose the first sources on 27 December 2026 and added Debian packages on 31 December.
 
 ### From Flathub
 
@@ -317,6 +318,17 @@ The owner agreed to these sources on 27 December 2026.
 - **The app and its exact version are in [your profile](PROFILES.md#an-example),** so another computer gets the same one. If Flathub doesn't have that version any more, Doma says so.
 - **[Doma Update](DESIGN.md#doma-update) brings newer versions.** They are there without a restart, and an open app keeps the old one until you open it again. If you go back in [History](DESIGN.md#history), the app goes back, too. That takes a download.
 - **It asks like every other app.** What Flathub allows it gives it nothing here. Only if it says that it needs no internet, it begins with **No** for that. Flatpak's own sandbox runs inside of the room, and the room is the wall.
+
+### Debian packages
+
+**Software searches Debian and can also find apps at their publishers.** It looks up publishers in [Debian's extrepo directory](https://packages.debian.org/trixie/extrepo). For example, a search for Claude Desktop can find Anthropic's own repository. The search words stay here. For extrepo, Doma contacts only publishers whose entries match the search. A search waits for a connection that costs nothing to fetch new lists.
+
+- **[Software's settings](PROFILES.md#settings-in-domas-apps)** let you turn extrepo off and add repositories of your own. Turning it off leaves Debian and the repositories you added available. It leaves your installed apps alone.
+- **Install** gets the app and the packages it needs. Doma checks the signatures on the lists and each file against its list, then unpacks everything into the app's room. The first such app also needs the usual Linux that Doma gets for downloaded files.
+- **The app stays on this computer.** The profile remembers which sources you chose. When Software finds a newer version in the same repository, close the app and install that version in Software. It keeps the app's home and your answers. Another publisher's app with the same name gets neither.
+- **Remove** takes away the app, its copy of the packages and what the app kept in its own home. Your own files stay.
+
+Doma never runs the repository's commands or the packages' install scripts. Some apps depend on those scripts, a service running on the computer or other features of Debian. Those apps may not work here.
 
 ### From a file
 
