@@ -15,6 +15,7 @@ use doma_keys::{Id, Secret, field};
 use doma_one_password::app::fake::{ACCOUNT, Click, MadeUp, OWN, SHARED, What, World};
 use doma_one_password::app::{App, Asking, Places};
 use doma_one_password::{Account, Helps, Line, Outcome, There, look, serve};
+use jiff::Timestamp;
 use serde_json::json;
 use std::io::{Read, Write as _};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -36,18 +37,18 @@ struct Service {
 
 impl Helps for Service {
     fn sign_in(&mut self) -> Option<SignIn> {
-        let may = self.asking.takes();
+        let may = self.asking.takes(Timestamp::now());
         may.then(|| MadeUp::sign_in(self.changes))
     }
 
     fn signed_in(&mut self, account: &str, device: Secret) {
         assert_eq!(account, OWN);
         assert!(device.is_empty(), "nothing to keep");
-        self.asking.ends(None);
+        self.asking.ends(None, Timestamp::now());
     }
 
     fn is_not_in(&mut self, why: &Trouble) {
-        self.asking.ends(Some(why));
+        self.asking.ends(Some(why), Timestamp::now());
     }
 
     fn why_not(&self) -> Trouble {
@@ -96,6 +97,11 @@ fn computer_with(name: &str, app: Arc<MadeUp>) -> Computer {
 }
 
 impl Computer {
+    fn is_unlocked(&mut self) {
+        let asked = self.service.asking.asked();
+        self.service.asking.opens(asked, false);
+    }
+
     /// Some looks, while Doma Keys stays open.
     fn open<T>(&mut self, does: impl FnOnce(&mut Looks) -> T) -> T {
         let (own, other) = UnixStream::pair().unwrap();
@@ -513,7 +519,7 @@ fn every_state_of_the_app_says_what_it_is() {
     assert_eq!(own.service.waited, 1, "the window says that 1Password asks");
     own.app.world().click = Click::No;
     for _ in 0..3 {
-        own.service.asking.somebody_is_back();
+        own.is_unlocked();
         assert_eq!(own.look(), Err(at(AtApp::SaidNo)));
     }
     assert_eq!(own.app.world().asked, 1, "a no lasts");
@@ -545,8 +551,10 @@ fn a_permission_that_ends_is_not_asked_for_again_by_itself() {
             }
         });
         assert_eq!(app.world().asked, number + 1);
-        // Somebody was away, and now they are back.
-        own.service.asking.somebody_is_back();
+        own.is_unlocked();
+        assert_eq!(own.look(), Err(at(AtApp::RanOut)));
+        assert_eq!(app.world().asked, number + 1);
+        own.service.asking.is_wanted();
     }
     own.look().unwrap();
     assert_eq!(app.world().asked, 3);
@@ -841,7 +849,7 @@ fn a_false_app_hears_nothing() {
     assert!(heard.lock().unwrap().is_empty());
     assert!(own.pc.key(&id).is_none());
     // Nobody was asked, so it goes on once the real one is there.
-    assert!(own.service.asking.takes());
+    assert!(own.service.asking.takes(Timestamp::now()));
 }
 
 /// For the next one: answers at the listener that it was started with.

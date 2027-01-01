@@ -14,6 +14,7 @@ use crate::saved::Saved;
 use crate::shelf::Shelf;
 use crate::slots::{Halves, Key, Slots, Stretched, Unusable, random, seal, unseal};
 use crate::travel;
+use doma_keys::one_password::Standing;
 use doma_keys::{AddOn, Event, Feed, Refusal, Runs, Secret, State, Status, Travel};
 use doma_vault::{Access, Drawer, RecoveryKey, Set, Vault, VaultKey, twice};
 use jiff::Timestamp;
@@ -418,7 +419,11 @@ impl Service {
     pub(crate) fn tell_state(&self) {
         self.one_password_follows();
         let status = self.status();
-        self.desk.hears_of_1password(&status);
+        // It opens as if all were well, and a balloon from before would go and come back with each unlock.
+        if status.one_password != Standing::Same || self.one_password.has_looked() {
+            self.desk
+                .hears_of_1password(&status, || self.one_password.may_tell());
+        }
         self.tell(&Event::Status(status));
         self.tell(&Event::Changed);
         self.rings.notify_all();
@@ -473,13 +478,20 @@ impl Service {
         // The session for it is on its way, also if everything was still open from the one before.
         self.opened.fetch_add(1, Ordering::Relaxed);
         self.news.notify_one();
+        // With a desktop, or something open from before, this can be SSH, or somebody in front of a locked screen.
+        let is_new = !self.desk.is_there() && !self.has_something_open();
         if !self.desk.is_there() {
             self.desk.next_session();
         }
         self.keep_for_old_files(password);
         let state = self.attempt(password, true);
         match state {
-            State::Open => self.arrives(password),
+            State::Open => {
+                if is_new {
+                    self.one_password.has_signed_in();
+                }
+                self.arrives(password);
+            }
             // The password is right, and the disk is full. The window says so.
             State::New | State::Locked => self.desk.open_soon(),
             _ => {}

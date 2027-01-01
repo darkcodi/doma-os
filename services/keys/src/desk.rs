@@ -35,7 +35,8 @@ struct Inside {
     /// It was opened for that already.
     has_said: bool,
     /// What the desk knows, or has to hear when it comes: 1Password waits for the owner.
-    needs_you: Option<Status>,
+    /// 1Password waits for the owner. The status is for a desk that has to say so and isn't there yet.
+    needs_you: Option<Option<Status>>,
     /// Another number for each sign-in. The desk of the one before says nothing about the next.
     session: u64,
     has_ended: bool,
@@ -66,16 +67,16 @@ impl Desk {
         if std::mem::take(&mut inside.opens) {
             feed.send(ANYWHERE);
         }
-        if let Some(status) = &inside.needs_you {
-            feed.send(Event::Status(status.clone()));
+        if let Some(status) = inside.needs_you.as_mut().and_then(Option::take) {
+            feed.send(Event::Status(status));
         }
         self.rings.notify_all();
         feed
     }
 
     /// The desk hears when 1Password waits for the owner, and when that is over. **Nothing of what is in between,** because a look every two
-    /// minutes is no news for it.
-    pub fn hears_of_1password(&self, status: &Status) {
+    /// minutes is no news for it. It shows a balloon each time, so `may_tell` has to say yes first.
+    pub fn hears_of_1password(&self, status: &Status, may_tell: impl FnOnce() -> bool) {
         let mut inside = self.inside();
         let is_news = match (status.one_password, &inside.needs_you) {
             _ if !status.is_open() => false,
@@ -85,10 +86,15 @@ impl Desk {
         };
         if is_news {
             let waits = status.one_password == Standing::WantsYou;
-            inside.needs_you = waits.then(|| status.clone());
-            if let Some(desk) = &inside.feed {
-                desk.send(Event::Status(status.clone()));
-            }
+            let says = (!waits || may_tell()).then(|| status.clone());
+            let later = match (&inside.feed, says) {
+                (Some(desk), Some(status)) => {
+                    desk.send(Event::Status(status));
+                    None
+                }
+                (_, says) => says,
+            };
+            inside.needs_you = waits.then_some(later);
         }
     }
 
@@ -102,6 +108,7 @@ impl Desk {
         let mut inside = self.inside();
         inside.session += 1;
         (inside.opens, inside.has_said) = (false, false);
+        inside.needs_you = None;
         self.rings.notify_all();
     }
 
@@ -299,19 +306,28 @@ mod tests {
             other => panic!("{other:?}"),
         };
         // Before anybody is there to show it.
-        desk.hears_of_1password(&with(Standing::WantsYou));
+        desk.hears_of_1password(&with(Standing::WantsYou), || true);
         let feed = desk.comes(Vec::new());
         assert_eq!(next(&feed), Standing::WantsYou);
         for standing in [Standing::Looks, Standing::WantsYou, Standing::Waits] {
-            desk.hears_of_1password(&with(standing));
+            desk.hears_of_1password(&with(standing), || true);
         }
         // Locked, it says nothing about 1Password.
-        desk.hears_of_1password(&Status::default());
-        desk.hears_of_1password(&with(Standing::Same));
+        desk.hears_of_1password(&Status::default(), || true);
+        desk.hears_of_1password(&with(Standing::Same), || true);
         assert_eq!(next(&feed), Standing::Same);
-        desk.hears_of_1password(&with(Standing::Same));
-        desk.hears_of_1password(&with(Standing::WantsYou));
+        desk.hears_of_1password(&with(Standing::Same), || true);
+        desk.hears_of_1password(&with(Standing::WantsYou), || true);
         assert_eq!(next(&feed), Standing::WantsYou);
+
+        // Another desk in the same session says nothing again, and neither does this one on the same day.
+        let feed = desk.comes(Vec::new());
+        desk.hears_of_1password(&with(Standing::Same), || true);
+        assert_eq!(next(&feed), Standing::Same);
+        desk.hears_of_1password(&with(Standing::WantsYou), || false);
+        desk.hears_of_1password(&with(Standing::WantsYou), || panic!("it was a no already"));
+        desk.hears_of_1password(&with(Standing::Same), || true);
+        assert_eq!(next(&feed), Standing::Same);
     }
 
     #[test]

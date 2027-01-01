@@ -38,6 +38,6 @@ mod place;
 mod wire;
 
 pub use account::{App, Ways};
-pub use asking::Asking;
+pub use asking::{Asked, Asking, OnceADay};
 pub use client::Times;
 pub use place::{Places, SOCKET, is_1password};

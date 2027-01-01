@@ -17,7 +17,7 @@
 //! service may take that of [`Part`], and never the other way round.
 //!
 //! On the disk are two files beside `here.sealed`, sealed like it: the sign-in, and `doma_one_password::Known`. Neither ever gets into the set for
-//! the repository. **Losing the second one loses nothing:** the next look reads everything once more, and asks the owner once more.
+//! the repository. The first one also says when 1Password has asked last, see [`Asking`]. **Losing the second one loses nothing:** the next look reads everything once more, and asks the owner once more.
 
 use crate::checks;
 use crate::core::{Open, id, path};
@@ -32,13 +32,13 @@ use doma_keys::one_password::{
     Write,
 };
 use doma_keys::{Event, Id, Kind, Refusal, Secret, field};
-use doma_one_password::app::{Asking, is_1password};
+use doma_one_password::app::{Asked, Asking, OnceADay, is_1password};
 use doma_one_password::{
     Applied, Common, Entry, Field, Helps, Here, Instead, Kept, Known, Line, Outcome, Reason, Short,
     SignedIn, State as Where, Step, There, When, look,
 };
 use doma_vault::{Drawer, Error, Stamp};
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -75,6 +75,9 @@ struct Way {
     sign_in: Option<SignIn>,
     /// **Stay signed in.** Without it, the password never gets here.
     keeps: bool,
+    asked: Asked,
+    /// The balloon **1Password needs you**.
+    told: OnceADay,
 }
 
 impl Way {
@@ -118,6 +121,8 @@ struct State {
     turn: u64,
     is_open: bool,
     own: Option<Arc<Own>>,
+    /// The same, for [`State::writes_way`].
+    seals: Option<Arc<Own>>,
     /// As it was on the disk, for the thread.
     known: Known,
     /// Somebody uses the computer.
@@ -129,6 +134,10 @@ struct State {
     device: Option<Secret>,
     when: When,
     asking: Asking,
+    /// Somebody has signed in to the computer, and [`Part::follows`] comes soon.
+    is_sign_in: bool,
+    /// Before that, nobody knows whether it is the same.
+    has_looked: bool,
     link: Option<Arc<Link>>,
     shown: OnePassword,
     /// Somebody waits for the end of a look, which goes on or is about to begin.
@@ -161,6 +170,8 @@ pub struct Part {
     place: Mutex<Option<PathBuf>>,
     /// Whether whoever listens in place of the app of 1Password is that app, and otherwise what it is called.
     is_app: Mutex<IsApp>,
+    /// For tests: so far, its clock is ahead.
+    ahead: Mutex<SignedDuration>,
 }
 
 type IsApp = fn(&Who) -> Result<(), String>;
@@ -172,6 +183,7 @@ impl Part {
             bell: eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?,
             place: Mutex::default(),
             is_app: Mutex::new(is_1password),
+            ahead: Mutex::default(),
         })
     }
 
@@ -179,6 +191,19 @@ impl Part {
     #[cfg(debug_assertions)]
     pub fn takes_for_app(&self, is_app: IsApp) {
         *self.is_app.lock().unwrap_or_else(PoisonError::into_inner) = is_app;
+    }
+
+    /// For tests, which have no days to wait.
+    #[cfg(debug_assertions)]
+    pub fn is_ahead(&self, ahead: SignedDuration) {
+        *self.ahead.lock().unwrap_or_else(PoisonError::into_inner) = ahead;
+    }
+
+    /// Only for what happens once a day.
+    fn now(&self) -> Timestamp {
+        let ahead = *self.ahead.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = Timestamp::now();
+        now.checked_add(ahead).unwrap_or(now)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -192,6 +217,9 @@ impl Part {
 
     /// Whether Doma Keys is open now, and then what seals its files. Hangs up at once if it isn't any more.
     pub(crate) fn follows(&self, own: Option<Arc<Own>>) {
+        if own.is_none() {
+            self.state().is_sign_in = false;
+        }
         // `security.doma-keys = false` takes the program away, and then this is off.
         let own = own.filter(|_| self.place().is_some_and(|place| place.exists()));
         let is_open = own.is_some();
@@ -201,6 +229,12 @@ impl Part {
         }
         let turn = state.turn + 1;
         let link = state.link.take();
+        let is_sign_in = is_open && state.is_sign_in;
+        // It has no secret in it, only what was asked and when.
+        let mut asking = std::mem::take(&mut state.asking);
+        if !is_open {
+            asking.closes(self.now());
+        }
         if let Some(line) = state.line.take() {
             let _ = line.shutdown(Shutdown::Both);
         }
@@ -212,6 +246,8 @@ impl Part {
             turn,
             is_open,
             is_there: true,
+            is_sign_in,
+            asking,
             link,
             ..State::default()
         };
@@ -221,10 +257,42 @@ impl Part {
                 read(&own, WAY).unwrap_or_default(),
                 read(&own, KNOWN).unwrap_or_default(),
             );
+            state.seals = Some(own.clone());
             state.own = Some(own);
         }
         drop(state);
         self.rings();
+    }
+
+    /// Somebody has signed in to the computer, and that has opened Doma Keys. **Nothing else may call this,** because it lets 1Password ask.
+    pub(crate) fn has_signed_in(&self) {
+        let mut state = self.state();
+        match state.is_open {
+            true => state.asking.has_signed_in(),
+            // `serve` has only just begun.
+            false => state.is_sign_in = true,
+        }
+    }
+
+    /// Whether [`Part::standing`] is more than a hope.
+    pub(crate) fn has_looked(&self) -> bool {
+        self.state().has_looked
+    }
+
+    /// Whether a balloon may say that 1Password needs the owner. A yes counts for one.
+    pub(crate) fn may_tell(&self) -> bool {
+        let now = self.now();
+        let mut state = self.state();
+        if matches!(state.shown.now, Now::First(_)) {
+            // They are at it right now, in the window.
+            return true;
+        }
+        let may = state.way.told.is_over(now);
+        if may {
+            state.way.told.happens(now);
+        }
+        let _ = state.writes_way();
+        may
     }
 
     /// For [`doma_keys::Status::one_password`].
@@ -272,9 +340,6 @@ impl Part {
             return;
         }
         state.is_there = yes;
-        if yes {
-            state.asking.somebody_is_back();
-        }
         state.when.somebody_is_there(yes, Instant::now());
         drop(state);
         self.rings();
@@ -308,18 +373,30 @@ impl Part {
 
     /// Somebody is at a field of a site where a login fits already.
     pub(crate) fn at_field(&self) {
+        // Nothing comes of a look then, and this click is no reason for a question.
+        if matches!(self.state().shown.now, Now::Trouble(Trouble::App(_))) {
+            return;
+        }
         self.wants(Reason::Field { fits: true });
     }
 
     /// Somebody is at a field, and nothing fits. Whether there will be a look for them.
     pub(crate) fn looks_for_field(&self) -> bool {
         let mut state = self.state();
-        let can = match &state.shown.now {
-            Now::Same | Now::Looks | Now::Asks(_) => true,
+        if !(state.is_open && state.has_begun && state.when.has_network()) {
+            return false;
+        }
+        let can = match state.shown.now.clone() {
+            Now::Same | Now::Looks | Now::Asks(_) => {
+                // 1Password can have locked since the last look.
+                state.asking.is_at_field();
+                true
+            }
+            Now::Trouble(Trouble::App(AtApp::RanOut | AtApp::Silent)) => state.asking.is_at_field(),
             Now::Trouble(why) => matches!(why, Trouble::ChangedMore | Trouble::Other(_)),
             _ => false,
         };
-        if !(can && state.is_open && state.has_begun && state.when.has_network()) {
+        if !can {
             return false;
         }
         state.is_awaited();
@@ -357,20 +434,41 @@ impl Part {
 
 impl State {
     fn opens(&mut self, way: Way, known: Known) {
+        let is_sign_in = std::mem::take(&mut self.is_sign_in);
         self.has_begun = known.has_begun;
         self.settled = Arc::new(known.settled.clone());
         self.known = known;
         self.way = way;
         self.shows_way();
         if !self.way.is_on() {
+            self.asking = Asking::default();
             return;
         }
         self.shown.now = match self.has_begun {
             true => Now::Same,
             false => Now::Begins { done: 0, all: 0 },
         };
-        self.asking.is_wanted();
+        self.asking.opens(self.way.asked, is_sign_in);
         self.when.somebody_is_there(true, Instant::now());
+    }
+
+    /// Keeps when 1Password has asked.
+    fn writes_asked(&mut self) {
+        if self.way.asked != self.asking.asked() {
+            let _ = self.writes_way();
+        }
+    }
+
+    /// The lock of the state is held until it is on the disk, or somebody could write an older one over it.
+    fn writes_way(&mut self) -> io::Result<()> {
+        self.way.asked = self.asking.asked();
+        let Some(own) = self.seals.as_ref().filter(|_| self.way.is_on()) else {
+            return Ok(());
+        };
+        let mut text = Zeroizing::new(Vec::with_capacity(16 * 1024));
+        let written = serde_json::to_writer(&mut *text, &self.way).map_err(io::Error::from);
+        let written = written.and_then(|()| own.write(WAY, &text));
+        written.inspect_err(|why| tracing::warn!("\"{WAY}\" can't be written: {why}"))
     }
 
     /// A look begins, and it is for everybody who waits by now.
@@ -660,7 +758,6 @@ impl<'a> Visit<'a> {
             };
             let mut helps = Assists {
                 service: self.service,
-                own: self.own.clone(),
                 turn: self.turn,
             };
             let mut line = Line::new(stream, &mut helps);
@@ -758,6 +855,8 @@ impl<'a> Visit<'a> {
                 let _ = answer.send(Err(Refusal::Other(why.to_string())));
             }
             state.looks = false;
+            state.has_looked = true;
+            state.asking.has_looked(false);
             if state.way.is_on() {
                 state.shown.now = Now::Trouble(why.clone());
             }
@@ -864,7 +963,7 @@ impl<'a> Visit<'a> {
                 return Flow::HangsUp;
             };
             state.asking.is_wanted();
-            state.asking.takes();
+            state.asking.takes(self.part().now());
             state.begins();
             state.shown.now.standing()
         };
@@ -980,6 +1079,8 @@ impl<'a> Visit<'a> {
         let new = Way {
             sign_in: Some(sign_in),
             keeps,
+            asked: state.asking.asked(),
+            told: state.way.told,
         };
         let is_other = state.way.whose() != new.whose();
         let changes_all = |way: &Way| {
@@ -992,9 +1093,11 @@ impl<'a> Visit<'a> {
         state.shows_way();
         let is_there = state.is_there;
         state.when.somebody_is_there(is_there, Instant::now());
-        let way = state.way.clone();
+        let written = state.writes_way();
         drop(state);
-        self.writes(WAY, &way);
+        if let Err(why) = written {
+            self.service.inside().problem = disk::why(&why);
+        }
         if is_other {
             // Another way can call everything otherwise. Whether it is the same account says the next list, and until then nothing is known but
             // that the owner has said yes to it.
@@ -1037,6 +1140,11 @@ impl<'a> Visit<'a> {
         self.known = Known::default();
         self.kept.clear();
         self.waits = None;
+        // Before the files go, or somebody could write one of them anew.
+        if let Some(mut state) = self.state() {
+            state.way = Way::default();
+            state.asking = Asking::default();
+        }
         for name in [WAY, KNOWN] {
             if let Err(why) = self.service.disk.remove(name) {
                 tracing::warn!("\"{name}\" stays on the disk: {why}");
@@ -1046,7 +1154,6 @@ impl<'a> Visit<'a> {
         }
         self.written = None;
         if let Some(mut state) = self.state() {
-            state.way = Way::default();
             state.has_begun = false;
             state.looks = false;
             state.device = None;
@@ -1233,7 +1340,12 @@ impl<'a> Visit<'a> {
             let is_other =
                 last != state.shown.now.standing() || state.shown.now.standing() != before;
             let was_awaited = state.looks;
-            let again = std::mem::take(&mut state.looks_again) && trouble.is_none();
+            let again = std::mem::take(&mut state.looks_again)
+                && (trouble.is_none() || state.asking.is_awaited());
+            if !again {
+                state.asking.has_looked(trouble.is_none());
+            }
+            state.has_looked = true;
             state.looks &= is_answered || again;
             state.is_decided(Ok(()));
             // Those in between without news are nobody's business.
@@ -1327,7 +1439,6 @@ fn rests(now: &Now) -> bool {
 
 struct Assists<'a> {
     service: &'a Service,
-    own: Arc<Own>,
     turn: u64,
 }
 
@@ -1356,7 +1467,9 @@ impl Helps for Assists<'_> {
         let mut state = self.state()?;
         let sign_in = state.way.sign_in.clone()?;
         if sign_in.app.is_some() {
-            return state.asking.takes().then_some(sign_in);
+            let may = state.asking.takes(self.service.one_password.now());
+            state.writes_asked();
+            return may.then_some(sign_in);
         }
         // The password isn't kept, or 1Password doesn't take it any more.
         let has_word = !sign_in.password.is_empty() || sign_in.token.is_some();
@@ -1367,7 +1480,8 @@ impl Helps for Assists<'_> {
         let Some(mut state) = self.state() else {
             return;
         };
-        state.asking.ends(None);
+        state.asking.ends(None, self.service.one_password.now());
+        state.writes_asked();
         state.device = Some(device.clone()).filter(|device| !device.is_empty());
         if state.shown.now == Now::Trouble(Trouble::App(AtApp::WaitsForClick)) {
             state.shown.now = match state.has_begun {
@@ -1383,18 +1497,15 @@ impl Helps for Assists<'_> {
         }
         // At once. Without it, the next sign-in would look like another computer and ask for the second factor.
         sign_in.device = Some(device);
-        let way = state.way.clone();
-        drop(state);
-        let mut text = Zeroizing::new(Vec::with_capacity(16 * 1024));
-        let written = serde_json::to_writer(&mut *text, &way).map_err(io::Error::from);
-        if let Err(why) = written.and_then(|()| self.own.write(WAY, &text)) {
-            tracing::warn!("\"{WAY}\" can't be written: {why}");
-        }
+        let _ = state.writes_way();
     }
 
     fn is_not_in(&mut self, why: &Trouble) {
         if let Some(mut state) = self.state() {
-            state.asking.ends(Some(why));
+            state
+                .asking
+                .ends(Some(why), self.service.one_password.now());
+            state.writes_asked();
         }
     }
 
@@ -1409,16 +1520,25 @@ impl Helps for Assists<'_> {
     fn connect(&mut self) -> Result<OwnedFd, Trouble> {
         let not_yet = Trouble::App(AtApp::NotYet);
         let link = self.state().and_then(|state| state.link.clone());
-        link.ok_or(not_yet)?.connect(|peer| {
+        let app = link.ok_or(not_yet)?.connect(|peer| {
             // The guard looks at whoever listens there, before a word is said.
             let who = self.service.guard.who(&peer.process());
             let is_app = &self.service.one_password.is_app;
             let is_app = *is_app.lock().unwrap_or_else(PoisonError::into_inner);
             is_app(&who.ok_or("Another program")?)
-        })
+        })?;
+        if let Some(mut state) = self.state() {
+            state.asking.is_at_app();
+        }
+        Ok(app)
     }
 
     fn waits_for_click(&mut self) {
+        if let Some(mut state) = self.state() {
+            // Now, because the computer can be off before somebody clicks.
+            state.asking.comes_up(self.service.one_password.now());
+            state.writes_asked();
+        }
         self.shows(Now::Trouble(Trouble::App(AtApp::WaitsForClick)));
     }
 

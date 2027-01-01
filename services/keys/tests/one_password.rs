@@ -7,16 +7,22 @@ mod sync;
 
 use common::*;
 use doma_keys::link::{self, Link};
-use doma_keys::one_password::{AtApp, Changes, Now, Standing, TRIAL, Trouble, Why, Wish};
+use doma_keys::one_password::{
+    AtApp, Changes, Now, OnePassword, Standing, TRIAL, Trouble, Why, Wish,
+};
 use doma_keys::*;
 use doma_keys_service::service::Service;
 use doma_one_password::app::App;
 use doma_one_password::app::fake::{Click, MadeUp, OWN, What};
+use jiff::SignedDuration;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sync::*;
+
+/// 1Password has to be asked, and waits for a click.
+const RAN_OUT: Now = Now::Trouble(Trouble::App(AtApp::RanOut));
 
 /// A computer with Doma Keys, and 1Password beside it.
 struct Computer {
@@ -51,6 +57,29 @@ impl Computer {
         sign_in(&service, "amber");
         self.links(&service);
         (service, feed)
+    }
+
+    /// Only the service, with what systemd has kept for it, or without that after another start of the computer. So many hours have passed.
+    fn starts_again(&mut self, is_computer: bool, hours: i64) -> (Arc<Service>, Arc<Feed>) {
+        let service = match is_computer {
+            true => self.pc.restarts(),
+            false => self.pc.service(),
+        };
+        service.one_password.takes_for_app(|_| Ok(()));
+        service
+            .one_password
+            .is_ahead(SignedDuration::from_hours(hours));
+        begins(&service, &self.place);
+        let feed = core(&service).watch();
+        if is_computer {
+            sign_in(&service, "amber");
+        }
+        self.links(&service);
+        (service, feed)
+    }
+
+    fn asked(&self) -> usize {
+        self.app.world().asked
     }
 
     fn links(&self, service: &Arc<Service>) {
@@ -306,17 +335,20 @@ fn a_locked_screen_hangs_up_and_the_next_opening_goes_on() {
     pc.app.world().happens.clear();
 
     service.unlock(doma_keys_service::service::Typer::Window, b"amber");
-    until(&service, &feed, "unlocked", |now| {
-        now.now == Now::Same && now.last.is_some()
-    });
+    until(&service, &feed, "unlocked", |now| now.now == RAN_OUT);
+    assert_eq!(pc.asked(), asked, "nobody is asked after a lock");
+    assert_eq!(looks(&service, &feed).now, Now::Same);
     assert_eq!(password(&service, "Shop"), "one");
-    assert!(pc.app.world().asked <= asked + 2, "once for each opening");
+    assert_eq!(pc.asked(), asked + 1);
 
-    // Another start of the computer. The desktop comes later than the password.
+    // Another start of the computer on the next day. The desktop comes later than the password.
     service.lock();
     drop(service);
     let service = pc.pc.restarts();
     service.one_password.takes_for_app(|_| Ok(()));
+    service
+        .one_password
+        .is_ahead(SignedDuration::from_hours(25));
     begins(&service, &pc.place);
     let feed = core(&service).watch();
     sign_in(&service, "amber");
@@ -852,4 +884,165 @@ fn a_click_into_a_field_gets_what_has_changed_a_moment_ago() {
         assert!(begun.elapsed() < Duration::from_secs(10), "it never comes");
         waits_for(&feed, |event| *event == Event::Changed);
     }
+}
+
+/// And not only as it opens.
+fn is_same(now: &OnePassword) -> bool {
+    now.now == Now::Same && now.last.is_some()
+}
+
+fn unlocks(service: &Arc<Service>) {
+    let state = service.unlock(doma_keys_service::service::Typer::Screen, b"amber");
+    assert_eq!(state, State::Open);
+}
+
+/// Locks for days, restarts of the service and new sign-ins: only the last ones ask, and each day once.
+#[test]
+fn only_a_sign_in_to_the_computer_lets_1password_ask_by_itself() {
+    let mut pc = Computer::new("pc", app("service-asks"));
+    let (service, feed) = pc.starts();
+    turns_on(&service, &feed);
+    assert_eq!(pc.asked(), 1);
+    let shop = pc
+        .app
+        .world()
+        .login("Shop", "https://shop.example", "sam", "one");
+    looks(&service, &feed);
+
+    for hours in [1, 2, 30, 31, 100] {
+        service
+            .one_password
+            .is_ahead(SignedDuration::from_hours(hours));
+        service.lock();
+        unlocks(&service);
+        until(&service, &feed, "unlocked", |now| now.now == RAN_OUT);
+        // A quiet line, and no balloon.
+        assert_eq!(service.status().one_password, Standing::Waits);
+        service.one_password.somebody_is_there(false);
+        service.one_password.somebody_is_there(true);
+    }
+    // What changes meanwhile waits on both sides, and everything can be used.
+    pc.app.world().set(&shop, "password", "two");
+    put_in(&service, login_at("Mine", "x"));
+    assert_eq!(password(&service, "Shop"), "one");
+    assert_eq!((state(&service).now, state(&service).waits), (RAN_OUT, 1));
+
+    // An update: systemd has kept what was open.
+    let (service, feed) = pc.starts_again(false, 200);
+    until(&service, &feed, "another service", |now| now.now == RAN_OUT);
+    assert_eq!(pc.asked(), 1);
+
+    service.lock();
+    let (service, feed) = pc.starts_again(true, 201);
+    until(&service, &feed, "a sign-in", is_same);
+    assert_eq!(pc.asked(), 2);
+    assert_eq!(password(&service, "Shop"), "two");
+    assert_eq!(pc.app.world().things.len(), 2);
+
+    // On the same day, and with a clock that was set back by a week.
+    service.lock();
+    for hours in [210, 42, 43] {
+        let (service, feed) = pc.starts_again(true, hours);
+        until(&service, &feed, "the same day", |now| now.now == RAN_OUT);
+        service.lock();
+    }
+    assert_eq!(pc.asked(), 2);
+    let (service, feed) = pc.starts_again(true, 67);
+    until(&service, &feed, "a day later", is_same);
+    assert_eq!(pc.asked(), 3);
+}
+
+#[test]
+fn a_field_where_nothing_fits_asks_once_for_each_unlock_and_not_after_a_no() {
+    let pc = Computer::new("pc", app("service-asks-field"));
+    let (service, feed) = pc.starts();
+    turns_on(&service, &feed);
+    let locks = || {
+        service.lock();
+        unlocks(&service);
+        until(&service, &feed, "unlocked", |now| now.now == RAN_OUT);
+    };
+    locks();
+    // Something fits.
+    let choice = doma_keys::firefox::Choice::of(doma_keys::firefox::What::Login, "sam");
+    let place = doma_keys::firefox::Place::Pointer;
+    core(&service).offer(doma_keys::firefox::Offer::new(
+        place,
+        0,
+        "shop.example",
+        vec![choice],
+    ));
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(pc.asked(), 1);
+
+    pc.app
+        .world()
+        .login("New", "https://new.example", "sam", "from the phone");
+    assert!(Core::looks_elsewhere(&*service, "new.example"));
+    assert_eq!(service.status().one_password, Standing::Looks);
+    until(&service, &feed, "a field", |now| now.now == Now::Same);
+    assert_eq!((pc.asked(), called(&service, "New").len()), (2, 1));
+    // 1Password locks, and the owner has said yes once already.
+    pc.app.world().happens.push(("VaultsList", What::Locks));
+    std::thread::sleep(Duration::from_secs(3));
+    Core::looks_elsewhere(&*service, "other.example");
+    until(&service, &feed, "locked", |now| now.now == RAN_OUT);
+    assert!(!Core::looks_elsewhere(&*service, "other.example"));
+    assert_eq!(pc.asked(), 2);
+
+    locks();
+    pc.app.world().click = Click::No;
+    assert!(Core::looks_elsewhere(&*service, "other.example"));
+    let no = Now::Trouble(Trouble::App(AtApp::SaidNo));
+    until(&service, &feed, "no", |now| now.now == no);
+    service.lock();
+    unlocks(&service);
+    until(&service, &feed, "still no", |now| now.now == no);
+    assert!(!Core::looks_elsewhere(&*service, "other.example"));
+    assert_eq!(pc.asked(), 3);
+    pc.app.world().click = Click::Yes;
+    assert_eq!(looks(&service, &feed).now, Now::Same);
+    assert_eq!(pc.asked(), 4);
+}
+
+/// Here, only the owner can say how it goes on. They hear of that once, and not with each unlock or each service.
+#[test]
+fn a_balloon_doesnt_take_over_what_1password_did() {
+    let mut pc = Computer::new("pc", app("service-asks-balloon"));
+    pc.pc.times.desk = Duration::from_secs(60);
+    let (service, feed) = pc.starts();
+    turns_on(&service, &feed);
+    let waits = |feed: &Feed| {
+        let mut balloons = 0;
+        // Everything was sent before this.
+        while let Some(event) = feed.next() {
+            match event {
+                Event::Status(status) if status.one_password == Standing::WantsYou => balloons += 1,
+                Event::Look => break,
+                _ => {}
+            }
+        }
+        balloons
+    };
+    let desk = core(&service).desk(Vec::new());
+    pc.app.world().account = "Somebody".into();
+    service.lock();
+    unlocks(&service);
+    let nobody = Now::Trouble(Trouble::App(AtApp::NoSuchAccount));
+    until(&service, &feed, "unlocked", |now| now.now == RAN_OUT);
+    assert_eq!(looks(&service, &feed).now, nobody);
+    for _ in 0..3 {
+        service.lock();
+        unlocks(&service);
+        until(&service, &feed, "unlocked", |now| now.now == nobody);
+    }
+    desk.send(Event::Look);
+    assert_eq!(waits(&desk), 1);
+
+    let (service, feed) = pc.starts_again(false, 2);
+    let desk = core(&service).desk(Vec::new());
+    until(&service, &feed, "another service", |now| now.now == RAN_OUT);
+    assert_eq!(looks(&service, &feed).now, nobody);
+    desk.send(Event::Look);
+    assert_eq!(waits(&desk), 0);
 }
