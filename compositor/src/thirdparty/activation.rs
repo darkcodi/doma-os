@@ -133,6 +133,8 @@ impl XdgActivationHandler for State {
         };
         if counts {
             self.thirdparty.activation.state.remove_token(&token);
+            // A click on a tray icon gave the taskbar the keyboard. The app needs it back.
+            self.leave_taskbar();
             self.activate_window(window);
         } else {
             self.windows.wm.want_attention(window);

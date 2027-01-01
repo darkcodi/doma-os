@@ -15,7 +15,7 @@ use std::{
 
 use common::{
     app::{App, Notes, Seen},
-    part::{Layer, Part, Spot},
+    part::{Anchor, Layer, Part, Spot},
     *,
 };
 use doma_compositor::{
@@ -444,6 +444,57 @@ fn a_window_comes_to_the_front_only_with_a_token_from_somebody_in_use() {
     activation.activate(given, browser.surface("Browser"));
     browser.roundtrip();
     assert!(is_active(&session, "Browser"));
+}
+
+#[test]
+fn the_taskbars_token_brings_a_minimized_app_back_to_the_front() {
+    let session = Session::start("800x600");
+    let mut bar = Part::connect(&session.shell_socket());
+    bar.layer(
+        "taskbar",
+        Spot::new(Layer::Top, (100, 50))
+            .at(Anchor::Bottom | Anchor::Right)
+            .with_keys(),
+        GREEN,
+    );
+    let mut chat = session.app();
+    let mut editor = session.app();
+    chat.window("Chat", (200, 200), BLUE);
+    let id = session.window("Chat");
+    editor.window("Editor", (200, 200), RED);
+    let activation: XdgActivationV1 = chat.bind();
+    for with_serial in [true, false] {
+        session.call(move |state| state.minimize_window(id));
+        bar.roundtrip();
+        bar.take();
+        session.click(750.0, 590.0);
+        bar.until("the click reaches the tray", |app| {
+            app.saw(&Seen::Button(LEFT, false))
+        });
+        assert!(bar.saw(&Seen::KeyboardEnter("taskbar".into())));
+
+        // The app's own request can light its button, but must not take the keyboard.
+        activation.activate(token(&mut chat, None), chat.surface("Chat"));
+        chat.roundtrip();
+        assert!(is_active(&session, "Editor"));
+        assert!(is_marked(&session, "Chat"));
+        assert!(session.call(move |state| state.windows.wm.info(id).unwrap().minimized));
+        bar.roundtrip();
+        assert!(!bar.saw(&Seen::KeyboardLeave("taskbar".into())));
+
+        // The taskbar can pass on the click even without a serial.
+        let serial = with_serial.then_some(bar.notes.press);
+        chat.take();
+        activation.activate(token(&mut bar, serial), chat.surface("Chat"));
+        chat.roundtrip();
+        assert!(is_active(&session, "Chat"));
+        assert!(!is_marked(&session, "Chat"));
+        assert!(!session.call(move |state| state.windows.wm.info(id).unwrap().minimized));
+        session.tap(keys::A);
+        chat.roundtrip();
+        assert!(chat.saw(&Seen::KeyboardEnter("Chat".into())));
+        assert!(chat.saw(&Seen::Key(keys::A, true)));
+    }
 }
 
 #[test]
