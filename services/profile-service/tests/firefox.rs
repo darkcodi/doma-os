@@ -449,8 +449,8 @@ async fn no_answer_is_no_no_and_it_is_asked_again_after_the_next_sign_in() {
     slow.next().await;
     slow.says("yes");
     let firefox = tried.firefox();
-    let is_there = |_: &Status| firefox.has("permissions.sqlite");
-    tried.computer.status_until(is_there).await;
+    let is_there = || firefox.has("permissions.sqlite");
+    tried.sees(is_there).await;
     assert_eq!(
         (slow.asked.lock().unwrap().len(), tried.profile()),
         (2, text)
