@@ -17,26 +17,27 @@ pub struct Row {
     pub place: Place,
 }
 
-// The control IDs, including the signs that only appear on some computers.
+// The six signs at the top of Tray Icons, then those that only appear sometimes
+// or on certain computers, in their order on the taskbar.
 // These names stay put when the text of a sign changes, e.g. "3 unread".
 const SYSTEM: &[(&str, &str, &str)] = &[
+    ("tray.builds", "Build server", "tray-build-level"),
+    ("tray.awake", "Stay awake", "tray-awake"),
+    ("tray.wifi", "Wi-Fi", "tray-wifi-3"),
+    ("tray.bluetooth", "Bluetooth", "tray-bluetooth"),
+    ("tray.volume", "Volume", "tray-volume-3"),
+    ("taskbar.missed", "Notification Center", "notifications"),
     ("tray.sharing", "Screen sharing", "tray-screen"),
     ("taskbar.changes", "Your changes", "tray-changes"),
     ("tray.printer", "Printing", "print"),
-    ("tray.builds", "Build server", "tray-build-level"),
     ("tray.layout", "Keyboard layout", "keyboard"),
-    ("tray.awake", "Stay awake", "tray-awake"),
-    ("tray.wifi", "Wi-Fi", "tray-wifi-3"),
     ("tray.tailscale", "Tailscale", "tray-tailscale"),
-    ("tray.bluetooth", "Bluetooth", "tray-bluetooth"),
-    ("tray.volume", "Volume", "tray-volume-3"),
     (
         "tray.night-light",
         "Brightness and night light",
         "tray-sun-3",
     ),
     ("tray.battery", "Battery", "tray-battery-high"),
-    ("taskbar.missed", "Notification Center", "notifications"),
 ];
 
 fn look(icon: &str) -> Picture {
@@ -137,4 +138,48 @@ pub async fn apps(bus: &zbus::Connection) -> zbus::Result<Vec<Row>> {
             })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn inactive_apps_are_restorable_and_never_replace_system_icons() {
+        let setup: Setup = serde_json::from_value(json!({
+            "schema": 1, "name": "x", "build": "1.0",
+            "tray-icons": { "app.tray.sharing": "hidden", "tray.sharing": "arrow", "app.TelegramDesktop": "hidden" }
+        })).unwrap();
+        let app = Row {
+            key: "app.tray.sharing".into(),
+            name: "Sharing tools".into(),
+            picture: look("app"),
+            place: Place::Tray,
+        };
+        let mut rows = inventory(&setup, &[app]);
+        assert_eq!(rows.len(), SYSTEM.len() + 2);
+        assert_eq!(rows[0].place, Place::Hidden);
+        assert_eq!(rows[1].name, "Telegram");
+        assert_eq!(rows[1].picture, look("telegram"));
+        let sharing = rows.iter().find(|row| row.key == "tray.sharing").unwrap();
+        assert_eq!(sharing.place, Place::Arrow);
+        assert!(changes(&setup, &rows).is_empty());
+        rows[0].place = Place::Arrow;
+        rows[1].place = Place::Tray;
+        assert_eq!(
+            changes(&setup, &rows),
+            [
+                Change::Set {
+                    key: "tray-icons.app.tray.sharing".into(),
+                    value: json!("arrow"),
+                    computers: Computers::All
+                },
+                Change::Unset {
+                    key: "tray-icons.app.TelegramDesktop".into(),
+                    computers: Computers::All
+                },
+            ]
+        );
+    }
 }
