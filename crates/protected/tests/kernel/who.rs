@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use doma_protected::{Doubt, Hook, Protection, Reach, running_for};
+use doma_protected::{AllowedBy, Doubt, Hook, Protection, Reach, running_for};
 
 use crate::common::{AMBER, Home, SECRET, drives, program};
 
@@ -96,6 +96,7 @@ fn only_the_right_program() {
     }
     protection.allow(Path::new(REAL), 1, None, true).unwrap();
     let mut refusals = protection.refusals().unwrap();
+    let mut accesses = protection.accesses().unwrap();
     println!();
     // Of the last file that was refused.
     let doubt = std::cell::Cell::new(Doubt::None);
@@ -120,6 +121,13 @@ fn only_the_right_program() {
         look("the right one", &mut command(REAL, "plain", &file)),
         (SECRET.into(), vec![])
     );
+    let allowed = accesses.read();
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0].by, AllowedBy::Program);
+    assert_eq!(allowed[0].note.what, Hook::Open);
+    assert_eq!(allowed[0].note.program, Path::new(REAL));
+    assert_eq!(allowed[0].note.file, file);
+    assert_eq!(accesses.missed().unwrap(), 0);
     let refused = |(said, notes): (String, Vec<Hook>)| {
         assert!(!said.contains(SECRET));
         assert!(notes.contains(&Hook::Open), "{notes:?}");
@@ -128,6 +136,7 @@ fn only_the_right_program() {
         "the same program in another file",
         &mut command(OTHER, "plain", &file),
     ));
+    assert!(accesses.read().is_empty());
     assert_eq!(doubt.get(), Doubt::None);
     let places = [&*home.beside, Path::new(REAL), Path::new(OTHER)];
     refused(look(
@@ -390,8 +399,14 @@ fn a_process_and_everything_that_it_starts() {
     protection
         .allow_process(process, 1, Some(soon), Reach::Family)
         .unwrap();
+    let mut accesses = protection.accesses().unwrap();
     assert_eq!([first.reads(&file), second.reads(&file)], [true, false]);
     assert!(!first.reads(&other));
+    let allowed = accesses.read();
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0].by, AllowedBy::Process);
+    assert_eq!(allowed[0].note.file, file);
+    assert!(allowed[0].note.processes.contains(process));
     std::thread::sleep(soon.saturating_sub(running_for()));
     assert!(!first.reads(&file));
     protection

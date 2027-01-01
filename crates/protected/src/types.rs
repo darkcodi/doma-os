@@ -27,6 +27,50 @@ fn missing(what: impl std::fmt::Display) -> io::Error {
 }
 
 impl Types {
+    /// Enough layout information to assemble the programs in a test sandbox without /sys.
+    #[cfg(test)]
+    pub fn example() -> Self {
+        let mut names = vec![0];
+        let mut name = |field: &str| {
+            let at = names.len() as u32;
+            names.extend(field.bytes().chain([0]));
+            at
+        };
+        let mut types = vec![];
+        for fields in [
+            "file f_inode f_path",
+            "inode i_mode",
+            "path dentry",
+            "dentry d_name d_inode d_parent",
+            "qstr name len",
+            "task_struct cred mm pid tgid group_leader real_parent comm start_boottime ptrace thread_info seccomp",
+            "cred uid euid suid user_ns",
+            "user_namespace level",
+            "mm_struct exe_file",
+            "unix_sock path",
+            "linux_binprm file",
+            "thread_info status",
+            "pt_regs orig_ax",
+            "seccomp mode",
+        ] {
+            let mut fields = fields.split_whitespace();
+            let structure = name(fields.next().unwrap());
+            types.extend([structure, (4 << 24) | fields.clone().count() as u32, 128]);
+            for (index, field) in fields.enumerate() {
+                types.extend([name(field), 0, index as u32 * 64]);
+            }
+        }
+        let size = types.len() as u32 * 4;
+        let header = [0x1_eb9f, 24, 0, size, size, names.len() as u32];
+        let mut bytes: Vec<u8> = header
+            .into_iter()
+            .chain(types)
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        bytes.extend(names);
+        Self::from_bytes(bytes).unwrap()
+    }
+
     pub fn read(file: &Path) -> io::Result<Types> {
         let bytes = fs::read(file)?;
         Types::from_bytes(bytes).ok_or_else(|| missing("readable list of its types"))

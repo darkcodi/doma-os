@@ -3,6 +3,80 @@
 use super::{Code, Inspection, Types};
 use std::path::Path;
 
+/// All the real hooks, including the older-kernel variants, with ordinary descriptors in place of BPF maps.
+#[test]
+fn only_protected_operations_can_write_to_the_access_ring() {
+    use super::{Audit, Hook, Silent, Table, Tables, code, silent};
+
+    let example = Types::example();
+    let tables = || Tables {
+        told: Table::example(),
+        protected: Table::example(),
+        open: Table::example(),
+        above: Table::example(),
+        allowed: Table::example(),
+        programs: Table::example(),
+        code: Table::example(),
+        lost: Table::example(),
+        supervisors: Table::example(),
+        refused: Table::example(),
+        audit: Ok(Audit {
+            ring: Table::example(),
+            missed: Table::example(),
+        }),
+    };
+    let check = |types: &Types| {
+        let mut tables = tables();
+        let ring = tables.audit.as_ref().unwrap().ring.number();
+        for enabled in [true, false] {
+            if !enabled {
+                tables.audit = Err(std::io::Error::other("no room for the second ring"));
+            }
+            let uses = |bytes: &[u8], fd: i32| {
+                bytes
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .filter(|op| op[0] == 0x18 && op[4..8] == fd.to_le_bytes())
+                    .count()
+            };
+            for hook in Silent::ALL {
+                let bytes = silent(hook, types, &tables).unwrap();
+                assert_eq!(uses(&bytes, ring), 0);
+            }
+            for hook in Hook::ALL {
+                let variants = [
+                    (false, false),
+                    (hook.may_say_program(), hook == Hook::Control),
+                ];
+                for (says, supervise) in variants {
+                    let bytes = code(hook, says, supervise, types, &tables).unwrap();
+                    let expected = if enabled && hook.is_about_a_file() {
+                        hook.names().len().max(1)
+                    } else {
+                        0
+                    };
+                    assert_eq!(uses(&bytes, ring), expected, "{hook:?}");
+                    assert_eq!(
+                        bytes
+                            .as_chunks::<8>()
+                            .0
+                            .iter()
+                            .filter(|op| op[0] == 0xdb)
+                            .count(),
+                        expected
+                    );
+                    assert!(uses(&bytes, tables.refused.number()) > 0);
+                }
+            }
+        }
+    };
+    check(&example);
+    if let Ok(types) = Types::read(Path::new("/sys/kernel/btf/vmlinux")) {
+        check(&types);
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Task {
     compat: bool,

@@ -45,6 +45,12 @@ fn descriptor(fd: impl AsFd) -> u64 {
 pub struct Table(OwnedFd);
 
 impl Table {
+    /// For generating instructions without asking the kernel to install them.
+    #[cfg(test)]
+    pub fn example() -> Self {
+        Self(std::fs::File::open("/dev/null").unwrap().into())
+    }
+
     pub fn try_clone(&self) -> io::Result<Table> {
         self.0.try_clone().map(Table)
     }

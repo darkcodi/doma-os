@@ -16,6 +16,7 @@
 //! | -96 | A process: when it began, and its number |
 //! | -152 | A name with its thing: the key of [`Tables::open`] |
 //! | -160 | What the hook got |
+//! | -168, -192 | For each of up to two names, the reason it was allowed, the thing and the doubt (three words) |
 
 use std::io;
 
@@ -23,7 +24,9 @@ use crate::Thing;
 use crate::code::Call::{self, *};
 use crate::code::{Code, If, Register};
 use crate::load::Table;
-use crate::refusals::{CHAIN, DOUBT, FILE, FILE_ROOM, PROCESS, PROCESSES, PROGRAM, SIZE};
+use crate::refusals::{
+    ACCESS_SIZE, AllowedBy, Audit, CHAIN, DOUBT, FILE, FILE_ROOM, PROCESS, PROCESSES, PROGRAM, SIZE,
+};
 use crate::types::Types;
 
 #[cfg(test)]
@@ -478,7 +481,7 @@ impl Writer<'_> {
                 self.code.load(7, 9, place);
                 self.look_above(&self.tables.protected, "", "found")?;
                 self.code.jump("allow");
-                self.decide(hook, "", "allow")?;
+                self.decide(hook, "", "allow", None)?;
             }
             Hook::Connect => {
                 self.code
@@ -490,16 +493,33 @@ impl Writer<'_> {
                 self.code
                     .load(7, 0, place)
                     .jump_if(7, If::Equal, 0, "allow");
+                if self.tables.audit.is_ok() {
+                    self.code.store(10, -64, 7);
+                }
                 self.look_above(&self.tables.protected, "", "found")?;
                 self.code.jump("allow");
-                self.decide(hook, "", "allow")?;
+                self.decide(hook, "", "allow", None)?;
             }
             Hook::LoadCode => self.load_code()?,
             Hook::Control => self.control(supervise)?,
             Hook::StartControlled => self.start_controlled()?,
             _ => {
-                for name in hook.names() {
+                // A link or a rename may cross two protected places. Report neither until both checks have passed.
+                let both = hook.names().len() > 1 && self.tables.audit.is_ok();
+                let names = || {
+                    hook.names()
+                        .iter()
+                        .enumerate()
+                        .map(|(at, &name)| (name, -168 - 24 * at as i16))
+                };
+                for (name, slot) in names() {
                     let (which, next) = (name.to_string(), format!("next to {name}"));
+                    if both {
+                        self.code
+                            .store_number(10, slot, 0)
+                            .store_number(10, slot - 8, 0)
+                            .store_number(10, slot - 16, 0);
+                    }
                     self.code
                         .load(6, 10, -160)
                         .load(7, 6, name * 8)
@@ -510,18 +530,36 @@ impl Writer<'_> {
                     self.look_above(&self.tables.protected, &which, &format!("found{which}"))?;
                     self.code.jump(&next);
                     // A program that may have the one may still not put it in the place of the other.
-                    self.decide(hook, &which, &next)?;
+                    self.decide(hook, &which, &next, both.then_some(slot))?;
                     self.code.here(&next);
+                }
+                if both && let Ok(audit) = &self.tables.audit {
+                    for (name, slot) in names() {
+                        let skip = format!("no access for {name}");
+                        self.code
+                            .load(1, 10, slot)
+                            .jump_if(1, If::Equal, 0, &skip)
+                            .load(8, 10, slot - 8)
+                            .load(2, 10, slot - 16)
+                            .store(10, -80, 2)
+                            .load(6, 10, -160)
+                            .load(7, 6, name * 8)
+                            .store(10, -64, 7)
+                            .call(ThisTask)
+                            .copy(7, 0);
+                        self.note(hook, Some((audit, slot)))?;
+                        self.code.here(&skip);
+                    }
                 }
                 self.code.jump("allow");
             }
         }
         self.code.here("refuse");
-        self.note(hook)?;
+        self.note(hook, None)?;
         self.code.end(-libc::EPERM);
         if matches!(hook, Hook::LoadCode | Hook::StartControlled) {
             self.code.here("lost");
-            self.note(hook)?;
+            self.note(hook, None)?;
         }
         self.code.here("allow").end(0);
         Ok(())
@@ -829,7 +867,7 @@ impl Writer<'_> {
         self.if_in_room(7, "refuse")?;
         self.if_root(7, &over)?;
         self.code.jump_if(9, If::Not, 0, "refuse");
-        self.may(&format!("above{which}"), &over)?;
+        self.may(&format!("above{which}"), &over, &over, &over)?;
         self.code.here(&over).load(7, 10, -64);
         Ok(())
     }
@@ -919,24 +957,49 @@ impl Writer<'_> {
     }
 
     /// May this program have the thing whose entry is in register 0? Goes to `yes` or to `refuse`.
-    fn decide(&mut self, hook: Hook, which: &str, yes: &str) -> io::Result<()> {
+    fn decide(&mut self, hook: Hook, which: &str, yes: &str, later: Option<i16>) -> io::Result<()> {
         self.code.here(&format!("found{which}")).load(8, 0, 0);
         if matches!(hook, Hook::Connect) {
             self.code.load(1, 0, 8).jump_if(1, If::Equal, 0, yes);
         }
         self.unless_open(which, yes)?;
         self.code.call(ThisTask).copy(7, 0).store_number(10, -80, 0);
-        self.may(which, yes)
+        let Ok(audit) = &self.tables.audit else {
+            return self.may(which, yes, yes, yes);
+        };
+        let program = format!("allowed program {which}");
+        let process = format!("allowed process {which}");
+        let record = format!("allowed access {which}");
+        self.may(which, yes, &program, &process)?;
+        let slot = later.unwrap_or(-168);
+        self.code
+            .here(&program)
+            .set(1, AllowedBy::Program as i32)
+            .jump(&record)
+            .here(&process)
+            .set(1, AllowedBy::Process as i32)
+            .here(&record)
+            .store(10, slot, 1);
+        if later.is_some() {
+            self.code
+                .store(10, slot - 8, 8)
+                .load(1, 10, -80)
+                .store(10, slot - 16, 1);
+        } else {
+            self.note(hook, Some((audit, slot)))?;
+        }
+        self.code.jump(yes);
+        Ok(())
     }
 
     /// The same for the task in register 7 and the thing in register 8.
-    fn may(&mut self, which: &str, yes: &str) -> io::Result<()> {
+    fn may(&mut self, which: &str, root: &str, program: &str, process: &str) -> io::Result<()> {
         let (room, others) = (
             format!("{which} in a room"),
             format!("{which} not this program"),
         );
         self.if_in_room(7, &room)?;
-        self.if_root(7, yes)?;
+        self.if_root(7, root)?;
         self.process(7)?;
         let ordinary = format!("{which} has lost nothing");
         self.code
@@ -960,30 +1023,50 @@ impl Writer<'_> {
         self.code
             .load(6, 0, 0)
             .call(TimeSinceStart)
-            .jump_if_both(6, If::More, 0, yes)
+            .jump_if_both(6, If::More, 0, program)
             .jump(&others);
         self.code
             .here(&room)
             .store_number(10, -80, Doubt::Room as i32);
         self.code.here(&others);
-        self.if_family(which, yes)
+        self.if_family(which, process)
     }
 
     /// Notes who it was, for the thing in register 8 and the task in register 7. If there is no room for a note, it goes on without
     /// one.
-    fn note(&mut self, hook: Hook) -> io::Result<()> {
+    fn note(&mut self, hook: Hook, access: Option<(&Audit, i16)>) -> io::Result<()> {
         let field = |name| self.types.field("task_struct", name);
         let (leader, parent) = (field("group_leader")?, field("real_parent")?);
         let (since, process, name) = (field("start_boottime")?, field("tgid")?, field("comm")?);
         let number = Hook::ALL.iter().position(|one| *one == hook).unwrap_or(0);
         // It is written twice for some hooks.
         let full = format!("no room for a note {}", self.code.length());
+        let (ring, size) = match access {
+            Some((audit, _)) => (&audit.ring, ACCESS_SIZE),
+            None => (&self.tables.refused, SIZE),
+        };
         self.code
-            .table(1, &self.tables.refused)
-            .set(2, SIZE as i32)
+            .table(1, ring)
+            .set(2, size as i32)
             .set(3, 0)
-            .call(Reserve)
-            .jump_if(0, If::Equal, 0, &full);
+            .call(Reserve);
+        if let Some((audit, slot)) = access {
+            let reserved = format!("reserved {full}");
+            // A full ring changes no decision. Count the missing records separately from refusals.
+            self.code
+                .jump_if(0, If::Not, 0, &reserved)
+                .store_number(10, -8, 0)
+                .look_up(&audit.missed, -8)
+                .jump_if(0, If::Equal, 0, &full)
+                .set(1, 1)
+                .add_at(0, 1)
+                .jump(&full)
+                .here(&reserved)
+                .load(1, 10, slot)
+                .store(0, SIZE as i16, 1);
+        } else {
+            self.code.jump_if(0, If::Equal, 0, &full);
+        }
         self.code
             .copy(6, 0)
             .store(6, 0, 8)
@@ -1015,7 +1098,7 @@ impl Writer<'_> {
                     .plus(2, file);
                 self.code.set(3, FILE_ROOM as i32).call(PathOf);
             }
-            _ if !hook.names().is_empty() => {
+            _ if !hook.names().is_empty() || (hook == Hook::Connect && access.is_some()) => {
                 let name =
                     self.types.field("dentry", "d_name")? + self.types.field("qstr", "name")?;
                 self.code
@@ -1042,7 +1125,10 @@ impl Writer<'_> {
                 .call(PathOf)
                 .here(&unknown);
         }
-        self.code.copy(1, 6).set(2, 0).call(Submit).here(&full);
+        // The reader of allowed accesses yields after one batch. Wake it also for notes that arrived as it was reading.
+        const FORCE_WAKEUP: i32 = 2;
+        let wake = if access.is_some() { FORCE_WAKEUP } else { 0 };
+        self.code.copy(1, 6).set(2, wake).call(Submit).here(&full);
         Ok(())
     }
 }

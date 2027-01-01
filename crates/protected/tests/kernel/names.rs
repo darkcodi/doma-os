@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::os::fd::AsFd;
 use std::os::unix::fs::chown;
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -109,8 +110,15 @@ fn both_names_of_a_file_count() {
     protection.protect(&home.ssh, 1, false).unwrap();
     protection.protect(&home.beside, 2, false).unwrap();
     protection.allow(&program("opens"), 2, None, false).unwrap();
+    let mut accesses = protection.accesses().unwrap();
     let mine = home.beside.join("mine");
     assert_eq!(opens(AMBER, "create", &mine, &[]).unwrap(), "made");
+    assert!(
+        accesses
+            .read()
+            .iter()
+            .any(|one| one.note.what == Hook::Create)
+    );
     // From the folder that it may open into the other one, and the other way round.
     for (from, to) in [
         (&mine, home.kept.join("id")),
@@ -122,6 +130,16 @@ fn both_names_of_a_file_count() {
         }
     }
     assert_eq!(fs::read_to_string(home.kept.join("id")).unwrap(), SECRET);
+    assert!(accesses.read().is_empty(), "both names must pass first");
+    let next = home.beside.join("next");
+    opens(AMBER, "rename-to", &mine, &[&next]).unwrap();
+    let names = accesses
+        .read()
+        .into_iter()
+        .filter(|one| one.note.what == Hook::Rename)
+        .map(|one| one.note.file)
+        .collect::<Vec<_>>();
+    assert_eq!(names, [Path::new("mine"), Path::new("next")]);
 }
 
 #[test]

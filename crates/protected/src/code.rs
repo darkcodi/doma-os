@@ -135,6 +135,11 @@ impl Code {
         self.add(0x0f, to, other, 0, 0)
     }
 
+    /// Add to the eight bytes at this address, even when other processors do so too.
+    pub fn add_at(&mut self, address: Register, value: Register) -> &mut Code {
+        self.add(0xdb, address, value, 0, 0)
+    }
+
     pub fn divide(&mut self, to: Register, by: i32) -> &mut Code {
         self.add(0x37, to, 0, 0, by)
     }
