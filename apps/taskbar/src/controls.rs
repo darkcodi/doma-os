@@ -11,6 +11,7 @@ use std::sync::Arc;
 /// The hammer, bell and Telegram stay level with the other signs. Their counts grow to the right.
 #[derive(Debug, PartialEq)]
 pub struct NumberedIcon {
+    pub muted: bool,
     pub icon: String,
     pub number: String,
 }
@@ -55,7 +56,7 @@ impl Control for NumberedIcon {
             badge.bottom().into(),
             f64::from(height) / 2.0,
         );
-        let fill = if self.number == "0" {
+        let fill = if self.muted || self.number == "0" {
             Paint::Dark
         } else {
             Paint::Unread

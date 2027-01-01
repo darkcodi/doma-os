@@ -326,6 +326,7 @@ impl Shown<'_> {
         let sizes = &cx.look().size.taskbar;
         let (drawing, width) = match (sign.id, &sign.number) {
             (_, Some(number)) => NumberedIcon {
+                muted: false,
                 icon: sign.icon.clone(),
                 number: number.clone(),
             }
@@ -385,6 +386,7 @@ impl Shown<'_> {
         let (drawing, step) = if let Some(count) = item.telegram_unread() {
             NumberedIcon {
                 icon: "telegram".into(),
+                muted: item.telegram_muted,
                 number: count.to_string(),
             }
             .view(cx)

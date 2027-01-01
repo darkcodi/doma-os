@@ -874,6 +874,48 @@ fn a_shortcut_leads_to_the_taskbar_and_back() {
 }
 
 #[test]
+fn muting_telegram_changes_only_its_badge_even_at_the_same_count() {
+    use doma_look::{Look, Paint};
+    let mut desk = Desk::new();
+    desk.hear(News::Builds(Some(builds(2))));
+    desk.hear(News::Missed(vec![mail(1, "Message", "Hello", true)]));
+    let mut telegram = item(":1.5/a", "telegramdesktop", [0; 4], false);
+    telegram.hint = "Telegram Desktop (153)".into();
+    desk.hear(News::Items(vec![telegram.clone()]));
+    let id = "tray.item.telegramdesktop";
+    let bounds = desk.app.node(id).bounds;
+    let active = desk.app.picture();
+    telegram.telegram_muted = true;
+    desk.hear(News::Items(vec![telegram.clone()]));
+    let muted = desk.app.picture();
+    assert_eq!(bounds, desk.app.node(id).bounds);
+
+    let look = Look::built_in();
+    let red = look.color(Paint::Unread).to_array();
+    let grey = look.color(Paint::Dark).to_array();
+    let white = look.color(Paint::Light).to_array();
+    let mut changed = false;
+    for y in 0..active.height {
+        for x in 0..active.width {
+            let before = active.pixel(x, y);
+            let after = muted.pixel(x, y);
+            if before != after {
+                assert_ne!(before, white, "the digits stay in place");
+                assert!((bounds.x as u32..(bounds.x + bounds.width) as u32).contains(&x));
+                if before == red {
+                    assert_eq!(after, grey);
+                    changed = true;
+                }
+            }
+        }
+    }
+    assert!(changed);
+    telegram.telegram_muted = false;
+    desk.hear(News::Items(vec![telegram]));
+    assert_eq!(desk.app.picture(), active);
+}
+
+#[test]
 fn telegram_keeps_the_plane_level_and_every_digit_visible() {
     use doma_look::{Look, Paint};
     const ID: &str = "tray.item.telegramdesktop";
