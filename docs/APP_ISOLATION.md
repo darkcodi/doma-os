@@ -335,6 +335,7 @@ Doma never runs the repository's commands or the packages' install scripts. Some
 **A double-click on an AppImage, a `.deb` or a `.rpm`** asks first whether to [open it in a VM](#open-in-vm). Doma knows such a file by what is in it, and not by its name. **Open without VM** unpacks it, puts it into the Start menu and opens it in a room.
 
 - **Nothing of it runs outside of its room,** and its install scripts never run.
+- **It opens its own links,** such as `claude://` for Claude, so a browser can lead back to it after a sign-in. An isolated browser that is open already knows that from its next start on. The app gets no files and no addresses that many apps share, such as `https`, `mailto` and `ssh`. This goes for Debian packages, too.
 - **The first one takes a while.** Such apps expect the libraries of a usual Linux, and Doma gets those once. They take 1.5 GB.
 - **Doma keeps a copy of the file,** because its maker can delete it. It is in `~/.local/share/doma/downloads`.
 - **It isn't in your profile,** so another computer doesn't get it.
