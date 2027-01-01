@@ -465,6 +465,12 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
             "Build Monitor layout changed",
         ),
         (
+            old.tray_icons != new.tray_icons,
+            "tray-icons",
+            rank::LOOK,
+            "Where tray icons appear changed",
+        ),
+        (
             old.build_server != new.build_server,
             "build-server",
             rank::NETWORK,

@@ -73,6 +73,7 @@ pub enum News {
     /// Where the owner has put apps in the Start menu.
     Places(Places),
     Pins(Option<Vec<String>>),
+    TrayIcons(BTreeMap<String, tray::Place>),
     PinWindow(u64, bool),
     /// **Properties** in the menu of a window, or **Open in Explorer**.
     AppProperties {
@@ -463,6 +464,7 @@ pub struct Taskbar {
     apps: Catalog,
     places: Places,
     pins: Option<Vec<String>>,
+    tray_icons: BTreeMap<String, tray::Place>,
     pin_edits: pins::Edits,
     known: Known,
     system: System,
@@ -517,6 +519,7 @@ impl Taskbar {
             apps: Catalog::default(),
             places: Places::new(),
             pins: None,
+            tray_icons: BTreeMap::new(),
             pin_edits: pins::Edits::default(),
             known: Known::default(),
             system: System::default(),
@@ -564,6 +567,18 @@ impl Taskbar {
     /// The apps in the Start menu that aren't Doma's own.
     pub fn installed(&self) -> impl Iterator<Item = &apps::App> {
         self.apps.installed()
+    }
+
+    /// Placement never removes a sign or an app from the model. Even hidden ones keep receiving news.
+    pub fn sign_place(&self, sign: &Sign) -> tray::Place {
+        self.tray_icons.get(sign.id).copied().unwrap_or_default()
+    }
+
+    pub fn item_place(&self, item: &Item) -> tray::Place {
+        self.tray_icons
+            .get(&item.preference)
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The signs from left to right: changes, the computer, notifications. That somebody is watching and the icons of other
@@ -934,6 +949,7 @@ impl Taskbar {
             }
             News::LayoutKeys(keys) => self.system.layouts.keys = keys,
             News::Places(places) => self.places = places,
+            News::TrayIcons(icons) => self.tray_icons = icons,
             News::Pins(pins) => {
                 self.pins = pins;
                 self.pin_edits.loaded = true;

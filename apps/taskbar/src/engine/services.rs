@@ -71,6 +71,7 @@ pub async fn follow_profile(bus: Connection, tell: Tell, patience: Duration) {
                             let keys = Keys::of(&setup.keyboard, &setup.shortcuts);
                             tell(News::LayoutKeys(keys));
                             tell(News::Places(setup.start_menu));
+                            tell(News::TrayIcons(setup.tray_icons));
                             tell(News::Pins(setup.taskbar.map(|bar| bar.pins)));
                         }
                         Ok(None) => {}
@@ -142,6 +143,7 @@ fn concerns_us(key: &str) -> bool {
         "shortcut",
         "start-menu",
         "taskbar",
+        "tray-icons",
     ]
     .contains(&section)
 }

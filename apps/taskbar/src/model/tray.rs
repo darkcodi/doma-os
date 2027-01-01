@@ -6,6 +6,7 @@ use doma_bus::types::{PowerNow, StaysAwake};
 pub use doma_platform::backlight::{DARKEST, next_brightness};
 pub use doma_platform::keyboard_light::Light;
 use doma_profile::PowerMode;
+pub use doma_profile::TrayPlace as Place;
 use std::sync::Arc;
 
 /// A live build, with no log or untrusted program arguments in the taskbar.
@@ -274,6 +275,8 @@ pub struct Item {
     pub key: String,
     /// What the app calls it, such as `signal`. Two can have the same.
     pub id: String,
+    /// The key in the profile. Independent of the address and the words on the icon.
+    pub preference: String,
     pub name: String,
     /// More about it, in one or two lines.
     pub hint: String,

@@ -52,6 +52,9 @@ pub struct Setup {
     /// Absent keeps the usual shortcuts. An empty list deliberately removes them all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taskbar: Option<Taskbar>,
+    /// Where each icon goes, independently of which apps are pinned beside Start.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tray_icons: BTreeMap<String, TrayPlace>,
     /// Which app opens files of a kind: `text/plain` and the ID of its desktop file. Doma finds one for the others.
     #[serde(default)]
     pub open_with: BTreeMap<String, String>,
@@ -959,4 +962,14 @@ impl Projection {
 #[serde(deny_unknown_fields)]
 pub struct Taskbar {
     pub pins: Vec<String>,
+}
+
+/// Applies whenever an app or a part of Doma has an icon to show.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrayPlace {
+    #[default]
+    Tray,
+    Arrow,
+    Hidden,
 }

@@ -34,8 +34,8 @@ pub use model::{
     Account, Appearance, Away, AwayOnBattery, Cache, Changes, Disk, Display, FileRule, Fit, Git,
     Hardware, Keep, Kernel, Keys, Minutes, Network, NightLight, Nix, Packages, Percent, Portrait,
     Power, PowerAction, PowerMode, PowerOnBattery, Projection, SCHEMA, Scene, ScreenSaver,
-    Security, Setup, Shortcut, Software, Startup, Storage as Retention, System, Taskbar, Wallpaper,
-    Wifi,
+    Security, Setup, Shortcut, Software, Startup, Storage as Retention, System, Taskbar, TrayPlace,
+    Wallpaper, Wifi,
 };
 pub use needs_system::*;
 pub use origin::*;

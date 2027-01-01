@@ -753,6 +753,14 @@ fn current() -> Schema {
             Live,
             table(vec![needs("pins", ordered_list(text(Format::Line)))]),
         ),
+        system(
+            "tray-icons",
+            Live,
+            Kind::Map {
+                keys: Format::Line,
+                of: Box::new(choice(&["tray", "arrow", "hidden"])),
+            },
+        ),
         // An app by the ID of its desktop file, which is any name that a file can have.
         system(
             "start-menu",

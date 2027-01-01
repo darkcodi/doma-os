@@ -116,6 +116,7 @@ pub async fn follow(
                     }
                     match item.take() {
                         Some(old) => {
+                            new.preference = old.preference;
                             new.menu = old.menu;
                             new.only_menu |= old.only_menu;
                         }
@@ -284,9 +285,21 @@ impl Remote {
         if name.is_empty() {
             name = hint_title.clone();
         }
+        // Chromium numbers its icons. An address or a number changes with every start,
+        // and the title often contains an unread count or the name of a document.
+        let program = if name.is_empty() || counted_id(&id) {
+            self.program().await
+        } else {
+            None
+        };
         if name.is_empty() {
-            name = self.program().await.unwrap_or_else(|| id.clone());
+            name = program.clone().unwrap_or_else(|| id.clone());
         }
+        let preference = if counted_id(&id) {
+            program.as_deref().unwrap_or("Unknown")
+        } else {
+            &id
+        };
         let hint = match (hint_title == name, hint_text.is_empty()) {
             (_, true) if hint_title != name => hint_title,
             (_, true) => String::new(),
@@ -330,6 +343,7 @@ impl Remote {
         let item = Item {
             key: self.address.key(),
             id: control_id(&id, &name),
+            preference: format!("app.{preference}"),
             name,
             hint,
             status,
@@ -511,10 +525,12 @@ fn control_id(id: &str, name: &str) -> String {
             .trim_matches('-')
             .to_lowercase()
     };
-    // Chromium counts its icons, which says nothing.
-    let counted = id.starts_with("chrome_status_icon") || id.chars().all(|c| !c.is_alphabetic());
-    let id = clean(if counted { name } else { id });
+    let id = clean(if counted_id(id) { name } else { id });
     if id.is_empty() { "app".into() } else { id }
+}
+
+fn counted_id(id: &str) -> bool {
+    id.starts_with("chrome_status_icon") || id.chars().all(|c| !c.is_alphabetic())
 }
 
 #[cfg(test)]

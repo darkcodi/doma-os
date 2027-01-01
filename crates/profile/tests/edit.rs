@@ -2934,3 +2934,29 @@ fn taskbar_pins_keep_their_order_and_an_empty_bar_is_different_from_the_default(
     fixture.click(unset("taskbar", Computers::All));
     assert_eq!(read(&fixture), None);
 }
+
+#[test]
+fn tray_icon_choices_survive_reloading_and_leave_quick_launch_alone() {
+    let mut f = Fixture::new(&[("doma.toml", "")]);
+    let before = f.profile.setup(None).unwrap();
+    assert!(before.tray_icons.is_empty());
+    let app = r#"app.org.example.App "2" + Tools"#;
+    f.click(set(
+        &format!("tray-icons.{app}"),
+        json!("hidden"),
+        Computers::All,
+    ));
+    f.click(set("tray-icons.tray.awake", json!("arrow"), Computers::All));
+    let after = f.profile.setup(None).unwrap();
+    assert_eq!(after.taskbar, None);
+    assert_eq!(after.tray_icons[app], TrayPlace::Hidden);
+    assert_eq!(after.tray_icons["tray.awake"], TrayPlace::Arrow);
+    let changes = differences(&before, &after);
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].activation, Activation::Live);
+    assert_eq!(changes[0].key, "tray-icons");
+    f.refused(set("tray-icons.tray.awake", json!("off"), Computers::All));
+    f.click(unset("tray-icons.tray.awake", Computers::All));
+    f.click(unset(&format!("tray-icons.{app}"), Computers::All));
+    assert_eq!(f.profile.setup(None).unwrap(), before);
+}

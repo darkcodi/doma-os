@@ -1141,6 +1141,7 @@ fn item(key: &str, id: &str, status: ItemStatus) -> Item {
     Item {
         key: key.into(),
         id: id.into(),
+        preference: format!("app.{id}"),
         name: id.into(),
         hint: String::new(),
         status,

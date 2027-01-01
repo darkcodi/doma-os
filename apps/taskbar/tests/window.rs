@@ -457,6 +457,7 @@ fn item(key: &str, id: &str, color: [u8; 4], only_menu: bool) -> Item {
     Item {
         key: key.into(),
         id: id.into(),
+        preference: format!("app.{id}"),
         name: id.into(),
         hint: "Two new messages".into(),
         status: ItemStatus::Active,
