@@ -177,7 +177,8 @@ impl One<'_> {
         Ok(self.lock.is_some())
     }
 
-    /// Whether Firefox is as it was when somebody looked at it.
+    /// Whether nobody has written since somebody looked at it. Another [start](lock::start) alone says nothing: a Firefox that waits for the lock makes one
+    /// with each try.
     fn is_as_before(target: &Target, before: &FirefoxNow) -> io::Result<bool> {
         let kinds = Kind::SETTINGS
             .into_iter()
@@ -187,7 +188,7 @@ impl One<'_> {
         let there: BTreeMap<_, _> = there
             .map(|(kind, stamp)| (kind.name().to_owned(), stamp))
             .collect();
-        Ok(there == before.files && lock::start(&target.folder)? == before.start)
+        Ok(there == before.files)
     }
 
     /// Which extensions still have to be fetched for this. One whose file is there already needs nothing.

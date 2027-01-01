@@ -5,7 +5,7 @@ use super::made_up::{self, Process};
 use super::*;
 use crate::firefox::folder::Folder;
 use crate::firefox::follow;
-use crate::firefox::lock::{self, State, take};
+use crate::firefox::lock::{self, State, take, take_if_free};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -19,7 +19,7 @@ fn folder(files: &Files) -> Folder {
 
 fn state(computer: &Computer) -> State {
     let folder = folder(&computer.files());
-    let state = computer.firefox.process.state(&folder, made_up::NAME);
+    let state = computer.firefox.process.state(&folder, made_up::NAME, None);
     state.unwrap()
 }
 
@@ -112,7 +112,14 @@ fn watch(computer: &Arc<Computer>) -> mpsc::UnboundedReceiver<Why> {
         let look = move |why| {
             let (tell, computer) = (tell.clone(), Arc::clone(&computer));
             async move {
-                let look = move || drop(computer.try_look(why).unwrap());
+                let look = move || {
+                    if why == Why::End {
+                        // Since somebody has heard of it, and not only since the look.
+                        let lock = take_if_free(&folder(&computer.files())).unwrap();
+                        assert!(lock.is_none(), "another could be faster");
+                    }
+                    drop(computer.try_look(why).unwrap());
+                };
                 tokio::task::spawn_blocking(look).await.unwrap();
                 let _ = tell.send(why);
             }
@@ -182,6 +189,31 @@ async fn an_end_is_looked_at_once_and_writing_makes_no_other_one() {
     process.ends();
     assert_eq!(next(&mut looks).await, Why::End, "the same watch hears it");
     is_silent(&mut looks).await;
+}
+
+/// Something else has the writer, such as Git. A Firefox that starts meanwhile gets its lock.
+#[tokio::test(start_paused = true)]
+async fn nobody_waits_for_a_look_that_cannot_begin() {
+    let computer = Arc::new(Computer::settled());
+    let files = computer.files();
+    let process = Process::start(&files);
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let (firefox, of) = (Arc::clone(&computer.firefox), Arc::clone(&computer));
+    tokio::spawn(follow(firefox, move |why| {
+        let (tell, of) = (tell.clone(), Arc::clone(&of));
+        async move {
+            let is_free = || take_if_free(&folder(&of.files())).unwrap().is_some();
+            let before = is_free();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            tell.send((why, before, is_free())).unwrap();
+        }
+    }));
+    let first = timeout(DEADLINE, told.recv()).await.unwrap();
+    assert_eq!(first, Some((Why::Asked, false, false)), "it runs");
+    files.quits();
+    process.ends();
+    let second = timeout(DEADLINE, told.recv()).await.unwrap();
+    assert_eq!(second, Some((Why::End, false, true)));
 }
 
 /// It lets go of its lock, and writes once more after that.

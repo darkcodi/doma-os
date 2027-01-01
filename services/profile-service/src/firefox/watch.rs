@@ -9,7 +9,7 @@
 //! Firefox is no end.
 
 use super::folder::Folder;
-use super::lock::{LOCK, QUIET, State, start};
+use super::lock::{AT_MOST, LOCK, QUIET, State, start, take_if_free};
 use super::look::{Firefox, Why};
 use super::who::{Found, Place};
 use crate::error::{Failure, Result};
@@ -19,6 +19,7 @@ use rustix::io::Errno;
 use std::io;
 use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::unix::AsyncFd;
@@ -259,8 +260,9 @@ async fn apart<T: Send + 'static>(
     done.map_err(failed)?
 }
 
-/// Waits until this Firefox has really ended. `None`: it runs, or it was never open. Otherwise its [start].
-async fn end(firefox: &Arc<Firefox>, watch: &Watch) -> Result<Option<u64>> {
+/// Waits until this Firefox has really ended. `None`: it runs, or it was never open. Otherwise its [start]. If that is another one than `last`, Doma has
+/// the lock then, and the next look takes it over.
+async fn end(firefox: &Arc<Firefox>, watch: &Watch, last: Option<u64>) -> Result<Option<u64>> {
     let (Some((_, folder)), Some((name, _))) = (&watch.profile, &watch.aim.profile) else {
         return Ok(None);
     };
@@ -268,8 +270,19 @@ async fn end(firefox: &Arc<Firefox>, watch: &Watch) -> Result<Option<u64>> {
     loop {
         let (folder, name) = (folder.again().map_err(failed)?, name.clone());
         let look = move |firefox: &Firefox| {
-            let state = firefox.process.state(&folder, &name).map_err(failed)?;
-            Ok((state, start(&folder).map_err(failed)?))
+            let start = start(&folder).map_err(failed)?;
+            // Before anything else, because the next Firefox is there after 30 milliseconds. And not for an end that is over, or Doma's own lock
+            // would go on making events.
+            let own = match start == last {
+                true => None,
+                false => take_if_free(&folder).map_err(failed)?,
+            };
+            let state = firefox.process.state(&folder, &name, own.as_ref());
+            let state = state.map_err(failed)?;
+            if state.is_closed() {
+                firefox.hands_over(own);
+            }
+            Ok((state, start))
         };
         let (last, process) = match apart(firefox, look).await? {
             // One that has just begun has no lock for a moment, too.
@@ -302,12 +315,29 @@ pub async fn follow<F: Future<Output = ()>>(
     mut look: impl FnMut(Why) -> F,
 ) -> Result<()> {
     let mut watch = Watch::on(apart(&firefox, Firefox::found).await?)?;
-    // Which end was looked at last, by the start before it.
-    let mut last_end = end(&firefox, &watch).await?;
-    let mut why = Some(Why::Asked);
+    // Which end was looked at last, by the start before it. One from before this has no next Firefox that is about to come.
+    let begun = match &watch.profile {
+        Some((_, folder)) => start(folder).map_err(failed)?,
+        None => None,
+    };
+    let mut last_end = end(&firefox, &watch, begun).await?;
+    let mut why = Some(match last_end {
+        Some(_) if last_end != begun => Why::End,
+        _ => Why::Asked,
+    });
     loop {
         if let Some(why) = why.take() {
-            look(why).await;
+            let mut look = pin!(look(why));
+            tokio::select! {
+                biased;
+                () = &mut look => {}
+                () = sleep(AT_MOST) => {
+                    // Something else keeps the writer busy.
+                    firefox.hands_over(None);
+                    look.await;
+                }
+            }
+            firefox.hands_over(None);
         }
         let found = apart(&firefox, Firefox::found).await?;
         if Aim::at(&found).map_err(failed)? != watch.aim {
@@ -336,7 +366,7 @@ pub async fn follow<F: Future<Output = ()>>(
                 (!apart(&firefox, is_same).await?).then_some(Why::News)
             }
             Heard::Unlocked => {
-                let end = end(&firefox, &watch).await?;
+                let end = end(&firefox, &watch, last_end).await?;
                 let is_new = end.is_some() && end != last_end;
                 last_end = end.or(last_end);
                 is_new.then_some(Why::End)

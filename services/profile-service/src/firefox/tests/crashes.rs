@@ -197,6 +197,31 @@ fn only_the_look_at_an_end_begins_with_the_lock() {
     }
 }
 
+/// Each try of a Firefox that waits for the lock looks like another start.
+#[test]
+fn a_firefox_that_waits_finds_everything() {
+    let computer = Computer::settled();
+    computer.wishes(page(), Some(Value::Number(3)));
+    computer.wishes(Key::MenuBar, Some(Value::Flag(false)));
+    for steps in 0.. {
+        let copy = computer.copy(&format!("waits-{steps}"));
+        // So that it knows which Firefox has ended.
+        copy.try_look(Why::Asked).unwrap();
+        let density = Key::preference("browser.uidensity");
+        copy.wishes(density, Some(Value::Number(2)));
+        copy.wishes(Key::MenuBar, None);
+        let lock = copy.files().path(".parentlock");
+        cuts::meanwhile(steps, move || drop(fs::File::create(lock).unwrap()));
+        let looked = copy.try_look(Why::End).unwrap();
+        if cuts::never_came() {
+            break;
+        }
+        assert_eq!(looked.says, [], "after {steps} steps");
+        assert!(copy.files().has_line("browser.uidensity\", 2"));
+        copy.is_even();
+    }
+}
+
 #[test]
 fn a_new_firefox_is_there_whole_or_not_at_all() {
     let computer = Computer::new();

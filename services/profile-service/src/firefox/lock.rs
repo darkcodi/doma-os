@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub(super) const LOCK: &str = ".parentlock";
 
 /// Doma never has it for longer. A second Firefox gives up after 5 seconds, and says that the first one doesn't answer.
-const AT_MOST: Duration = Duration::from_secs(1);
+pub(super) const AT_MOST: Duration = Duration::from_secs(1);
 
 /// If nobody knows which process it was, everything has to be as old as this.
 pub(super) const QUIET: Duration = Duration::from_secs(2);
@@ -64,9 +64,15 @@ struct Runs {
 pub struct Lock {
     _file: File,
     since: Instant,
+    /// Which folder it is in.
+    folder: (u64, u64),
 }
 
 impl Lock {
+    pub fn is_in(&self, folder: (u64, u64)) -> bool {
+        self.folder == folder
+    }
+
     /// Somebody may be waiting for it by now.
     pub fn is_old(&self) -> bool {
         self.since.elapsed() >= AT_MOST
@@ -106,6 +112,14 @@ fn holder(folder: &Folder) -> io::Result<Holder> {
     })
 }
 
+/// The same as [`take`], and no event if somebody has it.
+pub fn take_if_free(folder: &Folder) -> io::Result<Option<Lock>> {
+    match holder(folder)? {
+        Holder::Nobody => take(folder),
+        Holder::Somebody(_) => Ok(None),
+    }
+}
+
 /// `None`: Firefox has it.
 pub fn take(folder: &Folder) -> io::Result<Option<Lock>> {
     let (file, is_new) = folder.open_to_lock(LOCK)?;
@@ -123,6 +137,7 @@ pub fn take(folder: &Folder) -> io::Result<Option<Lock>> {
     Ok(Some(Lock {
         _file: file,
         since: Instant::now(),
+        folder: folder.id()?,
     }))
 }
 
@@ -168,7 +183,9 @@ fn is_fresh(folder: &Folder) -> io::Result<bool> {
 
 impl Process {
     /// `name` is that of the folder. Call this while Firefox runs, too: only then its process is known at the end.
-    pub fn state(&self, folder: &Folder, name: &str) -> io::Result<State> {
+    ///
+    /// `own`: if Doma has the lock already. That looks like a Firefox otherwise.
+    pub fn state(&self, folder: &Folder, name: &str, own: Option<&Lock>) -> io::Result<State> {
         let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if known.folder != name {
             *known = Known {
@@ -176,7 +193,9 @@ impl Process {
                 ..Known::default()
             };
         }
-        if let Holder::Somebody(number) = holder(folder)? {
+        if own.is_none()
+            && let Holder::Somebody(number) = holder(folder)?
+        {
             let start = start(folder)?;
             let is_same = |runs: &Runs| (runs.number, runs.start) == (number, start);
             if !known.runs.as_ref().is_some_and(is_same) {

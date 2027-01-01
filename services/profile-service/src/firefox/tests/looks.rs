@@ -543,17 +543,28 @@ fn a_visit_brings_an_earlier_version_and_a_return_brings_today_back() {
 #[test]
 fn a_new_firefox_begins_with_everything() {
     let mut computer = Computer::new();
-    assert!(!computer.place().join("profiles.ini").exists());
-    computer.is_visit = false;
+    let has_one = |computer: &Computer| computer.place().join("profiles.ini").exists();
     computer.look();
-    assert!(
-        !computer.place().join("profiles.ini").exists(),
-        "nobody has chosen anything"
+    assert!(!has_one(&computer), "nobody has chosen anything");
+    computer.writes(
+        SETTINGS,
+        "[firefox-settings]\n\"browser.startup.page\" = 3\n[firefox-window]\nzoom = 125\n\
+         [container.6]\nname = \"Work\"\ncolor = \"purple\"\nicon = \"briefcase\"\n",
     );
-    computer.wishes(page(), Some(Value::Number(3)));
-    computer.wishes_bookmarks(&toolbar(&["doma"]));
+    computer.writes(
+        BOOKMARKS,
+        "[folders]\ntoolbar = [{ name = \"doma\", url = \"https://doma.example/\" }, { folder = \"More\" }]\n\
+         \"toolbar/More\" = [{ name = \"Rust\", url = \"https://www.rust-lang.org/\", tags = [\"dev\"], keyword = \"r\" }]\n",
+    );
     let folder = Root::open(&computer.profile_folder()).unwrap();
     computer.firefox.trusts(&folder).unwrap();
+    computer.is_visit = true;
+    computer.look();
+    assert!(
+        !has_one(&computer),
+        "it would begin with an earlier version"
+    );
+    computer.is_visit = false;
     let looked = computer.look();
     assert_eq!((looked.changed, looked.question), (Which::default(), None));
     let list = fs::read_to_string(computer.place().join("profiles.ini")).unwrap();
@@ -570,6 +581,7 @@ fn a_new_firefox_begins_with_everything() {
     let memory = computer.memory();
     assert_eq!(memory.seen.len(), 1);
     assert!(memory.seen[&name].step.is_none());
+    assert!(!own.has(".parentlock"), "it was all written at once");
     computer.look();
     computer.is_quiet();
     // A wish from before its first start gets in as well.

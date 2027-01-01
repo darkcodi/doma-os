@@ -40,6 +40,8 @@ pub struct Firefox {
     pub(super) changed: Notify,
     /// One look at a time. The profile that was looked at last, and which one that is.
     turn: Mutex<Option<(Folder, Chosen)>>,
+    /// From the moment in which somebody hears of an end until the look at it.
+    early: Mutex<Option<Lock>>,
 }
 
 /// Why somebody looks.
@@ -183,7 +185,13 @@ impl Firefox {
             last: Last::default(),
             changed: Notify::new(),
             turn: Mutex::default(),
+            early: Mutex::default(),
         })
+    }
+
+    /// Firefox's lock, for the next look. `None`: it doesn't need it any more, or it takes too long to begin.
+    pub(super) fn hands_over(&self, lock: Option<Lock>) {
+        *locked(&self.early) = lock;
     }
 
     /// Another Firefox may take part than before: an app has come or gone, or it may do everything now.
@@ -205,10 +213,13 @@ impl Firefox {
 
     fn run(&self, about: &About<'_>, answer: Option<(&Question, Answer)>) -> Result<Looked> {
         let mut turn = locked(&self.turn);
-        // First of all, because every moment counts.
+        // First of all, because every moment counts. Whoever comes first takes it over.
+        let early = locked(&self.early).take().filter(|lock| !lock.is_old());
         let lock = match (about.why, &*turn) {
-            (Why::End, Some((folder, chosen))) => self.lock_at_the_end(folder, &chosen.folder),
-            _ => None,
+            (Why::End, Some((folder, chosen))) => {
+                early.or_else(|| self.lock_at_the_end(folder, &chosen.folder))
+            }
+            _ => early,
         };
         let home = Folder::home(&self.home).map_err(Failure::io(&self.home))?;
         let Some((keeper, memory)) = Keeper::open(&home, &self.places)? else {
@@ -246,7 +257,7 @@ impl Firefox {
 
     /// `None`: it is there again already, or it isn't over yet.
     fn lock_at_the_end(&self, folder: &Folder, name: &str) -> Option<Lock> {
-        let state = self.process.state(folder, name).ok()?;
+        let state = self.process.state(folder, name, None).ok()?;
         match state.is_closed() {
             true => lock::take(folder).ok()?,
             false => None,
@@ -432,11 +443,14 @@ impl One<'_> {
     fn look_at(&mut self, target: &Target) -> Result<Got> {
         let name = &target.chosen.folder;
         let failed = |error: io::Error| Failure::io(name)(error);
+        // Another profile may take part since somebody took it.
+        let id = target.folder.id().map_err(failed)?;
+        self.lock = self.lock.take().filter(|lock| lock.is_in(id));
         // Our own lock looks like that of a Firefox.
         let state = match self.lock {
             Some(_) => State::Closed,
             None => {
-                let state = self.firefox.process.state(&target.folder, name);
+                let state = self.firefox.process.state(&target.folder, name, None);
                 match state {
                     Err(error) if error.kind() == ErrorKind::InvalidData => {
                         return Ok(Got::Alone);
