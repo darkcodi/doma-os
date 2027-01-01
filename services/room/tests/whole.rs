@@ -397,3 +397,124 @@ async fn an_app_with_everything_still_opens_links_through_the_session() {
     );
     assert_eq!(computer.rooms(), [""; 0]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn doma_room_open_forwards_uris_and_activation_token_to_session() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    type OpenedWithToken = Arc<Mutex<Vec<(String, Vec<String>, String)>>>;
+    #[derive(Default)]
+    struct TokenSession(OpenedWithToken);
+    #[zbus::interface(name = "os.doma.Session1")]
+    impl TokenSession {
+        fn open(&self, app: String, files: Vec<String>, token: String) -> u32 {
+            self.0.lock().unwrap().push((app, files, token));
+            1
+        }
+    }
+    let session = TokenSession::default();
+    let opened = session.0.clone();
+    let _bus = zbus::connection::Builder::address(computer.bus.address.as_str())
+        .serve_at("/os/doma/Session", session)
+        .name("os.doma.Session")
+        .build()
+        .await
+        .unwrap();
+
+    let status = tokio::process::Command::new(env!("CARGO_BIN_EXE_doma-room"))
+        .args([
+            "open",
+            "download.debian.0123456789abcdef0123456789abcdef",
+            "claude://auth?code=123",
+        ])
+        .env("DBUS_SESSION_BUS_ADDRESS", &computer.bus.address)
+        .env("XDG_ACTIVATION_TOKEN", "tok-42")
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success(), "{status}");
+
+    let status = tokio::process::Command::new(env!("CARGO_BIN_EXE_doma-room"))
+        .args(["open", "org.example.BusOnly"])
+        .env("DBUS_SESSION_BUS_ADDRESS", &computer.bus.address)
+        .env_remove("XDG_ACTIVATION_TOKEN")
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success(), "{status}");
+
+    let opened = opened.lock().unwrap();
+    assert_eq!(
+        *opened,
+        vec![
+            (
+                "download.debian.0123456789abcdef0123456789abcdef".into(),
+                vec!["claude://auth?code=123".into()],
+                "tok-42".into(),
+            ),
+            ("org.example.BusOnly".into(), Vec::new(), String::new()),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn joining_a_running_download_room_delivers_custom_uri_arguments() {
+    let Some(computer) = Computer::new().await else {
+        return;
+    };
+    let root = computer.runtime().join("fhs-root");
+    let app_dir = computer.home().join("download");
+    std::fs::create_dir_all(root.join("usr/bin")).unwrap();
+    std::fs::create_dir_all(app_dir.join("files/usr/bin")).unwrap();
+    let bash = program("bash");
+    let options = [
+        "--source",
+        "download",
+        "--root",
+        root.to_str().unwrap(),
+        "--app-dir",
+        app_dir.to_str().unwrap(),
+    ];
+    let id = "download.debian.0123456789abcdef0123456789abcdef";
+
+    for everything in [false, true] {
+        computer.said.lock().unwrap().app.everything = everything;
+        let cache = if everything {
+            computer.home().join(".cache")
+        } else {
+            computer.own_home(id).join(".cache")
+        };
+        std::fs::create_dir_all(&cache).unwrap();
+        let fifo = cache.join("uri.fifo");
+        let _ = std::fs::remove_file(&fifo);
+        let c_fifo = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+
+        // Pure bash builtins + FIFO: no external binaries or sleeps needed in minimal FHS root.
+        let wait_script = "echo ready=1; read -r line < \"$HOME/.cache/uri.fifo\"; echo got=$line";
+        let mut first = computer.run(id, &options, &bash, &["-c", wait_script]);
+        assert_eq!(first.line().await.unwrap(), ("ready".into(), "1".into()));
+
+        let join_script = "printf '%s\\n' \"$1\" > \"$HOME/.cache/uri.fifo\"";
+        let (_, join_code) = computer
+            .run(
+                id,
+                &options,
+                &bash,
+                &["-c", join_script, "app", "claude://callback?code=abc"],
+            )
+            .end()
+            .await;
+        assert_eq!(join_code, 0, "everything={everything}");
+        let (said, first_code) = first.end().await;
+        assert_eq!(first_code, 0, "everything={everything}: {said:?}");
+        assert_eq!(
+            said.get("got").map(String::as_str),
+            Some("claude://callback?code=abc"),
+            "everything={everything}: {said:?}"
+        );
+        let _ = std::fs::remove_file(&fifo);
+        assert_eq!(computer.rooms(), [""; 0]);
+    }
+}

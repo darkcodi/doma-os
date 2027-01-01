@@ -31,6 +31,7 @@ use doma_archives::place::{Halt, Place};
 use rustix::fs::FlockOperation;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -438,7 +439,8 @@ impl Downloads {
             .collect();
         let links = entry::kinds(found.links.as_deref().unwrap_or_default());
         let icon = download.icon.as_deref().map(text).unwrap_or_default();
-        let entry = desktop_file(
+        let entry = entry::download_desktop_file(
+            &download.id,
             &download.title,
             &download.comment,
             &icon,
@@ -457,6 +459,63 @@ impl Downloads {
             &format!("{}.desktop", download.id),
             &entry,
         )?;
+        self.write_mimeinfo_cache()?;
+        Ok(())
+    }
+
+    /// The `mimeinfo.cache` for all visible desktop files in `applications/`. `None` if none name any MIME type.
+    fn mimeinfo_cache(&self) -> Option<String> {
+        let entries = fs::read_dir(self.applications()).ok()?;
+        let mut kinds: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !name.ends_with(".desktop") {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&path) else {
+                continue;
+            };
+            for kind in entry::mime_types(&text) {
+                kinds.entry(kind).or_default().insert(name.to_owned());
+            }
+        }
+        if kinds.is_empty() {
+            return None;
+        }
+        let mut out = String::from("[MIME Cache]\n");
+        for (kind, apps) in kinds {
+            out.push_str(&kind);
+            out.push('=');
+            for app in apps {
+                out.push_str(&app);
+                out.push(';');
+            }
+            out.push('\n');
+        }
+        Some(out)
+    }
+
+    /// Whether `mimeinfo.cache` on disk differs from what the current `.desktop` files need.
+    fn mimeinfo_cache_stale(&self) -> bool {
+        let desired = self.mimeinfo_cache();
+        let current = fs::read_to_string(self.applications().join("mimeinfo.cache")).ok();
+        current != desired
+    }
+
+    /// Writes or removes `applications/mimeinfo.cache` atomically so GLib/GIO and host `xdg-open` discover custom URI schemes.
+    fn write_mimeinfo_cache(&self) -> Result<(), Error> {
+        let path = self.applications().join("mimeinfo.cache");
+        match self.mimeinfo_cache() {
+            Some(text) => {
+                if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+                    write_whole(&self.applications(), "mimeinfo.cache", &text)?;
+                }
+            }
+            None => remove_if_there(fs::remove_file(path))?,
+        }
         Ok(())
     }
 
@@ -473,36 +532,49 @@ impl Downloads {
         found.links.is_none().then_some(found)
     }
 
-    /// Lets apps from before open their own links, too. Says how many there were. An entry that somebody has deleted stays away.
+    /// Whether an existing `.desktop` file still uses the old in-room `Exec=` instead of `doma-room open` + `X-Doma-Exec`.
+    fn needs_room_entry(&self, download: &Download) -> bool {
+        let path = self.applications().join(format!("{}.desktop", download.id));
+        let Ok(text) = fs::read_to_string(path) else {
+            return false;
+        };
+        !entry::is_room_entry(&text, &download.id)
+    }
+
+    /// Lets apps from before open their own links, migrates old `.desktop` files to host-runnable `Exec=` + `X-Doma-Exec=`,
+    /// and keeps `mimeinfo.cache` up to date. Says how many apps were updated. An entry that somebody has deleted stays away.
     pub fn add_links(&self) -> Result<usize, Error> {
-        if !self
-            .list()
+        let list = self.list();
+        let needs_entries = list
             .iter()
-            .any(|one| self.without_links(one).is_some())
-        {
+            .any(|one| self.without_links(one).is_some() || self.needs_room_entry(one));
+        if !needs_entries && !self.mimeinfo_cache_stale() {
             return Ok(0);
         }
         let _lock = self.lock_soon()?;
         let mut done = 0;
         for download in self.list() {
-            let Some(mut found) = self.without_links(&download) else {
-                continue;
-            };
-            let folder = self.of(&download.id).ok_or(Error::Damaged)?;
-            found.links = Some(entry::links_of(
-                &folder.join("files"),
-                download.kind,
-                &found,
-            ));
-            let entry = format!("{}.desktop", download.id);
-            if self.applications().join(entry).is_file() {
-                self.write_entry(&download, Some(&found))?;
+            if let Some(mut found) = self.without_links(&download) {
+                let folder = self.of(&download.id).ok_or(Error::Damaged)?;
+                found.links = Some(entry::links_of(
+                    &folder.join("files"),
+                    download.kind,
+                    &found,
+                ));
+                let entry = format!("{}.desktop", download.id);
+                if self.applications().join(entry).is_file() {
+                    self.write_entry(&download, Some(&found))?;
+                }
+                // Last, so that a crash before it only means once more.
+                let text = serde_json::to_string_pretty(&found).map_err(|_| Error::Damaged)?;
+                write_whole(&folder, FOUND, &text)?;
+                done += 1;
+            } else if self.needs_room_entry(&download) {
+                self.write_entry(&download, None)?;
+                done += 1;
             }
-            // Last, so that a crash before it only means once more.
-            let text = serde_json::to_string_pretty(&found).map_err(|_| Error::Damaged)?;
-            write_whole(&folder, FOUND, &text)?;
-            done += 1;
         }
+        self.write_mimeinfo_cache()?;
         Ok(done)
     }
 
@@ -513,6 +585,7 @@ impl Downloads {
         remove_if_there(fs::remove_file(
             self.applications().join(format!("{id}.desktop")),
         ))?;
+        self.write_mimeinfo_cache()?;
         let gone = self.folder.join(format!("{UNFINISHED}{id}"));
         remove_if_there(fs::rename(&folder, &gone))?;
         remove_if_there(fs::remove_dir_all(&gone))?;

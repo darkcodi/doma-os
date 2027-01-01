@@ -179,7 +179,7 @@ fn a_download_has_its_program_where_it_was_unpacked() {
     // A package lies there as if `files` were `/`.
     disk.write(&files("free.01", "opt/Free/free"), "");
     disk.link(&files("free.01", "usr/bin/free"), "/opt/Free/free");
-    let exec = "/usr/bin/env LD_LIBRARY_PATH=/usr/lib /usr/bin/free %U";
+    let exec = "doma-room open download.free.01 %U\nX-Doma-Exec=/usr/bin/env LD_LIBRARY_PATH=/usr/lib /usr/bin/free %U";
     disk.entry("downloads", "download.free.01", exec);
     let found = Ok(files("free.01", "opt/Free/free"));
     assert_eq!(disk.finds("download.free.01"), found);

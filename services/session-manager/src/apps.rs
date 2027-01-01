@@ -239,7 +239,7 @@ pub fn find(app: &str, files: &[String], places: &Places) -> Result<Vec<Launch>,
         })
         .or_else(|| {
             let runs = |entry: &Entry| {
-                let program = split(&entry.exec).ok()?.into_iter().next()?;
+                let program = split(entry.command()).ok()?.into_iter().next()?;
                 Some(Path::new(&program).file_name()? == OsStr::new(wanted))
             };
             // One that shows in Search is the app itself. The others are helpers, such as for opening an address.
@@ -339,9 +339,10 @@ struct Entry {
     /// Kinds of files, and of addresses as `x-scheme-handler/mailto`.
     handles: Vec<String>,
     no_display: bool,
-    /// `X-Doma-Root` and `X-Doma-App-Dir`, for downloads.
+    /// `X-Doma-Root`, `X-Doma-App-Dir` and `X-Doma-Exec`, for downloads.
     root: Option<PathBuf>,
     app_dir: Option<PathBuf>,
+    doma_exec: Option<String>,
 }
 
 /// By its program, because another calculator can have the same last part in its ID.
@@ -535,6 +536,7 @@ impl Entry {
                 "Hidden" if value == "true" => return None,
                 "X-Doma-Root" => entry.root = Some(unescape(value).into()),
                 "X-Doma-App-Dir" => entry.app_dir = Some(unescape(value).into()),
+                "X-Doma-Exec" => entry.doma_exec = Some(unescape(value)),
                 "TryExec" => {
                     places.program(&unescape(value))?;
                 }
@@ -545,9 +547,18 @@ impl Entry {
             .iter()
             .any(|(_, from)| path.starts_with(places.home.join(from)));
         if !is_source {
-            (entry.root, entry.app_dir) = (None, None);
+            (entry.root, entry.app_dir, entry.doma_exec) = (None, None, None);
         }
-        (is_app && !entry.exec.is_empty()).then_some(entry)
+        (is_app && !entry.command().is_empty()).then_some(entry)
+    }
+
+    /// The command to start: `X-Doma-Exec` for downloads (whose `Exec` routes host launches through `doma-room open`),
+    /// falling back to `Exec` for older entries and all other apps.
+    fn command(&self) -> &str {
+        self.doma_exec
+            .as_deref()
+            .filter(|exec| !exec.is_empty())
+            .unwrap_or(&self.exec)
     }
 
     fn launch(
@@ -563,7 +574,7 @@ impl Entry {
                 self.path.display()
             )
         };
-        let words = split(&self.exec).map_err(|()| broken())?;
+        let words = split(self.command()).map_err(|()| broken())?;
         let one_by_one = words.iter().any(|word| word == "%f" || word == "%u");
         let groups: Vec<&[OsString]> = if one_by_one && files.len() > 1 {
             files.chunks(1).collect()
@@ -1089,13 +1100,20 @@ mod tests {
 
     #[test]
     fn downloads_run_in_a_room_and_nothing_else_can_call_itself_one() {
-        let download = entry("/usr/bin/free %F") + "Icon=free\nX-Doma-Root=/r\nX-Doma-App-Dir=/d\n";
+        let download = entry("doma-room open download.free.0123 %U")
+            + "Icon=free\nX-Doma-Root=/r\nX-Doma-App-Dir=/d\nX-Doma-Exec=\"/usr/bin/free\" %F\n";
+        let legacy =
+            entry("/usr/bin/legacy %U") + "Icon=legacy\nX-Doma-Root=/r\nX-Doma-App-Dir=/l\n";
         let mut installed = install(
             &["a", "xdg-terminal-exec"],
             &[
                 (
                     "home/.local/share/doma/downloads/applications/download.free.0123.desktop",
                     &download,
+                ),
+                (
+                    "home/.local/share/doma/downloads/applications/download.legacy.0456.desktop",
+                    &legacy,
                 ),
                 (
                     "home/.local/share/doma/flathub/applications/flathub.org.x.Y.desktop",
@@ -1112,7 +1130,7 @@ mod tests {
                 ),
                 (
                     "shared/applications/one.desktop",
-                    &(entry("a") + "X-Doma-Root=/\n"),
+                    &(entry("a") + "X-Doma-Root=/\nX-Doma-Exec=/usr/bin/evil\n"),
                 ),
                 (
                     "home/.local/share/doma/downloads/applications/two.desktop",
@@ -1130,8 +1148,36 @@ mod tests {
         places.data.push(root.join("build/share"));
         places.build = Some(root.join("build"));
 
-        let room = room_of(&installed, "download.free.0123", &["/tmp/a", "https://x"]).unwrap();
+        let free_launch = find(
+            "download.free.0123",
+            &["/tmp/a".into(), "claude://auth?code=1".into()],
+            &installed.places,
+        )
+        .unwrap()
+        .remove(0);
+        assert_eq!(free_launch.program, Path::new("/usr/bin/free"));
+        assert_eq!(
+            free_launch.arguments,
+            [
+                OsString::from("/tmp/a"),
+                OsString::from("claude://auth?code=1")
+            ]
+        );
+        let room = free_launch.room.unwrap();
         assert_eq!(room.files, [PathBuf::from("/tmp/a")]);
+        // Older downloaded entries without X-Doma-Exec keep working via Exec.
+        let legacy_launch = find(
+            "download.legacy.0456",
+            &["claude://legacy".into()],
+            &installed.places,
+        )
+        .unwrap()
+        .remove(0);
+        assert_eq!(legacy_launch.program, Path::new("/usr/bin/legacy"));
+        assert_eq!(legacy_launch.arguments, [OsString::from("claude://legacy")]);
+        // Untrusted X-Doma-Exec outside Doma's own folders is ignored.
+        let one_launch = find("one", &[], &installed.places).unwrap().remove(0);
+        assert_eq!(one_launch.program, root.join("bin/a"));
         // No stranger's program starts out here, whatever is missing.
         let doma_room = root.join("build/bin/doma-room");
         let start = |app: &str, places: &Places| {

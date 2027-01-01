@@ -156,9 +156,17 @@ impl Places {
         let entry = self.each(|known, path| (known == id).then(|| path.to_owned()));
         let entry = entry.into_iter().next().and_then(|path| {
             let entry = Entry::read(&read(&path)?, &self.languages)?;
+            let exec = match Came::of(id, &path) {
+                Some(Came::Download(_) | Came::Flathub(_)) => entry
+                    .doma_exec
+                    .as_deref()
+                    .filter(|exec| !exec.is_empty())
+                    .unwrap_or(&entry.exec),
+                _ => &entry.exec,
+            };
             Some(Starts {
                 about: entry.about,
-                ..self.named(id, &path, &entry.exec)
+                ..self.named(id, &path, exec)
             })
         });
         if Catalog::own(id).is_none() {
@@ -412,6 +420,7 @@ struct Entry {
     takes_files: bool,
     in_terminal: bool,
     exec: String,
+    doma_exec: Option<String>,
     /// A few words about the app, without a language.
     about: String,
 }
@@ -455,12 +464,8 @@ impl Entry {
                         .map(String::from)
                         .collect();
                 }
-                // `%f`, `%F`, `%u` and `%U` stand for files and addresses.
-                "Exec" => {
-                    let codes = ["%f", "%F", "%u", "%U"];
-                    entry.takes_files = codes.iter().any(|code| value.contains(code));
-                    entry.exec = unescape(value);
-                }
+                "Exec" => entry.exec = unescape(value),
+                "X-Doma-Exec" => entry.doma_exec = Some(unescape(value)),
                 "Terminal" => entry.in_terminal = yes,
                 "Comment" => entry.about = plain(&unescape(value), 200),
                 "GenericName" if entry.about.is_empty() => {
@@ -488,6 +493,14 @@ impl Entry {
                 }
             }
         }
+        // `%f`, `%F`, `%u` and `%U` stand for files and addresses.
+        let exec = entry
+            .doma_exec
+            .as_deref()
+            .filter(|exec| !exec.is_empty())
+            .unwrap_or(&entry.exec);
+        let codes = ["%f", "%F", "%u", "%U"];
+        entry.takes_files = codes.iter().any(|code| exec.contains(code));
         (is_app && !entry.name.is_empty()).then_some(entry)
     }
 }

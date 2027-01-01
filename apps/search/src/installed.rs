@@ -136,7 +136,11 @@ impl Places {
         words.insert(0, unescape(local("GenericName")));
         // People also look for the English name, and for the name of the program.
         words.push(unescape(plain("Name")));
-        words.push(program(plain("Exec")));
+        let exec = match plain("X-Doma-Exec") {
+            "" => plain("Exec"),
+            exec => exec,
+        };
+        words.push(program(exec));
         words.retain(|word| !word.is_empty() && *word != name);
         words.dedup();
         Some(App {
@@ -505,6 +509,19 @@ Exec=firefox --new-window
         assert_eq!(app.words, ["Webbrowser", "Internet", "WWW", "firefox"]);
         assert_eq!(app.picture, Picture::look("firefox"));
         assert!(!app.hidden);
+
+        // Downloads route host launches through `doma-room open` and keep the inner command in `X-Doma-Exec`.
+        write(
+            folder.path(),
+            "applications/download.claude.0123.desktop",
+            "[Desktop Entry]\nType=Application\nName=Claude\nExec=doma-room open download.claude.0123 %U\nX-Doma-Exec=\"/usr/bin/env\" \"LD_LIBRARY_PATH=/usr/lib\" \"/usr/bin/claude-desktop\" %U\n",
+        );
+        let apps = places(&[folder.path()], "").read();
+        let claude = apps
+            .iter()
+            .find(|app| app.id == "download.claude.0123")
+            .unwrap();
+        assert_eq!(claude.words, ["claude-desktop"]);
     }
 
     #[test]

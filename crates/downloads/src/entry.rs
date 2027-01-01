@@ -462,6 +462,100 @@ fn quoted(word: &str) -> String {
     text + "\""
 }
 
+/// The Exec line for `command`, with each word quoted except file and address codes.
+pub(crate) fn exec_line(command: &[String]) -> String {
+    let command: Vec<String> = command.iter().map(|word| quoted(word)).collect();
+    command.join(" ")
+}
+
+/// How an entry for a downloaded app starts it outside of Doma's session manager, such as from a host browser or `xdg-open`.
+/// Unquoted, because `xdg-open`'s generic desktop-file launcher splits `Exec` without stripping quotes.
+pub(crate) fn room_exec(id: &str) -> String {
+    format!("Exec=doma-room open {id} %U")
+}
+
+/// Whether this desktop file starts the app through `doma-room open` and keeps the inner command in `X-Doma-Exec`.
+pub(crate) fn is_room_entry(text: &str, id: &str) -> bool {
+    let expected = room_exec(id);
+    let mut inside = false;
+    let mut has_exec = false;
+    let mut has_inner = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == "[Desktop Entry]";
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        if line == expected {
+            has_exec = true;
+        } else if line.starts_with("X-Doma-Exec=") {
+            has_inner = true;
+        }
+    }
+    has_exec && has_inner
+}
+
+/// The MIME types named in `[Desktop Entry]`, unless the entry is hidden.
+pub(crate) fn mime_types(text: &str) -> Vec<String> {
+    let mut inside = false;
+    let mut found = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == "[Desktop Entry]";
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=').filter(|_| inside) else {
+            continue;
+        };
+        match key.trim_end() {
+            "Hidden" if value.trim() == "true" => return Vec::new(),
+            "MimeType" => {
+                for kind in value.split(';').map(str::trim) {
+                    if kind.contains('/')
+                        && !kind.contains(['=', '[', ']'])
+                        && !kind.chars().any(char::is_whitespace)
+                    {
+                        found.push(kind.to_owned());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The desktop file for a downloaded app: `Exec` goes through `doma-room open` so host apps (like an unisolated browser)
+/// can launch it, while `X-Doma-Exec` keeps the command for inside the room.
+pub(crate) fn download_desktop_file(
+    id: &str,
+    title: &str,
+    comment: &str,
+    icon: &str,
+    command: &[String],
+    keys: &[(&str, &str)],
+) -> String {
+    let escaped = |text: &str| short(text, 4096).replace('\\', "\\\\");
+    let mut text = format!(
+        "[Desktop Entry]\nType=Application\nName={}\n{}\n",
+        escaped(title),
+        room_exec(id),
+    );
+    let all = [("Comment", comment), ("Icon", icon)];
+    for (key, value) in all
+        .iter()
+        .chain(keys)
+        .filter(|(_, value)| !value.is_empty())
+    {
+        text += &format!("{key}={}\n", escaped(value));
+    }
+    // `exec_line` already escapes quotes and backslashes for Desktop Entry parsing.
+    text += &format!("X-Doma-Exec={}\n", exec_line(command));
+    text
+}
+
 /// The desktop file for an app from a file or from Flathub. `keys` come at the end, as they are.
 pub fn desktop_file(
     title: &str,
@@ -471,11 +565,10 @@ pub fn desktop_file(
     keys: &[(&str, &str)],
 ) -> String {
     let escaped = |text: &str| short(text, 4096).replace('\\', "\\\\");
-    let command: Vec<String> = command.iter().map(|word| quoted(word)).collect();
     let mut text = format!(
         "[Desktop Entry]\nType=Application\nName={}\nExec={}\n",
         escaped(title),
-        command.join(" "),
+        exec_line(command),
     );
     let all = [("Comment", comment), ("Icon", icon)];
     for (key, value) in all

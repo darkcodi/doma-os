@@ -91,7 +91,14 @@ async fn a_file_becomes_an_app_and_the_first_one_brings_what_all_need() {
     let entry = session
         .computer
         .read(&format!("{folder}/applications/{}.desktop", there[0].id));
-    assert!(entry.contains("Exec=\"/usr/bin/tool\" %U"), "{entry}");
+    assert!(
+        entry.contains(&format!("Exec=doma-room open {} %U\n", there[0].id)),
+        "{entry}"
+    );
+    assert!(
+        entry.contains("X-Doma-Exec=\"/usr/bin/tool\" %U\n"),
+        "{entry}"
+    );
     // The link is a root, so what it leads to stays.
     let system = session.computer.home(&format!("{folder}/.system"));
     assert!(system.join("bin/usual-linux").exists());

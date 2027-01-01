@@ -44,10 +44,12 @@ fn an_appimage_of_every_packing_becomes_an_app() {
             home.entry(&download),
             format!(
                 "[Desktop Entry]\nType=Application\nName=Free Converter\n\
-                 Exec=\"/usr/bin/env\" \"APPDIR={place}/files\" \"APPIMAGE={place}/original/free converter (1).txt\" \
-                 \"{place}/files/AppRun\" \"--quick\" %U\n\
+                 Exec=doma-room open {} %U\n\
                  Comment=Turns one file into another\nIcon={place}/icon.png\nCategories=Utility;AudioVideo;\n\
-                 StartupWMClass=converter\nX-Doma-Root={downloads}/.system\nX-Doma-App-Dir={place}\n"
+                 StartupWMClass=converter\nX-Doma-Root={downloads}/.system\nX-Doma-App-Dir={place}\n\
+                 X-Doma-Exec=\"/usr/bin/env\" \"APPDIR={place}/files\" \"APPIMAGE={place}/original/free converter (1).txt\" \
+                 \"{place}/files/AppRun\" \"--quick\" %U\n",
+                download.id
             )
         );
     }
@@ -69,9 +71,14 @@ fn a_package_becomes_an_app_as_if_its_files_were_the_system() {
             );
             assert!(download.version.starts_with("2.1"));
             let place = home.place(&download);
+            let entry = home.entry(&download);
             assert!(
-                home.entry(&download)
-                    .contains("\nExec=\"/usr/bin/converter\" \"--in\" %F\n")
+                entry.contains(&format!("\nExec=doma-room open {} %U\n", download.id)),
+                "{entry}"
+            );
+            assert!(
+                entry.contains("\nX-Doma-Exec=\"/usr/bin/converter\" \"--in\" %F\n"),
+                "{entry}"
             );
             // A link that begins with a slash means the system that the package is for.
             let link = fs::read_link(place.join("files/usr/share/converter/plain")).unwrap();
@@ -92,7 +99,7 @@ fn a_program_is_found_where_a_script_would_have_linked_it() {
     let download = home.add("x.deb", &deb(things, "xz")).unwrap();
     let entry = home.entry(&download);
     assert!(
-        entry.contains("Exec=\"/opt/Free Converter/free-converter\" %U\n"),
+        entry.contains("X-Doma-Exec=\"/opt/Free Converter/free-converter\" %U\n"),
         "{entry}"
     );
     // And a script of the system can start something of the package.
@@ -101,7 +108,7 @@ fn a_program_is_found_where_a_script_would_have_linked_it() {
     let download = home.add("y.deb", &deb(things, "gz")).unwrap();
     assert!(
         home.entry(&download)
-            .contains("Exec=\"java\" \"-jar\" \"/usr/share/converter/app.jar\"\n")
+            .contains("X-Doma-Exec=\"java\" \"-jar\" \"/usr/share/converter/app.jar\"\n")
     );
 }
 
@@ -124,6 +131,22 @@ fn the_same_file_is_the_same_app_and_goes_with_all_it_kept() {
     let bytes = appimage(portable(), Compressor::Gzip);
     let first = home.add("a.AppImage", &bytes).unwrap();
     let entry = home.entry(&first);
+    let (place, downloads) = (
+        home.place(&first).display().to_string(),
+        home.downloads.folder().display().to_string(),
+    );
+    assert_eq!(
+        entry,
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Free Converter\n\
+             Exec=doma-room open {} %U\n\
+             Comment=Turns one file into another\nIcon={place}/icon.png\nCategories=Utility;AudioVideo;\n\
+             StartupWMClass=converter\nX-Doma-Root={downloads}/.system\nX-Doma-App-Dir={place}\n\
+             X-Doma-Exec=\"/usr/bin/env\" \"APPDIR={place}/files\" \"APPIMAGE={place}/original/a.AppImage\" \
+             \"{place}/files/AppRun\" \"--quick\" %U\n",
+            first.id
+        )
+    );
     fs::remove_file(
         home.downloads
             .folder()
@@ -179,7 +202,7 @@ fn a_package_brings_its_own_libraries() {
     things.push(("usr/lib/x86_64-linux-gnu/libown.so.1", file(0o644, "")));
     things.push(("usr/lib/converter/libother.so", file(0o644, "")));
     let download = home.add("x.deb", &deb(things, "gz")).unwrap();
-    let start = "Exec=\"/usr/bin/env\" \"LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu\" \"/usr/bin/converter\"\n";
+    let start = "X-Doma-Exec=\"/usr/bin/env\" \"LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu\" \"/usr/bin/converter\"\n";
     assert!(home.entry(&download).contains(start));
 }
 

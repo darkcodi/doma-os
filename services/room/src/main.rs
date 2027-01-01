@@ -17,12 +17,13 @@ fn main() -> ExitCode {
                 2
             }
         },
-        // The bus wants an app that has a name there. It gets one in its room, from the session manager.
-        Some("open") => open(words.next()),
+        // The bus wants an app that has a name there, or a host desktop entry opens a download in its room.
+        Some("open") => open(words),
         _ => {
             eprintln!(
                 "doma-room run --app ID [--name NAME] [--icon ICON] [--source nixpkgs|flathub|download] [--file PATH]…\n              \
-                 [--root FOLDER] [--app-dir FOLDER] -- PROGRAM ARGUMENTS…"
+                 [--root FOLDER] [--app-dir FOLDER] -- PROGRAM ARGUMENTS…\n\
+                 doma-room open ID [FILE|ADDRESS]…"
             );
             2
         }
@@ -31,20 +32,37 @@ fn main() -> ExitCode {
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
-fn open(app: Option<std::ffi::OsString>) -> i32 {
+fn open(mut words: impl Iterator<Item = std::ffi::OsString>) -> i32 {
     doma_log::start(doma_log::APPS);
-    let app = app
+    let Some(app) = words
+        .next()
         .and_then(|app| app.into_string().ok())
-        .unwrap_or_default();
+        .filter(|app| !app.is_empty())
+    else {
+        eprintln!("doma-room open ID [FILE|ADDRESS]…");
+        return 2;
+    };
+    let mut files = Vec::new();
+    for word in words {
+        match word.into_string() {
+            Ok(word) => files.push(word),
+            Err(_) => {
+                tracing::error!("{app} can't be opened with an argument that isn't UTF-8.");
+                return 2;
+            }
+        }
+    }
+    let token = std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build();
     let opened = runtime.map_err(zbus::Error::from).and_then(|runtime| {
         runtime.block_on(async {
             let bus = zbus::Connection::session().await?;
+            let files: Vec<&str> = files.iter().map(String::as_str).collect();
             doma_bus::SessionProxy::new(&bus)
                 .await?
-                .open(&app, &[], "")
+                .open(&app, &files, &token)
                 .await
         })
     });

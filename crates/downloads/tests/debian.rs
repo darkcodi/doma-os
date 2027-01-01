@@ -59,27 +59,86 @@ fn an_app_opens_its_own_links_also_one_from_before() {
     let installed = install(&home, &[main, other]).unwrap();
     let new = home.entry(&installed);
     let line = "MimeType=x-scheme-handler/converter;\n";
+    let exec_line = format!("Exec=doma-room open {ID} %U\n");
+    let inner_line = "X-Doma-Exec=\"/usr/bin/converter\" %U\n";
     assert!(new.contains(line), "{new}");
+    assert!(new.contains(&exec_line), "{new}");
+    assert!(new.contains(inner_line), "{new}");
+    let applications = home.downloads.folder().join("applications");
+    let cache = applications.join("mimeinfo.cache");
+    let expected_cache = format!("[MIME Cache]\nx-scheme-handler/converter={ID}.desktop;\n");
+    assert_eq!(fs::read_to_string(&cache).unwrap(), expected_cache);
     assert_eq!(home.downloads.add_links(), Ok(0));
 
-    // As Doma 0.3.1 has left it.
+    // As Doma 0.3.1 has left it (no links in found.json, old Exec, no mimeinfo.cache).
     let about = home.place(&installed).join("found.json");
     let mut found: serde_json::Value = serde_json::from_slice(&fs::read(&about).unwrap()).unwrap();
     found.as_object_mut().unwrap().remove("links").unwrap();
     let old = || fs::write(&about, found.to_string()).unwrap();
     old();
-    let applications = home.downloads.folder().join("applications");
     let entry = applications.join(format!("{ID}.desktop"));
-    fs::write(&entry, new.replace(line, "")).unwrap();
+    let legacy = new
+        .replace(line, "")
+        .replace(&exec_line, "Exec=\"/usr/bin/converter\" %U\n")
+        .replace(inner_line, "");
+    fs::write(&entry, &legacy).unwrap();
+    fs::remove_file(&cache).unwrap();
     assert_eq!(home.downloads.add_links(), Ok(1));
     assert_eq!(home.entry(&installed), new);
+    assert_eq!(fs::read_to_string(&cache).unwrap(), expected_cache);
     assert_eq!(home.downloads.add_links(), Ok(0));
 
-    // Whoever has deleted the entry doesn't get it back.
+    // As an earlier 0.3.2 install has left it (links already in found.json + MimeType, but old Exec and no mimeinfo.cache).
+    let mid = new
+        .replace(&exec_line, "Exec=\"/usr/bin/converter\" %U\n")
+        .replace(inner_line, "");
+    fs::write(&entry, &mid).unwrap();
+    fs::remove_file(&cache).unwrap();
+    assert_eq!(home.downloads.add_links(), Ok(1));
+    assert_eq!(home.entry(&installed), new);
+    assert_eq!(fs::read_to_string(&cache).unwrap(), expected_cache);
+    assert_eq!(home.downloads.add_links(), Ok(0));
+
+    // If only mimeinfo.cache went missing, add_links repairs it without rewriting entries.
+    fs::remove_file(&cache).unwrap();
+    assert_eq!(home.downloads.add_links(), Ok(0));
+    assert_eq!(fs::read_to_string(&cache).unwrap(), expected_cache);
+
+    // A second app sharing the same scheme produces deterministic sorted mimeinfo.cache, and remove updates it.
+    let mut second_things = app("converter");
+    second_things.retain(|(path, _)| !path.ends_with(".desktop"));
+    second_things.push((
+        "usr/share/applications/converter.desktop",
+        with(
+            "Second Converter",
+            "converter",
+            "x-scheme-handler/converter;x-scheme-handler/extra;",
+        ),
+    ));
+    let second = home
+        .add(
+            "second.deb",
+            &named_deb("alpha-converter", "1", second_things, "gz"),
+        )
+        .unwrap();
+    let mut both = [format!("{ID}.desktop"), format!("{}.desktop", second.id)];
+    both.sort();
+    assert_eq!(
+        fs::read_to_string(&cache).unwrap(),
+        format!(
+            "[MIME Cache]\nx-scheme-handler/converter={};{};\nx-scheme-handler/extra={}.desktop;\n",
+            both[0], both[1], second.id,
+        )
+    );
+    home.downloads.remove(&second.id).unwrap();
+    assert_eq!(fs::read_to_string(&cache).unwrap(), expected_cache);
+
+    // Whoever has deleted the entry doesn't get it back, and mimeinfo.cache clears its stale entry.
     old();
     fs::remove_file(&entry).unwrap();
     assert_eq!(home.downloads.add_links(), Ok(1));
     assert!(!entry.exists());
+    assert!(!cache.exists());
 }
 
 #[test]
