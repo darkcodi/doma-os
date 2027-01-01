@@ -291,6 +291,80 @@ impl Drop for Shell {
     }
 }
 
+/// The room has to read the requested path before even an allowed helper can start.
+#[test]
+#[ignore = "runs only in doma-small-vm"]
+fn a_room_can_inspect_only_its_own_starts() {
+    let Some(drive) = drives().into_iter().next() else {
+        return;
+    };
+    let home = Home::new(&drive, "supervisor");
+    files(&home);
+    let mut protection = Protection::start().unwrap();
+    for folder in code() {
+        protection.know_code(&folder).unwrap();
+    }
+    protection.guard(Path::new(REAL), true).unwrap();
+    let mut notes = protection.refusals().unwrap();
+    let start = || {
+        let mut child = command(REAL, "supervise", Path::new(OTHER))
+            .uid(AMBER)
+            .gid(AMBER)
+            .current_dir("/")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let said = BufReader::new(child.stdout.take().unwrap());
+        Shell { child, said }
+    };
+    let check = |room: &mut Shell, attempt: &str, expected: &str| {
+        writeln!(room.child.stdin.as_mut().unwrap(), "{attempt}").unwrap();
+        let mut said = String::new();
+        room.said.read_line(&mut said).unwrap();
+        assert_eq!(said.trim(), expected, "{attempt}");
+    };
+    let (mut first, mut second) = (start(), start());
+    check(&mut first, "read", "refused");
+    let note = notes
+        .read()
+        .into_iter()
+        .find(|note| note.what == Hook::Control)
+        .unwrap();
+    let room = &note.processes[0];
+    assert_eq!(room.id, first.child.id() as i32);
+    protection
+        .allow_process(room, 1, None, Reach::Family)
+        .unwrap();
+    check(&mut first, "read", "refused");
+    let mut later = room.clone();
+    later.since += 1;
+    protection.supervise(&later, Path::new(REAL)).unwrap();
+    check(&mut first, "read", "refused");
+    protection.supervise(room, Path::new(OTHER)).unwrap();
+    check(&mut first, "read", "refused");
+    protection.supervise(room, Path::new(REAL)).unwrap();
+    check(&mut first, "read", "read");
+    check(&mut first, "write", "refused");
+    check(&mut first, "trace", "refused");
+    check(&mut second, "read", "refused");
+    protection.stop_supervising(room).unwrap();
+    check(&mut first, "read", "refused");
+    protection.supervise(room, Path::new(REAL)).unwrap();
+    check(&mut first, "read", "read");
+    check(&mut first, "allow", "0");
+    let other = notes
+        .read()
+        .into_iter()
+        .find(|note| note.what == Hook::Control && note.processes[0].id == second.child.id() as i32)
+        .unwrap();
+    protection
+        .supervise(&other.processes[0], Path::new(REAL))
+        .unwrap();
+    check(&mut second, "read", "read");
+    check(&mut second, "deny", "42");
+}
+
 #[test]
 #[ignore = "runs only in doma-small-vm"]
 fn a_process_and_everything_that_it_starts() {
