@@ -181,6 +181,7 @@ It is there for root for 15 minutes, for [a key](DOMA_KEYS.md) for 4 hours, and 
 - **An agent gives its shells no such pipe if it uses a socket,** which nobody else can open. The Claude Code of this day does. But its scripts have pipes among each other, with `… | sh` or `<<EOF`, and every shell reads files that all of your programs can write.
 - **We found no honest rule against it.** Whoever has written into a pipe can be gone before the shell reads it, so looking for a stranger there finds nobody. A new question for every shell with a pipe would come for ordinary scripts, and the way over a file stays. An agent also writes a script and then runs it all the time, and nobody can tell afterwards which program has changed it.
 - **What covers less:** **Once** is for the one command in the window. **Take back** ends a yes early, and so does the end of the program. What Cargo, npm, pip or `make` start is never covered. An app [in a room](#what-an-app-sees) can't see your other programs, and writes only the files that you allow it.
+- **[Always](DOMA_KEYS.md#always) is there only for a key,** and only for a program that is proven to be the real one from nixpkgs. It has the same gap, and it never ends by itself. That is its price, and the window says so: every program of yours can start that one, and so use the key.
 
 ### Nothing starts by itself
 
@@ -328,6 +329,7 @@ agenix comes with [two warnings](https://ryantm.github.io/agenix/threat-model-wa
 
 - **What a program does with a value that you gave it.** `cargo publish` and `doma keys run` hand the value over. Then it is in the environment or in a pipe, and your other programs can read those.
 - **A yes for 4 hours.** Everything that this program starts is covered until then. **Allowed now** takes it back.
+- **A yes for always.** Every program of yours can start the one that has it, and so use the key at that server, but never read it. [More](DOMA_KEYS.md#always).
 - **Root.** It can open everything, so [the window before that](#becoming-root) matters most.
 - **A lost paper.** Whoever has the 24 words and your repository has everything.
 

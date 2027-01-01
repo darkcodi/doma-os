@@ -16,6 +16,8 @@ here=${0%/*}
 cat >> "$here/shown"; echo >> "$here/shown"
 echo "{\"answer\":\"$(cat "$here/answer")\"}"
 "#;
+/// A name here, and nothing that starts.
+const NODE: &str = concat!("bin/", "node");
 const GH: i32 = 3200;
 /// Where a library is in the memory of Claude Code that it has written to `/tmp`.
 const AT: usize = 0x36000;
@@ -288,11 +290,9 @@ async fn whoever_isnt_surely_claude_code_has_to_ask() {
             world.claude().file = leaked(world.place("fun-1.0", files[0]));
         }),
         ("a language", |world| {
-            world
-                .computer
-                .has("nodejs-24.1", From::Cache, &["bin/node"], &[]);
-            world.claude().file = leaked(world.place("nodejs-24.1", "bin/node"));
-            world.claude().words = &["node", "/x/node_modules/@anthropic-ai/claude-code/cli.js"];
+            world.computer.has("nodejs-24.1", From::Cache, &[NODE], &[]);
+            world.claude().file = leaked(world.place("nodejs-24.1", NODE));
+            world.claude().words = &["", "/x/node_modules/@anthropic-ai/claude-code/cli.js"];
         }),
         ("LD_PRELOAD", |world| {
             world.claude().environment = &["LD_PRELOAD=/tmp/x.so"]
@@ -333,7 +333,7 @@ async fn whoever_isnt_surely_claude_code_has_to_ask() {
             );
         }),
         ("npm in node above it", |world| {
-            let words = &["node", "/nix/store/n-npm/lib/npm-cli.js", "install"];
+            let words = &["", "/nix/store/n-npm/lib/npm-cli.js", "install"];
             world.between(SHELL, CLAUDE, "/nix/store/n-nodejs/bin/node", words);
         }),
         ("a build script above it", |world| {

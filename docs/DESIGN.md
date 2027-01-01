@@ -157,7 +157,10 @@ When a program wants to run something as root, a window asks first. What you typ
 
 When a program such as Claude Code wants to use something from [Doma Keys](DOMA_KEYS.md#git-gh-and-ssh), the same kind of window asks.
 
-<img src="images/security-options/key-question.png" width="438" alt="The window Key for GitHub: Claude Code wants to push to GitHub. Below are 3 commits to fix-tray in darkcodi/doma-os, the key PC, which stays here, and what has started it, the choices Once and Everything it starts, for 4 hours, and the buttons Allow and Don't allow">
+<img src="images/key-question.png" width="438" alt="The window Key for GitHub: Claude Code wants to push to GitHub. Below are 3 commits to fix-tray in darkcodi/doma-os, the key PC, which stays here, and what has started it. The choices are Once, For 4 hours: fetch, push and sign commits at GitHub, and Always: the same, whenever Claude Code wants it. Small and gray below: Every program of yours can start Claude Code, and so use this key. You take it back in Doma Keys. The buttons are Allow and Don't allow">
+
+- **Once** is chosen at the beginning. **For 4 hours** says what it covers: *fetch, push and sign commits at GitHub*, for `gh` *read, and work on issues, pull requests and releases*, and at another server *everything that deploy may do at shop.example*. What a program gets to see has **Everything it starts, for 4 hours** instead.
+- **Always: the same, whenever Claude Code wants it** is only there for [a program that Doma knows for sure](DOMA_KEYS.md#always). What it costs stands right below it, small and gray. No second question comes, and no password. `Esc`, the x and no answer are a no.
 
 - **The title and the bold sentence have only what is certain:** who asks, what for, and a server that has proven who it is. If nobody knows the server, the sentence says *a server*, the line **Server** says what the program calls it, and there is only **Once**.
 - **What** is what the program says about it: which branch, how many commits, which command.
@@ -690,6 +693,8 @@ Windows 2000 had its Local Security Settings, and Doma has one small window with
 
 ![Security Settings: a line for Protected files that leads to its window, and below that eight boxes, all of them ticked. Use Doma Keys in Firefox, SSH, Git and gh. Ask before a program becomes root, before a new project starts something and before a push with a key in it. Put away what starts by itself. Look for keys in your files and for known holes in packages. Leave out packages that are too new, with a field for the days. Beside each stands whether it counts at once or after an activation, and five have a link to their window](images/security-settings.png)
 
+**Programs that don't have to ask** is one more line below Doma Keys, as long as something is allowed [always](DOMA_KEYS.md#always): *Claude Code may always use a key at GitHub.* Its link leads to **Allowed now**. Without any, the line is gone.
+
 - **A box turns one piece off** and says in a sentence what it does. A click counts for the [profile](PROFILES.md#security) at once, without a question, because it is the owner's computer. For some, a program from outside Doma [needs your yes](SECURITY.md#sensitive-settings).
 - **At the right stands when a change counts:** *Counts at once* or *Counts after an activation*. Once something is changed and waits, it says *Not active yet* instead.
 - **A link leads to the window of a piece,** with what it has found: Protected files, Doma Keys, Starts by Itself, Keys in your files and Known holes. Their own boxes change the same line. **Protected files has no box here,** because its switch isn't in `doma.toml`: **Protect these files** in its own window turns it off.
@@ -1047,13 +1052,15 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 - **An entry from a vault of 1Password that you share** has the name of that vault in gray behind its title, as in *Router in Family*. A long title becomes shorter and never hides the vault, because others can change the title, too. **General** and Search say *In the vault Family, which others can change, too*.
 - **General** has the fields of the chosen entry. A secret is a row of dots, always the same number, and **Show** and **Copy** are beside it. What shows hides again after a minute, with another entry, and when the screen locks. The status bar says what is on the clipboard for a minute.
 - **A one-time code** shows by itself, with a clock that empties. Only that clock moves, and only while somebody can see it.
-- **Who may use it** says it in a sentence for each kind. For what programs use, it has the choice **Ask, and let me allow it for 4 hours** or **Ask every time**, and what is allowed right now, with **Take back**.
+- **Who may use it** says it in a sentence for each kind. For what programs use, it has the choice **Ask, and let me allow it for 4 hours** or **Ask every time**, and what is allowed right now, with **Take back**. For an SSH key and for `gh`, the first one ends with *for 4 hours or always*, and *Claude Code may always fetch, push and sign at GitHub* stands below the others.
 - **Used** has the lines of the log about this entry, and a double-click goes to one.
 - **Earlier values** has what was there before, dots here, too, with **Show**, **Copy** and **Use it again**.
 
 ![Doma Keys with the log: the time, the program, what it did, the entry it used, and the answer, such as Once, Until 17:40, Your click or Not allowed. Below is what the first line was about: 3 commits by Claude Code in shop, with the key PC](images/security-options/doma-keys-log.png)
 
 **The log** says below the list in a sentence what happened, and whether the program saw the value. What only a program has said about itself is in the line **What**. If the log or **Allowed now** can't be read, the window says so, and never that there is nothing.
+
+**Allowed now** has *Always* in the column **Until** for what has no end. Below the list stands *Always, until you take it back. Every program of yours can start it*, and **Program** says which one it is: *claude-code from nixpkgs, in every version*. In the log, the answer is *Always*.
 
 **To look at** has one line for each thing, and one for many of a sort: *laptop knew 400 of these*. Below is what it means and what helps, with a button for that and **Ignore**. Two papers with other words can't be ignored.
 

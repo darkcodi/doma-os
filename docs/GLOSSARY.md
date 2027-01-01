@@ -113,7 +113,7 @@ On screen, Doma calls a commit a **version**, together with the system and the a
 
 **Notepad.** Doma's app for plain text. Its program is `doma-notepad`, and profiles, shortcuts and cases call it `notepad`.
 
-**Permission for a while.** What you allow a program with **Everything it starts, for 4 hours**. **Allowed now** in Doma Keys lists those for its entries, and takes them back.
+**Permission for a while.** What you allow a program with **For 4 hours** or **Everything it starts, for 4 hours**. [**Always**](DOMA_KEYS.md#always) has no end. **Allowed now** in Doma Keys lists those for its entries, and takes them back.
 
 **Permission service.** Keeps [what each app may do](APP_ISOLATION.md) and has you asked. Its program is `doma-permission-service`, and the windows with the questions are `doma-ask`.
 

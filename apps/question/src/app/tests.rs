@@ -532,8 +532,8 @@ fn always_is_a_third_choice_and_only_if_the_guard_offers_it() {
         ready(&mut app);
         app.click(&format!("question.choice.{choice}"));
         app.press(press);
-        let said = said.borrow()[0]["answer"].as_str().unwrap().to_owned();
-        said
+        let answer = &said.borrow()[0]["answer"];
+        answer.as_str().unwrap().to_owned()
     };
     for (choice, answer) in ["once", "until", "always"].into_iter().enumerate() {
         assert_eq!(chosen(KEY, choice, "Return"), answer);
