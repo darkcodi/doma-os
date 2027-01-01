@@ -74,6 +74,7 @@ fn app(gate: &Arc<TestGate>) -> (Bubble, Opened) {
         own_home: at("own"),
         copies: at("copies"),
         copied: Default::default(),
+        everything: false,
     };
     let desk = Desk {
         state: Arc::downgrade(&app.outside),
@@ -513,6 +514,7 @@ async fn an_app_cant_allow_itself_more_by_opening_a_file_with_itself() {
         own_home: folder.path().join("own"),
         copies: folder.path().join("copies"),
         copied: Default::default(),
+        everything: false,
     });
     let open = |target: String| {
         let flags = rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY;
@@ -533,4 +535,195 @@ async fn an_app_cant_allow_itself_more_by_opening_a_file_with_itself() {
     open(at("Pictures/2026/own.png")).await.unwrap();
     open("self:x".into()).await.unwrap();
     assert_eq!(opened.lock().unwrap().len(), 2);
+}
+
+/// A gate that fails the test if anything queries or prompts it.
+struct NoQuestions;
+
+impl Gate for NoQuestions {
+    fn look(&self, request: &Request) -> Verdict {
+        panic!("Allow everything must not check or ask: {request:?}")
+    }
+    fn ask(&self, request: Request) -> doma_permissions::Asking {
+        panic!("Allow everything must not ask: {request:?}")
+    }
+}
+
+/// Apps in `bubble::everything` route `xdg-open`, `gio open` and `gtk-launch` through `doma-outside` and `open.sock` without prompting,
+/// pass host files/dotfiles/folders directly, and fall back to real `gio` for non-`open` subcommands.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_with_everything_routes_openers_without_prompting() {
+    struct AppsWithFolder;
+    impl Apps for AppsWithFolder {
+        fn find(&self, kind: &str) -> Option<String> {
+            match kind {
+                "inode/directory" => Some("explorer".into()),
+                "x-scheme-handler/http" => Some("firefox".into()),
+                "x-scheme-handler/custom" => Some("custom".into()),
+                other => TestApps.find(other),
+            }
+        }
+        fn about(&self, id: &str) -> Option<About> {
+            match id {
+                "explorer" => Some(About {
+                    name: "Explorer".into(),
+                    is_terminal: false,
+                }),
+                "custom" => Some(About {
+                    name: "Custom".into(),
+                    is_terminal: false,
+                }),
+                other => TestApps.about(other),
+            }
+        }
+        fn kind(&self, name: &str) -> Option<String> {
+            TestApps.kind(name)
+        }
+    }
+
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let config = home.join(".config");
+    let outside_home = root.join("outside");
+    let real_bin = root.join("real-bin");
+    let openers_dir = root.join("openers");
+    for dir in [&config, &outside_home, &real_bin] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let letter = home.join("letter.txt");
+    let dotfile = config.join("note.txt");
+    let extra = outside_home.join("report.txt");
+    std::fs::write(&letter, "hello\n").unwrap();
+    std::fs::write(&dotfile, "dot\n").unwrap();
+    std::fs::write(&extra, "outside\n").unwrap();
+
+    let bash = bubble::program("bash");
+    let real_gio = real_bin.join("gio");
+    std::fs::write(
+        &real_gio,
+        format!("#!{}\necho \"real-gio:$*\"\n", bash.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&real_gio, PermissionsExt::from_mode(0o755)).unwrap();
+
+    let stub = PathBuf::from(env!("CARGO_BIN_EXE_doma-outside"));
+    folder::openers(&openers_dir, &stub).unwrap();
+
+    let opened = Opened::default();
+    let links = Arc::new(Links {
+        app: "film".into(),
+        name: "Film".into(),
+        gate: Arc::new(NoQuestions),
+        apps: Arc::new(AppsWithFolder),
+        open: Arc::new({
+            let opened = opened.clone();
+            move |app, files, token| {
+                opened.lock().unwrap().push((app, files, token));
+                Box::pin(std::future::ready(Ok(())))
+            }
+        }),
+        places: Vec::new(),
+        home: home.clone(),
+        own_home: root.join("own"),
+        copies: root.join("copies"),
+        copied: Default::default(),
+        everything: true,
+    });
+    let state = Arc::new(doma_room::outside::Outside::default());
+    let desk = Desk {
+        state: Arc::downgrade(&state),
+        gate: Arc::new(NoQuestions),
+        name: "Film".into(),
+        path: Vec::new(),
+        bring: PathBuf::new(),
+        known: Default::default(),
+        links,
+    };
+    let socket = root.join("open.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    state.serve(listener, desk);
+
+    let run = |program: &str, args: &[&str], extra_path: Option<&Path>| {
+        let mut path = vec![openers_dir.clone()];
+        if let Some(extra_path) = extra_path {
+            path.push(extra_path.to_owned());
+        }
+        let path = std::env::join_paths(path).unwrap();
+        let socket = socket.clone();
+        let home = home.clone();
+        let program = openers_dir.join(program);
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        async move {
+            tokio::process::Command::new(program)
+                .args(&args)
+                .current_dir(&home)
+                .env_clear()
+                .env("PATH", path)
+                .env("HOME", home)
+                .env("DOMA_ROOM_SOCKET", socket)
+                .env("XDG_ACTIVATION_TOKEN", "tok")
+                .output()
+                .await
+                .unwrap()
+        }
+    };
+
+    let letter_str = letter.display().to_string();
+    let dotfile_str = dotfile.display().to_string();
+    let config_str = config.display().to_string();
+    let extra_str = extra.display().to_string();
+    for (program, args) in [
+        ("xdg-open", &["https://accounts.google.com/o/oauth2"][..]),
+        ("xdg-open", &["http://example.com/"][..]),
+        ("xdg-open", &["custom://callback?code=1"][..]),
+        ("gio", &["open", "https://gio.example/"][..]),
+        ("gtk-launch", &["notepad.desktop"][..]),
+        ("xdg-open", &["letter.txt"][..]),
+        ("xdg-open", &[dotfile_str.as_str()][..]),
+        ("xdg-open", &[config_str.as_str()][..]),
+        ("xdg-open", &[extra_str.as_str()][..]),
+        ("gtk-launch", &["film.desktop", extra_str.as_str()][..]),
+    ] {
+        let output = run(program, args, Some(&real_bin)).await;
+        assert!(
+            output.status.success(),
+            "{program} {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    // Non-`open` subcommand of `gio` falls back to real `gio` later in PATH.
+    let gio_info = run("gio", &["info", "hello"], Some(&real_bin)).await;
+    assert!(gio_info.status.success(), "{gio_info:?}");
+    assert_eq!(text(&gio_info.stdout), "real-gio:info hello");
+
+    // Without a real `gio` in PATH, non-`open` exits 127 cleanly without bringing programs.
+    let gio_missing = run("gio", &["info", "hello"], None).await;
+    assert_eq!(gio_missing.status.code(), Some(127), "{gio_missing:?}");
+
+    let tok = || "tok".to_owned();
+    let one = |app: &str, target: &str| (app.to_owned(), vec![target.to_owned()], tok());
+    let file_uri = format!("file://{extra_str}");
+    assert_eq!(
+        *opened.lock().unwrap(),
+        [
+            one("firefox", "https://accounts.google.com/o/oauth2"),
+            one("firefox", "http://example.com/"),
+            one("custom", "custom://callback?code=1"),
+            one("firefox", "https://gio.example/"),
+            ("notepad".into(), vec![], tok()),
+            one("notepad", &letter_str),
+            one("notepad", &dotfile_str),
+            one("explorer", &config_str),
+            one("notepad", &extra_str),
+            one("film", &file_uri),
+        ]
+    );
+    // Host files were passed directly, not copied into `copies`.
+    assert!(!root.join("copies").exists());
+
+    // Dropping `Outside` stops the listener task cleanly.
+    drop(state);
+    tokio::task::yield_now().await;
 }

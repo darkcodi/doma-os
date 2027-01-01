@@ -153,6 +153,38 @@ pub fn openers(roots: &[Root]) -> Vec<PathBuf> {
     found.into_iter().collect()
 }
 
+/// Like [`openers`], plus store targets of openers in `roots` and `path`, for rooms that mount the whole Nix store.
+pub fn all_openers(roots: &[Root], path: &[PathBuf]) -> Vec<PathBuf> {
+    let mut found: BTreeSet<PathBuf> = openers(roots).into_iter().collect();
+    let is_opener = |real: &Path| {
+        let file = real.file_name().unwrap_or_default().to_string_lossy();
+        OPENERS.contains(&names::unwrapped(&file))
+    };
+    for root in roots {
+        for (folder, name) in ["bin", "usr/bin"]
+            .into_iter()
+            .flat_map(|folder| OPENERS.map(|name| (folder, name)))
+        {
+            if let Ok(real) = root.outside.join(folder).join(name).canonicalize()
+                && real.starts_with(crate::store::STORE)
+                && is_opener(&real)
+            {
+                found.insert(real);
+            }
+        }
+    }
+    for name in OPENERS {
+        if let Some(program) = crate::outside::folder::find(path, name)
+            && let Ok(real) = program.canonicalize()
+            && real.starts_with(crate::store::STORE)
+            && is_opener(&real)
+        {
+            found.insert(real);
+        }
+    }
+    found.into_iter().collect()
+}
+
 /// Remembers where a refused program is, for [`find`].
 pub fn note(notes: &Path, real: &Path) {
     let line = real.to_string_lossy();
@@ -259,5 +291,38 @@ mod tests {
         let flathub = [(disk.place("flathub"), disk.place("flathub"))];
         let flathub = roots(&[], &flathub, "flathub.org.example.Film");
         assert_eq!(find(&refused, &main, &flathub, &none), [app, runtime]);
+    }
+
+    #[test]
+    fn all_openers_includes_in_root_and_store_targets_without_gio() {
+        let disk = Disk(tempfile::tempdir().unwrap());
+        disk.program("linux/usr/bin/xdg-open");
+        disk.program("linux/usr/bin/gtk-launch");
+        disk.program("linux/usr/bin/gio");
+        let usual = [(disk.place("linux/usr"), PathBuf::from("/usr"))];
+        let usual = roots(
+            &[],
+            &usual,
+            "download.film.0123456789abcdef0123456789abcdef",
+        );
+        let found = all_openers(&usual, &[]);
+        assert_eq!(
+            found,
+            [
+                PathBuf::from("/usr/bin/gtk-launch"),
+                PathBuf::from("/usr/bin/xdg-open"),
+            ]
+        );
+        // If `xdg-open` is in the host PATH from `/nix/store`, its real store target is covered too.
+        let path: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|value| std::env::split_paths(&value).collect())
+            .unwrap_or_default();
+        if let Some(store_xdg) = crate::outside::folder::find(&path, "xdg-open")
+            .and_then(|program| program.canonicalize().ok())
+        {
+            let with_host = all_openers(&usual, &path);
+            assert!(with_host.contains(&store_xdg), "{with_host:?}");
+            assert!(!with_host.iter().any(|path| path.ends_with("gio")));
+        }
     }
 }

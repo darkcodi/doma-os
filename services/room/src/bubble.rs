@@ -1,7 +1,7 @@
 //! What the app sees: the arguments for bubblewrap.
 
 use crate::etc::System;
-use crate::{Bind, Extras, How, INSIDE, Room};
+use crate::{Bind, Extras, How, Room};
 use doma_permissions::{Kind, Level, Source};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -172,14 +172,7 @@ pub fn arguments(outside: &Outside) -> Vec<OsString> {
         all.read(app, app);
     }
 
-    for Bind { from, to, how } in &extras.binds {
-        let how = match how {
-            How::Read => "--ro-bind",
-            How::Write => "--bind",
-            How::Device => "--dev-bind-try",
-        };
-        all.add([&how, from, to]);
-    }
+    add_binds(&mut all, &extras.binds);
     for (at, to) in &extras.links {
         all.link(to, at);
     }
@@ -224,14 +217,19 @@ pub fn everything(outside: &Outside) -> Vec<OsString> {
         all.write(&room.home, &room.home);
     }
     folders_for_programs(&mut all, room, tree);
-    for Bind { from, to, .. } in extras
-        .binds
-        .iter()
-        .filter(|bind| bind.to.starts_with(INSIDE))
-    {
-        all.read(from, to);
-    }
+    add_binds(&mut all, &extras.binds);
     all.0
+}
+
+fn add_binds(all: &mut Arguments, binds: &[Bind]) {
+    for Bind { from, to, how } in binds {
+        let how = match how {
+            How::Read => "--ro-bind",
+            How::Write => "--bind",
+            How::Device => "--dev-bind-try",
+        };
+        all.add([&how, from, to]);
+    }
 }
 
 /// `/usr`, `/bin` and their like. For apps from nixpkgs there are only the two programs in them that everybody expects, if the app has
@@ -349,5 +347,45 @@ fn graphics(all: &mut Arguments) {
     }
     for card in cards {
         all.read(&card, &card);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_binds_openers_and_writable_socket() {
+        let mut extras = Extras::default();
+        extras.read("/host/doma-outside", "/run/doma-room/programs/doma-outside");
+        extras.read("/host/openers", "/run/doma-room/openers");
+        extras.write("/host/open.sock", "/run/doma-room/open.sock");
+        extras.read("/host/doma-outside", "/usr/bin/xdg-open");
+
+        let mut args = Arguments::default();
+        add_binds(&mut args, &extras.binds);
+        let pairs: Vec<String> = args
+            .0
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|chunk| {
+                format!(
+                    "{} {} {}",
+                    chunk[0].to_string_lossy(),
+                    chunk[1].to_string_lossy(),
+                    chunk[2].to_string_lossy()
+                )
+            })
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                "--ro-bind /host/doma-outside /run/doma-room/programs/doma-outside",
+                "--ro-bind /host/openers /run/doma-room/openers",
+                "--bind /host/open.sock /run/doma-room/open.sock",
+                "--ro-bind /host/doma-outside /usr/bin/xdg-open",
+            ]
+        );
     }
 }

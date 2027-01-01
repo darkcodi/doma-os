@@ -549,6 +549,7 @@ impl Opening {
         let us = std::env::current_exe()?;
         let inside = extras.program(&us);
         let mut parts = None;
+        let mut links = None;
         if isolated {
             let bus = bus::open(&room)?;
             let mut screen = None;
@@ -565,6 +566,8 @@ impl Opening {
             let programs = Arc::new(programs::open(&room, &mut extras).await?);
             parts = Some((bus, screen, x11, sound, builds, programs));
             tracing::debug!(after = ?begun(), "everything around the room is there");
+        } else {
+            links = Some(crate::outside::Outside::open_links(&room, &mut extras).await?);
         }
         let programs = parts.as_ref().map(|(.., programs)| programs.clone());
 
@@ -693,7 +696,7 @@ impl Opening {
         // Whoever wants the app from now on waits for this one to be gone, and starts anew.
         drop(control);
         let _ = child.kill().await;
-        drop((net, served, parts));
+        drop((net, served, parts, links));
         Ok(code)
     }
 }
@@ -724,16 +727,7 @@ fn environment(
     isolated: bool,
 ) -> BTreeMap<String, OsString> {
     if !isolated {
-        let all = std::env::vars_os();
-        let mut all: BTreeMap<String, OsString> = all
-            .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
-            .collect();
-        if tree.root.is_some() && !tree.has_libc() {
-            let before = all.get("LD_LIBRARY_PATH").cloned().unwrap_or_default();
-            let both = [OsStr::new(DRIVERS), &before].join(OsStr::new(":"));
-            all.insert("LD_LIBRARY_PATH".into(), both);
-        }
-        return all;
+        return everything_environment(std::env::vars_os(), tree, extras);
     }
     let mut all = etc::taken(std::env::vars_os());
     all.extend(etc::environment(&owner.person, &owner.runtime, system));
@@ -772,6 +766,31 @@ fn environment(
         all.insert("FLATPAK_USER_DIR".into(), user.into());
     }
     all.extend(extras.environment.clone());
+    all
+}
+
+fn everything_environment(
+    vars: impl Iterator<Item = (OsString, OsString)>,
+    tree: &Tree,
+    extras: &Extras,
+) -> BTreeMap<String, OsString> {
+    let mut all: BTreeMap<String, OsString> = vars
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
+        .collect();
+    if !extras.path.is_empty() {
+        let before = all.get("PATH").cloned().unwrap_or_default();
+        let rest = (!before.is_empty())
+            .then(|| std::env::split_paths(&before))
+            .into_iter()
+            .flatten();
+        let path = extras.path.iter().cloned().chain(rest);
+        all.insert("PATH".into(), std::env::join_paths(path).unwrap_or(before));
+    }
+    if tree.root.is_some() && !tree.has_libc() {
+        let before = all.get("LD_LIBRARY_PATH").cloned().unwrap_or_default();
+        let both = [OsStr::new(DRIVERS), &before].join(OsStr::new(":"));
+        all.insert("LD_LIBRARY_PATH".into(), both);
+    }
     all
 }
 
@@ -1268,5 +1287,28 @@ mod tests {
         assert_eq!(read(usual), ["/usr/bin/x"]);
         let own = "LD_LIBRARY_PATH=/opt/x/lib";
         assert_eq!(read(own), [own, "/usr/bin/x"]);
+    }
+
+    #[test]
+    fn everything_environment_prepends_openers_to_path() {
+        let mut extras = Extras::default();
+        extras.path.push(PathBuf::from("/run/doma-room/openers"));
+        let env = everything_environment(
+            [
+                (OsString::from("PATH"), OsString::from("/usr/bin:/bin")),
+                (OsString::from("HOME"), OsString::from("/home/ana")),
+            ]
+            .into_iter(),
+            &Tree::default(),
+            &extras,
+        );
+        assert_eq!(
+            env["PATH"],
+            OsString::from("/run/doma-room/openers:/usr/bin:/bin")
+        );
+        assert_eq!(env["HOME"], OsString::from("/home/ana"));
+
+        let empty_path = everything_environment(std::iter::empty(), &Tree::default(), &extras);
+        assert_eq!(empty_path["PATH"], OsString::from("/run/doma-room/openers"));
     }
 }

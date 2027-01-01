@@ -123,6 +123,17 @@ fn names(path: &[PathBuf]) -> BTreeSet<String> {
         .collect()
 }
 
+/// A folder with links only for [`OPENERS`], leading to `program`.
+pub fn openers(folder: &Path, program: &Path) -> Result<()> {
+    fs::create_dir_all(folder)
+        .with_context(|| format!("The folder {} can't be made", folder.display()))?;
+    for name in OPENERS {
+        symlink(program, folder.join(name))
+            .with_context(|| format!("The link for {name} can't be made"))?;
+    }
+    Ok(())
+}
+
 /// The folder with a link for each name in `last`, and one for each of [`OPENERS`] in `first`. They all lead to `program`, which is a path
 /// in the room. `share` has an app that opens whatever one of the owner's apps opens, and `data` is where those are. Made once for each
 /// state of all these folders, in `cache`.
@@ -357,5 +368,23 @@ mod tests {
         fs::set_permissions(place("own/script"), PermissionsExt::from_mode(0o755)).unwrap();
         assert!(!make().join("last/script").is_symlink());
         assert!(first.is_dir());
+    }
+
+    #[test]
+    fn openers_only_makes_the_three_links() {
+        let folder = tempfile::tempdir().unwrap();
+        let target = folder.path().join("openers");
+        let program = Path::new("/run/doma-room/programs/doma-outside");
+        openers(&target, program).unwrap();
+        let mut names: Vec<String> = fs::read_dir(&target)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                assert_eq!(fs::read_link(entry.path()).unwrap(), program);
+                entry.file_name().into_string().unwrap()
+            })
+            .collect();
+        names.sort();
+        assert_eq!(names, ["gio", "gtk-launch", "xdg-open"]);
     }
 }

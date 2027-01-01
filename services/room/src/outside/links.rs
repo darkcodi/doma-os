@@ -54,6 +54,8 @@ pub struct Links {
     pub copies: PathBuf,
     /// How much was copied until now.
     pub copied: AtomicU64,
+    /// The app is allowed everything and sees the owner's own folders instead of an isolated home.
+    pub everything: bool,
 }
 
 /// What an app wants to open.
@@ -192,45 +194,47 @@ impl Links {
                 None => "There is no such app.".into(),
             });
         };
-        // That it opens there says little: a folder does without a question, because most apps never look into it. And an app can put
-        // a file of its own over one of the owner's in its view, but the other app gets that of the owner.
-        if let Some(shown) = file.as_ref().filter(|shown| self.is_the_owners(shown)) {
-            let path = doma_permissions::written(&shown.real, &self.home);
-            let request = Request::File {
-                path: path.unwrap_or_else(|| "/".into()),
-                is_folder: shown.is_folder,
-                change: false,
-            };
-            if self.gate.may(request).await != Verdict::Yes {
-                return Err(format!("{} may not read {what}.", self.name));
+        if !self.everything {
+            // That it opens there says little: a folder does without a question, because most apps never look into it. And an app can put
+            // a file of its own over one of the owner's in its view, but the other app gets that of the owner.
+            if let Some(shown) = file.as_ref().filter(|shown| self.is_the_owners(shown)) {
+                let path = doma_permissions::written(&shown.real, &self.home);
+                let request = Request::File {
+                    path: path.unwrap_or_else(|| "/".into()),
+                    is_folder: shown.is_folder,
+                    change: false,
+                };
+                if self.gate.may(request).await != Verdict::Yes {
+                    return Err(format!("{} may not read {what}.", self.name));
+                }
             }
-        }
-        if app == self.app {
-            // In a new window or tab. That is nothing new for it, except that whoever opens a file with an app lets it change that file.
-            // An app that may only read one would allow itself more this way.
-            let real = file.as_ref().and_then(|shown| shown.outside.as_deref());
-            if let Some(real) = real.filter(|real| !self.may_change(real)) {
-                let name = real.file_name().unwrap_or(real.as_os_str());
-                return Err(format!(
-                    "{} may not change {}, so it can't open it by itself.",
-                    self.name,
-                    name.display()
-                ));
-            }
-        } else {
-            let could_start = about.is_terminal || is_program;
-            let request = Request::Open {
-                // The answer for one command or script says nothing about the next one.
-                with: match could_start {
-                    true => format!("{app}:{}", names::clean(&what)),
-                    false => app.clone(),
-                },
-                name: names::clean(&about.name),
-                target: names::short(&what, 2000),
-            };
-            let verdict = self.gate.may(request).await;
-            if !matches!(verdict, Verdict::Yes | Verdict::EmptyFolder) {
-                return Err(format!("{} may not open {}.", self.name, about.name));
+            if app == self.app {
+                // In a new window or tab. That is nothing new for it, except that whoever opens a file with an app lets it change that file.
+                // An app that may only read one would allow itself more this way.
+                let real = file.as_ref().and_then(|shown| shown.outside.as_deref());
+                if let Some(real) = real.filter(|real| !self.may_change(real)) {
+                    let name = real.file_name().unwrap_or(real.as_os_str());
+                    return Err(format!(
+                        "{} may not change {}, so it can't open it by itself.",
+                        self.name,
+                        name.display()
+                    ));
+                }
+            } else {
+                let could_start = about.is_terminal || is_program;
+                let request = Request::Open {
+                    // The answer for one command or script says nothing about the next one.
+                    with: match could_start {
+                        true => format!("{app}:{}", names::clean(&what)),
+                        false => app.clone(),
+                    },
+                    name: names::clean(&about.name),
+                    target: names::short(&what, 2000),
+                };
+                let verdict = self.gate.may(request).await;
+                if !matches!(verdict, Verdict::Yes | Verdict::EmptyFolder) {
+                    return Err(format!("{} may not open {}.", self.name, about.name));
+                }
             }
         }
         let what = match file {
@@ -286,7 +290,7 @@ impl Links {
         let kinds = kinds::of(self.apps.as_ref(), &real, &mut file);
         // In a view of its own, the caller can have something else at this place. Then only it has that.
         let outside = self
-            .outside(&real)
+            .outside(&real, &about)
             .filter(|_| room.is_none_or(|room| is_at(room, &real, &about)));
         if outside.is_none() && about.is_dir() {
             return Err("This folder is only there for the app itself.".into());
@@ -326,7 +330,13 @@ impl Links {
     }
 
     /// Where a path of the room is outside, if others can open it there. `None`: only the room has it.
-    fn outside(&self, real: &Path) -> Option<PathBuf> {
+    fn outside(&self, real: &Path, about: &std::fs::Metadata) -> Option<PathBuf> {
+        if self.everything {
+            use std::os::unix::fs::MetadataExt;
+            let there = std::fs::metadata(real).ok()?;
+            return ((there.dev(), there.ino()) == (about.dev(), about.ino()))
+                .then(|| real.to_owned());
+        }
         let place = match real.strip_prefix(&self.home) {
             Ok(rest) => {
                 let hidden = matches!(rest.components().next(), Some(Component::Normal(name)) if name.to_string_lossy().starts_with('.'));

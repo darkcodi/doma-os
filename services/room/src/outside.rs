@@ -13,7 +13,7 @@ pub mod kinds;
 pub mod links;
 pub mod words;
 
-use crate::programs::{caller, names};
+use crate::programs::{caller, covers, names};
 use crate::{Extras, INSIDE, Room};
 use anyhow::{Context, Result};
 use doma_permissions::{From, Gate, Request, Verdict};
@@ -95,10 +95,7 @@ impl Outside {
         let own = doma_beside::program()?;
         let stub = own.with_file_name("doma-outside");
         let bring = own.with_file_name("doma-room-bring");
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let path: Vec<PathBuf> = std::env::split_paths(&path)
-            .filter(|folder| folder.is_absolute())
-            .collect();
+        let path = host_path();
 
         let inside = extras.program(&stub);
         let (list, cache) = (path.clone(), room.runtime.join("doma/outside"));
@@ -118,33 +115,9 @@ impl Outside {
             extras.read(&stub, opener);
         }
 
-        let socket = room.folder.join(SOCKET);
-        let _ = std::fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket)
-            .with_context(|| format!("The socket {} can't be made", socket.display()))?;
-        extras.write(&socket, Path::new(INSIDE).join(SOCKET));
-
+        let listener = bind_socket(room, extras)?;
         let outside = Arc::new(Outside::default());
         lock(&outside.refused).extend(refused);
-        let bus = room.bus.clone();
-        let links = Links {
-            app: room.app.clone(),
-            name: room.name.clone(),
-            gate: room.gate.clone(),
-            apps: Arc::new(kinds::Installed),
-            open: Arc::new(move |app, files, token| {
-                let bus = bus.clone();
-                Box::pin(async move { open_outside(&bus, &app, &files, &token).await })
-            }),
-            places: vec![
-                ("/nix/store".into(), "/nix/store".into()),
-                ("/run/media".into(), "/run/media".into()),
-            ],
-            home: room.home.clone(),
-            own_home: room.own_home.clone(),
-            copies: room.runtime.join("doma/opened"),
-            copied: Default::default(),
-        };
         let all = room.closure.own.iter().chain(&room.closure.system);
         let desk = Desk {
             state: Arc::downgrade(&outside),
@@ -153,7 +126,49 @@ impl Outside {
             path,
             bring,
             known: all.cloned().collect(),
-            links: Arc::new(links),
+            links: Arc::new(links_for(room, false)),
+        };
+        outside.serve(listener, desk);
+        Ok(outside)
+    }
+
+    /// Link openers only, for a room that allows everything (`bubble::everything`). Routes `xdg-open`, `gio open` and `gtk-launch` out
+    /// to the session manager on the host, so target apps start outside of this room's user and PID namespaces.
+    pub(crate) async fn open_links(room: &Arc<Room>, extras: &mut Extras) -> Result<Arc<Outside>> {
+        let own = doma_beside::program()?;
+        let stub = own.with_file_name("doma-outside");
+        let path = host_path();
+
+        let inside = extras.program(&stub);
+        let openers_dir = room.folder.join("openers");
+        folder::openers(&openers_dir, &inside)?;
+        let place = Path::new(INSIDE).join("openers");
+        extras.read(&openers_dir, &place);
+        extras.path.push(place);
+        let (closure_own, trees, app) = (
+            room.closure.own.clone(),
+            room.trees.clone(),
+            room.app.clone(),
+        );
+        let openers = tokio::task::spawn_blocking(move || {
+            let roots = covers::roots(&closure_own, &trees, &app);
+            covers::all_openers(&roots, &path)
+        })
+        .await?;
+        for opener in openers {
+            extras.read(&stub, opener);
+        }
+
+        let listener = bind_socket(room, extras)?;
+        let outside = Arc::new(Outside::default());
+        let desk = Desk {
+            state: Arc::downgrade(&outside),
+            gate: room.gate.clone(),
+            name: room.name.clone(),
+            path: Vec::new(),
+            bring: PathBuf::new(),
+            known: HashSet::new(),
+            links: Arc::new(links_for(room, true)),
         };
         outside.serve(listener, desk);
         Ok(outside)
@@ -186,6 +201,49 @@ impl Outside {
         let called = called.file_name().unwrap_or_default().to_string_lossy();
         let name = names.and_then(|names| names.get(called.as_ref()).or_else(|| names.first()));
         Some(name.cloned())
+    }
+}
+
+fn host_path() -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .filter(|folder| folder.is_absolute())
+        .collect()
+}
+
+fn bind_socket(room: &Room, extras: &mut Extras) -> Result<UnixListener> {
+    let socket = room.folder.join(SOCKET);
+    let _ = std::fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket)
+        .with_context(|| format!("The socket {} can't be made", socket.display()))?;
+    extras.write(&socket, Path::new(INSIDE).join(SOCKET));
+    Ok(listener)
+}
+
+fn links_for(room: &Arc<Room>, everything: bool) -> Links {
+    let bus = room.bus.clone();
+    Links {
+        app: room.app.clone(),
+        name: room.name.clone(),
+        gate: room.gate.clone(),
+        apps: Arc::new(kinds::Installed),
+        open: Arc::new(move |app, files, token| {
+            let bus = bus.clone();
+            Box::pin(async move { open_outside(&bus, &app, &files, &token).await })
+        }),
+        places: if everything {
+            Vec::new()
+        } else {
+            vec![
+                ("/nix/store".into(), "/nix/store".into()),
+                ("/run/media".into(), "/run/media".into()),
+            ]
+        },
+        home: room.home.clone(),
+        own_home: room.own_home.clone(),
+        copies: room.runtime.join("doma/opened"),
+        copied: Default::default(),
+        everything,
     }
 }
 
@@ -272,7 +330,7 @@ impl Desk {
     fn root_of(&self, pid: Option<u32>) -> Option<Arc<OwnedFd>> {
         let view = |pid: &str| std::fs::read_link(format!("/proc/{pid}/ns/mnt")).ok();
         let is_outside = pid.is_none_or(|pid| view(&pid.to_string()) == view("self"));
-        match pid.filter(|_| !is_outside) {
+        match pid.filter(|_| !is_outside || self.links.everything) {
             Some(pid) => caller::root(pid).ok().map(Arc::new),
             None => lock(&self.state.upgrade()?.root).clone(),
         }
