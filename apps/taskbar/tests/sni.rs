@@ -345,6 +345,89 @@ async fn telegram_gives_the_full_count_even_when_its_picture_stays_the_same() {
 }
 
 #[tokio::test]
+async fn telegram_can_mute_the_same_count_by_changing_only_its_icon() {
+    type Pixmaps = Vec<(i32, i32, Vec<u8>)>;
+    struct Icon {
+        name: &'static str,
+        bg: [u8; 4],
+    }
+    struct Telegram(Arc<Mutex<Icon>>);
+    #[zbus::interface(name = "org.kde.StatusNotifierItem")]
+    impl Telegram {
+        #[zbus(property)]
+        fn id(&self) -> &str {
+            "TelegramDesktop"
+        }
+        #[zbus(property)]
+        fn title(&self) -> &str {
+            self.id()
+        }
+        #[zbus(property)]
+        fn tool_tip(&self) -> (String, Pixmaps, String, String) {
+            (
+                String::new(),
+                vec![],
+                "Telegram Desktop (153)".into(),
+                String::new(),
+            )
+        }
+        #[zbus(property)]
+        fn icon_name(&self) -> String {
+            self.0.lock().unwrap().name.to_owned()
+        }
+        #[zbus(property)]
+        fn icon_pixmap(&self) -> Pixmaps {
+            let bg = self.0.lock().unwrap().bg;
+            let mut pixels = [255, 30, 145, 215].repeat(48 * 48);
+            for row in pixels
+                .as_chunks_mut::<4>()
+                .0
+                .as_chunks_mut::<48>()
+                .0
+                .iter_mut()
+                .skip(24)
+            {
+                row[24..].fill(bg);
+            }
+            vec![(48, 48, pixels)]
+        }
+        #[zbus(signal)]
+        async fn new_icon(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
+    }
+
+    let bus = Bus::start();
+    let mut tray = Tray::start(&bus, vec![]).await;
+    let app = bus.connect().await;
+    let red = [255, 242, 60, 52];
+    let grey = [255, 136, 136, 136];
+    let icon = Arc::new(Mutex::new(Icon { name: "", bg: red }));
+    app.object_server()
+        .at(ITEM_PATH, Telegram(icon.clone()))
+        .await
+        .unwrap();
+    soon(wait_for_tray(&app)).await;
+    register(&app, ITEM_PATH).await;
+    let first = tray.until(|items| !items.is_empty()).await;
+    assert!(!first[0].telegram_muted);
+    let emitter = zbus::object_server::SignalEmitter::new(&app, ITEM_PATH).unwrap();
+    for (name, bg, muted) in [
+        ("", grey, true),
+        ("", red, false),
+        ("org.telegram.desktop-mute-symbolic", red, true),
+        ("org.telegram.desktop-attention-symbolic", red, false),
+        ("", grey, true),
+        ("custom-icon", grey, false),
+        ("", grey, true),
+        ("", [255, 100, 120, 140], false),
+    ] {
+        *icon.lock().unwrap() = Icon { name, bg };
+        Telegram::new_icon(&emitter).await.unwrap();
+        let items = tray.until(|items| items[0].telegram_muted == muted).await;
+        assert_eq!(items[0].telegram_unread(), Some(153));
+    }
+}
+
+#[tokio::test]
 async fn an_app_that_does_not_answer_holds_up_nobody() {
     struct Silent(Arc<Notify>);
     #[zbus::interface(name = "org.kde.StatusNotifierItem")]

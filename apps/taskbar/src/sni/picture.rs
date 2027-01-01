@@ -10,6 +10,36 @@ const ENOUGH: u32 = 48;
 /// Nobody needs a larger icon, and it would only take memory.
 const MOST: u32 = 1024;
 
+/// Telegram Desktop's Linux tray has no mute flag. Its own palettes use the same opaque
+/// `trayCounterBgMute` behind the digits. Only trust a patch in that corner, not a grey logo.
+pub(super) fn telegram_muted(picture: &Pixels) -> bool {
+    let side = picture.width as usize;
+    if side < 16 || picture.width != picture.height {
+        return false;
+    }
+    let mut grey = 0;
+    for (y, row) in picture
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .chunks_exact(side)
+        .enumerate()
+    {
+        for pixel in &row[side / 2..] {
+            if *pixel == [136, 136, 136, 255] {
+                if y < side / 4 {
+                    return false;
+                }
+                if y >= side / 2 {
+                    grey += 1;
+                }
+            }
+        }
+    }
+    // Even a single digit leaves well over a quarter of the lower right quadrant filled.
+    grey >= side * side / 16
+}
+
 /// The best of several sizes: the smallest one that is large enough, or else the largest.
 pub fn best(pixmaps: Vec<Pixmap>) -> Option<Pixels> {
     pixmaps
@@ -89,6 +119,31 @@ mod tests {
 
     fn pixmap(size: i32) -> Pixmap {
         (size, size, [200, 10, 20, 30].repeat((size * size) as usize))
+    }
+
+    #[test]
+    fn only_telegrams_muted_badge_in_the_corner_counts() {
+        let grey = [255, 136, 136, 136];
+        for size in [16, 22, 32, 48, 64, 128, 256] {
+            let mut image = pixmap(size);
+            let side = size as usize;
+            let muted = |p| telegram_muted(&best(vec![p]).unwrap());
+            image.2[(side * side - 1) * 4..].copy_from_slice(&grey);
+            assert!(!muted(image.clone()), "one stray pixel");
+            // A round, one-digit badge. The two extra dots for hundreds only make it wider.
+            let radius = side / 4;
+            let center = side - radius;
+            for (y, row) in image.2.chunks_exact_mut(side * 4).enumerate() {
+                for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    if x.abs_diff(center).pow(2) + y.abs_diff(center).pow(2) < radius.pow(2) {
+                        pixel.copy_from_slice(if x == center { &[255; 4] } else { &grey });
+                    }
+                }
+            }
+            assert!(muted(image.clone()), "a muted badge at {side}");
+            image.2 = grey.repeat(side * side);
+            assert!(!muted(image), "a monochrome icon");
+        }
     }
 
     #[test]

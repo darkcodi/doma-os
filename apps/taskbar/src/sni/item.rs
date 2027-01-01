@@ -319,12 +319,21 @@ impl Remote {
         }
         // What apps say that have none.
         .filter(|path| !matches!(path.as_str(), "/" | "/NO_DBUSMENU"));
+        let telegram_muted = id == "TelegramDesktop"
+            && match about.text("IconName").as_str() {
+                "org.telegram.desktop-mute-symbolic" => true,
+                "" if !attention => {
+                    matches!(&found, Some(Picture::Pixels(p)) if picture::telegram_muted(p))
+                }
+                _ => false,
+            };
         let item = Item {
             key: self.address.key(),
             id: control_id(&id, &name),
             name,
             hint,
             status,
+            telegram_muted,
             picture: found.unwrap_or_else(|| Picture::Icon(Icon::look("app"))),
             only_menu: matches!(about.take("ItemIsMenu"), Some(Variant::Bool(true))),
             menu: Vec::new(),

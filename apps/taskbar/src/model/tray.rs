@@ -278,6 +278,8 @@ pub struct Item {
     /// More about it, in one or two lines.
     pub hint: String,
     pub status: ItemStatus,
+    /// Telegram says that every unread chat is muted through the icon, independently of the count.
+    pub telegram_muted: bool,
     pub picture: Picture,
     /// It has nothing to do on a click but show its menu.
     pub only_menu: bool,

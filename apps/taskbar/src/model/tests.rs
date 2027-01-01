@@ -1144,6 +1144,7 @@ fn item(key: &str, id: &str, status: ItemStatus) -> Item {
         name: id.into(),
         hint: String::new(),
         status,
+        telegram_muted: false,
         picture: Picture::Icon(Icon::look("app")),
         only_menu: false,
         menu: vec![

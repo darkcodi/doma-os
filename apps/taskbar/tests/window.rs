@@ -460,6 +460,7 @@ fn item(key: &str, id: &str, color: [u8; 4], only_menu: bool) -> Item {
         name: id.into(),
         hint: "Two new messages".into(),
         status: ItemStatus::Active,
+        telegram_muted: false,
         picture: Picture::Pixels(Arc::new(Pixels {
             width: 22,
             height: 22,
