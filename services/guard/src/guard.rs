@@ -1,9 +1,12 @@
 //! Is it allowed, or does somebody have to be asked?
 
+use crate::always::{Always, Prover, can_be_asked_about};
+use crate::files::store::Store;
 use crate::grants::{Grants, ended};
 use crate::log::Log;
 use crate::proof::Proofs;
 use crate::window::Window;
+use doma_guard::files::Program as InPackage;
 use doma_guard::{Answer, By, Entry, Kind, Question, Said, Shown, Verdict, Who, clean};
 use doma_permissions::Patience;
 use doma_starts::shells::{Change, Shells, can_be_theirs, sentence};
@@ -20,6 +23,9 @@ use tokio::sync::{Mutex as Turn, watch};
 
 /// How long a question is open. An agent goes on without it, and nobody remembers a longer one.
 pub const PATIENCE: Duration = Duration::from_secs(5 * 60);
+
+/// So long a question waits for the proof which program it is. Nix answers later all the same, and then the next question has it.
+const PROOF: Duration = Duration::from_secs(10);
 
 /// So many questions wait at most. A program that asks in a loop is turned away.
 const MOST: usize = 16;
@@ -56,6 +62,10 @@ pub struct Guard {
     pub reader: Reader,
     pub log: Log,
     pub grants: Grants,
+    /// What has no end.
+    pub always: Arc<Always>,
+    /// As soon as the store of Nix is known. Without it, nobody gets anything always.
+    prover: OnceLock<Arc<Prover>>,
     pub changed: Changed,
     pub proofs: Proofs,
     pub(crate) shells: Option<Arc<Shells>>,
@@ -84,12 +94,15 @@ impl Drop for Waiting<'_> {
 impl Guard {
     pub fn new(setup: Setup) -> Guard {
         let changed = Changed::default();
+        let always = Always::open(setup.folder.join("always.json"), changed.clone());
         let log = Log::new(setup.folder);
         log.tidy_up();
         Guard {
             reader: setup.reader,
             log,
             grants: Grants::new(changed.clone()),
+            always: Arc::new(always),
+            prover: OnceLock::new(),
             changed,
             proofs: Proofs::default(),
             shells: setup.shells,
@@ -101,6 +114,22 @@ impl Guard {
             turn: Turn::new(()),
             waiting: AtomicUsize::new(0),
         }
+    }
+
+    /// From now on, programs can be recognized.
+    pub fn can_prove(&self, store: Arc<Store>) {
+        let _ = self.prover.set(Arc::new(Prover::new(store)));
+    }
+
+    /// Which program of nixpkgs wants this, if that is certain.
+    async fn proven(&self, chain: &Chain) -> Option<InPackage> {
+        let prover = self.prover.get()?.clone();
+        if !can_be_asked_about(chain, &self.reader) {
+            return None;
+        }
+        let (reader, asker) = (self.reader.clone(), chain.asker().clone());
+        let proof = tokio::task::spawn_blocking(move || prover.prove(&reader, &asker));
+        tokio::time::timeout(PROOF, proof).await.ok()?.ok()?
     }
 
     /// Adds a line to the log, with the time if it has none.
@@ -162,7 +191,7 @@ impl Guard {
             ..question.clone()
         };
         if question.again
-            && let Some(verdict) = self.allowed(question, chain)
+            && let Some(verdict) = self.allowed(question, chain).await
         {
             return verdict;
         }
@@ -241,6 +270,16 @@ impl Guard {
         }
     }
 
+    /// Who it was, once the program is known for sure: also in another version than the one that is installed now.
+    fn by_proven(&self, chain: &Chain) -> By {
+        let by = By::of(chain);
+        let is_at_home = chain.asker().folder.as_deref() == Some(&self.home);
+        By {
+            place: if is_at_home { String::new() } else { by.place },
+            ..by
+        }
+    }
+
     /// `sudo` whose starter has ended says nothing about who wanted it.
     fn by_for(&self, question: &Question, chain: &Chain) -> By {
         let by = self.by(chain);
@@ -271,15 +310,26 @@ impl Guard {
         self.patience.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// By what somebody has allowed for a while. What always asks isn't covered by that.
-    fn allowed(&self, question: &Question, chain: &Chain) -> Option<Verdict> {
+    /// By what somebody has allowed before. What always asks isn't covered by that.
+    async fn allowed(&self, question: &Question, chain: &Chain) -> Option<Verdict> {
         if question.minutes == 0 {
             return None;
         }
-        let until = self.grants.covers(question.kind, &question.item, chain)?;
-        Some(Verdict {
-            answer: Answer::Until,
-            until: Some(until),
+        if let Some(until) = self.grants.covers(question.kind, &question.item, chain) {
+            return Some(Verdict {
+                answer: Answer::Until,
+                until: Some(until),
+            });
+        }
+        if !can_be_always(question) || !self.always.has_some(&question.item) {
+            return None;
+        }
+        let program = self.proven(chain).await?;
+        // Nix can take a while, and somebody can have taken it back meanwhile.
+        let is_it = self.always.has(&question.item, &program);
+        is_it.then_some(Verdict {
+            answer: Answer::Always,
+            until: None,
         })
     }
 
@@ -321,6 +371,29 @@ impl Guard {
         }
     }
 
+    /// After the click. The program can have become another one while the window was open, and then it was a yes for this once.
+    async fn always_from_now_on(
+        &self,
+        question: &Question,
+        chain: &Chain,
+        offered: Option<InPackage>,
+    ) -> Answer {
+        let program = self.proven(chain).await;
+        let Some(program) = program.filter(|program| Some(program) == offered.as_ref()) else {
+            return Answer::Once;
+        };
+        let (always, question) = (self.always.clone(), question.clone());
+        let name = self.by_proven(chain).name;
+        let given = tokio::task::spawn_blocking(move || always.give(program, &name, &question));
+        match given.await.map_err(std::io::Error::other).flatten() {
+            Ok(()) => Answer::Always,
+            Err(error) => {
+                tracing::error!("What is allowed always can't be written down: {error}");
+                Answer::Once
+            }
+        }
+    }
+
     async fn decide(
         &self,
         question: &Question,
@@ -332,7 +405,7 @@ impl Guard {
             answer,
             until: None,
         };
-        if let Some(verdict) = self.allowed(question, chain) {
+        if let Some(verdict) = self.allowed(question, chain).await {
             return verdict;
         }
         if question.quiet {
@@ -348,16 +421,24 @@ impl Guard {
         let answer = async {
             let _turn = self.turn.lock().await;
             // The answer to the question before can be for this one, too.
-            if let Some(verdict) = self.allowed(question, chain) {
+            if let Some(verdict) = self.allowed(question, chain).await {
                 return verdict;
             }
             let is_theirs = !changes.is_empty() && question.kind == Kind::Root;
             if is_theirs && self.changes(chain).await.is_empty() {
                 return only(Answer::Typed);
             }
+            let offered = match can_be_always(question) {
+                true => self.proven(chain).await,
+                false => None,
+            };
             let shown = Shown {
                 question: question.clone(),
-                by: self.by_for(question, chain),
+                by: match offered {
+                    Some(_) => self.by_proven(chain),
+                    None => self.by_for(question, chain),
+                },
+                always: offered.is_some(),
                 folder: chain
                     .first()
                     .folder
@@ -389,6 +470,9 @@ impl Guard {
                         until,
                     }
                 }
+                Ok(Answer::Always) if offered.is_some() => {
+                    only(self.always_from_now_on(question, chain, offered).await)
+                }
                 Ok(_) => only(Answer::Nobody),
                 Err(why) => {
                     tracing::warn!("The owner can't be asked: {why}");
@@ -415,6 +499,19 @@ impl Guard {
         }
         verdict
     }
+}
+
+/// Whether a click could allow this for good: only for a key that its program never sees, and only with words that say what it is. Doma Keys says
+/// so for each use, and nobody else may ask about keys.
+fn can_be_always(question: &Question) -> bool {
+    question.always
+        && question.kind == Kind::Key
+        && question.minutes > 0
+        && !question.seen
+        && !question.can_be_theirs
+        && question.changed.is_empty()
+        && !question.item.is_empty()
+        && !question.covers.is_empty()
 }
 
 /// Whether it calls itself Claude Code or Codex and nothing speaks for that: root hasn't installed it, the owner hasn't typed it, and it isn't

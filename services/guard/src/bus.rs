@@ -206,6 +206,19 @@ impl Interface {
         json(&list)
     }
 
+    async fn always(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<String, Error> {
+        self.is_reader(bus, &header).await?;
+        let mut list = self.guard.always.list();
+        if !self.speaks_for_the_owner(bus, &header).await {
+            list.retain(|grant| !grant.private);
+        }
+        json(&list)
+    }
+
     async fn take_back(
         &self,
         #[zbus(connection)] bus: &zbus::Connection,
@@ -214,7 +227,10 @@ impl Interface {
     ) -> Result<(), Error> {
         self.is_reader(bus, &header).await?;
         self.guard.grants.take_back(id);
-        Ok(())
+        let guard = self.guard.clone();
+        let done = tokio::task::spawn_blocking(move || guard.always.take_back(id)).await;
+        let done = done.map_err(std::io::Error::other).flatten();
+        done.map_err(|error| Error::Failed(format!("This can come back after a restart: {error}.")))
     }
 
     /// It says only that there is something new, because everybody on the bus hears it.

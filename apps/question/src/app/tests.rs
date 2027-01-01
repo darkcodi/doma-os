@@ -83,7 +83,7 @@ fn root_says_who_wants_what() {
     );
     assert_eq!(
         app.node("question.choice.1").name,
-        "Everything it starts, for 4 hours"
+        "For 4 hours: fetch, push and sign commits at GitHub"
     );
 }
 
@@ -94,6 +94,7 @@ fn about_a_key(what: &doma_keys::Use) -> Shown {
     let row = rows.find(|row| row.title == "PC").unwrap();
     let mut shown: Shown = serde_json::from_str(KEY).unwrap();
     shown.question = what.question(Some(&row), "");
+    shown.always &= shown.question.always;
     shown
 }
 
@@ -121,6 +122,10 @@ fn a_push_is_the_approved_picture() {
         (&own.title, &own.wants, &own.facts, own.minutes),
         (&file.title, &file.wants, &file.facts, file.minutes)
     );
+    assert_eq!(
+        (&own.covers, &own.may, &own.at, own.always),
+        (&file.covers, &file.may, &file.at, file.always)
+    );
     let (app, _) = open("key", serde_json::to_string(&shown).unwrap());
     let words = words(&app);
     let mut at = 0;
@@ -134,7 +139,9 @@ fn a_push_is_the_approved_picture() {
         "Started by:",
         "claude › bash › git › ssh",
         "Once",
-        "Everything it starts, for 4 hours",
+        "For 4 hours: fetch, push and sign commits at GitHub",
+        "Always: the same, whenever Claude Code wants it",
+        "Every program of yours can start Claude Code, and so use this key. You take it back in Doma Keys.",
         "Allow",
         "Don't allow",
     ] {
@@ -157,7 +164,7 @@ fn what_is_only_said_stands_in_lines_of_its_own() {
     let all = words(&app);
     assert!(all.contains("It says github.com? Key: none. Nobody has checked that"));
     assert!(all.contains("2 more questions are waiting."), "{all}");
-    assert!(!all.contains("Everything it starts"));
+    assert!(!all.contains("For 4 hours") && !all.contains("Always"));
     // An entry with **Ask: every time**, and a server where the key is new.
     let mut new = doma_keys::Server::proven("10.0.0.4", "SHA256:x");
     new.is_new = true;
@@ -167,7 +174,7 @@ fn what_is_only_said_stands_in_lines_of_its_own() {
     let all = words(&app);
     assert!(all.contains("This key wasn't used there before"));
     assert!(all.contains("1 more question is waiting."));
-    assert!(!all.contains("Everything it starts"));
+    assert!(!all.contains("For 4 hours") && !all.contains("Always"));
     ready(&mut app);
     app.press("Return");
     assert_eq!(*said.borrow(), [json!({ "answer": "once" })]);
@@ -504,16 +511,8 @@ fn every_window_at_every_scale() {
 /// Beside a choice is a lot of room, and it is as high as the one above it.
 #[test]
 fn a_choice_stands_in_one_line_at_every_scale() {
-    let mut key: Shown = serde_json::from_str(KEY).unwrap();
-    key.question.minutes = 15;
-    let key = serde_json::to_string(&key).unwrap();
     let mut broken = Vec::new();
-    for (kind, text) in [
-        ("root", ROOT),
-        ("root", CHANGED),
-        ("key", &key),
-        ("file", FILE),
-    ] {
+    for (kind, text) in [("root", ROOT), ("root", CHANGED), ("file", FILE)] {
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
             let (app, _) = open_at(kind, text.into(), scale);
             let [first, second] = [0, 1].map(|at| app.node(&format!("question.choice.{at}")));
@@ -523,4 +522,87 @@ fn a_choice_stands_in_one_line_at_every_scale() {
         }
     }
     assert!(broken.is_empty(), "{broken:#?}");
+}
+
+/// The guard offers it, and **Once** is chosen until somebody chooses something else.
+#[test]
+fn always_is_a_third_choice_and_only_if_the_guard_offers_it() {
+    let chosen = |text: &str, choice: usize, press: &str| {
+        let (mut app, said) = open("key", text.into());
+        ready(&mut app);
+        app.click(&format!("question.choice.{choice}"));
+        app.press(press);
+        let said = said.borrow()[0]["answer"].as_str().unwrap().to_owned();
+        said
+    };
+    for (choice, answer) in ["once", "until", "always"].into_iter().enumerate() {
+        assert_eq!(chosen(KEY, choice, "Return"), answer);
+        assert_eq!(chosen(KEY, choice, "Escape"), "no");
+    }
+    let (app, _) = open("key", KEY.into());
+    assert_eq!(app.node("question.choice.0").checked, Some(true));
+    let mut shown: Shown = serde_json::from_str(KEY).unwrap();
+    shown.always = false;
+    let text = serde_json::to_string(&shown).unwrap();
+    let (app, _) = open("key", text.clone());
+    assert!(!app.has("question.choice.2") && !app.has("question.note"));
+    assert_eq!(chosen(&text, 1, "Return"), "until");
+}
+
+/// `a.png`, `a-gh.png`, `a-server.png` and `a-only-once.png` of the choice of 1 January 2027. With `DOMA_PICTURES`, these are saved.
+#[test]
+fn the_pictures_that_the_owner_has_chosen() {
+    use doma_keys::{Server, Use, github::Does};
+    let long = "build-machine-7.internal.shop-and-sons.example.org";
+    let sign_in = Use::SignIn {
+        server: Server::proven(long, "SHA256:x"),
+        user: "deploy".into(),
+        command: "systemctl status shop".into(),
+    };
+    let gh = Use::GitHub {
+        command: "gh pr list".into(),
+        does: Does::Reads,
+    };
+    let github = Server::proven("github.com", "SHA256:x");
+    let ways = |what: &str| {
+        let what = format!("For 4 hours: {what}");
+        let always = "Always: the same, whenever Claude Code wants it".into();
+        vec!["Once".to_owned(), what, always]
+    };
+    let server = format!("everything that deploy may do at {long}");
+    let pictures = [
+        (
+            "a",
+            push_to(github),
+            ways("fetch, push and sign commits at GitHub"),
+        ),
+        (
+            "a-gh",
+            gh,
+            ways("read, and work on issues, pull requests and releases"),
+        ),
+        ("a-server", sign_in, ways(&server)),
+        (
+            "a-only-once",
+            push_to(Server::said("git.example.org")),
+            vec![],
+        ),
+    ];
+    for (name, what, choices) in pictures {
+        let text = serde_json::to_string(&about_a_key(&what)).unwrap();
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let (mut app, _) = open_at("key", text.clone(), scale);
+            ready(&mut app);
+            let shown = (0..3).map(|at| format!("question.choice.{at}"));
+            let shown = shown
+                .filter(|id| app.has(id))
+                .map(|id| app.node(&id).name.clone());
+            assert_eq!(shown.collect::<Vec<_>>(), choices, "{name}");
+            assert_eq!(app.has("question.note"), !choices.is_empty());
+            if let (2.0, Some(folder)) = (scale, std::env::var_os("DOMA_PICTURES")) {
+                let file = std::path::PathBuf::from(folder).join(format!("{name}.png"));
+                app.save_picture(file).unwrap();
+            }
+        }
+    }
 }

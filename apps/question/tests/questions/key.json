@@ -5,7 +5,12 @@
     "icon": "key",
     "wants": "push to GitHub",
     "facts": [["What", "3 commits to fix-tray in darkcodi/doma-os"], ["Key", "“PC”, which stays here"]],
-    "minutes": 240
+    "minutes": 240,
+    "covers": "fetch, push and sign commits at GitHub",
+    "may": "fetch, push and sign at GitHub",
+    "at": "GitHub",
+    "always": true
   },
-  "by": { "name": "Claude Code", "place": "doma-os", "line": "claude › bash › git › ssh" }
+  "by": { "name": "Claude Code", "place": "doma-os", "line": "claude › bash › git › ssh" },
+  "always": true
 }

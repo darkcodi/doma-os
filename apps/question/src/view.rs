@@ -50,7 +50,20 @@ pub fn sheet(
             .name(words.as_str())
         });
         let choices = radios("question.choice", "How far a yes goes", choices).gap(6.0);
-        body.push(choices.enabled(ready));
+        let choices = choices.enabled(ready);
+        body.push(match sheet.note.as_str() {
+            "" => choices,
+            // Below the words, and not below the circle.
+            note => column([
+                choices,
+                paragraph(breakable(note))
+                    .name(note)
+                    .soft()
+                    .margins(0.0, 0.0, 0.0, 18.0)
+                    .id("question.note"),
+            ])
+            .gap(4.0),
+        });
     }
     body.extend(below.iter().enumerate().map(|(at, own)| match own {
         Part::Boxes { head, boxes } => ticks(head, boxes).enabled(ready),

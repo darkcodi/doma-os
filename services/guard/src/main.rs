@@ -250,6 +250,7 @@ async fn serve(line: Line, before: files::systemd::Before) -> Result<(), String>
             kept: state.join("files.json"),
             running: line.running.join("files.json"),
         }));
+        guard.can_prove(files.store.clone());
         // The sign-in waits for the name on the bus, and so for this.
         if line.for_myself {
             let kernel = files::kernel::Pretended::default();

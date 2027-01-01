@@ -16,11 +16,13 @@
 pub mod electron;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
+mod inside;
 mod kind;
 mod read;
 mod session;
 mod stat;
 
+pub use inside::{Code, Inside};
 pub use kind::Kind;
 pub use session::{is_own_desktop, other_end, settle};
 pub use stat::Stat;
@@ -165,6 +167,7 @@ pub const UNASKED: u64 = MARK - 1;
 /// A program of Doma gives this limit to itself if it has started outside of the session, see [`session`].
 const OUTSIDE: u64 = UNASKED - 1;
 
+#[derive(Clone)]
 pub struct Reader {
     proc: PathBuf,
     /// The user namespace that this program is in, as the kernel names it.

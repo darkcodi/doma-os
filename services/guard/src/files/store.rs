@@ -136,6 +136,28 @@ impl Store {
         !self.known(&BTreeSet::from([name.to_owned()])).is_empty()
     }
 
+    /// Whether all of these are real, and writes down what is new. Asks Nix only about those that weren't proven before.
+    pub fn are_real(&self, folders: &BTreeSet<String>) -> bool {
+        if self.known(folders).len() == folders.len() {
+            return true;
+        }
+        self.look_at_sources();
+        let real = self.prove(folders).real;
+        self.tidy_up(false);
+        folders.is_subset(&real)
+    }
+
+    /// What couldn't be proven with other systems may be now.
+    fn look_at_sources(&self) {
+        let sources = self.nix.sources();
+        let mut memory = self.memory();
+        if memory.sources != sources {
+            memory.not.clear();
+            memory.sources = sources;
+            memory.is_new = true;
+        }
+    }
+
     /// Those of these folders that are real. Asks Nix about new ones, which takes a moment.
     pub fn prove(&self, folders: &BTreeSet<String>) -> Proven {
         let mut real = BTreeSet::new();
@@ -256,13 +278,7 @@ impl Store {
     fn look(&self, wanted: &Wanted, new: Option<&[String]>, libraries: bool) -> Found {
         self.is_silent.store(false, Ordering::Relaxed);
         if !new.is_some_and(<[String]>::is_empty) {
-            let sources = self.nix.sources();
-            let mut memory = self.memory();
-            if memory.sources != sources {
-                memory.not.clear();
-                memory.sources = sources;
-                memory.is_new = true;
-            }
+            self.look_at_sources();
         }
         let names: BTreeSet<String> = match new {
             Some(new) => {

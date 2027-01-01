@@ -77,11 +77,13 @@ impl Grants {
             id: 0,
             kind: question.kind,
             item: question.item.clone(),
-            wants: question.wants.clone(),
+            wants: crate::always::wants(question),
             by,
             pid: who.0,
             since,
             until: since.saturating_add(i64::from(minutes).minutes()).ok()?,
+            always: false,
+            at: question.at.clone(),
             private: question.private,
         };
         let long = Duration::from_secs(u64::from(minutes) * 60);

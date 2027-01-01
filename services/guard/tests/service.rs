@@ -256,3 +256,60 @@ async fn a_window_that_breaks_is_a_no() {
     let answer = computer.wants_root(&["id"]).answer().await.unwrap().answer;
     assert_eq!(answer, Answer::Nobody);
 }
+
+/// Only a click in the window of the guard makes an **Always**, and only for a program that the guard has recognized. This test is none.
+#[tokio::test]
+async fn nobody_gets_something_always_over_the_bus() {
+    let mut computer = Computer::new(&[]).await;
+    let me = doma_who::hold(std::process::id() as i32).unwrap();
+    let question = Question {
+        kind: Kind::Key,
+        item: "0123@git@SHA256:github".into(),
+        wants: "push to GitHub".into(),
+        covers: "everything".into(),
+        minutes: 240,
+        always: true,
+        ..Question::default()
+    };
+    let asking = computer.guard.ask(&question, &me);
+    let clicking = async {
+        let (_, shown) = computer.shows().await;
+        assert_eq!(shown["always"], false);
+        // As if the window lied.
+        computer.clicks("always");
+    };
+    let (verdict, ()) = futures_util::future::join(asking, clicking).await;
+    assert_eq!(verdict.unwrap().answer, Answer::Nobody);
+    let line = doma_guard::Entry {
+        kind: Kind::Key,
+        item: question.item.clone(),
+        answer: Answer::Always,
+        ..Default::default()
+    };
+    computer.guard.write(&line).await.unwrap();
+    assert!(computer.guard.allowed().await.unwrap().is_empty());
+    assert!(!computer.path("always.json").exists());
+
+    // One that was there before, for the list and for whoever takes it back.
+    let given = serde_json::json!({ "last": 1_099_511_627_777_u64, "list": [{
+        "id": 1_099_511_627_777_u64, "item": question.item, "program": "claude-code:bin/claude", "name": "Claude Code",
+        "wants": "push", "at": "GitHub", "since": "2027-01-01T10:00:00Z", "private": false,
+    }]});
+    fs::write(computer.path("always.json"), given.to_string()).unwrap();
+    for is_there in [true, false] {
+        computer
+            .service
+            .take()
+            .map(|mut service| (service.kill(), service.wait()));
+        computer.start(&[]).await;
+        let allowed = computer.guard.allowed().await.unwrap();
+        assert_eq!(allowed.len(), usize::from(is_there));
+        // An older Doma Keys asks only for this, and would show a wrong time.
+        assert_eq!(computer.guard.proxy().allowed().await.unwrap(), "[]");
+        for grant in allowed {
+            assert!(grant.always);
+            computer.guard.take_back(grant.id).await.unwrap();
+            assert!(computer.guard.allowed().await.unwrap().is_empty());
+        }
+    }
+}

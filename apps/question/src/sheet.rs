@@ -51,6 +51,8 @@ pub struct Sheet {
     pub body: Vec<Part>,
     /// Round marks below the rest, of which one is chosen. The first one at the beginning.
     pub choices: Vec<String>,
+    /// Small and gray, right below the last of the choices, because it is about that one.
+    pub note: String,
     /// From left to right.
     pub buttons: Vec<Button>,
 }

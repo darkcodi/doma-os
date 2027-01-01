@@ -67,9 +67,16 @@ impl Guard {
         read(&self.proxy.log(&kind).await?)
     }
 
-    /// What is allowed right now.
+    /// What is allowed right now, for a while and always.
     pub async fn allowed(&self) -> Result<Vec<Grant>, Error> {
-        read(&self.proxy.allowed().await?)
+        let mut all: Vec<Grant> = read(&self.proxy.allowed().await?)?;
+        match self.proxy.always().await {
+            Ok(always) => all.extend(read::<Vec<Grant>>(&always)?),
+            // It has no **Always**.
+            Err(error) if is_older(&error) => {}
+            Err(error) => return Err(error.into()),
+        }
+        Ok(all)
     }
 
     /// Takes a permission back. Anybody may, because it only makes things stricter.

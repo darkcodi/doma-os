@@ -61,6 +61,7 @@ impl Kind for Push {
             icon: "key-file".into(),
             head: words::path(&self.head),
             body,
+            note: String::new(),
             buttons: vec![
                 Button::new("stop", "Don't push").on_return(),
                 Button::new("show", "Show the line"),

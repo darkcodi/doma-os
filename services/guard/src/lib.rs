@@ -12,6 +12,7 @@
 //! | `bus.rs` | `os.doma.Guard1` on the system bus |
 //! | `window.rs` | Starts `doma-question` on the owner's desktop |
 //! | `grants.rs` | What is allowed for a while |
+//! | `always.rs` | What is allowed without an end, and the proof that it is this program |
 //! | `log.rs` | The log |
 //! | `look.rs` | What a program of the owner is about to do, for Doma Keys |
 //! | `files/` | Protected files, which has a table of its own |
@@ -25,6 +26,7 @@
 //! **Who may ask.** Root, and the vault of Doma Keys. Who wants something is never what they say, but what the kernel says about a
 //! process that they hold.
 
+pub mod always;
 pub mod bus;
 pub mod door;
 pub mod files;

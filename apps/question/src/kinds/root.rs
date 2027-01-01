@@ -33,6 +33,7 @@ impl Kind for Root {
             head: sentence(&self.0) + end,
             body,
             choices: choices(&self.0),
+            note: String::new(),
             buttons: allow_or_not(),
         }
     }

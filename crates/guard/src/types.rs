@@ -44,6 +44,16 @@ pub struct Question {
     pub item: String,
     /// Offers **Everything it starts, for …** beside **Once**. 0 doesn't.
     pub minutes: u32,
+    /// What `minutes` and **Always** are for, in the words of the choice: `fetch, push and sign commits at GitHub`. Without it, the window says
+    /// **Everything it starts** and never offers **Always**.
+    pub covers: String,
+    /// The same after *Claude Code may*: `fetch, push and sign at GitHub`. For the list of what is allowed.
+    pub may: String,
+    /// Where, for a short sentence: `GitHub`.
+    pub at: String,
+    /// It may also be allowed for good, to a program that the guard knows for sure. An **Always** from before only counts for a question that has
+    /// this.
+    pub always: bool,
     /// Offers **From now on** for a program, by its name: `restic`. Only for [`Kind::File`], where nothing is allowed just once.
     pub for_good: String,
     /// One more sentence below the choices: why **From now on** isn't there, or what the owner should know before they take it.
@@ -81,7 +91,8 @@ pub enum Answer {
     Once,
     /// It was allowed for a while, by this question or by an earlier one.
     Until,
-    /// A click on **Allow**, with **From now on**. The program is on the list of whatever it wanted.
+    /// A click on **Allow**, with **From now on** or **Always**, by this question or by an earlier one. The program is on the list of whatever it
+    /// wanted.
     Always,
     /// A click on **Don't allow**, or the window was closed.
     No,
@@ -332,6 +343,8 @@ pub struct Shown {
     pub folder: String,
     /// So many other questions wait behind this one.
     pub waiting: usize,
+    /// The guard has made sure which program this is, and **Always** can be offered.
+    pub always: bool,
 }
 
 /// Something that is allowed right now.
@@ -346,7 +359,12 @@ pub struct Grant {
     pub by: By,
     pub pid: i32,
     pub since: Timestamp,
+    /// The end of time for one that is `always`.
     pub until: Timestamp,
+    /// It has no end, and `by.line` says which program it is for. `pid` is 0 then.
+    pub always: bool,
+    /// As in [`Question::at`].
+    pub at: String,
     /// As in [`Entry::private`].
     pub private: bool,
 }

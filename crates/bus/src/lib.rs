@@ -617,8 +617,10 @@ pub trait Guard {
     fn look(&self, who: zbus::Fd<'_>) -> zbus::Result<String>;
     /// Returns a list of `Entry`, the newest first. `kind` is one of `Kind`, or empty for all.
     fn log(&self, kind: &str) -> zbus::Result<String>;
-    /// Returns a list of `Grant`: what is allowed right now.
+    /// Returns a list of `Grant`: what is allowed right now, until some time.
     fn allowed(&self) -> zbus::Result<String>;
+    /// The same for what is allowed without an end. Not in the list above, because an older program would show a wrong time for it.
+    fn always(&self) -> zbus::Result<String>;
     fn take_back(&self, id: u64) -> zbus::Result<()>;
     /// The log or what is allowed has something new.
     #[zbus(signal)]

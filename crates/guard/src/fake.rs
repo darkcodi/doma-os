@@ -73,6 +73,12 @@ impl Fake {
         self.world().changed = why.into();
     }
 
+    fn grants(&self, always: bool) -> Result<String, Error> {
+        let mut list = self.world().allowed.clone();
+        list.retain(|grant| grant.always == always);
+        crate::client::json(&list)
+    }
+
     pub fn has_allowed(&self, grant: Grant) {
         self.world().allowed.push(grant);
     }
@@ -139,6 +145,7 @@ impl Fake {
                     since: now,
                     until,
                     private: question.private,
+                    ..Grant::default()
                 });
             }
             world.log.push(Entry {
@@ -225,7 +232,11 @@ impl Fake {
     }
 
     fn allowed(&self) -> Result<String, Error> {
-        crate::client::json(&self.world().allowed)
+        self.grants(false)
+    }
+
+    fn always(&self) -> Result<String, Error> {
+        self.grants(true)
     }
 
     async fn take_back(

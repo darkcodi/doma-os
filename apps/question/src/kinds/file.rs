@@ -72,6 +72,7 @@ impl Kind for File {
                 .iter()
                 .map(|(words, _)| words.clone())
                 .collect(),
+            note: String::new(),
             buttons,
         }
     }

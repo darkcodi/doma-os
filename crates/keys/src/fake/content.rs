@@ -422,6 +422,7 @@ pub fn allowed(now: &Timestamp) -> Vec<Grant> {
             since: line.at,
             until: line.until.unwrap_or_default(),
             private: line.private,
+            ..Grant::default()
         })
         .collect()
 }

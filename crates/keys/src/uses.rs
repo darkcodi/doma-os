@@ -298,7 +298,7 @@ impl Use {
         )
     }
 
-    /// How long **Everything it starts** would last. 0: only **Once** is offered, and no permission that runs already covers it.
+    /// How long a permission for everything that it starts would last. 0: only **Once** is offered, and no permission that runs already covers it.
     pub fn minutes(&self) -> u32 {
         match self {
             Use::Push { server, .. } | Use::Fetch { server, .. } | Use::SignIn { server, .. }
@@ -320,6 +320,45 @@ impl Use {
             } => MINUTES,
             _ => 0,
         }
+    }
+
+    /// What a permission for it covers: after *For 4 hours: *, after *Claude Code may*, and where that is. `None` if the window says **Everything it
+    /// starts**, because there is nothing better to say.
+    fn covers(&self) -> Option<(String, String, String)> {
+        if self.minutes() == 0 {
+            return None;
+        }
+        if let Use::GitHub { .. } = self {
+            let covers = "read, and work on issues, pull requests and releases";
+            return Some((
+                covers.into(),
+                format!("{covers} at GitHub"),
+                "GitHub".into(),
+            ));
+        }
+        // Without a proof, a permission would be worth nothing anywhere.
+        let (user, server) = self.at().filter(|(_, server)| server.is_proven)?;
+        let (user, at) = (name(user), name(known(&server.name)));
+        // These let nobody do anything else with a key.
+        Some(match known(&server.name) != server.name && user == "git" {
+            true => (
+                format!("fetch, push and sign commits at {at}"),
+                format!("fetch, push and sign at {at}"),
+                at,
+            ),
+            false => (
+                format!("everything that {user} may do at {at}"),
+                format!("do everything that {user} may do at {at}"),
+                at,
+            ),
+        })
+    }
+
+    /// Whether a program that the guard knows for sure can have it without an end. Never for what it gets to see, for what nobody can take back,
+    /// at a server that hasn't proven itself, or for a signature under something that nobody can read.
+    fn can_be_always(&self) -> bool {
+        let is_unknown = matches!(self, Use::Sign { title, .. } if title.is_empty());
+        !self.is_seen() && !is_unknown && self.covers().is_some()
     }
 
     /// The column **What** of the log: `Push to github.com`. [`sentence`] reads it again.
@@ -497,6 +536,8 @@ impl Use {
     /// What the owner is asked, through the guard. `row` is the entry, and `None` if it is about all of them. `at_work` is the program that
     /// gets the value itself, such as `cargo`.
     pub fn question(&self, row: Option<&Row>, at_work: &str) -> Question {
+        let asks_always = row.is_some_and(|row| row.asks_always);
+        let (covers, may, at) = self.covers().filter(|_| !asks_always).unwrap_or_default();
         let title = row.map(|row| name(&row.title)).unwrap_or_default();
         let server = match self {
             Use::Sign { .. } => None,
@@ -516,8 +557,8 @@ impl Use {
             Use::Publish { .. } => fact("It says", self.short()),
             Use::GitHub { command, does } => {
                 fact("It says", clean(command, 200));
-                // The first request of a command often only reads, and a yes is good for the others, too.
-                if matches!(does, Does::Reads | Does::Works) {
+                // The choice for 4 hours says it, if there is one. The first request of a command often only reads.
+                if asks_always && matches!(does, Does::Reads | Does::Works) {
                     let covers = "Read, and work on issues, pull requests and releases";
                     fact("What", covers.into());
                 }
@@ -581,7 +622,6 @@ impl Use {
             (_, Some(server)) if server.is_proven => name(known(&server.name)),
             _ => title.clone(),
         };
-        let asks_always = row.is_some_and(|row| row.asks_always);
         Question {
             kind: Kind::Key,
             title: match self {
@@ -595,6 +635,10 @@ impl Use {
             facts,
             item: row.map(|row| self.item(&row.id)).unwrap_or_default(),
             minutes: if asks_always { 0 } else { self.minutes() },
+            always: !asks_always && row.is_some() && self.can_be_always(),
+            covers,
+            may,
+            at,
             seconds: match (server, self) {
                 (Some(_), _) | (_, Use::GitHub { .. }) => SERVER_WAITS,
                 _ => 0,
@@ -792,6 +836,60 @@ mod tests {
     }
 
     /// `docs/images/security-options/key-question.png`
+    #[test]
+    fn only_what_a_program_never_sees_and_what_is_certain_can_be_always() {
+        let pc = row("PC");
+        let asks = |what: &Use| {
+            let question = what.question(Some(&pc), "");
+            (question.always, question.covers, question.may)
+        };
+        let sign = |title: &str, server| Use::Sign {
+            what: "commit".into(),
+            title: title.into(),
+            author: "Sam".into(),
+            server,
+        };
+        let gh = |does| Use::GitHub {
+            command: "gh pr list".into(),
+            does,
+        };
+        let covers = "fetch, push and sign commits at GitHub".to_owned();
+        let words = (true, covers, "fetch, push and sign at GitHub".to_owned());
+        assert_eq!(asks(&fetch(github(), "git")), words);
+        let signs = sign("Fix it", Some(("git".into(), github())));
+        assert_eq!(asks(&signs), words);
+        let all = "everything that deploy may do at 10.0.0.4";
+        let deploy = fetch(Server::proven("10.0.0.4", "SHA256:x"), "deploy");
+        assert_eq!(asks(&deploy), (true, all.into(), format!("do {all}")));
+        let works = asks(&gh(Does::Works));
+        let all = "read, and work on issues, pull requests and releases";
+        assert_eq!((works.0, works.1.as_str()), (true, all));
+
+        let never = [
+            fetch(Server::said("github.com"), "git"),
+            sign("", Some(("git".into(), github()))),
+            sign("Fix it", None),
+            gh(Does::Changes("add a key".into())),
+            Use::SignOther {
+                purpose: "file".into(),
+            },
+            Use::Read {
+                server: "ghcr.io".into(),
+            },
+            start("make"),
+            publish(),
+            Use::Print,
+            Use::Delete,
+        ];
+        for what in never {
+            assert!(!asks(&what).0, "{what:?}");
+        }
+        let mut every_time = pc.clone();
+        every_time.asks_always = true;
+        let question = fetch(github(), "git").question(Some(&every_time), "");
+        assert!(!question.always && question.minutes == 0 && question.covers.is_empty());
+    }
+
     #[test]
     fn the_question_about_a_push_is_the_approved_one() {
         let push = Use::Push {
