@@ -187,6 +187,12 @@ fn links(said: &str) -> Vec<String> {
     found
 }
 
+/// Links as `MimeType` has them.
+pub(crate) fn kinds(links: &[String]) -> String {
+    let kinds = links.iter().map(|name| format!("x-scheme-handler/{name};"));
+    kinds.collect()
+}
+
 /// What an entry says that somebody else has written, for one of Doma's own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shown {
@@ -195,6 +201,8 @@ pub struct Shown {
     /// With a semicolon after each.
     pub categories: String,
     pub window: String,
+    /// The links that only it opens, as `MimeType` has them.
+    pub links: String,
     /// The words of its command.
     pub command: Vec<String>,
 }
@@ -213,6 +221,7 @@ pub fn shown(files: &Path, path: &str) -> Option<Shown> {
             .map(|name| name + ";")
             .collect(),
         window: short(&entry.window, 100),
+        links: kinds(&links(&entry.opens)),
         command: words(&entry.exec),
     })
 }

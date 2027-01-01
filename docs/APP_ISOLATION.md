@@ -318,6 +318,7 @@ The owner chose the first sources on 27 December 2026 and added Debian packages 
 - **The app and its exact version are in [your profile](PROFILES.md#an-example),** so another computer gets the same one. If Flathub doesn't have that version any more, Doma says so.
 - **[Doma Update](DESIGN.md#doma-update) brings newer versions.** They are there without a restart, and an open app keeps the old one until you open it again. If you go back in [History](DESIGN.md#history), the app goes back, too. That takes a download.
 - **It asks like every other app.** What Flathub allows it gives it nothing here. Only if it says that it needs no internet, it begins with **No** for that. Flatpak's own sandbox runs inside of the room, and the room is the wall.
+- **It opens its own links,** such as `tg://` for Telegram, by the [same rules as an app from a file](#from-a-file).
 
 ### Debian packages
 

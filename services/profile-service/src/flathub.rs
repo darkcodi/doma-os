@@ -247,9 +247,7 @@ async fn work(
     };
     job.unless_cancelled(got).await?;
     let id = id.to_owned();
-    service
-        .apart(move |service| write_entry(service, &id))
-        .await
+    service.apart(move |_| write_entry(&flathub, &id)).await
 }
 
 fn in_words(error: Error) -> Failure {
@@ -266,12 +264,46 @@ fn entry_folder(flathub: &Flathub) -> PathBuf {
     flathub.folder().join("applications")
 }
 
-/// Writes the entry for the Start menu. The app's own one only gives its words and what it wants on its command line.
-fn write_entry(service: &Service, id: &str) -> Result<()> {
-    let flathub = flathub(service);
+/// What the app's own entry says. Others that it brings along count for nothing.
+fn shown(flathub: &Flathub, id: &str) -> doma_downloads::Shown {
     let export = flathub.place(id).join("export");
     let path = format!("share/applications/{id}.desktop");
-    let shown = doma_downloads::shown(&export, &path).unwrap_or_default();
+    doma_downloads::shown(&export, &path).unwrap_or_default()
+}
+
+/// Once after each start: apps from before Doma knew about their links.
+pub async fn add_links(service: &Arc<Service>) -> Result<()> {
+    // Otherwise an app that goes meanwhile could get its entry back.
+    let _turn = service.flathub.turn.lock().await;
+    let done = service.apart(|service| add_links_to(&flathub(service)));
+    let done = done.await?;
+    if done > 0 {
+        tracing::info!("{done} apps from Flathub can open their own links now.");
+    }
+    Ok(())
+}
+
+/// Writes the entries anew that don't name the links of their app. One that somebody has deleted stays away.
+fn add_links_to(flathub: &Flathub) -> Result<usize> {
+    let mut done = 0;
+    for id in flathub.there().into_keys() {
+        let entry = entry_folder(flathub).join(format!("flathub.{id}.desktop"));
+        let Ok(text) = std::fs::read_to_string(entry) else {
+            continue;
+        };
+        let has_links = text.lines().any(|line| line.starts_with("MimeType="));
+        if !has_links && !shown(flathub, &id).links.is_empty() {
+            write_entry(flathub, &id)?;
+            done += 1;
+        }
+    }
+    Ok(done)
+}
+
+/// Writes the entry for the Start menu. The app's own one only gives its words and what it wants on its command line.
+fn write_entry(flathub: &Flathub, id: &str) -> Result<()> {
+    let export = flathub.place(id).join("export");
+    let shown = shown(flathub, id);
     let title = match &*shown.title {
         "" => app_title(id),
         title => title.to_owned(),
@@ -297,14 +329,15 @@ fn write_entry(service: &Service, id: &str) -> Result<()> {
         &title,
         &shown.comment,
         &icon,
-        &command(&flathub, id, &shown.command),
+        &command(flathub, id, &shown.command),
         &[
             ("Categories", &shown.categories),
+            ("MimeType", &shown.links),
             ("StartupWMClass", window),
         ],
     );
     let name = format!("flathub.{id}.desktop");
-    let folder = entry_folder(&flathub);
+    let folder = entry_folder(flathub);
     doma_downloads::write_whole(&folder, &name, &entry).map_err(Failure::io(&folder))
 }
 
@@ -576,5 +609,47 @@ mod tests {
             command.ends_with(" --command=gimp-3 org.gimp.GIMP --new %U"),
             "{command}"
         );
+    }
+
+    #[test]
+    fn an_app_from_before_gets_only_its_own_links_and_a_deleted_entry_stays_away() {
+        let home = tempfile::tempdir().unwrap();
+        let flathub = Flathub::new(home.path());
+        let commit = "a".repeat(64);
+        let app = |id: &str, files: &[(&str, &str)]| {
+            let current = flathub.folder().join("app").join(id).join("current");
+            let entries = current.join(&commit).join("export/share/applications");
+            std::fs::create_dir_all(&entries).unwrap();
+            std::os::unix::fs::symlink(&commit, current.join("active")).unwrap();
+            for (name, kinds) in files {
+                let run = format!("/usr/bin/flatpak run --command=chat --file-forwarding {id}");
+                let text = format!(
+                    "[Desktop Entry]\nName=Chat\nExec={run} -- @@u %u @@\nMimeType={kinds}\n"
+                );
+                std::fs::write(entries.join(name), text).unwrap();
+            }
+        };
+        let kinds = "x-scheme-handler/chat;x-scheme-handler/https;image/png;";
+        let helper = ("org.x.Chat.Helper.desktop", "x-scheme-handler/helper;");
+        app("org.x.Chat", &[("org.x.Chat.desktop", kinds), helper]);
+        app("org.x.Gone", &[("org.x.Gone.desktop", kinds)]);
+        app("org.x.Plain", &[("org.x.Plain.desktop", "image/png;")]);
+        let entry = |id: &str| entry_folder(&flathub).join(format!("flathub.{id}.desktop"));
+        std::fs::create_dir_all(entry_folder(&flathub)).unwrap();
+        for id in ["org.x.Chat", "org.x.Plain"] {
+            std::fs::write(entry(id), "[Desktop Entry]\nName=Old\n").unwrap();
+        }
+
+        assert_eq!(add_links_to(&flathub).unwrap(), 1);
+        let text = std::fs::read_to_string(entry("org.x.Chat")).unwrap();
+        assert!(
+            text.contains("\nMimeType=x-scheme-handler/chat;\n"),
+            "{text}"
+        );
+        assert!(text.contains(" \"org.x.Chat\" \"--\" %u\n"), "{text}");
+        let plain = std::fs::read_to_string(entry("org.x.Plain")).unwrap();
+        assert!(plain.contains("Name=Old"), "{plain}");
+        assert!(!entry("org.x.Gone").exists());
+        assert_eq!(add_links_to(&flathub).unwrap(), 0);
     }
 }
