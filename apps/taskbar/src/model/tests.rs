@@ -1176,6 +1176,24 @@ fn item(key: &str, id: &str, status: ItemStatus) -> Item {
 }
 
 #[test]
+fn only_a_known_telegram_tooltip_gives_a_count() {
+    let mut icon = item("one", "telegramdesktop", ItemStatus::Active);
+    for hint in [
+        "",
+        "New message",
+        "Telegram Desktop (..3)",
+        "Telegram Desktop (+3)",
+        "Telegram Desktop (99999999999)",
+    ] {
+        icon.hint = hint.into();
+        assert_eq!(icon.telegram_unread(), None, "{hint}");
+    }
+    icon.id = "other".into();
+    icon.hint = "Telegram Desktop (128)".into();
+    assert_eq!(icon.telegram_unread(), None);
+}
+
+#[test]
 fn icons_of_other_apps_have_a_place_and_their_menu() {
     let mut bar = bar();
     bar.hear(News::Items(vec![

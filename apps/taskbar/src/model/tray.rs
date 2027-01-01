@@ -284,6 +284,24 @@ pub struct Item {
     pub menu: Vec<ItemEntry>,
 }
 
+impl Item {
+    /// Telegram Desktop shortens the number in its picture, but gives the whole one in its tooltip.
+    pub fn telegram_unread(&self) -> Option<u32> {
+        if self.id != "telegramdesktop" {
+            return None;
+        }
+        let rest = self.hint.strip_prefix("Telegram Desktop")?;
+        if rest.is_empty() {
+            return Some(0);
+        }
+        let count = rest.strip_prefix(" (")?.strip_suffix(')')?;
+        if !count.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        count.parse().ok()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ItemStatus {
     /// Nothing to say, so it isn't shown.

@@ -245,6 +245,62 @@ async fn an_icon_comes_changes_does_its_work_and_goes() {
 }
 
 #[tokio::test]
+async fn telegram_gives_the_full_count_even_when_its_picture_stays_the_same() {
+    struct Telegram(Arc<Mutex<String>>);
+    type Pixmaps = Vec<(i32, i32, Vec<u8>)>;
+
+    #[zbus::interface(name = "org.kde.StatusNotifierItem")]
+    impl Telegram {
+        #[zbus(property)]
+        fn id(&self) -> &str {
+            "TelegramDesktop"
+        }
+        #[zbus(property)]
+        fn title(&self) -> &str {
+            self.id()
+        }
+        #[zbus(property)]
+        fn icon_pixmap(&self) -> Pixmaps {
+            vec![(1, 1, vec![255, 1, 2, 3])]
+        }
+        #[zbus(property)]
+        fn tool_tip(&self) -> (String, Pixmaps, String, String) {
+            (
+                String::new(),
+                vec![],
+                self.0.lock().unwrap().clone(),
+                String::new(),
+            )
+        }
+        #[zbus(signal)]
+        async fn new_tool_tip(emitter: &zbus::object_server::SignalEmitter<'_>)
+        -> zbus::Result<()>;
+    }
+
+    let bus = Bus::start();
+    let mut tray = Tray::start(&bus, vec![]).await;
+    let app = bus.connect().await;
+    let hint = Arc::new(Mutex::new("Telegram Desktop (103)".into()));
+    app.object_server()
+        .at(ITEM_PATH, Telegram(hint.clone()))
+        .await
+        .unwrap();
+    soon(wait_for_tray(&app)).await;
+    register(&app, ITEM_PATH).await;
+    let first = tray.until(|items| !items.is_empty()).await;
+    assert_eq!(first[0].telegram_unread(), Some(103));
+
+    let emitter = zbus::object_server::SignalEmitter::new(&app, ITEM_PATH).unwrap();
+    for (text, count) in [("Telegram Desktop (213)", 213), ("Telegram Desktop", 0)] {
+        *hint.lock().unwrap() = text.into();
+        Telegram::new_tool_tip(&emitter).await.unwrap();
+        let items = tray.until(|items| items[0].hint == text).await;
+        assert_eq!(items[0].picture, first[0].picture);
+        assert_eq!(items[0].telegram_unread(), Some(count));
+    }
+}
+
+#[tokio::test]
 async fn an_app_that_does_not_answer_holds_up_nobody() {
     struct Silent(Arc<Notify>);
     #[zbus::interface(name = "org.kde.StatusNotifierItem")]
