@@ -12,4 +12,5 @@ pub mod model;
 pub mod pictures;
 pub mod program;
 pub mod sni;
+pub mod tray_icons;
 pub mod view;

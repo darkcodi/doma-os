@@ -25,6 +25,23 @@ use zbus::fdo::RequestNameFlags;
 /// More than this isn't a tray any more.
 const MOST: usize = 64;
 
+/// Profile key, name, width, height and RGBA pixels. No path from another
+/// process is opened by Control Panel.
+type Icon = (String, String, u32, u32, Vec<u8>);
+
+pub(crate) async fn icons(bus: &Connection) -> zbus::Result<Vec<Icon>> {
+    let answer = bus
+        .call_method(
+            Some(watcher::NAME),
+            watcher::PATH,
+            Some("os.doma.TrayIcons1"),
+            "Icons",
+            &(),
+        )
+        .await?;
+    answer.body().deserialize()
+}
+
 /// Something to do with the icon that has this key. The answer is a sentence if it didn't work.
 pub struct Request {
     pub key: String,
