@@ -220,6 +220,39 @@ impl Reader {
             .is_some_and(|stat| stat.start == start && !stat.has_ended())
     }
 
+    /// The installed executable of the outer room that checks what its app starts. Check again even for a room that was known before
+    /// the guard restarted: the same process can have changed programs. The mark of an ordinary app launch doesn't matter here.
+    pub fn room_supervisor(&self, who: (i32, u64)) -> Option<PathBuf> {
+        let folder = self.folder(who.0);
+        let words = read_up_to(&folder.join("cmdline"), LONGEST);
+        let role = words.split(|&byte| byte == 0).nth(1);
+        if role != Some(b"run")
+            || &fs::read_link(folder.join("ns/user")).ok()? != self.here.as_ref()?
+        {
+            return None;
+        }
+        let status = read::text(&folder.join("status")).ok()?;
+        for field in ["TracerPid:", "Seccomp:"] {
+            if status
+                .lines()
+                .find_map(|line| line.strip_prefix(field))?
+                .trim()
+                != "0"
+            {
+                return None;
+            }
+        }
+        let environment = read::complete(&folder.join("environ"), WHOLE)?;
+        if environment
+            .split(|&byte| byte == 0)
+            .any(|line| line.starts_with(b"LD_") || line.starts_with(b"DOMA_ROOM"))
+        {
+            return None;
+        }
+        let program = self.own_file("doma-room", &folder.join("exe"))?;
+        self.is_there(who).then_some(program)
+    }
+
     /// The home folder of an account, from the list of users, which nobody but root can change. It is beside `proc`.
     pub fn home_of(&self, user: u32) -> Option<PathBuf> {
         let list = fs::read_to_string(self.proc.with_file_name("etc/passwd")).ok()?;
@@ -336,24 +369,22 @@ impl Reader {
             is_watched: is_watched(folder),
             is_real: !is_changed
                 && !program.is_elsewhere
-                && self.is_own(&program.name, &folder.join("exe")),
+                && self.own_file(&program.name, &folder.join("exe")).is_some(),
             ..program
         }
     }
 
     /// Whether this is the very file that Doma has under this name. Everybody can put files into the Nix store, and let their programs
     /// see something else at the same place. So it is the number of the file on the disk that counts, and not what it is called.
-    fn is_own(&self, name: &str, file: &Path) -> bool {
+    fn own_file(&self, name: &str, file: &Path) -> Option<PathBuf> {
         let number = |file: &Path| fs::metadata(file).ok().map(|file| (file.dev(), file.ino()));
-        let Some(running) = number(file) else {
-            return false;
-        };
-        self.own.iter().any(|folder| {
-            let Ok(file) = folder.join(name).canonicalize() else {
-                return false;
-            };
+        let running = number(file)?;
+        self.own.iter().find_map(|folder| {
+            let file = folder.join(name).canonicalize().ok()?;
             let inside = file.with_file_name(format!(".{name}-wrapped"));
-            number(&file) == Some(running) || number(&inside) == Some(running)
+            [file, inside]
+                .into_iter()
+                .find(|file| number(file) == Some(running))
         })
     }
 

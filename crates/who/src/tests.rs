@@ -595,6 +595,55 @@ fn only_the_real_room_speaks_for_an_app() {
     assert!(!is_room("/nix/store/x-doma-room/bin/doma-room", &[]));
 }
 
+#[test]
+fn only_the_outer_room_can_check_what_its_app_starts() {
+    let folder = tempfile::tempdir().unwrap();
+    let bin = folder.path().join("bin");
+    let file = bin.join("doma-room");
+    let other = folder.path().join("doma-room");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(&file, "").unwrap();
+    fs::write(&other, "").unwrap();
+    let proc = folder.path().join("proc");
+    fake::namespace(&proc, "self", "user:[1]");
+    let reader = Reader::new(&proc, vec![bin]);
+    let who = (123, 456);
+    let works = |program: &Path, role: &str, namespace: &str, status: &str, env: &[&str]| {
+        fake::write(
+            &proc,
+            &[Made {
+                pid: who.0,
+                start: who.1,
+                file: program.to_str().unwrap(),
+                words: &["doma-room", role, "--app", "firefox"],
+                environment: env,
+                limit: MARK,
+                ..Made::default()
+            }],
+        );
+        fake::namespace(&proc, "123", namespace);
+        fs::write(proc.join("123/status"), status).unwrap();
+        reader.room_supervisor(who)
+    };
+    let clear = "TracerPid:\t0\nSeccomp:\t0\n";
+    assert_eq!(
+        works(&file, "run", "user:[1]", clear, &[]),
+        Some(file.clone())
+    );
+    assert_eq!(reader.room_supervisor((123, 455)), None);
+    fs::remove_file(proc.join("123/environ")).unwrap();
+    assert_eq!(reader.room_supervisor(who), None);
+    assert_eq!(works(&other, "run", "user:[1]", clear, &[]), None);
+    assert_eq!(works(&file, "inside", "user:[1]", clear, &[]), None);
+    assert_eq!(works(&file, "run", "user:[2]", clear, &[]), None);
+    for status in ["", "TracerPid: 1\nSeccomp: 0", "TracerPid: 0\nSeccomp: 2"] {
+        assert_eq!(works(&file, "run", "user:[1]", status, &[]), None);
+    }
+    for env in ["LD_PRELOAD=/tmp/other", "DOMA_ROOM_TOOLS=/tmp/tools"] {
+        assert_eq!(works(&file, "run", "user:[1]", clear, &[env]), None);
+    }
+}
+
 /// A password that somebody copies or looks at is on the screen, too.
 #[test]
 fn only_parts_and_the_portal_see_the_screen() {
