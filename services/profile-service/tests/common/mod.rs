@@ -223,6 +223,7 @@ impl Computer {
             system: self.outside("system"),
             about: self.outside("system.json"),
             greeter: self.outside("greeter"),
+            firefox: None,
             programs: self.outside("build/bin"),
             apps: self.outside("apps/amber"),
             profiles: self.outside("profiles"),

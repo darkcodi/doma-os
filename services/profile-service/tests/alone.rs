@@ -33,6 +33,7 @@ async fn build_gets_the_apps_and_nothing_else_does() {
         system: computer.outside("system"),
         about: computer.outside("system.json"),
         greeter: computer.outside("greeter"),
+        firefox: None,
         programs: computer.outside("programs"),
         apps: computer.outside("apps/amber"),
         profiles: computer.outside("profiles"),

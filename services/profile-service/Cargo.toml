@@ -24,6 +24,7 @@ doma-beside.workspace = true
 doma-bus.workspace = true
 doma-build-server = { path = "../build-server" }
 doma-downloads.workspace = true
+doma-firefox.workspace = true
 doma-firefox-files.workspace = true
 doma-guard.workspace = true
 doma-history.workspace = true
@@ -42,6 +43,7 @@ doma-updates.workspace = true
 futures-util = { version = "0.3", default-features = false }
 hex.workspace = true
 jiff.workspace = true
+libc.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

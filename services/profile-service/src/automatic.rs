@@ -536,6 +536,7 @@ mod tests {
             system: at("system"),
             about: at("system.json"),
             greeter: at("greeter"),
+            firefox: None,
             programs: at("bin"),
             apps: at("apps"),
             profiles: at("profiles"),

@@ -65,6 +65,7 @@ impl Computer {
             system: folder.path().join("system"),
             about: folder.path().join("system.json"),
             greeter: folder.path().join("greeter"),
+            firefox: None,
             programs: folder.path().join("build/bin"),
             apps: folder.path().join("apps"),
             profiles: folder.path().join("profiles"),

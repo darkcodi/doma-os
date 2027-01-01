@@ -354,6 +354,7 @@ mod tests {
             system: root.join("system"),
             about: root.join("about"),
             greeter: root.join("greeter"),
+            firefox: None,
             programs: root.join("bin"),
             apps: root.join("apps"),
             profiles: root.join("profiles"),

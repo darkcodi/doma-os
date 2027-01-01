@@ -6,7 +6,8 @@ use doma_profile_service::error::{Failure, Result};
 use doma_profile_service::places::{Places, boot};
 use doma_profile_service::service::Service;
 use doma_profile_service::{
-    apps, arrivals, builds, desktop, folders, included, names, notes, others, start, upkeep, watch,
+    apps, arrivals, builds, desktop, firefox, folders, included, names, notes, others, start,
+    upkeep, watch,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -80,7 +81,7 @@ fn serve(line: Line) -> Result<()> {
     let is_named = on_a_screen.is_some() || line.instead.is_some();
     let system = line.system.filter(|_| is_named);
     let system = system.or(on_a_screen.map(|folder| folder.join("system")));
-    let places = Places {
+    let mut places = Places {
         system: system.unwrap_or_else(|| here.system.clone()),
         about: match is_named {
             true => line.about,
@@ -92,6 +93,7 @@ fn serve(line: Line) -> Result<()> {
         start::arrive(&places, &boot(), Duration::from_secs(patience));
         return Ok(());
     }
+    places.firefox = firefox::home_of_the_owner(&places);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

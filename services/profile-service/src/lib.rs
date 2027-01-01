@@ -19,6 +19,7 @@
 //! | [`notes`] | Which system and which apps each version had, and which versions that menu offers |
 //! | [`start`] | Before anybody can sign in: going to the version that was chosen in that menu |
 //! | [`arrivals`] | **Get changes** from the owner's other computers |
+//! | [`firefox`] | What the owner sets in Firefox, between Firefox and the profile |
 //! | [`upkeep`] | What the greeter knows, and clearing old versions away |
 //! | [`others`] | Everything with other people and computers: open, try, use, share, secrets, updates |
 //!
@@ -38,6 +39,7 @@ pub mod changes;
 pub mod desktop;
 pub mod downloads;
 pub mod error;
+pub mod firefox;
 pub mod first_start;
 pub mod flathub;
 pub mod folders;
