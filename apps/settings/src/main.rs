@@ -10,7 +10,7 @@ use doma_settings::gallery;
 use doma_settings::page::AnyPage;
 use doma_settings::pages::{
     app, devices, display, keyboard, mouse, of_the_profile, permissions, power, protected,
-    security, sound, starts, tailscale, time, users,
+    security, sound, starts, tailscale, time, tray_icons, users,
 };
 use doma_settings::words::Clock;
 use std::process::ExitCode;
@@ -25,6 +25,7 @@ fn main() -> ExitCode {
             Box::new(devices::wifi_page::WifiPage::new(system.clone())),
             Box::new(devices::bluetooth_page::BluetoothPage::new(system.clone())),
             Box::new(tailscale::Tailscale::new(system.clone())),
+            Box::new(tray_icons::TrayIcons::default()),
             Box::new(display::Display::new(
                 folders.clone(),
                 gallery,

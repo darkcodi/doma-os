@@ -77,6 +77,8 @@ pub trait Service: Send + Sync + 'static {
     /// The setup of this computer, everything put together.
     fn setup(&self) -> Answer<Setup>;
     fn status(&self) -> Answer<Status>;
+    /// Icons supplied by apps, including ones already hidden from the tray.
+    fn tray_icons(&self) -> Answer<Vec<doma_taskbar::tray_icons::Row>>;
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied>;
     fn apply_in(&self, _page: &'static str, changes: Vec<Change>) -> Answer<Applied> {
         self.apply(changes)

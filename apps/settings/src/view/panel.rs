@@ -303,6 +303,8 @@ fn found(state: &State, cx: &ViewCx) -> View {
 pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
     let all = &look.size.sheets;
     let [width, height] = match page {
+        // The tray dialog is as wide as its panels. Its list sets its height.
+        "tray-icons" => return (look.size.taskbar.panel_width, 0.0),
         "wifi" => all.wifi,
         "bluetooth" => all.bluetooth,
         "tailscale" => all.tailscale,
@@ -326,8 +328,11 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
     (width + across, height + down)
 }
 
-/// The window of a page, like the properties of a file. What is changed counts at once, so there is only one button.
+/// Most pages take effect at once. A dialog with changes to accept has its own buttons.
 pub fn sheet(tab: usize, page: &dyn AnyPage, desk: &Desk, cx: &ViewCx) -> View {
+    if page.key() == "tray-icons" {
+        return page.view_of(0, desk, cx);
+    }
     let names = page.tabs(desk);
     let tab = tab.min(names.len().saturating_sub(1));
     let mut content = page.view_of(tab, desk, cx);

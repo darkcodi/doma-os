@@ -21,6 +21,7 @@ pub mod storage;
 mod switches;
 pub mod tailscale;
 pub mod time;
+pub mod tray_icons;
 pub mod users;
 
 use crate::folders::Folders;

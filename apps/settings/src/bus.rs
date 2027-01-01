@@ -27,6 +27,8 @@ const PATIENCE: Duration = Duration::from_secs(60);
 const SETTLED: Duration = Duration::from_secs(2);
 /// Doma Keys says how it is at once, or the page goes on without it.
 const KEYS_ANSWER: Duration = Duration::from_secs(3);
+/// If the taskbar is away, list the system and saved icons without it.
+const TRAY_ANSWER: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Default)]
 pub struct Bus(Arc<Inner>);
@@ -252,6 +254,17 @@ impl Service for Bus {
 
     fn status(&self) -> Answer<Status> {
         self.ask(|profile| async move { profile.status().await }, json)
+    }
+
+    fn tray_icons(&self) -> Answer<Vec<doma_taskbar::tray_icons::Row>> {
+        let bus = self.clone();
+        patient(async move {
+            let icons = doma_taskbar::tray_icons::apps(bus.session().await?);
+            match tokio::time::timeout(TRAY_ANSWER, icons).await {
+                Ok(answer) => answer.map_err(fault),
+                Err(_) => Ok(Vec::new()),
+            }
+        })
     }
 
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied> {

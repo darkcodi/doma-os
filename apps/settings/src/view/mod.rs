@@ -45,6 +45,9 @@ pub mod tailscale;
 #[cfg(test)]
 pub(crate) mod tests;
 pub mod time;
+pub mod tray_icons;
+#[cfg(test)]
+mod tray_icons_tests;
 pub mod users;
 pub mod users_photo;
 #[cfg(test)]

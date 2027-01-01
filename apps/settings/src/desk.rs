@@ -409,9 +409,19 @@ impl Desk {
 /// Makes a change in a setup that is only shown. What it can't show right away arrives with the next reading.
 fn put(setup: &mut Setup, change: &Change) {
     match change {
+        // A tray key like app.org.telegram.desktop names one icon, even with dots.
         Change::Set { key, value, .. } => {
-            if let Some(changed) = set(setup, key, value) {
+            if let Some(icon) = key.strip_prefix("tray-icons.") {
+                if let Ok(place) = serde_json::from_value(value.clone()) {
+                    setup.tray_icons.insert(icon.into(), place);
+                }
+            } else if let Some(changed) = set(setup, key, value) {
                 *setup = changed;
+            }
+        }
+        Change::Unset { key, .. } => {
+            if let Some(icon) = key.strip_prefix("tray-icons.") {
+                setup.tray_icons.remove(icon);
             }
         }
         Change::SetShortcut { shortcut, .. } => {

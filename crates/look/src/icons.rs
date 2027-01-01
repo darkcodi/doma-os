@@ -58,6 +58,7 @@ const SAME: &[(&str, &str)] = &[
     ("security", "shield-on"),
     ("sound", "speaker"),
     ("table", "sheet"),
+    ("tray-icons", "settings"),
     ("users", "person"),
     ("volume", "speaker"),
     ("warn", "warning"),

@@ -131,6 +131,7 @@ impl Screen {
                 vec![Box::new(Other("wifi")), Box::new(Other("bluetooth"))];
             let tailscale = Tailscale::new(system.clone());
             pages.push(Box::new(tailscale));
+            pages.push(Box::new(crate::pages::tray_icons::TrayIcons::default()));
             pages.push(Box::new(Display::new(
                 folders.clone(),
                 gallery,

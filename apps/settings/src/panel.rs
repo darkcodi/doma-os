@@ -332,6 +332,12 @@ pub const ITEMS: &[Item] = &[
         &["network connections", "vpn"],
     ),
     item(
+        ("tray-icons", "Tray Icons", "tray-icons"),
+        Opens::Page("tray-icons"),
+        "Choose which icons appear beside the clock, go behind the arrow or stay hidden.",
+        &["taskbar", "notification area", "hide icons", "show icons"],
+    ),
+    item(
         ("users", "Users and Passwords", "person"),
         Opens::Page("users"),
         "Your name, your picture and your password.",
@@ -359,7 +365,14 @@ pub fn item_of(key: &str) -> Option<&'static Item> {
 pub const GROUPS: &[(&str, &[&str])] = &[
     (
         "Display, sound and input",
-        &["display", "keyboard", "mouse", "shortcuts", "sound"],
+        &[
+            "display",
+            "keyboard",
+            "mouse",
+            "shortcuts",
+            "sound",
+            "tray-icons",
+        ],
     ),
     (
         "Devices and connections",

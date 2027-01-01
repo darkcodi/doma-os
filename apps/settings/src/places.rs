@@ -8,6 +8,7 @@ pub const PAGES: &[(&str, &str)] = &[
     ("wifi", "Wi-Fi"),
     ("bluetooth", "Bluetooth"),
     ("tailscale", "Tailscale"),
+    ("tray-icons", "Tray Icons"),
     ("display", "Display Properties"),
     ("keyboard", "Keyboard Properties"),
     ("mouse", "Mouse Properties"),
@@ -118,6 +119,12 @@ pub const PLACES: &[Place] = &[
         "incoming",
         "Connections from other devices",
         &["tailscale", "firewall", "private network", "incoming"],
+    ),
+    place(
+        "tray-icons",
+        "",
+        "Tray Icons",
+        &["taskbar", "notification area", "hide icons", "show icons"],
     ),
     place(
         "display",

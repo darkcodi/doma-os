@@ -74,6 +74,7 @@ pub struct World {
     pub author: GitAuthor,
     pub repositories: HashMap<String, Repository>,
     pub cleared: Vec<Cleared>,
+    pub tray_icons: Vec<doma_taskbar::tray_icons::Row>,
     /// What was asked for, by the name of the method, with what came along.
     pub calls: Vec<(&'static str, String)>,
     held: HashSet<&'static str>,
@@ -145,6 +146,7 @@ impl Fake {
             },
             repositories: HashMap::new(),
             cleared: Vec::new(),
+            tray_icons: Vec::new(),
             calls: Vec::new(),
             held: HashSet::new(),
             refuse: HashMap::new(),
@@ -286,6 +288,10 @@ impl Service for Fake {
 
     fn status(&self) -> Answer<Status> {
         self.call("status", "", |world| Ok(world.status.clone()))
+    }
+
+    fn tray_icons(&self) -> Answer<Vec<doma_taskbar::tray_icons::Row>> {
+        self.call("tray-icons", "", |world| Ok(world.tray_icons.clone()))
     }
 
     fn apply(&self, changes: Vec<Change>) -> Answer<Applied> {
