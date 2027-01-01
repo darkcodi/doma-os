@@ -92,9 +92,11 @@ On the command line, run `doma-build-server enable --incoming` and `doma-build-s
 
 ### Choosing build tools
 
-On the computer doing the work, the defaults for development builds are LLVM and mold. A project can choose another backend or linker. Linked worktrees share the project settings. Each package can choose its own backend. An override for an external dependency applies to that source and version only.
+On the computer doing the work, the defaults for development builds are LLVM and mold. A project can choose another backend or linker. Each package can choose its own backend. An override for an external dependency applies to that source and version only.
 
 With the local build server, open **Build server > Build tools**. Select **All projects** to change the defaults or select a project the server has seen. Explicit choices appear in bold. A file name beside a choice tells you where the project sets it. Select that row to see its key. On the computer with the checkout, you can open the file in Notepad.
+
+**A project has one row,** named after its repository, and a choice there counts for all of its worktrees, clones and copies on that computer. A copy without the address of the repository belongs to it if they share at least three workspace packages by name, and those are three quarters of the larger one. If that fits two repositories, it keeps a row of its own. So does a copy with choices of its own, until you set them back to the default. What another computer builds here has a row of its own. When the folder of a project is gone, its row goes, and your choices stay in the profile. **Permissions never follow that:** each repository with its worktrees, each clone and each copy has its own.
 
 To use a different backend for an external dependency, select the project, choose **Add dependency override…** and search for the dependency. Check its version, source and which packages use it. Choose a backend and select **Add**. Under **Dependency overrides** you can change the backend or choose **Remove override** to restore the inherited choice. These settings leave the project's manifest and lockfile untouched.
 

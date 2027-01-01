@@ -162,16 +162,6 @@ pub(crate) fn describe(
     };
     let scan_ms = record.record.transfer.scan_ms + start.elapsed().as_millis() as u64;
     let request = Request {
-        live_usage: true,
-        refresh: true,
-        project: source.project.clone(),
-        client: computer(),
-        branch: source.branch.clone(),
-        commit: source.commit.clone(),
-        key: source.key.clone(),
-        workspace_key: source.workspace_key.clone(),
-        tools_key: source.tools_key.clone(),
-        cwd: source.working.clone(),
         scan_ms,
         args,
         display: record.record.args.clone(),
@@ -181,6 +171,7 @@ pub(crate) fn describe(
         explicit_toolchain: call.explicit_toolchain,
         interactive: stderr().is_terminal(),
         changes,
+        ..request_of(&source)
     };
     if let Some((first, original)) = queued {
         original.check_refresh(&request)?;
@@ -204,6 +195,32 @@ pub(crate) fn describe(
         "Sending changes"
     })?;
     Ok((source, request, previous))
+}
+
+/// What a request says about the project itself.
+pub(crate) fn request_of(source: &Source) -> Request {
+    Request {
+        live_usage: true,
+        refresh: true,
+        project: source.project.clone(),
+        client: computer(),
+        branch: source.branch.clone(),
+        commit: source.commit.clone(),
+        key: source.key.clone(),
+        workspace_key: source.workspace_key.clone(),
+        tools_key: source.tools_key.clone(),
+        place: source.place.clone(),
+        cwd: source.working.clone(),
+        scan_ms: 0,
+        args: vec![],
+        display: vec![],
+        env: Default::default(),
+        young: Default::default(),
+        toolchain: source.toolchain.clone(),
+        explicit_toolchain: false,
+        interactive: false,
+        changes: Changes::default(),
+    }
 }
 
 fn exchange<L: Link>(

@@ -1,5 +1,7 @@
 //! Exercise the property sheet against the server's actual per-project files.
 
+mod lists;
+
 use super::{catalog, local, open, private, screenshot};
 use doma_build_server::{Backend, Linker, ToolPackage, ToolProject};
 
@@ -7,7 +9,8 @@ fn project() -> ToolProject {
     let mut p = ToolProject {
         key: "a".repeat(64),
         name: "doma-os".into(),
-        root: Some("/home/person/Projects/doma-os".into()),
+        tools: "a".repeat(64),
+        root: Some(env!("CARGO_MANIFEST_DIR").into()),
         config_linker: Some(Linker::Mold),
         config_path: Some(".cargo/config.toml".into()),
         config_key: Some("target.x86_64-unknown-linux-gnu.rustflags".into()),

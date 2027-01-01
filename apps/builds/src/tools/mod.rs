@@ -4,7 +4,9 @@
 mod view;
 
 use crate::{Action, Message, Monitor, News, SETTINGS, Settings};
-use doma_build_server::{Backend, Linker, ToolChoice, ToolPackage, ToolProject, ToolSettings};
+use doma_build_server::{
+    Backend, Linker, Projects, ToolChoice, ToolPackage, ToolProject, ToolSettings,
+};
 use doma_toolkit::*;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -220,13 +222,15 @@ impl Settings {
         )
     }
 
-    pub(super) fn update_catalog(&mut self, projects: Vec<ToolProject>, saved: ToolSettings) {
+    pub(super) fn update_catalog(&mut self, lists: Projects, saved: ToolSettings) {
+        let projects = lists.tools;
         for p in projects.iter().skip(1) {
             if !self.projects.iter().any(|before| p.key == before.key) {
                 self.tools.closed.insert(Node::Project(p.key.clone()));
             }
         }
         self.projects = projects;
+        self.sandboxes = lists.permissions;
         self.tools.saved = saved;
         let rows = self.rows().0;
         if !rows.contains(&self.tools.selected) {

@@ -187,6 +187,7 @@ impl Destination {
             request.key = files::digest(format!("task/{namespace}/{}", request.key).as_bytes())?;
             request.workspace_key.clone_from(&request.key);
             request.tools_key.clear();
+            request.place = Default::default();
             request.client = computer();
             request.interactive = interactive;
             Ok(())
@@ -477,6 +478,7 @@ mod tests {
             key: "0".repeat(64),
             workspace_key: "1".repeat(64),
             tools_key: "2".repeat(64),
+            place: Default::default(),
             cwd: PathBuf::new(),
             scan_ms: 0,
             args: vec!["check".into()],

@@ -7,6 +7,7 @@
 
 mod auth;
 mod cargo;
+mod catalog;
 mod channel;
 mod client;
 mod files;
@@ -26,6 +27,7 @@ mod usage;
 mod wait;
 mod wire;
 mod young;
+pub use catalog::Projects;
 pub use doma_build_engine::{Backend, Linker, ToolChoice, ToolPackage, ToolProject, Usage};
 pub use tool_settings::ToolSettings;
 pub use usage::{UsageTotal, usage_totals};

@@ -78,6 +78,8 @@ struct Settings {
     watched: Option<std::fs::File>,
     page: usize,
     projects: Vec<ToolProject>,
+    /// Each with permissions of its own, so copies of one project aren’t together here.
+    sandboxes: Vec<ToolProject>,
     resources: resources::Resources,
     tools: tools::Tools,
     remote: Option<Server>,

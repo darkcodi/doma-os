@@ -6,9 +6,9 @@ use crate::request::read;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
-    fmt,
-    path::{Path, PathBuf},
+    collections::{BTreeMap, BTreeSet},
+    fmt, fs,
+    path::{Component, Path, PathBuf},
 };
 
 #[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -88,9 +88,20 @@ pub struct ToolPreferences {
 #[serde(default)]
 pub struct ToolProject {
     pub key: String,
+    /// What compiler choices go by. It can follow an address that a project claims, so permissions never use it.
+    pub tools: String,
     pub name: String,
     /// A path the owner can open only on the computer that holds the checkout.
     pub root: Option<PathBuf>,
+    /// The same workspace in the main worktree, which outlives the temporary ones.
+    pub home: Option<PathBuf>,
+    /// A Git repository without an address. Copies can belong to it.
+    pub repository: bool,
+    /// The paired computer that builds it here. Empty for this one.
+    pub computer: String,
+    pub client: String,
+    /// The names of the packages in the workspace itself, without any dependency.
+    pub members: Vec<String>,
     pub manifest: ToolChoice,
     pub native: ToolChoice,
     pub metadata_scope: String,
@@ -121,6 +132,8 @@ struct Manifest {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Section {
+    members: Vec<String>,
+    exclude: Vec<String>,
     metadata: Metadata,
     name: String,
     version: Option<toml::Value>,
@@ -309,6 +322,83 @@ fn manifest_settings(job: &Job, manifest: &Path) -> Result<(PathBuf, ToolProject
     ))
 }
 
+/// The names of the packages that the workspace lists itself, and of the one beside its list. A dependency isn't one, not even
+/// with a path.
+pub fn workspace_members(root: &Path, folder: &Path) -> Vec<String> {
+    const MOST: usize = 4096;
+    let manifest = |folder: &Path| -> Option<Manifest> {
+        toml::from_str(&text(root, &folder.join("Cargo.toml"), 4 * 1024 * 1024)?).ok()
+    };
+    let Some(Manifest {
+        workspace, package, ..
+    }) = manifest(folder)
+    else {
+        return vec![];
+    };
+    let workspace = workspace.unwrap_or_default();
+    let mut names: BTreeSet<_> = package.into_iter().map(|p| p.name).collect();
+    for pattern in &workspace.members {
+        let mut found = vec![PathBuf::new()];
+        for part in Path::new(pattern).components() {
+            let part = match part {
+                Component::Normal(part) => part.to_string_lossy(),
+                Component::CurDir => continue,
+                _ => {
+                    found.clear();
+                    break;
+                }
+            };
+            if !part.contains(['*', '?']) {
+                found.iter_mut().for_each(|path| path.push(&*part));
+                continue;
+            }
+            found = found
+                .iter()
+                .filter_map(|path| fs::read_dir(root.join(folder).join(path)).ok())
+                .flat_map(|entries| entries.flatten().take(MOST))
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .filter(|entry| fits(part.as_bytes(), entry.file_name().as_encoded_bytes()))
+                .filter_map(|entry| {
+                    let path = entry.path();
+                    Some(path.strip_prefix(root.join(folder)).ok()?.to_owned())
+                })
+                .take(MOST)
+                .collect();
+        }
+        for path in found {
+            if names.len() < MOST
+                && !workspace.exclude.iter().any(|no| path.starts_with(no))
+                && let Some(package) = manifest(&folder.join(path)).and_then(|m| m.package)
+            {
+                names.insert(package.name);
+            }
+        }
+    }
+    names.remove("");
+    names.into_iter().collect()
+}
+
+/// Whether a name fits a pattern with `*` and `?`. Goes back to the last star only, so a long pattern stays quick.
+fn fits(pattern: &[u8], name: &[u8]) -> bool {
+    let (mut p, mut n, mut star) = (0, 0, None);
+    while n < name.len() {
+        if pattern.get(p) == Some(&b'*') {
+            star = Some((p, n));
+            p += 1;
+        } else if pattern.get(p).is_some_and(|c| [b'?', name[n]].contains(c)) {
+            p += 1;
+            n += 1;
+        } else if let Some((at, from)) = star {
+            star = Some((at, from + 1));
+            p = at + 1;
+            n = from + 1;
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|&c| c == b'*')
+}
+
 impl ToolProject {
     /// Read only bounded regular files. In particular, do not run metadata in
     /// the server account just to populate Control Panel.
@@ -327,6 +417,7 @@ impl ToolProject {
         Ok(Self {
             key: key.to_string(),
             name: name.to_string(),
+            members: workspace_members(&job.workspace, &folder),
             root: local.then(|| job.workspace.join(folder)),
             packages,
             ..project
@@ -337,7 +428,32 @@ impl ToolProject {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+
+    #[test]
+    fn members_are_what_the_workspace_lists_and_not_what_it_depends_on() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let package = |path: &str| -> Result<()> {
+            let folder = root.path().join(path);
+            fs::create_dir_all(&folder)?;
+            let name = path.replace('/', "-");
+            fs::write(
+                folder.join("Cargo.toml"),
+                format!("[package]\nname='{name}'"),
+            )?;
+            Ok(())
+        };
+        for path in ["apps/one", "apps/two", "apps/old", "tool", "vendor/math"] {
+            package(path)?;
+        }
+        fs::write(
+            root.path().join("Cargo.toml"),
+            "[workspace]\nmembers=['apps/*', 'tool', '../outside']\nexclude=['apps/old']\n[workspace.dependencies]\nmath={path='vendor/math'}\n[package]\nname='top'",
+        )?;
+        let members = workspace_members(root.path(), Path::new(""));
+        assert_eq!(members, ["apps-one", "apps-two", "tool", "top"]);
+        assert!(fits(b"doma-*-?", b"doma-key-finder-x") && !fits(b"a*b", b"abc"));
+        Ok(())
+    }
 
     #[test]
     fn catalog_reads_the_workspace_and_distinguishes_dependency_sources() -> Result<()> {

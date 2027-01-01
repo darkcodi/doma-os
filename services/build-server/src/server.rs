@@ -9,7 +9,7 @@ use crate::state::{State, computer, private};
 use crate::store::Store;
 use crate::wire::Wire;
 use anyhow::{Context, Result, ensure};
-use doma_build_engine::{Cancellation, Config, Engine, Event, Job, Outcome};
+use doma_build_engine::{Cancellation, Config, Engine, Event, Job, Outcome, ToolProject};
 use rustix::event::{PollFd, PollFlags, poll};
 use std::fs::File;
 use std::net::{TcpListener, TcpStream};
@@ -174,7 +174,28 @@ impl Service {
         local_root: Option<PathBuf>,
     ) -> Result<Job> {
         let project_key = request.project_key(peer)?;
-        let tools_key = request.tool_project_key(peer)?;
+        let local = peer == "local";
+        let seen = ToolProject {
+            key: project_key.clone(),
+            tools: request.tool_project_key(peer)?,
+            name: match request.place.name.as_str() {
+                "" => request.project.clone(),
+                name => name.to_owned(),
+            },
+            home: Some(request.place.home.clone()).filter(|home| local && home.is_absolute()),
+            repository: request.place.repository,
+            computer: if local {
+                String::new()
+            } else {
+                peer.to_owned()
+            },
+            client: if local {
+                String::new()
+            } else {
+                request.client.clone()
+            },
+            ..ToolProject::default()
+        };
         let mut job = Job {
             permissions: self
                 .state
@@ -195,9 +216,7 @@ impl Service {
             explicit_toolchain: request.explicit_toolchain,
             interactive: request.interactive,
         };
-        job.tools =
-            self.state
-                .job_tools(&job, &tools_key, &request.project, local_root.as_deref())?;
+        job.tools = self.state.job_tools(&job, seen, local_root.as_deref())?;
         Ok(job)
     }
 

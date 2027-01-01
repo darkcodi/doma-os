@@ -20,7 +20,7 @@ impl Monitor {
         let edits = &mut options.resources;
         match (id, what) {
             ("limits.project", What::Change(Value::Choice(index))) => {
-                edits.project = options.projects.get(index).map(|p| p.key.clone());
+                edits.project = options.sandboxes.get(index).map(|p| p.key.clone());
             }
             ("limits.defaults", What::Activate) => edits.changed = Some(Limits::default()),
             ("limits.reset", What::Activate) => edits.changed = None,
@@ -47,7 +47,7 @@ impl Monitor {
                 let Some(key) = edits
                     .project
                     .as_ref()
-                    .filter(|key| options.projects.iter().any(|p| p.key == **key))
+                    .filter(|key| options.sandboxes.iter().any(|p| p.key == **key))
                 else {
                     return;
                 };
@@ -174,7 +174,7 @@ impl Resources {
     pub(super) fn permissions(&self, app: &Monitor, cx: &ViewCx) -> View {
         let gap = cx.look().size.builds.gap;
         let settings = &app.options;
-        let projects = &settings.projects;
+        let projects = &settings.sandboxes;
         if projects.is_empty() {
             return empty(
                 "limits.empty",
@@ -187,6 +187,7 @@ impl Resources {
                 .root
                 .as_ref()
                 .map(|path| path.display().to_string())
+                .or_else(|| Some(p.client.clone()).filter(|name| !name.is_empty()))
                 .or_else(|| {
                     app.records
                         .iter()

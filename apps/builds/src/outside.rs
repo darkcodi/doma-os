@@ -6,7 +6,7 @@
 use crate::{Hands, Message, News};
 use anyhow::{Context, Result};
 use doma_build_server::{
-    Record, Server, Settings, StartCancelled, State, ToolProject, ToolSettings, Wait,
+    Projects, Record, Server, Settings, StartCancelled, State, ToolSettings, Wait,
 };
 use doma_toolkit::{Cx, Sender, Words};
 use notify::event::{AccessKind, AccessMode, EventKind};
@@ -149,7 +149,7 @@ pub(crate) struct Updates {
     pub settings: Option<(Settings, Result<Option<Server>, String>)>,
     pub preferred_remote: Option<std::net::SocketAddr>,
     pub wait: Option<Option<Wait>>,
-    pub catalog: Option<(Vec<ToolProject>, ToolSettings)>,
+    pub catalog: Option<(Projects, ToolSettings)>,
     pub jobs: Vec<(String, Option<Record>)>,
     pub log: Option<(String, Words)>,
 }
@@ -161,7 +161,7 @@ impl Updates {
             ..Self::default()
         };
         if changes.catalog {
-            updates.catalog = Some((state.tool_projects()?, state.tool_settings()?));
+            updates.catalog = Some((state.projects()?, state.tool_settings()?));
         }
         if changes.wait || changes.settings || changes.all {
             updates.wait = Some(state.wait());

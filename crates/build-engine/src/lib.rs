@@ -14,7 +14,9 @@ mod config;
 mod downloads;
 mod output;
 mod policy;
-pub use policy::{Backend, Linker, ToolChoice, ToolPackage, ToolPreferences, ToolProject};
+pub use policy::{
+    Backend, Linker, ToolChoice, ToolPackage, ToolPreferences, ToolProject, workspace_members,
+};
 mod request;
 mod sandbox;
 mod seed;

@@ -28,6 +28,8 @@ pub(crate) struct Request {
     pub(crate) workspace_key: String,
     #[serde(default)]
     pub(crate) tools_key: String,
+    #[serde(default)]
+    pub(crate) place: crate::source::Place,
     pub(crate) cwd: PathBuf,
     pub(crate) scan_ms: u64,
     pub(crate) args: Vec<String>,
@@ -54,6 +56,7 @@ impl Request {
                 && self.key == next.key
                 && self.workspace_key == next.workspace_key
                 && self.tools_key == next.tools_key
+                && self.place == next.place
                 && self.project == next.project
                 && self.client == next.client
                 && self.cwd == next.cwd
@@ -100,6 +103,8 @@ impl Request {
     pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.project.len() <= 1024
+                && self.place.name.len() <= 8192
+                && self.place.home.as_os_str().len() <= 8192
                 && self.client.len() <= 255
                 && self.branch.len() <= 4096
                 && self.commit.len() <= 128
