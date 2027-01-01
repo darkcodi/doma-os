@@ -245,13 +245,17 @@ pub fn ar(members: &[(&str, Vec<u8>)]) -> Vec<u8> {
 }
 
 pub fn deb(things: Things, how: &str) -> Vec<u8> {
+    named_deb("free-converter", "2.1-3", things, how)
+}
+
+pub fn named_deb(name: &str, version: &str, things: Things, how: &str) -> Vec<u8> {
     let arch = if cfg!(target_arch = "aarch64") {
         "arm64"
     } else {
         "amd64"
     };
     let control = format!(
-        "Package: free-converter\nVersion: 2.1-3\nArchitecture: {arch}\nDescription: Converts\n"
+        "Package: {name}\nVersion: {version}\nArchitecture: {arch}\nDescription: Converts\n"
     );
     let scripts = vec![
         ("./postinst", file(0o755, "#!/bin/sh\ntouch /tmp/owned\n")),

@@ -15,12 +15,14 @@
 //! | `.system` | A link to the usual Linux around these apps, which keeps it from being cleared away. See `nix/rooms/fhs.nix` |
 
 mod deb;
+mod debian;
 mod entry;
 mod helper;
 mod kind;
 mod rpm;
 mod squash;
 
+pub use debian::{Deb, Debian, debian_id};
 pub use entry::{Shown, desktop_file, shown};
 pub use helper::{HELPER, help};
 pub use kind::{Kind, kind_of};
@@ -59,6 +61,8 @@ pub enum Error {
     Stopped,
     #[error("it isn't there any more")]
     Gone,
+    #[error("the app is still open. Close it and try again")]
+    Open,
 }
 
 impl From<std::io::Error> for Error {
@@ -114,7 +118,7 @@ pub struct Found {
 /// An app that came as a file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Download {
-    /// `download.<name>.<first 32 digits of its SHA-256>`. The name is short, and the digits are always whole.
+    /// `download.<name>.<first 32 digits of its SHA-256>`. A catalog app keeps the hash of its repository and package name instead.
     pub id: String,
     pub kind: Kind,
     pub title: String,
@@ -122,11 +126,11 @@ pub struct Download {
     pub comment: String,
     #[serde(default)]
     pub version: String,
-    /// Of the file.
+    /// Of the file, or the main package of a Debian app.
     pub sha256: String,
-    /// The name of the file.
+    /// The name of the file, or the package and where it came from.
     pub file: String,
-    /// Bytes of the file.
+    /// Bytes of the file, including the packages it needed.
     pub size: u64,
     /// The icon, as an absolute path.
     #[serde(default)]
@@ -176,7 +180,7 @@ pub fn unpack_into(
     is_stopped: &dyn Fn() -> bool,
 ) -> Result<(Kind, Found), Error> {
     let kind = kind_of(file).ok_or(Error::Unknown)?;
-    let found = helper::run(file, into, program, tell, is_stopped)?;
+    let found = helper::run(file, into, program, tell, is_stopped, false)?;
     Ok((kind, found))
 }
 
@@ -294,16 +298,48 @@ impl Downloads {
         )?;
         let sha256 = hash(&original, is_stopped)?;
 
-        if let Some(there) = self.list().into_iter().find(|there| there.sha256 == sha256) {
+        // Even identical bytes opened from a file don't inherit the permissions of an app from a signed repository.
+        if let Some(there) = self
+            .list()
+            .into_iter()
+            .find(|there| there.sha256 == sha256 && !self.is_debian(&there.id))
+        {
             self.write_entry(&there, None)?;
             return Ok(there);
         }
         let files = new.path().join("files");
         fs::create_dir(&files)?;
-        let found = helper::run(&original, &files, program, tell, is_stopped)?;
+        let found = helper::run(&original, &files, program, tell, is_stopped, false)?;
         let id = id_of(&found.package, &sha256);
-        let folder = self.of(&id).ok_or(Error::Damaged)?;
-        let icon = found.icon.as_ref().and_then(|icon| {
+        let download = Download {
+            id,
+            kind,
+            title: found.title.clone(),
+            comment: found.comment.clone(),
+            version: found.version.clone(),
+            sha256,
+            file: name.to_string_lossy().into_owned(),
+            size,
+            icon: None,
+            added: 0,
+        };
+        self.publish(new, download, found, false, is_stopped)
+    }
+
+    /// Nothing is published until the app is complete. When changing versions, keep the previous folder until even the
+    /// Start menu entry is in place. Neither step touches the app's home or permissions.
+    fn publish(
+        &self,
+        new: tempfile::TempDir,
+        mut download: Download,
+        found: Found,
+        replace: bool,
+        is_stopped: &dyn Fn() -> bool,
+    ) -> Result<Download, Error> {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        let folder = self.of(&download.id).ok_or(Error::Damaged)?;
+        let files = new.path().join("files");
+        download.icon = found.icon.as_ref().and_then(|icon| {
             // One without an ending is a PNG or an SVG all the same. The desktop goes by the ending.
             let from = entry::inside(&files, icon)?;
             let mut head = Vec::new();
@@ -322,18 +358,7 @@ impl Downloads {
             Some(folder.join(to))
         });
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-        let download = Download {
-            id,
-            kind,
-            title: found.title.clone(),
-            comment: found.comment.clone(),
-            version: found.version.clone(),
-            sha256: sha256.clone(),
-            file: name.to_string_lossy().into_owned(),
-            size,
-            icon,
-            added: now.map_or(0, |now| now.as_secs() as i64),
-        };
+        download.added = now.map_or(0, |now| now.as_secs() as i64);
         let write = |name: &str, text: Vec<u8>| fs::write(new.path().join(name), text);
         write(
             "found.json",
@@ -346,12 +371,22 @@ impl Downloads {
         if is_stopped() {
             return Err(Error::Stopped);
         }
-        let new = new.keep();
-        let placed = fs::rename(&new, &folder).map_err(Error::from);
-        let placed = placed.and_then(|()| self.write_entry(&download, Some(&found)));
-        if let Err(e) = placed {
-            let _ = fs::remove_dir_all(&new);
-            return Err(e);
+        let exchange = || {
+            renameat_with(CWD, new.path(), CWD, &folder, RenameFlags::EXCHANGE)
+                .map_err(std::io::Error::from)
+        };
+        if replace {
+            exchange()?;
+        } else {
+            fs::rename(new.path(), &folder)?;
+        }
+        if let Err(error) = self.write_entry(&download, Some(&found)) {
+            if replace {
+                exchange()?;
+            } else {
+                fs::rename(&folder, new.path())?;
+            }
+            return Err(error);
         }
         Ok(download)
     }
