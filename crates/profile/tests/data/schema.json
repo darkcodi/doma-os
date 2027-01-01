@@ -750,6 +750,27 @@
       }
     },
     {
+      "key": "tray-icons",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": false,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "line",
+        "of": {
+          "is": "choice",
+          "of": [
+            "tray",
+            "arrow",
+            "hidden"
+          ]
+        }
+      }
+    },
+    {
       "key": "start-menu",
       "scope": "system",
       "storage": "profile",

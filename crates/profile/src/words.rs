@@ -468,7 +468,7 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
             old.tray_icons != new.tray_icons,
             "tray-icons",
             rank::LOOK,
-            "Where tray icons appear changed",
+            "Tray icon settings changed",
         ),
         (
             old.build_server != new.build_server,

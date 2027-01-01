@@ -79,6 +79,10 @@ middle-button = "button"
 [taskbar]
 pins = ["terminal", "org.example.Editor"]
 
+[tray-icons]
+"tray.awake" = "arrow"
+"app.org.example.Editor" = "hidden"
+
 [software]
 apps = [
   "firefox",
