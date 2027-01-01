@@ -113,6 +113,8 @@ pub struct Found {
     /// What its windows call themselves.
     pub window: String,
     pub terminal: bool,
+    /// The links that it opens, such as `claude` for `claude://`. `None`: it was unpacked before Doma kept them.
+    pub links: Option<Vec<String>>,
 }
 
 /// An app that came as a file.
@@ -195,6 +197,8 @@ const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The beginning of the name of a folder that isn't complete yet, or that is on its way out.
 const UNFINISHED: &str = ".new-";
 const ABOUT: &str = "download.json";
+/// What [`Found`] says, for writing the entry once more.
+const FOUND: &str = "found.json";
 /// So much of the SHA-256 is in the ID. Whoever could make another file with the same one would get the answers and the home of its app,
 /// and with this many digits nobody finds one.
 const DIGITS: usize = 32;
@@ -332,11 +336,13 @@ impl Downloads {
         &self,
         new: tempfile::TempDir,
         mut download: Download,
-        found: Found,
+        mut found: Found,
         replace: bool,
         is_stopped: &dyn Fn() -> bool,
     ) -> Result<Download, Error> {
         use rustix::fs::{CWD, RenameFlags, renameat_with};
+        // One without an entry has none.
+        found.links.get_or_insert_default();
         let folder = self.of(&download.id).ok_or(Error::Damaged)?;
         let files = new.path().join("files");
         download.icon = found.icon.as_ref().and_then(|icon| {
@@ -360,10 +366,7 @@ impl Downloads {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         download.added = now.map_or(0, |now| now.as_secs() as i64);
         let write = |name: &str, text: Vec<u8>| fs::write(new.path().join(name), text);
-        write(
-            "found.json",
-            serde_json::to_vec_pretty(&found).unwrap_or_default(),
-        )?;
+        write(FOUND, serde_json::to_vec_pretty(&found).unwrap_or_default())?;
         write(
             ABOUT,
             serde_json::to_vec_pretty(&download).unwrap_or_default(),
@@ -398,7 +401,7 @@ impl Downloads {
         let found = match found {
             Some(found) => found,
             None => {
-                let text = fs::read(folder.join("found.json"))?;
+                let text = fs::read(folder.join(FOUND))?;
                 read = serde_json::from_slice(&text).map_err(|_| Error::Damaged)?;
                 &read
             }
@@ -433,6 +436,12 @@ impl Downloads {
             .iter()
             .map(|name| format!("{name};"))
             .collect();
+        let links: String = found
+            .links
+            .iter()
+            .flatten()
+            .map(|name| format!("x-scheme-handler/{name};"))
+            .collect();
         let icon = download.icon.as_deref().map(text).unwrap_or_default();
         let entry = desktop_file(
             &download.title,
@@ -441,6 +450,7 @@ impl Downloads {
             &command,
             &[
                 ("Categories", &categories),
+                ("MimeType", &links),
                 ("StartupWMClass", &found.window),
                 ("Terminal", if found.terminal { "true" } else { "" }),
                 ("X-Doma-Root", &text(&self.system())),
@@ -455,12 +465,56 @@ impl Downloads {
         Ok(())
     }
 
+    fn lock_soon(&self) -> Result<File, Error> {
+        let since = std::time::Instant::now();
+        let lock = self.lock(&|| since.elapsed() > PATIENCE);
+        lock.map_err(|e| if e == Error::Stopped { Error::Busy } else { e })
+    }
+
+    /// What is known about an app that was unpacked before Doma kept its links.
+    fn without_links(&self, download: &Download) -> Option<Found> {
+        let text = fs::read(self.of(&download.id)?.join(FOUND)).ok()?;
+        let found: Found = serde_json::from_slice(&text).ok()?;
+        found.links.is_none().then_some(found)
+    }
+
+    /// Lets apps from before open their own links, too. Says how many there were. An entry that somebody has deleted stays away.
+    pub fn add_links(&self) -> Result<usize, Error> {
+        if !self
+            .list()
+            .iter()
+            .any(|one| self.without_links(one).is_some())
+        {
+            return Ok(0);
+        }
+        let _lock = self.lock_soon()?;
+        let mut done = 0;
+        for download in self.list() {
+            let Some(mut found) = self.without_links(&download) else {
+                continue;
+            };
+            let folder = self.of(&download.id).ok_or(Error::Damaged)?;
+            found.links = Some(entry::links_of(
+                &folder.join("files"),
+                download.kind,
+                &found,
+            ));
+            let entry = format!("{}.desktop", download.id);
+            if self.applications().join(entry).is_file() {
+                self.write_entry(&download, Some(&found))?;
+            }
+            // Last, so that a crash before it only means once more.
+            let text = serde_json::to_string_pretty(&found).map_err(|_| Error::Damaged)?;
+            write_whole(&folder, FOUND, &text)?;
+            done += 1;
+        }
+        Ok(done)
+    }
+
     /// Takes an app away, with the copy of its file and with the home folder of its room.
     pub fn remove(&self, id: &str) -> Result<(), Error> {
         let folder = self.of(id).ok_or(Error::Gone)?;
-        let since = std::time::Instant::now();
-        let lock = self.lock(&|| since.elapsed() > PATIENCE);
-        let _lock = lock.map_err(|e| if e == Error::Stopped { Error::Busy } else { e })?;
+        let _lock = self.lock_soon()?;
         remove_if_there(fs::remove_file(
             self.applications().join(format!("{id}.desktop")),
         ))?;

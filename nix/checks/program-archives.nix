@@ -244,6 +244,18 @@ pkgs.runCommandLocal "doma-program-archives" { base = original; } ''
     esac
     test "$(patchelf --print-rpath "$file")" = "$libraries:$expected"
   done
+  # An app in a room can have a glibc of its own in LD_LIBRARY_PATH. The one here stands for that: nothing can start with it.
+  mkdir foreign
+  echo "int nothing;" > foreign/libc.c
+  ${pkgs.stdenv.cc}/bin/cc -shared -nostdlib -Wl,-soname,libc.so.6 -o foreign/libc.so.6 foreign/libc.c
+  program=doma-outside
+  file=$PWD/$program
+  install -m600 ${pkgs.hello}/bin/hello "$file"
+  patchelf --set-rpath ${lib.getLib pkgs.glibc}/lib "$file"
+  chmod 700 "$file"
+  if LD_LIBRARY_PATH=$PWD/foreign "$file"; then echo "The foreign glibc is harmless" >&2; exit 1; fi
+  (set -euo pipefail; source ${../archives/runtime.sh})
+  LD_LIBRARY_PATH=$PWD/foreign "$file"
   # What `sudo` loads is a library, and a program can't take its name.
   program=libdoma_sudo_gate.so
   file=$PWD/$program

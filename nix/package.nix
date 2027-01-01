@@ -717,6 +717,10 @@ let
           if [ -e $out/bin/doma-check-password ]; then
             patchelf --add-rpath ${lib.getLib pkgs.pam}/lib $out/bin/doma-check-password
           fi
+          # An app that brings its own glibc names it in LD_LIBRARY_PATH, and only DT_RPATH counts before that. See archives/runtime.sh.
+          if [ -e $out/bin/doma-outside ]; then
+            patchelf --force-rpath --set-rpath "$(patchelf --print-rpath $out/bin/doma-outside)" $out/bin/doma-outside
+          fi
           # A library that is missing would only be noticed when somebody starts the program.
           for program in $out/bin/*; do
             if ${lib.getExe' pkgs.glibc.bin "ldd"} "$program" | grep "not found"; then

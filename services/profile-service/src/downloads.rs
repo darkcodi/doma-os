@@ -103,6 +103,16 @@ pub fn get_usual_linux(service: &Arc<Service>) -> String {
     })
 }
 
+/// Once after each start: apps from before Doma knew about their links.
+pub fn add_links(service: &Service) -> Result<()> {
+    let done = downloads(service).add_links();
+    let done = done.map_err(|e| why("The link of an app", "added", e))?;
+    if done > 0 {
+        tracing::info!("{done} apps from files can open their own links now.");
+    }
+    Ok(())
+}
+
 /// Takes an app away with everything it kept.
 pub fn remove(service: &Service, id: &str) -> Result<()> {
     let title = downloads(service)

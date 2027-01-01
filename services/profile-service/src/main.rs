@@ -7,8 +7,8 @@ use doma_profile_service::firefox::Theirs;
 use doma_profile_service::places::{Places, boot};
 use doma_profile_service::service::Service;
 use doma_profile_service::{
-    apps, arrivals, builds, desktop, firefox, folders, included, names, notes, others, start,
-    upkeep, watch,
+    apps, arrivals, builds, desktop, downloads, firefox, folders, included, names, notes, others,
+    start, upkeep, watch,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -153,6 +153,12 @@ pub fn serve(line: Line, theirs: impl FnOnce(&Places) -> Option<Theirs>) -> Resu
             doma_profile_service::protected::say_here(&settling).await;
             if let Err(failure) = settling.apart(|service| included::settle(service)).await {
                 tracing::warn!("Included files can't be written: {failure}");
+            }
+            if let Err(failure) = settling
+                .apart(|service| downloads::add_links(service))
+                .await
+            {
+                tracing::warn!("{failure}");
             }
         });
         tokio::spawn(firefox::stay(Arc::clone(&service)));

@@ -8,6 +8,54 @@ use std::path::{Component, Path, PathBuf};
 const LONGEST: u64 = 256 << 10;
 /// Larger pictures are no icons.
 const LARGEST: u64 = 4 << 20;
+/// Addresses that belong to no single app, or that say nothing about one. Whoever installs an app doesn't choose a browser, a terminal or a
+/// program for mail with that. The second line are those that `services/room/src/outside/links.rs` never opens.
+const SHARED: &[&str] = &[
+    "http",
+    "https",
+    "ftp",
+    "ftps",
+    "ws",
+    "wss",
+    "mailto",
+    "tel",
+    "sms",
+    "sip",
+    "sips",
+    "xmpp",
+    "irc",
+    "file",
+    "data",
+    "javascript",
+    "vbscript",
+    "blob",
+    "about",
+    "view-source",
+    "x-scheme-handler",
+    "ssh",
+    "sftp",
+    "telnet",
+    "rlogin",
+    "smb",
+    "nfs",
+    "dav",
+    "davs",
+    "vnc",
+    "rdp",
+    "git",
+    "magnet",
+    "webcal",
+    "geo",
+    "news",
+    "nntp",
+    "ldap",
+    "ldaps",
+    "trash",
+    "admin",
+    "computer",
+    "network",
+    "recent",
+];
 
 #[derive(Debug, Default)]
 pub(crate) struct Entry {
@@ -18,6 +66,7 @@ pub(crate) struct Entry {
     exec: String,
     categories: String,
     window: String,
+    opens: String,
     terminal: bool,
     hidden: bool,
 }
@@ -53,19 +102,7 @@ pub(crate) fn choose(
     });
     let mut command = None;
     for (at, entry) in entries.iter().enumerate() {
-        let words = words(&entry.exec);
-        let start = match kind {
-            // It sets up what the program needs, and starts it.
-            Kind::AppImage => inside(files, "AppRun").map(|_| {
-                words
-                    .into_iter()
-                    .skip(1)
-                    .filter(|word| word != "--no-sandbox")
-                    .collect()
-            }),
-            _ => program(files, words),
-        };
-        if let Some(start) = start {
+        if let Some(start) = start(files, kind, entry) {
             command = Some((at, start));
             break;
         }
@@ -96,9 +133,58 @@ pub(crate) fn choose(
     found.categories = categories(&entry.categories);
     found.window = short(&entry.window, 100);
     found.terminal = entry.terminal;
+    found.links = Some(links(&entry.opens));
     found.command = command;
     found.icon = icon(files, &entry.icon);
     Ok(found)
+}
+
+/// How the app of this entry starts in the room. `None` if its program isn't there.
+fn start(files: &Path, kind: Kind, entry: &Entry) -> Option<Vec<String>> {
+    let words = words(&entry.exec);
+    match kind {
+        // It sets up what the program needs, and starts it.
+        Kind::AppImage => inside(files, "AppRun").map(|_| {
+            let rest = words.into_iter().skip(1);
+            rest.filter(|word| word != "--no-sandbox").collect()
+        }),
+        _ => program(files, words),
+    }
+}
+
+/// The links of an app that was unpacked before Doma kept them. Only the entry that it was made from counts: the packages that it needs are
+/// in the same folder, and have entries of their own.
+pub(crate) fn links_of(files: &Path, kind: Kind, found: &Found) -> Vec<String> {
+    let is_it = |entry: &Entry| {
+        short(&entry.name, 60) == found.title
+            && short(&entry.comment, 200) == found.comment
+            && short(&entry.window, 100) == found.window
+            && start(files, kind, entry).as_ref() == Some(&found.command)
+    };
+    let entry = entries(files, kind).into_iter().find(is_it);
+    entry.map(|entry| links(&entry.opens)).unwrap_or_default()
+}
+
+/// The kinds of address that only this app opens, such as `claude` for `claude://`. It says so itself, so only plain names count. Files stay
+/// with the apps that open them now.
+fn links(said: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for kind in said.split(';') {
+        let Some(name) = kind.trim().strip_prefix("x-scheme-handler/") else {
+            continue;
+        };
+        let name = name.to_ascii_lowercase();
+        let is_name = name.len() <= 64
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "+.-".contains(c));
+        if is_name && !SHARED.contains(&&*name) && !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found.truncate(20);
+    found
 }
 
 /// What an entry says that somebody else has written, for one of Doma's own.
@@ -211,6 +297,7 @@ fn read(file: String, text: &str) -> Entry {
             "Exec" => entry.exec = value.into(),
             "Categories" => entry.categories = value.into(),
             "StartupWMClass" => entry.window = value.into(),
+            "MimeType" => entry.opens = value.into(),
             "Terminal" => entry.terminal = value == "true",
             "NoDisplay" | "Hidden" => entry.hidden |= value == "true",
             _ => {}
@@ -409,6 +496,18 @@ mod tests {
             // As a desktop reads it: first the escapes of a value, then the quotes, then the codes.
             assert_eq!(words(&quoted(word)), [word.replace('%', "%%")], "{word}");
         }
+    }
+
+    #[test]
+    fn an_app_gets_only_links_of_its_own() {
+        let said = "x-scheme-handler/claude; x-scheme-handler/HTTPS;x-scheme-handler/Claude;text/plain;x-scheme-handler/ssh;\
+            x-scheme-handler/;x-scheme-handler/a b;x-scheme-handler/a=b;x-scheme-handler/1a;x-scheme-handler/ä;x-scheme-handler/web+app";
+        assert_eq!(links(said), ["claude", "web+app"]);
+        let many: String = (0..100)
+            .map(|n| format!("x-scheme-handler/a{n};"))
+            .collect();
+        assert_eq!(links(&many).len(), 20);
+        assert!(links(&format!("x-scheme-handler/{}", "a".repeat(65))).is_empty());
     }
 
     #[test]
