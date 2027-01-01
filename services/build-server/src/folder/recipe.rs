@@ -128,10 +128,14 @@ pub fn build_arguments() -> Vec<String> {
         "build",
         "--locked",
         // A development build has less for these, and no variable can say more.
-        "--config=profile.dev.package.\"*\".opt-level=3",
-        "--config=profile.dev.package.doma-paint.opt-level=3",
-        "--config=profile.dev.package.doma-lock.opt-level=3",
-        "--config=profile.dev.package.doma-tunes.opt-level=3",
+        "--config",
+        "profile.dev.package.\"*\".opt-level=3",
+        "--config",
+        "profile.dev.package.doma-paint.opt-level=3",
+        "--config",
+        "profile.dev.package.doma-lock.opt-level=3",
+        "--config",
+        "profile.dev.package.doma-tunes.opt-level=3",
     ]
     .map(String::from)
     .into()
