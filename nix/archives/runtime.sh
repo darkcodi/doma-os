@@ -14,13 +14,21 @@ if grep -Eq '\((AUDIT|DEPAUDIT|FILTER|AUXILIARY)\)|\(NEEDED\).*/' headers; then
   exit 1
 fi
 [ "$loaders" = 0 ] || patchelf --set-interpreter "$interpreter" "$file"
-patchelf --set-rpath "$libraries" "$file"
-patchelf --shrink-rpath "$file"
+# An app can bring a glibc of its own and name it in LD_LIBRARY_PATH, as Debian packages do. Only DT_RPATH counts before that.
+# With DT_RUNPATH, `doma-outside` would get the libc of the app under the loader from here, and crash before its first line.
+rpath=()
+[ "$program" != doma-outside ] || rpath=(--force-rpath)
+patchelf "${rpath[@]}" --set-rpath "$libraries" "$file"
+patchelf "${rpath[@]}" --shrink-rpath "$file"
 # Runtime lookups are invisible to --shrink-rpath.
 case "$program" in
   doma-compositor) patchelf --add-rpath "$graphics" "$file" ;;
   doma-check-password) patchelf --add-rpath "$pam" "$file" ;;
 esac
+if [ "$program" = doma-outside ] && [[ "$(readelf -Wd "$file")" != *"(RPATH)"* ]]; then
+  echo "$program would load the libraries of an app" >&2
+  exit 1
+fi
 [ "$loaders" = 0 ] || test "$(patchelf --print-interpreter "$file")" = "$interpreter"
 # The chosen glibc loader checks the whole dependency tree without calling main.
 env -u LD_LIBRARY_PATH -u LD_PRELOAD "$interpreter" --inhibit-cache --list "$file"
