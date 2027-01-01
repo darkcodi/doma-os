@@ -441,6 +441,11 @@ impl World {
         let here = self.running.here.iter();
         want.everything = here.map(|(who, reach)| (*who, (*reach, None))).collect();
         want.guarded = self.found.own.clone();
+        for room in &self.running.rooms {
+            if let Some(program) = room.supervisor() {
+                want.supervisors.insert(room.who, program.into());
+            }
+        }
         want.code = self.found.code.clone();
         want
     }
@@ -562,6 +567,9 @@ impl Files {
         let running = &mut world.running;
         running.here.retain(|(who, _)| reader.is_there(*who));
         running.rooms.retain(|room| reader.is_there(room.who));
+        for room in &mut running.rooms {
+            room.supervisor = reader.room_supervisor(room.who, &room.room.app);
+        }
         running.picked.retain(|one| reader.is_there(one.who));
         let now = doma_protected::running_for();
         running
@@ -696,11 +704,17 @@ impl Files {
         proof: Proof,
     ) -> Result<bool, No> {
         let is_real = proof == Proof::Real;
-        let opened = OpenRoom { who, room, is_real };
+        let opened = OpenRoom {
+            who,
+            supervisor: self.guard.reader.room_supervisor(who, &room.app),
+            room,
+            is_real,
+            refused_inspection: false,
+        };
         let app = opened.room.app.clone();
         let mut may: Vec<(String, Reach)> = Vec::new();
         {
-            let side = locked(&self.side);
+            let mut side = locked(&self.side);
             let mut world = self.world();
             let is_old = side.before.as_ref().is_some_and(|old| !old.is_empty());
             let home = Thing::of_room(&app)
@@ -756,7 +770,16 @@ impl Files {
             if !world.running.rooms.iter().any(|room| room.who == who)
                 && world.running.rooms.len() < MOST_ROOMS
             {
+                let supervisor = opened
+                    .supervisor()
+                    .filter(|_| world.is_ready && world.kept.rules.on)
+                    .map(Path::to_owned);
                 world.running.rooms.push(opened);
+                drop(world);
+                let Side { kernel, told, .. } = &mut *side;
+                if let (Some(program), Some(kernel)) = (supervisor, kernel) {
+                    told.supervise(who, &program, kernel.as_mut());
+                }
             }
         }
         let is_careful = !may.is_empty();

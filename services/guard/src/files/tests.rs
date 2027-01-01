@@ -428,6 +428,97 @@ async fn an_app_in_its_room() {
     until("the end of the room", || next.processes(home).is_empty()).await;
 }
 
+/// The guard can recognize the host program again on restart, but only from its live identity.
+#[tokio::test]
+async fn a_room_checks_its_own_launches_only_while_it_is_the_supervisor() {
+    let home = ".local/share/doma/rooms/firefox/home";
+    let Tried { computer, .. } = Tried::new(&[home, ".ssh"]).await;
+    let running = Runs::new();
+    let who = running.key();
+    let host = tempfile::tempdir().unwrap();
+    let proc = host.path().join("proc");
+    let bin = host.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let supervisor = bin.join("doma-room");
+    fs::write(&supervisor, "").unwrap();
+    fake::namespace(&proc, "self", "user:[1]");
+    let reader = || Reader::new(&proc, vec![bin.clone()]);
+    let run = |program: &Path| {
+        fake::write(
+            &proc,
+            &[Made {
+                pid: who.0,
+                start: who.1,
+                file: program.to_str().unwrap(),
+                words: &["doma-room", "run", "--app", "firefox", "--", "firefox"],
+                ..Made::default()
+            }],
+        );
+        fake::namespace(&proc, &who.0.to_string(), "user:[1]");
+        fs::write(
+            proc.join(who.0.to_string()).join("status"),
+            "TracerPid: 0\nSeccomp: 0",
+        )
+        .unwrap();
+    };
+    run(&supervisor);
+    let tried = Tried::start(computer, reader()).await;
+    let package = Path::new("/nix/store").join(Computer::name("firefox-162.0"));
+    let app = InRoom {
+        app: "firefox".into(),
+        program: package.join("bin/firefox"),
+        package: Some(package),
+        ..InRoom::default()
+    };
+    assert!(tried.files.enters(who, app.clone(), Proof::Not).is_err());
+    assert!(tried.seen().supervisors.is_empty());
+    let proof = run::is_real(&tried.files.store, &app);
+    assert_eq!(tried.files.enters(who, app, proof), Ok(true));
+    assert_eq!(tried.seen().supervisors.get(&who), Some(&supervisor));
+    assert_eq!(tried.processes(home), [(who, Reach::Family as u8)]);
+    assert!(tried.processes(".ssh").is_empty());
+
+    // A control refusal for this supervisor is logged once. Nobody is asked to allow a file.
+    let mut refused = note(0, who.0, Path::new("private"));
+    refused.what = Hook::Control;
+    refused.processes[0].since = who.1 + 1;
+    tried.files.heard(vec![refused.clone()]).await;
+    assert!(!tried.files.world().running.rooms[0].refused_inspection);
+    refused.processes[0].since = who.1;
+    tried.files.heard(vec![refused.clone(), refused]).await;
+    assert!(tried.files.world().running.rooms[0].refused_inspection);
+    assert!(tried.files.refused().is_empty());
+
+    let next = Tried::start(tried.computer, reader()).await;
+    assert_eq!(next.seen().supervisors.get(&who), Some(&supervisor));
+    assert!(next.files.apply(&[Step::TurnOff]).await);
+    assert!(next.seen().supervisors.is_empty());
+    assert!(next.files.apply(&[Step::TurnOn]).await);
+    assert_eq!(next.seen().supervisors.get(&who), Some(&supervisor));
+
+    // On a kernel without the extra checks, keep the files protected and the inspection blocked.
+    assert!(next.files.apply(&[Step::TurnOff]).await);
+    next.seen().cannot_supervise = true;
+    assert!(next.files.apply(&[Step::TurnOn]).await);
+    assert!(next.seen().supervisors.is_empty());
+    assert_eq!(next.processes(home), [(who, Reach::Family as u8)]);
+    assert!(next.number(".ssh").is_some());
+
+    // A different executable has the same name, pid and start time. The saved room is no proof.
+    let other = host.path().join("doma-room");
+    fs::write(&other, "").unwrap();
+    run(&other);
+    let changed = Tried::start(next.computer, reader()).await;
+    assert!(changed.seen().supervisors.is_empty());
+
+    run(&supervisor);
+    let last = Tried::start(changed.computer, reader()).await;
+    assert_eq!(last.seen().supervisors.get(&who), Some(&supervisor));
+    last.files.has_ended(who);
+    last.files.refresh().await;
+    assert!(last.seen().supervisors.is_empty());
+}
+
 #[tokio::test]
 async fn picked_and_in_the_trash() {
     let tried = Tried::new(&["Documents", ".local/share/Trash/files", ".ssh"]).await;

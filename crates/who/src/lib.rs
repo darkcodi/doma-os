@@ -222,13 +222,28 @@ impl Reader {
 
     /// The installed executable of the outer room that checks what its app starts. Check again even for a room that was known before
     /// the guard restarted: the same process can have changed programs. The mark of an ordinary app launch doesn't matter here.
-    pub fn room_supervisor(&self, who: (i32, u64)) -> Option<PathBuf> {
+    pub fn room_supervisor(&self, who: (i32, u64), app: &str) -> Option<PathBuf> {
         let folder = self.folder(who.0);
         let words = read_up_to(&folder.join("cmdline"), LONGEST);
-        let role = words.split(|&byte| byte == 0).nth(1);
-        if role != Some(b"run")
+        let mut words = words.split(|&byte| byte == 0).skip(1);
+        if words.next()? != b"run"
             || &fs::read_link(folder.join("ns/user")).ok()? != self.here.as_ref()?
         {
+            return None;
+        }
+        // Every option has one value. Ignore the app's own arguments, which can also name an app.
+        let mut id = None;
+        loop {
+            let flag = words.next()?;
+            if flag == b"--" {
+                break;
+            }
+            let value = words.next()?;
+            if flag == b"--app" {
+                id = Some(value);
+            }
+        }
+        if id? != app.as_bytes() {
             return None;
         }
         let status = read::text(&folder.join("status")).ok()?;

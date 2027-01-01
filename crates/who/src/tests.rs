@@ -615,7 +615,16 @@ fn only_the_outer_room_can_check_what_its_app_starts() {
                 pid: who.0,
                 start: who.1,
                 file: program.to_str().unwrap(),
-                words: &["doma-room", role, "--app", "firefox"],
+                words: &[
+                    "doma-room",
+                    role,
+                    "--app",
+                    "firefox",
+                    "--",
+                    "firefox",
+                    "--app",
+                    "other",
+                ],
                 environment: env,
                 limit: MARK,
                 ..Made::default()
@@ -623,16 +632,17 @@ fn only_the_outer_room_can_check_what_its_app_starts() {
         );
         fake::namespace(&proc, "123", namespace);
         fs::write(proc.join("123/status"), status).unwrap();
-        reader.room_supervisor(who)
+        reader.room_supervisor(who, "firefox")
     };
     let clear = "TracerPid:\t0\nSeccomp:\t0\n";
     assert_eq!(
         works(&file, "run", "user:[1]", clear, &[]),
         Some(file.clone())
     );
-    assert_eq!(reader.room_supervisor((123, 455)), None);
+    assert_eq!(reader.room_supervisor((123, 455), "firefox"), None);
+    assert_eq!(reader.room_supervisor(who, "other"), None);
     fs::remove_file(proc.join("123/environ")).unwrap();
-    assert_eq!(reader.room_supervisor(who), None);
+    assert_eq!(reader.room_supervisor(who, "firefox"), None);
     assert_eq!(works(&other, "run", "user:[1]", clear, &[]), None);
     assert_eq!(works(&file, "inside", "user:[1]", clear, &[]), None);
     assert_eq!(works(&file, "run", "user:[2]", clear, &[]), None);

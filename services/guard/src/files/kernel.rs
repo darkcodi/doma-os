@@ -18,6 +18,8 @@ pub trait Kernel: Send {
     fn allow(&mut self, program: &Path, thing: Thing) -> io::Result<()>;
     fn take_back(&mut self, program: &Path, thing: Thing) -> io::Result<()>;
     fn guard(&mut self, program: &Path) -> io::Result<()>;
+    fn supervise(&mut self, who: Key, program: &Path) -> io::Result<()>;
+    fn stop_supervising(&mut self, who: Key) -> io::Result<()>;
     fn allow_process(
         &mut self,
         who: Key,
@@ -75,6 +77,14 @@ impl Kernel for Protection {
         Protection::guard(self, program, true).map(drop)
     }
 
+    fn supervise(&mut self, who: Key, program: &Path) -> io::Result<()> {
+        Protection::supervise(self, &process(who), program)
+    }
+
+    fn stop_supervising(&mut self, who: Key) -> io::Result<()> {
+        Protection::stop_supervising(self, &process(who))
+    }
+
     fn allow_process(
         &mut self,
         who: Key,
@@ -119,6 +129,8 @@ pub struct Seen {
     pub open: std::collections::BTreeSet<(Thing, String)>,
     pub allowed: std::collections::BTreeSet<(std::path::PathBuf, Thing)>,
     pub guarded: std::collections::BTreeSet<std::path::PathBuf>,
+    pub supervisors: std::collections::BTreeMap<Key, std::path::PathBuf>,
+    pub cannot_supervise: bool,
     pub processes: std::collections::BTreeMap<(Key, Thing), (Option<Duration>, u8)>,
     pub code: std::collections::BTreeSet<std::path::PathBuf>,
     pub trusted_again: Vec<Key>,
@@ -183,6 +195,20 @@ impl Kernel for Pretended {
 
     fn guard(&mut self, program: &Path) -> io::Result<()> {
         self.seen().guarded.insert(program.into());
+        Ok(())
+    }
+
+    fn supervise(&mut self, who: Key, program: &Path) -> io::Result<()> {
+        let mut seen = self.seen();
+        if seen.cannot_supervise {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        seen.supervisors.insert(who, program.into());
+        Ok(())
+    }
+
+    fn stop_supervising(&mut self, who: Key) -> io::Result<()> {
+        self.seen().supervisors.remove(&who);
         Ok(())
     }
 
