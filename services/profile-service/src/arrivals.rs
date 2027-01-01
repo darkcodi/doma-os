@@ -216,7 +216,7 @@ fn get(service: &Arc<Service>, answers: &[Answer], agreed: Option<&[Difference]>
                         && opens.all(|one| !allows_more(one) || agreed.contains(one))
                 }
             };
-            in_firefox = Some(got.firefox).filter(|_| was_seen);
+            in_firefox = was_seen.then_some(got.firefox);
             (Some(got.version), got.notes)
         }
     };

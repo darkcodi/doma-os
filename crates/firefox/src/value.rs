@@ -339,11 +339,7 @@ impl Known {
 
 /// What has to be so before this line says anything, if it isn't. **Such a line sleeps, and somebody's click on something else wakes it up.**
 /// `settings` are all lines beside it, before they are [tidy](tidy()).
-pub(crate) fn sleeps_until(
-    settings: &Settings,
-    key: &Key,
-    value: &Value,
-) -> Option<&'static str> {
+pub(crate) fn sleeps_until(settings: &Settings, key: &Key, value: &Value) -> Option<&'static str> {
     let Key::Preference(name) = key else {
         return None;
     };

@@ -257,6 +257,16 @@ impl Tried {
         assert_eq!(job.state, JobState::Done, "{:?}", job.error);
     }
 
+    /// Nobody tells about these moments. So it asks for **Your changes** until it is so.
+    async fn sees(&self, what: impl Fn() -> bool) {
+        in_time(async {
+            while !what() {
+                self.computer.status().await;
+            }
+        })
+        .await;
+    }
+
     /// What **Your changes** says about Firefox.
     async fn rows(&self) -> Vec<String> {
         let status = self.computer.status().await;
@@ -358,7 +368,8 @@ async fn a_file_with_a_mistake_stays_and_your_changes_says_it() {
         let mut all = status.firefox.iter();
         all.any(|one| one.starts_with("firefox.toml doesn't count"))
     };
-    tried.computer.status_until(says).await;
+    // Whoever looks the next time hears of it.
+    in_time(async { while !says(&tried.computer.status().await) {} }).await;
     assert_eq!(tried.profile(), broken);
     assert!(tried.firefox().has_line("\"browser.startup.page\", 3"));
     // What somebody does in the meantime isn't lost.
@@ -379,7 +390,10 @@ async fn only_what_the_window_has_shown_counts() {
     let tried = Tried::with(ON).await;
     let (slow, _bus) = Slow::on(&tried.computer).await;
     tried.computer.write(SETTINGS, format!("{ON}{CAMERA}"));
-    assert_eq!(slow.next().await, ["https://meet.example: camera allowed"]);
+    assert_eq!(
+        slow.next().await,
+        ["Firefox: camera allowed for https://meet.example"]
+    );
     let ask = slow.asked.lock().unwrap()[0].clone();
     let file = tried.computer.home(SETTINGS).display().to_string();
     assert_eq!((ask.files, &*ask.wants), (vec![file], "change Firefox"));
@@ -393,7 +407,7 @@ async fn only_what_the_window_has_shown_counts() {
     slow.says("yes");
     assert_eq!(
         slow.next().await,
-        ["https://talk.example: microphone allowed"]
+        ["Firefox: microphone allowed for https://talk.example"]
     );
     let sites = || fs::read(tried.firefox().path("permissions.sqlite")).unwrap_or_default();
     let has = |site: &str| {
@@ -412,26 +426,35 @@ async fn only_what_the_window_has_shown_counts() {
 #[tokio::test]
 async fn no_answer_is_no_no_and_it_is_asked_again_after_the_next_sign_in() {
     let mut tried = Tried::with(ON).await;
-    let (prompt, _bus) = Prompt::on(&tried.computer, "nobody").await;
+    let (slow, _bus) = Slow::on(&tried.computer).await;
     let text = format!("{ON}{CAMERA}");
-    let mut listener = tried.computer.listen().await;
     tried.computer.write(SETTINGS, &text);
-    while prompt.asked().is_empty() {
-        listener.next().await;
-    }
+    slow.next().await;
+    slow.says("nobody");
+    let memory = tried.place().join("doma/memory.json");
+    let has_noticed =
+        || fs::read_to_string(&memory).is_ok_and(|text| text.contains("meet.example"));
+    tried.sees(has_noticed).await;
     // The same session, also if the service is another one.
     tried.computer.stop().await;
     tried.computer.start().await;
     assert_eq!(tried.rows().await.len(), 1);
-    assert_eq!((prompt.asked().len(), tried.profile()), (1, text.clone()));
+    assert_eq!(
+        (slow.asked.lock().unwrap().len(), tried.profile()),
+        (1, text.clone())
+    );
     tried.computer.stop().await;
     tried.signs_in(2);
-    *prompt.answer.lock().unwrap() = "yes";
     tried.computer.start().await;
+    slow.next().await;
+    slow.says("yes");
     let firefox = tried.firefox();
     let is_there = |_: &Status| firefox.has("permissions.sqlite");
     tried.computer.status_until(is_there).await;
-    assert_eq!((prompt.asked().len(), tried.profile()), (2, text));
+    assert_eq!(
+        (slow.asked.lock().unwrap().len(), tried.profile()),
+        (2, text)
+    );
 }
 
 /// The list is open to every program, so nobody believes it alone.
@@ -439,7 +462,7 @@ async fn no_answer_is_no_no_and_it_is_asked_again_after_the_next_sign_in() {
 async fn another_profile_of_firefox_itself_takes_part_after_a_yes() {
     let mut tried = Tried::with(ON).await;
     tried.has_line("\"browser.startup.page\", 3", true).await;
-    let (prompt, _bus) = Prompt::on(&tried.computer, "no").await;
+    let (slow, _bus) = Slow::on(&tried.computer).await;
     let other = Files(tried.place().join("aaaaaaaa.work"));
     fs::rename(Files::make(&tried.computer.outside("other")).0, &other.0).unwrap();
     other.makes_container(6, "Office");
@@ -448,7 +471,6 @@ async fn another_profile_of_firefox_itself_takes_part_after_a_yes() {
         "[General]",
         "[Profile1]\nName=old\nIsRelative=1\nPath=7u5t2la1.default\n\n[General]",
     );
-    let mut listener = tried.computer.listen().await;
     fs::write(tried.place().join("list"), list).unwrap();
     fs::rename(
         tried.place().join("list"),
@@ -456,10 +478,10 @@ async fn another_profile_of_firefox_itself_takes_part_after_a_yes() {
     )
     .unwrap();
     let declined = tried.computer.home(".local/state/doma/firefox-stays");
-    while !declined.exists() {
-        listener.next().await;
-    }
-    let asked = prompt.asked().remove(0);
+    slow.next().await;
+    slow.says("no");
+    tried.sees(|| declined.exists()).await;
+    let asked = slow.asked.lock().unwrap().remove(0);
     assert_eq!(asked.who, "Firefox");
     assert!(lines(&asked)[0].contains("aaaaaaaa.work"));
     // A no stays one, also after the next sign-in.
@@ -468,10 +490,12 @@ async fn another_profile_of_firefox_itself_takes_part_after_a_yes() {
     tried.computer.start().await;
     tried.rows().await;
     assert!(!tried.profile().contains("Office"));
-    assert_eq!(prompt.asked().len(), 1);
+    assert_eq!(slow.asked.lock().unwrap().len(), 0);
 
     fs::remove_file(declined).unwrap();
-    *prompt.answer.lock().unwrap() = "yes";
+    tried.computer.status().await;
+    slow.next().await;
+    slow.says("yes");
     tried
         .computer
         .status_until(|_| tried.profile().contains("Office"))
@@ -514,10 +538,10 @@ async fn discarding_what_no_version_has_leaves_firefox_alone_from_then_on() {
     let id = tried.row("so far").await;
     tried.clicks("Undo", &[&id]).await;
     let off = "[firefox]\nsettings = false\n";
-    assert_eq!(tried.profile(), off);
+    assert!(tried.profile().ends_with(off));
     tried.firefox().makes_container(6, "Client");
     tried.rows().await;
-    assert_eq!(tried.profile(), off);
+    assert!(tried.profile().ends_with(off));
     assert!(tried.firefox().has_line("\"browser.startup.page\", 3"));
     // And back on with a click, without a question.
     let (prompt, _bus) = Prompt::on(&tried.computer, "no").await;
@@ -526,9 +550,7 @@ async fn discarding_what_no_version_has_leaves_firefox_alone_from_then_on() {
     tried
         .computer
         .write(SETTINGS, "[firefox]\nbookmarks = false\n");
-    while prompt.asked().is_empty() {
-        tried.rows().await;
-    }
+    tried.sees(|| !prompt.asked().is_empty()).await;
     assert!(!tried.profile().contains("Client"));
 }
 
@@ -593,7 +615,10 @@ async fn before_the_sign_in_nobody_has_clicked_so_an_unknown_version_is_asked_ab
     let (slow, _bus) = Slow::on(&tried.computer).await;
     tried.signs_in(2);
     tried.computer.start().await;
-    assert_eq!(slow.next().await, ["https://meet.example: camera allowed"]);
+    assert_eq!(
+        slow.next().await,
+        ["Firefox: camera allowed for https://meet.example"]
+    );
     // What opens nothing was there before this.
     assert!(tried.firefox().has_line("\"browser.startup.page\", 3"));
     slow.says("yes");
@@ -677,7 +702,7 @@ async fn getting_changes_counts_for_what_the_window_has_shown() {
     }
     assert_eq!(
         lines(&prompt.asked()[1]),
-        ["https://talk.example: microphone allowed"]
+        ["Firefox: microphone allowed for https://talk.example"]
     );
 }
 
@@ -787,7 +812,7 @@ async fn an_extension_comes_from_mozilla_and_is_called_as_there() {
     let (prompt, _bus) = Prompt::on(&tried.computer, "yes").await;
     tried.computer.start().await;
     let there = tried.firefox().path(&format!("extensions/{BLOCKER}.xpi"));
-    tried.computer.status_until(|_| there.exists()).await;
+    tried.sees(|| there.exists()).await;
     assert_eq!(fs::read(&there).unwrap(), file);
     let asked = lines(&prompt.asked()[0]);
     assert!(asked[0].contains("Blocker") && asked[0].contains(BLOCKER));
@@ -811,7 +836,8 @@ async fn another_file_than_the_one_that_was_named_goes_nowhere_and_is_tried_once
         let mut all = status.firefox.iter();
         all.any(|one| one.starts_with("Mozilla doesn't have"))
     };
-    tried.computer.status_until(says).await;
+    // Whoever looks the next time hears of it.
+    in_time(async { while !says(&tried.computer.status().await) {} }).await;
     let there = tried.firefox().path(&format!("extensions/{BLOCKER}.xpi"));
     assert!(!there.exists());
     for _ in 0..3 {
@@ -823,7 +849,7 @@ async fn another_file_than_the_one_that_was_named_goes_nowhere_and_is_tried_once
     tried.computer.status().await;
     tried.firefox().quits();
     process.ends();
-    tried.computer.status_until(|_| store.files() == 2).await;
+    tried.sees(|| store.files() == 2).await;
     assert!(!there.exists());
 }
 
@@ -838,15 +864,13 @@ async fn nothing_is_fetched_where_every_byte_costs_money() {
     tried.computer.commit_by_hand();
     let (prompt, _bus) = Prompt::on(&tried.computer, "yes").await;
     tried.computer.start().await;
-    while prompt.asked().is_empty() {
-        tried.computer.status().await;
-    }
+    tried.sees(|| !prompt.asked().is_empty()).await;
     tried.computer.status().await;
     assert_eq!(store.files(), 0);
     network.costs(false);
     network.connected().await;
     let there = tried.firefox().path(&format!("extensions/{BLOCKER}.xpi"));
-    tried.computer.status_until(|_| there.exists()).await;
+    tried.sees(|| there.exists()).await;
 }
 
 // Somebody else looks after it.

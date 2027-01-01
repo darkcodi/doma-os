@@ -1526,7 +1526,12 @@ app = "/bin/sh"
         };
         for (lines, line, click, is_said) in [
             (cookies, cookies, of(list::CATEGORY, "custom"), true),
-            (translations, translations, of(list::AI_SWITCH, "blocked"), true),
+            (
+                translations,
+                translations,
+                of(list::AI_SWITCH, "blocked"),
+                true,
+            ),
             // Firefox writes this one with the other, so it says nothing of its own.
             (
                 &[points, previews].concat(),
@@ -1537,7 +1542,10 @@ app = "/bin/sh"
         ] {
             let text = format!("[firefox-settings]\n{lines}");
             let now = read(&text).unwrap();
-            assert_eq!((now.is_whole, now.notes.len()), (!is_said, usize::from(is_said)));
+            assert_eq!(
+                (now.is_whole, now.notes.len()),
+                (!is_said, usize::from(is_said))
+            );
             let mut wanted = now.known.settings;
             apply(&mut wanted, &click);
             let new = write(&text, &click).unwrap();
@@ -1545,7 +1553,10 @@ app = "/bin/sh"
             let new = read(&new).unwrap();
             assert_eq!((new.known.settings, new.is_whole), (wanted, true));
         }
-        let why = read(&format!("[firefox-settings]\n{cookies}")).unwrap().notes[0].why;
+        let why = read(&format!("[firefox-settings]\n{cookies}"))
+            .unwrap()
+            .notes[0]
+            .why;
         assert_eq!(
             why.to_string(),
             "It only counts while Enhanced Tracking Protection is Custom."

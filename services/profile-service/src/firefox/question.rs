@@ -38,7 +38,7 @@ pub(super) async fn follow(service: Arc<Service>) {
                 && !is_declined(&service, &opens)
             {
                 let (went_on, said) = about_another(&service, &opens).await;
-                unanswered = Some(opens).filter(|_| said == Said::Nobody);
+                unanswered = (said == Said::Nobody).then_some(opens);
                 went_on
             } else {
                 break;

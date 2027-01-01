@@ -20,7 +20,7 @@ use crate::service::{News, Now, Service, Writer};
 use doma_bus::types::Uncommitted;
 use doma_firefox::look::{Chosen, Memory, Question, Which};
 use doma_firefox::words::Sentence;
-use doma_firefox::{BOOKMARKS, Part, Read, SETTINGS, changes, is_blank, is_silent, read};
+use doma_firefox::{BOOKMARKS, Key, Part, Read, SETTINGS, changes, is_blank, is_silent, read};
 use doma_history::{
     FIREFOX_KEY, FIRST_BOOKMARKS_KEY, FIRST_SETTINGS_KEY, Moved, Root, Texts,
     differences_in_firefox,
@@ -135,6 +135,13 @@ impl State {
         let is_new = known.says != says
             || looked.changed != Which::default()
             || before.is_some_and(|before| before != files);
+        // The memory knows these by now, until Firefox was open once more. Then it is time to try again, whoever looks first.
+        for seen in looked.memory.seen.values() {
+            known
+                .fetched
+                .nowhere
+                .retain(|id| !seen.failed.contains_key(&Key::Extension(id.clone())));
+        }
         known.says = says;
         known.question = looked.question.map(|question| (question, looked.memory));
         known.opens = looked.opens;
@@ -286,7 +293,7 @@ fn try_to(
             sender: sender.clone(),
             page: "firefox".into(),
         };
-        let begun = automatic::begin(service, Some(window).filter(|_| has_versions));
+        let begun = automatic::begin(service, has_versions.then_some(window));
         *click.borrow_mut() = begun;
     };
     let fetched = state.known().fetched.clone();

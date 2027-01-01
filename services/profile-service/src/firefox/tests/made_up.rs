@@ -330,10 +330,10 @@ fn process() {
         .write(true)
         .open(Path::new(&folder).join(LOCK))
         .unwrap();
-    // As Firefox takes it: for the process, and not for what is open.
+    // As Firefox takes it: for the process, and not for what is open. It waits while Doma has it.
     let mut wanted: libc::flock = unsafe { std::mem::zeroed() };
     wanted.l_type = libc::F_WRLCK as libc::c_short;
-    let done = unsafe { libc::fcntl(lock.as_raw_fd(), libc::F_SETLK, &raw const wanted) };
+    let done = unsafe { libc::fcntl(lock.as_raw_fd(), libc::F_SETLKW, &raw const wanted) };
     assert_eq!(done, 0, "somebody else has it");
     println!("it runs");
     let mut lock = Some(lock);

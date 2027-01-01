@@ -332,10 +332,16 @@ pub fn bookmark_questions(steps: &Steps) -> Vec<String> {
     // Each bookmark with the same address has the same ones.
     let mut said = BTreeSet::new();
     for (old, new) in changed.chain(added) {
-        let words = new.keywords.iter().filter(|one| !old.keywords.contains(one));
+        let words = new
+            .keywords
+            .iter()
+            .filter(|one| !old.keywords.contains(one));
         for word in words.filter_map(|one| called(&one.word)) {
             if said.insert((word.clone(), &new.url)) {
-                let line = format!("{word} in the address bar opens the bookmark {}", title(new));
+                let line = format!(
+                    "{word} in the address bar opens the bookmark {}",
+                    title(new)
+                );
                 lines.push(match is_script(&new) {
                     true => line,
                     false => format!("{line}: {}", host(&new.url)),
