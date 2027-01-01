@@ -233,7 +233,12 @@ impl Process {
 
 /// `None`: it is a lock without a process, or it has just ended.
 fn hold(folder: &Folder, number: i32, start: Option<u64>) -> io::Result<Option<Runs>> {
-    let process = Pid::from_raw(number).filter(|_| number > 0);
+    // The kernel says -1 for a lock that belongs to an open file and not to a process.
+    let process = if number > 0 {
+        Pid::from_raw(number)
+    } else {
+        None
+    };
     let process = process.and_then(|pid| pidfd_open(pid, PidfdFlags::empty()).ok());
     // If it still has the lock now, nobody else can have its number.
     let is_same = matches!(holder(folder)?, Holder::Somebody(one) if one == number);
