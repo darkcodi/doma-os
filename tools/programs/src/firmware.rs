@@ -45,21 +45,39 @@ fn cargo_inputs_match(old: &Path, new: &Path) -> Result<bool> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
+/// What the boot menu is drawn from. Its build reads nothing else in
+/// `crates/look/assets`, so a new icon there keeps the boot menu.
+const ASSETS: [&str; 4] = [
+    "look.toml",
+    "icons/64/doma.svg",
+    "fonts/tahoma.ttf",
+    "fonts/tahomabd.ttf",
+];
+
 pub fn same_boot_inputs(previous: &str, source: &str) -> Result<bool> {
+    same_in(Path::new("."), previous, source)
+}
+
+fn same_in(checkout: &Path, previous: &str, source: &str) -> Result<bool> {
+    let git = || {
+        let mut git = Command::new("git");
+        git.current_dir(checkout);
+        git
+    };
     for sha in [previous, source] {
         ensure!(
             sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
             "expected a full Git commit"
         );
     }
-    let status = Command::new("git")
+    let status = git()
         .args(["merge-base", "--is-ancestor", previous, source])
         .status()?;
     if !status.success() {
         return Ok(false);
     }
     let unchanged = |files: &[&str]| -> Result<bool> {
-        let status = Command::new("git")
+        let status = git()
             .args([
                 "diff",
                 "--quiet",
@@ -77,13 +95,15 @@ pub fn same_boot_inputs(previous: &str, source: &str) -> Result<bool> {
         );
         Ok(status.success())
     };
-    if !unchanged(&[
+    let assets = ASSETS.map(|part| format!("crates/look/assets/{part}"));
+    let mut sources = vec![
         "rust-toolchain.toml",
         ".cargo",
         "crates/boot-menu",
         "crates/splash",
-        "crates/look/assets",
-    ])? {
+    ];
+    sources.extend(assets.iter().map(String::as_str));
+    if !unchanged(&sources)? {
         return Ok(false);
     }
     let files = ["Cargo.toml", "Cargo.lock"];
@@ -96,9 +116,7 @@ pub fn same_boot_inputs(previous: &str, source: &str) -> Result<bool> {
     for (root, sha) in [(&old, previous), (&new, source)] {
         fs::create_dir(root)?;
         for file in files {
-            let output = Command::new("git")
-                .args(["show", &format!("{sha}:{file}")])
-                .output()?;
+            let output = git().args(["show", &format!("{sha}:{file}")]).output()?;
             ensure!(output.status.success(), "cannot read {sha}:{file}");
             fs::write(root.join(file), output.stdout)?;
         }
@@ -109,6 +127,94 @@ pub fn same_boot_inputs(previous: &str, source: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn only_what_the_boot_menu_reads_needs_a_new_one() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let git = |args: &[&str]| -> Result<String> {
+            let output = Command::new("git")
+                .current_dir(root)
+                .args(["-c", "user.name=Test", "-c", "user.email=test@localhost"])
+                .args([
+                    "-c",
+                    "commit.gpgSign=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                ])
+                .args(args)
+                .output()?;
+            ensure!(output.status.success(), "git {args:?} failed");
+            Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+        };
+        let write = |file: &str, text: &str| -> Result<String> {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, text)?;
+            git(&["add", "--all"])?;
+            git(&["commit", "--quiet", "-m", file])?;
+            git(&["rev-parse", "HEAD"])
+        };
+        let real = [
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+            "crates/boot-menu/src/menu.rs",
+            "crates/splash/src/pen.rs",
+            "crates/look/assets/look.toml",
+            "crates/look/assets/icons/64/doma.svg",
+            "crates/look/assets/fonts/tahoma.ttf",
+            "crates/look/assets/fonts/tahomabd.ttf",
+        ];
+        git(&["init", "--quiet"])?;
+        for file in real {
+            write(file, "before")?;
+        }
+        let mut before = git(&["rev-parse", "HEAD"])?;
+        let icon = write("crates/look/assets/icons/16/new.svg", "an icon")?;
+        assert!(same_in(root, &before, &icon)?);
+        before = icon;
+        for file in real {
+            let after = write(file, "after")?;
+            assert!(!same_in(root, &before, &after)?, "{file}");
+            before = after;
+        }
+        Ok(())
+    }
+
+    /// An input that is missing in the list would ship an old boot menu
+    /// without a word. These sources say what the build reads.
+    #[test]
+    fn the_list_has_every_file_that_the_build_reads() {
+        // The text after each `start`, up to `end`.
+        fn between<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
+            text.split(start)
+                .skip(1)
+                .filter_map(|rest| Some(rest.split_once(end)?.0))
+                .collect()
+        }
+        let ours = BTreeSet::from(ASSETS.map(String::from));
+        let build = include_str!("../../../crates/boot-menu/build.rs");
+        let worker = include_str!("../../../services/build-server/src/folder_worker.rs");
+        for (name, text) in [("build.rs", build), ("folder_worker.rs", worker)] {
+            let list = between(text, "for part in [", "]");
+            assert_eq!(list.len(), 1, "{name}");
+            let theirs = list[0].split('"').skip(1).step_by(2).map(String::from);
+            assert_eq!(theirs.collect::<BTreeSet<_>>(), ours, "{name}");
+        }
+        // What `doma-splash` opens for it, whatever build.rs says.
+        let assets = include_str!("../../../crates/splash/src/assets.rs");
+        let firmware = include_str!("../../../crates/splash/src/firmware.rs");
+        assert_eq!(assets.matches("fs::read").count(), 3);
+        let mut read = BTreeSet::from(["look.toml".to_owned()]);
+        for name in between(assets, "letters(\"", "\"") {
+            read.insert(format!("fonts/{name}"));
+        }
+        for name in between(firmware, ".icon(\"", "\"") {
+            read.insert(format!("icons/{name}.svg"));
+        }
+        assert_eq!(read, ours);
+    }
 
     #[test]
     fn only_the_boot_menu_dependency_closure_counts() -> Result<()> {
