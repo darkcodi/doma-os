@@ -74,6 +74,8 @@ pub struct Protection {
     /// file that is gone means nobody.
     programs: HashMap<PathBuf, (u32, bool)>,
     last: u32,
+    /// On a kernel that lacks the checks for a room, keep the ordinary protection in force.
+    cannot_supervise: Option<String>,
 }
 
 impl Protection {
@@ -93,14 +95,23 @@ impl Protection {
         for hook in Silent::ALL {
             ready.push(add(hook.name(), programs::silent(hook, &types, &tables))?);
         }
+        let mut cannot_supervise = None;
         for hook in Hook::ALL {
-            let program = |says| add(hook.name(), programs::code(hook, says, &types, &tables));
-            let says = hook.may_say_program();
-            let done = program(says);
-            ready.push(if says {
-                done.or_else(|_| program(false))?
+            let program = |says, supervise| {
+                add(
+                    hook.name(),
+                    programs::code(hook, says, supervise, &types, &tables),
+                )
+            };
+            ready.push(if hook == Hook::Control {
+                program(false, true).or_else(|error| {
+                    cannot_supervise = Some(error.to_string());
+                    program(false, false)
+                })?
+            } else if hook.may_say_program() {
+                program(true, false).or_else(|_| program(false, false))?
             } else {
-                done?
+                program(false, false)?
             });
         }
         Ok(Protection {
@@ -109,6 +120,7 @@ impl Protection {
             watch,
             programs: HashMap::new(),
             last: 0,
+            cannot_supervise,
         })
     }
 
@@ -278,6 +290,23 @@ impl Protection {
 
     pub fn take_back_process(&self, process: &Process, thing: Thing) -> io::Result<()> {
         self.tables.allowed.remove(&process.key(thing))
+    }
+
+    /// A verified room supervisor may read the start of a program in its room with `process_vm_readv`.
+    /// This is separate from the files of the app. No child of the supervisor inherits it, and starting
+    /// another program in the same process ends it, even another copy of the supervisor.
+    pub fn supervise(&mut self, process: &Process, program: &Path) -> io::Result<()> {
+        if let Some(why) = &self.cannot_supervise {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, why.clone()));
+        }
+        let number = self.guard(program, true)?;
+        self.tables
+            .supervisors
+            .put(&process.by_itself(), &[number.into()])
+    }
+
+    pub fn stop_supervising(&self, process: &Process) -> io::Result<()> {
+        self.tables.supervisors.remove(&process.by_itself())
     }
 
     /// A process that has loaded code from elsewhere is what its file says again. For whoever has looked at that code meanwhile.
@@ -470,6 +499,7 @@ impl Tables {
             programs: Table::hash(8, 16, 16_384)?,
             code: Table::hash(8, 16, 65_536)?,
             lost: Table::hash(16, 8, 65_536)?,
+            supervisors: Table::hash(16, 8, 4096)?,
             refused: Table::ring(refusals::ROOM)?,
         })
     }

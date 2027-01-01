@@ -1545,6 +1545,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-debian"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "doma-download",
+ "flate2",
+ "hex",
+ "httpdate",
+ "lzma-rust2 0.27.0",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tracing",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "doma-desktop"
 version = "0.3.0"
 dependencies = [
@@ -2878,6 +2898,7 @@ dependencies = [
  "doma-beside",
  "doma-build-server",
  "doma-bus",
+ "doma-debian",
  "doma-downloads",
  "doma-explorer",
  "doma-firefox",
@@ -3292,6 +3313,7 @@ version = "0.3.0"
 dependencies = [
  "doma-beside",
  "doma-bus",
+ "doma-debian",
  "doma-downloads",
  "doma-look",
  "doma-profile",

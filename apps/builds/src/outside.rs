@@ -6,7 +6,7 @@
 use crate::{Hands, Message, News};
 use anyhow::{Context, Result};
 use doma_build_server::{
-    Record, Server, Settings, StartCancelled, State, ToolProject, ToolSettings, Wait,
+    Projects, Record, Server, Settings, StartCancelled, State, ToolSettings, Wait,
 };
 use doma_toolkit::{Cx, Sender, Words};
 use notify::event::{AccessKind, AccessMode, EventKind};
@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Debug, Default)]
 pub(crate) struct Changes {
     pub all: bool,
+    pub history: bool,
     pub settings: bool,
     pub wait: bool,
     pub catalog: bool,
@@ -27,7 +28,7 @@ pub(crate) struct Changes {
 
 impl Changes {
     pub fn empty(&self) -> bool {
-        !(self.all || self.settings || self.wait || self.catalog)
+        !(self.all || self.history || self.settings || self.wait || self.catalog)
             && self.jobs.is_empty()
             && self.logs.is_empty()
     }
@@ -145,50 +146,68 @@ impl Pending {
 
 #[derive(Default)]
 pub(crate) struct Updates {
-    pub all: bool,
+    /// `jobs` are all that there are.
+    pub history: bool,
     pub settings: Option<(Settings, Result<Option<Server>, String>)>,
     pub preferred_remote: Option<std::net::SocketAddr>,
     pub wait: Option<Option<Wait>>,
-    pub catalog: Option<(Vec<ToolProject>, ToolSettings)>,
+    pub tools: Option<ToolSettings>,
+    pub catalog: Option<Projects>,
     pub jobs: Vec<(String, Option<Record>)>,
     pub log: Option<(String, Words)>,
 }
 
 impl Updates {
-    fn read(state: &State, changes: Changes, output: Option<&str>) -> Result<Self> {
-        let mut updates = Updates {
-            all: changes.all,
+    /// Tells each thing as soon as it is known, and first what the window can't do without.
+    fn read(
+        state: &State,
+        changes: Changes,
+        output: Option<&str>,
+        mut tell: impl FnMut(Self),
+    ) -> Result<()> {
+        if changes.wait || changes.settings {
+            let mut first = Self {
+                wait: Some(state.wait()),
+                ..Self::default()
+            };
+            if changes.settings {
+                let remote = state.remote().map_err(|e| e.to_string());
+                first.settings = Some((state.settings()?, remote));
+                first.preferred_remote = state.preferred_remote().ok().flatten();
+            }
+            tell(first);
+        }
+        if changes.catalog {
+            tell(Self {
+                tools: Some(state.tool_settings()?),
+                ..Self::default()
+            });
+            tell(Self {
+                catalog: Some(state.projects()?),
+                ..Self::default()
+            });
+        }
+        let mut last = Self {
+            history: changes.history,
             ..Self::default()
         };
-        if changes.catalog {
-            updates.catalog = Some((state.tool_projects()?, state.tool_settings()?));
-        }
-        if changes.wait || changes.settings || changes.all {
-            updates.wait = Some(state.wait());
-        }
-        if changes.settings || changes.all {
-            updates.settings = Some((state.settings()?, state.remote().map_err(|e| e.to_string())));
-            updates.preferred_remote = state.preferred_remote().ok().flatten();
-        }
-        if changes.all {
-            updates.jobs = state
-                .history()?
-                .into_iter()
-                .map(|r| (r.id.clone(), Some(r)))
-                .collect();
+        if changes.history {
+            let all = state.history()?.into_iter();
+            last.jobs = all.map(|r| (r.id.clone(), Some(r))).collect();
         } else {
             for id in changes.jobs {
-                updates.jobs.push((id.clone(), state.record(&id)?));
+                last.jobs.push((id.clone(), state.record(&id)?));
             }
         }
-        if let Some(id) = output.filter(|id| changes.all || changes.logs.contains(*id)) {
+        if let Some(id) = output.filter(|id| changes.history || changes.logs.contains(*id)) {
             let text = state
                 .log(id)
                 .map(|words| plain_output(&words))
                 .unwrap_or_else(|_| "The output file is no longer available.".to_string());
-            updates.log = Some((id.to_string(), text.into()));
+            last.log = Some((id.to_string(), text.into()));
         }
-        Ok(updates)
+        tell(last);
+        Ok(())
     }
 }
 
@@ -221,6 +240,8 @@ pub(crate) struct Reader {
     pub pending: Pending,
     pub watching: Option<RecommendedWatcher>,
     pub reading: bool,
+    /// Build Monitor hasn’t needed the reports yet, or wants all of them again.
+    pub unread: bool,
 }
 
 impl Reader {
@@ -232,25 +253,33 @@ impl Reader {
             pending,
             watching: None,
             reading: false,
+            unread: false,
         }
     }
 
-    pub fn read(&mut self, output: Option<&str>, need_catalog: bool, cx: &mut Cx<Message>) {
+    /// `settings` and `monitor` say which of the two windows is open. Nothing is read for the other one.
+    pub fn read(
+        &mut self,
+        output: Option<&str>,
+        settings: bool,
+        monitor: bool,
+        cx: &mut Cx<Message>,
+    ) {
         if self.reading {
             return;
         }
         let mut changes = self.pending.take();
-        changes.catalog = need_catalog && (changes.catalog || changes.all);
-        if changes.empty() {
-            return;
+        self.unread |= changes.all;
+        changes.settings |= changes.all;
+        changes.catalog = settings && (changes.catalog || changes.all);
+        changes.history = monitor && std::mem::take(&mut self.unread);
+        if !monitor {
+            self.unread = true;
+            changes.jobs.clear();
         }
-        if !changes.all
-            && !changes.catalog
-            && !changes.settings
-            && !changes.wait
-            && changes.jobs.is_empty()
-            && !output.is_some_and(|id| changes.logs.contains(id))
-        {
+        changes.all = false;
+        changes.logs.retain(|id| output == Some(id.as_str()));
+        if changes.empty() {
             return;
         }
         let state = self.state.clone();
@@ -259,9 +288,9 @@ impl Reader {
         let output = output.map(str::to_owned);
         cx.work_with(move |sender| {
             let watch = start.map(|p| p.watch(&state, sender.clone()).map_err(|e| e.to_string()));
-            let update =
-                Updates::read(&state, changes, output.as_deref()).map_err(|e| e.to_string());
-            sender.send(Message(News::Read(watch, Box::new(update))));
+            let tell = |update| sender.send(Message(News::Part(Box::new(update))));
+            let read = Updates::read(&state, changes, output.as_deref(), tell);
+            sender.send(Message(News::Read(watch, read.map_err(|e| e.to_string()))));
         });
     }
 }
@@ -326,6 +355,37 @@ pub(super) async fn open_document(path: std::path::PathBuf) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_come_first_and_reports_only_for_build_monitor() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::new(dir.path().join("state"), dir.path().join("cache"));
+        state.history().unwrap();
+        let id = "a".repeat(32);
+        let report = state.history_dir().join(format!("{id}.json"));
+        std::fs::write(report, format!(r#"{{"id":"{id}","status":0}}"#)).unwrap();
+        let told = |history| {
+            let changes = Changes {
+                settings: true,
+                catalog: true,
+                history,
+                ..Changes::default()
+            };
+            let mut told = vec![];
+            Updates::read(&state, changes, None, |part| told.push(part)).unwrap();
+            told
+        };
+        let parts = told(false);
+        assert!(parts[0].settings.is_some() && parts[0].catalog.is_none());
+        assert!(parts[1].tools.is_some() && parts[2].catalog.is_some());
+        assert!(
+            parts
+                .iter()
+                .all(|part| !part.history && part.jobs.is_empty())
+        );
+        assert_eq!(told(true).last().unwrap().jobs.len(), 1);
+    }
+
     #[test]
     fn output_has_text_in_place_of_terminal_commands() {
         assert_eq!(

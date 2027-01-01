@@ -36,6 +36,7 @@ pub mod bus;
 pub mod caller;
 pub mod carrier;
 pub mod changes;
+mod debian;
 pub mod desktop;
 pub mod downloads;
 pub mod error;

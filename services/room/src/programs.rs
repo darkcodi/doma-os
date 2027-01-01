@@ -22,7 +22,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use tokio::runtime::Handle;
 
 /// Lives as long as the room does.
@@ -115,6 +115,7 @@ pub fn hold(
         rules,
         gate,
         outside,
+        warned: Once::new(),
     };
     let holder = Holder {
         listener: Arc::new(Listener::new(listener)),
@@ -142,6 +143,7 @@ struct Judge {
     rules: Rules,
     gate: Arc<dyn Gate>,
     outside: Arc<Outside>,
+    warned: Once,
 }
 
 /// What to do with a program that waits.
@@ -199,18 +201,18 @@ impl Holder {
         if self.is_of_doma(&held) {
             return waiting.answer(None);
         }
-        let target = match Target::read(&held) {
+        let target = match self.judge.read(&waiting, "filename", Target::read) {
             Ok(target) => target,
-            Err(e) => return waiting.answer(Some(number(&e))),
+            Err(error) => return waiting.answer(Some(error)),
         };
         let judge = self.judge.clone();
         let handle = self.handle.clone();
         if target.is_quick() {
-            let way = judge.way(&target, held.pid);
+            let way = judge.way(&target, &waiting);
             return judge.end(waiting, way, &handle);
         }
         self.handle.spawn_blocking(move || {
-            let way = judge.way(&target, held.pid);
+            let way = judge.way(&target, &waiting);
             judge.end(waiting, way, &handle);
         });
     }
@@ -256,12 +258,44 @@ fn number(error: &io::Error) -> i32 {
     }
 }
 
+/// One warning per room, even if the app keeps trying. Never log the path, arguments or memory addresses.
+fn inspection_error(warned: &Once, tid: u32, stage: &'static str, error: &io::Error) -> i32 {
+    if let Some(errno @ libc::EPERM) = error.raw_os_error() {
+        warned.call_once(|| {
+            tracing::warn!(
+                supervisor = std::process::id(),
+                target_tid = tid,
+                stage,
+                errno,
+                "The room was refused a look at a program before it started"
+            );
+        });
+    }
+    number(error)
+}
+
 impl Judge {
-    fn way(&self, target: &Target, pid: u32) -> Way {
-        let found = match target.find(pid) {
-            Ok(found) => found,
+    fn read<T>(
+        &self,
+        waiting: &Waiting,
+        stage: &'static str,
+        read: fn(&Held) -> io::Result<T>,
+    ) -> Result<T, i32> {
+        let held = &waiting.held;
+        waiting
+            .listener
+            .inspect(held.id, || read(held))
+            .ok_or(libc::EACCES)?
+            .map_err(|error| inspection_error(&self.warned, held.pid, stage, &error))
+    }
+
+    fn way(&self, target: &Target, waiting: &Waiting) -> Way {
+        let held = &waiting.held;
+        let found = match waiting.listener.inspect(held.id, || target.find(held.pid)) {
+            None => return Way::Fail(libc::EACCES),
+            Some(Ok(found)) => found,
             // The kernel would say the same. Not to let it look again keeps the list right.
-            Err(e) => return Way::Fail(number(&e)),
+            Some(Err(e)) => return Way::Fail(number(&e)),
         };
         match target {
             Target::Path(path) => self.judge(&found, path),
@@ -336,7 +370,10 @@ impl Judge {
             Way::Fail(error) => return waiting.answer(Some(error)),
             Way::Ask(program, real) => (program, real),
         };
-        let command = names::command(&caller::arguments(&waiting.held));
+        let command = match self.read(&waiting, "arguments", caller::arguments) {
+            Ok(arguments) => names::command(&arguments),
+            Err(error) => return waiting.answer(Some(error)),
+        };
         let gone = Gone::of(waiting.held.pid);
         // What was read until now belongs to whoever waits.
         if !waiting.listener.waits(waiting.held.id) {
@@ -352,6 +389,9 @@ impl Judge {
                 verdict = question => verdict,
                 () = gone.wait() => return,
             };
+            if !waiting.listener.waits(waiting.held.id) {
+                return;
+            }
             match verdict {
                 Verdict::Yes | Verdict::EmptyFolder => waiting.answer(None),
                 Verdict::No | Verdict::Ask => {
@@ -389,5 +429,30 @@ impl Gone {
             Some(Ok(file)) => drop(file.readable().await),
             _ => std::future::pending().await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_read_is_reported_before_it_becomes_a_no() {
+        let warned = Once::new();
+        let failure = |errno| {
+            inspection_error(
+                &warned,
+                123,
+                "filename",
+                &io::Error::from_raw_os_error(errno),
+            )
+        };
+        assert_eq!(failure(libc::EFAULT), libc::EFAULT);
+        assert_eq!(failure(libc::ENOENT), libc::ENOENT);
+        assert_eq!(failure(libc::EACCES), libc::EACCES);
+        assert!(!warned.is_completed());
+        assert_eq!(failure(libc::EPERM), libc::EACCES);
+        assert!(warned.is_completed());
+        assert_eq!(failure(libc::EPERM), libc::EACCES);
     }
 }

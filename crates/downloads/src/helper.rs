@@ -22,7 +22,8 @@ enum Said {
     Done(Result<Found, Error>),
 }
 
-/// This process unpacks one file, and ends. The arguments after [`HELPER`] are the file and an empty folder.
+/// The arguments after [`HELPER`] are the file and an empty folder. For a set of Debian packages, the first argument is
+/// their private staging folder and the third is `--debian`.
 pub fn help(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> ExitCode {
     // Without whoever asked for it, nobody wants it.
     let _ = rustix::process::set_parent_process_death_signal(Some(Signal::KILL));
@@ -50,7 +51,13 @@ pub fn help(arguments: impl IntoIterator<Item = std::ffi::OsString>) -> ExitCode
             say(&Said::Progress(progress.bytes, progress.bytes_done));
         }
     };
-    let result = unpack(&file, &into, &mut tell);
+    let result = match arguments.next() {
+        None => unpack(&file, &into, &mut tell),
+        Some(mode) if mode.as_os_str() == "--debian" => {
+            crate::debian::unpack(&file, &into, &mut tell)
+        }
+        Some(_) => Err(Error::Unknown),
+    };
     say(&Said::Done(result));
     ExitCode::SUCCESS
 }
@@ -61,10 +68,12 @@ pub(crate) fn run(
     program: &Path,
     tell: &mut dyn FnMut(Progress),
     is_stopped: &dyn Fn() -> bool,
+    debian: bool,
 ) -> Result<Found, Error> {
     let mut child = Command::new(program)
         .arg(HELPER)
         .args([file, into])
+        .args(debian.then_some("--debian"))
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

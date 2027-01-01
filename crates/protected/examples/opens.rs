@@ -13,6 +13,11 @@ use std::process::{Command, ExitCode};
 use rustix::fs::{CWD, Mode, OFlags, ioctl_ficlone, openat};
 use rustix::mount::{MountFlags, UnmountFlags, mount, mount_bind, unmount};
 
+#[path = "../../../services/room/src/programs/listener.rs"]
+mod listener;
+#[path = "opens/supervisor.rs"]
+mod supervisor;
+
 fn main() -> ExitCode {
     let arguments: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let [way, file, more @ ..] = &arguments[..] else {
@@ -37,6 +42,7 @@ fn open(way: &str, file: &Path, more: &[PathBuf]) -> io::Result<Vec<u8>> {
     // A place in the same file system that isn't protected.
     let beside = more.first().cloned().unwrap_or_default();
     match way {
+        "supervise" => supervisor::run(file),
         "plain" => fs::read(file),
         "create" => File::create(file).map(|_| b"made".to_vec()),
         "write" => File::options()

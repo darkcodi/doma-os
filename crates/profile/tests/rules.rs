@@ -1604,6 +1604,10 @@ mod differences_in_plain_words {
                 "mail" => with("[mail.pictures]\n\"reader@example.org\" = [\"news@example.org\"]"),
                 "build-server" => with("[build-server]\nenabled = true\nincoming = true"),
                 "build-tools" => with("[build-tools.defaults]\nbackend = \"cranelift\""),
+                "preferences.software" => with(&format!(
+                    "[preferences.software]\nextra = ['https://apt.example/ stable main https://apt.example/key {}']",
+                    "ab".repeat(32),
+                )),
                 "network.open-ports" => with("[network]\nopen-ports = [22]"),
                 "network.dns" => with("[network]\ndns = [\"9.9.9.9\"]"),
                 "network.proxy" => with("[network]\nproxy = \"http://a.example:1\""),

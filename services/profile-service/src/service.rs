@@ -104,6 +104,8 @@ pub struct Service {
     pub apps: Apps,
     /// The state of [`crate::flathub`].
     pub flathub: crate::flathub::State,
+    /// Only one search or install fetches Debian indexes at a time, also while a cancelled download is ending.
+    pub(crate) debian: Arc<tokio::sync::Mutex<()>>,
     /// The state of [`crate::notes`].
     pub notes: crate::notes::State,
     /// The state of [`crate::start`].
@@ -285,6 +287,7 @@ impl Service {
             builds: Builds::default(),
             apps: Apps::default(),
             flathub: crate::flathub::State::default(),
+            debian: Arc::default(),
             notes: crate::notes::State::default(),
             start: crate::start::State::default(),
             known_systems: crate::visits::Known::default(),

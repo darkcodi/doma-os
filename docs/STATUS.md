@@ -55,7 +55,9 @@ Virtual screens have shown the windows, with a stand-in for Nix. Of the 156 case
 
 **`vm-rooms` passed with the finished package** on 29 December 2026. It began with the released 0.2.5 and the very programs that people have, and updated to this source while an app was open. It also forgot the answers of an app in its properties. The shorter one of today has none of that, and hasn't run yet.
 
-**On a real system, these haven't been tried,** only on virtual screens or in the tests of the parts: file dialogs out of a room, the camera, the microphone, the screen, apps from Flathub and from files, **Open in VM**, and Firefox in a room.
+**Firefox in a room with [Protected files](PROTECTED_FILES.md#apps-in-rooms) on** opened a window on a real computer on 31 December 2026, but couldn't start the processes for its tabs. The repair still needs a trial with Firefox and a run of the kernel test `a_room_can_inspect_only_its_own_starts`.
+
+**On a real system, these haven't been tried,** only on virtual screens or in the tests of the parts: file dialogs out of a room, the camera, the microphone, the screen, apps from Flathub and from files, and **Open in VM**.
 
 **Nobody has tried:**
 
@@ -159,7 +161,7 @@ All of these work with made-up devices or services.
 | [Nothing starts by itself](SECURITY.md#nothing-starts-by-itself) | The first start after the update on a computer with years of files, and how long the step takes there. How often the balloon comes in a normal week with Claude Code and Codex |
 | [A program that wants root](DESIGN.md#a-program-that-wants-root) | A real day with Claude Code and Codex: how often the window comes, whether it is in the way, and whether something that you do yourself is taken for a program. Your own scripts that use `sudo` ask now, too. How often *~/.bashrc has changed since you signed in* comes in a normal week, for example with rustup, direnv and Claude Code's updates of itself. An update from 0.2.6 while windows are open |
 | [No package younger than 7 days](SECURITY.md#no-package-younger-than-7-days) | An installed Doma. The rule was tried with real packages, but the file `/.cargo/config.toml` was never made by a real start. Two computers with a build server between them, too |
-| [Protected files](PROTECTED_FILES.md) | All of it. An older `vm-protected` passed, with the real kernel, Cargo, `git push`, the windows and a restart in one test. On a virtual screen, the real guard and the real windows worked together with a stand-in for the kernel. Small virtual machines with this kernel, the real `ssh` and the real services refused what they should. A day with a real Firefox, 1Password, Telegram and `gh`, inside and outside of their rooms. How often a program is refused that should be on the list. Whether the sign-in waits on the laptop, and how long the first look at the store of Nix takes there: 3 seconds on a fast PC |
+| [Protected files](PROTECTED_FILES.md) | An older `vm-protected` passed, with the real kernel, Cargo, `git push`, the windows and a restart in one test. On a virtual screen, the real guard and the real windows worked together with a stand-in for the kernel. Small virtual machines with this kernel, the real `ssh` and the real services refused what they should. A day with a real Firefox, 1Password, Telegram and `gh`, inside and outside of their rooms. How often a program is refused that should be on the list. Whether the sign-in waits on the laptop, and how long the first look at the store of Nix takes there: 3 seconds on a fast PC |
 | [`gh`, Cargo and Git over https with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A real token at the real GitHub, `gh auth login` in a real browser, `cargo publish` at crates.io, and a proxy of a company. `gh`, Cargo and Git themselves are the real ones in the tests |
 | [SSH and Git with Doma Keys](DOMA_KEYS.md#git-gh-and-ssh) | A push to GitHub with your own key, your keys moving out of `~/.ssh`, signed commits on GitHub, and how often the window comes on a day with several agents |
 | [Logins in Firefox](DOMA_KEYS.md#firefox) | The add-on in your own Firefox, and real websites: whether the list opens at their fields and fills them in, and whether the balloon comes after a sign-in, and not after a wrong password |
@@ -170,13 +172,13 @@ All of these work with made-up devices or services.
 
 ## The VM tests that have never run
 
-The VM tests were made anew on 31 December 2026, so that each but `vm-install` takes [less than a minute](TESTING.md#tests-in-virtual-machines). **None of them has run in this form,** and their times are estimates. Only `vm-unlock` and `vm-pictures` stayed as they were. By the estimates, `vm-keys-computers` takes about a minute, so it is the first one that could take longer. The owner wants the refactoring for 0.3.0 first, and then the first run, and whatever fails is fixed then ([decision](DECISIONS.md#the-product)). That first run goes one test at a time, or the times would be wrong. So whoever moves or renames a window, an ID in it, a unit or a file looks for it in `crates/machines` and `nix/tests`, too, because nothing else notices a wrong name there.
+The VM tests were made anew on 31 December 2026, so that each but `vm-install` takes [less than a minute](TESTING.md#tests-in-virtual-machines). **All of them have run for 0.3.0 since, on different states of that day,** and each has passed at least once, but for `vm-rooms`: it was refused by Protected files at first, and then ran out of time on a busy PC. The owner chose to release after sign-in, installer, Doma Keys, protected files and root had passed on the final version. All tests together, and the full suite, run after the release, and what they find goes into 0.3.1. Whoever moves or renames a window, an ID in it, a unit or a file looks for it in `crates/machines` and `nix/tests`, too, because nothing else notices a wrong name there.
 
 ## The checks
 
 `nix run .#check` runs them all: format, clippy, more than 5,000 tests, the NixOS modules and the tests in virtual machines. On a computer without Nix, it is `tests/nix.sh run .#check`. A complete run takes about an hour and a half on the owner's PC. The 195 cases on virtual screens are extra, with `doma test`.
 
-**Every test in a virtual machine is shorter since 31 December 2026,** and [none of the shorter ones has run yet](#the-vm-tests-that-have-never-run). What is written here as seen was seen in the longer ones.
+**Every test in a virtual machine is shorter since 31 December 2026,** and [the shorter ones ran for 0.3.0](#the-vm-tests-that-have-never-run). What is written here as seen was seen in the longer ones.
 
 Two tests of the compositor fail now and then, and nobody has found out why: `x11_apps_stay_open_when_the_desktop_is_replaced` and `firefox_opens_a_page_and_takes_text`.
 

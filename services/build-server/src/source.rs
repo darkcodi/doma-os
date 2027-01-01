@@ -5,6 +5,7 @@
 use crate::files::{self, Index, Item, Manifest};
 use crate::state::State;
 use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -80,6 +81,7 @@ pub(crate) struct Source {
     pub(crate) key: String,
     pub(crate) workspace_key: String,
     pub(crate) tools_key: String,
+    pub(crate) place: Place,
     pub(crate) project: String,
     pub(crate) branch: String,
     pub(crate) commit: String,
@@ -243,24 +245,106 @@ fn git_text(root: &Path, args: &[&str]) -> Option<String> {
 // but not an unrelated repository with the same name, or another workspace
 // inside the same repository. The worktree lease continues to use its own key.
 fn workspace_key(root: &Path, workspace: &Path) -> Result<String> {
-    let common = git_text(
-        root,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )
-    .and_then(|path| PathBuf::from(path).canonicalize().ok())
-    .filter(|_| {
-        git(root, &["worktree", "list", "--porcelain", "-z"]).is_ok_and(|output| {
-            output.status.success()
-                && output.stdout.split(|&b| b == 0).any(|field| {
-                    field.strip_prefix(b"worktree ") == Some(root.as_os_str().as_encoded_bytes())
-                })
-        })
-    });
-    let identity = match common {
-        Some(path) => path.join(workspace.strip_prefix(root)?),
+    let identity = match registered(root) {
+        Some((common, _)) => common.join(workspace.strip_prefix(root)?),
         None => workspace.to_owned(),
     };
     files::digest(identity.as_os_str().as_encoded_bytes())
+}
+
+/// Git's own folder and the main worktree, if Git lists this checkout itself. A `.git` file alone could claim any repository.
+fn registered(root: &Path) -> Option<(PathBuf, PathBuf)> {
+    let common = git_text(
+        root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    let common = PathBuf::from(common).canonicalize().ok()?;
+    let output = git(root, &["worktree", "list", "--porcelain", "-z"]).ok()?;
+    let mut trees = output
+        .stdout
+        .split(|&b| b == 0)
+        .filter_map(|field| field.strip_prefix(b"worktree "))
+        .map(|path| PathBuf::from(OsString::from_vec(path.to_vec())));
+    let main = trees.next().filter(|_| output.status.success())?;
+    (main == root || trees.any(|tree| tree == root)).then_some((common, main))
+}
+
+/// What a project is called and where it stays. Only for the eyes: no permission goes by it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Place {
+    pub(crate) name: String,
+    pub(crate) home: PathBuf,
+    /// A Git repository without any address.
+    pub(crate) repository: bool,
+}
+
+impl Place {
+    fn of(root: &Path, workspace: &Path) -> Self {
+        let inside = workspace.strip_prefix(root).unwrap_or(Path::new(""));
+        let folder = |path: &Path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.strip_suffix(".git").unwrap_or(&name).to_owned()
+        };
+        let Some((_, main)) = registered(root) else {
+            return Self {
+                name: folder(workspace),
+                home: workspace.to_owned(),
+                repository: false,
+            };
+        };
+        let url = git_text(root, &["config", "--local", "--get", "remote.origin.url"]);
+        let named = url.as_deref().and_then(|url| {
+            let path = url.split(['?', '#']).next()?.trim_end_matches('/');
+            let path = path.strip_suffix("/.git").unwrap_or(path);
+            let name = path.rsplit(['/', ':']).next()?;
+            let name = name.strip_suffix(".git").unwrap_or(name);
+            let fine = !name.is_empty() && name.len() < 256 && !name.contains(char::is_control);
+            fine.then(|| name.to_owned())
+        });
+        let mut name = named.unwrap_or_else(|| folder(&main));
+        if inside != Path::new("") {
+            name = format!("{name}/{}", folder(workspace));
+        }
+        let home = Some(main.join(inside)).filter(|path| path.is_dir());
+        Self {
+            name,
+            home: home.unwrap_or(main).components().collect(),
+            repository: url.is_none(),
+        }
+    }
+}
+
+/// What a build of this workspace would say about itself. For lists from before it did.
+pub(crate) struct Identity {
+    pub(crate) key: String,
+    pub(crate) tools: String,
+    pub(crate) place: Place,
+}
+
+impl Identity {
+    pub(crate) fn of(workspace: &Path) -> Result<Self> {
+        let workspace = workspace.canonicalize()?;
+        // Without Git, a repository would look like an ordinary folder.
+        let output = git(&workspace, &["rev-parse", "--show-toplevel"])?;
+        let root = match output.status.success() {
+            true => checkout(&workspace).unwrap_or_else(|| workspace.clone()),
+            false => workspace.clone(),
+        };
+        let key = workspace_key(&root, &workspace)?;
+        Ok(Self {
+            tools: repository_tools(&root, &workspace).unwrap_or_else(|| key.clone()),
+            place: Place::of(&root, &workspace),
+            key,
+        })
+    }
+}
+
+fn checkout(workspace: &Path) -> Option<PathBuf> {
+    let home = env::var_os("HOME").map(PathBuf::from);
+    git_text(workspace, &["rev-parse", "--show-toplevel"])
+        .map(PathBuf::from)
+        .filter(|path| path.parent().is_some() && home.as_deref() != Some(path))
 }
 
 // Compiler choices may follow a fresh clone, but permissions must never
@@ -519,9 +603,7 @@ impl Source {
         };
         let workspace = workspace(&manifest);
         let home = env::var_os("HOME").map(PathBuf::from);
-        let checkout = git_text(&workspace, &["rev-parse", "--show-toplevel"])
-            .map(PathBuf::from)
-            .filter(|path| path.parent().is_some() && home.as_deref() != Some(path));
+        let checkout = checkout(&workspace);
         let root = checkout.as_deref().unwrap_or(&workspace);
         ensure!(
             root.parent().is_some() && home.as_deref() != Some(root),
@@ -621,6 +703,7 @@ impl Source {
             base,
             workspace_key: workspace_key(root, &workspace)?,
             tools_key: repository_tools(root, &workspace).unwrap_or_default(),
+            place: Place::of(root, &workspace),
             working,
             manifest,
             target,

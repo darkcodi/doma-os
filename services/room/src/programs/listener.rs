@@ -173,6 +173,16 @@ impl Listener {
         result == 0
     }
 
+    /// The caller may have gone while a worker waited, or its number may have been reused during the read.
+    /// In either case nothing from that read may reach the owner or the list of programs.
+    pub fn inspect<T>(&self, id: u64, read: impl FnOnce() -> T) -> Option<T> {
+        if !self.waits(id) {
+            return None;
+        }
+        let value = read();
+        self.waits(id).then_some(value)
+    }
+
     /// Lets it go on, or fails its call with this number. If it doesn't wait any more, nothing happens.
     pub fn answer(&self, id: u64, error: Option<i32>) {
         const _: () = assert!(size_of::<libc::seccomp_notif_resp>() == 24);

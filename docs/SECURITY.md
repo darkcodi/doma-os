@@ -80,7 +80,7 @@ A profile without a line of code can still do harm. When it comes back from your
 
 - A Doma build that isn't an official release, or that Doma couldn't check, because its code runs with full rights
 - Versions of apps that Doma couldn't check, because a commit of a fork can look like one of NixOS
-- Trusting another package cache or signing key
+- Trusting another package cache or signing key, or changing which Debian repositories Software can use
 - Allowing incoming connections over Tailscale, or opening a network port
 - Changing Mail accounts or which senders may load pictures automatically
 - Changing the build server, the access a project has, or the tools used to compile and link it

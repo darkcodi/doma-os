@@ -21,6 +21,7 @@ path = "src/main.rs"
 [dependencies]
 doma-beside.workspace = true
 doma-bus.workspace = true
+doma-debian.workspace = true
 doma-downloads.workspace = true
 doma-look.workspace = true
 doma-profile.workspace = true

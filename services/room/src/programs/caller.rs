@@ -160,28 +160,36 @@ fn reader(head: &[u8]) -> Option<PathBuf> {
     Some(OsString::from_vec(program.to_vec()).into())
 }
 
-/// The arguments with the name of the program in front. What can't be read is left out.
-pub fn arguments(held: &Held) -> Vec<String> {
+/// The arguments with the name of the program in front. A broken command can be cut short, but if the
+/// kernel refuses inspection, don't ask the owner to approve a command that we couldn't see.
+pub fn arguments(held: &Held) -> io::Result<Vec<String>> {
     let at = if held.at { held.args[2] } else { held.args[1] };
     let size = if held.short { 4 } else { 8 };
     let mut list = Vec::new();
     for i in 0..MOST_ARGUMENTS as u64 {
         let mut pointer = [0; 8];
-        if at == 0 || copy(held.pid, at + i * size, &mut pointer[..size as usize]).is_err() {
+        if at == 0 {
+            break;
+        }
+        if let Err(error) = copy(held.pid, at + i * size, &mut pointer[..size as usize]) {
+            if error.kind() == io::ErrorKind::PermissionDenied {
+                return Err(error);
+            }
             break;
         }
         let pointer = u64::from_ne_bytes(pointer);
         if pointer == 0 {
-            return list;
+            return Ok(list);
         }
         match text(held.pid, pointer, LONGEST_ARGUMENT) {
             Ok(text) => list.push(String::from_utf8_lossy(&text).into_owned()),
             Err(e) if e.raw_os_error() == Some(libc::ENAMETOOLONG) => list.push("\u{2026}".into()),
-            Err(_) => return list,
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
+            Err(_) => return Ok(list),
         }
     }
     list.push("\u{2026}".into());
-    list
+    Ok(list)
 }
 
 /// A text that ends with a zero.

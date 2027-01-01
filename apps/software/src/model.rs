@@ -1,7 +1,7 @@
 //! What Software knows and decides. It draws nothing, waits for nothing and asks nobody directly.
 
 use crate::service::{Ask, Reply, Told, Trouble};
-use crate::shelf::{App, DOWNLOAD, FLATHUB, Shelf};
+use crate::shelf::{App, DEBIAN, DOWNLOAD, FLATHUB, Shelf};
 use crate::words::{about, and, keys, number, size};
 pub use crate::work::Going;
 use crate::work::{News, Work, over};
@@ -127,6 +127,14 @@ enum Flathub {
     Over,
 }
 
+/// At most one lookup is outstanding. If the search changes during a download,
+/// the last complete query gets the next turn.
+struct Lookup {
+    words: String,
+    job: Option<String>,
+    next: Option<String>,
+}
+
 enum Rows {
     Places(Vec<u32>),
     /// Apps by name, because the profile can name one that the catalog hasn't.
@@ -145,6 +153,8 @@ pub struct Model {
     searching: Option<String>,
     /// Whether the list of Flathub was asked for since Software is open. Once is enough.
     flathub: Flathub,
+    debian: Option<Lookup>,
+    debian_error: Option<String>,
     selected: Option<String>,
     /// Where the selected one is in `rows`.
     at: Option<usize>,
@@ -173,6 +183,8 @@ impl Model {
             rows_for: String::new(),
             searching: None,
             flathub: Flathub::default(),
+            debian: None,
+            debian_error: None,
             selected: saved.selected,
             at: None,
             wanted,
@@ -212,7 +224,9 @@ impl Model {
             Ok(shelf) => {
                 self.shelf = Some(shelf);
                 self.shelf_trouble = None;
-                // Another list can have more for the same words.
+                // Places and outstanding search results belonged to the previous catalog.
+                self.searching = None;
+                self.rows = Rows::Places(Vec::new());
                 self.rows_for.clear();
                 self.fill();
                 if let Some(app) = self.wanted.take() {
@@ -233,8 +247,51 @@ impl Model {
     }
 
     pub fn find(&mut self, words: &str) {
+        if self.query != words {
+            self.debian_error = None;
+        }
         self.query = words.into();
         self.fill();
+    }
+
+    pub(crate) fn debian_words(&self) -> Option<String> {
+        if self.only_installed || !self.work.is_there() || self.query.len() > 512 {
+            return None;
+        }
+        let words = self.words();
+        (!words.is_empty()).then_some(words)
+    }
+
+    pub(crate) fn read_debian(&mut self) {
+        let Some(words) = self.debian_words() else {
+            return;
+        };
+        self.debian_error = None;
+        if let Some(active) = &mut self.debian {
+            active.next = Some(words);
+            return;
+        }
+        self.out.push(Effect::Ask(Ask::ReadDebian(words.clone())));
+        self.debian = Some(Lookup {
+            words,
+            job: None,
+            next: None,
+        });
+    }
+
+    fn debian_done(&mut self, error: Option<String>) {
+        let Some(active) = self.debian.take() else {
+            return;
+        };
+        let wanted = self.debian_words();
+        if Some(&active.words) == wanted.as_ref() {
+            self.debian_error = error;
+        }
+        // A failed request can still have updated other publishers.
+        self.out.push(Effect::ReadShelf);
+        if active.next.is_some() && active.next == wanted {
+            self.read_debian();
+        }
     }
 
     pub fn only_installed(&self) -> bool {
@@ -397,6 +454,16 @@ impl Model {
             .unwrap_or_else(|| App::unknown(name))
     }
 
+    fn newer_debian(&self, name: &str) -> Option<String> {
+        if !name.starts_with(DEBIAN) {
+            return None;
+        }
+        let installed = self.download(name)?;
+        let shelf = self.shelf.as_ref()?;
+        let latest = shelf.app(shelf.place(name)?).version?;
+        doma_debian::newer(&latest, &installed.version).then_some(latest)
+    }
+
     pub fn count(&self) -> usize {
         match &self.rows {
             Rows::Places(places) => places.len(),
@@ -482,6 +549,12 @@ impl Model {
             let found = number(self.count());
             match self.flathub {
                 Flathub::Reading => format!("{found} found. Reading the list of Flathub"),
+                _ if !self.only_installed && self.debian.is_some() => {
+                    format!("{found} found. Looking for Debian packages")
+                }
+                _ if !self.only_installed && self.debian_error.is_some() => {
+                    format!("{found} found. Some Debian lists are missing")
+                }
                 _ => format!("{found} found"),
             }
         }
@@ -502,6 +575,12 @@ impl Model {
             "Nothing is installed yet.".into()
         } else if self.searching.is_some() {
             "Searching".into()
+        } else if !self.only_installed && self.debian.is_some() {
+            "Looking for Debian packages".into()
+        } else if !self.only_installed
+            && let Some(error) = &self.debian_error
+        {
+            error.clone()
         } else {
             "Nothing by that name. Try a shorter word.".into()
         })
@@ -525,11 +604,23 @@ impl Model {
                     self.apply(&intent);
                 }
             }
-            Some(News::Gone | News::Refused) => self.keeping = None,
+            Some(News::Gone) => {
+                self.keeping = None;
+                self.debian = None;
+            }
+            Some(News::Refused) => self.keeping = None,
             Some(News::Answer { ask, reply }) => self.answered(ask, reply),
             Some(News::Job(job)) if job.kind == "list" && over(&job) => {
-                self.flathub = Flathub::Over;
-                self.out.push(Effect::ReadShelf);
+                if self.debian.as_ref().and_then(|active| active.job.as_ref()) == Some(&job.id) {
+                    self.debian_done(job.error);
+                } else if !job
+                    .about
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with("debian:"))
+                {
+                    self.flathub = Flathub::Over;
+                    self.out.push(Effect::ReadShelf);
+                }
             }
             Some(News::Ready | News::State | News::Job(_)) | None => {}
         }
@@ -552,6 +643,25 @@ impl Model {
             (Ask::ReadFlathub, Ok(Reply::Job(job))) if over(&job) => {
                 self.flathub = Flathub::Over;
                 self.out.push(Effect::ReadShelf);
+            }
+            (Ask::ReadDebian(words), reply)
+                if self
+                    .debian
+                    .as_ref()
+                    .is_some_and(|active| active.words == words) =>
+            {
+                match reply {
+                    Ok(Reply::Job(job)) if over(&job) => self.debian_done(job.error),
+                    Ok(Reply::Job(job)) => {
+                        if let Some(active) = &mut self.debian {
+                            active.job = Some(job.id);
+                        }
+                    }
+                    Err(error) if error.kind != crate::service::Kind::Unsupported => {
+                        self.debian_done(Some(error.text))
+                    }
+                    _ => self.debian_done(None),
+                }
             }
             _ => {}
         }
@@ -604,10 +714,12 @@ impl Model {
         });
         Some(Detail {
             summary: summary(&app, &standing),
-            install: (!here && !stays).then_some(Button {
-                enabled: free,
-                default: open.is_none(),
-            }),
+            install: ((!here && !stays) || self.newer_debian(&app.name).is_some()).then_some(
+                Button {
+                    enabled: free,
+                    default: open.is_none(),
+                },
+            ),
             remove: here.then_some(Button {
                 enabled: free,
                 default: false,
@@ -627,13 +739,24 @@ impl Model {
                 facts.push((name, value));
             }
         };
-        fact("Version", app.version.clone());
+        if let Some(latest) = self.newer_debian(&app.name) {
+            fact(
+                "Version",
+                self.download(&app.name).map(|app| app.version.clone()),
+            );
+            fact("Available", Some(latest));
+        } else {
+            fact("Version", app.version.clone());
+        }
         fact("Size", app.size.map(size));
         fact(
             "From",
             match self.download(&app.name) {
                 Some(download) => Some(download.file.clone()),
-                None => App::source(&app.name).map(String::from),
+                None => app
+                    .repository
+                    .clone()
+                    .or_else(|| App::source(&app.name).map(String::from)),
             },
         );
         fact("Made by", app.maker.clone());
@@ -781,6 +904,12 @@ impl Model {
             let text = format!("Asking Flathub for {}", self.app(&app).title);
             let ask = Ask::InstallFromFlathub(id.into());
             return self.work.begin(&key(&app), &text, ask, false);
+        }
+        if intent.install && app.starts_with(DEBIAN) {
+            let text = format!("Getting {} ready", self.app(&app).title);
+            return self
+                .work
+                .begin(&key(&app), &text, Ask::InstallFromDebian(app), false);
         }
         if app.starts_with(DOWNLOAD) {
             let ask = Ask::RemoveDownload(app.clone());

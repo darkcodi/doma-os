@@ -114,6 +114,20 @@ fn key(id: &str, name: String) -> View {
 }
 
 impl Settings {
+    /// The name of a project. If another computer builds one of the same name here, or there are two of them, it says which.
+    fn title(&self, p: &ToolProject) -> String {
+        let named = || self.projects.iter().filter(|other| other.name == p.name);
+        let here = p.root.is_some();
+        let same = named().filter(|other| other.root.is_some() == here && other.client == p.client);
+        let alone = named().count() == 1;
+        match (alone, same.count(), p.client.as_str()) {
+            (true, ..) => p.name.clone(),
+            (false, 1, "") if here => p.name.clone(),
+            (false, 1, client) if !client.is_empty() => format!("{} · {client}", p.name),
+            _ => format!("{} · {}", p.name, &p.key[..8]),
+        }
+    }
+
     fn editor(&self) -> View {
         let t = &self.tools;
         let s = &Look::built_in().size.builds;
@@ -132,7 +146,7 @@ impl Settings {
                 ])
                 .label_width(Track::Fit),
             ];
-            if self.projects.is_empty() {
+            if self.projects.is_empty() && self.listed {
                 controls.push(text("Build a project here to choose its own tools."));
             }
             return group("tools.chosen", "All projects", controls).gap(s.gap);
@@ -364,17 +378,7 @@ impl Settings {
                     } else {
                         let (backend, cc) = t.project_backend(p);
                         let (linker, ld) = t.project_linker(p);
-                        let name = if self
-                            .projects
-                            .iter()
-                            .filter(|other| other.name == p.name)
-                            .count()
-                            > 1
-                        {
-                            format!("{} · {}", p.name, &p.key[..8])
-                        } else {
-                            p.name.clone()
-                        };
+                        let name = self.title(p);
                         (
                             name,
                             if t.closed.contains(node) {
@@ -406,8 +410,10 @@ impl Settings {
                         ),
                     )
                 };
-                let named =
-                    row([icon(picture, 16.0), item_name(&name).cut_end().grow()]).gap(s.gap);
+                let named = named_with(icon(picture, 16.0), &name)
+                    .gap(s.gap)
+                    .paddings(0.0, 0.0, 0.0, 0.0)
+                    .tooltip(&name);
                 columns
                     .row(cx, [named, compiler, linker])
                     .id(format!("tools.row.{at}"))

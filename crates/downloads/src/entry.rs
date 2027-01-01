@@ -10,7 +10,7 @@ const LONGEST: u64 = 256 << 10;
 const LARGEST: u64 = 4 << 20;
 
 #[derive(Debug, Default)]
-struct Entry {
+pub(crate) struct Entry {
     file: String,
     name: String,
     comment: String,
@@ -23,16 +23,28 @@ struct Entry {
 }
 
 /// Completes what is known about the app whose files are in `files`.
-pub(crate) fn find(files: &Path, kind: Kind, mut found: Found) -> Result<Found, Error> {
+pub(crate) fn find(files: &Path, kind: Kind, found: Found) -> Result<Found, Error> {
+    choose(files, kind, found, entries(files, kind))
+}
+
+pub(crate) fn entries(files: &Path, kind: Kind) -> Vec<Entry> {
     let places: &[&str] = match kind {
         Kind::AppImage => &["", "usr/share/applications"],
         _ => &["usr/share/applications", "usr/local/share/applications"],
     };
-    let mut entries: Vec<Entry> = places
+    places
         .iter()
         .flat_map(|place| read_all(files, place))
         .filter(|entry| !entry.exec.is_empty())
-        .collect();
+        .collect()
+}
+
+pub(crate) fn choose(
+    files: &Path,
+    kind: Kind,
+    mut found: Found,
+    mut entries: Vec<Entry>,
+) -> Result<Found, Error> {
     // The app itself, and not one of its helpers.
     let package = found.package.to_lowercase();
     entries.sort_by_key(|entry| {
@@ -131,7 +143,7 @@ fn categories(said: &str) -> Vec<String> {
 }
 
 /// One line of plain letters.
-fn short(text: &str, most: usize) -> String {
+pub(crate) fn short(text: &str, most: usize) -> String {
     let odd = |c: char| {
         c.is_control()
             || matches!(u32::from(c), 0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff)

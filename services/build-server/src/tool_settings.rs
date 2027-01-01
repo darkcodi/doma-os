@@ -27,7 +27,7 @@ impl Default for ToolSettings {
     }
 }
 
-fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     key.len() == 64 && key.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
@@ -46,29 +46,40 @@ impl ToolSettings {
 }
 
 impl State {
+    /// `seen` says who builds it and which choices it goes by. The rest comes from its files.
     pub(crate) fn job_tools(
         &self,
         job: &doma_build_engine::Job,
-        key: &str,
-        name: &str,
+        seen: ToolProject,
         local_root: Option<&std::path::Path>,
     ) -> Result<doma_build_engine::ToolPreferences> {
-        ensure!(valid_key(key), "Invalid project identifier.");
+        ensure!(
+            valid_key(&seen.key) && valid_key(&seen.tools),
+            "Invalid project identifier."
+        );
         let mut settings = self.tool_settings()?;
-        let mut project = ToolProject::inspect(job, key, name, local_root.is_some())?;
-        if let (Some(base), Some(path)) = (local_root, project.root.as_ref()) {
-            project.root = Some(base.join(path.strip_prefix(&job.workspace)?));
-        }
-        let dir = self.root.join("tool-projects");
-        private(&dir)?;
-        let path = dir.join(format!("{key}.json"));
-        let bytes = serde_json::to_vec(&project)?;
-        if fs::read(&path).ok().as_deref() != Some(&bytes) {
-            atomic(&path, &bytes)?;
-        }
+        let found = ToolProject::inspect(job, &seen.key, &seen.name, local_root.is_some())?;
+        let root = match (local_root, &found.root) {
+            (Some(base), Some(path)) => {
+                let path = base.join(path.strip_prefix(&job.workspace)?);
+                Some(path.components().collect())
+            }
+            _ => found.root.clone(),
+        };
+        let project = ToolProject {
+            root,
+            tools: seen.tools,
+            home: seen.home,
+            repository: seen.repository,
+            computer: seen.computer,
+            client: seen.client,
+            ..found
+        };
+        self.remember_project(&project)?;
+        let row = self.tools_row(&project, &settings)?;
         Ok(doma_build_engine::ToolPreferences {
             defaults: settings.defaults,
-            project: settings.projects.remove(key).unwrap_or_default(),
+            project: settings.projects.remove(&row).unwrap_or_default(),
             catalog: Some(project),
         })
     }
@@ -99,28 +110,6 @@ impl State {
     pub(crate) fn persist_tools(&self, value: &ToolSettings) -> Result<()> {
         private(&self.root)?;
         atomic(&self.root.join("tools.json"), &serde_json::to_vec(value)?)
-    }
-
-    pub fn tool_projects(&self) -> Result<Vec<ToolProject>> {
-        let dir = match fs::read_dir(self.root.join("tool-projects")) {
-            Ok(dir) => dir,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
-            Err(e) => return Err(e.into()),
-        };
-        let mut projects = Vec::new();
-        for entry in dir {
-            let entry = entry?;
-            let path = entry.path();
-            if !entry.file_type()?.is_file() || !path.extension().is_some_and(|s| s == "json") {
-                continue;
-            }
-            let project: ToolProject = serde_json::from_reader(fs::File::open(&path)?)?;
-            if valid_key(&project.key) && path.file_stem() == Some(project.key.as_ref()) {
-                projects.push(project);
-            }
-        }
-        projects.sort_by(|a, b| (&a.name, &a.key).cmp(&(&b.name, &b.key)));
-        Ok(projects)
     }
 }
 

@@ -66,6 +66,21 @@ pub struct OpenRoom {
     pub room: InRoom,
     /// Its package is the one that it says.
     pub is_real: bool,
+    /// Checked against the live process on every start of the guard. This right never comes from the disk.
+    #[serde(skip)]
+    pub supervisor: Option<PathBuf>,
+    /// Only the first refused inspection of this room goes to the journal.
+    #[serde(skip)]
+    pub refused_inspection: bool,
+}
+
+impl OpenRoom {
+    pub fn supervisor(&self) -> Option<&Path> {
+        let program = self.supervisor.as_deref()?;
+        let listed = self.room.listed();
+        (self.is_real && matches!(listed, Program::Package { .. }) && self.room.is(&listed))
+            .then_some(program)
+    }
 }
 
 /// Files that the owner has picked in a dialog, for one process.

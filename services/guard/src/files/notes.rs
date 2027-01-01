@@ -52,8 +52,21 @@ impl Files {
             let who = (first.id, first.since);
             match note.what {
                 Hook::LoadCode => self.has_foreign_code(who, note.file),
-                // Whoever wants to look into such a program hears so itself.
-                Hook::Control | Hook::StartControlled => {}
+                // A room needs to see what its app starts. This isn't a file the owner can allow. Log once, without any of its words.
+                Hook::Control => {
+                    let mut world = self.world();
+                    if let Some(room) = world.running.rooms.iter_mut().find(|room| room.who == who)
+                        && !room.refused_inspection
+                    {
+                        room.refused_inspection = true;
+                        tracing::warn!(
+                            room = who.0,
+                            since = who.1,
+                            "The guard refused a room's inspection of a protected process"
+                        );
+                    }
+                }
+                Hook::StartControlled => {}
                 _ => self.has_refused(note, who),
             }
         }

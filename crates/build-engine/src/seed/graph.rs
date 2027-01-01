@@ -2,8 +2,8 @@
 //! Local package changes still invalidate the exact command and fetch records.
 
 use super::{PUBLIC, hex, package};
-use crate::Job;
 use crate::request::read;
+use crate::{Job, Lockfile};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,10 +53,18 @@ fn version(value: &str) -> bool {
         && parts.next().is_none()
 }
 
-pub(super) fn resolve(job: &Job) -> Option<Graph> {
+pub(super) fn resolve(job: &Job, changes: &[Lockfile]) -> Option<Graph> {
     let lock = read(&job.workspace, Path::new("Cargo.lock"), 16 * 1024 * 1024)?;
     let manifest = read(&job.workspace, Path::new("Cargo.toml"), 4 * 1024 * 1024)?;
-    parse(&manifest, &lock)
+    let graph = parse(&manifest, &lock)?;
+    match changes {
+        [] => Some(graph),
+        [updated] if updated.relative == Path::new("Cargo.lock") => {
+            let resolved = parse(&manifest, &updated.contents)?;
+            (resolved.key == graph.key).then_some(resolved)
+        }
+        _ => None,
+    }
 }
 
 fn parse(manifest: &[u8], lock: &[u8]) -> Option<Graph> {

@@ -68,6 +68,7 @@ struct Doing {
     /// The key of the setting it is about, or whatever tells it apart.
     about: String,
     text: String,
+    percent: Option<u8>,
     /// It needs a build once it is in the profile.
     builds: bool,
     /// Over once a look at the state with this number is back.
@@ -101,7 +102,7 @@ pub struct Work {
     /// A build was asked for, which also tries again what failed. Until a look with this number is back, the state says how
     /// that was before.
     asked: Option<u64>,
-    /// The job that asks Flathub for an app. Until it is over, nothing is in the profile.
+    /// A job getting an app from Flathub or a Debian repository.
     asking: Option<String>,
     activation: Option<Activating>,
     /// A change was taken back. If others are left once a look with this number is back, they need a build.
@@ -185,6 +186,7 @@ impl Work {
         self.doing = Some(Doing {
             about: about.into(),
             text: text.into(),
+            percent: None,
             builds,
             until: None,
         });
@@ -323,6 +325,16 @@ impl Work {
 
     fn answered(&mut self, ask: Ask, reply: Result<Reply, Trouble>) -> Option<News> {
         match (ask, reply) {
+            // A list can be ready before the start request returns its job ID.
+            (ask @ Ask::ReadDebian(_), Ok(Reply::Job(mut job))) => {
+                if let Some(ended) = self.ended.get(&job.id) {
+                    *job = ended.clone();
+                }
+                return Some(News::Answer {
+                    ask,
+                    reply: Ok(Reply::Job(job)),
+                });
+            }
             (Ask::State, reply) => return self.looked(reply),
             (Ask::Apply(_) | Ask::Undo(_), Ok(reply)) => {
                 self.settle();
@@ -344,12 +356,15 @@ impl Work {
                 self.doing = None;
                 return Some(News::Kept);
             }
-            (Ask::InstallFromFlathub(_), Ok(Reply::Job(job))) => {
+            (Ask::InstallFromFlathub(_) | Ask::InstallFromDebian(_), Ok(Reply::Job(job))) => {
                 self.asking = Some(job.id.clone());
                 return self.job(*job);
             }
             (Ask::RemoveDownload(_), Ok(_)) => self.settle(),
-            (Ask::InstallFromFlathub(_) | Ask::RemoveDownload(_), Err(trouble)) => {
+            (
+                Ask::InstallFromFlathub(_) | Ask::InstallFromDebian(_) | Ask::RemoveDownload(_),
+                Err(trouble),
+            ) => {
                 self.refused(trouble);
                 return Some(News::Refused);
             }
@@ -487,6 +502,7 @@ impl Work {
                 };
                 if !over(&job) {
                     doing.text = job.text;
+                    doing.percent = job.percent;
                     return None;
                 }
                 self.asking = None;
@@ -525,7 +541,7 @@ impl Work {
         if let Some(doing) = self.doing.as_ref().filter(|doing| doing.about == key) {
             return Some(Going::Working {
                 text: doing.text.clone(),
-                percent: None,
+                percent: doing.percent,
             });
         }
         let pending = self.pending(key)?;

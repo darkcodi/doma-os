@@ -295,7 +295,7 @@ Proof outside of virtual machines and stand-ins:
 
 ### The VM tests before version 0.3.0
 
-They were all shortened on 31 December 2026 and [have never run in that form](STATUS.md#the-vm-tests-that-have-never-run). They run for the first time after the refactoring for 0.3.0, one at a time, so that their times are right. What fails is fixed then.
+They were all shortened on 31 December 2026 and [ran for 0.3.0](STATUS.md#the-vm-tests-that-have-never-run) on that day, on different states. All of them together on one version, and the full suite, are still to come, for 0.3.1.
 
 ### Small fixes after version 0.3.0
 
@@ -313,7 +313,7 @@ The owner added these four on 28 December 2026 and wanted them in 0.3.0. On 31 D
 Reviews of 31 December 2026 went through everything that can open a [protected file](PROTECTED_FILES.md). What they left for 0.3.1, the first one first:
 
 1. **One small program for protected files.** The right to open them moves out of the service that looks after your profile, into a process of its own that does nothing else. Then a mistake in everything around it costs no protected file.
-2. **Who can read your encrypted files.** The guard remembers which computers you have let in, and Doma shows them. Whether the [key of this computer](PROTECTED_FILES.md#in-your-repository) gets protected, too, is a question for the owner.
+2. **Who can read your encrypted files.** The [key of this computer](PROTECTED_FILES.md#in-your-repository) gets onto the list of protected files, so that only the parts of Doma that need it can open it. The guard remembers which computers you have let in, and Doma shows them. Both belong together. Before that, find everything that needs the key: the profile service, the start of the computer, the installer, and a new computer that gets your files back.
 3. **Which app asks for a file.** The file dialog finds that out for certain, also for apps that aren't isolated.
 4. **What is new in a protected file.** **Get changes** shows it before you click.
 

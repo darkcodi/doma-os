@@ -51,3 +51,11 @@ pub(crate) fn up_to(file: &Path, most: usize) -> Vec<u8> {
     }
     read
 }
+
+/// As above, but an unknown or truncated environment must never stand for an empty one.
+pub(crate) fn complete(file: &Path, most: usize) -> Option<Vec<u8>> {
+    let mut read = Vec::new();
+    let file = noted(File::open(file)).ok()?;
+    noted(file.take(most as u64 + 1).read_to_end(&mut read)).ok()?;
+    (read.len() <= most).then_some(read)
+}

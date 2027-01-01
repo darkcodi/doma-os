@@ -26,6 +26,9 @@ use crate::load::Table;
 use crate::refusals::{CHAIN, DOUBT, FILE, FILE_ROOM, PROCESS, PROCESSES, PROGRAM, SIZE};
 use crate::types::Types;
 
+#[cfg(test)]
+mod tests;
+
 /// So many folders above a file are looked at, because the kernel wants to see that a program ends. A file further down in
 /// something protected is open to all.
 pub const DEEP: usize = 64;
@@ -59,6 +62,8 @@ pub struct Tables {
     pub code: Table,
     /// Processes that have lost the right of their program, and why.
     pub lost: Table,
+    /// From a room supervisor's start time and process number to its registered program number.
+    pub supervisors: Table,
     pub refused: Table,
 }
 
@@ -279,6 +284,8 @@ const TICK: i32 = 10_000_000;
 
 /// Mode 2 is to change a process, and to read its memory or take a descriptor from it. Looking at `/proc` is another one.
 const ATTACH: i32 = 2;
+/// Check real credentials, as for process_vm_readv, process_vm_writev and pidfd_getfd.
+const REAL_CREDS: i32 = 0x10;
 /// Of the mode of an inode.
 const SORT: i32 = libc::S_IFMT as i32;
 
@@ -289,11 +296,66 @@ struct Writer<'a> {
     tables: &'a Tables,
 }
 
+/// Linux asks the same question about debugging, reading and writing. Check both saved
+/// system calls on x86-64, where the room listener also recognises i386 and x32 programs.
+/// The room validates the actual seccomp notification around each read.
+struct Inspection {
+    status: i16,
+    syscall: i16,
+    seccomp: i16,
+}
+
+impl Inspection {
+    fn fields(types: &Types) -> io::Result<Self> {
+        let within = |part, field| -> io::Result<i16> {
+            Ok(types.field("task_struct", part)? + types.field(part, field)?)
+        };
+        Ok(Self {
+            status: within("thread_info", "status")?,
+            syscall: types.field("pt_regs", "orig_ax")?,
+            seccomp: within("seccomp", "mode")?,
+        })
+    }
+
+    fn check(&self, code: &mut Code, no: &str) {
+        const COMPAT: i32 = 2; // TS_COMPAT, a 32-bit call, irrespective of the program.
+        const X32: i32 = 0x4000_0000;
+        code.load_half(1, 7, self.status)
+            .jump_if(1, If::Has, COMPAT, no)
+            .copy(1, 7)
+            .call(TaskRegisters)
+            .load_half(1, 0, self.syscall)
+            .jump_if(1, If::Not, libc::SYS_process_vm_readv as i32, no)
+            .load_half(1, 9, self.seccomp)
+            .jump_if(1, If::Not, libc::SECCOMP_MODE_FILTER as i32, no)
+            .copy(1, 9)
+            .call(TaskRegisters)
+            .load_half(1, 0, self.syscall)
+            .load_half(2, 9, self.status)
+            .jump_if(2, If::Has, COMPAT, "i386")
+            .jump_if(1, If::Equal, libc::SYS_execve as i32, "starting")
+            .jump_if(1, If::Equal, libc::SYS_execveat as i32, "starting")
+            .jump_if(1, If::Equal, X32 | 520, "starting")
+            .jump_if(1, If::Equal, X32 | 545, "starting")
+            .jump(no)
+            .here("i386")
+            .jump_if(1, If::Equal, 11, "starting")
+            .jump_if(1, If::Not, 358, no)
+            .here("starting");
+    }
+}
+
 /// With `says_program`, a note has the whole path of the program. The kernel lets only some hooks ask for that.
-pub fn code(hook: Hook, says_program: bool, types: &Types, tables: &Tables) -> io::Result<Vec<u8>> {
+pub fn code(
+    hook: Hook,
+    says_program: bool,
+    supervise: bool,
+    types: &Types,
+    tables: &Tables,
+) -> io::Result<Vec<u8>> {
     write(types, tables, |writer| {
         writer.says_program = says_program;
-        writer.all(hook)
+        writer.all(hook, supervise)
     })
 }
 
@@ -375,11 +437,11 @@ impl Writer<'_> {
         self.follow(1, task, &way, nothing)
     }
 
-    /// The task in register 7 as one that nobody vouches for, in register 1. From there, a program can go up from one process to the next. The
+    /// The task as one that nobody vouches for, in register 1. From there, a program can go up from one process to the next. The
     /// kernel would look through all of its types at each step otherwise, to find out how far it trusts what comes next, and that takes two
     /// milliseconds each time. A task that is gone meanwhile reads as zeros.
-    fn start_here(&mut self) -> io::Result<()> {
-        self.code.copy(1, 7);
+    fn start_here(&mut self, task: Register) -> io::Result<()> {
+        self.code.copy(1, task);
         if let Ok(function) = self.types.function("bpf_rdonly_cast") {
             let task = self.types.structure("task_struct")?;
             self.code
@@ -395,7 +457,7 @@ impl Writer<'_> {
         Ok(self.types.field("file", "f_path")? + self.types.field("path", "dentry")?)
     }
 
-    fn all(&mut self, hook: Hook) -> io::Result<()> {
+    fn all(&mut self, hook: Hook, supervise: bool) -> io::Result<()> {
         // What the hook gets is where register 1 points to.
         self.code.copy(6, 1).store(10, -160, 1);
         match hook {
@@ -432,7 +494,7 @@ impl Writer<'_> {
                 self.decide(hook, "", "allow")?;
             }
             Hook::LoadCode => self.load_code()?,
-            Hook::Control => self.control()?,
+            Hook::Control => self.control(supervise)?,
             Hook::StartControlled => self.start_controlled()?,
             _ => {
                 for name in hook.names() {
@@ -515,8 +577,9 @@ impl Writer<'_> {
         Ok(())
     }
 
-    fn control(&mut self) -> io::Result<()> {
-        self.code.load(9, 6, 0).load(8, 6, 8);
+    fn control(&mut self, supervise: bool) -> io::Result<()> {
+        // The hook gets an unsigned int for the mode in an eight-byte argument slot.
+        self.code.load(9, 6, 0).load(8, 6, 8).only_half(8);
         self.code
             .store_number(10, -80, 0)
             .jump_if(8, If::Has, ATTACH, "attach")
@@ -539,7 +602,56 @@ impl Writer<'_> {
         let process = self.types.field("task_struct", "tgid")?;
         self.code.load_half(1, 7, process).load_half(2, 9, process);
         self.code.jump_if_both(1, If::Equal, 2, "allow");
+        if supervise {
+            self.inspection()?;
+        }
         self.code.set(8, 0);
+        Ok(())
+    }
+
+    /// Only the original, still trusted supervisor on the host. Register 7 is the caller, 9 the
+    /// target thread, still running the old program while the room decides about the new one.
+    fn inspection(&mut self) -> io::Result<()> {
+        let no = "no inspection";
+        let field = |name| self.types.field("task_struct", name);
+        let leader = field("group_leader")?;
+        let parent = field("real_parent")?;
+        let tgid = field("tgid")?;
+        let traced = field("ptrace")?;
+        self.code.jump_if(8, If::Not, ATTACH | REAL_CREDS, no);
+        self.process(7)?;
+        self.code
+            .look_up(&self.tables.supervisors, -96)
+            .jump_if(0, If::Equal, 0, no)
+            .load(6, 0, 0)
+            .look_up(&self.tables.lost, -96)
+            .jump_if(0, If::Not, 0, no)
+            .load_half(1, 7, traced)
+            .jump_if(1, If::Not, 0, no);
+        self.if_in_room(7, no)?;
+        self.program(7, no)?;
+        self.code
+            .store(10, -16, 1)
+            .look_up(&self.tables.programs, -16)
+            .jump_if(0, If::Equal, 0, no)
+            .load(1, 0, 0)
+            .jump_if_both(1, If::Not, 6, no);
+        self.if_in_room(9, "inside")?;
+        self.code.jump(no).here("inside");
+        let calls = Inspection::fields(self.types)?;
+        calls.check(&mut self.code, no);
+        // The threads doing the reads may differ. They must belong to the very process
+        // above the app, and the app cannot pass this right on to its children.
+        self.start_here(9)?;
+        self.code.load_half(2, 7, tgid).load(1, 1, leader);
+        for _ in 0..FAMILY {
+            self.code
+                .load(1, 1, parent)
+                .load(1, 1, leader)
+                .load_half(3, 1, tgid)
+                .jump_if_both(3, If::Equal, 2, "allow");
+        }
+        self.code.here(no);
         Ok(())
     }
 
@@ -591,14 +703,16 @@ impl Writer<'_> {
                 self.code.store(10, -88, 2).load(1, 9, since);
                 self.code.divide(1, TICK).store(10, -96, 1);
                 self.with(&self.tables.lost, Remove, -96, -32);
+                self.with(&self.tables.supervisors, Remove, -96, -32);
             }
             Silent::Start => {
                 self.code.call(ThisTask).copy(7, 0);
+                self.process(7)?;
+                self.with(&self.tables.supervisors, Remove, -96, -32);
                 let controlled = self.types.field("task_struct", "ptrace")?;
                 self.code
                     .load_half(1, 7, controlled)
                     .jump_if(1, If::Not, 0, "allow");
-                self.process(7)?;
                 self.with(&self.tables.lost, Remove, -96, -32);
             }
         }
@@ -743,7 +857,7 @@ impl Writer<'_> {
         let field = |name| self.types.field("task_struct", name);
         let (leader, parent) = (field("group_leader")?, field("real_parent")?);
         let (since, process) = (field("start_boottime")?, field("tgid")?);
-        self.start_here()?;
+        self.start_here(7)?;
         self.code.load(6, 1, leader);
         for step in 0..FAMILY {
             let next = format!("{which} not for process {step}");
@@ -875,7 +989,7 @@ impl Writer<'_> {
             .store_number(6, 8, number as i32)
             .load(1, 10, -80)
             .store(6, DOUBT as i16, 1);
-        self.start_here()?;
+        self.start_here(7)?;
         self.code.load(1, 1, leader);
         for step in 0..PROCESSES {
             let place = (CHAIN + step * PROCESS) as i16;

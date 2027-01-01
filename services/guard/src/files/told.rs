@@ -13,7 +13,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Which process may open something, how far that goes, and until when.
@@ -61,6 +61,8 @@ pub struct Want {
     pub everything: Processes,
     /// Programs of Doma that nobody may look into, although their files alone are allowed nothing.
     pub guarded: BTreeSet<PathBuf>,
+    /// Supervisors that may inspect their own app's launches. Gives no permission to open files.
+    pub supervisors: BTreeMap<Key, PathBuf>,
     /// Folders with code that all of these programs may load.
     pub code: BTreeSet<PathBuf>,
 }
@@ -98,6 +100,9 @@ pub struct Told {
     is_missing: bool,
     everything: Processes,
     guarded: BTreeSet<PathBuf>,
+    /// False means that registration will be tried again, but the problem has already gone to the log.
+    supervisors: BTreeMap<Key, bool>,
+    cannot_supervise: bool,
     code: BTreeSet<PathBuf>,
 }
 
@@ -232,6 +237,30 @@ impl Told {
         problems.0
     }
 
+    /// The first launch can't wait for the next look at the folders. If a kernel can't check this safely, the usual protection stays.
+    pub fn supervise(&mut self, who: Key, program: &Path, kernel: &mut dyn Kernel) {
+        if self.cannot_supervise || self.supervisors.get(&who) == Some(&true) {
+            return;
+        }
+        match kernel.supervise(who, program) {
+            Ok(()) => {
+                self.supervisors.insert(who, true);
+            }
+            Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+                self.cannot_supervise = true;
+                tracing::warn!(
+                    room = who.0,
+                    "The kernel couldn't load the read-only rule for room launches. The guard still blocks inspection of protected processes"
+                );
+            }
+            Err(error) => {
+                if self.supervisors.insert(who, false).is_none() {
+                    tracing::warn!(room = who.0, cause = ?error.kind(), errno = error.raw_os_error(), "The kernel couldn't register a room to check what its app starts");
+                }
+            }
+        }
+    }
+
     /// Tells the kernel what is new and takes back what is over. Who may open something comes first, and then what is protected. So nobody is
     /// refused for a moment who is allowed. What goes from one list to another belongs to the new one before the old one is forgotten, so it
     /// is never open in between. What went wrong comes back, for the log. It is tried again the next time.
@@ -242,6 +271,14 @@ impl Told {
             if problems.note(program.display(), kernel.guard(program)) {
                 self.guarded.insert(program.clone());
             }
+        }
+        self.supervisors.retain(|who, active| {
+            want.supervisors.contains_key(who)
+                || (*active
+                    && !problems.note(format!("room {}", who.0), kernel.stop_supervising(*who)))
+        });
+        for (who, program) in &want.supervisors {
+            self.supervise(*who, program, kernel);
         }
         processes(
             kernel,

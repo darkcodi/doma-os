@@ -402,6 +402,16 @@ fn on_or_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
 
+/// A new signing key is sensitive. Choosing a different tab in Software isn't.
+fn repositories_changed(old: &Setup, new: &Setup) -> bool {
+    let old = old.preferences("software");
+    let new = new.preferences("software");
+    let extrepo = |settings: &serde_json::Value| settings["extrepo"].as_bool().unwrap_or(true);
+    let old_extra = old["extra"].as_array().into_iter().flatten();
+    let new_extra = new["extra"].as_array().into_iter().flatten();
+    extrepo(&old) != extrepo(&new) || old_extra.ne(new_extra)
+}
+
 fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     let mut said = Vec::new();
     let out = &mut said;
@@ -420,6 +430,14 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
         .collect();
     for app in apps {
         if old.preferences.get(app) != new.preferences.get(app) {
+            if app == "software" && repositories_changed(old, new) {
+                out.push(Said::new(
+                    "preferences.software",
+                    rank::CACHE,
+                    "Debian package sources changed",
+                ));
+                continue;
+            }
             let name = match app.as_str() {
                 "dialogs" => "File dialog",
                 "watcher" => "Task Manager priority",

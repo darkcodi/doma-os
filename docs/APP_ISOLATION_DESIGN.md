@@ -79,7 +79,8 @@ Three processes make it (`services/room/src/lib.rs`): `doma-room run` outside, a
 
 ## Other programs
 
-- **What came with the app** is held by a seccomp filter for `execve` (`services/room/src/programs/`). The list in the properties comes from there. **That is for the owner to see, and no wall:** another thread can change the path after Doma has read it. The wall is the room, in which every program can do only what the app can. What has a no isn't in the room from the next start on.
+- **What came with the app** is held by a seccomp filter for `execve` and `execveat` (`services/room/src/programs/`). The list in the properties comes from there. **That is for the owner to see, and no wall:** another thread can change the path after Doma has read it. The wall is the room, in which every program can do only what the app can. What has a no isn't in the room from the next start on.
+- **The program must still be waiting** before and after `doma-room` reads the path or, for a question, the arguments. [Protected files](PROTECTED_FILES.md#apps-in-rooms) allows this read only in the right room. If Linux refuses the read with `EPERM`, the room writes once to the journal which read failed, the process and thread numbers and the error. The guard records its first refusal for that room too. Neither writes the path or arguments.
 - **Programs from outside** aren't in the room. In its `PATH`, a link to `doma-outside` has the name of each. After a yes, the program and what it needs are mounted into the running room, and `doma-outside` becomes it. So pipes, signals and the exit status are as usual. What can't work in a room has no link, such as `sudo`, `systemctl`, `nix` and `flatpak` (`outside/folder.rs`). Many apps look whether one of these is there, and take another way if it isn't.
 - **Links and files for other apps** (`outside/links.rs`) go through `xdg-open`, `gio` and `gtk-launch`, which are Doma's in there. A yes counts for a pair of apps. If the other app is a terminal, or the file could start something, it counts only for this link or file. The other app gets the very file that this one sees, and none that only has its name, because an app can make a view of the disk of its own. The session manager then opens the other app outside, in a room of its own if it has one.
 - **The portal offers no `OpenURI`,** and nobody should add `AppChooser` to Doma's backend: xdg-desktop-portal would then open links in the browser without a question.
@@ -123,6 +124,8 @@ Both get [a room](#the-room) whatever they are allowed, because their programs e
 
 - **Flathub:** `flatpak run` starts the app inside of the room, with everything open that Flatpak could deny (`services/profile-service/src/flathub.rs`). So two sandboxes lie inside each other, and only ours decides.
 - **A file:** `crates/downloads` reads it in a process of its own, runs nothing of it and writes an entry for the Start menu. `doma-room` puts `nix/rooms/fhs.nix` around the app, a tree with `/usr` and `/lib64`, and the app's own files over that. An AppImage isn't mounted but unpacked.
+- **Debian packages** use the same room as downloaded files. Their ID is `download.debian.<32 digits>`. [The catalog](../crates/debian/src/sources.rs) derives the digits from the repository and package name. For a publisher that includes the address, suite, component and checksum of the signing key. Opening an identical file by hand never gives it that app's room.
+- **One app and all of its dependencies** go into one private folder. [The helper](../crates/downloads/src/debian.rs) compares each package and version with the signed list, takes launchers only from the selected app and makes links after the last package is unpacked. It runs no package scripts. To change versions, the profile service takes the same lock as the room and exchanges the old and new folders in one step. If the app is open, the old version stays.
 - **The entry decides nothing.** Its words come from a stranger, so they are cut and cleaned (`entry.rs`). Only entries in Doma's own two folders can have an ID that begins with `flathub.` or `download.`.
 
 ## The VM
@@ -168,7 +171,7 @@ These questions were open on 28 December 2026. They were answered while the part
 - **Taking a camera away** from an app that has opened `/dev/video0` itself. A balloon says that it still has it.
 - **Clearing up after a room that is killed while it starts.** In those few milliseconds, its sound or X server can stay behind, without any rights.
 - **Newer versions of downloaded files.** Another file is another app, because its ID has the hash of the file.
-- **Clearing up:** the home folder of an app stays when the app is removed, but for one that came as a file. The answers stay in both cases. Its `.cache` is in there and survives restarts, unlike `~/.cache`.
+- **Clearing up:** the home folder of an app stays when the app is removed, except for one that came as a Debian package or a file. The answers stay in both cases. Its `.cache` is in there and survives restarts, unlike `~/.cache`.
 - **The tab History** in the properties. It belongs to [a later plan](FILE_HISTORY.md).
 
 ## If you change something

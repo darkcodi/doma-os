@@ -132,7 +132,29 @@ fn owners_files() {
          echo secret > .token",
     );
     // Once the folder is there, it is protected, and a shell of the owner can't write into it any more.
-    machine().succeed("echo key > /home/amber/.ssh/id; chown amber: /home/amber/.ssh/id");
+    machine()
+        .succeed("echo 'User protected' > /home/amber/.ssh/id; chown amber: /home/amber/.ssh/id");
+}
+
+/// Before exec, the new process is still the protected program that forked it, as when Firefox opens a tab.
+/// With -G, ssh only reads its settings. Only a shell that actually starts can make the Match succeed.
+fn protected_program_starts_a_helper() {
+    let (code, ssh) = PROBE.says("echo \"$PROBE_SSH\"");
+    assert_eq!(code, 0);
+    assert!(ssh.starts_with("/nix/store/") && ssh.ends_with("/bin/ssh"));
+    // Prove that the guard is enforcing the rule for this very executable.
+    let denied =
+        machine().wait_until_fails_within(as_owner("LC_ALL=C cat /home/amber/.ssh/id 2>&1"), SOON);
+    has(&denied, "Operation not permitted");
+    let outside = amber(format!(
+        "{} -G -T -F .ssh/id 127.0.0.1 | grep '^user '",
+        quote(&ssh)
+    ));
+    assert_eq!(outside.trim(), "user protected");
+    let inside = PROBE.says(
+        r#"printf '%s\n' 'Match exec "true"' '  User helper-started' | "$PROBE_SSH" -G -T -F /dev/stdin 127.0.0.1 | grep '^user '"#,
+    );
+    assert_eq!(inside, (0, "user helper-started".into()));
 }
 
 pub fn test() {
@@ -225,6 +247,9 @@ fn story() {
     // Nobody asks about its start any more.
     PROBE.is_open();
     stays_as_it_was_answered();
+
+    subtest("A protected program can start a helper in its room");
+    protected_program_starts_a_helper();
 }
 
 /// The yes for the picture and the no for the letter, without another question.

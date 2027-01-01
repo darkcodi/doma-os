@@ -22,6 +22,7 @@ pub enum Call {
     Submit = 132,
     PathOf = 147,
     ThisTask = 158,
+    TaskRegisters = 175,
     AsUnixSocket = 178,
 }
 
