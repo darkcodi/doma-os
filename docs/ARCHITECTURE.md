@@ -397,7 +397,7 @@ The [release tools](DEVELOPMENT.md#finished-programs) check the Linux executable
 
 ### App archives
 
-Each archive in `programs`, `programs-2` and later entries on GitHub contains one file. For example, `doma-calculator-<sha256>.tar.zst` contains `bin/doma-calculator`. The list gives the location and the size and SHA-256 of both download and executable. Unchanged files keep their earlier entries. Only changed programs need a new upload. A computer can skip versions and reuse what it already has.
+Each archive in the entry `programs` on GitHub contains one file. For example, `doma-calculator-<sha256>.tar.zst` contains `bin/doma-calculator`. The list gives the location and the size and SHA-256 of both download and executable. Unchanged files keep their earlier entries. Only changed programs need a new upload. A computer can skip versions and reuse what it already has.
 
 **Nix assembles the system on this computer.** It [checks each archive](SECURITY.md#finished-programs) and sets the Linux loader and library paths, including graphics libraries and PAM. The generators supply the catalog, sounds, pointers and startup pictures. The programs, data, service files and a copy of the list in `share/doma/archives.json` belong to that version. Earlier versions keep their own links for rollback. A missing or invalid file stops the update. There is no compilation fallback.
 

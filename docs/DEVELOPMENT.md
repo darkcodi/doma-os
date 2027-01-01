@@ -250,7 +250,7 @@ doma-build-server history
 tools="$CARGO_TARGET_DIR/debug"
 ```
 
-For a release, set `version` to the intended number without `v`. On `main`, keep the version in the current list, or use the workspace version for the first list. Set `bucket` to the [permanent entry](#uploading-the-programs) for new files. Save the previous list outside the checkout. Keep the directory and variable values with the candidate until publication.
+For a release, set `version` to the intended number without `v`. On `main`, keep the version in the current list, or use the workspace version for the first list. `bucket` is always [`programs`](#uploading-the-programs). Save the previous list outside the checkout. Keep the directory and variable values with the candidate until publication.
 
 ```sh
 source_sha=$(git rev-parse HEAD)
@@ -258,7 +258,7 @@ source_sha=$(git rev-parse HEAD)
 work=$(mktemp -d)
 out="$work/upload"
 previous=-
-bucket=${bucket:-programs}
+bucket=programs
 efi=-
 if [[ -f nix/archives.json ]]; then
   previous="$work/previous.json"
@@ -295,18 +295,14 @@ Run the [offline assembly check](TESTING.md#testing-an-app-archive) with all ref
 
 Publish the programs before pushing a changed `main`. For a release candidate, wait for [the owner's request and the required checks](#publishing-a-release). Use `gh` authenticated to the official repository. The commands below are for the recorded commit and files. `programs` is the only entry of this kind on the releases page. The two package caches from before, `programs-releases` and `programs-main`, go once 0.3.0 is out.
 
-New archives start in `programs`. If the additions would bring that entry above 1,000 assets, choose `programs-2`, then `programs-3` and so on **during preparation**. If this requires changing a pin, prepare and check the new commit again. Leave earlier files in their original entries.
+**All archives go into `programs`, and there is never a second entry.** The [owner decided that](DECISIONS.md#the-product). GitHub allows 1,000 files in it, and `deliver` stops before that. Then files of older versions go:
 
-**Only on first use of an entry**, confirm the tag and release are absent, including drafts. An access error or a failed request is no evidence of absence. When publication is authorized, create the permanent entry against the already published branch. This creates a separate tag for downloads. It never marks that entry as the newest Doma release.
+- **These stay:** every archive in the list of the latest release, in every list of `main` since then, and in the new list. Look at the lists of all branches and worktrees, because another agent may be about to push.
+- **The others go** with `gh api -X DELETE repos/darkcodi/doma-os/releases/assets/ID`, one after the other. Save their names first. Afterwards, check that none is missing for the lists that stay, also with `nix/programs.sh --check --commit` and the tag of the latest release.
 
-```sh
-[[ $bucket =~ ^programs(-([2-9]|[1-9][0-9]+))?$ ]]
-gh release create "$bucket" --repo github.com/darkcodi/doma-os --target main \
-  --prerelease --latest=false --title "Finished programs of Doma ($bucket)" \
-  --notes "Doma Update downloads these files automatically. For installation, use the latest Doma release."
-```
+A computer keeps the older versions that it has. It can't get others any more.
 
-**For every upload**, first list the missing files. After checking that plan, add only missing files and verify every referenced archive again. The tools check the exact source, previous pin and staged files. A missing retained file, an incomplete upload, a duplicate name or a different size or SHA-256 stops publication. Repeating a successful upload adds nothing. Never replace or delete an earlier file.
+**For every upload**, first list the missing files. After checking that plan, add only missing files and verify every referenced archive again. The tools check the exact source, previous pin and staged files. A missing retained file, an incomplete upload, a duplicate name or a different size or SHA-256 stops publication. Repeating a successful upload adds nothing. Never replace a file, and delete only as described above.
 
 ```sh
 set -euo pipefail
