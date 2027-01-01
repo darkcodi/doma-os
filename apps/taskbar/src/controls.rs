@@ -17,12 +17,17 @@ pub struct NumberedIcon {
 }
 
 impl NumberedIcon {
-    pub fn view(self, cx: &ViewCx) -> (View, f32) {
+    pub(crate) fn width(digits: usize, cx: &ViewCx) -> f32 {
         let sizes = &cx.look().size.taskbar;
         // Allow half a line per digit, with round ends even for a single digit.
         let line = cx.look().text(Type::Unread).line;
-        let badge = (self.number.len() as f32 * line / 2.0 + 2.0 * sizes.badge_padding).max(line);
-        let width = cx.look().size.icon_small + badge + sizes.tray_gap / 2.0;
+        let badge = (digits as f32 * line / 2.0 + 2.0 * sizes.badge_padding).max(line);
+        cx.look().size.icon_small + badge + sizes.tray_gap / 2.0
+    }
+
+    pub fn view(self, cx: &ViewCx) -> (View, f32) {
+        let sizes = &cx.look().size.taskbar;
+        let width = Self::width(self.number.len(), cx);
         let drawing = View::of("", Role::None, self)
             .size(width, sizes.button)
             .rigid();
@@ -170,6 +175,8 @@ pub struct Knob {
     pub middle: bool,
     /// Tells the app about the right button. Otherwise that one opens the menu.
     pub right: bool,
+    /// Behind the tray arrow, the arrow keys move from one sign to another.
+    pub behind_arrow: bool,
     pub pin: Option<Pin>,
     /// Shows that it has the keyboard, however it got it. Usually only `Tab` makes that visible.
     pub by_key: bool,
@@ -309,6 +316,14 @@ impl Control for Knob {
             }
             (Input::MenuClosed, _) => {
                 cx.tell(What::Custom(json!(CLOSED)));
+                true
+            }
+            (Input::Key(press), _)
+                if self.behind_arrow
+                    && press.mods.is_none()
+                    && matches!(press.key, Key::Left | Key::Right | Key::Up | Key::Down) =>
+            {
+                cx.tell(What::Key(press.clone()));
                 true
             }
             (Input::Key(press), Some(above)) if press.uses() => {

@@ -11,7 +11,7 @@ use crate::model::programs::Named;
 use crate::model::tray::{DARKEST, Key as Pressed, Picture as ItemPicture, Shows, Wish};
 use crate::model::{Act, How, ItemUse, News, Order, Reply, Sent, Taskbar};
 use crate::pictures::{self, Pictures};
-use crate::view::{Shown, place_of};
+use crate::view::{ARROW, Shown, behind_arrow, place_of};
 use doma_desktop::ToProgram;
 use doma_profile::Projection;
 use doma_toolkit::*;
@@ -235,6 +235,14 @@ impl Bar {
         let lit = |bar: &Bar| bar.model.system().keyboard_light;
         let light = lit(self);
         let sent = self.model.hear(news);
+        if self
+            .popup
+            .as_ref()
+            .is_some_and(|popup| popup.menu == Which::Tray)
+            && behind_arrow(&self.model).next().is_none()
+        {
+            self.close_popup(cx);
+        }
         if light.is_some() && lit(self).is_some() && light != lit(self) {
             self.show_level(Shows::Light, cx);
         }
@@ -513,6 +521,9 @@ impl Bar {
         let Some(popup) = &self.popup else {
             return Vec::new();
         };
+        if popup.menu == Which::Tray {
+            return behind_arrow(&self.model).collect();
+        }
         let entries = self.model.menu(&popup.menu).into_iter();
         entries
             .filter(|entry| entry.act.is_some() && entry.enabled)
@@ -554,7 +565,7 @@ impl Bar {
     }
 
     /// Something happened in the open popup.
-    fn popup_event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+    fn popup_event(&mut self, mut event: Event, cx: &mut Cx<Msg>) {
         let Some(popup) = &mut self.popup else {
             return;
         };
@@ -564,6 +575,25 @@ impl Bar {
                 self.close_popup(cx);
             }
             What::Cancel => self.close_popup(cx),
+            _ if popup.menu == Which::Tray => {
+                if let What::Key(press) = &event.what
+                    && press.mods.is_none()
+                    && matches!(press.key, Key::Left | Key::Right | Key::Up | Key::Down)
+                {
+                    popup.hot = Some(event.id);
+                    self.step(matches!(press.key, Key::Right | Key::Down), cx);
+                    return;
+                }
+                // Menus belong to the icon in the popup. Opening a window or a panel
+                // closes the popup and goes through the bar on the same display.
+                if event.what == What::Activate
+                    || matches!(&event.what, What::Custom(what) if what.as_str() == Some(SECONDARY))
+                {
+                    event.window = popup.parent.clone();
+                    self.close_popup(cx);
+                }
+                self.bar_event(event, cx);
+            }
             What::Hover(true) => {
                 cx.focus(popup.key(), event.id.as_str());
                 popup.hot = Some(event.id);
@@ -697,6 +727,7 @@ impl Bar {
                 }
             }
             What::Activate => match id {
+                ARROW => self.toggle_popup(&event.window, id, Which::Tray, cx),
                 "taskbar.clock" => {
                     self.toggle_popup(&event.window, id, Which::Clock(Default::default()), cx)
                 }
@@ -769,8 +800,14 @@ impl Bar {
             }
             What::Custom(what) => match (self.model.menu_of(id), what.as_str()) {
                 (Some(menu), Some(OPENS)) => {
-                    // One at a time.
-                    self.close_popup(cx);
+                    // Keep the popup that owns this menu until the owner chooses a line.
+                    if self
+                        .popup
+                        .as_ref()
+                        .is_some_and(|popup| popup.key() != event.window)
+                    {
+                        self.close_popup(cx);
+                    }
                     self.balloon = None;
                     let sent = self.model.opened(&menu);
                     self.send(sent, cx);
@@ -874,7 +911,8 @@ impl App for Bar {
         }
         if let Some(popup) = &self.popup {
             let anchor = match popup.menu {
-                Which::Clock(_)
+                Which::Tray
+                | Which::Clock(_)
                 | Which::Volume
                 | Which::Night
                 | Which::Layout
@@ -982,7 +1020,11 @@ impl App for Bar {
                 .map(|(_, at)| *at),
             pictures: &self.pictures,
             items: &items,
-            open: self.popup.as_ref().map(|popup| popup.anchor.as_str()),
+            open: self
+                .popup
+                .as_ref()
+                .filter(|popup| popup.parent == window || popup.key() == window)
+                .map(|popup| popup.anchor.as_str()),
             hot: self.popup.as_ref().and_then(|popup| popup.hot.as_deref()),
             lit: self.blinks.is_multiple_of(2),
             place: (window == BAR).then_some(&self.place),

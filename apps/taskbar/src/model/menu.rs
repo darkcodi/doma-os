@@ -14,6 +14,8 @@ use doma_platform::network::signal_words;
 pub enum Menu {
     /// The Start menu: all apps, and the way out.
     Start,
+    /// The tray signs behind the arrow. Each has its own control instead of a menu line.
+    Tray,
     /// The windows whose buttons don't fit on the bar any more. The first so many do.
     More(usize),
     Pin(String),
@@ -223,6 +225,7 @@ impl Taskbar {
     pub fn menu(&self, menu: &Menu) -> Vec<Entry> {
         match menu {
             Menu::Start => self.start(),
+            Menu::Tray => Vec::new(),
             Menu::Wifi => self.wifi(&self.shown_networks()),
             Menu::Tailscale => self.tailscale(),
             Menu::Printer => self.printer(),

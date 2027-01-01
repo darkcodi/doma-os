@@ -1000,6 +1000,233 @@ fn telegram_keeps_the_plane_level_and_every_digit_visible() {
     );
 }
 #[test]
+fn the_clock_and_notification_shortcut_work_with_every_icon_hidden() {
+    let mut desk = laptop();
+    desk.hear(News::Sharing(vec![doma_bus::types::Shared {
+        id: "/a".into(),
+        app: "Firefox".into(),
+        sees: vec!["Notes".into()],
+    }]));
+    desk.hear(News::Builds(Some(builds(0))));
+    let signs = [
+        "tray.sharing",
+        "taskbar.changes",
+        "tray.builds",
+        "tray.awake",
+        "tray.wifi",
+        "tray.bluetooth",
+        "tray.volume",
+        "tray.night-light",
+        "tray.battery",
+        "taskbar.missed",
+    ];
+    let hidden = signs.into_iter().chain(["app.signal", "app.nextcloud"]);
+    desk.hear(News::TrayIcons(
+        hidden.map(|key| (key.into(), Place::Hidden)).collect(),
+    ));
+    for id in signs
+        .into_iter()
+        .chain(["tray.item.signal", "tray.item.nextcloud", "tray.arrow"])
+    {
+        assert!(!desk.app.has(id), "{id}");
+    }
+    assert!(desk.app.has("taskbar.clock"));
+    desk.save("tray-clock-only");
+    desk.hear(News::Key(Key::Missed));
+    assert!(desk.app.has("taskbar.missed.5"));
+    desk.app.press("Escape");
+    desk.app.click("taskbar.clock");
+    assert!(desk.app.has("taskbar.today"));
+    desk.app.press("Escape");
+    desk.hear(News::TrayIcons(Default::default()));
+    for id in signs
+        .into_iter()
+        .chain(["tray.item.signal", "tray.item.nextcloud"])
+    {
+        assert!(desk.app.has(id), "{id}");
+    }
+    assert_eq!(desk.app.node("taskbar.missed").value.as_deref(), Some("2"));
+}
+
+#[test]
+fn menus_and_panels_behind_the_arrow_stay_on_the_same_display() {
+    let mut desk = with_displays(&LAPTOP, Some(Projection::Extend));
+    let second = "taskbar@Dell 1";
+    let moved = ["tray.awake", "tray.wifi", "tray.volume"];
+    desk.hear(News::TrayIcons(
+        moved.map(|id| (id.into(), Place::Arrow)).into(),
+    ));
+    for bar in ["taskbar", second] {
+        desk.app.activate_window(bar);
+        assert!(desk.app.has("tray.arrow"));
+        for id in moved {
+            assert!(!desk.app.has(id));
+        }
+    }
+    desk.app.click("tray.arrow");
+    assert_eq!(
+        desk.app.parent_of("tray.arrow.menu").as_deref(),
+        Some(second)
+    );
+    assert_eq!(focused(&desk.app.tree()), ["tray.awake"]);
+    desk.save("tray-arrow");
+    desk.app.press("Right");
+    assert_eq!(focused(&desk.app.tree()), ["tray.wifi"]);
+    desk.app.press("Return");
+    assert!(!desk.app.open_menu().is_empty());
+    desk.app.press("Escape");
+    assert!(desk.app.has("tray.awake"));
+    desk.app.press("Tab");
+    assert_eq!(focused(&desk.app.tree()), ["tray.volume"]);
+    desk.app.press("Return");
+    assert_eq!(
+        desk.app.parent_of("tray.volume.menu").as_deref(),
+        Some(second)
+    );
+    assert!(desk.app.has("tray.volume.level"));
+    desk.app.press("Escape");
+    desk.app.activate_window(second);
+    desk.app.click("tray.arrow");
+    desk.app.click("tray.awake");
+    assert!(!desk.app.open_menu().is_empty());
+    desk.app.press("Escape");
+    desk.app.press("Escape");
+    assert_eq!(desk.app.windows().len(), 2);
+}
+
+#[test]
+fn tray_apps_behind_the_arrow_keep_their_menus_clicks_and_wheel() {
+    let mut desk = laptop();
+    desk.hear(News::TrayIcons(
+        [
+            ("app.signal".into(), Place::Arrow),
+            ("app.nextcloud".into(), Place::Hidden),
+        ]
+        .into(),
+    ));
+    let id = "tray.item.signal";
+    assert!(!desk.app.has(id));
+    desk.app.click("tray.arrow");
+    assert!(!desk.app.has("tray.item.nextcloud"));
+    desk.app.scroll(id, 60.0);
+    desk.app.right_click(id);
+    assert_eq!(
+        desk.orders(),
+        [
+            Order::Item(":1.5/a".into(), ItemUse::Scroll(60)),
+            Order::Item(":1.5/a".into(), ItemUse::MenuOpens),
+        ]
+    );
+    desk.app.click("tray.entry.7");
+    assert_eq!(
+        desk.orders(),
+        [Order::Item(":1.5/a".into(), ItemUse::Choose(7))]
+    );
+    assert_eq!(desk.app.windows().len(), 1);
+    desk.app.click("tray.arrow");
+    desk.app.click_with(id, MouseButton::Middle, Mods::NONE);
+    assert_eq!(
+        desk.orders(),
+        [Order::Item(":1.5/a".into(), ItemUse::Secondary)]
+    );
+    desk.app.click("tray.arrow");
+    desk.app.click(id);
+    assert_eq!(
+        desk.orders(),
+        [Order::Item(
+            ":1.5/a".into(),
+            ItemUse::Activate("a-token".into())
+        )]
+    );
+    desk.app.click("tray.arrow");
+    desk.app.close("tray.arrow.menu");
+    desk.app.click("tray.arrow");
+    assert_eq!(desk.app.windows().len(), 1, "the release cannot reopen it");
+    desk.app.click("tray.arrow");
+    desk.hear(News::Items(Vec::new()));
+    assert_eq!(desk.app.windows().len(), 1);
+    assert!(!desk.app.has("tray.arrow"));
+}
+
+#[test]
+fn the_arrow_follows_live_counts_and_only_signs_in_use() {
+    let mut desk = Desk::new();
+    desk.hear(News::TrayIcons(
+        [
+            ("tray.builds".into(), Place::Arrow),
+            ("app.telegramdesktop".into(), Place::Arrow),
+        ]
+        .into(),
+    ));
+    assert!(!desk.app.has("tray.arrow"));
+    desk.hear(News::Builds(Some(builds(0))));
+    desk.app.click("tray.arrow");
+    let idle = desk.app.node("tray.builds").bounds;
+    let mut telegram = item(":1.5/a", "telegramdesktop", [0; 4], false);
+    telegram.hint = "Telegram Desktop (153)".into();
+    let id = "tray.item.telegramdesktop";
+    desk.hear(News::Items(vec![telegram]));
+    desk.hear(News::Builds(Some(builds(153))));
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        desk.app.set_scale(scale);
+        let busy = desk.app.node("tray.builds").bounds;
+        assert!(busy.width > idle.width);
+        let app = desk.app.node(id).bounds;
+        assert_eq!(busy.width, app.width);
+        assert!(app.x + app.width <= busy.x, "{scale} {app:?} {busy:?}");
+        assert!(busy.x + busy.width <= f64::from(desk.app.size_of("tray.arrow.menu").0));
+    }
+    desk.save("tray-arrow-counts");
+    desk.hear(News::Builds(None));
+    assert!(desk.app.has(id));
+    let mut passive = item(":1.5/a", "telegramdesktop", [0; 4], false);
+    passive.status = ItemStatus::Passive;
+    desk.hear(News::Items(vec![passive]));
+    assert!(!desk.app.has("tray.arrow"));
+    assert!(desk.app.has("taskbar.clock"));
+}
+
+#[test]
+fn many_icons_wrap_behind_the_arrow_and_the_last_has_its_menu() {
+    let mut desk = Desk::new();
+    let mut icons = Vec::new();
+    let mut places = std::collections::BTreeMap::new();
+    for index in 0..40 {
+        let id = format!("test{index}");
+        let mut app = item(&format!(":1.{index}/a"), &id, [40, 90, 200, 255], true);
+        app.menu = (1..=32)
+            .map(|id| ItemEntry {
+                id,
+                enabled: true,
+                text: format!("Entry {id}"),
+                ..ItemEntry::default()
+            })
+            .collect();
+        places.insert(app.preference.clone(), Place::Arrow);
+        icons.push(app);
+    }
+    desk.hear(News::Items(icons));
+    desk.hear(News::TrayIcons(places));
+    desk.app.click("tray.arrow");
+    let first = desk.app.node("tray.item.test0").bounds;
+    let last = desk.app.node("tray.item.test39").bounds;
+    let (width, height) = desk.app.size_of("tray.arrow.menu");
+    assert!(last.y >= first.y + first.height);
+    assert!(last.x + last.width <= f64::from(width));
+    assert!(last.y + last.height <= f64::from(height));
+    desk.app.click("tray.item.test39");
+    assert_eq!(desk.app.open_menu().len(), 32);
+    desk.app.click("tray.entry.32");
+    assert_eq!(
+        desk.orders(),
+        [
+            Order::Item(":1.39/a".into(), ItemUse::MenuOpens),
+            Order::Item(":1.39/a".into(), ItemUse::Choose(32)),
+        ]
+    );
+}
+
+#[test]
 fn icons_of_other_apps_are_used_and_show_their_menu() {
     let mut desk = laptop();
     desk.app.click("tray.item.signal");

@@ -10,7 +10,9 @@ use crate::model::clock::{Month, WEEKDAYS};
 use crate::model::menu::{Entry, Kind as Sort, Menu as Which, folder_name};
 use crate::model::programs::{Named, Naming};
 use crate::model::project::{Choosing, Staying};
-use crate::model::tray::{Item, ItemStatus, Opens, Picture as ItemPicture, Shows, Sign};
+use crate::model::tray::{
+    Item, ItemStatus, Opens, Picture as ItemPicture, Place as Where, Shows, Sign,
+};
 use crate::model::windows::WindowRow;
 use crate::model::{How, Leaving, Question, Risk, Taskbar};
 use crate::pictures::Pictures;
@@ -25,6 +27,58 @@ const ABOVE: f32 = 4.0;
 const LEAST: f32 = 34.0;
 /// How wide the clock is: room for `30 Sep` and a little around it, so that nothing moves when the day is another one.
 const CLOCK: f32 = 52.0;
+pub(crate) const ARROW: &str = "tray.arrow";
+
+enum TrayButton<'a> {
+    Sign(Sign),
+    App(String, &'a Item),
+}
+
+impl TrayButton<'_> {
+    /// Center the popup on the arrow without drawing a second copy of the icons on every bar.
+    fn width(&self, cx: &ViewCx) -> f32 {
+        let digits = match self {
+            Self::Sign(sign) => sign.number.as_ref().map(String::len),
+            Self::App(_, item) => item.telegram_unread().map(|count| count.to_string().len()),
+        };
+        digits.map_or(cx.look().size.taskbar.tray_step, |n| {
+            NumberedIcon::width(n, cx)
+        })
+    }
+}
+
+fn arrow_width(steps: &[f32], cx: &ViewCx) -> f32 {
+    let sizes = &cx.look().size.taskbar;
+    // The toolkit rounds each part separately. Rounding only the total can push a badge onto a new row.
+    let gap = cx.px(sizes.tray_padding - sizes.tray_gap / 2.0);
+    let icons = steps.iter().map(|step| cx.px(*step) + gap).sum::<i32>() - gap;
+    let pixels = icons + 2 * cx.px(sizes.panel_padding);
+    (pixels as f32 / cx.scale()).ceil().min(sizes.panel_width)
+}
+
+/// Keep the same order, IDs and controls wherever a sign appears.
+fn buttons(model: &Taskbar) -> impl Iterator<Item = (Where, TrayButton<'_>)> {
+    let sign = |sign| (model.sign_place(&sign), TrayButton::Sign(sign));
+    let apps = model
+        .items()
+        .into_iter()
+        .map(|(id, item)| (model.item_place(item), TrayButton::App(id, item)));
+    model
+        .sharing()
+        .into_iter()
+        .map(sign)
+        .chain(apps)
+        .chain(model.signs().into_iter().map(sign))
+}
+
+pub(crate) fn behind_arrow(model: &Taskbar) -> impl Iterator<Item = String> {
+    buttons(model).filter_map(|(place, button)| {
+        (place == Where::Arrow).then(|| match button {
+            TrayButton::Sign(sign) => sign.id.to_owned(),
+            TrayButton::App(id, _) => id,
+        })
+    })
+}
 
 /// Balloons point here beside the clock. A count widens the bell's button to the left.
 pub const SIGN: f32 = 66.0;
@@ -283,36 +337,70 @@ impl Shown<'_> {
         let day = crate::model::clock::day(self.model.now());
         let both = column([text(time.as_str()), text(day)].map(|line| line.text(Type::Label)))
             .align(Align::Center);
-        let clock = knob(
-            row([both, popup_place("taskbar.clock")]).justify(Justify::Center),
-            Knob::default(),
-        )
-        .width(CLOCK)
-        .height(sizes.button)
-        .rigid()
-        .id("taskbar.clock")
-        .role(Kit::Button)
-        .name(time)
-        .tooltip(crate::model::clock::date(self.model.now()))
-        .expanded(self.open == Some("taskbar.clock"))
-        // For the other mouse button. A click opens the month.
-        .with_menu();
-        // The sign that somebody is watching comes before all others.
+        let mut clock_parts = vec![both, popup_place("taskbar.clock")];
+        let mut arrow_parts = Vec::new();
         let mut parts = Vec::new();
         let mut width = beside + CLOCK;
-        let mut add = |(view, step)| {
-            width += step;
-            parts.push(view);
-        };
-        if let Some(sharing) = self.model.sharing() {
-            add(self.sign(&sharing, cx));
+        let mut behind = Vec::new();
+        for (place, button) in buttons(self.model) {
+            if place != Where::Tray
+                && let TrayButton::Sign(sign) = &button
+            {
+                // A panel opened from the other row replaces it above the arrow. A keyboard
+                // shortcut can still open Notification Center with the bell hidden.
+                let parent = if place == Where::Arrow {
+                    &mut arrow_parts
+                } else {
+                    &mut clock_parts
+                };
+                if matches!(sign.opens, Opens::Slider | Opens::Panel) {
+                    parent.push(popup_place(sign.id));
+                }
+                if sign.id == "taskbar.changes" {
+                    parent.extend(self.balloon_place(cx));
+                }
+            }
+            match place {
+                Where::Tray => {
+                    let (view, step) = self.tray_button(button, false, cx);
+                    width += step;
+                    parts.push(view);
+                }
+                Where::Arrow => behind.push(button.width(cx)),
+                Where::Hidden => {}
+            }
         }
-        for (id, item) in self.model.items() {
-            add(self.item(id, item, cx));
+        if !behind.is_empty() {
+            let open = self.open == Some(ARROW);
+            let offset = (sizes.tray_step - arrow_width(&behind, cx)) / 2.0;
+            arrow_parts.push(popup_place(ARROW).pinned(offset, -ABOVE, 0.0, -2.0));
+            let face = row([icon("arrow-up", cx.look().size.icon_small)])
+                .justify(Justify::Center)
+                .size(sizes.tray_step, sizes.button - sizes.panel_padding)
+                .surface(if open { Part::Held } else { Part::Quick });
+            arrow_parts.push(face);
+            let arrow = knob(row(arrow_parts), Knob::default())
+                .size(sizes.tray_step, sizes.button)
+                .rigid()
+                .id(ARROW)
+                .role(Kit::Button)
+                .name("More tray icons")
+                .tooltip("More tray icons")
+                .expanded(open);
+            width += sizes.tray_step;
+            parts.insert(0, arrow);
         }
-        for sign in self.model.signs() {
-            add(self.sign(&sign, cx));
-        }
+        let clock = knob(row(clock_parts).justify(Justify::Center), Knob::default())
+            .width(CLOCK)
+            .height(sizes.button)
+            .rigid()
+            .id("taskbar.clock")
+            .role(Kit::Button)
+            .name(time)
+            .tooltip(crate::model::clock::date(self.model.now()))
+            .expanded(self.open == Some("taskbar.clock"))
+            // For the other mouse button. A click opens the month.
+            .with_menu();
         parts.push(clock);
         let tray = row(parts)
             .height(sizes.button)
@@ -322,7 +410,19 @@ impl Shown<'_> {
         (tray, width)
     }
 
-    fn sign(&self, sign: &Sign, cx: &ViewCx) -> (View, f32) {
+    fn tray_button(&self, button: TrayButton, behind_arrow: bool, cx: &ViewCx) -> (View, f32) {
+        match button {
+            TrayButton::Sign(sign) => self.sign(&sign, behind_arrow, cx),
+            TrayButton::App(id, item) => self.item(id, item, behind_arrow, cx),
+        }
+    }
+
+    fn balloon_place(&self, cx: &ViewCx) -> Option<View> {
+        let place = self.place?.within(cx.window_size().0);
+        Some(View::of("", Role::None, place).pinned(0.0, 0.0, 0.0, 0.0))
+    }
+
+    fn sign(&self, sign: &Sign, behind_arrow: bool, cx: &ViewCx) -> (View, f32) {
         let sizes = &cx.look().size.taskbar;
         let (drawing, width) = match (sign.id, &sign.number) {
             (_, Some(number)) => NumberedIcon {
@@ -349,17 +449,15 @@ impl Shown<'_> {
             let bar = View::of("", Role::None, Progress(percent));
             parts.push(bar.pinned(2.0, Len::Auto, 2.0, 2.0).height(5.0));
         }
-        if sign.id == "taskbar.changes"
-            && let Some(place) = self.place
-        {
-            let place = place.within(cx.window_size().0);
-            parts.push(View::of("", Role::None, place).pinned(0.0, 0.0, 0.0, 0.0));
+        if sign.id == "taskbar.changes" && !behind_arrow {
+            parts.extend(self.balloon_place(cx));
         }
         let is_menu = sign.opens == Opens::Menu;
-        if matches!(sign.opens, Opens::Slider | Opens::Panel) {
+        if !behind_arrow && matches!(sign.opens, Opens::Slider | Opens::Panel) {
             parts.push(popup_place(sign.id));
         }
         let opens = Knob {
+            behind_arrow,
             menu: is_menu.then_some(ABOVE),
             wheel: sign.opens == Opens::Slider,
             ..Knob::default()
@@ -380,7 +478,7 @@ impl Shown<'_> {
         (view, width)
     }
 
-    fn item(&self, id: String, item: &Item, cx: &ViewCx) -> (View, f32) {
+    fn item(&self, id: String, item: &Item, behind_arrow: bool, cx: &ViewCx) -> (View, f32) {
         let sizes = &cx.look().size.taskbar;
         let small = cx.look().size.icon_small;
         let (drawing, step) = if let Some(count) = item.telegram_unread() {
@@ -407,6 +505,7 @@ impl Shown<'_> {
         let mut view = knob(
             row([drawing]).justify(Justify::Center),
             Knob {
+                behind_arrow,
                 menu: item.only_menu.then_some(ABOVE),
                 wheel: true,
                 middle: true,
@@ -450,6 +549,9 @@ impl Shown<'_> {
 
     /// What opens above the clock, a sign with a slider or the missed notifications.
     pub fn popup(&self, entries: &[Entry], cx: &ViewCx) -> View {
+        if self.open == Some(ARROW) {
+            return self.more_icons(cx);
+        }
         if self.open == Some("taskbar.missed") {
             return self.notifications(entries, cx);
         }
@@ -462,6 +564,26 @@ impl Shown<'_> {
             .role(Kit::Menu)
             .surface(Part::Menu)
             .padding(sizes.padding)
+    }
+
+    fn more_icons(&self, cx: &ViewCx) -> View {
+        let sizes = &cx.look().size.taskbar;
+        let gap = sizes.tray_padding - sizes.tray_gap / 2.0;
+        let (icons, steps): (Vec<_>, Vec<_>) = buttons(self.model)
+            .filter(|(place, _)| *place == Where::Arrow)
+            .map(|(_, button)| self.tray_button(button, true, cx))
+            .unzip();
+        let rows = row(icons).wrap().gap(gap);
+        let room = cx.display_size().1 - sizes.height - sizes.panel_overhead;
+        let list = scroll("tray.arrow.icons", rows)
+            .height(Len::Auto)
+            .bar_when_needed()
+            .max_height(room.clamp(sizes.panel_min, sizes.panel_max));
+        column([list])
+            .width(arrow_width(&steps, cx))
+            .paddings(0.0, sizes.panel_padding, 0.0, sizes.panel_padding)
+            .surface(Part::Menu)
+            .role(Kit::Menu)
     }
 
     fn builds(&self, open: &Entry, cx: &ViewCx) -> View {
