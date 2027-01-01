@@ -516,6 +516,19 @@ fn laptop() -> Desk {
     desk
 }
 
+fn builds(count: u32) -> Vec<Build> {
+    (0..count)
+        .map(|i| Build {
+            id: i.to_string(),
+            project: "doma-os".into(),
+            command: "cargo build".into(),
+            stage: if i < 2 { "Building" } else { "Queued" }.into(),
+            progress: None,
+            queued: i >= 2,
+        })
+        .collect()
+}
+
 #[test]
 fn the_hammer_counts_running_and_queued_jobs() {
     use doma_look::{Look, Paint};
@@ -523,17 +536,7 @@ fn the_hammer_counts_running_and_queued_jobs() {
     let red = Look::built_in().color(Paint::Unread).to_array();
     let mut previous = Vec::new();
     for count in [0, 1, 3, 2, 1, 0, 99, 100, 101] {
-        let jobs = (0..count)
-            .map(|i| Build {
-                id: i.to_string(),
-                project: "doma-os".into(),
-                command: "cargo build".into(),
-                stage: if i < 2 { "Building" } else { "Queued" }.into(),
-                progress: None,
-                queued: i >= 2,
-            })
-            .collect();
-        desk.hear(News::Builds(Some(jobs)));
+        desk.hear(News::Builds(Some(builds(count))));
         if count == 3 {
             assert_eq!(
                 desk.app.node("tray.builds").value.as_deref(),
@@ -556,8 +559,7 @@ fn the_hammer_counts_running_and_queued_jobs() {
             }
         }
         assert_eq!(badge.contains(&true), count > 0, "{count} jobs");
-        // The hammer still says 99+ from the hundredth job on.
-        assert_eq!(badge == previous, count == 101, "{count} jobs");
+        assert_ne!(badge, previous, "the count changes even beyond 99");
         previous = badge;
     }
     desk.hear(News::Builds(None));
@@ -2682,7 +2684,7 @@ fn full_taskbar_on_each_display_and_the_tray_opens_where_clicked() {
 }
 
 #[test]
-fn the_bell_stays_level_and_shows_the_same_count_as_telegram() {
+fn the_bell_and_hammer_stay_level_and_show_the_same_count_as_telegram() {
     let look = doma_look::Look::built_in();
     let mut desk = Desk::new();
     let mut telegram = item(":1.5/a", "telegramdesktop", [0; 4], false);
@@ -2691,13 +2693,14 @@ fn the_bell_stays_level_and_shows_the_same_count_as_telegram() {
         desk.app.set_scale(scale);
         let px = |n: f64| (n * f64::from(scale)).round() as u32;
         let mut empty = None;
-        for count in [0, 1, 19, 105] {
+        for count in [0, 1, 2, 19, 105] {
             telegram.hint = if count == 0 {
                 "Telegram Desktop".into()
             } else {
                 format!("Telegram Desktop ({count})")
             };
             desk.hear(News::Items(vec![telegram.clone()]));
+            desk.hear(News::Builds(Some(builds(count))));
             desk.hear(News::Missed(
                 (1..=count)
                     .map(|i| mail(i, "Message", "Hello", true))
@@ -2705,11 +2708,11 @@ fn the_bell_stays_level_and_shows_the_same_count_as_telegram() {
             ));
             let picture = desk.app.picture();
             let plane = desk.app.node("tray.item.telegramdesktop").bounds;
-            let bell = desk.app.node("taskbar.missed").bounds;
+            let signs = ["taskbar.missed", "tray.builds"].map(|id| desk.app.node(id).bounds);
             if count == 0 {
-                empty = Some(bell);
+                empty = Some(signs);
             } else if count == 1 {
-                assert_eq!(Some(bell), empty, "the first unread message moves no sign");
+                assert_eq!(Some(signs), empty, "the first count moves no sign");
             }
             let side = px(look.size.icon_small.into());
             let gap = px(look.size.taskbar.tray_gap.into());
@@ -2722,21 +2725,23 @@ fn the_bell_stays_level_and_shows_the_same_count_as_telegram() {
                     .filter(|&y| (gap..side).any(|x| picture.pixel(left + x, y) != background));
                 (ink.next().unwrap(), ink.next_back().unwrap())
             };
-            assert_eq!(
-                painted(px(plane.x)),
-                painted(px(bell.x)),
-                "{count} at {scale}"
-            );
-            // Beyond the two icons the badges and their digits must match, right up to the clock.
             let width = |area: Rect| px(area.x + area.width) - px(area.x);
-            assert!(width(bell).abs_diff(width(plane)) <= 1);
-            for x in side + gap..width(bell).min(width(plane)) {
-                for y in rows.clone() {
-                    assert_eq!(
-                        picture.pixel(px(plane.x) + x, y),
-                        picture.pixel(px(bell.x) + x, y),
-                        "{count} at {scale}"
-                    );
+            for sign in signs {
+                assert_eq!(
+                    painted(px(plane.x)),
+                    painted(px(sign.x)),
+                    "{count} at {scale}"
+                );
+                // Beyond the icons the badges and all their digits must match.
+                assert!(width(sign).abs_diff(width(plane)) <= 1);
+                for x in side + gap..width(sign).min(width(plane)) {
+                    for y in rows.clone() {
+                        assert_eq!(
+                            picture.pixel(px(plane.x) + x, y),
+                            picture.pixel(px(sign.x) + x, y),
+                            "{count} at {scale}"
+                        );
+                    }
                 }
             }
         }

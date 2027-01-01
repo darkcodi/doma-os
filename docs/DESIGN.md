@@ -1107,7 +1107,7 @@ The look starts at the same time as that for [known holes](#known-holes), and ev
 
 ### Build Monitor
 
-The steel hammer in the tray counts running and queued jobs together. It shows the number in red at the lower right, **99+** above 99 and no number when idle. Point at the hammer to see how many jobs are running and how many are waiting.
+The steel hammer stays in the tray whenever **Build server** is on. Its badge shows the full count of running and queued jobs together, even above 99. The badge is grey with a **0** when idle and red while there are jobs. Point at the hammer to see how many jobs are running and how many are waiting.
 
 ![The hammer counts three builds while the bell shows one unread notification](images/builds/hammer.png)
 
