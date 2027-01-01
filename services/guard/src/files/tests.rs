@@ -797,6 +797,8 @@ async fn waiting_for_gh_cant_allow_a_program() {
 async fn the_helper_waits_until_the_kernel_knows_this_build() {
     let tried = Tried::new(&[".local/share/doma/rooms/firefox/home"]).await;
     let files = &tried.files;
+    // Only this test may move the old protection into place and hide the profile.
+    let turn = files.turn.lock().await;
     let bin = "bin/doma-firefox-look";
     let package = tried
         .computer
@@ -821,8 +823,23 @@ async fn the_helper_waits_until_the_kernel_knows_this_build() {
     });
     assert!(tried.seen().allowed.iter().any(|(path, _)| path == &file));
     assert!(!ready(&file), "the old protection is still there");
-    let (_, news) = files.tell(Round::default());
-    assert!(news && ready(&file));
+    // A search for second names from startup can still be running. As in the helper, wait for
+    // the guard to report the handover, including another refresh when the search ends.
+    let mut news = files.wakes.registered.notified();
+    files.wakes.places.notify_one();
+    drop(turn);
+    let turn = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            news.await;
+            let turn = files.turn.lock().await;
+            news = files.wakes.registered.notified();
+            if ready(&file) {
+                return turn;
+            }
+        }
+    })
+    .await
+    .expect("the guard never reported that the new helper could open the profile");
     assert!(!ready(other), "the name doesn't count");
     // A file that has come back with the same name needs a new registration.
     locked(&files.side).told.say_again(doma_protected::Changed {
@@ -835,6 +852,7 @@ async fn the_helper_waits_until_the_kernel_knows_this_build() {
     tried.seen().fails_to_allow = None;
     files.tell(Round::default());
     assert!(ready(&file));
+    drop(turn);
     assert!(files.apply(&[step("open", "firefox")]).await);
     assert!(ready(other));
     assert!(
