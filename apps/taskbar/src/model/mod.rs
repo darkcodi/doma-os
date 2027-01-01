@@ -697,11 +697,12 @@ impl Taskbar {
         } else {
             "notifications"
         };
+        let count = new.to_string();
         Sign {
             hint: format!("Notification Center ({new} unread)"),
-            number: tray_number(new),
+            number: Some(count.clone()),
             opens: Opens::Panel,
-            ..Sign::new("taskbar.missed", icon, &name, new.to_string())
+            ..Sign::new("taskbar.missed", icon, &name, count)
         }
     }
 
