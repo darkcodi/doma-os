@@ -863,12 +863,12 @@ impl Outside for FakeDesktop {
         held.send_news();
     }
 
-    fn read_shelf(&mut self, _: &mut Cx<Msg>) {
+    fn read_shelf(&mut self, serial: u64, _: doma_debian::Sources, _: &mut Cx<Msg>) {
         let mut held = self.held();
         let shelf = match &held.shelf_trouble {
             Some(trouble) => Err(trouble.clone()),
             None => Ok(Arc::new(held.shelf.clone()) as Arc<dyn Shelf>),
         };
-        held.send(Msg::Shelf(shelf));
+        held.send(Msg::Shelf(serial, shelf));
     }
 }

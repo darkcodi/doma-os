@@ -1198,3 +1198,67 @@ fn an_app_from_a_file_is_among_the_installed_ones_and_goes_with_all_it_kept() {
     assert!(world.doma.downloads.is_empty());
     assert_eq!(world.app.count(), 0);
 }
+
+#[test]
+fn a_debian_app_can_be_installed_updated_and_removed_after_the_source_is_gone() {
+    const ID: &str = "download.debian.0123456789abcdef0123456789abcdef";
+    let mut world = World::new(FakeDoma::new());
+    world.shelf.apps.push(doma_software::shelf::App {
+        name: ID.into(),
+        title: "Sketch".into(),
+        summary: "Paint pictures".into(),
+        version: Some("2.0".into()),
+        repository: Some("Debian".into()),
+        ..Default::default()
+    });
+    world.app.read_shelf_again();
+    world.app.find("Sketch");
+    world.settle();
+    assert_eq!(world.app.row(0).unwrap().label, "Debian package");
+    assert!(
+        world
+            .app
+            .detail()
+            .unwrap()
+            .facts
+            .contains(&("From", "Debian".into()))
+    );
+    world.app.install();
+    world.settle();
+    assert!(
+        world
+            .doma
+            .asked
+            .contains(&Ask::InstallFromDebian(ID.into()))
+    );
+    assert_eq!(world.app.row(0).unwrap().label, "Installed");
+    assert!(world.app.detail().unwrap().install.is_none());
+    world.app.show_only_installed(true);
+    world.doma.downloads[0].version = "1.9".into();
+    world.app.told(Told::Changed);
+    world.settle();
+    let update = world.app.detail().unwrap();
+    assert!(update.facts.contains(&("Version", "1.9".into())));
+    assert!(update.facts.contains(&("Available", "2.0".into())));
+    assert!(
+        update
+            .install
+            .is_some_and(|button| button.enabled && !button.default)
+    );
+    world.app.install();
+    world.settle();
+    assert_eq!(world.doma.downloads.len(), 1);
+    assert!(world.app.detail().unwrap().install.is_none());
+    world.shelf.apps.pop();
+    world.app.read_shelf_again();
+    world.settle();
+    assert_eq!(world.app.count(), 1);
+    world.app.open();
+    world.settle();
+    assert!(world.doma.asked.contains(&Ask::Open(ID.into())));
+    world.app.remove();
+    world.app.confirm();
+    world.settle();
+    assert!(world.doma.asked.contains(&Ask::RemoveDownload(ID.into())));
+    assert!(world.doma.downloads.is_empty());
+}

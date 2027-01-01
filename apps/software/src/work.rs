@@ -325,6 +325,16 @@ impl Work {
 
     fn answered(&mut self, ask: Ask, reply: Result<Reply, Trouble>) -> Option<News> {
         match (ask, reply) {
+            // A list can be ready before the start request returns its job ID.
+            (ask @ Ask::ReadDebian(_), Ok(Reply::Job(mut job))) => {
+                if let Some(ended) = self.ended.get(&job.id) {
+                    *job = ended.clone();
+                }
+                return Some(News::Answer {
+                    ask,
+                    reply: Ok(Reply::Job(job)),
+                });
+            }
             (Ask::State, reply) => return self.looked(reply),
             (Ask::Apply(_) | Ask::Undo(_), Ok(reply)) => {
                 self.settle();

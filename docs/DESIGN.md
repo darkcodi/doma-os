@@ -709,6 +709,8 @@ Software offers everything in nixpkgs. It opens with a list of apps in the order
 
 **Apps from Flathub** come after those of nixpkgs, with *Flathub* beside the name. There are only those that nixpkgs doesn't have. While the list is fetched for the first search, the line above says *Reading the list of Flathub*. **Installed** also has the apps that you opened [from a file](APP_ISOLATION.md#from-a-file), with *A file* beside them.
 
+**Debian package** beside an app means Software can get it from Debian or from a publisher’s repository. **From** says which one. When you stop typing in **Everything**, Software checks the lists for that search. When a newer version is available, **Version** and **Available** show both versions. Close the app and choose **Install** to get the newer one. It keeps the app’s settings.
+
 **File > Settings…** opens **Software Settings**. Under **Debian packages**, **Find apps in repositories listed by Debian (extrepo)** is on to begin with. With it off, Software still looks in Debian itself and in the repositories you added. **Add…** opens **Add Repository**. Enter the address, suite, component, address of the signing key and SHA-256 of the key file from the publisher. **Add** puts the repository in the list. Select one and choose **Remove** to leave it out. **OK** in Software Settings saves both the list and the checkbox in [the profile](PROFILES.md#settings-in-domas-apps). **Cancel** discards both changes. Installed apps stay on the computer either way.
 
 **If an app can't be had,** Software and **Your changes** say why, such as *The download broke off. Nothing has changed, and what has arrived is kept.* All other apps come and stay as if nothing had happened.

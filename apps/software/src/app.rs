@@ -4,7 +4,7 @@ use crate::model::{Effect, Model};
 use crate::pictures::{Pictures, Source};
 use crate::service::{Ask, Services, Told};
 use crate::settings::{Done, Settings};
-use crate::shelf::{Both, Shelf};
+use crate::shelf::{Catalogs, Shelf};
 use crate::view;
 use doma_debian::Sources;
 use doma_toolkit::{
@@ -13,6 +13,7 @@ use doma_toolkit::{
 };
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 pub const APP: AppInfo = AppInfo {
     id: "software",
@@ -24,8 +25,11 @@ pub enum Msg {
     /// The services can be asked from now on.
     Connected(Box<Services>),
     Told(Told),
-    Shelf(Result<Arc<dyn Shelf>, String>),
+    Shelf(u64, Result<Arc<dyn Shelf>, String>),
+    /// The owner has stopped typing for a moment.
+    ReadDebian(u64),
     Found {
+        shelf: Arc<dyn Shelf>,
         words: String,
         places: Vec<u32>,
     },
@@ -42,7 +46,7 @@ pub trait Outside: 'static {
     fn connected(&mut self, services: Services);
     fn ask(&mut self, ask: Ask, cx: &mut Cx<Msg>);
     /// Opens the catalog.
-    fn read_shelf(&mut self, cx: &mut Cx<Msg>);
+    fn read_shelf(&mut self, serial: u64, sources: Sources, cx: &mut Cx<Msg>);
 }
 
 /// The real one.
@@ -74,13 +78,13 @@ impl Outside for Desktop {
         }
     }
 
-    fn read_shelf(&mut self, cx: &mut Cx<Msg>) {
-        cx.work(|| Msg::Shelf(open_shelf()));
+    fn read_shelf(&mut self, serial: u64, sources: Sources, cx: &mut Cx<Msg>) {
+        cx.work(move || Msg::Shelf(serial, open_shelf(&sources)));
     }
 }
 
 /// The catalog of the running Doma build, or the newer one that an update has brought.
-fn open_shelf() -> Result<Arc<dyn Shelf>, String> {
+fn open_shelf(sources: &Sources) -> Result<Arc<dyn Shelf>, String> {
     use doma_updates::Catalog;
     let catalog = match std::env::var_os("DOMA_CATALOG") {
         Some(file) => Catalog::open(&PathBuf::from(file)),
@@ -90,7 +94,12 @@ fn open_shelf() -> Result<Arc<dyn Shelf>, String> {
         .map(|catalog| {
             // Nobody has searched yet, or it is a broken one. A search gets it.
             let flathub = Catalog::open(&cache().join("flathub").join(doma_updates::catalog::FILE));
-            Arc::new(Both::new(catalog, flathub.ok())) as Arc<dyn Shelf>
+            let debian = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|home| home.is_absolute())
+                .map(|home| doma_debian::apps(&home, sources))
+                .unwrap_or_default();
+            Arc::new(Catalogs::new(catalog, flathub.ok()).with_debian(debian)) as Arc<dyn Shelf>
         })
         .map_err(|error| error.to_string())
 }
@@ -123,6 +132,9 @@ pub struct Software {
     choices: Choices,
     pub(crate) settings: Option<Settings>,
     shelf: Option<Arc<dyn Shelf>>,
+    shelf_read: u64,
+    debian_words: Option<String>,
+    debian_request: u64,
     outside: Box<dyn Outside>,
     pub(crate) pictures: Pictures,
     /// The selected app has to come into sight, but the catalog can be faster than the window.
@@ -146,6 +158,9 @@ impl Software {
             choices,
             settings: None,
             shelf: None,
+            shelf_read: 0,
+            debian_words: None,
+            debian_request: 0,
             outside: Box::new(outside),
             pictures: Pictures::new(cx.sender()),
             reveal: false,
@@ -157,16 +172,34 @@ impl Software {
 
     /// Does what the model wants now.
     fn carry_out(&mut self, cx: &mut Cx<Msg>) {
+        // Search locally on each keystroke. Only the final words decide which publishers
+        // to contact, and a new catalog arriving never starts the same request again.
+        let words = self.model.debian_words();
+        if self.debian_words != words {
+            self.debian_words = words;
+            self.debian_request += 1;
+            if self.debian_words.is_some() {
+                cx.after(
+                    Duration::from_millis(350),
+                    Msg::ReadDebian(self.debian_request),
+                );
+            }
+        }
         for effect in self.model.effects() {
             match effect {
                 Effect::Ask(ask) => self.outside.ask(ask, cx),
-                Effect::ReadShelf => self.outside.read_shelf(cx),
+                Effect::ReadShelf => {
+                    self.shelf_read += 1;
+                    self.outside
+                        .read_shelf(self.shelf_read, self.choices.sources.clone(), cx);
+                }
                 Effect::Search { words } => {
                     let Some(shelf) = self.shelf.clone() else {
                         continue;
                     };
                     cx.work(move || Msg::Found {
                         places: shelf.search(&words),
+                        shelf,
                         words,
                     });
                 }
@@ -265,6 +298,7 @@ impl App for Software {
             self.model.show_only_installed(choices.only_installed);
         }
         if self.choices.sources != choices.sources {
+            self.debian_words = None;
             self.model.read_shelf_again();
         }
         self.choices = choices;
@@ -292,6 +326,7 @@ impl App for Software {
                     {
                         self.choices.sources = settings.sources;
                         cx.preferences_changed();
+                        self.debian_words = None;
                         self.model.read_shelf_again();
                         self.carry_out(cx);
                     }
@@ -356,13 +391,36 @@ impl App for Software {
         match message {
             Msg::Connected(services) => self.outside.connected(*services),
             Msg::Told(told) => self.model.told(told),
-            Msg::Shelf(shelf) => {
-                self.shelf = shelf.as_ref().ok().cloned();
+            Msg::ReadDebian(serial) => {
+                if serial == self.debian_request {
+                    self.model.read_debian();
+                }
+            }
+            Msg::Shelf(serial, shelf) => {
+                if serial != self.shelf_read {
+                    return;
+                }
+                if let Ok(shelf) = &shelf {
+                    self.shelf = Some(shelf.clone());
+                }
                 self.model.shelf(shelf);
                 self.reveal = true;
                 self.reveal_selected(cx);
             }
-            Msg::Found { words, places } => {
+            Msg::Found {
+                shelf,
+                words,
+                places,
+            } => {
+                // A place is an index into one particular catalog. It can name another
+                // app after a refresh or after the owner disables a repository.
+                if !self
+                    .shelf
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &shelf))
+                {
+                    return;
+                }
                 self.model.found(&words, places);
                 self.reveal_selected(cx);
             }

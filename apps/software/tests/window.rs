@@ -570,3 +570,74 @@ fn software_settings_keep_the_extrepo_switch_and_custom_sources_independent() {
     window.click("sources.ok");
     assert_eq!(window.app.preferences(), json!({"only-installed":true}));
 }
+
+#[test]
+fn only_the_last_search_looks_for_debian_packages_and_sources_trigger_a_fresh_lookup() {
+    use std::time::Duration;
+    let mut window = Window::open(FakeDoma::new());
+    let wait = |window: &mut Window| {
+        window.app.pass(Duration::from_secs(1));
+        window.app.wait();
+    };
+    wait(&mut window);
+    window.app.type_text("sket");
+    window.app.wait();
+    window.app.type_text("ch");
+    assert_eq!(window.asked(&Ask::ReadDebian("sketch".into())), 0);
+    wait(&mut window);
+    wait(&mut window);
+    assert_eq!(window.asked(&Ask::ReadDebian("sket".into())), 0);
+    assert_eq!(window.asked(&Ask::ReadDebian("sketch".into())), 1);
+    window
+        .app
+        .set_preferences(serde_json::json!({"extrepo":false}));
+    wait(&mut window);
+    assert_eq!(window.asked(&Ask::ReadDebian("sketch".into())), 2);
+    window.click("software.tabs.1");
+    window.click("software.search");
+    window.app.type_text("es");
+    wait(&mut window);
+    assert_eq!(window.asked(&Ask::ReadDebian("sketches".into())), 0);
+}
+
+#[test]
+fn a_debian_lookup_finishes_after_typing_more_and_shows_the_publisher() {
+    use std::time::Duration;
+    let id = "download.debian.0123456789abcdef0123456789abcdef";
+    let mut shelf = FakeShelf::new();
+    shelf.apps.push(doma_software::shelf::App {
+        name: id.into(),
+        title: "Sketch".into(),
+        summary: "Paint pictures".into(),
+        version: Some("2.0".into()),
+        repository: Some("packages.example.org".into()),
+        has_window: Some(true),
+        ..Default::default()
+    });
+    let mut window = Window::with(FakeDesktop::new(FakeDoma::new(), shelf));
+    window.desktop.hold();
+    for text in ["sk", "et", "ch"] {
+        window.app.type_text(text);
+        window.app.wait();
+        window.app.pass(Duration::from_secs(1));
+    }
+    assert_eq!(window.asked(&Ask::ReadDebian("sk".into())), 1);
+    assert_eq!(window.asked(&Ask::ReadDebian("sket".into())), 0);
+    assert_eq!(window.asked(&Ask::ReadDebian("sketch".into())), 0);
+    window.desktop.release();
+    window.app.wait();
+    assert_eq!(window.asked(&Ask::ReadDebian("sketch".into())), 1);
+    let row = format!("software.app.{id}");
+    assert_eq!(window.value(&row), "Debian package");
+    window.click(&row);
+    assert_eq!(window.name("software.fact.from"), "packages.example.org");
+    window.picture("debian");
+    window.click("software.install");
+    assert_eq!(window.asked(&Ask::InstallFromDebian(id.into())), 1);
+    assert_eq!(window.value(&row), "Installed");
+    window.click("software.tabs.1");
+    window.click("software.remove");
+    window.click("alert.remove");
+    assert_eq!(window.asked(&Ask::RemoveDownload(id.into())), 1);
+    assert!(!window.app.has(&row));
+}
