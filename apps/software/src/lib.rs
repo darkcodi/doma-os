@@ -13,6 +13,7 @@ pub mod model;
 pub mod parts;
 mod pictures;
 pub mod service;
+mod settings;
 pub mod shelf;
 mod view;
 pub mod words;

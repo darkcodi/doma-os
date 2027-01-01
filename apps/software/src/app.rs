@@ -3,8 +3,10 @@
 use crate::model::{Effect, Model};
 use crate::pictures::{Pictures, Source};
 use crate::service::{Ask, Services, Told};
+use crate::settings::{Done, Settings};
 use crate::shelf::{Both, Shelf};
 use crate::view;
+use doma_debian::Sources;
 use doma_toolkit::{
     App, AppInfo, Cx, Event, Key, KeyPress, Mods, Picture, Start, Value, View, ViewCx, What,
     WindowSpec,
@@ -107,16 +109,19 @@ fn cache() -> PathBuf {
         .join("doma")
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(Default, serde::Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 struct Choices {
     only_installed: bool,
+    #[serde(flatten)]
+    sources: Sources,
 }
 
 pub struct Software {
     pub(crate) model: Model,
     /// Following a link can show Everything without changing the owner's choice.
     choices: Choices,
+    pub(crate) settings: Option<Settings>,
     shelf: Option<Arc<dyn Shelf>>,
     outside: Box<dyn Outside>,
     pub(crate) pictures: Pictures,
@@ -139,6 +144,7 @@ impl Software {
         let mut software = Software {
             model,
             choices,
+            settings: None,
             shelf: None,
             outside: Box::new(outside),
             pictures: Pictures::new(cx.sender()),
@@ -241,17 +247,28 @@ impl App for Software {
     const PREFERENCES: &'static str = "software";
 
     fn preferences(&self) -> serde_json::Value {
-        serde_json::json!(self.choices)
+        let mut value = serde_json::json!({"only-installed": self.choices.only_installed});
+        let sources = &self.choices.sources;
+        if !sources.extrepo {
+            value["extrepo"] = false.into();
+        }
+        if !sources.extra.is_empty() {
+            value["extra"] = serde_json::json!(sources.extra);
+        }
+        value
     }
 
     fn set_preferences(&mut self, cx: &mut Cx<Msg>) {
         let choices: Choices = cx.preferences_as();
         // An answer to an earlier click mustn't hide an app just opened by a link.
         if self.choices.only_installed != choices.only_installed {
-            self.choices = choices;
-            self.model.show_only_installed(self.choices.only_installed);
-            self.carry_out(cx);
+            self.model.show_only_installed(choices.only_installed);
         }
+        if self.choices.sources != choices.sources {
+            self.model.read_shelf_again();
+        }
+        self.choices = choices;
+        self.carry_out(cx);
     }
 
     fn windows(&self) -> Vec<WindowSpec> {
@@ -263,6 +280,25 @@ impl App for Software {
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
+        if let Some(settings) = &mut self.settings
+            && let Some(done) = settings.event(&event, cx)
+        {
+            match done {
+                Done::Editing => {}
+                Done::Cancel => self.settings = None,
+                Done::Save => {
+                    if let Some(settings) = self.settings.take()
+                        && self.choices.sources != settings.sources
+                    {
+                        self.choices.sources = settings.sources;
+                        cx.preferences_changed();
+                        self.model.read_shelf_again();
+                        self.carry_out(cx);
+                    }
+                }
+            }
+            return;
+        }
         let model = &mut self.model;
         match (event.id.as_str(), &event.what) {
             ("", What::Close) if event.window == view::MAIN => return cx.quit(),
@@ -288,6 +324,9 @@ impl App for Software {
                 self.default_action();
             }
             ("software.close", What::Activate) => return cx.quit(),
+            ("software.settings", What::Activate) => {
+                self.settings = Some(Settings::new(self.choices.sources.clone()));
+            }
             (view::TABS, What::Change(Value::Choice(at))) => self.choose_filter(*at == 1, cx),
             ("software.show.everything", What::Activate) => self.choose_filter(false, cx),
             ("software.show.installed", What::Activate) => self.choose_filter(true, cx),

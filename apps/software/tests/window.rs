@@ -502,3 +502,71 @@ fn an_app_from_flathub_says_where_it_is_from() {
     window.app.wait();
     assert_eq!(window.value(app), "Installed");
 }
+
+#[test]
+fn software_settings_keep_the_extrepo_switch_and_custom_sources_independent() {
+    use serde_json::json;
+    let mut window = Window::open(FakeDoma::new());
+    let settings = |window: &mut Window| {
+        window.click("software.menu.file");
+        window.click("software.settings");
+        assert_eq!(window.app.active_window(), "software.settings");
+    };
+    settings(&mut window);
+    window.click("sources.extrepo");
+    window.click("sources.cancel");
+    assert_eq!(window.app.preferences(), json!({"only-installed":false}));
+    settings(&mut window);
+    window.click("sources.add");
+    window.app.press("Esc");
+    assert_eq!(window.app.active_window(), "software.settings");
+    window.click("sources.add");
+    let address = "https://packages.example.org/debian/";
+    let key = "https://packages.example.org/key.asc";
+    for (id, value) in [
+        ("repository.address", address),
+        ("repository.key", key),
+        ("repository.hash", "invalid"),
+    ] {
+        window.click(id);
+        window.app.type_text(value);
+    }
+    window.click("repository.add");
+    assert!(window.app.has("repository.error"));
+    window.click("repository.hash");
+    window.app.press("Ctrl+A");
+    let digest = "ab".repeat(32);
+    window.app.type_text(&digest);
+    window.click("repository.add");
+    assert_eq!(window.app.active_window(), "software.settings");
+    window.picture("settings");
+    window.click("sources.extrepo");
+    window.click("sources.ok");
+    let repo = format!("{address} stable main {key} {digest}");
+    let value = json!({"only-installed": false, "extrepo":false, "extra":[repo]});
+    assert_eq!(window.app.preferences(), value);
+    window.app.set_preferences(value);
+    window.click("software.tabs.1");
+    assert_eq!(
+        window.app.preferences(),
+        json!({"only-installed":true,"extrepo":false,"extra":[repo]})
+    );
+    settings(&mut window);
+    window.click("sources.extrepo");
+    window.click("sources.ok");
+    assert_eq!(
+        window.app.preferences(),
+        json!({"only-installed":true,"extra":[repo]})
+    );
+    settings(&mut window);
+    window.click("sources.remove");
+    window.click("sources.cancel");
+    assert_eq!(
+        window.app.preferences(),
+        json!({"only-installed":true,"extra":[repo]})
+    );
+    settings(&mut window);
+    window.click("sources.remove");
+    window.click("sources.ok");
+    assert_eq!(window.app.preferences(), json!({"only-installed":true}));
+}
