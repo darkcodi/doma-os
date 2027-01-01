@@ -143,6 +143,14 @@ mod tests {
         let home = tempfile::tempdir()?;
         let settings = Sources::default();
         crate::refresh(home.path(), &settings, "claude desktop")?;
+        // The same detached signature must never validate even one changed byte.
+        let root = cache(home.path());
+        let mut body = std::fs::read(root.join("index.yaml"))?;
+        let signature = std::fs::read(root.join("index.yaml.asc"))?;
+        let trusted = include_bytes!("../data/extrepo.gpg");
+        crate::signed::verify(trusted, &body, Some(&signature))?;
+        body[0] ^= 1;
+        ensure!(crate::signed::verify(trusted, &body, Some(&signature)).is_err());
         let list = crate::apps(home.path(), &settings);
         let claude = list
             .iter()

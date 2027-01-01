@@ -1,4 +1,4 @@
-//! Only bytes from gpgv's verified output are interpreted as Release fields.
+//! Only verified Release fields are used, whether the signature is separate or inline.
 //! Verify the hash of an index *before* decompressing it, even when cached.
 //! A cached search result is never a source of addresses, keys, hashes or versions to install.
 
@@ -90,7 +90,7 @@ fn dearmor(key: &[u8]) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn verify(key: &[u8], data: &[u8], detached: Option<&[u8]>) -> Result<Vec<u8>> {
+pub(crate) fn verify(key: &[u8], data: &[u8], detached: Option<&[u8]>) -> Result<Vec<u8>> {
     let tmp = tempfile::tempdir()?;
     let folder = tmp.path().canonicalize()?;
     fs::write(folder.join("trusted.gpg"), key)?;
@@ -220,19 +220,39 @@ fn validate(plain: &[u8], repo: &Repo, now: SystemTime) -> Result<String> {
     );
     Ok(text.to_owned())
 }
-
 fn release(agent: &Agent, repo: &Repo, folder: &Path) -> Result<String> {
-    let path = folder.join("InRelease");
     let key = public_key(agent, repo, folder)?;
-    let check = |bytes: &[u8]| validate(&verify(&key, bytes, None)?, repo, SystemTime::now());
+    let check = |data: &[u8], sig: Option<&[u8]>| {
+        validate(&verify(&key, data, sig)?, repo, SystemTime::now())
+    };
+    let path = folder.join("InRelease");
+    let release = folder.join("Release");
+    let signature = folder.join("Release.gpg");
     if fresh(&path)
         && let Ok(bytes) = read(&path, NOTES)
-        && let Ok(text) = check(&bytes)
+        && let Ok(text) = check(&bytes, None)
     {
         return Ok(text);
     }
+    if fresh(&release)
+        && let (Ok(data), Ok(sig)) = (read(&release, NOTES), read(&signature, NOTES))
+        && let Ok(text) = check(&data, Some(&sig))
+    {
+        return Ok(text);
+    }
+    // Some publishers, including Anthropic, sign the binary Release file and
+    // publish that signature separately. Never use their unsigned Release directly.
+    if matches!(repo.key, Key::Publisher { .. })
+        && let Ok(sig) = get(agent, &format!("{}Release.gpg", repo.distribution()), NOTES)
+    {
+        let data = get(agent, &format!("{}Release", repo.distribution()), NOTES)?;
+        let plain = check(&data, Some(&sig))?;
+        save(&signature, &sig)?;
+        save(&release, &data)?;
+        return Ok(plain);
+    }
     let data = get(agent, &format!("{}InRelease", repo.distribution()), NOTES)?;
-    let plain = check(&data)?;
+    let plain = check(&data, None)?;
     save(&path, &data)?;
     Ok(plain)
 }

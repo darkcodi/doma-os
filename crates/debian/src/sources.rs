@@ -212,7 +212,14 @@ mod tests {
         ] {
             assert!(directory(&bad).is_empty());
         }
-        let other = directory(&record.replace("abab", "cdcd"));
-        assert_ne!(other[0].app_id("some-app"), repo.app_id("some-app"));
+        for changed in [
+            record.replace("abab", "cdcd"),
+            record.replace("publisher.example", "elsewhere.example"),
+            record.replace("stable", "next"),
+            record.replace("main", "other"),
+        ] {
+            let other = directory(&changed);
+            assert_ne!(other[0].app_id("some-app"), repo.app_id("some-app"));
+        }
     }
 }
