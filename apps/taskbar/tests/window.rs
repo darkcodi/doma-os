@@ -517,11 +517,12 @@ fn laptop() -> Desk {
 }
 
 #[test]
-fn the_hammer_counts_running_and_queued_jobs_like_the_bell() {
+fn the_hammer_counts_running_and_queued_jobs() {
     use doma_look::{Look, Paint};
     let mut desk = laptop();
     let red = Look::built_in().color(Paint::Unread).to_array();
-    for count in [0, 1, 3, 2, 1, 0, 99, 100] {
+    let mut previous = Vec::new();
+    for count in [0, 1, 3, 2, 1, 0, 99, 100, 101] {
         let jobs = (0..count)
             .map(|i| Build {
                 id: i.to_string(),
@@ -546,31 +547,18 @@ fn the_hammer_counts_running_and_queued_jobs_like_the_bell() {
             assert_eq!(desk.app.counts().frames, rest.frames);
             assert_eq!(desk.app.counts().wakeups, rest.wakeups);
         }
-        desk.hear(News::Missed(
-            (1..=count)
-                .map(|i| mail(i, "Message", "Hello", true))
-                .collect(),
-        ));
         let pixels = desk.app.picture();
-        let icon = |id| {
-            let area = desk.app.node(id).bounds;
-            let mut dots = Vec::new();
-            for y in 0..area.height as u32 {
-                for x in 0..area.width as u32 {
-                    dots.push(pixels.pixel(area.x as u32 + x, area.y as u32 + y));
-                }
+        let area = desk.app.node("tray.builds").bounds;
+        let mut badge = Vec::new();
+        for y in 0..area.height as u32 {
+            for x in 0..area.width as u32 {
+                badge.push(pixels.pixel(area.x as u32 + x, area.y as u32 + y) == red);
             }
-            dots
-        };
-        let hammer = icon("tray.builds");
-        let bell = icon("taskbar.missed");
-        assert!(hammer != bell, "each button must keep its own icon");
-        assert_eq!(hammer.contains(&red), count > 0);
-        let badge = |pixel| pixel == &red;
-        assert!(
-            hammer.iter().map(badge).eq(bell.iter().map(badge)),
-            "{count} jobs"
-        );
+        }
+        assert_eq!(badge.contains(&true), count > 0, "{count} jobs");
+        // The hammer still says 99+ from the hundredth job on.
+        assert_eq!(badge == previous, count == 101, "{count} jobs");
+        previous = badge;
     }
     desk.hear(News::Builds(None));
     assert!(!desk.app.has("tray.builds"));
@@ -2691,6 +2679,68 @@ fn full_taskbar_on_each_display_and_the_tray_opens_where_clicked() {
     desk.says(displays(&LAPTOP, Some(Projection::Duplicate), None));
     assert_eq!(desk.app.windows().len(), 1);
     assert_eq!(desk.app.windows()[0].key, "taskbar");
+}
+
+#[test]
+fn the_bell_stays_level_and_shows_the_same_count_as_telegram() {
+    let look = doma_look::Look::built_in();
+    let mut desk = Desk::new();
+    let mut telegram = item(":1.5/a", "telegramdesktop", [0; 4], false);
+    telegram.name = "TelegramDesktop".into();
+    for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0] {
+        desk.app.set_scale(scale);
+        let px = |n: f64| (n * f64::from(scale)).round() as u32;
+        let mut empty = None;
+        for count in [0, 1, 19, 105] {
+            telegram.hint = if count == 0 {
+                "Telegram Desktop".into()
+            } else {
+                format!("Telegram Desktop ({count})")
+            };
+            desk.hear(News::Items(vec![telegram.clone()]));
+            desk.hear(News::Missed(
+                (1..=count)
+                    .map(|i| mail(i, "Message", "Hello", true))
+                    .collect(),
+            ));
+            let picture = desk.app.picture();
+            let plane = desk.app.node("tray.item.telegramdesktop").bounds;
+            let bell = desk.app.node("taskbar.missed").bounds;
+            if count == 0 {
+                empty = Some(bell);
+            } else if count == 1 {
+                assert_eq!(Some(bell), empty, "the first unread message moves no sign");
+            }
+            let side = px(look.size.icon_small.into());
+            let gap = px(look.size.taskbar.tray_gap.into());
+            let rows = px(plane.y) + px(1.0)..px(plane.y + plane.height) - px(1.0);
+            let background = picture.pixel(px(plane.x) + 1, rows.start);
+            // Only the icon reaches into these columns, even where the count overlaps its rim.
+            let painted = |left: u32| {
+                let mut ink = rows
+                    .clone()
+                    .filter(|&y| (gap..side).any(|x| picture.pixel(left + x, y) != background));
+                (ink.next().unwrap(), ink.next_back().unwrap())
+            };
+            assert_eq!(
+                painted(px(plane.x)),
+                painted(px(bell.x)),
+                "{count} at {scale}"
+            );
+            // Beyond the two icons the badges and their digits must match, right up to the clock.
+            let width = |area: Rect| px(area.x + area.width) - px(area.x);
+            assert!(width(bell).abs_diff(width(plane)) <= 1);
+            for x in side + gap..width(bell).min(width(plane)) {
+                for y in rows.clone() {
+                    assert_eq!(
+                        picture.pixel(px(plane.x) + x, y),
+                        picture.pixel(px(bell.x) + x, y),
+                        "{count} at {scale}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]

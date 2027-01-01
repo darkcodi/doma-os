@@ -1246,16 +1246,36 @@ fn missed(id: u32, title: &str, new: bool) -> Missed {
 }
 
 #[test]
-fn notification_count_keeps_the_exact_number_even_when_the_badge_is_full() {
+fn the_hammer_counts_every_job_and_stays_at_zero_until_turned_off() {
     let mut bar = bar();
-    for (count, label) in [
-        (0, None),
-        (4, Some("4")),
-        (27, Some("27")),
-        (99, Some("99")),
-        (100, Some("99+")),
-        (105, Some("99+")),
-    ] {
+    let hammer = |bar: &Taskbar| bar.signs().into_iter().find(|s| s.id == "tray.builds");
+    assert!(hammer(&bar).is_none());
+    for count in [0, 1, 2, 99, 100, 105, 0] {
+        let jobs = (0..count)
+            .map(|id| tray::Build {
+                id: id.to_string(),
+                project: "Project".into(),
+                command: "cargo check".into(),
+                stage: String::new(),
+                progress: None,
+                queued: id > 0,
+            })
+            .collect();
+        bar.hear(News::Builds(Some(jobs)));
+        let sign = hammer(&bar).unwrap();
+        assert_eq!(sign.number, Some(count.to_string()));
+        if count == 2 {
+            assert_eq!(sign.value, "1 running, 1 queued");
+        }
+    }
+    bar.hear(News::Builds(None));
+    assert!(hammer(&bar).is_none());
+}
+
+#[test]
+fn the_bell_shows_the_whole_unread_count_even_at_zero() {
+    let mut bar = bar();
+    for count in [0, 4, 27, 99, 100, 105] {
         let notices = (0..count)
             .map(|id| Missed {
                 shown: id < 5,
@@ -1264,12 +1284,12 @@ fn notification_count_keeps_the_exact_number_even_when_the_badge_is_full() {
             .collect();
         bar.hear(News::Missed(notices));
         let bell = bar.missed_sign();
-        assert_eq!(bell.number.as_deref(), label);
+        assert_eq!(bell.number, Some(count.to_string()));
         assert_eq!(bell.value, count.to_string());
         assert_eq!(bell.hint, format!("Notification Center ({count} unread)"));
     }
     bar.choose(&Menu::Missed, "taskbar.missed.read");
-    assert_eq!(bar.missed_sign().number, None);
+    assert_eq!(bar.missed_sign().number.as_deref(), Some("0"));
     assert_eq!(bar.missed_sign().icon, "notifications-read");
     bar.hear(News::Missed(vec![
         missed(1, "Mail", true),
@@ -1278,7 +1298,10 @@ fn notification_count_keeps_the_exact_number_even_when_the_badge_is_full() {
     bar.choose(&Menu::Missed, "taskbar.missed.1");
     assert_eq!(bar.missed_sign().number.as_deref(), Some("1"));
     bar.choose(&Menu::Missed, "taskbar.missed.2.close");
-    assert_eq!(bar.missed_sign().number, None);
+    assert_eq!(bar.missed_sign().number.as_deref(), Some("0"));
+    bar.hear(News::Missed(vec![missed(3, "Mail", true)]));
+    bar.choose(&Menu::Missed, "taskbar.missed.clear");
+    assert_eq!(bar.missed_sign().number.as_deref(), Some("0"));
 }
 
 #[test]
