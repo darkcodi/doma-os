@@ -2,7 +2,7 @@
   "format": 2,
   "version": "0.3.0",
   "system": "x86_64-linux",
-  "source": "1679c8e18beb2a61fa4ed17a68a9c876432c3464",
+  "source": "69f39a5269e62faf8023c55fbe21a9ba23a3658d",
   "programs": {
     "cargo-credential-doma": {
       "bucket": "programs",
@@ -54,11 +54,11 @@
     },
     "doma-ask": {
       "bucket": "programs",
-      "archive": "doma-ask-97dde8bad894b6aa93c4f462949e80e2147636bb03807b94673f354474a5847a.tar.zst",
-      "sha256": "97dde8bad894b6aa93c4f462949e80e2147636bb03807b94673f354474a5847a",
-      "fileSize": 20282704,
-      "binarySha256": "08710492ef1e5f56c83568ed3f6070bf8ef3d88c0bb0985e5dcbcef6e9b92d28",
-      "unpackedSize": 81639952
+      "archive": "doma-ask-e2e2dbec790d6f5f8e2c630617276570e501014214c8141814d3eece5e7087a5.tar.zst",
+      "sha256": "e2e2dbec790d6f5f8e2c630617276570e501014214c8141814d3eece5e7087a5",
+      "fileSize": 20289098,
+      "binarySha256": "ccf8def1a28da310360d75494ab0851d09a4188b6eb5a3bd18efd5229e2fd06c",
+      "unpackedSize": 81648928
     },
     "doma-aws-key": {
       "bucket": "programs",
@@ -150,10 +150,10 @@
     },
     "doma-compositor": {
       "bucket": "programs",
-      "archive": "doma-compositor-1c15ee016efdcc6d7520db9829a341fd53f87bee2737bc7ffe22325f83b43c2b.tar.zst",
-      "sha256": "1c15ee016efdcc6d7520db9829a341fd53f87bee2737bc7ffe22325f83b43c2b",
-      "fileSize": 24629209,
-      "binarySha256": "96db2dec0b35d3c7327627902106e48799ea03626372ec6c7ebe8149960e4090",
+      "archive": "doma-compositor-a8c63bddee32aa46c5d5b1098aa0391f3122e9af114b93957ae80db250ceb58a.tar.zst",
+      "sha256": "a8c63bddee32aa46c5d5b1098aa0391f3122e9af114b93957ae80db250ceb58a",
+      "fileSize": 24628248,
+      "binarySha256": "a7915610aedf3597fc570719157c20342504a86e9c89526c45badd05f3451fd2",
       "unpackedSize": 100759256
     },
     "doma-confirm": {
@@ -190,11 +190,11 @@
     },
     "doma-explorer": {
       "bucket": "programs",
-      "archive": "doma-explorer-7d00f0d4e91e487aff729a1e3f1b29eff200b54af11969f4850ea38d42d9174a.tar.zst",
-      "sha256": "7d00f0d4e91e487aff729a1e3f1b29eff200b54af11969f4850ea38d42d9174a",
-      "fileSize": 25490816,
-      "binarySha256": "f1ed3a4eb0f6c593dd74e266f9bf6f08407c58427d0b1f4c285e0e905fa3df87",
-      "unpackedSize": 101608832
+      "archive": "doma-explorer-ecee1e45a4a3d60f7459a0296e0f528b1ef8cdad2e1be9cfc8cc0a4878c11df3.tar.zst",
+      "sha256": "ecee1e45a4a3d60f7459a0296e0f528b1ef8cdad2e1be9cfc8cc0a4878c11df3",
+      "fileSize": 25487117,
+      "binarySha256": "d3e60cc5d2c17b8212296ae59dcd08cf6c193bb4cad1f3c55885e1c8e517e6a9",
+      "unpackedSize": 101609248
     },
     "doma-firefox-look": {
       "bucket": "programs",
@@ -278,11 +278,11 @@
     },
     "doma-keys": {
       "bucket": "programs",
-      "archive": "doma-keys-7f80dc981285b60439f0e27eadffc52d56b29bcbc788ae6cdb287e0cbd59b525.tar.zst",
-      "sha256": "7f80dc981285b60439f0e27eadffc52d56b29bcbc788ae6cdb287e0cbd59b525",
-      "fileSize": 23031969,
-      "binarySha256": "73a08804d2c8bd642357748f57105c7db39edc11e7077457d4bc956cce3653dd",
-      "unpackedSize": 92033888
+      "archive": "doma-keys-18ffe1ea891cf9e5d29365e31228ee96dc802cb355a63e96461c7f3775ac1740.tar.zst",
+      "sha256": "18ffe1ea891cf9e5d29365e31228ee96dc802cb355a63e96461c7f3775ac1740",
+      "fileSize": 23028497,
+      "binarySha256": "594ad9abfd00f5291562ffb5863e76a255a7ff698e342e015ae133e596902860",
+      "unpackedSize": 92034144
     },
     "doma-keys-1password": {
       "bucket": "programs",
@@ -294,11 +294,11 @@
     },
     "doma-keys-desk": {
       "bucket": "programs",
-      "archive": "doma-keys-desk-106a05e20e6b79dde0546e5c631a60cfcc39d3f57f0f126e59d8a411bfce1c2d.tar.zst",
-      "sha256": "106a05e20e6b79dde0546e5c631a60cfcc39d3f57f0f126e59d8a411bfce1c2d",
-      "fileSize": 19113388,
-      "binarySha256": "24674ccc8fd0c65ecfaee6952e34b43d63b9ca2e650bb6e5ec13807799185f9d",
-      "unpackedSize": 74965584
+      "archive": "doma-keys-desk-f921c5e670b47a0aa826b50348e4349429aaf0b79458b6923c1a413fa0b9708a.tar.zst",
+      "sha256": "f921c5e670b47a0aa826b50348e4349429aaf0b79458b6923c1a413fa0b9708a",
+      "fileSize": 19114302,
+      "binarySha256": "97c6dc08eda5d23cf07372e19a01145d6b7c12231dc464c896258ea9202f6760",
+      "unpackedSize": 74966128
     },
     "doma-keys-firefox": {
       "bucket": "programs",
@@ -366,11 +366,11 @@
     },
     "doma-loose-keys": {
       "bucket": "programs",
-      "archive": "doma-loose-keys-0d52e7631d9b7bc599124af56ad4becec745916185b57f2f61d5f80c1f0f0a8b.tar.zst",
-      "sha256": "0d52e7631d9b7bc599124af56ad4becec745916185b57f2f61d5f80c1f0f0a8b",
-      "fileSize": 20600630,
-      "binarySha256": "139c162047faa7ce6103ed46ac351d23dfab00a7040b5c64f613ba0ff64f652a",
-      "unpackedSize": 81225696
+      "archive": "doma-loose-keys-0e8bc55cac6195a6a9ee92e39cfc0613ff0272b0e1b5b123ec1f5dd6d5ea9050.tar.zst",
+      "sha256": "0e8bc55cac6195a6a9ee92e39cfc0613ff0272b0e1b5b123ec1f5dd6d5ea9050",
+      "fileSize": 20595138,
+      "binarySha256": "b5fe52901168c133d86878fcba768b137f4925372af07aec239c6cd61c22aea5",
+      "unpackedSize": 81226192
     },
     "doma-mail": {
       "bucket": "programs",
@@ -398,11 +398,11 @@
     },
     "doma-notifications": {
       "bucket": "programs",
-      "archive": "doma-notifications-8394eb6f698d6a2f9e787791644ec07306e3460233e0218dbbb7e98ce2e97533.tar.zst",
-      "sha256": "8394eb6f698d6a2f9e787791644ec07306e3460233e0218dbbb7e98ce2e97533",
-      "fileSize": 20176438,
-      "binarySha256": "d38b2040545261390554e5ccb3a90c87d2ad399f457f3870efbfaf5586a2c7d8",
-      "unpackedSize": 79308736
+      "archive": "doma-notifications-51e94d25659adac0fc2b446411078193f41c4031c13ad895c6a9083fabb913b7.tar.zst",
+      "sha256": "51e94d25659adac0fc2b446411078193f41c4031c13ad895c6a9083fabb913b7",
+      "fileSize": 20177119,
+      "binarySha256": "47693bf36ef53cf4bc18c5e6ba36a2e875b72474a89d896253e0d6561efb483c",
+      "unpackedSize": 79313792
     },
     "doma-outside": {
       "bucket": "programs",
@@ -446,11 +446,11 @@
     },
     "doma-portal": {
       "bucket": "programs",
-      "archive": "doma-portal-713fe3bda74039e05a0a072ad8fff578017096539a5493cfcafe75f5dd4a3dd6.tar.zst",
-      "sha256": "713fe3bda74039e05a0a072ad8fff578017096539a5493cfcafe75f5dd4a3dd6",
-      "fileSize": 22378302,
-      "binarySha256": "89c05cc4c1e4345ff624d616de55ff843e4c931ec457b0e2912ee2c2e255a2ce",
-      "unpackedSize": 89429168
+      "archive": "doma-portal-222d6915c18e704c211c7fc6392260c4329c7946620f9e6a4059bb6e2baa912b.tar.zst",
+      "sha256": "222d6915c18e704c211c7fc6392260c4329c7946620f9e6a4059bb6e2baa912b",
+      "fileSize": 22376163,
+      "binarySha256": "a68824809dbaf177912cf45c34e53dcbb5d015778029149b03e0c3e1063f301d",
+      "unpackedSize": 89433584
     },
     "doma-print": {
       "bucket": "programs",
@@ -494,11 +494,11 @@
     },
     "doma-question": {
       "bucket": "programs",
-      "archive": "doma-question-8714adae14404e0880da30dd5414bca77dd92a2d48d55ac5da4348048cb01796.tar.zst",
-      "sha256": "8714adae14404e0880da30dd5414bca77dd92a2d48d55ac5da4348048cb01796",
-      "fileSize": 18236270,
-      "binarySha256": "048f0a2640d4e51bb0bf0782ad0554df9aa7b29582e352313cadb16ff0c2fa22",
-      "unpackedSize": 70903840
+      "archive": "doma-question-0d344b1093db8662abbfe483fbef90ad3e425194476178a9ca5663a06013f299.tar.zst",
+      "sha256": "0d344b1093db8662abbfe483fbef90ad3e425194476178a9ca5663a06013f299",
+      "fileSize": 18233488,
+      "binarySha256": "b4388555a43822af2da49e59936c2fcaaf7e0e21b4b4e99d283535d04cac2ecd",
+      "unpackedSize": 70904112
     },
     "doma-radio-keeper": {
       "bucket": "programs",
@@ -534,11 +534,11 @@
     },
     "doma-search": {
       "bucket": "programs",
-      "archive": "doma-search-12ef6e527f0a5b8b9c90f4ea9b408cf2ea1791579f14e3f3274054e6857ef51c.tar.zst",
-      "sha256": "12ef6e527f0a5b8b9c90f4ea9b408cf2ea1791579f14e3f3274054e6857ef51c",
-      "fileSize": 20739622,
-      "binarySha256": "e3cec71f34bf6df6e3ff11c698041384c76b6f7c57b4a99420a460aa0e3755f5",
-      "unpackedSize": 81617744
+      "archive": "doma-search-4f74e17c099745b91d771de5574b65516d01c234937f10beaf221241a9d8a631.tar.zst",
+      "sha256": "4f74e17c099745b91d771de5574b65516d01c234937f10beaf221241a9d8a631",
+      "fileSize": 20741167,
+      "binarySha256": "10bdc635d64d5a5dcd816cda9b9acb4522658bcee2dffb075f748e518f59b11a",
+      "unpackedSize": 81618336
     },
     "doma-services": {
       "bucket": "programs",
@@ -558,19 +558,19 @@
     },
     "doma-settings": {
       "bucket": "programs",
-      "archive": "doma-settings-fe1a01094f13284d3e5da73bbbe8d74a35e2c35abcef894c00f9768bb139ba10.tar.zst",
-      "sha256": "fe1a01094f13284d3e5da73bbbe8d74a35e2c35abcef894c00f9768bb139ba10",
-      "fileSize": 26428838,
-      "binarySha256": "360d7462ad5dc29927a79320dfafe8e617f8ee19ce252e22d38b4c895381ef2b",
-      "unpackedSize": 108111504
+      "archive": "doma-settings-924e7063a8da0e3c93cf07512f1c5ac820f89f2e7de9e41203604ceb2da7e8c7.tar.zst",
+      "sha256": "924e7063a8da0e3c93cf07512f1c5ac820f89f2e7de9e41203604ceb2da7e8c7",
+      "fileSize": 26425391,
+      "binarySha256": "2529dac9fdb820c2771e2bf451567cf000f90e5dc0e65a45162b3d08762f6c22",
+      "unpackedSize": 108115984
     },
     "doma-snipping": {
       "bucket": "programs",
-      "archive": "doma-snipping-df9652bd40f60271a6933f56338251da0f411af925b5f637f5f42c9b8b4c6d41.tar.zst",
-      "sha256": "df9652bd40f60271a6933f56338251da0f411af925b5f637f5f42c9b8b4c6d41",
-      "fileSize": 23192159,
-      "binarySha256": "74a0c7c522ef3def70aecad89e48f36e47abecfb3761c281cf1ce36c3a280e18",
-      "unpackedSize": 92236944
+      "archive": "doma-snipping-b188e1891def614fc181e2692c1a7f6da3d8cee5969a85ee3c3edc4d709437cc.tar.zst",
+      "sha256": "b188e1891def614fc181e2692c1a7f6da3d8cee5969a85ee3c3edc4d709437cc",
+      "fileSize": 23187640,
+      "binarySha256": "b256cc756e83a9e13c45a93318615836886b64d5eb6b6d070388e40b312153e3",
+      "unpackedSize": 92237264
     },
     "doma-software": {
       "bucket": "programs",
@@ -614,19 +614,19 @@
     },
     "doma-taskbar": {
       "bucket": "programs",
-      "archive": "doma-taskbar-121ff64c336d367a8e002e8778f5a4e99fe41503a25cbd64e76e0d333f96e2f7.tar.zst",
-      "sha256": "121ff64c336d367a8e002e8778f5a4e99fe41503a25cbd64e76e0d333f96e2f7",
-      "fileSize": 22547361,
-      "binarySha256": "a695d2eafd231f64f596290d1dee4093e9c2644adef8c37664826619f7bd9541",
-      "unpackedSize": 90308544
+      "archive": "doma-taskbar-fc9eeaa5a3e0d4df6860560d6009d1d6813fab3ca5ccea9bf46d8e0956e5b2eb.tar.zst",
+      "sha256": "fc9eeaa5a3e0d4df6860560d6009d1d6813fab3ca5ccea9bf46d8e0956e5b2eb",
+      "fileSize": 22555141,
+      "binarySha256": "f61143b9967aa6c19ee16ca777e93883d16da8f318ed8a4a679091903d165755",
+      "unpackedSize": 90340864
     },
     "doma-tasks": {
       "bucket": "programs",
-      "archive": "doma-tasks-f7ad6910d4fc2faf2ebaa07136ecfba2c311c477dd463a922d9ed84725deb577.tar.zst",
-      "sha256": "f7ad6910d4fc2faf2ebaa07136ecfba2c311c477dd463a922d9ed84725deb577",
-      "fileSize": 19631393,
-      "binarySha256": "4aa95b403741cb388390c012a3871a926c4d77a56b1d4ad07e4a26fbc9cc7c7f",
-      "unpackedSize": 76653744
+      "archive": "doma-tasks-ae2755572391cd27b676bc8a1f5b11141097c579f2d13d1e494565041d844b0e.tar.zst",
+      "sha256": "ae2755572391cd27b676bc8a1f5b11141097c579f2d13d1e494565041d844b0e",
+      "fileSize": 19634768,
+      "binarySha256": "c9d38d73b2a055f8577ef31a6b4351d00f11005d3be905cf266a8a95441e2712",
+      "unpackedSize": 76654144
     },
     "doma-terminal": {
       "bucket": "programs",
@@ -654,11 +654,11 @@
     },
     "doma-viewer": {
       "bucket": "programs",
-      "archive": "doma-viewer-3b15bc34befa0efa0cc24e8fb3008d150e5b1ac40b003e81acd0372088c13bd4.tar.zst",
-      "sha256": "3b15bc34befa0efa0cc24e8fb3008d150e5b1ac40b003e81acd0372088c13bd4",
-      "fileSize": 20333190,
-      "binarySha256": "0be5190d8c5b6ebbab3d1effdc39e739160237a3d546abe0cbc7cdc8b541e8e4",
-      "unpackedSize": 79968336
+      "archive": "doma-viewer-b677bbf930a560ef5f2394269ad1baebdc79f39a41682cdf1d785e64e3b585cf.tar.zst",
+      "sha256": "b677bbf930a560ef5f2394269ad1baebdc79f39a41682cdf1d785e64e3b585cf",
+      "fileSize": 20333762,
+      "binarySha256": "1d6bb8132154956539a63b90cce8526e220517c0f9cf9d1c7bb4ba2481d1e933",
+      "unpackedSize": 79968432
     },
     "doma-vm": {
       "bucket": "programs",
