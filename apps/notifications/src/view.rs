@@ -9,7 +9,6 @@ use doma_toolkit::*;
 use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
-use std::sync::Arc;
 
 /// The text is as wide as this at most. A short one makes a small balloon, but there is always room for the name of the app.
 const WIDTH: f32 = 300.0;
@@ -74,11 +73,11 @@ impl Control for Height {
     }
 }
 
-/// `picture` is the one of the notification, once it is ready.
+/// The app and the message can each have a picture.
 pub fn notice(
     notice: &Notice,
-    picture: Option<Arc<Picture>>,
-    look_icon: &str,
+    app_icon: Option<View>,
+    picture: Option<View>,
     text_height: Height,
     fold: Fold,
     cx: &ViewCx,
@@ -90,32 +89,51 @@ pub fn notice(
     } else {
         WIDTH
     };
-    let drawing = match picture {
-        Some(picture) => image(picture, Fit::Whole).size(size, size),
-        None => icon(look_icon, size),
-    };
-    let title = text(notice.title.as_str())
-        .wrapped()
-        .strong()
-        .grow()
-        .min_width(0.0)
-        .clip();
+    let title = label(
+        format!("notifications.title.{}", notice.id),
+        notice.title.as_str(),
+    )
+    .wrapped()
+    .strong()
+    .grow()
+    .min_width(0.0)
+    .clip();
     let title = match notice.urgency {
         Urgency::Critical => title.ink(Paint::No),
         _ => title,
     };
     // Who says it, unless it is Doma or has the name in the title.
-    let is_domas = notice.app == "Doma" && notice.entry.is_none();
-    let is_said = is_domas || says(&notice.title, &notice.app);
-    let app = (!is_said).then(|| text(notice.app.as_str()).soft().rigid());
     let close = cross(&format!("notifications.close.{}", notice.id), "Close");
-    let parts = std::iter::once(title).chain(app).chain([close]);
-    let first = row(parts).align(Align::Start).gap(8.0);
-    // A title that can go on in a second line asks for no room. A bold letter is about 7.5 px wide.
-    let said = if is_said { "" } else { notice.app.as_str() };
-    let letters = notice.title.chars().count() as f32 * 7.5 + said.chars().count() as f32 * 7.0;
+    let is_domas = notice.app == "Doma" && notice.entry.is_none();
+    let heading = !is_domas && !says(&notice.title, &notice.app);
+    let letters = notice.title.chars().count() as f32 * 7.5;
     let room = (letters + 32.0).clamp(LEAST, width);
-    let mut lines = vec![first.min_width(room)];
+    let generic = || icon("app", size);
+    let (drawing, mut lines) = if heading {
+        let app = label(
+            format!("notifications.app.{}", notice.id),
+            notice.app.as_str(),
+        )
+        .wrapped()
+        .grow();
+        let name = notice.app.chars().count() as f32 * 7.0 + 32.0;
+        let room = room.max(name.min(width));
+        let head = row([app, close]).gap(look.size.balloon.gap).min_width(room);
+        let mut sender = row([title]).margins(look.size.balloon.gap / 2.0, 0.0, 0.0, 0.0);
+        if let Some(picture) = picture {
+            // Put the contact under the app icon, even if the app name wraps.
+            sender = sender.child(picture.at(-size - look.size.balloon.gap, 0.0));
+        }
+        (app_icon.unwrap_or_else(generic), vec![head, sender])
+    } else {
+        let first = row([title, close])
+            .align(Align::Start)
+            .gap(look.size.balloon.gap);
+        (
+            picture.or(app_icon).unwrap_or_else(generic),
+            vec![first.min_width(room)],
+        )
+    };
     if !notice.text.is_empty() {
         let measured = View::of("", Role::None, text_height).pinned(0.0, 0.0, 0.0, 0.0);
         let text = column([measured, words(&notice.text)]).rigid();
