@@ -145,10 +145,32 @@ A separate run with the same made-up profile and permissions took
 43.523 seconds. The guest temporarily directed standard error to a
 private anonymous pipe. The launcher read at most 8 KiB, reported only
 the category **fatal sandbox check** and discarded the text. The
-`write` denials disappeared. The `shutdown` denial and `SIGTRAP`
-remained. This identifies neither the exact failing check nor a fix.
-Chromium's own sandbox must stay enabled. The temporary diagnostic was
-removed.
+`write` denials disappeared. The `shutdown` denial and `SIGTRAP` remained.
+
+A follow-up in 42.344 seconds kept the same limit and matched only known
+source names, line numbers, error codes and types of failure. Chromium
+reported a fatal check in `sandbox_host_linux.cc` at line 41 with
+`EPERM` immediately after the denied `shutdown`.
+
+The signed runtime can now close one direction of a socket it holds.
+The filter checks the direction, not the descriptor number. The kernel
+file rules still prevent the app from receiving another process's sockets.
+Other launches cannot call `shutdown`. A single call with `SHUT_RDWR`
+still fails for all launches.
+
+In 42.819 seconds the next guest recorded successful calls to
+`shutdown(5, SHUT_RD)` and `shutdown(6, SHUT_WR)`. **Startup still
+stopped.** The last denial before `SIGTRAP` was `pipe2` with `EPERM`
+(x86-64 syscall 293). The trace did not establish its flags or whether
+that denial caused the exit. The pipe rules stayed unchanged. The
+temporary diagnostics were removed. Chromium's sandbox remains required.
+
+```sh
+tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
+  launch::tests::only_the_signed_runtime_can_half_close_its_sandbox_channel \
+  launch::tests::signed_ipc_only_allows_an_unflagged_private_packet_pair \
+  launch::tests::child_filter_cannot_signal_the_launcher_or_change_groups
+```
 
 Follow the [guest rules](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 Build the runner and the managed example with `downloaded-proof`. Only

@@ -233,6 +233,12 @@ fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCal
             libc::SYS_socketpair,
             [libc::AF_UNIX as u32, libc::SOCK_SEQPACKET as u32, 0],
         ));
+        // Chromium makes its sandbox channel one-way. The child owns its
+        // endpoints. The file hooks never admit another process's sockets.
+        calls.extend([
+            With(libc::SYS_shutdown, 1, libc::SHUT_RD as u32),
+            With(libc::SYS_shutdown, 1, libc::SHUT_WR as u32),
+        ]);
     }
     if let Some(fd) = wayland {
         calls.extend([
@@ -521,6 +527,28 @@ mod tests {
                 } else {
                     assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::EPERM));
                 }
+            })
+            .join()
+            .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_signed_runtime_can_half_close_its_sandbox_channel() -> io::Result<()> {
+        use rustix::net::{Shutdown, shutdown};
+        for (build, signed) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (sender, receiver) = channel()?;
+            let prepared = calls(Some(77), build, signed)?;
+            std::thread::spawn(move || {
+                assert!(prepared.install());
+                let denied = Err(rustix::io::Errno::PERM);
+                assert_eq!(shutdown(&sender, Shutdown::Both), denied);
+                let expected = if signed { Ok(()) } else { denied };
+                assert_eq!(shutdown(&sender, Shutdown::Read), expected);
+                assert_eq!(shutdown(&receiver, Shutdown::Write), expected);
+                assert_eq!(rustix::io::write(&sender, b"a").unwrap(), 1);
+                assert_eq!(rustix::io::read(&receiver, &mut [0; 1]).unwrap(), 1);
             })
             .join()
             .unwrap();
