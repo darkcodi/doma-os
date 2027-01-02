@@ -7,6 +7,7 @@ use std::os::unix::fs::MetadataExt;
 
 pub(super) const MAP: i32 = 128;
 pub(super) const PROC: i32 = 256;
+pub(super) const INPUT: i32 = 512;
 const FILES: [&str; 3] = ["setgroups", "uid_map", "gid_map"];
 pub const ZYGOTE_FLAGS: i32 =
     libc::CLONE_NEWUSER | libc::CLONE_NEWPID | libc::CLONE_NEWNET | libc::SIGCHLD;
@@ -110,7 +111,16 @@ impl Projects {
         if !isolated_child(&status, task, token.pid, owner) || pid(token.parent)? != token.pid {
             return Err(denied());
         }
-        self.pin_maps(child, owner, None)
+        let mut maps = self.pin_maps(child, owner, None)?;
+        // No device path from the child. Only this task can open the
+        // pinned null device and only for reading during child setup.
+        let null = null_device()?;
+        let inode = self.maps.inode(null.as_fd())?;
+        maps.held.push((inode, null));
+        maps.rules
+            .put(&inode, &[(u64::from(task) << 32) | INPUT as u64])?;
+        maps.check_task()?;
+        Ok(maps)
     }
 
     fn pin_maps<'a>(
@@ -214,6 +224,20 @@ fn only_namespace_init_with_the_original_owner_and_filters_can_set_maps() {
 }
 
 impl MapProbe<'_> {
+    /// The stopped child is about to duplicate this descriptor onto stdin.
+    /// Check the actual open description against our pinned device.
+    pub fn is_null_input(&self, source: BorrowedFd<'_>) -> io::Result<bool> {
+        self.check_task()?;
+        if self.permit.is_some() || self.signed_probe || self.held.len() != FILES.len() + 1 {
+            return Ok(false);
+        }
+        let device = fstat(&self.held[FILES.len()].1)?;
+        let file = fstat(source)?;
+        let flags = rustix::fs::fcntl_getfl(source)?;
+        Ok((file.st_dev, file.st_ino) == (device.st_dev, device.st_ino)
+            && !flags.intersects(OFlags::PATH | OFlags::WRONLY | OFlags::RDWR))
+    }
+
     fn check_task(&self) -> io::Result<()> {
         if self.namespace.metadata()?.ino()
             != fs::metadata(format!("/proc/{}/ns/user", self.pid))?.ino()

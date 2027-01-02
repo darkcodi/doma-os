@@ -314,7 +314,7 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 if matches!(check, Use | Map) {
                     use_file(&mut c, t, m, check)?;
                 }
-                #[cfg(feature = "push-proof")]
+                #[cfg(any(feature = "push-proof", feature = "nested-proof"))]
                 if matches!(check, Open | After | Use) {
                     // Only the exact pinned sink. No directory walk, mapping,
                     // ioctl, truncation, execution or change to the device.
@@ -322,9 +322,38 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                         .store(10, -8, 1)
                         .look_up(&m.rules, -8)
                         .jump_if(0, If::Equal, 0, "not-null")
-                        .load(1, 0, 0)
-                        .jump_if(1, If::Equal, super::NULL, "allow")
-                        .here("not-null");
+                        .load(1, 0, 0);
+                    #[cfg(feature = "push-proof")]
+                    c.jump_if(1, If::Equal, super::NULL, "allow");
+                    #[cfg(feature = "nested-proof")]
+                    {
+                        // The isolated child gets its own tagged grant for
+                        // stdin. No other thread can use that description.
+                        c.jump_if(1, If::Has, super::mapping::INPUT, "stdin")
+                            .jump("not-null")
+                            .here("stdin")
+                            .copy(7, 1)
+                            .load_half(1, 9, t.field("file", "f_mode")?)
+                            .and(1, 3)
+                            .jump_if(1, If::Not, 1, "deny")
+                            .load_half(1, 9, t.field("file", "f_flags")?)
+                            .jump_if(
+                                1,
+                                If::Has,
+                                libc::O_TRUNC | libc::O_APPEND | libc::O_ACCMODE,
+                                "deny",
+                            );
+                        if check == Use {
+                            c.load(1, 6, 8).jump_if(1, If::Not, libc::R_OK, "deny");
+                        }
+                        c.call(Call::ThreadAndProcess)
+                            .only_half(0)
+                            .upper_half(0)
+                            .plus(0, super::mapping::INPUT)
+                            .jump_if_both(0, If::Equal, 7, "allow")
+                            .jump("deny");
+                    }
+                    c.here("not-null");
                 }
                 c.set(8, CHANGE);
                 if check != ChangeFile {

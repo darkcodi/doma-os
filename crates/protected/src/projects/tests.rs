@@ -611,6 +611,57 @@ fn the_ssh_agent_and_build_listener_are_independent() {
     }
 }
 
+#[cfg(feature = "nested-proof")]
+#[test]
+fn isolated_child_can_only_read_its_pinned_null_input_during_setup() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let mut m = Machine::default();
+    let (file, node) = (0x1000, 0x1100);
+    let inode = node + 32;
+    m.put(maps.groups.number() as u64, 123, &[0]);
+    m.node(node, node, libc::S_IFCHR, 1);
+    m.words.extend([
+        (file, inode),
+        (file + 8, node),
+        (file + 16, 1),
+        (file + 24, 0),
+    ]);
+    let table = maps.rules.number() as u64;
+    let tag = |tid: u64| (tid << 32) | mapping::INPUT as u64;
+    m.put(table, inode + 8, &[tag(27)]);
+    assert!(!m.run(&maps, &programs["file_open"], &[file]));
+    for tid in [26, 27] {
+        m.put(table, inode, &[tag(tid)]);
+        for hook in ["file_open", "file_post_open", "file_permission"] {
+            let args: &[u64] = if hook == "file_permission" {
+                &[file, 4]
+            } else {
+                &[file]
+            };
+            assert_eq!(m.run(&maps, &programs[hook], args), tid == 27);
+        }
+        assert!(!m.run(&maps, &programs["file_permission"], &[file, 2]));
+    }
+    for mode in [0, 2, 3] {
+        m.words.insert(file + 16, mode);
+        assert!(!m.run(&maps, &programs["file_open"], &[file]));
+    }
+    m.words.insert(file + 16, 1);
+    for flag in [libc::O_APPEND, libc::O_TRUNC, libc::O_RDWR, libc::O_WRONLY] {
+        m.words.insert(file + 24, flag as u64);
+        assert!(!m.run(&maps, &programs["file_open"], &[file]));
+    }
+    m.words.insert(file + 24, 0);
+    for hook in ["file_receive", "mmap_file", "file_truncate", "file_ioctl"] {
+        assert!(!m.run(&maps, &programs[hook], &[file]));
+    }
+    m.entries.remove(&(table, inode));
+    assert!(!m.run(&maps, &programs["file_permission"], &[file, 4]));
+}
+
 #[cfg(feature = "push-proof")]
 #[test]
 fn only_the_pinned_sink_and_sockfs_streams_get_ordinary_io() {

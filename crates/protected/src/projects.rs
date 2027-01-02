@@ -115,6 +115,19 @@ fn denied() -> io::Error {
     io::Error::from(io::ErrorKind::PermissionDenied)
 }
 
+#[cfg(any(feature = "push-proof", feature = "nested-proof"))]
+fn null_device() -> io::Result<OwnedFd> {
+    let null = hold(Path::new("/dev/null"))?;
+    let info = fstat(&null)?;
+    if info.st_mode & libc::S_IFMT != libc::S_IFCHR
+        || info.st_rdev != libc::makedev(1, 3)
+        || info.st_uid != 0
+    {
+        return Err(denied());
+    }
+    Ok(null)
+}
+
 // SO_COOKIE forces allocation of the nonzero skc_cookie that the hooks
 // compare. The name only tells a client where to try connecting.
 fn stream(fd: BorrowedFd<'_>, listening: bool) -> io::Result<u64> {
@@ -451,15 +464,7 @@ impl Projects {
         self.grant(file.into(), READ as u64)?;
         // Git needs a sink for its helper processes. Pin the kernel's null
         // device, never a device selected by an app or a parent directory.
-        let null = hold(Path::new("/dev/null"))?;
-        let info = fstat(&null)?;
-        if info.st_mode & libc::S_IFMT != libc::S_IFCHR
-            || info.st_rdev != libc::makedev(1, 3)
-            || info.st_uid != 0
-        {
-            return Err(denied());
-        }
-        self.grant(null, NULL as u64)?;
+        self.grant(null_device()?, NULL as u64)?;
         let listener = self.listeners[1].as_ref().ok_or_else(denied)?;
         let sockfs = self.maps.object(listener.as_fd())?[1];
         self.maps.sockfs.put(&self.group, &[sockfs])
