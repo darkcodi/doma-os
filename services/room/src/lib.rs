@@ -20,6 +20,8 @@ pub mod guarded;
 pub mod inside;
 pub mod keys;
 pub mod lines;
+#[cfg(feature = "managed-proof")]
+pub mod managed;
 pub mod outside;
 pub mod programs;
 pub mod run;

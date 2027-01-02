@@ -18,7 +18,12 @@ path = "src/main.rs"
 workspace = true
 
 [features]
+managed-proof = ["workflow-proof", "dep:doma-protected", "doma-protected/projects"]
 workflow-proof = ["doma-room-net/network-proof", "dep:url"]
+
+[[example]]
+name = "managed"
+required-features = ["managed-proof"]
 
 [dependencies]
 anyhow.workspace = true
@@ -30,6 +35,7 @@ doma-guard.workspace = true
 doma-launch-proof.workspace = true
 doma-log.workspace = true
 doma-permissions.workspace = true
+doma-protected = { workspace = true, optional = true }
 doma-room-files.workspace = true
 doma-room-net.workspace = true
 doma-who.workspace = true
@@ -47,4 +53,5 @@ url = { version = "2", optional = true }
 zbus.workspace = true
 
 [dev-dependencies]
+doma-permission-service = { path = "../permissions" }
 tempfile.workspace = true

@@ -39,15 +39,7 @@ impl RoomGate {
     ) -> zbus::Result<Arc<RoomGate>> {
         // Before anybody looks, so that no change is missed.
         let mut news = service.receive_permissions_changed().await?;
-        let gate = Arc::new(RoomGate {
-            run,
-            service,
-            answers: watch::Sender::new((app, everywhere)),
-            open: Mutex::default(),
-            used: Mutex::default(),
-            refused: Mutex::default(),
-            runtime: Handle::current(),
-        });
+        let gate = Self::snapshot(service, run, app, everywhere);
         let weak = Arc::downgrade(&gate);
         tokio::spawn(async move {
             while let Some(news) = news.next().await {
@@ -62,19 +54,38 @@ impl RoomGate {
         Ok(gate)
     }
 
-    async fn read_again(&self, id: &str) {
+    pub(crate) fn snapshot(
+        service: PermissionsProxy<'static>,
+        run: String,
+        app: App,
+        everywhere: Everywhere,
+    ) -> Arc<Self> {
+        Arc::new(RoomGate {
+            run,
+            service,
+            answers: watch::Sender::new((app, everywhere)),
+            open: Mutex::default(),
+            used: Mutex::default(),
+            refused: Mutex::default(),
+            runtime: Handle::current(),
+        })
+    }
+
+    pub(crate) async fn read_again(&self, id: &str) -> bool {
         let (app, everywhere) =
             futures_util::join!(self.service.app(id), self.service.everywhere());
         let app = app.map(|text| serde_json::from_str::<App>(&text));
         let everywhere = everywhere.map(|text| serde_json::from_str::<Everywhere>(&text));
         match (app, everywhere) {
-            (Ok(Ok(app)), Ok(Ok(everywhere))) => {
+            (Ok(Ok(app)), Ok(Ok(everywhere))) if app.app == id => {
                 self.refused.lock().unwrap().clear();
                 self.answers.send_replace((app, everywhere));
+                true
             }
             // The old answers count on. Somebody who takes a right away is told to start the app again.
             (app, everywhere) => {
-                tracing::warn!("the new answers can't be read: {app:?}, {everywhere:?}")
+                tracing::warn!("the new answers can't be read: {app:?}, {everywhere:?}");
+                false
             }
         }
     }

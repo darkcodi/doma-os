@@ -1,0 +1,151 @@
+//! Only a disposable test environment. See docs/PERMISSIONS_WITHOUT_ROOMS.md.
+mod fixture;
+mod kernel;
+
+use anyhow::{Result, ensure};
+use doma_permissions::Level;
+use doma_room::managed::End;
+use fixture::Fixture;
+use std::time::Duration;
+use tokio::time::timeout;
+
+fn main() -> Result<()> {
+    use rustix::thread::{UnshareFlags, unshare_unsafe};
+    ensure!(
+        std::env::args().skip(1).eq(["--isolated"]) && rustix::process::geteuid().is_root(),
+        "Run only in an isolated privileged fixture."
+    );
+    // SAFETY: single threaded, before starting the runtime or changing any rules.
+    unsafe {
+        unshare_unsafe(UnshareFlags::NEWNET)?;
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    tokio::task::LocalSet::new().block_on(&runtime, async {
+        timeout(Duration::from_secs(20), kernel::prove()).await?
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doma_launch_proof::Identity;
+    use doma_permissions::{FileRule, May, Request, Verdict};
+
+    #[tokio::test]
+    async fn losing_the_service_stops_even_a_previous_yes() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let fixture = Fixture::new(root.path()).await?;
+        let who = Identity {
+            app: "one".into(),
+            group: 101,
+        };
+        let live = fixture
+            .live(&who, fixture.start(&who.app, Level::Yes).await?)
+            .await?;
+        let work = async {
+            fixture
+                .service
+                .bus
+                .release_name(doma_bus::PERMISSIONS.bus)
+                .await?;
+            std::future::pending().await
+        };
+        let end = timeout(Duration::from_secs(5), live.supervise(work)).await?;
+        ensure!(end.is_err());
+        ensure!(
+            live.network()
+                .resolve("site.example", |_| async { panic!("reached DNS") })
+                .await
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn chosen_is_live_only_for_its_app_and_revoking_stops_lookup() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let fixture = Fixture::new(root.path()).await?;
+        let a = Identity {
+            app: "one".into(),
+            group: 101,
+        };
+        let b = Identity {
+            app: "two".into(),
+            group: 102,
+        };
+        let first = fixture.start(&a.app, Level::Yes).await?;
+        let run = first.run.clone();
+        let yes = fixture.live(&a, first).await?;
+        let no = fixture
+            .live(&b, fixture.start(&b.app, Level::No).await?)
+            .await?;
+        let work = async {
+            let project = Request::File {
+                path: "~/work/note".into(),
+                is_folder: false,
+                change: true,
+            };
+            ensure!(yes.gate().peek(&project) == Verdict::No);
+            let mut now = yes.answers();
+            fixture.choose(&run).await?;
+            now.wait_for(|(app, all)| app.verdict(all, &project) == Verdict::Yes)
+                .await?;
+            ensure!(yes.gate().peek(&project) == Verdict::Yes);
+            ensure!(no.gate().peek(&project) == Verdict::No);
+            let ip = "203.0.113.6".parse()?;
+            let looked_up = yes
+                .network()
+                .resolve("site.example", |_| async { Ok(vec![ip]) })
+                .await?;
+            ensure!(looked_up == [ip]);
+            ensure!(
+                no.network()
+                    .resolve("site.example", |_| async { panic!("reached DNS") })
+                    .await
+                    .is_err()
+            );
+            fixture.revoke(&a.app)?;
+            std::future::pending().await
+        };
+        let end = timeout(Duration::from_secs(5), yes.supervise(work)).await??;
+        ensure!(end == End::Revoked);
+        ensure!(
+            yes.network()
+                .resolve("site.example", |_| async { panic!("reached DNS") })
+                .await
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn refuses_unrelated_legacy_empty_or_cancelled_answers() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let fixture = Fixture::new(root.path()).await?;
+        let who = Identity {
+            app: "one".into(),
+            group: 101,
+        };
+        let start = fixture.start(&who.app, Level::Yes).await?;
+        for bad in ["wrong app", "legacy", "empty", "cancelled", "missing run"] {
+            let mut changed = start.clone();
+            match bad {
+                "wrong app" => changed.app.app = "two".into(),
+                "legacy" => changed.app.everything = true,
+                "empty" => changed.app.files.push(FileRule {
+                    path: "~/private".into(),
+                    may: May::EmptyFolder,
+                    is_folder: true,
+                    last_used: None,
+                    until_closed: true,
+                }),
+                "cancelled" => changed.start = false,
+                _ => changed.run.clear(),
+            }
+            ensure!(fixture.live(&who, changed).await.is_err(), "{bad}");
+        }
+        Ok(())
+    }
+}

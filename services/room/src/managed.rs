@@ -1,0 +1,320 @@
+//! A trusted launcher experiment, never selected by a session or an app.
+//! See docs/PERMISSIONS_WITHOUT_ROOMS.md. Use on the network broker's LocalSet.
+
+use crate::gate::{Held, RoomGate};
+use crate::{builds, sound, wayland};
+use anyhow::{Result, bail, ensure};
+use doma_bus::PermissionsProxy;
+use doma_launch_proof::{Identity, group::Group, picker};
+use doma_permissions::{App, Everywhere, Gate, Kind, May, Source, Started};
+use doma_protected::projects::{Access, Projects};
+use doma_room_net::shared::{Network, Queue, mark};
+use futures_util::StreamExt;
+use std::fs::{self, File};
+use std::io;
+use std::net::IpAddr;
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::{fs::PermissionsExt, net::UnixListener as Listener};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::net::UnixListener;
+use tokio::sync::Notify;
+use tokio::time::timeout;
+
+const LIMIT: Duration = Duration::from_secs(5);
+
+/// The service already authenticated this launcher's connection at Start.
+/// A run ID supplied on a client socket must never be used here.
+pub struct Live {
+    who: Identity,
+    service: PermissionsProxy<'static>,
+    answers: Arc<RoomGate>,
+    gate: Arc<dyn Gate>,
+    network: Rc<Network>,
+    refresh_requested: Notify,
+}
+
+fn check(who: &Identity, app: &App) -> Result<()> {
+    ensure!(
+        who.group != 0
+            && who.app == app.app
+            && doma_permissions::is_app(&who.app)
+            && app.source == Source::of(&who.app)
+            && app.decided
+            && !app.everything
+            && !app.files.iter().any(|rule| rule.may == May::EmptyFolder),
+        "This app still needs its room."
+    );
+    Ok(())
+}
+
+// Do not leave a grant behind on a held inode, even if it was renamed.
+// Picking a project may add rights. A new restriction, a changed execution
+// policy or a changed network rule ends this proof run.
+fn revoked((old, all): &(App, Everywhere), (new, now): &(App, Everywhere)) -> bool {
+    let addresses = |app: &App| {
+        app.addresses
+            .iter()
+            .chain(&app.at_home)
+            .map(|a| (a.address.clone(), a.allow, a.until_closed))
+            .collect::<Vec<_>>()
+    };
+    old.needs_restart(new)
+        || [Kind::Internet, Kind::Home]
+            .into_iter()
+            .any(|kind| old.level(kind) != new.level(kind))
+        || addresses(old) != addresses(new)
+        || all.closed_folders != now.closed_folders
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum End {
+    Finished,
+    Revoked,
+}
+
+impl Live {
+    pub fn new(who: &Identity, service: PermissionsProxy<'static>, start: Started) -> Result<Self> {
+        ensure!(
+            start.start && !start.run.is_empty(),
+            "The app did not start."
+        );
+        check(who, &start.app)?;
+        let answers = RoomGate::snapshot(service.clone(), start.run, start.app, start.everywhere);
+        let gate: Arc<dyn Gate> = Arc::new(Held(answers.clone()));
+        let network = Rc::new(Network::new(who.group, gate.clone(), LIMIT)?);
+        Ok(Self {
+            who: who.clone(),
+            service,
+            answers,
+            gate,
+            network,
+            refresh_requested: Notify::new(),
+        })
+    }
+
+    pub fn network(&self) -> &Network {
+        &self.network
+    }
+
+    pub fn answers(&self) -> tokio::sync::watch::Receiver<(App, Everywhere)> {
+        self.answers.answers()
+    }
+
+    pub fn gate(&self) -> Arc<dyn Gate> {
+        self.gate.clone()
+    }
+
+    /// Subscribe first, then reread. Missing service or malformed answers
+    /// are terminal. No old answer can authorize another managed launch.
+    async fn refresh(&self) -> Result<()> {
+        ensure!(
+            timeout(LIMIT, self.answers.read_again(&self.who.app)).await?,
+            "Lost the answers."
+        );
+        check(&self.who, &self.answers.answers().borrow().0)
+    }
+
+    pub async fn supervise(&self, work: impl Future<Output = Result<()>>) -> Result<End> {
+        let result = self.watch(work).await;
+        self.network.stop();
+        result
+    }
+
+    async fn watch(&self, work: impl Future<Output = Result<()>>) -> Result<End> {
+        let mut owners = self.service.inner().receive_owner_changed().await?;
+        let mut changes = self.service.receive_permissions_changed().await?;
+        let now = self.answers.answers();
+        let mut before = now.borrow().clone();
+        self.refresh().await?;
+        tokio::pin!(work);
+        loop {
+            {
+                let after = now.borrow();
+                if revoked(&before, &after) {
+                    return Ok(End::Revoked);
+                }
+                before.clone_from(&after);
+            }
+            tokio::select! {
+                biased;
+                _ = owners.next() => bail!("The permission service changed."),
+                _ = self.refresh_requested.notified() => self.refresh().await?,
+                event = changes.next() => {
+                    let Some(event) = event else { bail!("Lost permission changes.") };
+                    let app = event.args()?.app;
+                    if app.is_empty() || app == self.who.app {
+                        self.refresh().await?;
+                    }
+                }
+                done = &mut work => return done.map(|()| End::Finished),
+            }
+        }
+    }
+
+    /// Optional, only on a separate test desktop with its own sockets.
+    /// All listeners and programs come from the trusted side of the launch.
+    pub async fn desktop(
+        &self,
+        desktop: PathBuf,
+        pipewire: PathBuf,
+        capture: Listener,
+        cargo: UnixListener,
+        server: PathBuf,
+    ) -> Result<()> {
+        let now = self.answers.answers();
+        let desk = builds::Desk {
+            app: self.who.app.clone(),
+            name: now.borrow().0.name.clone(),
+            gate: self.gate.clone(),
+            now: now.clone(),
+            server,
+        };
+        let _builds = builds::serve_managed(cargo, desk, self.who.clone())?;
+        let _sound = sound::managed(
+            Some(pipewire),
+            capture,
+            self.who.clone(),
+            self.gate.clone(),
+            now,
+        )
+        .await?;
+        wayland::managed_clipboard(desktop, &self.who, self.gate.clone()).await;
+        bail!("The clipboard broker stopped.")
+    }
+}
+
+/// One launch in a private network namespace. Install nftables without
+/// bypass there before admitting a process. The trusted session supplies
+/// its portal's pidfd separately, never through a picker connection.
+pub struct Broker {
+    group: Group,
+    _mark: OwnedFd,
+    projects: Arc<Mutex<Projects>>,
+    picker: UnixListener,
+    _bound: Bound,
+    portal: OwnedFd,
+    home: PathBuf,
+}
+
+struct Bound(PathBuf);
+impl Drop for Bound {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+const MARK: u32 = 1;
+
+impl Broker {
+    pub fn install(group: Group, portal: OwnedFd, home: PathBuf) -> Result<Self> {
+        picker::verify_portal(portal.as_fd(), group.owner())?;
+        ensure!(home.is_absolute());
+        ensure!(
+            fs::read_to_string(group.folder().join("cgroup.events"))?
+                .lines()
+                .any(|line| line == "populated 0")
+        );
+        let link = mark::attach(&File::open(group.folder())?, MARK)?;
+        let id = group.identity().group;
+        let path = picker::socket(id);
+        let picker = UnixListener::bind(&path)?;
+        let bound = Bound(path);
+        fs::set_permissions(&bound.0, fs::Permissions::from_mode(0o622))?;
+        let projects = Arc::new(Mutex::new(Projects::start(id)?));
+        Ok(Self {
+            group,
+            _mark: link,
+            projects,
+            picker,
+            _bound: bound,
+            portal,
+            home,
+        })
+    }
+
+    pub fn group(&self) -> &Group {
+        &self.group
+    }
+
+    async fn picks(&self, live: &Live) -> Result<()> {
+        loop {
+            let (stream, _) = self.picker.accept().await?;
+            let stream = stream.into_std()?;
+            stream.set_nonblocking(false)?;
+            let member = self.group.member()?;
+            let portal = self.portal.try_clone()?;
+            let owner = self.group.owner();
+            let who = live.who.clone();
+            let gate = live.gate.clone();
+            let projects = self.projects.clone();
+            let home = self.home.clone();
+            // Chosen has returned to the portal. Don't depend on the order
+            // in which D-Bus and the new Unix connection became readable.
+            let mut fresh = live.answers();
+            live.refresh_requested.notify_one();
+            fresh.changed().await?;
+            let outcome = tokio::task::spawn_blocking(move || {
+                picker::serve(
+                    &stream,
+                    portal.as_fd(),
+                    owner,
+                    member.as_fd(),
+                    &who,
+                    |path, access| {
+                        let mode = match access {
+                            picker::Access::Read => Access::Read,
+                            picker::Access::Change => Access::Change,
+                        };
+                        projects.lock().unwrap().pick(&*gate, &home, path, mode)
+                    },
+                )
+            })
+            .await?;
+            if let Err(error) = outcome {
+                tracing::debug!("The picker request was refused: {error}");
+            }
+        }
+    }
+
+    pub async fn run<F, R>(
+        &self,
+        live: &Live,
+        queue: Queue,
+        lookup: F,
+        work: impl Future<Output = Result<()>>,
+    ) -> Result<End>
+    where
+        F: Fn(String) -> R + Clone + 'static,
+        R: Future<Output = io::Result<Vec<IpAddr>>> + 'static,
+    {
+        ensure!(self.group.identity() == &live.who);
+        let apps = [(MARK, live.network.clone())];
+        let result = live
+            .supervise(async {
+                tokio::select! {
+                    result = Rc::new(queue).serve(&apps, lookup) => result.map_err(Into::into),
+                    result = self.picks(live) => result,
+                    result = work => result,
+                }
+            })
+            .await;
+        // Stop even children which have outlived the original process.
+        let closed = live.network.revoke();
+        fs::write(self.group.folder().join("cgroup.kill"), "1")?;
+        closed?;
+        live.answers.tell_used().await;
+        result
+    }
+
+    /// Reap first. The kernel checks that this exact group is empty before
+    /// removing the pinned policies.
+    pub fn finish(self) -> Result<()> {
+        let projects = Arc::into_inner(self.projects)
+            .ok_or_else(|| io::Error::other("Picker still in use"))?;
+        projects.into_inner().unwrap().finish(self.group.folder())?;
+        Ok(())
+    }
+}
