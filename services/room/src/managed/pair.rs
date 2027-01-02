@@ -33,17 +33,19 @@ impl Live {
     ) -> Result<End> {
         identities(&self.who, &browser.who)?;
         let _networks = Networks(self, browser);
-        self.watch(browser.watch(async {
-            work(&Handoff {
+        // Keep both permission subscriptions active without copying the browser's
+        // entire launch into each of the caller's nested supervision futures.
+        let watched = Box::pin(browser.watch(async {
+            Box::pin(work(&Handoff {
                 caller: &self.who,
                 browser: &browser.who,
                 gate: self.gate.as_ref(),
                 network: &browser.network,
-            })
+            }))
             .await?;
             Ok(End::Finished)
-        }))
-        .await
+        }));
+        self.watch(watched).await
     }
 }
 
@@ -105,8 +107,8 @@ impl Broker {
         let _browser = other.register_network(browser, routes)?;
         let result = live
             .supervise_sign_in(browser, async |handoff| {
-                self.with_files(live, other.with_files(browser, work(handoff)))
-                    .await
+                let browser_files = Box::pin(other.with_files(browser, Box::pin(work(handoff))));
+                self.with_files(live, browser_files).await
             })
             .await;
         running.stop()?;

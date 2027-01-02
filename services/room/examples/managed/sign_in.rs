@@ -277,3 +277,13 @@ async fn exercise(
     blocked(&listener).await.context("second connection")?;
     Ok(())
 }
+
+#[test]
+fn paired_launch_keeps_the_nested_supervisors_off_the_stack() {
+    // Measure the actual paired launch without creating a queue or a group.
+    fn bytes<F>(_: impl FnOnce(&'static str, &'static Routes) -> F) -> usize {
+        size_of::<F>()
+    }
+    let size = bytes(pair);
+    assert!(size < 32 * 1024, "paired launch {size} bytes");
+}
