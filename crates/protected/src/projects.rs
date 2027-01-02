@@ -36,6 +36,7 @@ struct Maps {
     groups: Table,
     inspect: Table,
     compositor: Table,
+    channels: Table,
     rules: Table,
     pending: Table,
     answers: Table,
@@ -48,6 +49,7 @@ impl Maps {
             groups: Table::hash(8, 8, 1)?,
             inspect: Table::hash(8, 16, 64)?,
             compositor: Table::hash(8, 8, 1)?,
+            channels: Table::hash(8, 16, 1)?,
             rules: Table::hash(8, 8, 4096)?,
             pending: Table::hash(8, 24, 4096)?,
             answers: Table::hash(8, 8, 4096)?,
@@ -89,10 +91,26 @@ pub struct Projects {
     pins: PathBuf,
     maps: Maps,
     held: HashMap<u64, OwnedFd>,
+    build: Option<OwnedFd>,
 }
 
 fn denied() -> io::Error {
     io::Error::from(io::ErrorKind::PermissionDenied)
+}
+
+// SO_COOKIE forces allocation of the nonzero skc_cookie that the hooks
+// compare. The socket name only tells Cargo where to try connecting.
+fn stream(fd: BorrowedFd<'_>, listening: bool) -> io::Result<u64> {
+    use rustix::net::{SocketAddrUnix, SocketType, getsockname, sockopt};
+    SocketAddrUnix::try_from(getsockname(fd)?)?;
+    let cookie = sockopt::socket_cookie(fd)?;
+    if cookie == 0
+        || sockopt::socket_type(fd)? != SocketType::STREAM
+        || sockopt::socket_acceptconn(fd)? != listening
+    {
+        return Err(denied());
+    }
+    Ok(cookie)
 }
 
 /// Never turn an alias into a grant. A move after this lookup cannot give the
@@ -198,6 +216,7 @@ impl Projects {
             pins,
             maps,
             held: HashMap::new(),
+            build: None,
         })
     }
 
@@ -241,6 +260,31 @@ impl Projects {
             return Err(denied());
         }
         self.maps.groups.put(&group, &[pipefs])
+    }
+
+    /// Once, before admission. The trusted launcher holds the private build
+    /// listener and (only with a display) its own empty Wayland client.
+    /// Neither the listening process nor its incoming callers are authorized
+    /// by this grant. The service still checks each caller and request.
+    pub fn build_channel(
+        &mut self,
+        group: u64,
+        listener: BorrowedFd<'_>,
+        wayland: Option<BorrowedFd<'_>>,
+    ) -> io::Result<()> {
+        let [pipefs] = self.maps.groups.get(&group)?;
+        if group != self.group || wayland.is_some() != (pipefs != 0) || self.build.is_some() {
+            return Err(denied());
+        }
+        let service = stream(listener, true)?;
+        let display = wayland
+            .map(|fd| stream(fd, false))
+            .transpose()?
+            .unwrap_or(0);
+        let pin = listener.try_clone_to_owned()?;
+        self.maps.channels.put(&group, &[service, display])?;
+        self.build = Some(pin);
+        Ok(())
     }
 
     /// The loader and shared libraries live here. A directory rule never

@@ -62,6 +62,21 @@ still decides whether to forward a paste through the app's Gate.
   The kernel compares the filesystem with a fresh pipe. A named FIFO,
   including one inside a writable project, cannot take its place.
 
+## A private build listener
+
+Before admission, `Projects::build_channel` can register one listening
+Unix stream for the group. The launcher supplies the listener itself.
+The kernel compares its `SO_COOKIE` with the actual listener in
+`unix_stream_connect`. A socket bound later at the same path cannot take
+its place. The broker keeps a copy of the listener until the group is empty.
+
+The group can create only stream sockets in the Unix family and cannot
+bind them. With a display, the launcher also registers its empty Wayland
+client before the child connects. The launcher still checks the peer
+before exec. Only this client can send or receive control data, even if
+the app reuses its descriptor number for a build connection. Without a
+display no socket can carry control data.
+
 ## What passed
 
 The [unprivileged child](../crates/protected/examples/project_files.rs)
@@ -87,6 +102,13 @@ make the mapping writable and transferred clipboard bytes both ways. The
 kernel withheld an owner's file, a device, a socket, an unsealed memfd,
 a pipe reader and a named FIFO writer. This guest did not run a compositor
 or the launcher's syscall filter together with the file hooks.
+
+With the build policy active the guest moved the registered listener and
+bound another one at the old path. The child exchanged bytes with the
+original, failed to connect to the replacement and could not create a
+Unix datagram socket. The build stream refused descriptor transfer in
+both directions, including a clipboard pipe writer. The listener was a
+fixture. This check did not start Cargo or a build server.
 
 ## Running the check
 

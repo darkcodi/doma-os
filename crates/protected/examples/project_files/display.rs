@@ -16,7 +16,12 @@ use std::{
     mem::MaybeUninit,
     os::{
         fd::{AsFd, AsRawFd},
-        unix::{fs::FileExt, fs::MetadataExt, net::UnixStream},
+        unix::{
+            fs::FileExt,
+            fs::MetadataExt,
+            fs::chown,
+            net::{UnixDatagram, UnixListener, UnixStream},
+        },
     },
     path::Path,
     time::Duration,
@@ -122,6 +127,18 @@ pub(super) async fn with(policy: &mut Projects, group: &Path, home: &Path) -> io
     let compositor = pidfd_open(getpid(), PidfdFlags::empty())?;
     policy.display(fs::metadata(group)?.ino(), compositor.as_fd())?;
     let (server, client) = UnixStream::pair()?;
+    let build = home.join("build");
+    let service = UnixListener::bind(&build)?;
+    chown(&build, Some(super::OWNER), None)?;
+    let id = fs::metadata(group)?.ino();
+    policy.build_channel(id, service.as_fd(), Some(client.as_fd()))?;
+    refused(policy.build_channel(id, service.as_fd(), Some(client.as_fd())))?;
+    // The grant follows the actual listener. Swap the old name before
+    // admission and give both listeners the same filesystem permissions.
+    fs::rename(&build, home.join("moved"))?;
+    let replacement = UnixListener::bind(&build)?;
+    chown(&build, Some(super::OWNER), None)?;
+    replacement.set_nonblocking(true)?;
     server.set_read_timeout(Some(Duration::from_secs(2)))?;
     let (copy, writer) = pipe()?;
     let fifo = home.join("work/fifo");
@@ -154,11 +171,46 @@ pub(super) async fn with(policy: &mut Projects, group: &Path, home: &Path) -> io
         if bytes != *b"paste" {
             return Err(io::Error::other("wrong paste"));
         }
+        refused(UnixDatagram::unbound())?;
+        refused(UnixStream::connect("build"))?;
+        let mut line = UnixStream::connect("moved")?;
+        refused(send(&line, socket))?;
+        refused(receive(&line))?;
+        let mut reply = [0];
+        line.read_exact(&mut reply)?;
+        if reply != *b"f" {
+            return Err(io::Error::other("lost the service reply"));
+        }
+        line.write_all(b"b")?;
         refused(File::open("/dev/null"))?;
         refused(fs::read("other/private"))
     })?;
     receive(&server)?.write_all(b"paste")?;
+    let mut ready = [rustix::event::PollFd::new(
+        &service,
+        rustix::event::PollFlags::IN,
+    )];
+    if rustix::event::poll(
+        &mut ready,
+        Some(&Duration::from_secs(2).try_into().unwrap()),
+    )? != 1
+    {
+        return Err(io::Error::other("no build connection"));
+    }
+    service.set_nonblocking(true)?;
+    let (mut line, _) = service.accept()?;
+    // An otherwise permitted clipboard writer must not arrive over this line.
+    send(&line, pipe()?.1)?;
     wait(child).await?;
+    let mut request = [0];
+    line.read_exact(&mut request)?;
+    if request != *b"b"
+        || rustix::net::sockopt::socket_peercred(&line)?.uid.as_raw() != super::OWNER
+        || !matches!(replacement.accept(), Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+    {
+        return Err(io::Error::other("wrong build connection"));
+    }
+    println!("The group reached only the pinned build listener, without descriptor transfer.");
     let mut bytes = [0; 4];
     File::from(copy).read_exact(&mut bytes)?;
     if bytes != *b"copy" {

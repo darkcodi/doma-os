@@ -22,6 +22,7 @@ enum Check {
     Map,
     Protect,
     Receive,
+    Channel(Channel),
     ChangeFile,
     Attributes,
     ChangeNames(&'static [i16]),
@@ -29,6 +30,14 @@ enum Check {
 }
 
 use Check::*;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Channel {
+    Create,
+    Bind,
+    Connect,
+    Control,
+}
 
 // The argument after the last one is the return from earlier BPF programs.
 // As in the guard, the verifier also checks the types of the arguments we follow.
@@ -43,6 +52,11 @@ const HOOKS: &[(&str, i16, Check)] = &[
     ("file_post_open", 2, After),
     ("file_permission", 2, Use),
     ("file_receive", 1, Receive),
+    ("socket_create", 4, Channel(Channel::Create)),
+    ("socket_bind", 3, Channel(Channel::Bind)),
+    ("unix_stream_connect", 3, Channel(Channel::Connect)),
+    ("socket_sendmsg", 3, Channel(Channel::Control)),
+    ("socket_recvmsg", 4, Channel(Channel::Control)),
     ("mmap_file", 4, Map),
     ("file_mprotect", 3, Protect),
     ("file_truncate", 1, ChangeFile),
@@ -138,6 +152,8 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 .store(10, -16, 2);
             update(&mut c, &m.compositor, -8, -16);
         }
+    } else if let Channel(what) = check {
+        channel(&mut c, t, m, what)?;
     } else {
         c.call(Call::CurrentCgroup)
             .store(10, -16, 0)
@@ -262,6 +278,57 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
     }
     c.here("allow").end(0).here("deny").end(-libc::EACCES);
     c.bytes()
+}
+
+// The launcher still prohibits AF_UNIX in seccomp unless this entry exists.
+// The stream hook gets the actual listener after pathname or abstract lookup.
+// A fresh client has a zero cookie until somebody asks for one. Zero can
+// never be the Wayland exception, even when no display was registered.
+fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
+    let common = t.field("sock", "__sk_common")?;
+    let cookie = common + t.field("sock_common", "skc_cookie")?;
+    c.call(Call::CurrentCgroup)
+        .store(10, -16, 0)
+        .look_up(&m.channels, -16)
+        .jump_if(0, If::Equal, 0, "allow");
+    match what {
+        Channel::Create => {
+            c.load(1, 6, 0)
+                .jump_if(1, If::Not, libc::AF_UNIX, "allow")
+                .load(1, 6, 8)
+                .jump_if(1, If::Not, libc::SOCK_STREAM, "deny");
+        }
+        Channel::Bind => {
+            c.load(1, 6, 0)
+                .load(1, 1, t.field("socket", "sk")?)
+                .jump_if(1, If::Equal, 0, "deny")
+                .load_quarter(1, 1, common + t.field("sock_common", "skc_family")?)
+                .jump_if(1, If::Equal, libc::AF_UNIX, "deny");
+        }
+        Channel::Connect | Channel::Control => {
+            if what == Channel::Connect {
+                c.load(1, 6, 8)
+                    .load(1, 1, cookie)
+                    .load(2, 0, 0)
+                    .jump_if_both(1, If::Equal, 2, "allow")
+                    .load(1, 6, 0);
+            } else {
+                // Reusing WAYLAND_SOCKET's descriptor number must never
+                // enable SCM_RIGHTS on the status or build connection.
+                c.load(1, 6, 8)
+                    .load(1, 1, t.field("msghdr", "msg_controllen")?)
+                    .jump_if(1, If::Equal, 0, "allow")
+                    .load(1, 6, 0)
+                    .load(1, 1, t.field("socket", "sk")?)
+                    .jump_if(1, If::Equal, 0, "deny");
+            }
+            c.load(1, 1, cookie)
+                .load(2, 0, 8)
+                .jump_if(2, If::Equal, 0, "deny")
+                .jump_if_both(1, If::Not, 2, "deny");
+        }
+    }
+    Ok(())
 }
 
 // R8 is the kernel's anonymous pipe filesystem, or zero without a display.

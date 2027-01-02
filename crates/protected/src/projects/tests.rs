@@ -95,6 +95,11 @@ fn all_project_checks_assemble_and_guard_both_rename_paths() {
                 "inode_free_security" => assert_eq!(uses(&maps.rules), 1),
                 "inode_getattr" | "task_getpgid" => assert_eq!(uses(&maps.inspect), 1),
                 "cred_free" => assert_eq!(uses(&maps.compositor), 1),
+                "socket_create"
+                | "socket_bind"
+                | "unix_stream_connect"
+                | "socket_sendmsg"
+                | "socket_recvmsg" => assert_eq!(uses(&maps.channels), 1),
                 _ => assert_eq!(uses(&maps.groups), 1),
             }
             names.push(name);
@@ -125,6 +130,7 @@ fn example_maps() -> Maps {
         groups: Table::example(),
         inspect: Table::example(),
         compositor: Table::example(),
+        channels: Table::example(),
         rules: Table::example(),
         pending: Table::example(),
         answers: Table::example(),
@@ -246,6 +252,60 @@ impl Machine {
             }
         }
     }
+}
+
+#[test]
+fn only_the_pinned_build_listener_and_wayland_control_socket() {
+    use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
+    let address = std::os::unix::net::SocketAddr::from_abstract_name(
+        format!("doma-channel-{}", std::process::id()).as_bytes(),
+    )
+    .unwrap();
+    use std::os::linux::net::SocketAddrExt;
+    let listener = UnixListener::bind_addr(&address).unwrap();
+    let cookie = stream(listener.as_fd(), true).unwrap();
+    assert_eq!(
+        stream(listener.try_clone().unwrap().as_fd(), true).unwrap(),
+        cookie
+    );
+    assert!(stream(listener.as_fd(), false).is_err());
+    let client = UnixStream::connect_addr(&address).unwrap();
+    assert!(stream(client.as_fd(), true).is_err());
+    assert!(stream(UnixDatagram::unbound().unwrap().as_fd(), false).is_err());
+    let display = stream(client.as_fd(), false).unwrap();
+    assert_ne!(display, cookie);
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let mut m = Machine::default();
+    let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
+    let (socket, peer, local, msg) = (0x1000, 0x1100, 0x1200, 0x1300);
+    let channel = maps.channels.number() as u64;
+    m.put(channel, 123, &[cookie, 0]);
+    m.words.extend([
+        (socket, local),
+        (local + 8, libc::AF_UNIX as u64),
+        (peer, cookie),
+    ]);
+    assert!(run(&mut m, "socket_create", &[libc::AF_UNIX as u64, 1]));
+    assert!(!run(&mut m, "socket_create", &[libc::AF_UNIX as u64, 2]));
+    assert!(!run(&mut m, "socket_bind", &[socket]));
+    assert!(run(&mut m, "unix_stream_connect", &[local, peer]));
+    assert!(!run(&mut m, "unix_stream_connect", &[local, peer, 0, 1]));
+    m.words.insert(peer, cookie + 1);
+    assert!(!run(&mut m, "unix_stream_connect", &[local, peer]));
+    m.put(channel, 123, &[cookie, display]);
+    assert!(!run(&mut m, "unix_stream_connect", &[local, peer]));
+    for hook in ["socket_sendmsg", "socket_recvmsg"] {
+        m.words.extend([(local, 0), (msg, 0)]);
+        assert!(run(&mut m, hook, &[socket, msg]));
+        m.words.insert(msg, 16);
+        assert!(!run(&mut m, hook, &[socket, msg]));
+        m.words.insert(local, display);
+        assert!(run(&mut m, hook, &[socket, msg]));
+    }
+    assert!(run(&mut m, "unix_stream_connect", &[local, peer]));
 }
 
 #[test]
