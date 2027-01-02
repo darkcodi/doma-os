@@ -443,6 +443,21 @@ fn child_calls(
     }
 }
 
+// The signed guest's pinned socket hooks check the pair at creation,
+// its lifetime, sender and control data. No other launch gets these
+// extra forms of sendmsg and recvmsg, including the namespace worker.
+#[cfg(feature = "nested-proof")]
+fn private_messages(rules: &mut Vec<doma_limits::Call>) {
+    for flags in [0, libc::MSG_DONTWAIT] {
+        for send in [flags, flags | libc::MSG_NOSIGNAL] {
+            rules.push(With(libc::SYS_sendmsg, 2, send as u32));
+        }
+        for recv in [flags, flags | libc::MSG_CMSG_CLOEXEC] {
+            rules.push(With(libc::SYS_recvmsg, 2, recv as u32));
+        }
+    }
+}
+
 fn install_callback(slot: Option<i32>) -> bool {
     #[cfg(feature = "build-proof")]
     if let Some(slot) = slot {
@@ -692,7 +707,7 @@ pub fn start(
         {
             return Err(refused());
         }
-        let rules = child_rules(
+        let mut rules = child_rules(
             wayland,
             Streams {
                 build: false,
@@ -703,6 +718,9 @@ pub fn start(
             false,
             None,
         )?;
+        if signed {
+            private_messages(&mut rules);
+        }
         ChildCalls::nested_guest(&rules, signed)?
     } else {
         normal_calls()?
@@ -783,6 +801,70 @@ mod tests {
         assert!(!signed_probe(app, false, true, true));
         assert!(!signed_probe(app, true, false, true));
         assert!(!signed_probe(app, true, true, false));
+    }
+
+    #[cfg(feature = "nested-proof")]
+    #[test]
+    fn private_packet_messages_can_use_kernel_credentials_but_not_peek() -> io::Result<()> {
+        use rustix::net::{
+            AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendFlags,
+            SocketFlags, SocketType, recvmsg, sendmsg, socketpair, sockopt::set_socket_passcred,
+        };
+        use std::{
+            io::{IoSlice, IoSliceMut},
+            mem::MaybeUninit,
+        };
+
+        let mut rules = child_rules(
+            Some(77),
+            Streams {
+                build: false,
+                ssh: false,
+            },
+            true,
+            false,
+            false,
+            None,
+        )?;
+        private_messages(&mut rules);
+        let filter = ChildCalls::nested_guest(&rules, true)?;
+        std::thread::spawn(move || -> io::Result<()> {
+            assert!(filter.install());
+            let (a, b) = socketpair(
+                AddressFamily::UNIX,
+                SocketType::SEQPACKET,
+                SocketFlags::CLOEXEC,
+                None,
+            )?;
+            set_socket_passcred(&b, true)?;
+            sendmsg(
+                &a,
+                &[IoSlice::new(b"p")],
+                &mut Default::default(),
+                SendFlags::NOSIGNAL,
+            )?;
+            let mut data = [0];
+            let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmCredentials(1))];
+            let mut control = RecvAncillaryBuffer::new(&mut space);
+            assert_eq!(
+                recvmsg(&b, &mut [], &mut control, RecvFlags::PEEK).unwrap_err(),
+                rustix::io::Errno::PERM
+            );
+            let flags = RecvFlags::DONTWAIT | RecvFlags::CMSG_CLOEXEC;
+            recvmsg(&b, &mut [IoSliceMut::new(&mut data)], &mut control, flags)?;
+            assert_eq!(&data, b"p");
+            let mut messages = control.drain();
+            let Some(RecvAncillaryMessage::ScmCredentials(sender)) = messages.next() else {
+                panic!("missing kernel credentials");
+            };
+            assert_eq!(sender.pid, rustix::process::getpid());
+            assert_eq!(sender.uid, rustix::process::geteuid());
+            assert_eq!(sender.gid, rustix::process::getegid());
+            assert!(messages.next().is_none());
+            Ok(())
+        })
+        .join()
+        .unwrap()
     }
 
     #[cfg(feature = "nested-proof")]

@@ -264,6 +264,19 @@ zygote startup failure. The last denial before `SIGTRAP` was `sendmsg`
 with `EPERM` (x86-64 syscall 46). The trace did not identify the socket
 or establish the cause of the exit.
 
+The signed guest can now [exchange messages on its own private packet
+pairs](PROOF_FILES.md#private-packet-pairs-in-the-signed-guest). The kernel supplies
+sender credentials on request. The sender cannot supply control data.
+The other launches and the separate namespace worker keep their filters.
+
+The identity check passed in 43.631 seconds on Linux 6.18.71. The
+verified thread completed `sendmsg`, created a third packet pair and set
+the credential option again. **Startup still failed.** The app reported
+a sandbox check and exited with `SIGTRAP`. The first 20 syscall results
+did not show a successful `recvmsg` or explain the exit. A confirmation
+with room for 40 results timed out after package verification, before
+the loader observation, in 48.137 seconds.
+
 ```sh
 tests/queue.sh cargo test -p doma-room --features downloaded-proof,nested-proof --example managed -- --exact \
   claude::denied_clone::only_one_complete_clone_flag_word_is_reported
@@ -353,11 +366,13 @@ Build the managed example with this feature for the same
 
 ```sh
 tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --exact \
+  projects::tests::only_live_private_pairs_of_the_signed_guest_exchange_messages \
   projects::tests::one_user_namespace_per_verified_group_preserves_prior_refusals \
   projects::tests::only_the_pinned_build_listener_and_wayland_control_socket \
   projects::tests::only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive \
   projects::tests::actual_programs_refuse_crossing_boundaries_and_unanswered_opens
 tests/queue.sh cargo test -p doma-launch-proof --features nested-proof,push-proof --lib -- --exact \
+  launch::tests::private_packet_messages_can_use_kernel_credentials_but_not_peek \
   launch::tests::only_the_selected_signed_guest_can_request_the_probe \
   launch::tests::only_the_signed_guest_can_fork_with_glibc_and_its_child_stays_filtered \
   launch::tests::the_nested_fixture_refuses_other_clone_flags_and_ordinary_images \

@@ -94,17 +94,28 @@ the group is empty. The application inherits neither listener and
 connects from inside the group. Only after registration succeeds does
 the launcher permit Unix stream creation in seccomp.
 
-Only a [verified signed package](PROOF_LAUNCH.md#the-signed-image-in-the-managed-guest)
+The group cannot bind Unix sockets. With a display, the launcher also
+registers its empty Wayland client before the child connects. The launcher
+still checks the peer before exec. Only this client can pass descriptors,
+even if the app reuses its descriptor number for a build or SSH connection.
+
+## Private packet pairs in the signed guest
+
+A [verified signed package](PROOF_LAUNCH.md#the-signed-image-in-the-managed-guest)
 can also create a connected pair with `socketpair(AF_UNIX, SOCK_SEQPACKET, 0)`.
 The syscall filter rejects a standalone packet socket, datagrams and any
-flags on the pair. The kernel checks the group even without either
-listener. A missing listener never matches a peer with a zero cookie.
+flags on the pair except `SOCK_CLOEXEC`. The kernel checks the group even
+without either listener. A missing listener never matches a peer with a
+zero cookie.
 
-The group cannot bind Unix sockets. With a display, the launcher also
-registers its empty Wayland client before the child connects. The launcher still checks the peer
-before exec. Only this client can send or receive control data, even if
-the app reuses its descriptor number for a build or SSH connection. Without a
-display no socket can carry control data.
+Only the sealed image in the signed guest with `nested-proof` can also
+use `sendmsg` and `recvmsg` on its own private packet pairs. The
+`socket_socketpair` hook records both kernel sockets for that group.
+`sk_free_security` forgets each socket when it dies. The launcher's
+status channel was created outside the group and has no such entry.
+No sender can attach control data to a marked pair. A receiver that
+asks for `SO_PASSCRED` can get the kernel's credentials for the sender.
+This gives neither end a way to pass files or claim another identity.
 
 ## What passed
 

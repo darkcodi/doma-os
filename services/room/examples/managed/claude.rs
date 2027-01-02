@@ -94,13 +94,15 @@ pub async fn prove() -> Result<()> {
         fs::write(
             trace.join("filter"),
             format!(
-                "common_pid == {pid} && (ret == -1 || ret == -13 || ((id == {} || id == {} || id == {}) && ret == 0) || (id == {} && ret == -{}) || (id == {} && ret > 0))",
+                "common_pid == {pid} && (ret == -1 || ret == -13 || ((id == {} || id == {} || id == {}) && ret == 0) || (id == {} && ret == -{}) || ((id == {} || id == {} || id == {}) && ret > 0))",
                 libc::SYS_pipe2,
                 libc::SYS_socketpair,
                 libc::SYS_setsockopt,
                 libc::SYS_clone3,
                 libc::ENOSYS,
-                libc::SYS_clone
+                libc::SYS_clone,
+                libc::SYS_sendmsg,
+                libc::SYS_recvmsg
             ),
         )?;
         fs::write(trace.join("enable"), "1")?;
@@ -138,6 +140,10 @@ pub async fn prove() -> Result<()> {
                 println!("The signed process saw clone3 as unavailable.");
             } else if number == libc::SYS_clone && result > 0 {
                 println!("The signed process created a thread or child.");
+            } else if number == libc::SYS_sendmsg && result > 0 {
+                println!("The signed process sent a message.");
+            } else if number == libc::SYS_recvmsg && result > 0 {
+                println!("The signed process received a message.");
             } else if result == -libc::EPERM || result == -libc::EACCES {
                 println!("Denied syscall: NR {number} = {result}");
             }
