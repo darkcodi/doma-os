@@ -1,4 +1,4 @@
-//! The signed guest can classify one bounded sample of standard error.
+//! A disposable guest can classify one bounded sample of standard error.
 //! Its contents are untrusted and never decide a permission or test result.
 use rustix::fs::{OFlags, fcntl_setfl};
 use std::io::{self, PipeReader, PipeWriter, Read};
@@ -41,26 +41,47 @@ impl Startup {
     }
 }
 
+fn reason(fatal: &str) -> &'static str {
+    [
+        ("Operation not permitted", " (EPERM)"),
+        ("Permission denied", " (EACCES)"),
+        ("No such file or directory", " (ENOENT)"),
+        ("Invalid argument", " (EINVAL)"),
+        ("Function not implemented", " (ENOSYS)"),
+        ("Bad file descriptor", " (EBADF)"),
+        ("Broken pipe", " (EPIPE)"),
+        ("Connection reset by peer", " (ECONNRESET)"),
+        ("Resource temporarily unavailable", " (EAGAIN)"),
+    ]
+    .into_iter()
+    .find_map(|(message, name)| fatal.contains(message).then_some(name))
+    .unwrap_or_default()
+}
+
 fn classify(bytes: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(bytes);
+    if let Some(fatal) = text
+        .lines()
+        .find(|line| line.contains("GLib-ERROR") || line.contains("GLib-GIO-ERROR"))
+    {
+        let category = [
+            ("creating thread", "thread creation"),
+            ("GWakeup", "wakeup"),
+            ("Failed to create pipe", "pipe creation"),
+            ("Settings schema", "settings schema"),
+            ("No GSettings schemas", "settings schemas"),
+            ("failed to allocate", "allocation"),
+        ]
+        .into_iter()
+        .find_map(|(marker, label)| fatal.contains(marker).then_some(label))
+        .unwrap_or("other fatal error");
+        return Some(format!("GLib {category}{}", reason(fatal)));
+    }
     let fatal = text.lines().find(|line| {
         line.contains("FATAL:") || line.contains("Check failed:") || line.contains("Fatal error")
     })?;
     if let Some((file, line)) = location(fatal) {
-        let reason = [
-            ("Operation not permitted", " (EPERM)"),
-            ("Permission denied", " (EACCES)"),
-            ("No such file or directory", " (ENOENT)"),
-            ("Invalid argument", " (EINVAL)"),
-            ("Function not implemented", " (ENOSYS)"),
-            ("Bad file descriptor", " (EBADF)"),
-            ("Broken pipe", " (EPIPE)"),
-            ("Connection reset by peer", " (ECONNRESET)"),
-        ]
-        .into_iter()
-        .find_map(|(message, name)| fatal.contains(message).then_some(name))
-        .unwrap_or_default();
-        return Some(format!("{file}:{line}{reason}"));
+        return Some(format!("{file}:{line}{}", reason(fatal)));
     }
     for (marker, category) in [
         ("No usable sandbox", "no usable sandbox"),
@@ -125,6 +146,15 @@ mod tests {
         assert_eq!(Startup::new()?.diagnostic()?, None);
         for (bytes, expected) in [
             ("ERROR: private text", None),
+            (
+                "GLib-ERROR **: creating thread 'private': Error creating thread: Operation not permitted",
+                Some("GLib thread creation (EPERM)"),
+            ),
+            (
+                "GLib-ERROR **: Creating pipes for GWakeup: Permission denied",
+                Some("GLib wakeup (EACCES)"),
+            ),
+            ("GLib-GIO-ERROR **: private", Some("GLib other fatal error")),
             ("Check failed: pipe() private text", Some("pipe setup")),
             (
                 "FATAL:private source] private text",

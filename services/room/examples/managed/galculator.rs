@@ -79,10 +79,10 @@ pub async fn prove() -> Result<()> {
         let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
         let broker = Broker::install(group, portal, home.clone())?;
         let work = async {
-            let (pid, _line) = broker.launch_xdg(&live, &image, OWNER, &[], &[]).await?;
+            let (pid, _line, sample) = broker.launch_calculator_check(&live, &image, OWNER).await?;
             let mut wait = Box::pin(broker.wait_for_exit(pid.try_clone()?));
             let ready = tokio::select! {
-                result = &mut wait => bail!("galculator exited before showing a window: {:?}", result?),
+                result = &mut wait => bail!("galculator exited before showing a window: {:?}, startup category: {:?}", result?, sample.diagnostic()?),
                 result = screen(&mut input, 2 * visit + 1, json!([
                     {"do":"wait", "target":{"role":"window"}, "until":{"focused":true}, "timeout-ms":5000},
                     {"do":"windows"}
