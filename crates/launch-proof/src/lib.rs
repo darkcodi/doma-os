@@ -3,6 +3,8 @@
 //! An app's name, launcher PID or membership of a user scope proves nothing.
 //! See docs/PROOF_IDENTITY.md.
 
+pub mod picker;
+
 use rustix::{
     event::{PollFd, PollFlags, poll},
     process::{Pid, PidfdFlags, pidfd_open},
@@ -211,5 +213,29 @@ mod tests {
         assert!(registered(fd.as_fd()).is_err());
         assert!(registered_pid(0).is_err());
         assert!(registered_pid(-1).is_err());
+    }
+}
+
+/// In the normal session there are no managed clients. A lookup failure is
+/// never evidence that the launcher is absent. All peers must use the same
+/// mount and cgroup namespaces as the launcher.
+pub fn active() -> bool {
+    !matches!(Path::new(GROUPS).try_exists(), Ok(false))
+}
+
+/// Check the kernel's original peer at accept, before handing off the socket.
+pub fn peer(socket: BorrowedFd<'_>) -> io::Result<Option<Identity>> {
+    use std::os::fd::AsFd;
+    if !active() {
+        return Ok(None);
+    }
+    registered(doma_who::other_end(socket)?.as_fd())
+}
+
+impl Identity {
+    /// Separate from all room names (app IDs can't contain a slash). A new
+    /// launch never inherits a paste gesture or a pending one-time answer.
+    pub fn clipboard(&self) -> String {
+        format!("/doma-managed/{}", self.group)
     }
 }

@@ -58,6 +58,7 @@ doma-key-programs = { path = "crates/key-programs" }
 doma-key-finder = { path = "crates/key-finder" }
 doma-known-holes = { path = "crates/known-holes" }
 doma-layouts = { path = "crates/layouts" }
+doma-launch-proof = { path = "crates/launch-proof" }
 doma-limits = { path = "crates/limits" }
 doma-log = { path = "crates/log" }
 doma-lookout = { path = "services/lookout" }
