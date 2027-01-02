@@ -2,7 +2,7 @@
   "format": 2,
   "version": "0.3.0",
   "system": "x86_64-linux",
-  "source": "929ad72ee4439e365ccf15caa4374cd7c48ae722",
+  "source": "6e384407c47448b607c223cd0e8a0180be9d5953",
   "programs": {
     "cargo-credential-doma": {
       "bucket": "programs",
