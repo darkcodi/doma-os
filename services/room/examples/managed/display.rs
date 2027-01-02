@@ -13,7 +13,7 @@ use std::{
     fs,
     io::{self, Write},
     os::{
-        fd::AsRawFd,
+        fd::{AsRawFd, OwnedFd},
         unix::{
             fs::{DirBuilderExt, chown},
             net::{UnixListener, UnixStream},
@@ -46,18 +46,41 @@ fn ordinary(program: &Path, runtime: &Path, owner: u32) -> Command {
 }
 
 pub async fn start(runtime: &Path, group: &Group, live: Live) -> Result<(Child, Live)> {
+    let (child, pins) = pinned(runtime, group.owner()).await?;
+    Ok((child, pins.attach(group, live)?))
+}
+
+pub struct Pins {
+    compositor: OwnedFd,
+    wayland: OwnedFd,
+    desktop: OwnedFd,
+}
+
+impl Pins {
+    pub fn attach(&self, group: &Group, live: Live) -> Result<Live> {
+        live.with_display(
+            group,
+            self.compositor.try_clone()?,
+            None,
+            self.wayland.try_clone()?,
+            self.desktop.try_clone()?,
+        )
+    }
+}
+
+pub async fn pinned(runtime: &Path, owner: u32) -> Result<(Child, Pins)> {
     let program = Path::new("/run/current-system/sw/bin/doma-compositor").canonicalize()?;
     ensure!(program.starts_with("/nix/store"));
     doma_launch_proof::protected(&program)?;
     fs::DirBuilder::new().mode(0o700).create(runtime)?;
-    chown(runtime, Some(group.owner()), Some(group.owner()))?;
+    chown(runtime, Some(owner), Some(owner))?;
 
     // Standalone headless mode binds its own direct and desktop sockets
     // when given a screen listener. Leave that listener unreachable.
     let screen = UnixListener::bind(runtime.join("screen"))?;
     fs::remove_file(runtime.join("screen"))?;
     let (mut ready, tells) = tokio::net::UnixStream::pair()?;
-    let mut command = ordinary(&program, runtime, group.owner());
+    let mut command = ordinary(&program, runtime, owner);
     command
         .args([
             "--backend",
@@ -97,8 +120,14 @@ pub async fn start(runtime: &Path, group: &Group, live: Live) -> Result<(Child, 
             Mode::empty(),
         )
     };
-    let live = live.with_display(group, pin, None, node(WAYLAND)?, node(DESKTOP)?)?;
-    Ok((child, live))
+    Ok((
+        child,
+        Pins {
+            compositor: pin,
+            wayland: node(WAYLAND)?,
+            desktop: node(DESKTOP)?,
+        },
+    ))
 }
 
 pub async fn source(runtime: &Path, owner: u32) -> Result<Child> {

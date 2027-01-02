@@ -93,6 +93,14 @@ same fixture executable for two roles, the caller and a stand-in for
 Firefox. They run as the same user in separate groups. Each has a private
 channel to the launcher. Neither gets the other’s channel.
 
+The paired check now starts both workers in one nonempty Home. The trusted
+launcher opens each verified app’s existing XDG folders and pins a separate
+connection to the same Wayland display. Each worker checks that it can use
+the display, read its own made-up login and write in its own folders.
+Neither may read or change the other login or the owner’s settings. After
+revocation the launcher checks both original files in place and looks for
+copies. The callback and the display must use different descriptors.
+
 For the caller, the [launcher](../crates/launch-proof/src/launch/callback.rs)
 reserves one descriptor. After entering the group and dropping root, the
 child setup listens on a kernel-chosen port at `127.0.0.1`. The program
@@ -113,7 +121,7 @@ With the connection still open, the fixture took back network access
 from the caller. In a second pair it took access from the browser.
 Both times the launcher reaped both workers after the kernel killed
 them and checked both groups were empty. This check used a fixture
-handler list. It did not run a browser, a real account or a saved session.
+handler list. It did not run Firefox or Claude or use a real account.
 
 ## The two Firefox returns
 

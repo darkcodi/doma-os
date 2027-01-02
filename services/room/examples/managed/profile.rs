@@ -25,6 +25,14 @@ pub struct Original {
 
 impl Original {
     pub fn prepare(home: &Path, app: &str) -> Result<Self> {
+        Self::seed(home, app, false)
+    }
+
+    pub fn signed_in(home: &Path, app: &str) -> Result<Self> {
+        Self::seed(home, app, true)
+    }
+
+    fn seed(home: &Path, app: &str, signed_in: bool) -> Result<Self> {
         let original = Self {
             mounts: fs::read("/proc/self/mountinfo")?,
             machine: fs::read(MACHINE)?,
@@ -51,6 +59,9 @@ impl Original {
                         let root = room.join("home").join(path);
                         fs::create_dir_all(&root)?;
                         fs::write(root.join("kept"), key)?;
+                    }
+                    if signed_in {
+                        fs::write(session(home, app), app)?;
                     }
                     for path in OUTSIDE {
                         let file = home.join(path);
@@ -88,6 +99,10 @@ impl Original {
         }
         Ok(())
     }
+}
+
+pub fn session(home: &Path, app: &str) -> std::path::PathBuf {
+    home.join(ROOMS).join(app).join("home/.config/session")
 }
 
 pub fn worker(home: &Path, expected: &str) -> Result<()> {

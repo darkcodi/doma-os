@@ -1,6 +1,6 @@
 //! Fixed offline app and browser responses. The same private, sequenced
 //! launch channel carries the fixture's requests and status for each child.
-use super::{APP, LINK, START};
+use super::{APP, LINK, START, WEB, profile};
 use anyhow::{Result, ensure};
 use rustix::{
     io::Errno,
@@ -29,12 +29,36 @@ fn write(socket: &impl AsFd, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn worker(role: &str) -> Result<()> {
+pub fn worker(role: &str, app: &str) -> Result<()> {
     let line = std::io::stdin();
-    let result = match role {
-        "browser" => browser(&line),
-        number => caller(&line, number.parse()?),
-    };
+    let result = (|| -> Result<()> {
+        let (own, other) = if role == "browser" {
+            (WEB, app)
+        } else {
+            (app, WEB)
+        };
+        let home = std::env::current_dir()?;
+        ensure!(std::env::var_os("HOME").as_deref() == Some(home.as_os_str()));
+        profile::worker(&home, own)?;
+        ensure!(std::fs::read_to_string(profile::session(&home, own))? == own);
+        let denied = profile::session(&home, other);
+        ensure!(std::fs::read(&denied).unwrap_err().kind() == std::io::ErrorKind::PermissionDenied);
+        ensure!(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&denied)
+                .unwrap_err()
+                .kind()
+                == std::io::ErrorKind::PermissionDenied
+        );
+        ensure!(std::env::var_os("WAYLAND_SOCKET").is_some());
+        let display = wayland_client::Connection::connect_to_env()?;
+        display.roundtrip()?;
+        match role {
+            "browser" => browser(&line),
+            number => caller(&line, number.parse()?),
+        }
+    })();
     if let Err(error) = &result {
         let _ = write(&line, format!("fixture: {error:#}").as_bytes());
     }

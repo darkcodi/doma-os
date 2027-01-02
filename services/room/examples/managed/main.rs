@@ -71,11 +71,11 @@ fn main() -> Result<()> {
     {
         return worker::run(grep, denied, record, profile, mode == "--cargo-worker");
     }
-    if let [mode, role] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+    if let [mode, role, caller] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--return"
         && rustix::process::geteuid().as_raw() == kernel::OWNER
     {
-        return sign_in::worker(role);
+        return sign_in::worker(role, caller);
     }
     let capture = std::env::args().skip(1).eq(["--isolated", "--capture"]);
     let signed = cfg!(feature = "downloaded-proof")

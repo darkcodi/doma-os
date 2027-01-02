@@ -4,8 +4,9 @@ mod client;
 pub use client::worker;
 
 use super::{
-    End, Fixture, Level,
+    End, Fixture, Level, display,
     kernel::{OWNER, QUEUE, expect},
+    profile,
 };
 use anyhow::{Context, Result, ensure};
 use doma_launch_proof::{
@@ -25,7 +26,7 @@ use std::{
     net::TcpListener,
     os::{
         fd::{AsFd, OwnedFd},
-        unix::fs::{PermissionsExt, chown},
+        unix::fs::{MetadataExt, PermissionsExt, chown},
     },
     time::{Duration, Instant},
 };
@@ -81,6 +82,12 @@ async fn pair(side: &str, routes: &Routes) -> Result<()> {
     let fixture = Fixture::new(root.path()).await?;
     let digest = std::env::var("DOMA_PROOF_SHA256")?;
     let app = format!("proof.{digest}");
+    let mut profiles = Vec::new();
+    for id in [app.as_str(), WEB] {
+        let original = profile::Original::signed_in(&home, id)?;
+        let login = fs::File::open(profile::session(&home, id))?;
+        profiles.push((id, original, login));
+    }
     let exe = std::env::current_exe()?;
     let caller = Verified::open(&app, &exe, &digest)?;
     let browser = Verified::open(WEB, &exe, &digest)?;
@@ -88,27 +95,32 @@ async fn pair(side: &str, routes: &Routes) -> Result<()> {
     let second = fixture.start(WEB, Level::Yes).await?;
     let a = Group::create(1, &first.app, OWNER)?;
     let b = Group::create(2, &second.app, OWNER)?;
-    let live = fixture.live(a.identity(), first).await?;
-    let web = fixture.live(b.identity(), second).await?;
+    let (mut compositor, pins) = display::pinned(&root.path().join("display"), OWNER).await?;
+    let live = pins.attach(&a, fixture.live(a.identity(), first).await?)?;
+    let web = pins.attach(&b, fixture.live(b.identity(), second).await?)?;
     let slot = Callback::reserve(&a)?;
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
     let one = Broker::install(a, portal.try_clone()?, home.clone())?;
-    let two = Broker::install_browser(b, portal, home)?;
+    let two = Broker::install_browser(b, portal, home.clone())?;
     let mut workers = Vec::new();
     let mut finished = false;
     let result = one
         .run_pair(&live, (&two, &web), routes, async |handoff| {
-            let args = ["--return".into(), slot.number().to_string().into()];
+            let args = [
+                "--return".into(),
+                slot.number().to_string().into(),
+                app.as_str().into(),
+            ];
             workers.push(
-                one.launch_sign_in(&live, handoff, &caller, OWNER, &args, &slot)
+                one.launch_sign_in_xdg(&live, handoff, &caller, OWNER, &args, &slot)
                     .await?,
             );
             workers.push(
-                two.launch(
+                two.launch_xdg(
                     &web,
                     &browser,
                     OWNER,
-                    &["--return".into(), "browser".into()],
+                    &["--return".into(), "browser".into(), app.as_str().into()],
                     &[],
                 )
                 .await?,
@@ -134,7 +146,20 @@ async fn pair(side: &str, routes: &Routes) -> Result<()> {
     }
     one.finish()?;
     two.finish()?;
+    compositor.kill().await?;
     ensure!(result? == End::Revoked && finished && killed == 2);
+    for (id, original, login) in profiles {
+        original.check(&home, id)?;
+        let path = profile::session(&home, id);
+        let now = fs::metadata(&path)?;
+        let before = login.metadata()?;
+        ensure!((now.dev(), now.ino()) == (before.dev(), before.ino()));
+        ensure!(now.nlink() == 1 && fs::read_to_string(path)? == id);
+    }
+    ensure!(!home.join(".config/session").try_exists()?);
+    println!(
+        "Both workers reached the pinned display and used only their own existing XDG sessions in the shared home."
+    );
     println!(
         "Verified fixture pair passed both returns and denied substitutions, cancellation, expiry and a second connection. Revoking the {side} stopped both groups."
     );
