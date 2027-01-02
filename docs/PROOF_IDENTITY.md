@@ -55,6 +55,30 @@ approved tool and exits. The launcher reaps precisely that parent by pidfd
 before letting the surviving tool repeat the checks through the same service.
 Timeouts, missing checks and wrong answers fail the experiment.
 
+## When the launcher dies
+
+Before admitting any process, the launcher starts a separate
+[watch](../crates/launch-proof/src/group/watch.rs) for the new group.
+It runs the same executable again with an empty environment and only
+three open descriptors. These are the group's `cgroup.kill`, the read-only
+registration and a private socket. The kernel supplies the launcher's
+pidfd over that socket. The watch checks the parent, both files and the
+group ID before reporting that it is ready. Failure stops the launch.
+
+The watch sleeps until the launcher exits or asks it to stop. Either event
+ends just that group through the open descriptor. The watch waits for
+`cgroup.events` to report no members and checks the paths again before
+removing the group and registration. The launcher reaps the watch on a
+normal exit. A crash leaves the kernel's file rules pinned. The watch
+never removes them. An app exiting while its launcher lives still leaves
+its tools running.
+
+The [combined guest](../services/room/examples/managed/lifetime.rs)
+kills a second launcher while the first verified worker is waiting.
+It checks the watch's descriptors and environment, the death of the
+second launcher's worker and the removal of its registration and group.
+The first worker must keep its identity and finish its other checks.
+
 ## Running the check
 
 Build only these two examples through the configured Doma build server.
@@ -85,5 +109,5 @@ The launcher must refuse them with `wrong package`. With the correct paths,
 success requires exit status zero and the line about two opposite answers.
 Keep rooms until the privileged experiment and the other checks have passed.
 This checks attribution and inheritance before either app's own code runs.
-Normal Electron startup, runtime questions, protection after a launcher crash,
-and real desktop services still need integration tests.
+Normal Electron startup, runtime questions and real desktop services still
+need integration tests.

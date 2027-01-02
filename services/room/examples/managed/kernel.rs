@@ -204,6 +204,9 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
             result = expect(&line, b'r') => result?,
         }
         ensure!(doma_launch_proof::registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
+        if !xdg && !cargo {
+            Box::pin(lifetime::prove(exit.get_ref().as_fd(), &who)).await?;
+        }
         if let Some(original) = &original {
             original.check(&home, &app)?;
         }

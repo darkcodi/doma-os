@@ -9,6 +9,7 @@ mod display;
 mod firefox;
 mod fixture;
 mod kernel;
+mod lifetime;
 #[path = "../../../../crates/launch-proof/src/launch/mounts.rs"]
 mod mounts;
 #[cfg(feature = "nested-proof")]
@@ -36,6 +37,9 @@ const GUEST_LIMIT: Duration = Duration::from_secs(40);
 
 fn main() -> Result<()> {
     doma_launch_proof::group::watch_group();
+    if std::env::args_os().skip(1).eq([lifetime::MODE]) {
+        return lifetime::launcher();
+    }
     use rustix::thread::{UnshareFlags, unshare_unsafe};
     if let [mode, source, app] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--capture-worker"
