@@ -398,6 +398,21 @@ impl Interface {
         Ok(downloads::add(&self.service, &file)?)
     }
 
+    async fn look_at_download(&self, file: String) -> Result<String, Error> {
+        let _ = file;
+        Err(Failure::unavailable("This isn't built yet.").into())
+    }
+
+    async fn check_download_address(&self, file: String, address: String) -> Result<String, Error> {
+        let _ = (file, address);
+        Err(Failure::unavailable("This isn't built yet.").into())
+    }
+
+    async fn install_download(&self, file: String, options: String) -> Result<String, Error> {
+        let _ = (file, options);
+        Err(Failure::unavailable("This isn't built yet.").into())
+    }
+
     async fn remove_download(
         &self,
         #[zbus(header)] header: Header<'_>,

@@ -307,6 +307,16 @@ pub trait Profile {
     /// Unpacks an AppImage, a `.deb` or a `.rpm`, by its whole path. Returns a job ID. The job ends with `{"id": "download.…"}`, and then
     /// the app can be opened.
     fn add_download(&self, file: &str) -> zbus::Result<String>;
+    /// Looks at such a file without running anything of it. Returns a job ID. The job ends with a [`types::FileLook`].
+    fn look_at_download(&self, file: &str) -> zbus::Result<String>;
+    /// Whether an address has the same file: its size and a few random pieces of it, or all of it if the server gives no pieces.
+    /// Returns a job ID. The job ends with `{"same": true}`, or fails with a sentence for the window.
+    fn check_download_address(&self, file: &str, address: &str) -> zbus::Result<String>;
+    /// Installs such a file, or has it take the place of an app that is there. Returns a job ID. The job ends with
+    /// `{"id": "download.…"}`. If it is cancelled, everything is as before.
+    ///
+    /// - `options`: a [`types::FileOptions`]. With an address, the app gets into the profile.
+    fn install_download(&self, file: &str, options: &str) -> zbus::Result<String>;
     /// Takes such an app away with everything it kept. The caller has asked the owner.
     fn remove_download(&self, id: &str) -> zbus::Result<()>;
     /// Asks Flathub for the present version of an app, by its ID there, and puts it into the profile. Returns a job ID. From then on it is

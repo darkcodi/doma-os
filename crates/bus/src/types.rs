@@ -258,6 +258,51 @@ pub struct Job {
     pub result: Option<serde_json::Value>,
 }
 
+/// What a file with an app is, before anybody installs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileLook {
+    /// The name that the app gives itself. Somebody else has written it.
+    pub title: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// The name of the file, without its folder.
+    pub file: String,
+    /// In bytes.
+    pub size: u64,
+    /// 64 lowercase digits.
+    pub sha256: String,
+    /// Where the browser got it, if it says so and that is https.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// The app that this file would take the place of.
+    #[serde(default)]
+    pub installed: Option<FileInstalled>,
+}
+
+/// An app from a file that is here already and has the same package name as another file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileInstalled {
+    /// `download.…`
+    pub id: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// The address in the profile. `None`: it isn't in the profile.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// It came from exactly this file.
+    pub same: bool,
+}
+
+/// How [`install_download`](crate::ProfileProxy::install_download) installs a file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileOptions {
+    /// Where other computers get the file. The app gets into the profile with it. https only.
+    pub address: Option<String>,
+    /// The ID of the app whose place it takes. That one keeps its ID, its files and what it may do.
+    pub replaces: Option<String>,
+}
+
 /// The folder helper reports privately to the profile service. Explorer gets the same
 /// progress with its own session's job, without subscribing to the helper's system bus.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
