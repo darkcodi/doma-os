@@ -195,8 +195,16 @@ reported a sandbox check failure. The exact check remains unknown.
 
 The signed runtime can now read its own real, effective and saved
 user and group IDs with `getresuid` and `getresgid`. A named test checked
-all six values and refused both setters. This change has not run in
-the signed guest yet.
+all six values and refused both setters. In 43.823 seconds the integrated
+guest created the pipe and thread without a recorded credential denial.
+The last two denials before `SIGTRAP` were `clone` and `socketpair`,
+both with `EPERM`.
+
+A 43.239-second guest sampled only those denied calls on the verified
+thread. The `clone` flags were `0x10000011` (`CLONE_NEWUSER | SIGCHLD`).
+The `socketpair` arguments were `1, 524293, 0` (`AF_UNIX`,
+`SOCK_SEQPACKET | SOCK_CLOEXEC`, protocol 0). Both requests remain
+blocked. The trace does not establish which failure caused the exit.
 
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
