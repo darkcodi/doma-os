@@ -10,7 +10,6 @@ use std::{
     ffi::CString,
     fs::File,
     io,
-    os::fd::AsRawFd,
     path::{Path, PathBuf},
 };
 
@@ -177,8 +176,7 @@ pub fn check_runtime(program: &Path, output: &Path) -> io::Result<usize> {
 }
 
 pub(super) struct Runtime {
-    _libraries: File,
-    source: CString,
+    pub libraries: File,
     pub setting: CString,
 }
 
@@ -204,28 +202,10 @@ impl Verified {
         }
         closure(&self.file, folder, &libs)?;
         self.runtime = Some(Runtime {
-            source: CString::new(format!("/proc/self/fd/{}", directory.as_raw_fd()))?,
             setting: CString::new(format!("LD_LIBRARY_PATH={}", libs.display()))?,
-            _libraries: directory,
+            libraries: directory,
         });
         Ok(self)
-    }
-}
-
-impl Runtime {
-    pub fn bind(&self) -> bool {
-        let none = std::ptr::null::<libc::c_char>();
-        // SAFETY: only raw syscalls and strings prepared before clone.
-        unsafe {
-            libc::syscall(
-                libc::SYS_mount,
-                self.source.as_ptr(),
-                c"/lib64".as_ptr(),
-                none,
-                libc::MS_BIND,
-                none,
-            ) == 0
-        }
     }
 }
 

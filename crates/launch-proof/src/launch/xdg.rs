@@ -4,10 +4,10 @@ use super::{Group, refused};
 use crate::Identity;
 use rustix::fs::{Mode, OFlags, ResolveFlags, fstat, openat2};
 use std::{
-    ffi::{CStr, CString},
+    ffi::CString,
     fs::File,
     io,
-    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
     path::Path,
 };
 
@@ -78,57 +78,29 @@ impl Xdg<'_> {
         }
         Ok(settings)
     }
-
-    pub(super) fn source(&self) -> CString {
-        CString::new(format!("/proc/self/fd/{}", self.machine.as_raw_fd())).unwrap()
-    }
 }
 
-/// Only in the child, before dropping root. Make every mount private before
-/// the first bind, even when the parent's root is shared. Any error aborts exec.
-pub(super) fn private_mounts() -> bool {
+pub(super) fn bind_machine(source: &super::mounts::Detached) -> bool {
     let none = std::ptr::null::<libc::c_char>();
-    // SAFETY: only raw syscalls with precomputed, live C strings. No allocation
-    // or changes to the launcher's own mount namespace.
-    unsafe {
-        libc::syscall(libc::SYS_unshare, libc::CLONE_NEWNS) == 0
-            && libc::syscall(
-                libc::SYS_mount,
-                none,
-                c"/".as_ptr(),
-                none,
-                libc::MS_REC | libc::MS_PRIVATE,
-                none,
-            ) == 0
+    let target = c"/etc/machine-id";
+    if !source.attach(target) {
+        return false;
     }
-}
-
-pub(super) fn bind_machine(source: &CStr) -> bool {
-    let none = std::ptr::null::<libc::c_char>();
-    let target = c"/etc/machine-id".as_ptr();
-    // SAFETY: raw syscalls with live C strings in the private child namespace.
+    // SAFETY: raw syscall with live C strings in the private child namespace.
     unsafe {
         libc::syscall(
             libc::SYS_mount,
-            source.as_ptr(),
-            target,
             none,
-            libc::MS_BIND,
+            target.as_ptr(),
+            none,
+            libc::MS_BIND
+                | libc::MS_REMOUNT
+                | libc::MS_RDONLY
+                | libc::MS_NODEV
+                | libc::MS_NOSUID
+                | libc::MS_NOEXEC,
             none,
         ) == 0
-            && libc::syscall(
-                libc::SYS_mount,
-                none,
-                target,
-                none,
-                libc::MS_BIND
-                    | libc::MS_REMOUNT
-                    | libc::MS_RDONLY
-                    | libc::MS_NODEV
-                    | libc::MS_NOSUID
-                    | libc::MS_NOEXEC,
-                none,
-            ) == 0
     }
 }
 

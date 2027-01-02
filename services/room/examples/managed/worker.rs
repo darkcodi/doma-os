@@ -1,6 +1,7 @@
 //! The installed ELF is started afresh, with a real HOME and no root
 //! environment. It takes only the fixed fixture's test arguments.
 use super::*;
+use anyhow::Context;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 use std::{
     ffi::CString,
@@ -47,10 +48,10 @@ fn tool(path: &str, file: &str) -> Result<i32> {
     Ok(libc::WEXITSTATUS(status))
 }
 
-pub fn run(grep: &str, denied: &str, registration: &str) -> Result<()> {
+pub fn run(grep: &str, denied: &str, registration: &str, profile: &str) -> Result<()> {
     // SAFETY: FD 0 is the inherited private status socket.
     let line = unsafe { UnixDatagram::from_raw_fd(0) };
-    let result = exercise(&line, grep, denied, registration);
+    let result = exercise(&line, grep, denied, registration, profile);
     if let Err(error) = &result {
         let _ = send(
             &line,
@@ -61,12 +62,19 @@ pub fn run(grep: &str, denied: &str, registration: &str) -> Result<()> {
     result
 }
 
-fn exercise(line: &UnixDatagram, grep: &str, denied: &str, registration: &str) -> Result<()> {
-    let home = std::env::current_dir()?;
+fn exercise(
+    line: &UnixDatagram,
+    grep: &str,
+    denied: &str,
+    registration: &str,
+    profile: &str,
+) -> Result<()> {
+    let home = std::env::current_dir().context("working directory")?;
     ensure!(home == Path::new(&std::env::var_os("HOME").unwrap_or_default()));
     ensure!(rustix::process::geteuid().as_raw() == kernel::OWNER);
     ensure!(rustix::process::getegid().as_raw() == kernel::OWNER);
     ensure!(rustix::process::getgroups()?.is_empty());
+    profile::worker(&home, profile)?;
     // SAFETY: signal zero only probes the right to send a signal.
     ensure!(
         unsafe { libc::kill(libc::getppid(), 0) } == -1
@@ -78,7 +86,8 @@ fn exercise(line: &UnixDatagram, grep: &str, denied: &str, registration: &str) -
     let note = home.join("work/note");
     ensure!(fs::read(&note).unwrap_err().kind() == io::ErrorKind::PermissionDenied);
     let mut byte = [0];
-    let mut window = display::restricted(&home.parent().unwrap().join("display"))?;
+    let mut window = display::restricted(&home.parent().unwrap().join("display"))
+        .context("private Wayland connection")?;
     window.paste(false)?;
     send(line, b"r", SendFlags::empty())?;
     ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"p");

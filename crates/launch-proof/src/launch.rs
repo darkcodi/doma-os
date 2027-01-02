@@ -1,4 +1,5 @@
 //! The trusted catalog supplies the app ID, path and digest together.
+mod mounts;
 mod runtime;
 pub use runtime::check_runtime;
 mod xdg;
@@ -277,7 +278,15 @@ pub fn start(
         .map(|p| p.settings(group, home, &directory))
         .transpose()?
         .unwrap_or_default();
-    let source = profile.as_ref().map(Xdg::source);
+    let machine = profile
+        .as_ref()
+        .map(|p| mounts::Detached::new(p.machine))
+        .transpose()?;
+    let libraries = image
+        .runtime
+        .as_ref()
+        .map(|r| mounts::Detached::new(r.libraries.as_fd()))
+        .transpose()?;
     let home = CString::new([b"HOME=".as_slice(), home.as_os_str().as_encoded_bytes()].concat())?;
     let mut env = vec![home.as_ptr(), c"LC_ALL=C".as_ptr()];
     let wayland = display.map(|_| child.as_raw_fd());
@@ -301,10 +310,12 @@ pub fn start(
     let (_, exit) = unsafe {
         clone_in(group, || {
             if libc::setsid() < 0
-                || (source.is_some() || image.runtime.is_some()) && !xdg::private_mounts()
-                || image.runtime.as_ref().is_some_and(|r| !r.bind())
-                || source.as_deref().is_some_and(|id| !xdg::bind_machine(id))
+                // Let unshare translate the pinned working directory into
+                // the private mount tree along with the root.
                 || libc::fchdir(directory.as_raw_fd()) != 0
+                || (machine.is_some() || libraries.is_some()) && !mounts::private_mounts()
+                || libraries.as_ref().is_some_and(|tree| !tree.attach(c"/lib64"))
+                || machine.as_ref().is_some_and(|id| !xdg::bind_machine(id))
                 || libc::syscall(libc::SYS_setgroups, 0, std::ptr::null::<u32>()) != 0
                 || libc::syscall(libc::SYS_setresgid, gid, gid, gid) != 0
                 || libc::syscall(libc::SYS_setresuid, uid, uid, uid) != 0

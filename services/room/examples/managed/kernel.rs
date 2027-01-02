@@ -1,4 +1,4 @@
-//! One launch from the permission service to revocation on a private network.
+//! Two launches from the permission service to revocation on a private network.
 use super::*;
 use doma_launch_proof::launch::{Tool, Verified};
 use doma_launch_proof::{group::Group, picker};
@@ -48,6 +48,12 @@ async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Result<()> {
 }
 
 pub async fn prove() -> Result<()> {
+    install()?;
+    launch(false).await?;
+    launch(true).await
+}
+
+async fn launch(xdg: bool) -> Result<()> {
     let digest = std::env::var("DOMA_PROOF_SHA256")?;
     let app = format!("proof.{digest}");
     let image = Verified::open(&app, &std::env::current_exe()?, &digest)?;
@@ -58,9 +64,11 @@ pub async fn prove() -> Result<()> {
         Tool::installed(Path::new(&grep))?,
         Tool::installed(Path::new(&denied))?,
     ];
-    install()?;
     let queue = Queue::bind(QUEUE).await?;
     let root = tempfile::tempdir()?;
+    if xdg {
+        profile::directory(root.path(), Path::new(&grep))?;
+    }
     let fixture = Fixture::new(root.path()).await?;
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
     let home = root.path().join("home");
@@ -71,6 +79,9 @@ pub async fn prove() -> Result<()> {
         chown(path, Some(OWNER), None)?;
     }
     chown(&home, Some(OWNER), Some(OWNER))?;
+    let original = xdg
+        .then(|| profile::Original::prepare(&home, &app))
+        .transpose()?;
     let start = fixture.start(&app, Level::Yes).await?;
     fixture.service.change(
         &app,
@@ -103,8 +114,15 @@ pub async fn prove() -> Result<()> {
             grep.into(),
             denied.into(),
             broker.group().registration().as_os_str().into(),
+            if xdg { app.as_str() } else { "" }.into(),
         ];
-        let (exit, line) = broker.launch(&live, &image, OWNER, &args, &tools).await?;
+        let (exit, line) = if xdg {
+            broker
+                .launch_xdg(&live, &image, OWNER, &args, &tools)
+                .await?
+        } else {
+            broker.launch(&live, &image, OWNER, &args, &tools).await?
+        };
         // SAFETY: AsyncFd takes ownership and keeps the pidfd stable.
         let exit = child.insert(unsafe { tokio::io::unix::AsyncFd::register(exit)? });
         tokio::select! {
@@ -113,6 +131,9 @@ pub async fn prove() -> Result<()> {
             result = expect(&line, b'r') => result?,
         }
         ensure!(doma_launch_proof::registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
+        if let Some(original) = &original {
+            original.check(&home, &app)?;
+        }
         // The first paste returned no bytes. Repeat on the same offer
         // once the supervised launch has the new answer.
         fixture.service.change(
@@ -168,6 +189,12 @@ pub async fn prove() -> Result<()> {
             && finished.is_some()
             && status.and_then(|s| s.terminating_signal()) == Some(libc::SIGKILL)
     );
+    if let Some(original) = original {
+        original.check(&home, &app)?;
+        println!(
+            "Existing XDG contents, saved files, private read-only machine ID, unchanged launcher mounts and refused private data passed."
+        );
+    }
     println!(
         "Verified launch, Wayland sync, sealed keymap, denied and allowed paste, copy, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
     );

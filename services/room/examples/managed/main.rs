@@ -2,6 +2,9 @@
 mod display;
 mod fixture;
 mod kernel;
+#[path = "../../../../crates/launch-proof/src/launch/mounts.rs"]
+mod mounts;
+mod profile;
 #[path = "../../../../crates/launch-proof/src/launch/display/tests/window.rs"]
 mod window;
 mod worker;
@@ -26,11 +29,12 @@ fn main() -> Result<()> {
     {
         return doma_room::managed::read_package(uid.parse()?, gid.parse()?, name, version);
     }
-    if let [mode, grep, denied, record] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+    if let [mode, grep, denied, record, profile] =
+        std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--worker"
         && rustix::process::geteuid().as_raw() == kernel::OWNER
     {
-        return worker::run(grep, denied, record);
+        return worker::run(grep, denied, record, profile);
     }
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
