@@ -1,5 +1,7 @@
 //! One privileged permission check per boot, with no installed session, disks or network adapter.
 
+mod claude;
+
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
@@ -28,7 +30,12 @@ enum Check {
     /// Two clients sharing the network and a DNS cache, and then a revocation
     Network { nft: PathBuf },
     /// A protected launch, private display, project selection and network revocation
-    Managed { nft: PathBuf },
+    Managed {
+        nft: PathBuf,
+        /// Only the signed Claude Desktop identity check, with this Doma runtime
+        #[arg(long, value_name = "USUAL_LINUX")]
+        claude: Option<PathBuf>,
+    },
 }
 
 fn digest(file: &Path) -> Result<String> {
@@ -71,7 +78,10 @@ impl Proof {
                 shared.copy(nft, "nft")?;
                 "shared_net"
             }
-            Check::Managed { nft } => {
+            Check::Managed { nft, claude } => {
+                if let Some(runtime) = claude {
+                    claude::stage(&shared, &runtime)?;
+                }
                 // The installed compositor can be newer than the running kernel.
                 let system = Path::new("/run/current-system").canonicalize()?;
                 if !system.starts_with("/nix/store")

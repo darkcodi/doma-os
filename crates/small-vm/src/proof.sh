@@ -51,7 +51,19 @@ case "$proof" in
     fi
     modprobe -a veth nfnetlink_queue nft_queue tcp_diag udp_diag
     install /work/nft nft
-    PATH="$PWD:$PATH" "./$proof" --isolated
+    args=(--isolated)
+    if [ "$proof" = managed ] && [ -f /work/claude ]; then
+      # The usual init makes a symlink. This guest needs the real NixOS mount point
+      # and space for the verified archive and its private extraction together.
+      unlink /lib64
+      mkdir /lib64
+      mount -o remount,size=1050M /run
+      cp -r /work/public /opt/proof/home
+      chown -R 65534:65534 /opt/proof/home
+      mount -t tracefs none /sys/kernel/tracing
+      args+=(--claude)
+    fi
+    PATH="$PWD:$PATH" "./$proof" "${args[@]}"
     ;;
   *) exit 1 ;;
 esac

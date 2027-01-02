@@ -1,4 +1,6 @@
 //! Only a disposable test environment. See docs/PERMISSIONS_WITHOUT_ROOMS.md.
+#[cfg(feature = "downloaded-proof")]
+mod claude;
 mod display;
 mod fixture;
 mod kernel;
@@ -36,9 +38,11 @@ fn main() -> Result<()> {
     {
         return worker::run(grep, denied, record, profile);
     }
+    let signed = cfg!(feature = "downloaded-proof")
+        && std::env::args().skip(1).eq(["--isolated", "--claude"]);
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
-            && std::env::args().skip(1).eq(["--isolated"])
+            && (signed || std::env::args().skip(1).eq(["--isolated"]))
             && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
     );
@@ -50,6 +54,11 @@ fn main() -> Result<()> {
         .enable_all()
         .build()?;
     tokio::task::LocalSet::new().block_on(&runtime, async {
+        #[cfg(feature = "downloaded-proof")]
+        if signed {
+            kernel::install()?;
+            return timeout(Duration::from_secs(40), claude::prove()).await?;
+        }
         timeout(Duration::from_secs(20), kernel::prove()).await?
     })
 }

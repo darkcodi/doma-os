@@ -14,9 +14,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 pub const OWNER: u32 = 65534;
-const QUEUE: u16 = 1043;
+pub(super) const QUEUE: u16 = 1043;
 
-fn install() -> Result<()> {
+pub(super) fn install() -> Result<()> {
     netlink::Netlink::open()?.change(netlink::turn_on(1, 0))?;
     let mut nft = Command::new("nft")
         .args(["-f", "-"])

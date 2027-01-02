@@ -66,6 +66,15 @@ impl Original {
     }
 
     pub fn check(&self, home: &Path, app: &str) -> Result<()> {
+        self.unchanged(home, app)?;
+        for (_, path) in ROOTS {
+            let root = home.join(ROOMS).join(app).join("home").join(path);
+            ensure!(fs::read(root.join("new"))? == b"saved");
+        }
+        Ok(())
+    }
+
+    pub fn unchanged(&self, home: &Path, app: &str) -> Result<()> {
         ensure!(fs::read("/proc/self/mountinfo")? == self.mounts);
         ensure!(fs::read(MACHINE)? == self.machine);
         let room = home.join(ROOMS).join(app);
@@ -73,7 +82,6 @@ impl Original {
         for (key, path) in ROOTS {
             let root = room.join("home").join(path);
             ensure!(fs::read_to_string(root.join("kept"))? == key);
-            ensure!(fs::read(root.join("new"))? == b"saved");
         }
         for path in OUTSIDE {
             ensure!(fs::read(home.join(path))? == b"outside");
@@ -137,5 +145,22 @@ pub fn directory(folder: &Path, grep: &Path) -> Result<()> {
             .unwrap()
     })?;
     ensure!(fs::read_dir(target)?.next().is_none());
+    Ok(())
+}
+
+#[cfg(feature = "downloaded-proof")]
+pub fn check_environment(env: &[u8], home: &Path, app: &str) -> Result<()> {
+    let private = home.join(ROOMS).join(app).join("home");
+    for (key, path) in ROOTS
+        .into_iter()
+        .map(|(key, name)| (key, private.join(name)))
+        .chain([("HOME", home.to_owned())])
+    {
+        let expected = format!("{key}={}", path.display());
+        ensure!(
+            env.split(|b| *b == 0).any(|s| s == expected.as_bytes()),
+            "Missing {key}"
+        );
+    }
     Ok(())
 }

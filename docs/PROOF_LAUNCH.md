@@ -72,9 +72,7 @@ without running package code. It cannot check every symbol or libraries
 opened later. The guest checked the [mount helper](../crates/launch-proof/src/launch/mounts.rs)
 with a read-only store directory mounted on a temporary folder. It saw
 the same executable inode and the mount still allowed execution. The
-launcher’s folder stayed empty. The actual package handoff, the mount
-over `/lib64`, starting Claude and signing in remain **untested**. No
-installed launch uses this path.
+launcher’s folder stayed empty.
 
 ```sh
 tests/queue.sh cargo test -p doma-debian --lib -- --exact \
@@ -96,6 +94,49 @@ For `managed::package::tests::offline_publisher_and_bundled_runtime`, set
 set `DOMA_DEB_RUNTIME` to the canonical `/nix/store/…-doma-usual-linux`
 output. Run the named ignored test as an ordinary user with the
 [returned test program](TESTING.md#remote-rust-builds).
+
+### The signed image in the managed guest
+
+On 2 January 2027 the [identity check](../services/room/examples/managed/claude.rs)
+passed on Linux 6.18.71 in 42.827 seconds, including the development
+shell, boot and shutdown. **Claude Desktop stopped during startup.** No
+installed launch uses this path.
+
+The [runner](../crates/small-vm/src/proof/claude.rs) copied only the public
+archive, the extrepo index and signature, the publisher's key, Release,
+Release.gpg and Packages. It rejected links and checked the seven digests
+before sharing the copies. The guest repeated the signature, expiry and
+package checks, unpacked the archive as the test user and sealed the tree
+as root. The public Release expires on 30 January 2027. Changed or expired
+evidence stops the check.
+
+The guest used a made-up XDG profile, a headless Doma compositor and
+**No** for every listed permission. It had no network adapter. The broker
+installed the file rules and verified the Wayland connection. When the
+loader opened the bundled `libffmpeg.so`, fanotify held that open before
+Electron's main function. The test matched the live pidfd to the protected
+group, the running image to the signed executable and the child's
+`/lib64` to the read-only store directory. It checked the XDG paths,
+empty supplementary groups, no new privileges and the active syscall filter.
+
+After the loader continued, the guest recorded denials of `prctl`,
+`statfs`, `openat` and `write`. The last denial was `socketpair` with
+`EPERM` (x86-64 syscall 53). The process ended with `SIGTRAP`. This
+doesn't establish which denial caused the exit or whether the app read
+`app.asar`. Opening a window, signing in and restoring a session remain
+unverified. The broker stopped the group and checked that it was empty.
+
+Follow the [guest rules](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
+Build the runner and the managed example with `downloaded-proof`. Only
+with permission to run this check alone, use the same guest function and
+the canonical Doma runtime for `usual_linux`. The option runs the signed
+identity check in place of the two worker launches.
+
+```sh
+tests/queue.sh cargo build -p doma-small-vm
+tests/queue.sh cargo build -p doma-room --features downloaded-proof --example managed
+doma_permission_guest managed "$nft" --claude "$usual_linux"
+```
 
 ## The private display
 
