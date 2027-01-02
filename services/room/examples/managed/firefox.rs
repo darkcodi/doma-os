@@ -10,6 +10,7 @@ pub use receiver::{caller, handler};
 use super::{
     End, Fixture, Level,
     kernel::{OWNER, QUEUE, expect},
+    profile,
     sign_in::Handler,
 };
 use anyhow::{Context, Result, ensure};
@@ -19,7 +20,7 @@ use doma_launch_proof::{
     launch::{Callback, Verified},
     registered,
 };
-use doma_permissions::Change;
+use doma_permissions::{Change, Kind};
 use doma_room::managed::Broker;
 use doma_room_net::shared::{Queue, Routes};
 use issuer::Issuer;
@@ -67,6 +68,22 @@ pub async fn prove() -> Result<()> {
     let incoming = UnixListener::bind(RETURN)?;
     chown(RETURN, Some(USER), Some(USER))?;
     fs::set_permissions(RETURN, fs::Permissions::from_mode(0o600))?;
+    // Leave the issuer and its key under the original private root.
+    let workspace = tempfile::tempdir()?;
+    fs::set_permissions(workspace.path(), fs::Permissions::from_mode(0o711))?;
+    let home = workspace.path().join("home");
+    private(&home, OWNER)?;
+    let original = profile::Original::prepare(&home, &app)?;
+    let fixture = Fixture::new(workspace.path()).await?;
+    fixture.service.change(
+        &app,
+        &[Change::OpenWith {
+            with: BROWSER.into(),
+            level: Some(Level::Yes),
+        }],
+    )?;
+    let browser_home = workspace.path().join("browser");
+    let browser_profile = prepare(&browser_home, &app, &issuer)?;
     let test = Test {
         image: Path::new(image),
         browser,
@@ -74,14 +91,23 @@ pub async fn prove() -> Result<()> {
         app,
         issuer,
         incoming,
+        fixture,
+        home,
+        browser_home,
+        browser_profile,
     };
     Queue::bind(QUEUE)
         .await?
         .during(
             |_| async { Err(io::ErrorKind::PermissionDenied.into()) },
             async |routes| {
-                test.pair(routes, false).await.context("Firefox app link")?;
-                test.pair(routes, true).await.context("Firefox loopback")
+                let first = test.pair(routes, None).await.context("Firefox app link")?;
+                original.check(&test.home, &test.app)?;
+                test.pair(routes, Some(first)).await.context("Firefox loopback")?;
+                original.check(&test.home, &test.app)?;
+                test.check_profile()?;
+                println!("Firefox reopened the same disposable profile. The new caller read its first return marker from private XDG data and kept its answers.");
+                Ok(())
             },
         )
         .await
@@ -94,6 +120,17 @@ struct Test<'a> {
     app: String,
     issuer: Issuer,
     incoming: UnixListener,
+    fixture: Fixture,
+    home: PathBuf,
+    browser_home: PathBuf,
+    browser_profile: File,
+}
+
+struct Visit {
+    caller: u64,
+    browser: u64,
+    caller_run: String,
+    browser_run: String,
 }
 
 fn private(path: &Path, owner: u32) -> io::Result<()> {
@@ -116,31 +153,47 @@ fn running(pid: i32, held: BorrowedFd<'_>, who: &Identity, image: &File) -> io::
     Err(io::ErrorKind::PermissionDenied.into())
 }
 
+fn prepare(home: &Path, app: &str, issuer: &Issuer) -> Result<File> {
+    let profile = home.join("profile");
+    private(home, USER)?;
+    private(&profile, USER)?;
+    // Firefox also creates per-user settings next to mimeapps.list.
+    // Prepare those directories and the profile as the browser user.
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| -> Result<()> {
+                use rustix::{
+                    process::{Gid, Uid},
+                    thread,
+                };
+                let uid = Uid::from_raw(USER);
+                let gid = Gid::from_raw(USER);
+                thread::set_thread_groups(&[])?;
+                thread::set_thread_res_gid(gid, gid, gid)?;
+                thread::set_thread_res_uid(uid, uid, uid)?;
+                issuer::desktop(home, app, PROGRAM)?;
+                issuer.profile(&profile, PROGRAM)
+            })
+            .join()
+            .unwrap()
+    })?;
+    Ok(File::open(profile)?)
+}
+
 impl Test<'_> {
-    fn start(&self, group: &Group, home: &Path, page: &str) -> Result<Child> {
-        let profile = home.join("profile");
-        private(home, USER)?;
-        private(&profile, USER)?;
-        // Firefox also creates per-user settings next to mimeapps.list.
-        // Prepare those directories and the profile as the browser user.
-        std::thread::scope(|scope| {
-            scope
-                .spawn(|| -> Result<()> {
-                    use rustix::{
-                        process::{Gid, Uid},
-                        thread,
-                    };
-                    let uid = Uid::from_raw(USER);
-                    let gid = Gid::from_raw(USER);
-                    thread::set_thread_groups(&[])?;
-                    thread::set_thread_res_gid(gid, gid, gid)?;
-                    thread::set_thread_res_uid(uid, uid, uid)?;
-                    issuer::desktop(home, &self.app, PROGRAM)?;
-                    self.issuer.profile(&profile, PROGRAM)
-                })
-                .join()
-                .unwrap()
-        })?;
+    fn check_profile(&self) -> Result<PathBuf> {
+        let profile = self.browser_home.join("profile");
+        let held = self.browser_profile.metadata()?;
+        let now = fs::symlink_metadata(&profile)?;
+        ensure!(
+            now.is_dir() && now.uid() == USER && (now.dev(), now.ino()) == (held.dev(), held.ino())
+        );
+        Ok(profile)
+    }
+
+    fn start(&self, group: &Group, page: &str) -> Result<Child> {
+        let home = &self.browser_home;
+        let profile = self.check_profile()?;
         let image = self.browser.for_app(BROWSER)?;
         let procs = File::options()
             .write(true)
@@ -174,41 +227,69 @@ impl Test<'_> {
         Ok(command.spawn()?)
     }
 
-    async fn pair(&self, routes: &Routes, http: bool) -> Result<()> {
-        let root = tempfile::tempdir()?;
-        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
-        let home = root.path().join("home");
-        private(&home, OWNER)?;
-        let fixture = Fixture::new(root.path()).await?;
-        fixture.service.change(
-            &self.app,
-            &[Change::OpenWith {
-                with: BROWSER.into(),
-                level: Some(Level::Yes),
-            }],
-        )?;
-        let first = fixture.start(&self.app, Level::No).await?;
-        let second = fixture.start(BROWSER, Level::Yes).await?;
+    async fn pair(&self, routes: &Routes, previous: Option<Visit>) -> Result<Visit> {
+        let http = previous.is_some();
+        let fixture = &self.fixture;
+        let (first, second) = if http {
+            (
+                fixture.reopen(&self.app).await?,
+                fixture.reopen(BROWSER).await?,
+            )
+        } else {
+            (
+                fixture.start(&self.app, Level::No).await?,
+                fixture.start(BROWSER, Level::Yes).await?,
+            )
+        };
+        ensure!(first.app.open_level(BROWSER) == Level::Yes);
+        for kind in Kind::ALL {
+            ensure!(first.app.level(kind) == Level::No);
+            ensure!(
+                second.app.level(kind)
+                    == if kind == Kind::Internet {
+                        Level::Yes
+                    } else {
+                        Level::No
+                    }
+            );
+        }
         let a = Group::create(1, &first.app, OWNER)?;
         let b = Group::create(2, &second.app, USER)?;
+        let visit = Visit {
+            caller: a.identity().group,
+            browser: b.identity().group,
+            caller_run: first.run.clone(),
+            browser_run: second.run.clone(),
+        };
+        if let Some(old) = &previous {
+            ensure!(old.caller != visit.caller && old.browser != visit.browser);
+            ensure!(old.caller_run != visit.caller_run && old.browser_run != visit.browser_run);
+        }
         let live = fixture.live(a.identity(), first).await?;
         let web = fixture.live(b.identity(), second).await?;
         let slot = Callback::reserve(&a)?;
-        let broker = Broker::install(a, pidfd_open(getpid(), PidfdFlags::empty())?, home)?;
+        let broker = Broker::install(
+            a,
+            pidfd_open(getpid(), PidfdFlags::empty())?,
+            self.home.clone(),
+        )?;
         let _app = broker.register_network(&live, routes)?;
         let (_mark, _web) = web.browser_network(&b, routes)?;
         let mut child = None;
         let mut firefox = None;
         let result = live.supervise_sign_in(&web, async |handoff| {
             let number = if http { slot.number() } else { 0 };
-            let args = ["--firefox-caller".into(), number.to_string().into()];
+            let args = ["--firefox-caller".into(), number.to_string().into(), self.app.as_str().into()];
             let (peer, line) = if http {
-                broker.launch_sign_in(&live, handoff, &self.caller, OWNER, &args, &slot).await?
+                broker.launch_sign_in_xdg(&live, handoff, &self.caller, OWNER, &args, &slot).await?
             } else {
-                broker.launch(&live, &self.caller, OWNER, &args, &[]).await?
+                broker.launch_xdg(&live, &self.caller, OWNER, &args, &[]).await?
             };
             let worker = child.insert(peer);
             let peer = worker.as_fd();
+            if let Some(old) = &previous {
+                check_marker(&line, old.caller).await?;
+            }
             expect(&line, b'r').await?;
             let socket = http.then(|| slot.listener(peer)).transpose()?;
             let redirect = match &socket {
@@ -217,7 +298,7 @@ impl Test<'_> {
             };
             let (start, response) = self.issuer.request(&redirect)?;
             let page = format!("launch-{}", b.identity().group);
-            let process = firefox.insert(self.start(&b, &root.path().join("browser"), &page)?);
+            let process = firefox.insert(self.start(&b, &page)?);
             let pid = process.id().context("Firefox exited")? as i32;
             let held = pidfd_open(Pid::from_raw(pid).unwrap(), PidfdFlags::empty())?;
             let web = held.as_fd();
@@ -244,6 +325,14 @@ impl Test<'_> {
             }
             running(pid, web, handoff.browser, image)?;
             ensure!(registered(peer)?.as_ref() == Some(handoff.caller));
+            fs::remove_file(self.issuer.responses.join(page))?;
+            let request = &start[url::Position::BeforePath..];
+            fs::remove_file(self.issuer.responses.join(&request[1..]))?;
+            if !http {
+                // Save only a fixture marker issued after the exact return.
+                line.send(&visit.caller.to_le_bytes()).await?;
+                check_marker(&line, visit.caller).await?;
+            }
             Ok(())
         }).await;
         for group in [broker.group(), &b] {
@@ -255,12 +344,24 @@ impl Test<'_> {
         if let Some(worker) = child {
             waitid(WaitId::PidFd(worker.as_fd()), WaitIdOptions::EXITED)?;
         }
+        b.wait_until_empty()?;
+        broker.group().wait_until_empty()?;
         broker.finish()?;
         ensure!(result? == End::Finished);
         println!(
             "Verified Firefox returned the exact code and state by {}.",
             if http { "loopback" } else { "app link" }
         );
-        Ok(())
+        Ok(visit)
     }
+}
+
+async fn check_marker(line: &tokio::net::UnixDatagram, group: u64) -> Result<()> {
+    let mut bytes = [0; 9];
+    let n = line.recv(&mut bytes).await?;
+    ensure!(
+        bytes[..n] == group.to_le_bytes(),
+        "Wrong saved return marker"
+    );
+    Ok(())
 }

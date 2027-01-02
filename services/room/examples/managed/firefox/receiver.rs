@@ -1,7 +1,7 @@
 //! The app gets only the checked app link over its private launch channel,
 //! or the actual HTTP request on its reserved descriptor.
 use super::{LINK, RETURN, Test, running};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use doma_launch_proof::registered;
 use doma_room::workflow::sign_in::Handoff;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
@@ -34,14 +34,29 @@ fn write(fd: &impl AsFd, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn caller(slot: i32) -> Result<()> {
+pub fn caller(slot: i32, app: &str) -> Result<()> {
+    ensure!(doma_permissions::is_app(app) && app.starts_with("proof."));
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").context("Missing home")?);
+    crate::profile::worker(&home, app)?;
+    let data =
+        std::path::PathBuf::from(std::env::var_os("XDG_DATA_HOME").context("Missing data folder")?)
+            .join("first-return");
     let line = io::stdin();
+    if slot != 0 {
+        let saved = std::fs::read(&data)?;
+        ensure!(saved.len() == 8);
+        write(&line, &saved)?;
+    }
     write(&line, b"r")?;
     let mut buffer = [0; 256];
     if slot == 0 {
         let (n, _) = recv(&line, &mut buffer, RecvFlags::empty())?;
         ensure!(buffer[..n].starts_with(LINK.as_bytes()));
         write(&line, &buffer[..n])?;
+        let (n, _) = recv(&line, &mut buffer, RecvFlags::empty())?;
+        ensure!(n == 8);
+        std::fs::File::create_new(&data)?.write_all(&buffer[..n])?;
+        write(&line, &std::fs::read(&data)?)?;
     } else {
         ensure!(slot >= 3);
         // SAFETY: the trusted launcher reserved this descriptor for the

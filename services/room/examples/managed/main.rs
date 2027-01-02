@@ -92,10 +92,10 @@ fn main() -> Result<()> {
         return sign_in::worker(role, caller);
     }
     if rustix::process::geteuid().as_raw() == kernel::OWNER
-        && let [mode, slot] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && let [mode, slot, app] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--firefox-caller"
     {
-        return firefox::caller(slot.parse()?);
+        return firefox::caller(slot.parse()?, app);
     }
     if rustix::process::geteuid().as_raw() == firefox::USER
         && let [link] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()

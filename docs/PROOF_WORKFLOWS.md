@@ -150,6 +150,8 @@ The [file rules](PROOF_FILES.md#how-it-fits) check both folders. The
 worker must be able to remove abandoned work and read the replacement
 after reopening. Creating or deleting entries in the owner's settings
 and moving files across that boundary in either direction must fail.
+At `9c620e4bf` the combined guest passed these checks on Linux 6.18.71.
+The worker also checked its private `XDG_RUNTIME_DIR`.
 
 The [combined guest](../services/room/examples/managed/profile/first.rs)
 at `23275b2f0` passed on Linux 6.18.71 in 33.852 seconds. In a Home with
@@ -327,7 +329,8 @@ tests/queue.sh "$test_program" --ignored --exact \
 ### Firefox on the managed network
 
 The [separate guest check](../services/room/examples/managed/firefox.rs)
-passed both returns with Firefox 162.0.2 on Linux 6.18.71 in 12.257 seconds.
+passed both returns with separate profiles using Firefox 162.0.2 on
+Linux 6.18.71 in 12.257 seconds.
 It uses the same temporary certificate, handler settings and made-up codes.
 The issuer is on the [virtual internet](../crates/room-net/tests/common/mod.rs)
 inside the guest. There is no outside network adapter or owner profile.
@@ -337,8 +340,17 @@ by the host. It starts the pinned executable as a separate unprivileged guest
 user in an empty, registered group with a socket mark. Firefox initially
 knows only a landing address. The launcher checks the running executable,
 both pidfds, their groups and the permission to open the link before it
-puts the HTTPS redirect there. Each return uses a new browser and profile.
-Both launches share the real kernel packet queue with the caller.
+puts the HTTPS redirect there. Both launches share the real kernel packet
+queue with the caller.
+
+The extended check starts a new Firefox in the same disposable profile.
+The launcher holds the directory open and checks its identity before each
+launch and after both. Both old groups must empty first. The new groups
+get fresh run IDs and the same answers from the original service. Only
+after the exact app link comes back does the caller save a made-up marker
+in its private XDG data. The next caller must read it before the loopback
+return. Both callers check the existing profile and must still be refused
+the owner's settings and the other app's data.
 
 For the app link, Firefox starts the guest handler. The launcher checks its
 peer pidfd, browser group and executable before sending the exact link over
