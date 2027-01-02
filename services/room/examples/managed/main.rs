@@ -104,6 +104,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn remembering_a_site_keeps_the_launch_alive_until_the_grant_is_removed() -> Result<()> {
+        use doma_permissions::{Address, Change};
+        let root = tempfile::tempdir()?;
+        let fixture = Fixture::new(root.path()).await?;
+        let who = Identity {
+            app: "one".into(),
+            group: 101,
+        };
+        let live = fixture
+            .live(&who, fixture.start(&who.app, Level::Ask).await?)
+            .await?;
+        let mut answers = live.answers();
+        let site = "site.example";
+        let mut reached = false;
+        let work = async {
+            let grant = Change::Address {
+                address: Address {
+                    address: site.into(),
+                    allow: true,
+                    last_used: None,
+                    until_closed: false,
+                },
+            };
+            fixture.service.change(&who.app, &[grant])?;
+            answers
+                .wait_for(|(app, _)| app.addresses.iter().any(|a| a.address == site && a.allow))
+                .await?;
+            let ip = "203.0.113.6".parse()?;
+            ensure!(
+                live.network()
+                    .resolve(site, |_| async { Ok(vec![ip]) })
+                    .await?
+                    == [ip]
+            );
+            reached = true;
+            fixture.service.change(
+                &who.app,
+                &[Change::RemoveAddress {
+                    address: site.into(),
+                }],
+            )?;
+            std::future::pending().await
+        };
+        let end = timeout(Duration::from_secs(5), live.supervise(work)).await??;
+        ensure!(reached && end == End::Revoked);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn losing_either_permission_cancels_the_handoff_and_both_networks() -> Result<()> {
         use std::sync::Arc;
         for revoked in ["one", "firefox"] {

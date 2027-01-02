@@ -6,7 +6,7 @@ use crate::{builds, sound, wayland};
 use anyhow::{Result, bail, ensure};
 use doma_bus::PermissionsProxy;
 use doma_launch_proof::{Identity, group::Group, picker};
-use doma_permissions::{App, Everywhere, Gate, Kind, May, Source, Started};
+use doma_permissions::{App, Everywhere, Gate, May, Source, Started};
 use doma_protected::projects::{Access, Projects};
 use doma_room_net::shared::{Network, Queue, mark};
 use futures_util::StreamExt;
@@ -25,6 +25,7 @@ use tokio::time::timeout;
 
 const LIMIT: Duration = Duration::from_secs(5);
 
+mod grants;
 mod pair;
 
 /// The service already authenticated this launcher's connection at Start.
@@ -53,22 +54,10 @@ fn check(who: &Identity, app: &App) -> Result<()> {
 }
 
 // Do not leave a grant behind on a held inode, even if it was renamed.
-// Picking a project may add rights. A new restriction, a changed execution
-// policy or a changed network rule ends this proof run.
+// Picking a project or remembering a Yes may add rights. Ending the
+// launch on an uncertain network change also stops one-time connections.
 fn revoked((old, all): &(App, Everywhere), (new, now): &(App, Everywhere)) -> bool {
-    let addresses = |app: &App| {
-        app.addresses
-            .iter()
-            .chain(&app.at_home)
-            .map(|a| (a.address.clone(), a.allow, a.until_closed))
-            .collect::<Vec<_>>()
-    };
-    old.needs_restart(new)
-        || [Kind::Internet, Kind::Home]
-            .into_iter()
-            .any(|kind| old.level(kind) != new.level(kind))
-        || addresses(old) != addresses(new)
-        || all.closed_folders != now.closed_folders
+    old.needs_restart(new) || !grants::kept(old, new) || all.closed_folders != now.closed_folders
 }
 
 #[derive(Debug, PartialEq, Eq)]
