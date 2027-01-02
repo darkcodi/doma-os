@@ -106,7 +106,7 @@ fn missing_clone3() -> io::Result<BpfProgram> {
 /// Compile in the launcher, before a fork-like clone from a threaded
 /// process. Do not bake the launcher's PID into a child's signal rights.
 pub struct ChildCalls {
-    missing: Option<BpfProgram>,
+    missing: Vec<BpfProgram>,
     filter: BpfProgram,
 }
 
@@ -116,7 +116,7 @@ impl ChildCalls {
     pub fn prepare(more: &[Call]) -> io::Result<Self> {
         let rules = allowed(more, true)?;
         Ok(Self {
-            missing: None,
+            missing: Vec::new(),
             filter: compile(rules, refused(), SeccompAction::Allow)?,
         })
     }
@@ -131,6 +131,36 @@ impl ChildCalls {
     /// Only Git also needs glibc's child TID flags.
     pub fn threads_and_bare_fork(more: &[Call]) -> io::Result<Self> {
         Self::threads(more, &[libc::SIGCHLD])
+    }
+
+    /// Wayland can size a shared buffer with ftruncate when plain
+    /// posix_fallocate fails with EINVAL. EOPNOTSUPP would make glibc
+    /// emulate allocation by writing to the file instead.
+    pub fn display_buffers(more: &[Call]) -> io::Result<Self> {
+        let mut rules = allowed(more, true)?;
+        let exact = |value| rule(1, SeccompCmpArgLen::Qword, SeccompCmpOp::Eq, value);
+        // Delegate just mode zero to an earlier, unconditional denial.
+        // All other modes still get EPERM from the final filter.
+        rules.insert(libc::SYS_fallocate, vec![exact(0)?]);
+        // GTK 3 tries an executable-capable memfd first. Refuse it with
+        // ENOSYS so GTK uses shm_open on the private noexec mount.
+        let cloexec = u64::from(libc::MFD_CLOEXEC);
+        rules
+            .entry(libc::SYS_memfd_create)
+            .or_default()
+            .push(exact(cloexec)?);
+        let mut child = Self::thread_filter(rules, &[libc::SIGCHLD], false)?;
+        child.missing.push(compile(
+            BTreeMap::from([(libc::SYS_memfd_create, vec![exact(cloexec)?])]),
+            SeccompAction::Allow,
+            SeccompAction::Errno(libc::ENOSYS as u32),
+        )?);
+        child.missing.push(compile(
+            BTreeMap::from([(libc::SYS_fallocate, Vec::new())]),
+            SeccompAction::Allow,
+            SeccompAction::Errno(libc::EINVAL as u32),
+        )?);
+        Ok(child)
     }
 
     /// Git starts SSH and a thread to read the server's progress messages.
@@ -186,7 +216,10 @@ impl ChildCalls {
     }
 
     fn thread_rules(more: &[Call], extra: &[i32], map_probe: bool) -> io::Result<Self> {
-        let mut rules = allowed(more, true)?;
+        Self::thread_filter(allowed(more, true)?, extra, map_probe)
+    }
+
+    fn thread_filter(mut rules: Rules, extra: &[i32], map_probe: bool) -> io::Result<Self> {
         let flags = libc::CLONE_VM
             | libc::CLONE_FS
             | libc::CLONE_FILES
@@ -209,7 +242,7 @@ impl ChildCalls {
         // libc instead of overriding it with this filter's default EPERM.
         rules.insert(libc::SYS_clone3, Vec::new());
         Ok(Self {
-            missing: Some(missing_clone3()?),
+            missing: vec![missing_clone3()?],
             filter: compile(rules, refused(), SeccompAction::Allow)?,
         })
     }
@@ -217,8 +250,8 @@ impl ChildCalls {
     /// Only prctl and seccomp. On failure the child must _exit immediately.
     pub fn install(&self) -> bool {
         self.missing
-            .as_ref()
-            .is_none_or(|first| seccompiler::apply_filter(first).is_ok())
+            .iter()
+            .all(|first| seccompiler::apply_filter(first).is_ok())
             && seccompiler::apply_filter(&self.filter).is_ok()
     }
 }

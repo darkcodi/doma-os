@@ -91,6 +91,9 @@ case "$proof" in
       install -Dm555 /work/cargo /opt/proof/bin/cargo
       install -m444 /work/cargo.sha256 /opt/proof/cargo.sha256
       if [ -f /work/push ]; then args+=(--push); else args+=(--cargo); fi
+    elif [ "$proof" = managed ]; then
+      # Exercise GTK's shared memory fallback in the XDG profile worker.
+      ln -sT /run/doma-launch/runtime /dev/shm
     fi
     PATH="$PWD:$PATH" "./$proof" "${args[@]}"
     ;;

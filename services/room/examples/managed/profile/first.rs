@@ -232,6 +232,42 @@ pub fn worker(app: &str, visit: &str) -> Result<()> {
     result
 }
 
+// The GTK 3 fallback makes a new file in the launch's own tmpfs and
+// drops the name before sizing it. A named file must stay unchanged.
+fn gtk_buffer(size: u64) -> Result<OwnedFd> {
+    use rustix::fs::{MemfdFlags, fstat, ftruncate, memfd_create};
+    use std::os::fd::FromRawFd;
+
+    ensure!(matches!(
+        memfd_create("gtk", MemfdFlags::CLOEXEC),
+        Err(rustix::io::Errno::NOSYS)
+    ));
+    let ordinary = fs::File::options()
+        .write(true)
+        .open(Path::new(RUNTIME).join(NOTE))?;
+    ensure!(ftruncate(&ordinary, size).is_err());
+    ensure!(fs::read(Path::new(RUNTIME).join(NOTE))? == b"read");
+    let name = c"/gtk-bitmap";
+    let flags = libc::O_CREAT | libc::O_EXCL | libc::O_RDWR | libc::O_CLOEXEC;
+    // SAFETY: valid fixed name and file mode, no inherited descriptors.
+    let fd = unsafe { libc::shm_open(name.as_ptr(), flags, 0o600) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error()).context("Create private GTK buffer");
+    }
+    // SAFETY: the successful open returned a new descriptor.
+    let file = unsafe { OwnedFd::from_raw_fd(fd) };
+    let info = fstat(&file)?;
+    ensure!(info.st_dev == fs::metadata(RUNTIME)?.dev() && info.st_nlink == 1);
+    ensure!(ftruncate(&file, size).is_err() && fstat(&file)?.st_size == 0);
+    // SAFETY: the same live C string used at creation.
+    if unsafe { libc::shm_unlink(name.as_ptr()) } != 0 {
+        return Err(io::Error::last_os_error()).context("Unlink private GTK buffer");
+    }
+    ensure!(fstat(&file)?.st_nlink == 0);
+    ftruncate(&file, size).context("Size private GTK buffer")?;
+    Ok(file)
+}
+
 // Only the ordinary display launch gets an app-owned drawing buffer.
 // No file in Home, device, or screenshot of the desktop is involved.
 fn draw() -> Result<()> {
@@ -245,35 +281,38 @@ fn draw() -> Result<()> {
     let memory = memfd_create("display", flags).context("Create private buffer")?;
     ftruncate(&memory, SIZE as u64).context("Size private buffer")?;
     fcntl_add_seals(&memory, SealFlags::SHRINK | SealFlags::GROW).context("Fix buffer size")?;
-    // SAFETY: the new mapping has a fixed size and is still private to
-    // this worker. No reference outlives munmap. Never run any of its data.
-    unsafe {
-        let map = |prot| {
-            libc::mmap(
-                std::ptr::null_mut(),
-                SIZE,
-                prot,
-                libc::MAP_SHARED,
-                memory.as_raw_fd(),
-                0,
-            )
-        };
-        let address = map(libc::PROT_READ | libc::PROT_WRITE);
-        if address == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error()).context("Map private buffer");
+    let gtk = gtk_buffer(SIZE as u64)?;
+    for memory in [&memory, &gtk] {
+        // SAFETY: the new mapping has a fixed size and is still private to
+        // this worker. No reference outlives munmap. Never run any of its data.
+        unsafe {
+            let map = |prot| {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    SIZE,
+                    prot,
+                    libc::MAP_SHARED,
+                    memory.as_raw_fd(),
+                    0,
+                )
+            };
+            let address = map(libc::PROT_READ | libc::PROT_WRITE);
+            if address == libc::MAP_FAILED {
+                return Err(io::Error::last_os_error()).context("Map private buffer");
+            }
+            let pixels = std::slice::from_raw_parts_mut(address.cast::<u32>(), SIZE / 4);
+            for row in pixels.chunks_exact_mut(WIDTH as usize) {
+                let (left, right) = row.split_at_mut(WIDTH as usize / 2);
+                left.fill(0xff00_0000);
+                right.fill(0xffff_ffff);
+            }
+            ensure!(libc::munmap(address, SIZE) == 0);
+            ensure!(map(libc::PROT_READ | libc::PROT_EXEC) == libc::MAP_FAILED);
+            ensure!(matches!(
+                io::Error::last_os_error().raw_os_error(),
+                Some(libc::EPERM | libc::EACCES)
+            ));
         }
-        let pixels = std::slice::from_raw_parts_mut(address.cast::<u32>(), SIZE / 4);
-        for row in pixels.chunks_exact_mut(WIDTH as usize) {
-            let (left, right) = row.split_at_mut(WIDTH as usize / 2);
-            left.fill(0xff00_0000);
-            right.fill(0xffff_ffff);
-        }
-        ensure!(libc::munmap(address, SIZE) == 0);
-        ensure!(map(libc::PROT_READ | libc::PROT_EXEC) == libc::MAP_FAILED);
-        ensure!(matches!(
-            io::Error::last_os_error().raw_os_error(),
-            Some(libc::EPERM | libc::EACCES)
-        ));
     }
     let connection = wayland_client::Connection::connect_to_env()?;
     crate::window::Window::show(connection, true, Some((memory.as_fd(), WIDTH, HEIGHT)))?;

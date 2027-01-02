@@ -551,7 +551,11 @@ fn child_calls(
             1,
             (libc::O_CLOEXEC | libc::O_NONBLOCK) as u32,
         ));
-        ChildCalls::threads_and_bare_fork(&calls)
+        if pixels {
+            ChildCalls::display_buffers(&calls)
+        } else {
+            ChildCalls::threads_and_bare_fork(&calls)
+        }
     } else {
         calls.push(With(libc::SYS_clone, 0, libc::SIGCHLD as u32));
         ChildCalls::prepare(&calls)
@@ -1424,12 +1428,82 @@ mod tests {
                 ] {
                     assert_eq!(
                         memfd_create("bitmap", bad).unwrap_err(),
-                        rustix::io::Errno::PERM
+                        if pixels && bad == MemfdFlags::CLOEXEC {
+                            rustix::io::Errno::NOSYS
+                        } else {
+                            rustix::io::Errno::PERM
+                        }
                     );
                 }
+                let flags = (1_u64 << 32) | u64::from(libc::MFD_CLOEXEC);
+                // SAFETY: live C string and a scalar flags word.
+                let result =
+                    unsafe { libc::syscall(libc::SYS_memfd_create, c"bitmap".as_ptr(), flags) };
+                assert_eq!(result, -1);
+                assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
             })
             .join()
             .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_display_buffers_get_the_wayland_ftruncate_fallback() -> io::Result<()> {
+        use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, fstat, ftruncate, memfd_create};
+        let display = child_calls(
+            Some(77),
+            Streams {
+                pixels: true,
+                ..Streams::default()
+            },
+            false,
+            false,
+            false,
+            None,
+        )?;
+        for (prepared, expected) in [
+            (display, libc::EINVAL),
+            (calls(None, false, false)?, libc::EPERM),
+            (calls(Some(77), false, false)?, libc::EPERM),
+            (calls(Some(77), true, false)?, libc::EPERM),
+            (calls(Some(77), false, true)?, libc::EPERM),
+        ] {
+            let file = memfd_create(
+                "cursor",
+                MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING | MemfdFlags::NOEXEC_SEAL,
+            )?;
+            std::thread::spawn(move || -> io::Result<()> {
+                assert!(prepared.install());
+                assert_eq!(
+                    memfd_create("gtk", MemfdFlags::CLOEXEC).unwrap_err(),
+                    if expected == libc::EINVAL {
+                        rustix::io::Errno::NOSYS
+                    } else {
+                        rustix::io::Errno::PERM
+                    }
+                );
+                fcntl_add_seals(&file, SealFlags::SHRINK | SealFlags::SEAL)?;
+                let fd = file.as_raw_fd();
+                // SAFETY: live descriptor, scalar arguments only.
+                let result = unsafe { libc::posix_fallocate(fd, 0, 4096) };
+                assert_eq!(result, expected);
+                assert_eq!(fstat(&file)?.st_size, 0);
+                for mode in [libc::FALLOC_FL_KEEP_SIZE as u64, 1_u64 << 32] {
+                    // SAFETY: pass the entire mode word to the filter.
+                    let result =
+                        unsafe { libc::syscall(libc::SYS_fallocate, fd, mode, 0_u64, 4096_u64) };
+                    assert_eq!(result, -1);
+                    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+                }
+                if result == libc::EINVAL {
+                    ftruncate(&file, 4096)?;
+                    assert_eq!(fstat(&file)?.st_size, 4096);
+                }
+                Ok(())
+            })
+            .join()
+            .unwrap()?;
         }
         Ok(())
     }

@@ -699,8 +699,22 @@ root belongs to the app's user and primary group, with mode `0700`,
 The next launch starts empty. The owner's bus and other session sockets
 stay outside it.
 
+When Wayland sizes a cursor buffer, the filter refuses plain `fallocate`
+with `EINVAL` for this launch only. Wayland can then use `ftruncate`,
+which the file rules check. Returning `EOPNOTSUPP` would make glibc try
+to write the file itself. Other modes and launches still get `EPERM`.
+
+GTK 3 asks for `memfd_create` with only `MFD_CLOEXEC`. The same display
+filter refuses exactly these flags with `ENOSYS`. GTK can then create a
+buffer with `shm_open` and unlink it before sizing it. In the calculator
+and profile guests, `/dev/shm` points at the private runtime folder.
+The profile worker checks both kinds of buffer, including refusal of
+executable mappings and refusal to resize a file that still has a name.
+
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --lib -- --exact \
+  launch::tests::only_a_display_buffer_launch_gets_non_executable_close_on_exec_memfds \
+  launch::tests::only_display_buffers_get_the_wayland_ftruncate_fallback \
   launch::tests::display_threads_inherit_the_filter_and_keep_only_the_bare_fork \
   launch::tests::only_signed_display_clients_get_ordinary_pipe_flags
 ```
