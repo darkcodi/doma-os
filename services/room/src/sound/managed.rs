@@ -6,8 +6,15 @@ use super::{App, Everywhere, Gate, Guard, Kind, Level, News, Request, Sound, Ver
 use anyhow::{Result, ensure};
 use doma_launch_proof::Identity;
 use doma_permissions::Asking;
+use futures_util::{StreamExt, stream::FuturesUnordered};
+use std::io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::{os::unix::net::UnixListener, path::PathBuf, sync::Arc};
-use tokio::sync::watch;
+use tokio::io::unix::AsyncFd;
+use tokio::net::UnixStream;
+use tokio::sync::{mpsc, watch};
+
+mod native;
 
 struct Capture {
     request: Request,
@@ -26,7 +33,8 @@ impl Capture {
 
     fn records(&mut self, gate: &dyn Gate, starts: bool) {
         self.once = false;
-        self.pending = starts.then(|| gate.may(self.request.clone()));
+        self.pending = (starts && gate.look(&self.request) == Verdict::Ask)
+            .then(|| gate.ask(self.request.clone()));
     }
 
     async fn answer(&mut self) -> Verdict {
@@ -53,7 +61,11 @@ impl Capture {
             self.records(gate, false);
             return false;
         }
-        self.once || (level == Level::Yes && current == Verdict::Yes)
+        if level == Level::Yes {
+            self.records(gate, false);
+            return current == Verdict::Yes;
+        }
+        self.once
     }
 }
 
@@ -64,36 +76,150 @@ pub async fn managed(
     listener: UnixListener,
     who: Identity,
     gate: Arc<dyn Gate>,
-    mut now: watch::Receiver<(App, Everywhere)>,
+    now: watch::Receiver<(App, Everywhere)>,
 ) -> Result<Sound> {
-    let matches = |app: &App| app.app == who.app && !app.everything;
+    serve(
+        remote,
+        listener,
+        who,
+        gate,
+        now,
+        doma_launch_proof::registered,
+    )
+    .await
+}
+
+type Lookup = dyn Fn(BorrowedFd<'_>) -> io::Result<Option<Identity>> + Send + Sync;
+
+pub(super) async fn serve(
+    remote: Option<PathBuf>,
+    listener: UnixListener,
+    who: Identity,
+    gate: Arc<dyn Gate>,
+    mut now: watch::Receiver<(App, Everywhere)>,
+    lookup: impl Fn(BorrowedFd<'_>) -> io::Result<Option<Identity>> + Send + Sync + 'static,
+) -> Result<Sound> {
     ensure!(
-        who.group != 0 && matches(&now.borrow().0),
+        who.group != 0 && matches_app(&who, &now.borrow().0),
         "Wrong app for this sound service."
     );
     listener.set_nonblocking(true)?;
-    let (closes, open) = std::io::pipe()?;
-    let (guard, mut news) = Guard::managed(remote, listener, closes.into(), who.clone()).await?;
+    let listener = tokio::net::UnixListener::from_std(listener)?;
+    let mut first = Some(Channel::open(remote.clone(), &who).await?);
     let task = tokio::spawn(async move {
-        let _open = open;
+        let mut active = FuturesUnordered::new();
+        loop {
+            tokio::select! {
+                change = now.changed() => {
+                    if change.is_err() || !matches_app(&who, &now.borrow().0) { return; }
+                }
+                _ = active.next(), if !active.is_empty() => {}
+                peer = listener.accept(), if active.len() < 8 => {
+                    let Ok((app, _)) = peer else { return };
+                    let Ok(fd) = doma_who::other_end(app.as_fd()) else { continue };
+                    // SAFETY: the new pidfd belongs to this task. It is only
+                    // borrowed for registration checks and never replaced.
+                    let Ok(pin) = (unsafe { AsyncFd::register(fd) }) else { continue };
+                    if !verified(&lookup, &pin, &who) { continue; }
+                    let (remote, first, now) = (remote.clone(), first.take(), now.clone());
+                    let (lookup, who, gate) = (&lookup, &who, &*gate);
+                    active.push(async move {
+                        let mut channel = match first {
+                            Some(channel) => channel,
+                            None => {
+                                let Ok(channel) = Channel::open(remote, who).await else { return };
+                                channel
+                            }
+                        };
+                        tokio::select! {
+                            biased;
+                            _ = pin.readable() => {}
+                            _ = channel.control.run(who, gate, now, lookup, &pin) => {}
+                            _ = native::copy(&app, &channel.server) => {}
+                            _ = native::copy(&channel.server, &app) => {}
+                        }
+                    });
+                }
+            }
+        }
+    });
+    Ok(Sound { task, camera: None })
+}
+
+fn matches_app(who: &Identity, app: &App) -> bool {
+    app.app == who.app && !app.everything
+}
+
+fn verified(lookup: &Lookup, pin: &AsyncFd<OwnedFd>, who: &Identity) -> bool {
+    matches!(lookup(pin.as_fd()), Ok(Some(now)) if &now == who)
+}
+
+struct Channel {
+    server: UnixStream,
+    control: Control,
+}
+
+struct Control {
+    guard: Guard,
+    news: mpsc::UnboundedReceiver<News>,
+    _open: io::PipeWriter,
+}
+
+impl Channel {
+    async fn open(remote: Option<PathBuf>, who: &Identity) -> Result<Self> {
+        // Preconnect while we still own the kernel-autobound listener.
+        // PipeWire gets only this listener, never the one exposed to the app.
+        let door = UnixListener::bind("")?;
+        door.set_nonblocking(true)?;
+        let server = UnixStream::connect_addr(&door.local_addr()?.into()).await?;
+        let (closes, open) = io::pipe()?;
+        let (guard, news) = Guard::managed(remote, door, closes.into(), who.clone()).await?;
+        Ok(Self {
+            server,
+            control: Control {
+                guard,
+                news,
+                _open: open,
+            },
+        })
+    }
+}
+
+impl Control {
+    async fn run(
+        &mut self,
+        who: &Identity,
+        gate: &dyn Gate,
+        mut now: watch::Receiver<(App, Everywhere)>,
+        lookup: &Lookup,
+        pin: &AsyncFd<OwnedFd>,
+    ) {
         let mut microphone = Capture::new(Request::Microphone);
         let mut camera = Capture::new(Request::Camera);
+        let mut given = (false, false);
         loop {
             {
                 let state = now.borrow_and_update();
-                if state.0.app != who.app || state.0.everything {
+                if !matches_app(who, &state.0) || !verified(lookup, pin, who) {
                     return;
                 }
-                guard.devices(
-                    microphone.allowed(&*gate, &state),
-                    camera.allowed(&*gate, &state),
-                );
+                let mic = microphone.allowed(gate, &state);
+                let video = camera.allowed(gate, &state);
+                // Hiding globals alone does not revoke shared stream buffers.
+                // End this native connection and let the app reconnect.
+                if (given.0 && !mic) || (given.1 && !video) {
+                    return;
+                }
+                if given != (mic, video) {
+                    self.guard.devices(mic, video);
+                    given = (mic, video);
+                }
             }
             tokio::select! {
                 change = now.changed() => if change.is_err() { return; },
-                event = news.recv() => match event {
-                    Some(News::Records(starts)) => microphone.records(&*gate, starts),
-                    Some(News::Video(starts)) => camera.records(&*gate, starts),
+                event = self.news.recv() => match event {
+                    Some(News::Records(starts)) => microphone.records(gate, starts),
+                    Some(News::Video(starts)) => camera.records(gate, starts),
                     Some(News::Connected) => {}
                     Some(News::Lost) | None => return,
                 },
@@ -101,8 +227,7 @@ pub async fn managed(
                 answer = camera.answer() => camera.answered(answer),
             }
         }
-    });
-    Ok(Sound { task, camera: None })
+    }
 }
 
 #[cfg(test)]

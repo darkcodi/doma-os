@@ -11,7 +11,7 @@ use anyhow::{Context as _, Result, anyhow};
 use doma_launch_proof::Identity;
 use pipewire::{
     channel,
-    client::Client,
+    client::{Client, ClientListener},
     context::ContextRc,
     core::{CoreRc, PW_ID_CORE},
     keys,
@@ -100,7 +100,7 @@ impl Guard {
                 closes,
                 app,
                 run,
-                managed: None,
+                managed: false,
             },
         )
         .await
@@ -112,14 +112,19 @@ impl Guard {
         closes: OwnedFd,
         who: Identity,
     ) -> Result<(Guard, mpsc::UnboundedReceiver<News>)> {
+        let run = format!(
+            "{}/{}",
+            who.group,
+            rustix::net::sockopt::socket_cookie(&listener)?
+        );
         Self::start(
             remote,
             Door {
                 listener,
                 closes,
                 app: who.app.clone(),
-                run: who.group.to_string(),
-                managed: Some(who),
+                run,
+                managed: true,
             },
         )
         .await
@@ -144,8 +149,10 @@ impl Guard {
                 }
                 let _ = tell.send(News::Lost);
             })?;
+        // Cancellation while the registry is loading must stop the thread too.
+        let guard = Guard { orders };
         is_ready.await.context("The sound can't be watched.")??;
-        Ok((Guard { orders }, news))
+        Ok((guard, news))
     }
 
     pub fn serves(&self, pid: u32, ruled: bool) {
@@ -173,7 +180,7 @@ struct Door {
     closes: OwnedFd,
     app: String,
     run: String,
-    managed: Option<Identity>,
+    managed: bool,
 }
 
 type Ready = Rc<RefCell<Option<oneshot::Sender<Result<()>>>>>;
@@ -204,7 +211,7 @@ enum Thing {
 
 struct Known {
     app: String,
-    managed: Option<Identity>,
+    managed: Option<String>,
     camera: bool,
     videos: HashSet<u32>,
     registry: RegistryRc,
@@ -212,6 +219,7 @@ struct Known {
     things: HashMap<u32, Thing>,
     /// Connections that nobody has let in. The room's server can be quicker than the news of its number.
     others: HashMap<u32, GlobalObject<PropertiesBox>>,
+    checking: HashMap<u32, (ClientListener, Option<Client>)>,
     /// The connections of the room's server.
     clients: HashMap<u32, Client>,
     /// Objects of the crate that hold a connection to what they stand for.
@@ -246,6 +254,8 @@ impl Known {
             Thing::Link(from, to) if self.is_own(from) || self.is_own(to) => PermissionFlags::R,
             Thing::Client(_) if self.clients.contains_key(&id) => seen,
             Thing::Stream { .. } | Thing::Link(..) | Thing::Client(_) => PermissionFlags::empty(),
+            // Default-device metadata also names sources we denied.
+            Thing::Metadata if self.managed.is_some() => PermissionFlags::empty(),
             Thing::Factory | Thing::Metadata => PermissionFlags::R,
         }
     }
@@ -289,6 +299,7 @@ impl Known {
         self.things.remove(&id);
         self.clients.remove(&id);
         self.others.remove(&id);
+        self.checking.remove(&id);
         if self.recordings.remove(&id) && self.recordings.is_empty() {
             let _ = self.news.send(News::Records(false));
         }
@@ -416,7 +427,7 @@ impl Known {
     }
 }
 
-fn sort(object: &GlobalObject<&DictRef>, silence: &str) -> Option<Thing> {
+fn sort(object: &GlobalObject<&DictRef>, silence: &str, managed: bool) -> Option<Thing> {
     let props = object.props?;
     let number = |key: &str| props.get(key)?.parse::<u32>().ok();
     match &object.type_ {
@@ -425,6 +436,11 @@ fn sort(object: &GlobalObject<&DictRef>, silence: &str) -> Option<Thing> {
                 return Some(Thing::Silence);
             }
             let class = props.get(&keys::MEDIA_CLASS)?;
+            // Only the server creates the proof's trusted sources. A client
+            // can publish its own node with any media class and device ID.
+            if managed && props.get(&keys::CLIENT_ID).is_some() && !class.starts_with("Stream/") {
+                return None;
+            }
             match class {
                 "Audio/Sink" | "Audio/Sink/Virtual" => Some(Thing::Loudspeaker),
                 "Audio/Source" | "Audio/Source/Virtual" | "Audio/Duplex" => Some(Thing::Microphone),
@@ -474,13 +490,14 @@ fn guard(
     let silence = format!("{SILENCE}{}", door.app);
     let known = Rc::new(RefCell::new(Known {
         app: door.app.clone(),
-        managed: door.managed.clone(),
+        managed: door.managed.then(|| door.run.clone()),
         camera: false,
         videos: HashSet::new(),
         registry: registry.clone(),
         core: core.clone(),
         things: HashMap::new(),
         others: HashMap::new(),
+        checking: HashMap::new(),
         clients: HashMap::new(),
         metadata: None,
         _silence: None,
@@ -492,7 +509,7 @@ fn guard(
         news: news.clone(),
     }));
     let failed = Rc::new(RefCell::new(None));
-    let needs_context = door.managed.is_some();
+    let needs_context = door.managed;
     let pending = Rc::new(RefCell::new(Some(door)));
 
     let _registry = registry
@@ -512,9 +529,10 @@ fn guard(
                     }
                     return;
                 }
-                let Some(thing) = sort(object, &silence) else {
+                let Some(thing) = sort(object, &silence, needs_context) else {
                     return;
                 };
+                let other = Rc::downgrade(&known);
                 let mut known = known.borrow_mut();
                 match &thing {
                     Thing::Metadata if known.metadata.is_none() && is_default(object) => {
@@ -527,14 +545,36 @@ fn guard(
                             .map(str::to_owned);
                     }
                     Thing::Client(pid) => {
-                        if let Some(who) = &known.managed {
-                            let Some(props) = object.props else { return };
-                            if accepts(who, props, *pid, doma_launch_proof::registered_pid)
-                                && let Ok(client) = known.registry.bind(object)
-                            {
-                                known.things.insert(object.id, thing);
-                                known.let_in(object.id, client);
+                        if known.managed.is_some() {
+                            // The registry global has only the kernel peer PID.
+                            // Bind it to get the actual security context.
+                            let pid = *pid;
+                            if pid != std::process::id() || !known.clients.is_empty() {
+                                return;
                             }
+                            let Ok(client) = known.registry.bind::<Client, _>(object) else {
+                                return;
+                            };
+                            let id = object.id;
+                            let listener = client
+                                .add_listener_local()
+                                .info(move |info| {
+                                    let Some(other) = other.upgrade() else { return };
+                                    let mut known = other.borrow_mut();
+                                    let Some(run) = &known.managed else { return };
+                                    let Some(props) = info.props() else { return };
+                                    if info.id() == id
+                                        && known.clients.is_empty()
+                                        && accepts(&known.app, run, props, pid)
+                                        && let Some(client) =
+                                            known.checking.get_mut(&id).and_then(|(_, c)| c.take())
+                                    {
+                                        known.things.insert(id, Thing::Client(pid));
+                                        known.let_in(id, client);
+                                    }
+                                })
+                                .register();
+                            known.checking.insert(id, (listener, Some(client)));
                             return;
                         }
                         known.things.insert(object.id, thing);
@@ -626,19 +666,14 @@ fn guard(
     }
 }
 
-/// All three security properties come from the security context installed
-/// on the listener by PipeWire. Never use application.process.id or a client
-/// name. Check the server's kernel peer PID against the live registration.
-fn accepts(
-    who: &Identity,
-    props: &DictRef,
-    pid: u32,
-    lookup: impl FnOnce(i32) -> std::io::Result<Option<Identity>>,
-) -> bool {
-    props.get("pipewire.sec.engine") == Some(ENGINE)
-        && props.get("pipewire.sec.app-id") == Some(who.app.as_str())
-        && props.get("pipewire.sec.instance-id") == Some(who.group.to_string().as_str())
-        && matches!(lookup(pid.cast_signed()), Ok(Some(now)) if &now == who)
+/// PipeWire must report this live broker on the exact security context
+/// made for this connection. Its PID cannot be reused while we run.
+/// The original app's kernel pidfd stays with the broker in managed.rs.
+fn accepts(app: &str, run: &str, props: &DictRef, pid: u32) -> bool {
+    pid == std::process::id()
+        && props.get("pipewire.sec.engine") == Some(ENGINE)
+        && props.get("pipewire.sec.app-id") == Some(app)
+        && props.get("pipewire.sec.instance-id") == Some(run)
 }
 
 fn is_default(object: &GlobalObject<&DictRef>) -> bool {
@@ -712,32 +747,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_client_cannot_declare_itself_a_managed_device() {
+        for class in [
+            "Audio/Source",
+            "Audio/Source/Virtual",
+            "Audio/Duplex",
+            "Video/Source",
+        ] {
+            let props = properties! {
+                "media.class" => class,
+                "device.id" => "99",
+                "client.id" => "24",
+            };
+            let node = GlobalObject {
+                id: 42,
+                permissions: PermissionFlags::R,
+                type_: ObjectType::Node,
+                version: 3,
+                props: Some(props.dict()),
+            };
+            assert_eq!(sort(&node, SILENCE, true), None);
+            assert!(matches!(
+                sort(&node, SILENCE, false),
+                Some(Thing::Camera | Thing::Microphone)
+            ));
+        }
+    }
+
+    #[test]
     fn a_pipewire_client_needs_the_right_socket_and_the_live_launch() {
-        let who = Identity {
-            app: "one".into(),
-            group: 7,
-        };
+        let broker = std::process::id();
         let props = properties! {
             "pipewire.sec.engine" => ENGINE,
             "pipewire.sec.app-id" => "one",
-            "pipewire.sec.instance-id" => "7",
-            "application.process.id" => "42",
+            "pipewire.sec.instance-id" => "7/14",
+            "application.process.id" => broker.to_string(),
         };
-        let yes = |pid| Ok((pid == 42).then_some(who.clone()));
-        assert!(accepts(&who, props.dict(), 42, yes));
-        assert!(!accepts(&who, props.dict(), 43, yes));
-        assert!(!accepts(&who, props.dict(), 42, |_| Err(
-            std::io::Error::other("gone")
-        )));
-        let different = Identity {
-            group: 8,
-            ..who.clone()
-        };
-        assert!(!accepts(&who, props.dict(), 42, |_| Ok(Some(
-            different.clone()
-        ))));
-        assert!(!accepts(&different, props.dict(), 42, |_| Ok(Some(
-            different.clone()
-        ))));
+        assert!(accepts("one", "7/14", props.dict(), broker));
+        assert!(!accepts("one", "7/14", props.dict(), broker + 1));
+        assert!(!accepts("two", "7/14", props.dict(), broker));
+        assert!(!accepts("one", "8/14", props.dict(), broker));
+        assert!(!accepts("one", "7/15", props.dict(), broker));
     }
 }

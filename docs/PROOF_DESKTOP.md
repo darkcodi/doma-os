@@ -128,13 +128,38 @@ The portal rejects missing handles while the managed hierarchy exists.
   fresh native PipeWire listener, verified identity, Gate and answers
   from the same launch. Hold the result for the life of the group. Use
   the existing WirePlumber room rule, which starts with no permissions.
-  PipeWire must provide its security context and the kernel peer PID.
+  The broker pins the app with `SO_PEERPIDFD` at accept, checks the live
+  registration again on permission changes and watches the pidfd for
+  exit. Each connection gets its own PipeWire security context. The guard
+  checks the broker's kernel PID, engine, app, group and listener cookie
+  before admitting the native client. It reads the context from the bound
+  client because the registry announcement omits those details.
   The listener is for capture. It does not provide PulseAudio playback.
 - Block other routes, including ordinary PulseAudio and PipeWire sockets,
   direct device nodes, inherited descriptors and unauthorized descriptors
   returned through shared services. Verify the frontend's own remembered
   camera grants and the lifetime of any PipeWire connection it hands out.
   A camera question alone cannot enforce those grants.
+
+## Private PipeWire check
+
+The [capture tests](../services/room/src/sound/tests/capture.rs) use
+a private PipeWire server and WirePlumber, a tone and a video test
+pattern. A stand-in supplies the protected launch registration. Two
+launches with the same app name saw opposite sources. A live recording
+ended when the microphone was turned off, when a grant changed after
+the group stopped matching, when the answers stopped and when the
+broker task was dropped. A fresh connection could record again after
+the microphone was turned back on. Neither loss of the answers nor
+dropping the broker left the app listener open.
+
+The broker holds both ends of each relay and allows up to eight native
+connections per launch. Losing either grant disconnects that connection,
+including any other stream sharing it. The app must reconnect. The proof
+only exposes sources created by the server. It hides default-device
+metadata and sources exported by clients, even ones claiming a device
+ID. Real hardware exported by a session manager needs a way to verify
+that manager and the device before it can be exposed.
 
 ## What to try
 
@@ -146,9 +171,8 @@ after a one-time answer, revocation and service loss. Repeat from a child
 after the parent exits. Stop the project broker and verify no path comes
 back. Try picking a refused file and a read-only project.
 
-The named tests cover the protocol, caller checks and device decisions,
-and opening and closing a security context on a private PipeWire server.
-The combined guest did not exercise PipeWire. Live hardware, PID reuse
-during PipeWire delivery and loss of a broker during recording remain
-untested. The existing room recording test also needs a build environment
-where Bubblewrap can change mount propagation.
+The combined guest did not exercise PipeWire. Live hardware, video
+frames, inherited capture sockets after peer exit, abrupt broker
+process death and the protected registration together with PipeWire
+remain untested. The existing room recording test also needs a build
+environment where Bubblewrap can change mount propagation.

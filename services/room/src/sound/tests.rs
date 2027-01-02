@@ -15,6 +15,8 @@ use wire::{Reader, Samples, Writer, command};
 #[allow(dead_code)]
 mod wire;
 
+mod capture;
+
 const PATIENCE: Duration = Duration::from_secs(30);
 
 fn program(name: &str) -> Option<PathBuf> {
@@ -51,6 +53,10 @@ impl Drop for Computer {
 
 impl Computer {
     fn start() -> Option<Computer> {
+        Self::with_camera(false)
+    }
+
+    fn with_camera(camera: bool) -> Option<Computer> {
         let (pipewire, manager) = (program("pipewire")?, program("wireplumber")?);
         program("pipewire-pulse")?;
         let settings = manager.canonicalize().ok()?;
@@ -76,16 +82,21 @@ impl Computer {
             "session-manager",
         ];
         let modules = modules.map(|name| format!("{{ name = libpipewire-module-{name} }}"));
+        let camera = if camera {
+            "{ factory = spa-node-factory args = { factory.name = videotestsrc node.name = bars media.class = Video/Source device.id = 99 } }"
+        } else {
+            ""
+        };
         let text = format!(
             "context.properties = {{ core.daemon = true core.name = pipewire-0 support.dbus = false }}\n\
              context.spa-libs = {{ support.* = support/libspa-support audio.convert.* = audioconvert/libspa-audioconvert \
-             audiotestsrc = audiotestsrc/libspa-audiotestsrc }}\n\
+             audiotestsrc = audiotestsrc/libspa-audiotestsrc videotestsrc = videotestsrc/libspa-videotestsrc }}\n\
              context.modules = [ {} ]\n\
              context.objects = [\n\
              {{ factory = adapter args = {{ factory.name = support.null-audio-sink node.name = speaker media.class = Audio/Sink \
              audio.position = [ FL FR ] object.linger = true }} }}\n\
              {{ factory = adapter args = {{ factory.name = audiotestsrc node.name = tone priority.session = 1000 media.class = Audio/Source \
-             audio.position = [ FL FR ] object.linger = true node.driver = true }} }}\n]\n",
+             audio.position = [ FL FR ] object.linger = true node.driver = true }} }}\n{camera}\n]\n",
             modules.join(" ")
         );
         let at = computer.path("pipewire.conf");
