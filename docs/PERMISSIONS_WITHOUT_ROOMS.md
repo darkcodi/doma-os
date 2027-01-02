@@ -181,9 +181,12 @@ doma_permission_guest managed "$nft"
 
 ## Before removing rooms
 
-The [desktop](PROOF_DESKTOP.md) and [sign-in, migration, build and push
-checks](PROOF_WORKFLOWS.md) remain open. The combined check does not
-exercise the installed session, a real browser or an owner's account.
+Rooms stay in place. Separate guests passed the [owner bus check](PROOF_WORKFLOWS.md#the-launchers-connection-to-the-owners-bus)
+and both offline returns through Firefox. In the [build and push guest](PROOF_WORKFLOWS.md#push-the-same-edit-from-the-verified-group)
+a verified worker built and pushed an outside edit. After it exited, its
+child still could not open the other project, resolve a refused cached
+name or see the synthetic microphone. The [installed desktop](PROOF_DESKTOP.md),
+Claude Desktop and an owner's real sign-in remain untested together.
 
 Bind clipboard, screen, microphone and camera checks to the verified app through the compositor, portals and PipeWire. Cover direct device access.
 

@@ -7,18 +7,20 @@ It never selects how an app starts.
 ## The launcher's connection to the owner's bus
 
 The [owner bus check](../services/room/examples/managed/owner_bus.rs)
-starts a private `dbus-daemon`, the compiled permission service and the
+passed at `f2175c0f1` on Linux 6.18.71 in 6.499 seconds. The default
+managed check also passed. The owner bus check starts a private
+`dbus-daemon`, the compiled permission service and the
 compiled portal under a temporary guest account. Only the guest has the
 links in `/run/booted-system/sw/bin`. Its root driver runs as `doma-room`
 through a hard link to the managed example. It starts the same
 unprivileged client as the launcher. Root never connects to the bus.
 
-The service has saved answers for the verified test image. The check
-requires **Start**, asks the service for **Internet** and **Microphone**
-and expects **Yes** and **No**. It stops the permission service while
-the original portal process is still alive. Supervision must end and
-the earlier **Yes** must no longer work. No window opens and no app,
-network or installed session is needed.
+The check verified that the client and the permission service had
+different process IDs. With saved answers for the verified test image,
+the client got **Start**, **Yes** for **Internet** and **No** for
+**Microphone**. Stopping the permission service ended supervision and
+the earlier **Yes** stopped working. The original portal stayed alive.
+No window opened and no app, network or installed session was needed.
 
 Use the [guest rules and helper](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 Build all four programs in the same target folder. Only the last command
@@ -390,8 +392,9 @@ for the agent socket or a signed app running in a protected group.
 
 ## Push the same edit from the verified group
 
-The [combined guest](../services/room/examples/managed/push.rs) passed on
-Linux 6.18.71 in 11.729 seconds, including startup and shutdown. The worker
+The [combined guest](../services/room/examples/managed/push.rs) with
+`--push` passed at `520f7368b` on Linux 6.18.71 in 15.916 seconds,
+including startup and shutdown. The worker
 kept its original verified group, XDG profile, project selection and private
 build listener. After the build, the fixture committed the outside edit in
 the selected project. The worker ran the installed Git and OpenSSH.
@@ -414,22 +417,20 @@ The check looked for private key material in Git's output, the questions
 and the log. It also tried another Unix listener, a separate project,
 the server's key file and two other devices. All were refused.
 
-The extended `--push` check also [waits for the worker to exit](../services/room/examples/managed/push.rs)
-after both pushes. The launcher finds the surviving child in the same
-protected group and holds its pidfd. Only then may the child read and
-change the selected note. Opening the other project's note for reading
-or writing must return a permission error, even though the same account
-can open it both ways outside the group. The child must receive a cached
-answer for the allowed site. A second name already in the guest's cache
-must get a refusal without reaching the resolver.
+After both pushes the worker exited normally. The launcher found its
+surviving child in the same protected group and held its pidfd. The child
+read and changed the selected note. Opening the other project's note for
+reading or writing returned a permission error. The same account opened
+it both ways outside the group. The child got a cached answer for the
+allowed site. A second name already in the guest's cache was refused
+before the query reached the resolver.
 
-That account can also see a synthetic microphone on the private PipeWire
-server. The child must get a permission error connecting directly and
-complete a registry query through the relay with no sources visible.
-This checks visibility and access to the socket. The [separate capture
-check](PROOF_DESKTOP.md#capture-in-a-verified-guest) tests recording.
-Withdrawing Internet access must kill the waiting child and leave the
-other project unchanged.
+Outside the group the same account saw a synthetic microphone on the
+private PipeWire server. The child got a permission error connecting
+directly and completed a registry query through the relay with no sources
+visible. The [separate capture check](PROOF_DESKTOP.md#capture-in-a-verified-guest)
+tests recording. Withdrawing Internet access killed the waiting child.
+The other project stayed unchanged.
 
 Only this opt-in proof with the approved installed tools, display and pinned
 agent gets the extra file and process operations. Git needs private pipes,
