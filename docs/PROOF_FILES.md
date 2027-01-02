@@ -45,6 +45,28 @@ creation of child groups, and close inherited file descriptors.
   pinned state after a crash, and rules for the app's executable, libraries
   and IPC. It cannot replace an app's private view of a folder.
 
+## Saved projects at launch
+
+Before admission the [supervised launcher](../services/room/src/managed/launch/remembered.rs)
+reads the current answers for the verified app. It restores only named,
+lasting **Read** or **Read and change** answers. A general **Yes** and an
+answer that ends with the app add nothing. Restoring a grant neither asks
+a question nor marks the file as used.
+
+The launcher walks from the owner's Home on Btrfs, ext4 or tmpfs. Each
+part must be visible, owned by that user and safe from changes by other
+users. Links, extra mounts, special files, a change between file and
+folder or a restriction inside the project keep the app in its room.
+So does a global list of closed folders when restoring grants. A room
+also checks aliases of those folders, which the launcher cannot yet do.
+
+The live Gate must still allow the exact request. The kernel gets the
+held object, so replacing the path after the check cannot transfer the
+grant. Answers name paths across launches. Removing a named grant ends
+the supervised launch even when the general folder answer is **Yes**.
+The combined guest checks a saved read-only project before the picker
+opens a different project for changes.
+
 ## Descriptors from Wayland
 
 By default the group cannot receive descriptors or use anonymous pipes.

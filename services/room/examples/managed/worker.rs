@@ -104,6 +104,14 @@ fn exercise(
     }
     let note = home.join("work/note");
     ensure!(fs::read(&note).unwrap_err().kind() == io::ErrorKind::PermissionDenied);
+    if !cargo {
+        ensure!(fs::read("saved/note").context("saved project")? == b"remembered");
+        ensure!(
+            fs::write("saved/note", "changed").unwrap_err().kind()
+                == io::ErrorKind::PermissionDenied
+        );
+        ensure!(fs::read("other/note").unwrap_err().kind() == io::ErrorKind::PermissionDenied);
+    }
     let mut byte = [0];
     let mut window = display::restricted(&home.parent().unwrap().join("display"))
         .context("private Wayland connection")?;

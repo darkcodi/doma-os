@@ -149,6 +149,14 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         chown(path, Some(OWNER), None)?;
     }
     chown(&home, Some(OWNER), Some(OWNER))?;
+    if !cargo {
+        let saved = home.join("saved");
+        fs::create_dir(&saved)?;
+        chown(&saved, Some(OWNER), Some(OWNER))?;
+        fs::write(saved.join("note"), "remembered")?;
+        chown(saved.join("note"), Some(OWNER), Some(OWNER))?;
+        fixture.remember_project(&app)?;
+    }
     #[cfg(feature = "cargo-proof")]
     let mut project_build = if cargo && xdg {
         Some(cargo::Project::prepare(home.join("work")).await?)
@@ -251,6 +259,12 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
             result = expect(&line, b'r') => result?,
         }
         ensure!(doma_launch_proof::registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
+        if !cargo {
+            ensure!(fs::read(home.join("saved/note"))? == b"remembered");
+            println!(
+                "The saved project was read-only before selection. Other projects stayed closed."
+            );
+        }
         if !xdg && !cargo {
             Box::pin(lifetime::prove(exit.get_ref().as_fd(), &who)).await?;
         }

@@ -15,7 +15,7 @@ pub use listener::{Listener, ReadFolder};
 
 use crate::load::{self, Table};
 use crate::types::Types;
-use doma_permissions::{Everywhere, Gate, Request, Verdict, written};
+use doma_permissions::{Everywhere, FileRule, Gate, May, Request, Verdict, written};
 use rustix::fs::{Mode, OFlags, ResolveFlags, fstat, fstatfs, openat2};
 use std::collections::HashMap;
 use std::fs::{self, DirBuilder, File};
@@ -199,6 +199,10 @@ fn request(path: &Path, home: &Path, folder: bool, access: Access) -> io::Result
 }
 
 fn picker_rule(gate: &dyn Gate, request: &Request) -> io::Result<u64> {
+    project_rule(gate, request, gate.look(request))
+}
+
+fn project_rule(gate: &dyn Gate, request: &Request, verdict: Verdict) -> io::Result<u64> {
     let Request::File {
         path,
         is_folder,
@@ -207,8 +211,7 @@ fn picker_rule(gate: &dyn Gate, request: &Request) -> io::Result<u64> {
     else {
         return Err(denied());
     };
-    if gate.look(request) != Verdict::Yes || (*is_folder && gate.closed_inside(path) != Some(false))
-    {
+    if verdict != Verdict::Yes || (*is_folder && gate.closed_inside(path) != Some(false)) {
         return Err(denied());
     }
     Ok(if *change { READ | CHANGE } else { READ } as u64)
@@ -539,6 +542,41 @@ impl Projects {
 
     fn grant(&mut self, file: OwnedFd, rule: u64) -> io::Result<()> {
         let inode = self.maps.inode(file.as_fd())?;
+        self.maps.rules.put(&inode, &[rule])?;
+        self.held.insert(inode, file);
+        Ok(())
+    }
+
+    /// Before admission only. The launcher has walked from the owner's
+    /// pinned Home without links or mount crossings. Never reopen by name
+    /// or replace another rule, including the listener's ASK mark.
+    pub fn restore(
+        &mut self,
+        gate: &dyn Gate,
+        home: &Path,
+        line: &FileRule,
+        file: OwnedFd,
+    ) -> io::Result<()> {
+        let access = match line.may {
+            May::Read => Access::Read,
+            May::ReadAndChange => Access::Change,
+            _ => return Err(denied()),
+        };
+        let selected = name(file.as_fd())?;
+        let query = request(&selected, home, line.is_folder, access)?;
+        if line.until_closed
+            || !gate.has_line(&line.path)
+            || !matches!(&query, Request::File { path, .. } if path == &line.path)
+        {
+            return Err(denied());
+        }
+        // Installing a saved grant is not a new use by the app.
+        let rule = project_rule(gate, &query, gate.peek(&query))?;
+        let inode = self.maps.inode(file.as_fd())?;
+        if !matches!(self.maps.rules.get::<_, 1>(&inode), Err(e) if e.kind() == io::ErrorKind::NotFound)
+        {
+            return Err(denied());
+        }
         self.maps.rules.put(&inode, &[rule])?;
         self.held.insert(inode, file);
         Ok(())

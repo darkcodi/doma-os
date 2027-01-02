@@ -14,6 +14,8 @@ use std::{
 };
 use tokio::net::UnixDatagram;
 
+mod remembered;
+
 /// A one-use check by the trusted launcher, before asking the permission
 /// service to start this verified image. The catalog must independently
 /// know that the install is new and that the program observes XDG.
@@ -319,6 +321,7 @@ impl Broker {
                 let [_, compositor] = display.processes();
                 projects.display(live.who.group, compositor)?;
             }
+            remembered::restore(live, &mut projects, &self.home, self.group.owner())?;
             #[cfg(feature = "push-proof")]
             let push = live.ssh.as_ref().and_then(|_| {
                 let tool = |name: &str| {
