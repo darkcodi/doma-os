@@ -34,7 +34,13 @@ struct Handle {
     id: Option<Identity>,
     /// Which processes have locks through this one.
     locks: Mutex<Vec<u64>>,
-    listing: Mutex<Option<Arc<Vec<Listed>>>>,
+    listing: Mutex<Option<Arc<Listing>>>,
+}
+
+struct Listing {
+    entries: Vec<Listed>,
+    /// A one-time answer covers all the pages of this listing.
+    once: bool,
 }
 
 pub struct Files {
@@ -964,9 +970,22 @@ impl Files {
         let (fh, offset, size) = (b.u64()?, b.u64()?, b.u32()?);
         let handle = self.handle(fh)?;
         let spot = self.spot(node)?;
+        if let Spot::In(place) = &spot {
+            // A directory can stay open while the owner switches to or from Empty folder.
+            self.fs.still(a, place)?;
+        }
         let known = handle.listing.lock().unwrap().clone();
         let listing = match known {
-            Some(listing) if offset > 0 => listing,
+            Some(listing) if offset > 0 => {
+                if let Spot::In(place) = &spot {
+                    match self.fs.look(a, place, true, false) {
+                        Verdict::Yes => {}
+                        Verdict::Ask if listing.once => {}
+                        _ => return Err(Errno::ACCESS.into()),
+                    }
+                }
+                listing
+            }
             _ => {
                 let mut all: Vec<Listed> = [".", ".."]
                     .into_iter()
@@ -977,7 +996,9 @@ impl Files {
                     })
                     .collect();
                 all.extend(self.fs.listing(a, &spot)?);
-                let all = Arc::new(all);
+                let once = matches!(&spot, Spot::In(place) if
+                    a.contains(&(self.fs.request(place, true, false), Verdict::Yes)));
+                let all = Arc::new(Listing { entries: all, once });
                 *handle.listing.lock().unwrap() = Some(all.clone());
                 all
             }
@@ -991,7 +1012,7 @@ impl Files {
             _ => (None, None),
         };
         let size = (size as usize).min(MOST);
-        for (n, line) in listing.iter().enumerate().skip(offset as usize) {
+        for (n, line) in listing.entries.iter().enumerate().skip(offset as usize) {
             let name = line.name.as_bytes();
             let head = if more { 128 } else { 0 };
             let length = (24 + name.len()).next_multiple_of(8);
@@ -1197,3 +1218,6 @@ fn tidied(path: &Path) -> std::path::PathBuf {
     }
     all
 }
+
+#[cfg(test)]
+mod tests;
