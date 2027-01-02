@@ -302,8 +302,7 @@ impl Broker {
             machine: profile.machine.as_fd(),
             roots: &profile.roots,
         });
-        let (exit, line) = {
-            let mut projects = self.projects.lock().unwrap();
+        let (exit, line) = self.projects.with(|projects| -> Result<_> {
             projects.runtime()?;
             projects.executable(program, false)?;
             for &(tool, once) in &allowed {
@@ -321,7 +320,7 @@ impl Broker {
                 let [_, compositor] = display.processes();
                 projects.display(live.who.group, compositor)?;
             }
-            remembered::restore(live, &mut projects, &self.home, self.group.owner())?;
+            remembered::restore(live, projects, &self.home, self.group.owner())?;
             #[cfg(feature = "push-proof")]
             let push = live.ssh.as_ref().and_then(|_| {
                 let tool = |name: &str| {
@@ -331,7 +330,7 @@ impl Broker {
                 };
                 Some([tool("git")?, tool("ssh")?])
             });
-            launch::start(
+            Ok(launch::start(
                 &self.group,
                 image,
                 gid,
@@ -348,7 +347,7 @@ impl Broker {
                         Home::Xdg(sample) => sample,
                     },
                     display: live.display.as_ref(),
-                    projects: Some(&mut projects),
+                    projects: Some(projects),
                     build: live.build.as_ref(),
                     ssh: live.ssh.as_ref(),
                     capture_daemon: live
@@ -369,8 +368,8 @@ impl Broker {
                         .find_map(|&(tool, _)| tool.is_guest_cargo().then_some(tool)),
                     package: resources,
                 },
-            )?
-        };
+            )?)
+        })?;
         line.set_nonblocking(true)?;
         Ok((exit, UnixDatagram::from_std(line)?))
     }

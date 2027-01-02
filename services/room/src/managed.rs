@@ -234,12 +234,54 @@ pub struct Broker {
     mark: u32,
     browser: bool,
     _mark: OwnedFd,
-    projects: Arc<Mutex<Projects>>,
+    projects: Arc<Policy<Projects>>,
     reads: Vec<doma_protected::projects::ReadFolder>,
     picker: UnixListener,
     _bound: Bound,
     portal: OwnedFd,
     home: PathBuf,
+}
+
+// A cancelled picker may still be reading a request on a blocking thread.
+// Retire its access under the same lock used for each grant.
+struct Policy<T>(Mutex<Option<T>>);
+
+impl<T> Policy<T> {
+    fn new(value: T) -> Arc<Self> {
+        Arc::new(Self(Mutex::new(Some(value))))
+    }
+
+    fn with<R, E: From<io::Error>>(
+        &self,
+        use_policy: impl FnOnce(&mut T) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let mut held = self.0.lock().unwrap();
+        use_policy(
+            held.as_mut()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?,
+        )
+    }
+
+    fn retire(&self) -> T {
+        self.0.lock().unwrap().take().unwrap()
+    }
+}
+
+#[test]
+fn an_unfinished_picker_cannot_keep_or_change_the_retired_policy() -> io::Result<()> {
+    let broker = Policy::new(vec!["first"]);
+    let picker = broker.clone();
+    let pick = |path| {
+        picker.with(|grants| -> io::Result<()> {
+            grants.push(path);
+            Ok(())
+        })
+    };
+    pick("second")?;
+    let grants = broker.retire();
+    assert_eq!(pick("late").unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+    assert_eq!(grants, ["first", "second"]);
+    Ok(())
 }
 
 struct Bound(PathBuf);
@@ -265,7 +307,7 @@ impl Broker {
         let picker = UnixListener::bind(&path)?;
         let bound = Bound(path);
         fs::set_permissions(&bound.0, fs::Permissions::from_mode(0o622))?;
-        let projects = Arc::new(Mutex::new(Projects::start(id)?));
+        let projects = Policy::new(Projects::start(id)?);
         Ok(Self {
             group,
             profile: std::sync::OnceLock::new(),
@@ -307,9 +349,7 @@ impl Broker {
         ensure!(doma_launch_proof::registered(member)?.as_ref() == Some(self.group.identity()));
         let probe = self
             .projects
-            .lock()
-            .unwrap()
-            .guest_maps(member, self.group.owner())?;
+            .with(|projects| projects.guest_maps(member, self.group.owner()))?;
         ensure!(doma_launch_proof::registered(member)?.as_ref() == Some(self.group.identity()));
         Ok(probe)
     }
@@ -323,9 +363,7 @@ impl Broker {
         ensure!(doma_launch_proof::registered(member)?.as_ref() == Some(self.group.identity()));
         let maps = self
             .projects
-            .lock()
-            .unwrap()
-            .zygote_maps(member, self.group.owner(), token)?;
+            .with(|projects| projects.zygote_maps(member, self.group.owner(), token))?;
         ensure!(doma_launch_proof::registered(member)?.as_ref() == Some(self.group.identity()));
         Ok(maps)
     }
@@ -359,7 +397,7 @@ impl Broker {
                             picker::Access::Read => Access::Read,
                             picker::Access::Change => Access::Change,
                         };
-                        projects.lock().unwrap().pick(&*gate, &home, path, mode)
+                        projects.with(|active| active.pick(&*gate, &home, path, mode))
                     },
                 )
             })
@@ -407,9 +445,7 @@ impl Broker {
     /// Reap first. The kernel checks that this exact group is empty before
     /// removing the pinned policies.
     pub fn finish(self) -> Result<()> {
-        let projects = Arc::into_inner(self.projects)
-            .ok_or_else(|| io::Error::other("Picker still in use"))?;
-        projects.into_inner().unwrap().finish(self.group.folder())?;
+        self.projects.retire().finish(self.group.folder())?;
         Ok(())
     }
 }

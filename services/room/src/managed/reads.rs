@@ -23,13 +23,12 @@ impl Broker {
     ) -> Result<()> {
         // Arm before the first poll of work can admit a process. Listeners and
         // unanswered events drop with this future, even if a launch is cancelled.
-        let listeners = {
-            let mut projects = self.projects.lock().unwrap();
+        let listeners = self.projects.with(|projects| {
             self.reads
                 .iter()
-                .map(|folder| Listener::watch(&mut projects, folder))
-                .collect::<std::io::Result<Vec<_>>>()?
-        };
+                .map(|folder| Listener::watch(projects, folder))
+                .collect::<std::io::Result<Vec<_>>>()
+        })?;
         let mut reads: FuturesUnordered<_> = listeners
             .iter()
             .map(|listener| serve(listener, &*live.gate))
