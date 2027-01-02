@@ -17,29 +17,28 @@ use anyhow::{Context, Result, ensure};
 use doma_launch_proof::{
     Identity,
     group::Group,
-    launch::{Callback, Verified},
+    launch::{Callback, Verified, clone_in},
     registered,
 };
 use doma_permissions::{Change, Kind};
 use doma_room::managed::Broker;
 use doma_room_net::shared::{Queue, Routes};
 use issuer::Issuer;
-use rustix::process::{Pid, PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid};
+use rustix::process::{
+    PidfdFlags, Signal, WaitId, WaitIdOptions, getpid, pidfd_open, pidfd_send_signal, waitid,
+};
 use std::{
+    ffi::CString,
     fs::{self, File},
-    io,
+    io::{self, Read},
     net::TcpListener,
     os::{
-        fd::{AsFd, AsRawFd, BorrowedFd},
+        fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
         unix::fs::{MetadataExt, PermissionsExt, chown},
     },
     path::{Path, PathBuf},
-    process::Stdio,
 };
-use tokio::{
-    net::UnixListener,
-    process::{Child, Command},
-};
+use tokio::{io::unix::AsyncFd, net::UnixListener};
 
 const BROWSER: &str = "firefox";
 const PROGRAM: &str = "/opt/proof/managed";
@@ -133,6 +132,21 @@ struct Visit {
     browser_run: String,
 }
 
+struct Firefox {
+    pid: i32,
+    pin: OwnedFd,
+}
+
+impl Drop for Firefox {
+    fn drop(&mut self) {
+        // Also covers a failed exec, cancellation or a failed group kill.
+        let _ = pidfd_send_signal(&self.pin, Signal::KILL);
+        let _ = rustix::io::retry_on_intr(|| {
+            waitid(WaitId::PidFd(self.pin.as_fd()), WaitIdOptions::EXITED)
+        });
+    }
+}
+
 fn private(path: &Path, owner: u32) -> io::Result<()> {
     fs::create_dir(path)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
@@ -191,40 +205,72 @@ impl Test<'_> {
         Ok(profile)
     }
 
-    fn start(&self, group: &Group, page: &str) -> Result<Child> {
+    fn start(&self, group: &Group, page: &str) -> Result<Firefox> {
         let home = &self.browser_home;
-        let profile = self.check_profile()?;
-        let image = self.browser.for_app(BROWSER)?;
-        let procs = File::options()
-            .write(true)
-            .open(group.folder().join("cgroup.procs"))?;
-        let mut command = Command::new(format!("/proc/self/fd/{}", image.as_raw_fd()));
-        command
-            .arg0(self.image)
-            .env_clear()
-            .env("HOME", home)
-            .current_dir(home)
-            .args(["--headless", "--no-remote", "--profile"])
-            .arg(profile)
-            .arg(format!("https://{}/{page}", self.issuer.address))
-            .stdin(Stdio::null())
-            .kill_on_drop(true);
-        // SAFETY: only async-signal-safe syscalls before exec. No Firefox code
-        // runs before entering the marked group and dropping all credentials.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::write(procs.as_raw_fd(), c"0".as_ptr().cast(), 1) != 1
-                    || libc::setgroups(0, std::ptr::null()) != 0
-                    || libc::setgid(USER) != 0
-                    || libc::setuid(USER) != 0
+        let directory = File::open(home)?;
+        let null = File::open("/dev/null")?;
+        let image = self.browser.for_app(BROWSER)?.as_raw_fd();
+        let name = CString::new(self.image.as_os_str().as_encoded_bytes())?;
+        let profile = CString::new(self.check_profile()?.as_os_str().as_encoded_bytes())?;
+        let url = CString::new(format!("https://{}/{page}", self.issuer.address))?;
+        let env = CString::new(format!("HOME={}", home.display()))?;
+        let argv = [
+            name.as_ptr(),
+            c"--headless".as_ptr(),
+            c"--no-remote".as_ptr(),
+            c"--profile".as_ptr(),
+            profile.as_ptr(),
+            url.as_ptr(),
+            std::ptr::null(),
+        ];
+        let envp = [env.as_ptr(), std::ptr::null()];
+        let (mut reader, writer) = io::pipe()?;
+        let status = writer.as_raw_fd();
+        ensure!(image >= 3 && status >= 3 && null.as_raw_fd() >= 3);
+        // SAFETY: all allocation happens before clone. Use raw per-thread
+        // credential syscalls, never libc's multi-threaded setuid wrapper.
+        let (pid, pin) = unsafe {
+            clone_in(group, || {
+                if libc::fchdir(directory.as_raw_fd()) != 0
+                    || libc::syscall(libc::SYS_setgroups, 0, std::ptr::null::<u32>()) != 0
+                    || libc::syscall(libc::SYS_setresgid, USER, USER, USER) != 0
+                    || libc::syscall(libc::SYS_setresuid, USER, USER, USER) != 0
                     || libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
+                    || libc::syscall(
+                        libc::SYS_close_range,
+                        3u32,
+                        u32::MAX,
+                        libc::CLOSE_RANGE_CLOEXEC,
+                    ) != 0
+                    || libc::dup2(null.as_raw_fd(), 0) != 0
+                    || libc::signal(libc::SIGPIPE, libc::SIG_DFL) == libc::SIG_ERR
+                    || libc::execveat(
+                        image,
+                        c"".as_ptr(),
+                        argv.as_ptr().cast(),
+                        envp.as_ptr().cast(),
+                        libc::AT_EMPTY_PATH,
+                    ) != 0
                 {
-                    return Err(io::Error::last_os_error());
+                    let error = (*libc::__errno_location()).to_ne_bytes();
+                    libc::write(status, error.as_ptr().cast(), error.len());
                 }
-                Ok(())
-            });
+            })?
+        };
+        let process = Firefox { pid, pin };
+        // Exec closes the only remaining writer. Do not inspect /proc or
+        // authorize a handoff while the child could still be the launcher.
+        drop(writer);
+        let mut error = Vec::new();
+        reader.read_to_end(&mut error)?;
+        if !error.is_empty() {
+            let bytes = error
+                .try_into()
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+            return Err(io::Error::from_raw_os_error(i32::from_ne_bytes(bytes)))
+                .context("Start verified Firefox");
         }
-        Ok(command.spawn()?)
+        Ok(process)
     }
 
     async fn pair(&self, routes: &Routes, previous: Option<Visit>) -> Result<Visit> {
@@ -299,9 +345,10 @@ impl Test<'_> {
             let (start, response) = self.issuer.request(&redirect)?;
             let page = format!("launch-{}", b.identity().group);
             let process = firefox.insert(self.start(&b, &page)?);
-            let pid = process.id().context("Firefox exited")? as i32;
-            let held = pidfd_open(Pid::from_raw(pid).unwrap(), PidfdFlags::empty())?;
-            let web = held.as_fd();
+            let pid = process.pid;
+            let web = process.pin.as_fd();
+            // SAFETY: process owns the same pidfd until after deregistration.
+            let exit = unsafe { AsyncFd::register(web) }.map_err(|e| e.into_parts().1)?;
             let image = self.browser.for_app(BROWSER)?;
             running(pid, web, handoff.browser, image)?;
             let handler = Handler(self.app.clone(), "x-scheme-handler/claude");
@@ -320,7 +367,11 @@ impl Test<'_> {
                     format!("HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
             }).await?;
             tokio::select! {
-                exit = process.wait() => anyhow::bail!("Firefox exited before the return: {:?}", exit?),
+                ready = exit.readable() => {
+                    ready?.retain_ready();
+                    let status = waitid(WaitId::PidFd(web), WaitIdOptions::EXITED | WaitIdOptions::NOWAIT)?;
+                    anyhow::bail!("Firefox exited before the return: {status:?}");
+                }
                 result = self.receive(handoff, peer, &line, http, &response) => result?,
             }
             running(pid, web, handoff.browser, image)?;
@@ -338,9 +389,7 @@ impl Test<'_> {
         for group in [broker.group(), &b] {
             fs::write(group.folder().join("cgroup.kill"), "1")?;
         }
-        if let Some(mut browser) = firefox {
-            browser.wait().await?;
-        }
+        drop(firefox);
         if let Some(worker) = child {
             waitid(WaitId::PidFd(worker.as_fd()), WaitIdOptions::EXITED)?;
         }

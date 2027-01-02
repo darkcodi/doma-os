@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Write},
     net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -22,6 +22,17 @@ pub struct Issuer {
     pub responses: PathBuf,
     fingerprint: String,
     _server: Running,
+    // Drop after the child, so its pipe has closed before joining.
+    _diagnostics: Diagnostics,
+}
+
+struct Diagnostics(Option<std::thread::JoinHandle<()>>);
+impl Drop for Diagnostics {
+    fn drop(&mut self) {
+        if let Some(thread) = self.0.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl Issuer {
@@ -79,8 +90,21 @@ impl Issuer {
                     "-ign_eof",
                 ])
                 .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
                 .spawn()?,
         );
+        // -HTTP logs the entire request path, including state, on stderr.
+        // Keep other diagnostics and the ACCEPT announcement on stdout.
+        let errors = issuer.0.stderr.take().unwrap();
+        let diagnostics = std::thread::Builder::new().spawn(move || {
+            for line in BufReader::new(errors).split(b'\n').map_while(Result::ok) {
+                if !line.starts_with(b"FILE:") {
+                    let mut output = std::io::stderr().lock();
+                    let _ = output.write_all(&line);
+                    let _ = output.write_all(b"\n");
+                }
+            }
+        })?;
         let mut output = BufReader::new(issuer.0.stdout.take().unwrap());
         let address: SocketAddr = loop {
             let mut line = String::new();
@@ -98,6 +122,7 @@ impl Issuer {
             responses,
             fingerprint: fingerprint.to_owned(),
             _server: issuer,
+            _diagnostics: Diagnostics(Some(diagnostics)),
         })
     }
 

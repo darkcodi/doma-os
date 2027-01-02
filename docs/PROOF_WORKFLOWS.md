@@ -336,14 +336,17 @@ The issuer is on the [virtual internet](../crates/room-net/tests/common/mod.rs)
 inside the guest. There is no outside network adapter or owner profile.
 
 The launcher checks the installed Firefox image against the digest supplied
-by the host. It starts the pinned executable as a separate unprivileged guest
-user in an empty, registered group with a socket mark. Firefox initially
+by the host. It uses `clone_in` to create the child in an empty, registered
+group with a socket mark and obtain its pidfd in the same call. The child
+drops privileges to the separate guest user and executes the pinned image
+by descriptor. The issuer omits request paths from its log. Firefox initially
 knows only a landing address. The launcher checks the running executable,
 both pidfds, their groups and the permission to open the link before it
 puts the HTTPS redirect there. Both launches share the real kernel packet
 queue with the caller.
 
-The extended check starts a new Firefox in the same disposable profile.
+At `f33aaa196` both returns passed on Linux 6.18.71 with a new Firefox
+in the same disposable profile, before the change to `clone_in`.
 The launcher holds the directory open and checks its identity before each
 launch and after both. Both old groups must empty first. The new groups
 get fresh run IDs and the same answers from the original service. Only
