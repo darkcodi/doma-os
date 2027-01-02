@@ -81,11 +81,16 @@ pipe. The source received only its write end. None of the clients could
 connect to `desktop.sock`, create a Unix socket pair, pass descriptors on
 the status channel or create another Wayland security context.
 
-The test uses private Wayland security contexts for the two app IDs.
-It starts the filter in each test process before Wayland dispatch. It does
-not combine a [verified group](PROOF_IDENTITY.md), the launch's clipboard
-Gate and the [kernel file rules](PROOF_FILES.md). A full graphical app,
-primary selection and pasting after a gesture still need that check.
+The unprivileged transfer test uses private Wayland security contexts
+for the two app IDs. It starts the filter before Wayland dispatch.
+
+The [combined guest](PROOF_LAUNCH.md#the-private-display) also passed
+with the real compositor identifying a [verified group](PROOF_IDENTITY.md),
+the launch’s clipboard Gate and the [kernel file rules](PROOF_FILES.md)
+together. On both a fresh home and a made-up XDG profile the worker
+read the sealed keymap, got no clipboard bytes under **No**, pasted
+the same offer under **Yes** and copied text back. A full graphical app,
+primary selection and pasting after a gesture still need a check.
 
 To run just the transfer, use the [returned test program](TESTING.md#remote-rust-builds).
 Set `test_program` to the executable reported for `doma_launch_proof`.
@@ -143,7 +148,7 @@ back. Try picking a refused file and a read-only project.
 
 The named tests cover the protocol, caller checks and device decisions,
 and opening and closing a security context on a private PipeWire server.
-They do not exercise a privileged managed launch, live hardware, PID reuse
-during PipeWire delivery or loss of a broker during recording. The existing
-room recording test also needs a build environment where Bubblewrap can
-change mount propagation.
+The combined guest did not exercise PipeWire. Live hardware, PID reuse
+during PipeWire delivery and loss of a broker during recording remain
+untested. The existing room recording test also needs a build environment
+where Bubblewrap can change mount propagation.

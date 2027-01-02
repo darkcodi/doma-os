@@ -30,9 +30,10 @@ Never merge the two profiles to resolve a conflict.
 
 ## A checked XDG launch
 
-The [broker](../services/room/src/managed/launch.rs) still uses a fresh home
-for the combined guest. Its separate `launch_xdg` entry is for a trusted
-launcher that has already verified the exact package, its XDG support and
+The [broker](../services/room/src/managed/launch.rs) launches the verified
+worker twice in the combined guest, once with a fresh home and once
+through `launch_xdg`. Only a trusted launcher can select that entry.
+For a real app it must first verify the exact package, its XDG support and
 its ability to use the old session at the new paths. Nothing in the
 installed session selects this entry. An app cannot request it through its
 arguments, environment or picker.
@@ -47,13 +48,25 @@ rechecks the identity and all five inodes. It keeps the real `HOME` and
 sets the four XDG paths to the existing directories under
 `~/.local/share/doma/rooms/<app>/home`.
 
-The child first unshares its mount namespace and makes every mount private.
-Only the pinned machine ID can be mounted over the protected regular file
-`/etc/machine-id`. The child makes that bind read-only before dropping
-privileges. A failed mount prevents execution. The privileged setup and
-sign-in after a restart are **untested**. There must also be no concurrent
-writer to that private profile during inspection. Keep the room whenever
-any of these conditions cannot be established.
+The [launcher](../crates/launch-proof/src/launch/mounts.rs) prepares a
+detached mount of the pinned machine ID. The child enters the pinned home
+before it unshares its mount namespace so the working directory belongs
+to the new tree. It makes the mounts private and attaches the machine ID
+at the protected regular file `/etc/machine-id`. It makes that mount
+read-only and forbids execution before dropping privileges. Any failure
+prevents execution.
+
+In the [guest check](../services/room/examples/managed/profile.rs), the
+worker read the existing contents and saved a new file in each private
+directory. It saw the private machine ID and could not open it for writing.
+It could neither read nor change the owner’s separate settings or another
+app’s private file. The launcher checked its own mount table and machine
+ID before, during and after the run. Both stayed unchanged.
+
+The test used made-up data. Restoring a real sign-in after a restart is
+**untested**. There must also be no concurrent writer to that private
+profile during inspection. Keep the room whenever these conditions
+cannot be established.
 
 ## Open a link and come back
 

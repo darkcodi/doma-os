@@ -24,6 +24,7 @@ were built beforehand.
 | Two-way callback, shared DNS and revocation | Passed | 7.404 s |
 | Combined check with the original fixed worker | Passed | 4.424 s |
 | Combined check with a verified executable and installed tool | Passed | 5.927 s |
+| Combined check with the private display, fresh home and existing XDG profile | Passed | 8.274 s |
 
 ### 1. [Identify the caller before it runs](PROOF_IDENTITY.md)
 
@@ -80,17 +81,24 @@ tests/queue.sh cargo test -p doma-room --features managed-proof --example manage
   tests::refuses_unrelated_legacy_empty_or_cancelled_answers
 ```
 
-In the guest the launcher stood in for the picker and started the run
-directly in the service. A worker without privileges failed to open a file
-before selection, edited it afterwards, stayed locked out of another
-project and resolved a test name through NFQUEUE. The permission change
-ended the worker. The kernel reported an empty group before the file
-rules were removed.
+The [combined guest](PROOF_LAUNCH.md) starts the verified worker twice.
+The first launch gets a fresh home. The second keeps the contents of a
+[made-up private XDG profile](PROOF_WORKFLOWS.md#a-checked-xdg-launch)
+while using the real test home. The worker sees its private machine ID
+at `/etc/machine-id`. The launcher still sees the original ID. The worker
+cannot read or change the other private files.
 
-The [second run](PROOF_LAUNCH.md) executed the checked program with its
-test home. It saw an external edit, used the installed `grep` with the
-same restrictions, failed to start a refused tool and resolved the test
-name. Revocation killed the worker. This is the version the guest now runs.
+Both launches used the installed Doma compositor on their own headless
+display. The worker read the sealed keymap. A paste returned no bytes
+until the permission service changed **Clipboard** to **Yes**. The worker
+then pasted the same offer and copied text back to an ordinary client.
+
+The launcher stood in for the picker and called the permission service
+directly. The worker could edit the project only after selection. It saw
+an external edit, used the installed `grep` with the same restrictions,
+failed to start a refused tool and resolved a test name through NFQUEUE.
+Taking back network access killed each worker. The kernel reported an
+empty group before the file rules were removed.
 
 ## When Firefox returns to the app
 
@@ -142,7 +150,8 @@ Set `electron` to the installed Electron ELF, `signal` to Signal's
 `app.asar` and `default_app` to Electron's `resources/default_app.asar`.
 These must be distinct installed files in the Nix store. The runner takes
 their expected digests on the host. Set `nft` to the trusted executable
-from nftables. The combined check also needs `dbus-daemon` in the system.
+from nftables. The combined check also needs `dbus-daemon` and a Doma
+compositor with managed client support in `/run/current-system`.
 
 ```sh
 doma_permission_guest() {

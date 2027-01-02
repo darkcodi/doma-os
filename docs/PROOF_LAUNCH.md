@@ -2,8 +2,9 @@
 
 The [combined check](PERMISSIONS_WITHOUT_ROOMS.md#check-one-launch-from-start-to-revocation)
 passed in a disposable guest on Linux 6.18.71. It uses the real permission
-service on a private bus, a fresh home and a private network. No installed
-session starts this launcher.
+service on a private bus, a private network and a headless Doma display.
+It runs once with a fresh home and again with an existing test profile.
+No installed session starts this launcher.
 
 ## What the launcher trusts
 
@@ -68,8 +69,12 @@ The offline check verified the signed Claude Desktop 20.12914.0 package,
 the executable, `app.asar` and 91 shared objects including the loader.
 It refused a missing or replaced `libffmpeg.so`. This reads metadata
 without running package code. It cannot check every symbol or libraries
-opened later. The privileged handoff and mount, starting Claude and
-signing in remain **untested**. No installed launch uses this path.
+opened later. The guest checked the [mount helper](../crates/launch-proof/src/launch/mounts.rs)
+with a read-only store directory mounted on a temporary folder. It saw
+the same executable inode and the mount still allowed execution. The
+launcher’s folder stayed empty. The actual package handoff, the mount
+over `/lib64`, starting Claude and signing in remain **untested**. No
+installed launch uses this path.
 
 ```sh
 tests/queue.sh cargo test -p doma-debian --lib -- --exact \
@@ -146,9 +151,11 @@ in the generated kernel instructions and refusal of existing profiles.
 
 ## What remains
 
-This launch requires a fresh disposable home with no hidden entries.
-An existing private home, sign-in or empty-folder view still needs its
-room. The fixture supplies a fixed list of tools before launch. It does
-not handle a new tool discovered later, a full desktop, a browser login
+The fresh launch refuses any home with hidden entries. The separate
+[XDG check](PROOF_WORKFLOWS.md#a-checked-xdg-launch) uses a made-up
+profile. Real sign-ins, private files outside the four XDG directories
+and empty-folder views still need their rooms. The fixture supplies a
+fixed list of tools before launch. It does not handle a new tool discovered
+later, a full desktop, a browser login
 or a real build and push. The [workflow checks](PROOF_WORKFLOWS.md)
 and [desktop checks](PROOF_DESKTOP.md) still apply.
