@@ -6,6 +6,7 @@ mod cargo;
 #[cfg(feature = "downloaded-proof")]
 mod claude;
 mod display;
+mod firefox;
 mod fixture;
 mod kernel;
 #[path = "../../../../crates/launch-proof/src/launch/mounts.rs"]
@@ -83,6 +84,19 @@ fn main() -> Result<()> {
     {
         return sign_in::worker(role, caller);
     }
+    if rustix::process::geteuid().as_raw() == kernel::OWNER
+        && let [mode, slot] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && mode == "--firefox-caller"
+    {
+        return firefox::caller(slot.parse()?);
+    }
+    if rustix::process::geteuid().as_raw() == firefox::USER
+        && let [link] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && link.starts_with("claude://auth?")
+    {
+        return firefox::handler(link);
+    }
+    let firefox = std::env::args().skip(1).eq(["--isolated", "--firefox"]);
     let capture = std::env::args().skip(1).eq(["--isolated", "--capture"]);
     let signed = cfg!(feature = "downloaded-proof")
         && std::env::args().skip(1).eq(["--isolated", "--claude"]);
@@ -92,7 +106,11 @@ fn main() -> Result<()> {
         || cfg!(feature = "cargo-proof") && std::env::args().skip(1).eq(["--isolated", "--cargo"]);
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
-            && (signed || capture || cargo || std::env::args().skip(1).eq(["--isolated"]))
+            && (signed
+                || capture
+                || firefox
+                || cargo
+                || std::env::args().skip(1).eq(["--isolated"]))
             && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
     );
@@ -100,13 +118,19 @@ fn main() -> Result<()> {
     unsafe {
         unshare_unsafe(UnshareFlags::NEWNET)?;
     }
-    let _settings = (!signed && !capture).then(builds::settings).transpose()?;
+    let _settings = (!signed && !capture && !firefox)
+        .then(builds::settings)
+        .transpose()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     // The dispatcher lives throughout the check. Keep its size independent
     // of the largest optional guest compiled into this binary.
     tokio::task::LocalSet::new().block_on(&runtime, async {
+        if firefox {
+            kernel::install()?;
+            return timeout(Duration::from_secs(40), Box::pin(firefox::prove())).await?;
+        }
         if capture {
             kernel::install()?;
             return timeout(Duration::from_secs(20), Box::pin(capture::prove())).await?;

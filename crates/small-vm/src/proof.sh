@@ -65,6 +65,10 @@ case "$proof" in
       args+=(--claude)
     elif [ "$proof" = managed ] && [ -f /work/capture ]; then
       args+=(--capture)
+    elif [ "$proof" = managed ] && [ -f /work/firefox ]; then
+      mkdir -p /dev/shm
+      mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm
+      args+=(--firefox)
     elif [ "$proof" = managed ] && [ -f /work/build-env ]; then
       install -Dm555 /work/cargo /opt/proof/bin/cargo
       install -m444 /work/cargo.sha256 /opt/proof/cargo.sha256

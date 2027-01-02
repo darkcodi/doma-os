@@ -175,6 +175,37 @@ tests/queue.sh "$test_program" --ignored --exact \
   workflow::sign_in::firefox::firefox_returns_to_an_app_link_and_a_temporary_listener
 ```
 
+### Firefox on the managed network
+
+The [separate guest check](../services/room/examples/managed/firefox.rs)
+passed both returns with Firefox 162.0.2 on Linux 6.18.71 in 12.257 seconds.
+It uses the same temporary certificate, handler settings and made-up codes.
+The issuer is on the [virtual internet](../crates/room-net/tests/common/mod.rs)
+inside the guest. There is no outside network adapter or owner profile.
+
+The launcher checks the installed Firefox image against the digest supplied
+by the host. It starts the pinned executable as a separate unprivileged guest
+user in an empty, registered group with a socket mark. Firefox initially
+knows only a landing address. The launcher checks the running executable,
+both pidfds, their groups and the permission to open the link before it
+puts the HTTPS redirect there. Each return uses a new browser and profile.
+Both launches share the real kernel packet queue with the caller.
+
+For the app link, Firefox starts the guest handler. The launcher checks its
+peer pidfd, browser group and executable before sending the exact link over
+the verified caller's private channel. For loopback it refuses a substituted
+port, then grants the listener duplicated from the caller's pidfd. The caller
+must report the exact link or HTTP request, including the random state.
+
+Only the fixture caller runs under the managed file and system call rules.
+The browser keeps its own sandbox. Firefox under the managed file rules, a
+real receiving app, a saved login and the installed desktop remain untested.
+The ordinary paired launcher still requires a single owner.
+
+With permission for this one guest, use the
+[managed check](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
+with `managed "$nft" --firefox "$DOMA_FIREFOX" "$DOMA_OPENSSL"`.
+
 ## Build and push
 
 The trusted launcher holds [one build socket](../services/room/src/builds.rs)

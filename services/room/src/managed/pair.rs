@@ -101,8 +101,8 @@ impl Broker {
         }
         check_pair((self.mark, &live.who), (other.mark, &browser.who))?;
         let mut running = Running::new(pair);
-        let _app = routes.register(self.mark, live.network.clone())?;
-        let _browser = routes.register(other.mark, browser.network.clone())?;
+        let _app = self.register_network(live, routes)?;
+        let _browser = other.register_network(browser, routes)?;
         let result = live
             .supervise_sign_in(browser, async |handoff| {
                 tokio::select! {

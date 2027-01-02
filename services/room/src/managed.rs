@@ -16,7 +16,7 @@ use doma_bus::PermissionsProxy;
 use doma_launch_proof::{Identity, group::Group, picker};
 use doma_permissions::{App, Everywhere, Gate, May, Source, Started};
 use doma_protected::projects::{Access, Projects};
-use doma_room_net::shared::{Network, Queue, Routes, mark};
+use doma_room_net::shared::{Network, Queue, Registration, Routes, mark};
 use futures_util::StreamExt;
 use std::fs::{self, File};
 use std::io;
@@ -105,6 +105,26 @@ impl Live {
 
     pub fn network(&self) -> &Network {
         &self.network
+    }
+
+    /// The offline Firefox check runs the browser under a separate guest
+    /// account. Attach its network before starting any process in the group.
+    pub fn browser_network<'a>(
+        &self,
+        group: &Group,
+        routes: &'a Routes,
+    ) -> Result<(OwnedFd, Registration<'a>)> {
+        ensure!(
+            group.identity() == &self.who && crate::keys::BROWSERS.contains(&self.who.app.as_str())
+        );
+        ensure!(
+            fs::read_to_string(group.folder().join("cgroup.events"))?
+                .lines()
+                .any(|line| line == "populated 0")
+        );
+        let mark = marks::allocate()?;
+        let link = mark::attach(&File::open(group.folder())?, mark)?;
+        Ok((link, routes.register(mark, self.network.clone())?))
     }
 
     pub fn answers(&self) -> tokio::sync::watch::Receiver<(App, Everywhere)> {
@@ -250,6 +270,16 @@ impl Broker {
         &self.group
     }
 
+    /// Register the mark attached at installation for this launch only.
+    pub fn register_network<'a>(
+        &self,
+        live: &Live,
+        routes: &'a Routes,
+    ) -> Result<Registration<'a>> {
+        ensure!(self.group.identity() == &live.who);
+        Ok(routes.register(self.mark, live.network.clone())?)
+    }
+
     /// The isolated guest holds the synthetic or signed probe's pidfd
     /// across both handshakes.
     #[cfg(feature = "nested-proof")]
@@ -349,7 +379,7 @@ impl Broker {
     ) -> Result<End> {
         ensure!(self.group.identity() == &live.who);
         let mut running = pair::Running::new([(self, live)]);
-        let _registration = routes.register(self.mark, live.network.clone())?;
+        let _registration = self.register_network(live, routes)?;
         let result = live
             .supervise(async {
                 tokio::select! {

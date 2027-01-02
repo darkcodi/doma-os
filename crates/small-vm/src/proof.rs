@@ -44,6 +44,9 @@ enum Check {
         /// Only check the private capture listener against synthetic PipeWire sources.
         #[arg(long, conflicts_with_all = ["claude", "build_env", "push"])]
         capture: bool,
+        /// Only the two offline returns through a real headless Firefox.
+        #[arg(long, num_args = 2, value_names = ["FIREFOX", "OPENSSL"], conflicts_with_all = ["capture", "claude", "build_env", "push"])]
+        firefox: Option<Vec<PathBuf>>,
     },
 }
 
@@ -51,6 +54,24 @@ fn digest(file: &Path) -> Result<String> {
     let line = output("sha256sum", [file.canonicalize()?])?;
     let (sum, _) = line.split_once(' ').ok_or("missing digest")?;
     Ok(sum.to_owned())
+}
+
+fn installed(path: &Path, package: &str, program: &str) -> Result<PathBuf> {
+    let file = path.canonicalize()?;
+    let store = file.strip_prefix("/nix/store")?;
+    let name = store
+        .iter()
+        .next()
+        .and_then(|s| s.to_str())
+        .ok_or("invalid store path")?;
+    if !file.is_file()
+        || !name.get(32..).is_some_and(|tail| tail.starts_with(package))
+        || name.contains(['\n', '\\'])
+        || store.strip_prefix(name)? != Path::new(program)
+    {
+        return Err(format!("expected an installed {program}").into());
+    }
+    Ok(file)
 }
 
 impl Proof {
@@ -93,7 +114,22 @@ impl Proof {
                 build_env,
                 push,
                 capture,
+                firefox,
             } => {
+                if let Some(programs) = firefox {
+                    let image =
+                        installed(&programs[0], "-firefox-unwrapped-", "lib/firefox/firefox")?;
+                    let openssl = installed(&programs[1], "-openssl-", "bin/openssl")?;
+                    shared.write(
+                        "firefox",
+                        &format!(
+                            "{}\n{}\n{}",
+                            image.display(),
+                            digest(&image)?,
+                            openssl.display()
+                        ),
+                    )?;
+                }
                 if capture {
                     shared.write("capture", "yes")?;
                 }

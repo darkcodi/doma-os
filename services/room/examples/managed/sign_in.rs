@@ -37,11 +37,11 @@ const APP: &str = "example://auth";
 const LINK: &[u8] = b"example://auth?code=fixture&state=one";
 const WEB: &str = "firefox";
 
-struct Handler(String);
+pub(super) struct Handler(pub(super) String, pub(super) &'static str);
 
 impl Apps for Handler {
     fn find(&self, kind: &str) -> Option<String> {
-        (kind == "x-scheme-handler/example").then(|| self.0.clone())
+        (kind == self.1).then(|| self.0.clone())
     }
     fn about(&self, _: &str) -> Option<About> {
         unreachable!()
@@ -176,8 +176,8 @@ async fn exercise(
 ) -> Result<()> {
     let peer = app.0.as_fd();
     let firefox = web.0.as_fd();
-    let handler = Handler(handoff.caller.app.clone());
-    let wrong = Handler("other".into());
+    let handler = Handler(handoff.caller.app.clone(), "x-scheme-handler/example");
+    let wrong = Handler("other".into(), handler.1);
     ensure!(slot.listener(firefox).is_err());
     let listener = slot
         .listener(peer)
