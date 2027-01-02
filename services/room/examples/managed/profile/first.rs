@@ -1,10 +1,14 @@
 //! The guest's Home already has owner settings and two other profiles.
 use super::{MACHINE, OWNER, PRIVATE_ID, ROOMS, ROOTS, outside, session};
-use crate::{End, Fixture, Level, kernel::QUEUE};
-use anyhow::{Result, ensure};
+use crate::{
+    End, Fixture, Level,
+    kernel::{QUEUE, expect},
+};
+use anyhow::{Context, Result, ensure};
 use doma_launch_proof::{group::Group, launch::Verified};
 use doma_room::managed::{Broker, FirstXdg};
 use doma_room_net::shared::Queue;
+use rustix::net::{RecvFlags, SendFlags, recv, send};
 use rustix::process::{
     Pid, PidfdFlags, WaitId, WaitIdOptions, child_subreaper, getpid, getppid, pidfd_open,
     set_child_subreaper, waitid,
@@ -36,6 +40,9 @@ async fn save(
     // SAFETY: each registration owns its pidfd until deregistration.
     let original = unsafe { AsyncFd::register(pid.try_clone()?)? };
     let mut waiting = Box::pin(broker.wait_for_exit(pid));
+    expect(line, b'r')
+        .await
+        .context("Start the profile child")?;
     original.readable().await?.retain_ready();
     // The original has exited. The wait must collect it now and stay
     // pending, even though the only remaining member is blocked on us.
@@ -63,7 +70,13 @@ async fn save(
         WaitId::PidFd(child.get_ref().as_fd()),
         WaitIdOptions::EXITED,
     )?;
-    ensure!(status.and_then(|s| s.exit_status()) == Some(0));
+    expect(line, b'd')
+        .await
+        .context("Save from the surviving child")?;
+    ensure!(
+        status.and_then(|s| s.exit_status()) == Some(0),
+        "Profile child failed: {status:?}"
+    );
     Ok(())
 }
 
@@ -133,10 +146,31 @@ pub fn worker(app: &str, visit: &str) -> Result<()> {
             0 => {}
             _ => return Ok(()),
         }
-        let mut byte = [0];
-        ensure!(rustix::io::read(io::stdin(), &mut byte)? == 1 && byte == *b"s");
-        ensure!(launcher.is_some() && getppid() == launcher);
+        // FD 0 is the launcher's private sequenced-packet socket. A file
+        // read on a socket correctly fails the ordinary project file rule.
+        let line = io::stdin();
+        let save = || -> Result<()> {
+            send(&line, b"r", SendFlags::empty())?;
+            let mut byte = [0];
+            ensure!(recv(&line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"s");
+            ensure!(launcher.is_some() && getppid() == launcher);
+            profile(app, visit)
+        };
+        if let Err(error) = save() {
+            let _ = send(
+                &line,
+                format!("profile child: {error:#}").as_bytes(),
+                SendFlags::empty(),
+            );
+            return Err(error);
+        }
+        send(&line, b"d", SendFlags::empty())?;
+        return Ok(());
     }
+    profile(app, visit)
+}
+
+fn profile(app: &str, visit: &str) -> Result<()> {
     let home = std::env::current_dir()?;
     ensure!(home == Path::new(&std::env::var_os("HOME").unwrap_or_default()));
     outside(&home)?;
