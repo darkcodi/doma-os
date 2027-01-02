@@ -102,9 +102,15 @@ still decides whether to forward a paste through the app's Gate.
   cannot map it for execution, make that change later or use the new
   syscall to resize ordinary files. There is no new right to receive a
   descriptor. The read-only keyboard map keeps its own checks.
-  Older clients that pass only `MFD_CLOEXEC`, even with
-  `MFD_ALLOW_SEALING`, still need their rooms. The launcher also
-  requires `MFD_NOEXEC_SEAL`.
+  A memfd without `MFD_NOEXEC_SEAL` is still refused.
+- A client using `shm_open` must first remove the name with `shm_unlink`.
+  Only the [private runtime filesystem](../crates/protected/src/projects/media/runtime.rs)
+  of this launch can supply such a buffer. The broker creates it with
+  execution forbidden and holds its root open for the life of the grant.
+  The kernel checks the filesystem itself, the regular file's mode and
+  link count, the opening credentials and the read/write descriptor.
+  The same restrictions on resizing, shared mappings and execution apply.
+  Named files keep their ordinary rules.
 
 At `ae2fd28f4` the [combined guest](PERMISSIONS_WITHOUT_ROOMS.md#check-one-launch-from-start-to-revocation)
 reopened an XDG profile, painted a shared bitmap and received the frame

@@ -54,16 +54,24 @@ pub(super) fn pixels(c: &mut Code, t: &Types, m: &Maps, check: Check) -> io::Res
     } else {
         c.load(3, 9, t.field("file", "f_inode")?);
     }
-    anonymous(
-        c,
-        t,
-        0,
-        if check == ChangeFile {
-            "other-truncate"
-        } else {
-            OTHER
-        },
-    )?;
+    let ordinary = if check == ChangeFile {
+        "other-truncate"
+    } else {
+        OTHER
+    };
+    // shm_open followed by shm_unlink. This exact filesystem was created
+    // noexec and pinned by the broker. Named files keep their usual checks.
+    c.load(1, 3, t.field("inode", "i_sb")?)
+        .load(2, 0, 8)
+        .jump_if_both(1, If::Not, 2, "memfd-pixels")
+        .load_half(1, 3, t.field("inode", "i_nlink")?)
+        .jump_if(1, If::Not, 0, ordinary)
+        .load_quarter(1, 3, t.field("inode", "i_mode")?)
+        .and(1, (libc::S_IFMT | 0o111) as i32)
+        .jump_if(1, If::Not, libc::S_IFREG as i32, "deny")
+        .jump("check-pixels")
+        .here("memfd-pixels");
+    anonymous(c, t, 0, ordinary)?;
     let offset =
         t.field("shmem_inode_info", "seals")? - t.field("shmem_inode_info", "vfs_inode")?;
     c.load_quarter(1, 3, t.field("inode", "i_mode")?)
@@ -76,7 +84,8 @@ pub(super) fn pixels(c: &mut Code, t: &Types, m: &Maps, check: Check) -> io::Res
         .jump_if(0, If::Not, 0, "deny")
         .load_half(1, 10, -48)
         .and(1, libc::F_SEAL_EXEC | libc::F_SEAL_WRITE)
-        .jump_if(1, If::Not, libc::F_SEAL_EXEC, "deny");
+        .jump_if(1, If::Not, libc::F_SEAL_EXEC, "deny")
+        .here("check-pixels");
     if check == Attributes {
         // Only size, never mode, user or group. file_truncate has already
         // checked the particular writable description and its credentials.

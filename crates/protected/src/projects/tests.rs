@@ -299,7 +299,7 @@ fn only_the_displays_own_non_executable_anonymous_buffers_can_be_painted() {
     let paint = [file, 3, 3, libc::MAP_SHARED as u64];
     assert!(!run(&mut m, "mmap_file", &paint));
     assert!(!run(&mut m, "file_truncate", &[file]));
-    m.put(maps.pixels.number() as u64, 123, &[shmem]);
+    m.put(maps.pixels.number() as u64, 123, &[shmem, 0x6000]);
     assert!(run(&mut m, "file_truncate", &[file]));
     assert!(run(&mut m, "inode_setattr", &[0, node, attr]));
     m.words.insert(attr, 9);
@@ -334,6 +334,65 @@ fn only_the_displays_own_non_executable_anonymous_buffers_can_be_painted() {
     }
     // Keep the old path-based write grant without enabling the new syscall.
     m.words.extend([(inode + 16, shmem + 1), (inode + 8, 1)]);
+    m.put(maps.rules.number() as u64, inode, &[(READ | CHANGE) as u64]);
+    assert!(!run(&mut m, "file_truncate", &[file]));
+    m.words.insert(0x9000, libc::SYS_openat as u64);
+    assert!(run(&mut m, "file_truncate", &[file]));
+}
+
+#[test]
+fn a_private_bitmap_must_be_unlinked_on_this_displays_runtime_mount() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
+    let mut m = Machine::default();
+    let (file, node, area, attr, shmem, runtime) = (0x1000, 0x2000, 0x3000, 0x4000, 0x5000, 0x6000);
+    let inode = node + 32;
+    let cred = libc::SYS_ftruncate as u64;
+    m.node(node, node, libc::S_IFREG | 0o600, 1);
+    m.words.extend([
+        (file, inode),
+        (file + 8, node),
+        (file + 16, 3),
+        (file + 32, cred),
+        (inode + 16, runtime),
+        (area, file),
+        (attr, 8),
+        (0x9000, cred),
+    ]);
+    m.put(maps.groups.number() as u64, 123, &[111]);
+    m.put(maps.pixels.number() as u64, 123, &[shmem, runtime]);
+    let paint = [file, 3, 3, libc::MAP_SHARED as u64];
+    assert!(!run(&mut m, "file_truncate", &[file]));
+    assert!(!run(&mut m, "mmap_file", &paint));
+    m.words.insert(inode + 8, 0);
+    assert!(run(&mut m, "file_truncate", &[file]));
+    assert!(run(&mut m, "inode_setattr", &[0, node, attr]));
+    assert!(run(&mut m, "mmap_file", &paint));
+    assert!(run(&mut m, "file_mprotect", &[area, 3, 3]));
+    assert!(!run(&mut m, "file_mprotect", &[area, 5, 5]));
+    assert!(!run(&mut m, "mmap_file", &[file, 5, 5, 1]));
+    assert!(!run(&mut m, "mmap_file", &[file, 3, 3, 2]));
+    assert!(!run(&mut m, "file_receive", &[file]));
+    m.words.insert(attr, 9);
+    assert!(!run(&mut m, "inode_setattr", &[0, node, attr]));
+    for (at, bad) in [
+        (file + 16, 1),
+        (file + 32, cred + 1),
+        (inode, (libc::S_IFREG | 0o100) as u64),
+        (inode, libc::S_IFCHR as u64),
+        (inode + 8, 2),
+        (inode + 16, runtime + 1),
+        (inode + 16, shmem), // An ordinary memfd still needs its execution seal.
+    ] {
+        let old = m.words.insert(at, bad).unwrap();
+        assert!(!run(&mut m, "mmap_file", &paint));
+        assert!(!run(&mut m, "file_truncate", &[file]));
+        m.words.insert(at, old);
+    }
+    m.words.insert(inode + 8, 1);
     m.put(maps.rules.number() as u64, inode, &[(READ | CHANGE) as u64]);
     assert!(!run(&mut m, "file_truncate", &[file]));
     m.words.insert(0x9000, libc::SYS_openat as u64);
@@ -1087,7 +1146,7 @@ fn only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive() {
     assert!(run(&mut machine, "task_getpgid", &[peer]));
     assert!(!run(&mut machine, "file_receive", &[file]));
     machine.put(table(&maps.groups), 123, &[pipefs]);
-    machine.put(table(&maps.pixels), 123, &[shmem]);
+    machine.put(table(&maps.pixels), 123, &[shmem, 0x1600]);
     for (at, wrong) in [
         (file + 32, cred + 1),
         (file + 16, 1),

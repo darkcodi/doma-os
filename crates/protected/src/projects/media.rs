@@ -28,8 +28,13 @@ impl Projects {
         let mem = memfd_create("reference", MemfdFlags::CLOEXEC)?;
         let shmem = self.maps.object(mem.as_fd())?[1];
         let folder = runtime::fresh(uid, gid)?;
+        let private = self.maps.object(folder.as_fd())?[1];
+        if private == shmem {
+            return Err(denied());
+        }
+        // Hold the mount as long as its superblock identifies the private buffers.
         self.grant(folder.try_clone()?, (READ | CHANGE) as u64)?;
-        self.maps.pixels.put(&group, &[shmem])?;
+        self.maps.pixels.put(&group, &[shmem, private])?;
         Ok(folder)
     }
 

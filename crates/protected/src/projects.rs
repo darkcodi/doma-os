@@ -64,7 +64,8 @@ impl Maps {
             groups: Table::hash(8, 8, 1)?,
             inspect: Table::hash(8, 16, 64)?,
             compositor: Table::hash(8, 8, 1)?,
-            pixels: Table::hash(8, 8, 1)?,
+            // Kernel shmem and this display launch's private tmpfs.
+            pixels: Table::hash(8, 16, 1)?,
             // Native cookie, shmem mount, event operations and both child fd numbers.
             media: Table::hash(8, 40, 1)?,
             daemon: Table::hash(8, 8, 1)?,
