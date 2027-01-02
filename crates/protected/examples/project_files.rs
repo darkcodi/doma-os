@@ -1,11 +1,16 @@
 //! Privileged proof in a disposable test machine only. See docs/PROOF_FILES.md.
 
+#[path = "project_files/display.rs"]
+mod display;
+
 use doma_permissions::{Asking, Gate, Request, Verdict};
 use doma_protected::projects::{Access, Listener, Projects};
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use std::fs::{self, File};
 use std::io;
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::{MetadataExt, chown, symlink};
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 use tokio::io::unix::AsyncFd;
@@ -38,7 +43,7 @@ fn refused<T>(result: io::Result<T>) -> io::Result<()> {
 }
 
 // The subject starts only after joining its protected group and dropping all
-// privileges and inherited descriptors. It has no copy of the fanotify queue.
+// privileges and inherited descriptors except the private test connection.
 fn subject() -> io::Result<()> {
     if fs::read("read/note")? != b"read" {
         return Err(io::Error::other("read"));
@@ -90,12 +95,12 @@ impl Drop for Child {
     }
 }
 
-async fn run(policy: &mut Projects, group: &Path, home: &Path) -> io::Result<()> {
-    let yes = Answer(Verdict::Yes);
-    policy.pick(&yes, home, &home.join("work"), Access::Change)?;
-    policy.pick(&yes, home, &home.join("read"), Access::Read)?;
-    let ask = Listener::watch(policy, &home.join("ask"))?;
-    let lost = Listener::watch(policy, &home.join("lost"))?;
+fn start(
+    group: &Path,
+    home: &Path,
+    socket: UnixStream,
+    check: impl FnOnce(&UnixStream) -> io::Result<()>,
+) -> io::Result<Child> {
     // SAFETY: This standalone proof is single threaded, including the runtime.
     // No forked code resumes the runtime or runs the parent's destructors.
     let pid = unsafe { libc::fork() };
@@ -108,7 +113,8 @@ async fn run(policy: &mut Projects, group: &Path, home: &Path) -> io::Result<()>
             fs::write(group.join("cgroup.procs"), "0")?;
             // SAFETY: Only this child gives up its descriptors and credentials.
             unsafe {
-                if libc::syscall(libc::SYS_close_range, 0u32, u32::MAX, 0u32) != 0
+                if libc::dup2(socket.as_raw_fd(), 0) != 0
+                    || libc::syscall(libc::SYS_close_range, 1u32, u32::MAX, 0u32) != 0
                     || libc::setgroups(0, std::ptr::null()) != 0
                     || libc::setgid(OWNER) != 0
                     || libc::setuid(OWNER) != 0
@@ -116,23 +122,20 @@ async fn run(policy: &mut Projects, group: &Path, home: &Path) -> io::Result<()>
                     return Err(io::Error::last_os_error());
                 }
             }
-            subject()
+            // SAFETY: dup2 gave this child its own socket at descriptor zero.
+            check(&unsafe { UnixStream::from_raw_fd(0) })
         };
         // SAFETY: Terminate only the subject, without running any destructors.
         unsafe { libc::_exit(i32::from(child().is_err())) };
     }
-    let child = Child(pid);
+    Ok(Child(pid))
+}
+
+async fn wait(child: Child) -> io::Result<()> {
+    let pid = child.0;
     let pidfd = pidfd_open(Pid::from_raw(pid).unwrap(), PidfdFlags::NONBLOCK)?;
     // SAFETY: AsyncFd owns this descriptor for its full lifetime.
     let exit = unsafe { AsyncFd::register(pidfd)? };
-    let patience = Duration::from_millis(100);
-    ask.answer(policy, &yes, home, patience).await?;
-    ask.answer(policy, &Answer(Verdict::No), home, patience)
-        .await?;
-    ask.answer(policy, &Answer(Verdict::Ask), home, patience)
-        .await?;
-    lost.ready().await?;
-    drop(lost); // Close the listener with the kernel still waiting on its first event.
     exit.readable().await?.retain_ready();
     let mut status = 0;
     // SAFETY: The process is ours and status is writable.
@@ -143,6 +146,26 @@ async fn run(policy: &mut Projects, group: &Path, home: &Path) -> io::Result<()>
     if status != 0 {
         return Err(io::Error::other("the file proof failed"));
     }
+    Ok(())
+}
+
+async fn run(policy: &mut Projects, group: &Path, home: &Path) -> io::Result<()> {
+    let yes = Answer(Verdict::Yes);
+    policy.pick(&yes, home, &home.join("work"), Access::Change)?;
+    policy.pick(&yes, home, &home.join("read"), Access::Read)?;
+    let ask = Listener::watch(policy, &home.join("ask"))?;
+    let lost = Listener::watch(policy, &home.join("lost"))?;
+    let child = display::without(group, home)?;
+    let patience = Duration::from_millis(100);
+    ask.answer(policy, &yes, home, patience).await?;
+    ask.answer(policy, &Answer(Verdict::No), home, patience)
+        .await?;
+    ask.answer(policy, &Answer(Verdict::Ask), home, patience)
+        .await?;
+    lost.ready().await?;
+    drop(lost); // Close the listener with the kernel still waiting on its first event.
+    wait(child).await?;
+    display::with(policy, group, home).await?;
     if fs::read(home.join("other/private"))? != b"private"
         || fs::read(home.join("read/note"))? != b"read"
         || fs::read(home.join("work/note"))? != b"saved"

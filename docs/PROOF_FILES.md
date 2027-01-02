@@ -37,6 +37,31 @@ creation of child groups, and close inherited file descriptors.
   pinned state after a crash, and rules for the app's executable, libraries
   and IPC. It cannot replace an app's private view of a folder.
 
+## Descriptors from Wayland
+
+By default the group cannot receive descriptors or use anonymous pipes.
+Only a [verified display launch](PROOF_DESKTOP.md) calls `Projects::display`
+before admitting the app. The launcher and its syscall filter must restrict
+descriptor delivery to the pinned Wayland connection. The kernel's
+`file_receive` hook sees the file without the sending socket. The compositor
+still decides whether to forward a paste through the app's Gate.
+
+- The broker checks the compositor's pidfd on both sides of `getpgid`.
+  The hook records the compositor's kernel credential object and removes
+  it when freed. A session manager that created the listeners does not
+  supply these credentials.
+- A keyboard map must have those opening credentials, the kernel filesystem
+  of a fresh memfd, no links, read/write mode and all four seals against
+  writing, shrinking, growing and further seals. Only that received file
+  description gains reads and private read-only mappings. A later change
+  to writable or executable fails. An unsealed fallback file fails too.
+  This identifies the class of file. The compositor supplies the keyboard
+  data and the kernel does not parse it.
+- A clipboard source can receive only the write end of an anonymous pipe.
+  The app can read and write the respective ends of its own pipes for paste.
+  The kernel compares the filesystem with a fresh pipe. A named FIFO,
+  including one inside a writable project, cannot take its place.
+
 ## What passed
 
 The [unprivileged child](../crates/protected/examples/project_files.rs)
@@ -53,6 +78,15 @@ the next one. The parent checked the final contents and removed the pins
 after the child exited. The questions used fixed answers in this check.
 The [combined check](PERMISSIONS_WITHOUT_ROOMS.md#check-one-launch-from-start-to-revocation)
 uses the permission service for the project selection.
+
+In the same guest the parent [stood in for the compositor](../crates/protected/examples/project_files/display.rs)
+on a private Unix connection. The first child received neither the sealed
+map nor a pipe. After the first child exited, the broker enabled the display
+for a second child. It read and mapped the sealed map, failed to write or
+make the mapping writable and transferred clipboard bytes both ways. The
+kernel withheld an owner's file, a device, a socket, an unsealed memfd,
+a pipe reader and a named FIFO writer. This guest did not run a compositor
+or the launcher's syscall filter together with the file hooks.
 
 ## Running the check
 
