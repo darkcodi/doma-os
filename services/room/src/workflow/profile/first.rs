@@ -4,7 +4,7 @@ use crate::etc::random_id;
 use rustix::fs::{RenameFlags, mkdirat, openat, renameat_with};
 use std::{fs::File, io::Write};
 
-fn create(parent: &OwnedFd, name: &str, uid: u32) -> io::Result<OwnedFd> {
+pub(super) fn create(parent: &OwnedFd, name: &str, uid: u32) -> io::Result<OwnedFd> {
     mkdirat(parent, name, Mode::RWXU)?;
     directory(parent, Path::new(name), uid)
 }
@@ -52,7 +52,7 @@ pub(crate) fn initialize(
     )?);
     machine.write_all(random_id()?.as_bytes())?;
     machine.sync_all()?;
-    let staged = inspect_room(who, home, uid, room)?;
+    let staged = inspect_room(who, home, uid, room, Missing::Refuse)?;
     // Grant only the pinned objects. Launch checks their final names again.
     // Never recursively delete by name on error: it may no longer be ours.
     renameat_with(

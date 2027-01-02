@@ -2,6 +2,8 @@
 //! owner's dot folders, merging of credentials or change to any answer.
 #[cfg(feature = "managed-proof")]
 mod first;
+#[cfg(all(test, feature = "managed-proof"))]
+mod legacy;
 #[cfg(feature = "managed-proof")]
 pub(crate) use first::initialize;
 
@@ -17,8 +19,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path};
 
-/// Never give the app the home descriptor or a key. Dropping the descriptors
-/// leaves both homes untouched.
+/// Never give the app the home descriptor or a key.
 pub struct Staged {
     pub who: Identity,
     pub machine: OwnedFd,
@@ -142,13 +143,37 @@ fn check(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<u32>
 
 const ROOMS: [&str; 4] = [".local", "share", "doma", "rooms"];
 
-pub(crate) fn prepare(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<Staged> {
+enum Missing {
+    Refuse,
+    #[cfg(feature = "managed-proof")]
+    Create,
+}
+
+fn prepare(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<Staged> {
+    existing(who, home, answers, Missing::Refuse)
+}
+
+/// Only the broker launching a verified XDG image can complete an old room.
+#[cfg(feature = "managed-proof")]
+pub(crate) fn reopen(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<Staged> {
+    if !answers.decided || who.group == 0 {
+        return Err(denied());
+    }
+    existing(who, home, answers, Missing::Create)
+}
+
+fn existing(
+    who: &Identity,
+    home: BorrowedFd<'_>,
+    answers: &App,
+    missing: Missing,
+) -> io::Result<Staged> {
     let uid = check(who, home, answers)?;
     let mut room = home.try_clone_to_owned()?;
     for name in ROOMS.into_iter().chain([who.app.as_str()]) {
         room = directory(&room, Path::new(name), uid)?;
     }
-    inspect_room(who, home, uid, room)
+    inspect_room(who, home, uid, room, missing)
 }
 
 fn inspect_room(
@@ -156,6 +181,7 @@ fn inspect_room(
     home: BorrowedFd<'_>,
     uid: u32,
     room: OwnedFd,
+    missing: Missing,
 ) -> io::Result<Staged> {
     // The same directory as run::share_profile. A first launch locks
     // its private staging directory before the no-replace rename. The
@@ -165,21 +191,27 @@ fn inspect_room(
     entries(&empty, |_| Err(denied()))?;
     let private = directory(&room, Path::new("home"), uid)?;
     let local = directory(&private, Path::new(".local"), uid)?;
-    for (folder, allowed) in [
-        (&private, &[".config", ".cache", ".local"][..]),
-        (&local, &["share", "state"][..]),
-    ] {
-        entries(folder, |name| {
-            if allowed.iter().any(|part| name == Path::new(part)) {
-                Ok(())
-            } else {
-                Err(denied())
-            }
-        })?;
-    }
-    let [config, cache, data, state] = ROOTS.map(|path| directory(&private, Path::new(path), uid));
-    let roots = [config?, cache?, data?, state?];
-    for (path, root) in ROOTS.iter().zip(&roots) {
+    entries(&private, |name| match name.to_str() {
+        Some(".config" | ".cache" | ".local") => Ok(()),
+        _ => Err(denied()),
+    })?;
+    let config = directory(&private, Path::new(".config"), uid)?;
+    let cache = directory(&private, Path::new(".cache"), uid)?;
+    // Ordinary rooms always have .local, but the app may never have
+    // used either child. A failed lookup of a listed child is an error.
+    let (mut data, mut state) = (None, None);
+    entries(&local, |name| {
+        let slot = match name.to_str() {
+            Some("share") => &mut data,
+            Some("state") => &mut state,
+            _ => return Err(denied()),
+        };
+        *slot = Some(directory(&local, name, uid)?);
+        Ok(())
+    })?;
+    let existing = [Some(&config), Some(&cache), data.as_ref(), state.as_ref()];
+    for (path, root) in ROOTS.iter().zip(existing) {
+        let Some(root) = root else { continue };
         entries(root, |name| {
             // Even a dangling link or unreadable location is a conflict.
             if !matches!(
@@ -196,6 +228,24 @@ fn inspect_room(
     if !matches!(fstat(&machine)?.st_size, 32 | 33) {
         return Err(denied());
     }
+    // Finish every check before the first mkdirat. Never adopt an entry
+    // that appeared after the listing, or remove one on a later failure.
+    let complete = |root: Option<OwnedFd>, name: &'static str| match (root, &missing) {
+        (Some(held), _) => Ok(held),
+        (None, Missing::Refuse) => Err(io::Error::new(io::ErrorKind::NotFound, name)),
+        #[cfg(feature = "managed-proof")]
+        (None, Missing::Create) => {
+            let held = first::create(&local, name, uid)?;
+            entries(&held, |_| Err(denied()))?;
+            Ok(held)
+        }
+    };
+    let roots = [
+        config,
+        cache,
+        complete(data, "share")?,
+        complete(state, "state")?,
+    ];
     Ok(Staged {
         who: who.clone(),
         machine,

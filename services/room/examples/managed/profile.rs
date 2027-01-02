@@ -20,6 +20,12 @@ const OUTSIDE: [&str; 2] = [
     ".local/share/doma/rooms/other/home/.config/kept",
 ];
 
+// The made-up browser in the sign-in pair has an ordinary room with
+// an existing login but has never written data or state under .local.
+fn existed(app: &str, path: &str) -> bool {
+    app != "firefox" || !path.starts_with(".local/")
+}
+
 pub struct Original {
     mounts: Vec<u8>,
     machine: Vec<u8>,
@@ -57,7 +63,11 @@ impl Original {
                     let room = home.join(ROOMS).join(app);
                     fs::create_dir_all(room.join("empty"))?;
                     fs::write(room.join("machine-id"), PRIVATE_ID)?;
+                    fs::create_dir_all(room.join("home/.local"))?;
                     for (key, path) in ROOTS {
+                        if !existed(app, path) {
+                            continue;
+                        }
                         let root = room.join("home").join(path);
                         fs::create_dir_all(&root)?;
                         fs::write(root.join("kept"), key)?;
@@ -94,7 +104,11 @@ impl Original {
         ensure!(fs::read(room.join("machine-id"))? == PRIVATE_ID);
         for (key, path) in ROOTS {
             let root = room.join("home").join(path);
-            ensure!(fs::read_to_string(root.join("kept"))? == key);
+            if existed(app, path) {
+                ensure!(fs::read_to_string(root.join("kept"))? == key);
+            } else {
+                ensure!(!root.join("kept").try_exists()?);
+            }
         }
         for path in OUTSIDE {
             ensure!(fs::read(home.join(path))? == b"outside");
@@ -115,7 +129,11 @@ pub fn worker(home: &Path, expected: &str) -> Result<()> {
         }
         let root = home.join(ROOMS).join(expected).join("home").join(path);
         ensure!(std::env::var_os(key).as_deref() == Some(root.as_os_str()));
-        ensure!(fs::read_to_string(root.join("kept")).context(key)? == key);
+        if existed(expected, path) {
+            ensure!(fs::read_to_string(root.join("kept")).context(key)? == key);
+        } else {
+            ensure!(fs::read_dir(&root).context(key)?.next().is_none());
+        }
         fs::write(root.join("new"), "saved").context(key)?;
     }
     if !expected.is_empty() {

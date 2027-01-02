@@ -13,7 +13,16 @@ existing private directories and machine ID. The app ID stays the same, includin
 for the Secret portal. No password, key or profile is copied. Dropping the
 descriptors leaves both homes as they were.
 
-For an existing profile, all four private XDG directories must exist.
+Read-only staging requires all four private XDG directories. An
+[ordinary room](../crates/room-files/src/fs.rs) creates `.config`,
+`.cache` and `.local`. An app may never have used `.local/share` or
+`.local/state`. Only a [verified XDG launch](#a-checked-xdg-launch)
+can create those missing directories. It checks the whole existing
+profile and machine ID under the exclusive lock first. It creates each
+directory with mode `0700` through the held private `.local` descriptor.
+If a name has appeared in the meantime, it stops. An interruption can
+leave an empty directory. No existing entry is removed or replaced.
+
 Config, cache, data and state are pinned separately. A conflicting
 top-level entry in the owner's corresponding
 directory, another kind of private data such as `~/.mozilla`, an **Empty
@@ -131,6 +140,10 @@ directory. It saw the private machine ID and could not open it for writing.
 It could neither read nor change the owner’s separate settings or another
 app’s private file. The launcher checked its own mount table and machine
 ID before, during and after the run. Both stayed unchanged.
+
+The sign-in pair also checks an older layout. Its made-up browser starts
+with an existing login and an empty `.local`. It must find empty data and
+state directories, save a file in each and keep the original login inode.
 
 The test used made-up data. Restoring a real sign-in after a restart is
 **untested**. Keep the room until that works and the
@@ -408,6 +421,8 @@ tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room
   workflow::profile::first::tests::a_new_profile_persists_without_copying_other_logins \
   workflow::profile::first::tests::a_verified_profile_excludes_rooms_until_the_last_holder_leaves \
   workflow::profile::first::tests::a_link_an_old_answer_or_an_incomplete_profile_blocks_creation \
+  workflow::profile::legacy::only_a_verified_reopen_completes_the_ordinary_room \
+  workflow::profile::legacy::a_conflict_or_incomplete_room_stays_untouched \
   managed::launch::tests::an_existing_profile_keeps_its_room
 tests/queue.sh cargo test -p doma-room --features cargo-proof --example managed -- --exact \
   cargo::the_build_listener_stays_until_the_final_report_is_saved

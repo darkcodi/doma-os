@@ -178,7 +178,7 @@ impl Broker {
                 if first {
                     profile::initialize(&who, home.as_fd(), &answers)
                 } else {
-                    profile::prepare(&who, home.as_fd(), &answers)
+                    profile::reopen(&who, home.as_fd(), &answers)
                 }
             };
             let _ = send.send(inspect());
