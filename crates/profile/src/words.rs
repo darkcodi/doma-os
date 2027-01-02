@@ -203,6 +203,15 @@ pub fn app_title(app: &str) -> String {
     if let Ok(at) = APPS.binary_search_by_key(&app, |(name, _)| name) {
         return APPS[at].1.into();
     }
+    // `zcode.` and 32 digits: an app from a file.
+    let app = match app.split_once('.') {
+        Some((name, digits))
+            if digits.len() == 32 && digits.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            name
+        }
+        _ => app,
+    };
     // `kdePackages.kate` is Kate. The set it comes from says nothing to anyone.
     capital(app.rsplit('.').next().unwrap_or(app))
 }

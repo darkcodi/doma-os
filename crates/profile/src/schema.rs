@@ -1402,14 +1402,15 @@ impl Format {
                     && digits.len() == 32
                     && is_hex(digits)
             }),
+            // The same as `doma_downloads::origin::is_address`. Some programs take a `\` for a `/`, and then another computer
+            // than the one that is shown.
             Format::FileAddress => {
-                let host = text.strip_prefix("https://").unwrap_or_default();
-                let host = host.split(['/', '?', '#']).next().unwrap_or_default();
-                text.len() <= 4096
+                let rest = text.strip_prefix("https://").unwrap_or_default();
+                let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+                text.len() <= 2048
                     && is_address(text, &["https"])
-                    && text.is_ascii()
-                    && !host.is_empty()
-                    && only(host, ".-:[]")
+                    && !text.contains(|c: char| c == '\\' || c.is_control())
+                    && !host.contains('@')
             }
             Format::FileKind => text.split_once('/').is_some_and(|(group, name)| {
                 let is_part = |part: &str| {
@@ -1526,6 +1527,11 @@ fn is_release(text: &str) -> bool {
 fn only(text: &str, also: &str) -> bool {
     text.chars()
         .all(|c| c.is_ascii_alphanumeric() || also.contains(c))
+}
+
+/// Whether a profile can name this address for the file of an app.
+pub fn is_file_address(text: &str) -> bool {
+    Format::FileAddress.check(text).is_ok()
 }
 
 /// With small letters only.

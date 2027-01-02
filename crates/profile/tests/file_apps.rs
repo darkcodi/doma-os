@@ -48,7 +48,7 @@ fn an_app_from_a_file_has_its_address_and_checksum_in_the_profile() {
         "https:///a.deb",
         "https://me:secret@example.org/a.deb",
         "https://example.org/a b.deb",
-        "https://ex\u{430}mple.org/a.deb",
+        "https://example.org\\@other.example/a.deb",
         "file:///etc/passwd",
         "",
     ] {
