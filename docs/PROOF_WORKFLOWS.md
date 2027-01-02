@@ -132,6 +132,14 @@ driver verifies its fixed image. Each visit calls `Start` on a dedicated
 connection. Its first window answers **No** in every row and closes before
 the second visit. Only the disposable driver acts as its own portal.
 
+The worker creates a file in its private `XDG_RUNTIME_DIR`. Its child
+must still read the file after the worker exits. While the child waits,
+the launcher checks the temporary filesystem in the child's mount
+namespace. It must have `nodev`, `nosuid` and `noexec` set. The folder
+belongs to the guest user with mode `0700`. The same path stays empty
+in the launcher's namespace. Reopening must let the worker create the
+same name afresh while keeping the saved profile.
+
 The [combined guest](../services/room/examples/managed/profile/first.rs)
 at `23275b2f0` passed on Linux 6.18.71 in 33.852 seconds. In a Home with
 settings and two other profiles, a new worker saved a file in each private
@@ -192,7 +200,10 @@ first runs of galculator 2.1.4 reported `EPERM` from GLib at
 filter](PROOF_LAUNCH.md#the-private-display) now supports both operations.
 At `31d29ea5f` the app exited with `SIGSEGV` before the first window.
 The kernel reported a fault in `libc.so.6`. The private pipe yielded no
-recognized error. The cause is unknown and reopening remains untested.
+recognized error. At `ae2fd28f4` the ordinary guest account opened both
+windows and restored the menu setting. The managed launch still ended
+with `SIGSEGV` before the first window. The cause is unknown and reopening
+under management remains untested.
 
 The [galculator guest](../services/room/examples/managed/galculator.rs)
 uses the unmodified ELF from the read-only Nix store. The runner checks

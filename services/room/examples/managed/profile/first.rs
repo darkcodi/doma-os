@@ -15,9 +15,37 @@ use rustix::process::{
 use std::{
     fs, io,
     os::fd::{AsFd, OwnedFd},
+    os::unix::fs::MetadataExt,
     path::Path,
 };
 use tokio::io::unix::AsyncFd;
+
+const RUNTIME: &str = "/run/doma-launch/runtime";
+const NOTE: &str = "while-open";
+
+// The remaining member is waiting on the private line. Inspect its mount
+// from the launcher, without granting the app access to /proc.
+fn private_runtime(broker: &Broker, child: &OwnedFd) -> Result<()> {
+    use rustix::fs::{StatVfsMountFlags as Flags, fstatfs, fstatvfs};
+
+    let group = broker.group();
+    let member = fs::read_to_string(group.folder().join("cgroup.procs"))?;
+    let pid = member.trim().parse::<u32>()?;
+    ensure!(
+        doma_launch_proof::registered_peer(child.as_fd(), pid)?.as_ref() == Some(group.identity())
+    );
+    let mounted = fs::File::open(format!("/proc/{pid}/root{RUNTIME}"))?;
+    ensure!(fstatfs(&mounted)?.f_type == libc::TMPFS_MAGIC);
+    ensure!(
+        fstatvfs(&mounted)?
+            .f_flag
+            .contains(Flags::NODEV | Flags::NOSUID | Flags::NOEXEC)
+    );
+    let anchor = fs::symlink_metadata(RUNTIME)?;
+    ensure!(anchor.is_dir() && anchor.uid() == 0 && anchor.dev() != mounted.metadata()?.dev());
+    ensure!(fs::read_dir(RUNTIME)?.next().is_none());
+    Ok(())
+}
 
 fn locked(home: &Path, app: &str) -> Result<()> {
     let room = fs::File::open(home.join(ROOMS).join(app))?;
@@ -61,6 +89,7 @@ async fn save(
     locked(home, app)?;
     // SAFETY: the group supplies a fresh, owned pidfd for a verified member.
     let child = unsafe { AsyncFd::register(broker.group().member()?)? };
+    private_runtime(broker, child.get_ref())?;
     ensure!(line.send(b"s").await? == 1);
     let leader = waiting.await?;
     ensure!(leader.exit_status() == Some(0));
@@ -125,6 +154,7 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str, pins: &Pins) ->
             .await;
         set_child_subreaper(previous)?;
         ensure!(matches!(result?, Outcome::Exited(status) if status.exit_status() == Some(0)));
+        ensure!(fs::read_dir(RUNTIME)?.next().is_none());
         if profile == XdgProfile::NewInstallation {
             fixture.close_first_window().await?;
         }
@@ -137,12 +167,23 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str, pins: &Pins) ->
         }
     }
     println!(
-        "After the worker exited, its child saved the locked XDG profile and exited normally. Reopening kept the edit and machine ID. Owner data stayed hidden. The compositor acknowledged a shared bitmap frame and released its buffer."
+        "After the worker exited, its child saved the locked XDG profile and exited normally. Reopening kept the edit and machine ID. Owner data stayed hidden. The compositor acknowledged a shared bitmap frame and released its buffer. The private runtime folder lasted through the child and was fresh on reopening."
     );
     Ok(())
 }
 
 pub fn worker(app: &str, visit: &str) -> Result<()> {
+    use std::io::Write;
+
+    let runtime = Path::new(RUNTIME);
+    ensure!(std::env::var("XDG_RUNTIME_DIR")? == RUNTIME);
+    let info = fs::symlink_metadata(runtime)?;
+    ensure!(info.is_dir() && info.mode() & 0o7777 == 0o700);
+    ensure!(info.uid() == rustix::process::geteuid().as_raw());
+    ensure!(info.gid() == rustix::process::getegid().as_raw());
+    // Leave the same name behind on both visits. Only the profile persists.
+    let note = runtime.join(NOTE);
+    fs::File::create_new(&note)?.write_all(visit.as_bytes())?;
     if visit == "save" {
         let launcher = getppid();
         // SAFETY: single-threaded worker, fork-like clone with no shared
@@ -160,6 +201,7 @@ pub fn worker(app: &str, visit: &str) -> Result<()> {
             let mut byte = [0];
             ensure!(recv(&line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"s");
             ensure!(launcher.is_some() && getppid() == launcher);
+            ensure!(fs::read(&note)? == b"save");
             profile(app, visit)
         };
         if let Err(error) = save() {
@@ -173,6 +215,7 @@ pub fn worker(app: &str, visit: &str) -> Result<()> {
         send(&line, b"d", SendFlags::empty())?;
         return Ok(());
     }
+    ensure!(fs::read(&note)? == b"read");
     let result = profile(app, visit).and_then(|()| draw());
     match &result {
         Ok(()) => send(&io::stdin(), b"w", SendFlags::empty())?,
