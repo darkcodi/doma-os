@@ -66,13 +66,24 @@ pub fn serve(listener: UnixListener, desk: Desk) -> Builds {
 
 /// The launcher owns the socket and supplies a verified launch. A live member
 /// of that same group must be at the other end, even after a delayed answer.
+/// The owner runs this side. Never spawn the build backend as the root launcher.
 #[cfg(feature = "workflow-proof")]
 pub fn serve_managed(listener: UnixListener, desk: Desk, who: Identity) -> Result<Builds> {
+    anyhow::ensure!(owner().is_some(), "The owner must run the build service.");
     anyhow::ensure!(
         who.group != 0 && who.app == desk.app && desk.offline(Some(&who)).is_some(),
         "No answers for this launch."
     );
     Ok(serve_for(listener, desk, Some(who)))
+}
+
+fn build_user(real: u32, effective: u32) -> Option<u32> {
+    (real != 0 && real == effective).then_some(real)
+}
+
+fn owner() -> Option<u32> {
+    use rustix::process::{geteuid, getuid};
+    build_user(getuid().as_raw(), geteuid().as_raw())
 }
 
 fn serve_for(listener: UnixListener, desk: Desk, who: Option<Identity>) -> Builds {
@@ -120,7 +131,9 @@ impl Desk {
         let verified = || match &caller {
             None => true, // The ordinary room has a private socket.
             Some(Ok(peer)) => {
-                matches!(registered(peer.as_fd()), Ok(Some(ref identity)) if Some(identity) == who)
+                line.peer_cred()
+                    .is_ok_and(|cred| owner() == Some(cred.uid()))
+                    && matches!(registered(peer.as_fd()), Ok(Some(ref identity)) if Some(identity) == who)
             }
             Some(Err(_)) => false,
         };
@@ -183,6 +196,14 @@ fn goes_everywhere(app: &App) -> bool {
 mod tests {
     use super::*;
     use doma_permissions::Address;
+
+    #[test]
+    fn managed_builds_require_an_unprivileged_owner() {
+        for ids in [(0, 0), (0, 1000), (1000, 0), (1000, 1001)] {
+            assert_eq!(build_user(ids.0, ids.1), None);
+        }
+        assert_eq!(build_user(1000, 1000), Some(1000));
+    }
 
     #[test]
     fn only_an_app_that_may_go_everywhere_has_something_downloaded() {
