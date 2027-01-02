@@ -65,7 +65,7 @@ case "$proof" in
     elif [ "$proof" = managed ] && [ -f /work/build-env ]; then
       install -Dm555 /work/cargo /opt/proof/bin/cargo
       install -m444 /work/cargo.sha256 /opt/proof/cargo.sha256
-      args+=(--cargo)
+      if [ -f /work/push ]; then args+=(--push); else args+=(--cargo); fi
     fi
     PATH="$PWD:$PATH" "./$proof" "${args[@]}"
     ;;

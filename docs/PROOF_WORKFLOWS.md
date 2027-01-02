@@ -203,6 +203,53 @@ signature. A separate test of the guard on a private bus rejected a false
 claim of group membership. These checks do not exercise a launcher grant
 for the agent socket or a signed app running in a protected group.
 
+## Push the same edit from the verified group
+
+The [combined guest](../services/room/examples/managed/push.rs) passed on
+Linux 6.18.71 in 11.729 seconds, including startup and shutdown. The worker
+kept its original verified group, XDG profile, project selection and private
+build listener. After the build, the fixture committed the outside edit in
+the selected project. The worker ran the installed Git and OpenSSH.
+
+The launcher pinned the agent with `Live::with_ssh_agent`. Doma Keys ran its
+real SSH protocol and signature checks with an in-memory store and scripted
+answers. The fixture looked up the peer pidfd in the protected registration
+and compared the running files with the installed programs. It refused a
+missing or different registration. Both SSH keys were new. The server
+accepted only the generated public key and could run only `git-receive-pack`
+for the disposable repository. The server's listener used loopback in a
+second network namespace. The worker's packets crossed the normal network
+broker inside the guest, which had no external network adapter.
+
+Direct SSH with the same receive command got no key and raised no question.
+**Once** for Git updated the remote branch to the exact commit. Its source
+matched the outside edit. **No** for a different commit left the branch
+unchanged. The private client key stayed in memory on the service side.
+The check looked for private key material in Git's output, the questions
+and the log. It also tried another Unix listener, a separate project,
+the server's key file and two other devices. All were refused.
+
+Only this opt-in proof with the approved installed tools, display and pinned
+agent gets the extra file and process operations. Git needs private pipes,
+forks, a thread for progress and the kernel's null device. The file rules
+pin that device and the exact made-up account file which OpenSSH needs.
+Ordinary reads and writes on sockets require the kernel socket filesystem.
+The listener, descriptor transfer and network rules still apply. The test
+used a verified worker and supplied the guard lookup and answers in the
+fixture. Claude Desktop, the installed guard and an owner's vault remain
+untested together.
+
+Use the [same single guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
+and `build_env` as above. The runner, Cargo launcher and example must share
+one target folder. The host's installed system must include Git, SSH and
+`sshd`.
+
+```sh
+tests/queue.sh cargo build -p doma-small-vm -p doma-build-server --bin doma-small-vm --bin doma-cargo
+tests/queue.sh cargo build -p doma-room --features push-proof --example managed
+doma_permission_guest managed "$nft" --build-env "$build_env" --push
+```
+
 ## Repeat the narrow checks
 
 Use the selected Doma Build server. These checks have private fixtures.
@@ -214,6 +261,10 @@ tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room
   managed::launch::tests::an_existing_profile_keeps_its_room
 tests/queue.sh cargo test -p doma-room --features cargo-proof --example managed -- --exact \
   cargo::the_build_listener_stays_until_the_final_report_is_saved
+tests/queue.sh cargo test -p doma-protected -p doma-launch-proof --features doma-launch-proof/push-proof --lib -- --exact \
+  projects::tests::only_the_pinned_sink_and_sockfs_streams_get_ordinary_io \
+  projects::tests::the_ssh_agent_and_build_listener_are_independent \
+  launch::tests::git_needs_the_agent_and_display_and_cannot_open_another_channel
 tests/queue.sh cargo test -p doma-room-files --lib -- --exact \
   calls::tests::a_no_stops_even_an_open_listing \
   calls::tests::only_the_chosen_project_sees_an_external_save

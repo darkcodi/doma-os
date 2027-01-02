@@ -10,6 +10,8 @@ mod kernel;
 #[path = "../../../../crates/launch-proof/src/launch/mounts.rs"]
 mod mounts;
 mod profile;
+#[cfg(feature = "push-proof")]
+mod push;
 #[path = "../../../../crates/launch-proof/src/launch/display/tests/window.rs"]
 mod window;
 mod worker;
@@ -43,8 +45,10 @@ fn main() -> Result<()> {
     }
     let signed = cfg!(feature = "downloaded-proof")
         && std::env::args().skip(1).eq(["--isolated", "--claude"]);
-    let cargo =
-        cfg!(feature = "cargo-proof") && std::env::args().skip(1).eq(["--isolated", "--cargo"]);
+    let push =
+        cfg!(feature = "push-proof") && std::env::args().skip(1).eq(["--isolated", "--push"]);
+    let cargo = push
+        || cfg!(feature = "cargo-proof") && std::env::args().skip(1).eq(["--isolated", "--cargo"]);
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
             && (signed || cargo || std::env::args().skip(1).eq(["--isolated"]))
@@ -67,7 +71,7 @@ fn main() -> Result<()> {
         }
         timeout(
             Duration::from_secs(if cargo { 40 } else { 20 }),
-            kernel::prove(cargo),
+            kernel::prove(cargo, push),
         )
         .await?
     })

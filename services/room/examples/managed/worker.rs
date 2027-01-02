@@ -136,6 +136,10 @@ fn exercise(
         _ => anyhow::bail!("Unexpected edit notification."),
     }
     send(line, b"b", SendFlags::empty())?;
+    #[cfg(feature = "push-proof")]
+    if std::env::var_os("SSH_AUTH_SOCK").is_some() {
+        push::pushes(line)?;
+    }
     // Stopping the service must end the backend and its open connection.
     ensure!(build.read(&mut byte)? == 0);
     for (path, file, expected) in [

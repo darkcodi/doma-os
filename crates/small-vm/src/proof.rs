@@ -38,6 +38,9 @@ enum Check {
         /// Also build the selected example with a disposable local Doma Build server.
         #[arg(long, value_name = "DOMA_BUILD_ENV", conflicts_with = "claude")]
         build_env: Option<PathBuf>,
+        /// Push the outside edit to a disposable SSH server in the same guest.
+        #[arg(long, requires = "build_env")]
+        push: bool,
     },
 }
 
@@ -85,6 +88,7 @@ impl Proof {
                 nft,
                 claude,
                 build_env,
+                push,
             } => {
                 if let Some(tools) = build_env {
                     let tools = tools.canonicalize()?;
@@ -116,7 +120,13 @@ impl Proof {
                 shared.copy(nft, "nft")?;
                 shared.write("digest", &digest(&self.examples.join("managed"))?)?;
                 shared.write("etc/machine-id", "0123456789abcdef0123456789abcdef\n")?;
-                shared.write("etc/passwd", "root:x:0:0:root:/root:/bin/sh\n")?;
+                let accounts = if push {
+                    shared.write("push", "yes")?;
+                    include_str!("../../protected/src/projects/guest-passwd")
+                } else {
+                    "root:x:0:0:root:/root:/bin/sh\n"
+                };
+                shared.write("etc/passwd", accounts)?;
                 shared.write("etc/group", "root:x:0:\n")?;
                 "managed"
             }

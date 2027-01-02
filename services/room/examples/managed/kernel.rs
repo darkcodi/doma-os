@@ -36,7 +36,7 @@ pub(super) fn install() -> Result<()> {
     Ok(())
 }
 
-async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Result<()> {
+pub(super) async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Result<()> {
     let mut data = [0; 512];
     let n = line.recv(&mut data).await?;
     ensure!(
@@ -47,13 +47,13 @@ async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Result<()> {
     Ok(())
 }
 
-pub async fn prove(cargo: bool) -> Result<()> {
+pub async fn prove(cargo: bool, push: bool) -> Result<()> {
     install()?;
-    launch(false, cargo).await?;
-    launch(true, cargo).await
+    launch(false, cargo, false).await?;
+    launch(true, cargo, push).await
 }
 
-async fn launch(xdg: bool, cargo: bool) -> Result<()> {
+async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     let digest = std::env::var("DOMA_PROOF_SHA256")?;
     let app = format!("proof.{digest}");
     let image = Verified::open(&app, &std::env::current_exe()?, &digest)?;
@@ -106,6 +106,15 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
         // A tool needs a Yes before its inode can be pinned for execution.
         fixture.service.change(&app, &[allow("cargo")])?;
     }
+    if push {
+        for name in ["git", "ssh"] {
+            let path = Path::new("/run/current-system/sw/bin")
+                .join(name)
+                .canonicalize()?;
+            tools.push(Tool::installed(&path)?);
+            fixture.service.change(&app, &[allow(name)])?;
+        }
+    }
     let run = start.run.clone();
     let group = Group::create(1, &start.app, OWNER)?;
     let who = group.identity().clone();
@@ -113,6 +122,13 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
     let runtime = root.path().join("display");
     let (mut compositor, live) = display::start(&runtime, &group, live).await?;
     let (live, builds) = builds::start(root.path(), &group, live).await?;
+    #[cfg(feature = "push-proof")]
+    let (live, agent) = if push {
+        let (live, agent) = push::Agent::start(root.path(), &group, live)?;
+        (live, Some(agent))
+    } else {
+        (live, None)
+    };
     let mut source = display::source(&runtime).await?;
     // This process is also the fixture's trusted picker. Pin it before
     // starting the worker. No PID from the wire is ever trusted.
@@ -190,6 +206,12 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
         #[cfg(feature = "cargo-proof")]
         if let Some(build) = &mut project_build {
             build.verify().await?;
+        }
+        #[cfg(feature = "push-proof")]
+        if let Some(agent) = agent {
+            agent
+                .exercise(&line, &home.join("work/managed_example"))
+                .await?;
         }
         builds.check_peer_and_stop().await?;
         expect(&line, b'y').await?;
