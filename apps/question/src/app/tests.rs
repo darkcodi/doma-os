@@ -680,8 +680,8 @@ fn names_of_strangers_stay_names_and_the_buttons_on_the_screen() {
     let one = |kind: &str, now: Value, app: &str| json!({ "app": app, "icon": "/nowhere.png", "kinds": [{ "kind": kind, "now": now }] });
     for (question, head, keep) in [
         (
-            one("Addresses with claude:", Value::Null, "Claude"),
-            "Claude wants to open addresses with claude:",
+            one("Claude links", Value::Null, "Claude"),
+            "Claude wants to open Claude links.",
             "Change nothing",
         ),
         (

@@ -14,8 +14,7 @@ use serde_json::{Value, json};
 /// So many letters of a kind show, and so many of them are its end.
 const KIND: (usize, usize) = (60, 24);
 /// Words that only have a capital letter because they are the first one.
-const ORDINARY: [&str; 14] = [
-    "Addresses",
+const ORDINARY: [&str; 13] = [
     "Calendars",
     "Disk",
     "E",
@@ -102,11 +101,9 @@ impl Kind for Opens {
                 )
             }
         };
-        // `Addresses with claude:` ends with a sign of its own.
-        let end = if wants.ends_with(':') { "" } else { "." };
         Sheet {
             title: words::cut(&words::clean(&self.app), 60, 20),
-            head: format!("{app} wants to open {wants}{end}"),
+            head: format!("{app} wants to open {wants}."),
             body,
             buttons: vec![
                 Button::new("use", &format!("Use {}", words::short_name(&self.app))),

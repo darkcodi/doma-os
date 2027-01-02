@@ -2734,7 +2734,7 @@ async fn an_app_asks_before_it_takes_over_what_another_one_opens() {
     let asked = asked(&stage).await;
     assert_eq!(
         asked["kinds"],
-        json!([{"kind": "Addresses with claude:", "now": null}])
+        json!([{"kind": "Claude links", "now": null}])
     );
     // The session ends with its window.
     stage.session().await.leave("sign-out").await.unwrap();
