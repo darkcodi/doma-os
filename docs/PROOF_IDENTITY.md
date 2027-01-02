@@ -1,7 +1,12 @@
 # Who is asking, from the first instruction
 
-The [first check](PERMISSIONS_WITHOUT_ROOMS.md) is **open**. The experiment is in
-[`crates/launch-proof`](../crates/launch-proof/). Nothing in a normal session starts it.
+The [first check](PERMISSIONS_WITHOUT_ROOMS.md) **passed in a disposable VM**
+on 2 January 2027. On Linux 6.18.71, Signal's `app.asar` and Electron's
+`default_app.asar` shared one Electron executable. The launcher rejected a
+wrong digest. With the correct digests the two apps got opposite microphone
+answers from the same service, and their tools kept those answers after the
+parents exited. Nothing in a normal session starts this
+[experiment](../crates/launch-proof/).
 
 ## What runs
 
@@ -68,7 +73,7 @@ installed paths and digests from a trusted copy outside the test.
   "$second_asar" "$second_sha256"
 ```
 
-First swap just the archive paths, keeping the expected digests in place.
+First give the first archive the second archive's digest.
 The launcher must refuse them with `wrong package`. With the correct paths,
 success requires exit status zero and the line about two opposite answers.
 Keep rooms until the privileged experiment and the other checks have passed.
