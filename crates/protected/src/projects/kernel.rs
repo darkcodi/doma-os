@@ -118,7 +118,12 @@ fn forget(c: &mut Code, map: &Table, key: i32) {
 /// userns_create(cred, previous_result). An atomic deletion lets at most
 /// one caller succeed, even if two threads reach the hook together.
 #[cfg(feature = "nested-proof")]
-pub(super) fn user_namespace(groups: &Table, permit: &Table) -> io::Result<Vec<u8>> {
+pub(super) fn user_namespace(
+    groups: &Table,
+    permit: &Table,
+    next: Option<&Table>,
+    types: &Types,
+) -> io::Result<Vec<u8>> {
     let mut c = Code::default();
     c.load(2, 1, 8)
         .jump_if(2, If::Not, 0, "deny")
@@ -126,6 +131,20 @@ pub(super) fn user_namespace(groups: &Table, permit: &Table) -> io::Result<Vec<u
         .store(10, -8, 0)
         .look_up(groups, -8)
         .jump_if(0, If::Equal, 0, "allow");
+    if let Some(next) = next {
+        c.call(Call::ThisTask)
+            .copy(1, 0)
+            .call(Call::TaskRegisters)
+            .load_half(1, 0, types.field("pt_regs", "orig_ax")?)
+            .jump_if(1, If::Equal, libc::SYS_clone as i32, "first")
+            .jump_if(1, If::Not, libc::SYS_unshare as i32, "deny")
+            .call(Call::ThreadAndProcess)
+            .store(10, -16, 0);
+        forget(&mut c, next, -16);
+        c.jump_if(0, If::Equal, 0, "allow")
+            .jump("deny")
+            .here("first");
+    }
     forget(&mut c, permit, -8);
     c.jump_if(0, If::Not, 0, "deny")
         .here("allow")
@@ -286,6 +305,25 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 safe_kind(&mut c, t, "deny")?;
                 c.load(1, 10, -8).store(10, -48, 1);
                 above(&mut c, t, m, 0)?;
+                #[cfg(feature = "nested-proof")]
+                if matches!(check, Open | After | Use) {
+                    // The map grant carries the writer's TID and no other
+                    // permission bits. Even that task gets write-only opens.
+                    c.jump_if(9, If::Has, super::mapping::MAP, "map-write")
+                        .jump("normal-rule")
+                        .here("map-write")
+                        .load(1, 10, -32)
+                        .load_half(1, 1, t.field("file", "f_mode")?)
+                        .and(1, 3)
+                        .jump_if(1, If::Not, 2, "deny")
+                        .call(Call::ThreadAndProcess)
+                        .only_half(0)
+                        .upper_half(0)
+                        .plus(0, super::mapping::MAP)
+                        .jump_if_both(0, If::Equal, 9, "allow")
+                        .jump("deny")
+                        .here("normal-rule");
+                }
                 c.jump_if_both(9, If::Has, 8, "allow");
                 if matches!(check, Open | After) {
                     // Only a read of a regular file below an explicit question

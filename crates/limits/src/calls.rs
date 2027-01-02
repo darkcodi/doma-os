@@ -140,11 +140,20 @@ impl ChildCalls {
         if signed {
             Self::threads(more, &[probe, Self::GLIBC_FORK])
         } else {
-            Self::threads(more, &[probe])
+            // Only the verified, single-purpose map fixture. The kernel
+            // restricts capset to this task. The second namespace also
+            // requires a one-use BPF grant after the capability drop.
+            let mut rules = more.to_vec();
+            rules.push(Call::Any(libc::SYS_capset));
+            Self::thread_rules(&rules, &[probe], true)
         }
     }
 
     fn threads(more: &[Call], extra: &[i32]) -> io::Result<Self> {
+        Self::thread_rules(more, extra, false)
+    }
+
+    fn thread_rules(more: &[Call], extra: &[i32], map_probe: bool) -> io::Result<Self> {
         let mut rules = allowed(more, true)?;
         let flags = libc::CLONE_VM
             | libc::CLONE_FS
@@ -156,6 +165,9 @@ impl ChildCalls {
             | libc::CLONE_PARENT_SETTID
             | libc::CLONE_CHILD_CLEARTID;
         let exact = |flags| rule(0, SeccompCmpArgLen::Qword, SeccompCmpOp::Eq, flags as u64);
+        if map_probe {
+            rules.insert(libc::SYS_unshare, vec![exact(libc::CLONE_NEWUSER)?]);
+        }
         let mut clones = vec![exact(flags)?];
         for &other in extra {
             clones.push(exact(other)?);

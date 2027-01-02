@@ -210,6 +210,7 @@ impl Machine {
                 0xb7 => r[dst] = number,
                 0x07 => r[dst] = r[dst].wrapping_add(number),
                 0x57 => r[dst] &= number,
+                0x67 => r[dst] <<= number,
                 0x85 => {
                     let key = self.read(r[2]);
                     r[0] = match number {
@@ -329,7 +330,7 @@ fn only_live_private_pairs_of_the_signed_guest_exchange_messages() {
 fn one_user_namespace_per_verified_group_preserves_prior_refusals() {
     let maps = example_maps();
     let permit = Table::example();
-    let code = kernel::user_namespace(&maps.groups, &permit).unwrap();
+    let code = kernel::user_namespace(&maps.groups, &permit, None, &Types::example()).unwrap();
     let mut m = Machine::default();
     m.put(permit.number() as u64, 123, &[1]);
     assert!(m.run(&maps, &code, &[0, 0]));
@@ -337,6 +338,49 @@ fn one_user_namespace_per_verified_group_preserves_prior_refusals() {
     assert!(!m.run(&maps, &code, &[0, 1]));
     assert!(m.run(&maps, &code, &[0, 0]));
     assert!(!m.run(&maps, &code, &[0, 0]));
+}
+
+#[cfg(feature = "nested-proof")]
+#[test]
+fn only_the_mapping_task_can_write_and_consume_its_unshare() {
+    let maps = example_maps();
+    let (first, next) = (Table::example(), Table::example());
+    let types = Types::example();
+    let code = kernel::user_namespace(&maps.groups, &first, Some(&next), &types).unwrap();
+    let mut m = Machine::default();
+    m.put(maps.groups.number() as u64, 123, &[1]);
+    m.put(first.number() as u64, 123, &[1]);
+    m.words.insert(0x9000, libc::SYS_unshare as u64);
+    assert!(!m.run(&maps, &code, &[0, 0]));
+    m.words.insert(0x9000, libc::SYS_clone as u64);
+    assert!(m.run(&maps, &code, &[0, 0]));
+    m.put(next.number() as u64, (55 << 32) | 27, &[1]);
+    assert!(!m.run(&maps, &code, &[0, 0]));
+    m.words.insert(0x9000, libc::SYS_unshare as u64);
+    assert!(!m.run(&maps, &code, &[0, 1]));
+    assert!(m.run(&maps, &code, &[0, 0]));
+    assert!(!m.run(&maps, &code, &[0, 0]));
+
+    let programs: HashMap<_, _> = kernel::programs(&types, &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let (file, node) = (0x1000, 0x1100);
+    m.node(node, node, libc::S_IFREG, 1);
+    m.words
+        .extend([(file, node + 32), (file + 8, node), (file + 16, 2)]);
+    for tid in [26, 27] {
+        m.put(
+            maps.rules.number() as u64,
+            node + 32,
+            &[(tid << 32) | mapping::MAP as u64],
+        );
+        for hook in ["file_open", "file_post_open", "file_permission"] {
+            assert_eq!(m.run(&maps, &programs[hook], &[file, 0]), tid == 27);
+        }
+        assert!(!m.run(&maps, &programs["file_truncate"], &[file]));
+    }
+    m.words.insert(file + 16, 3);
+    assert!(!m.run(&maps, &programs["file_open"], &[file]));
 }
 
 #[test]

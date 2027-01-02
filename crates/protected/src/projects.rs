@@ -3,6 +3,10 @@
 
 mod kernel;
 mod listener;
+#[cfg(feature = "nested-proof")]
+mod mapping;
+#[cfg(feature = "nested-proof")]
+pub use mapping::MapProbe;
 #[cfg(test)]
 mod tests;
 
@@ -98,6 +102,8 @@ impl Maps {
 }
 
 pub struct Projects {
+    #[cfg(feature = "nested-proof")]
+    probe: Option<Table>,
     group: u64,
     pins: PathBuf,
     maps: Maps,
@@ -223,6 +229,8 @@ impl Projects {
             return Err(error);
         }
         Ok(Self {
+            #[cfg(feature = "nested-proof")]
+            probe: None,
             group: cgroup,
             pins,
             maps,
@@ -310,10 +318,17 @@ impl Projects {
         let function = types.function("bpf_lsm_userns_create")?;
         let permit = Table::hash(8, 8, 1)?;
         permit.put(&group, &[1])?;
-        let code = kernel::user_namespace(&self.maps.groups, &permit)?;
+        // Only the synthetic worker can receive a second, task-bound
+        // grant. Never refill the original clone token.
+        let next = package
+            .is_none()
+            .then(|| Table::hash(8, 8, 1))
+            .transpose()?;
+        let code = kernel::user_namespace(&self.maps.groups, &permit, next.as_ref(), &types)?;
         let program = load::load("userns_create", &code, function)?;
         let link = load::attach(&program)?;
         load::pin(&link, &self.pins.join("userns_create"))?;
+        self.probe = next;
         // Only the sealed image in this guest gets messages on its own
         // packet pairs. The separate namespace worker keeps its old filter.
         let pairs = if package.is_some() {
