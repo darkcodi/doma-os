@@ -136,23 +136,32 @@ pub(super) async fn with(policy: &mut Projects, group: &Path, home: &Path) -> io
     };
     let build = listen("build")?;
     let ssh = listen("ssh")?;
+    let capture = listen("capture")?;
     let id = fs::metadata(group)?.ino();
     let mut register = |agent: &UnixListener| {
         policy.channels(
             id,
             Some(build.as_fd()),
             Some(agent.as_fd()),
+            Some(capture.as_fd()),
             Some(client.as_fd()),
             None,
         )
     };
     refused(register(&build.try_clone()?))?;
+    refused(register(&capture.try_clone()?))?;
     register(&ssh)?;
     refused(register(&ssh))?;
-    // Replace both names before admission. All listeners have the same owner.
+    // Replace every name before admission. All listeners have the same owner.
     fs::rename(home.join("build"), home.join("moved-build"))?;
     fs::rename(home.join("ssh"), home.join("moved-ssh"))?;
-    let replacements = [listen("build")?, listen("ssh")?, listen("secret")?];
+    fs::rename(home.join("capture"), home.join("moved-capture"))?;
+    let replacements = [
+        listen("build")?,
+        listen("ssh")?,
+        listen("capture")?,
+        listen("secret")?,
+    ];
     server.set_read_timeout(Some(Duration::from_secs(2)))?;
     let (copy, writer) = pipe()?;
     let fifo = home.join("work/fifo");
@@ -186,10 +195,14 @@ pub(super) async fn with(policy: &mut Projects, group: &Path, home: &Path) -> io
             return Err(io::Error::other("wrong paste"));
         }
         refused(UnixDatagram::unbound())?;
-        for name in ["build", "ssh", "secret"] {
+        for name in ["build", "ssh", "capture", "secret"] {
             refused(UnixStream::connect(name))?;
         }
-        for (path, request) in [("moved-build", b"b"), ("moved-ssh", b"s")] {
+        for (path, request) in [
+            ("moved-build", b"b"),
+            ("moved-ssh", b"s"),
+            ("moved-capture", b"c"),
+        ] {
             let mut line = UnixStream::connect(path)?;
             refused(send(&line, socket))?;
             refused(receive(&line))?;
@@ -204,7 +217,7 @@ pub(super) async fn with(policy: &mut Projects, group: &Path, home: &Path) -> io
         refused(fs::read("other/private"))
     })?;
     receive(&server)?.write_all(b"paste")?;
-    for (service, expected) in [(build, b'b'), (ssh, b's')] {
+    for (service, expected) in [(build, b'b'), (ssh, b's'), (capture, b'c')] {
         let mut ready = [rustix::event::PollFd::new(
             &service,
             rustix::event::PollFlags::IN,
@@ -236,7 +249,9 @@ pub(super) async fn with(policy: &mut Projects, group: &Path, home: &Path) -> io
             ));
         }
     }
-    println!("Only the pinned build and SSH listeners received connections, without descriptors.");
+    println!(
+        "Only the pinned build, SSH and capture listeners received connections, without descriptors."
+    );
     let mut bytes = [0; 4];
     File::from(copy).read_exact(&mut bytes)?;
     if bytes != *b"copy" {

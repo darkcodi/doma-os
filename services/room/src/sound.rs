@@ -42,6 +42,14 @@ pub struct Sound {
     camera: Option<JoinHandle<()>>,
 }
 
+#[cfg(feature = "managed-proof")]
+impl Sound {
+    pub(crate) async fn stopped(&mut self) -> Result<()> {
+        (&mut self.task).await?;
+        anyhow::bail!("The capture relay stopped.")
+    }
+}
+
 impl Drop for Sound {
     fn drop(&mut self) {
         // With it goes the server.

@@ -428,16 +428,26 @@ fn the_ssh_agent_and_build_listener_are_independent() {
     let (socket, peer, local, msg) = (0x1000, 0x1100, 0x1200, 0x1300);
     m.words.extend([(socket, local), (msg, 16)]);
     // A shared low word must not authorize either of the other listeners.
-    let (cargo, agent, secret) = (0x100000001, 0x200000001, 0x300000001);
-    for (build, ssh) in [(cargo, 0), (0, agent), (cargo, agent)] {
-        m.put(maps.channels.number() as u64, 123, &[build, 0, 0, ssh]);
+    let (cargo, agent, relay, secret) = (0x100000001, 0x200000001, 0x300000001, 0x400000001);
+    for (build, ssh, capture) in [
+        (cargo, 0, 0),
+        (0, agent, 0),
+        (cargo, agent, 0),
+        (0, 0, relay),
+        (cargo, agent, relay),
+    ] {
+        m.put(
+            maps.channels.number() as u64,
+            123,
+            &[build, 0, 0, ssh, capture],
+        );
         assert!(run(&mut m, "socket_create", &[libc::AF_UNIX as u64, 1]));
         assert!(!run(&mut m, "socket_create", &[libc::AF_UNIX as u64, 5]));
-        for cookie in [0, cargo, agent, secret] {
+        for cookie in [0, cargo, agent, relay, secret] {
             m.words.insert(peer, cookie);
             assert_eq!(
                 run(&mut m, "unix_stream_connect", &[local, peer]),
-                cookie != 0 && (cookie == build || cookie == ssh)
+                cookie != 0 && [build, ssh, capture].contains(&cookie)
             );
         }
         assert!(!run(&mut m, "socket_sendmsg", &[socket, msg]));

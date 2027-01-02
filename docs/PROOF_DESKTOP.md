@@ -124,9 +124,9 @@ The portal rejects missing handles while the managed hierarchy exists.
   The portal requires Chosen, the launcher's reply and the separate
   protected-file guard. Refusal withholds all URIs. Earlier accepted
   rules in a multi-file selection are not rolled back.
-- Run [`sound::managed`](../services/room/src/sound/managed.rs) with a
-  fresh native PipeWire listener, verified identity, Gate and answers
-  from the same launch. Hold the result for the life of the group. Use
+- Call [`Live::with_capture`](../services/room/src/managed/capture.rs)
+  with the group, the owner's group ID, the test server's absolute
+  `pipewire-0` path and a fresh listener named `capture`. Use
   the existing WirePlumber room rule, which starts with no permissions.
   The broker pins the app with `SO_PEERPIDFD` at accept, checks the live
   registration again on permission changes and watches the pidfd for
@@ -140,6 +140,28 @@ The portal rejects missing handles while the managed hierarchy exists.
   returned through shared services. Verify the frontend's own remembered
   camera grants and the lifetime of any PipeWire connection it hands out.
   A camera question alone cannot enforce those grants.
+
+## The capture listener
+
+After subscribing and checking the answers, the launcher starts
+[`sound::managed`](../services/room/src/sound/managed.rs) on a separate
+thread that drops root and supplementary groups first. The verified
+identity, Gate and answers come from this launch. The child must use
+the same group ID. The launcher waits for the relay before admitting
+the child. Stopping the relay ends supervision. Ending supervision
+shuts down the pinned listener and stops the active relays.
+
+The launcher sets `PIPEWIRE_REMOTE` to the listener's absolute path.
+The [kernel](../crates/protected/src/projects/kernel.rs) compares the
+listener's socket cookie for every connection. Substituting a different
+listener at that path gives no access. The build, SSH and capture
+listeners must all be distinct. A capture listener on its own gives
+no tool permissions or access to the regular PipeWire server.
+
+The verified client can exchange native registry messages with this
+relay. It cannot import descriptors over it. A real stream would need
+separately verified shared buffers and event descriptors. The recording
+check below runs outside the project file policy.
 
 ## Private PipeWire check
 

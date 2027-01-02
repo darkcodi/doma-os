@@ -86,17 +86,7 @@ mod tests {
         first.set_nonblocking(true)?;
         other.set_nonblocking(true)?;
         for slot in [None, Some(first.as_raw_fd())] {
-            let calls = child_calls(
-                None,
-                Streams {
-                    build: false,
-                    ssh: false,
-                },
-                false,
-                false,
-                false,
-                slot,
-            )?;
+            let calls = child_calls(None, Streams::default(), false, false, false, slot)?;
             std::thread::scope(|scope| {
                 scope.spawn(|| {
                     assert!(calls.install());

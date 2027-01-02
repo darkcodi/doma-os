@@ -249,7 +249,10 @@ pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, 
 fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCalls> {
     child_calls(
         wayland,
-        Streams { build, ssh: false },
+        Streams {
+            build,
+            ..Streams::default()
+        },
         signed,
         false,
         false,
@@ -257,9 +260,11 @@ fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCal
     )
 }
 
+#[derive(Default)]
 struct Streams {
     build: bool,
     ssh: bool,
+    capture: bool,
 }
 
 fn base_calls() -> Vec<doma_limits::Call> {
@@ -322,12 +327,13 @@ fn child_rules(
 ) -> io::Result<Vec<doma_limits::Call>> {
     let mut calls = base_calls();
     if let Some(fd) = callback {
-        if fd < 3 || wayland.is_some() || signed || streams.build || streams.ssh {
+        if fd < 3 || wayland.is_some() || signed || streams.build || streams.ssh || streams.capture
+        {
             return Err(refused());
         }
         calls.push(With(libc::SYS_accept4, 0, fd as u32));
     }
-    if streams.build || streams.ssh {
+    if streams.build || streams.ssh || streams.capture {
         // Even a signed package must never get an unconnected packet socket.
         // The kernel restricts streams to this group's pinned listeners.
         for flags in [
@@ -479,8 +485,8 @@ fn channel() -> io::Result<(UnixDatagram, OwnedFd)> {
     Ok((server.into(), child))
 }
 
-/// Supplied by the trusted launcher. Only duplicates of the build listener
-/// dedicated to this group and the SSH listener of Doma Keys belong here.
+/// Supplied by the trusted launcher. The build and capture listeners belong
+/// to this group. The SSH listener must come from Doma Keys.
 #[derive(Default)]
 pub struct Channels<'a> {
     #[cfg(feature = "build-proof")]
@@ -495,6 +501,8 @@ pub struct Channels<'a> {
     #[cfg(feature = "build-proof")]
     pub ssh: Option<&'a std::os::unix::net::UnixListener>,
     #[cfg(feature = "build-proof")]
+    pub capture: Option<&'a std::os::unix::net::UnixListener>,
+    #[cfg(feature = "build-proof")]
     pub cargo: Option<&'a Tool>,
     #[cfg(feature = "build-proof")]
     pub push: Option<[&'a Tool; 2]>,
@@ -506,6 +514,7 @@ pub struct Channels<'a> {
 enum Service {
     Build,
     Ssh,
+    Capture,
 }
 
 #[cfg(feature = "build-proof")]
@@ -523,7 +532,8 @@ fn service_setting(
     let name: &[u8] = match service {
         Service::Build => b"DOMA_ROOM_BUILDS=",
         Service::Ssh if path.ends_with("doma-keys/ssh") => b"SSH_AUTH_SOCK=",
-        Service::Ssh => return Err(refused()),
+        Service::Capture if path.ends_with("capture") => b"PIPEWIRE_REMOTE=",
+        Service::Ssh | Service::Capture => return Err(refused()),
     };
     Ok(CString::new(
         [name, path.as_os_str().as_encoded_bytes()].concat(),
@@ -602,7 +612,7 @@ pub fn start(
         return Err(refused());
     }
     #[cfg(feature = "build-proof")]
-    let (build, ssh) = {
+    let (build, ssh, capture) = {
         if signed != channels.package.is_some() {
             return Err(refused());
         }
@@ -614,10 +624,17 @@ pub fn start(
             .ssh
             .map(|fd| service_setting(Service::Ssh, fd))
             .transpose()?;
-        if signed || build.is_some() || ssh.is_some() || nested {
+        let capture = channels
+            .capture
+            .map(|fd| service_setting(Service::Capture, fd))
+            .transpose()?;
+        if signed || build.is_some() || ssh.is_some() || capture.is_some() || nested {
             let projects = channels.projects.ok_or_else(refused)?;
             let wayland = setup.as_ref().map(|setup| setup.socket.as_fd());
             if nested {
+                if capture.is_some() {
+                    return Err(refused());
+                }
                 #[cfg(feature = "nested-proof")]
                 projects.nested_guest(
                     group.identity().group,
@@ -629,6 +646,7 @@ pub fn start(
                     group.identity().group,
                     channels.build.map(AsFd::as_fd),
                     channels.ssh.map(AsFd::as_fd),
+                    channels.capture.map(AsFd::as_fd),
                     wayland,
                     channels.package,
                 )?;
@@ -638,13 +656,13 @@ pub fn start(
                 projects.guest_ssh_files()?;
             }
         }
-        (build, ssh)
+        (build, ssh, capture)
     };
     #[cfg(not(feature = "build-proof"))]
-    let (build, ssh): (Option<CString>, Option<CString>) = if signed {
+    let (build, ssh, capture): (Option<CString>, Option<CString>, Option<CString>) = if signed {
         return Err(refused());
     } else {
-        (None, None)
+        (None, None, None)
     };
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
@@ -676,6 +694,7 @@ pub fn start(
     env.extend(settings.iter().map(|item| item.as_ptr()));
     env.extend(build.iter().map(|item| item.as_ptr()));
     env.extend(ssh.iter().map(|item| item.as_ptr()));
+    env.extend(capture.iter().map(|item| item.as_ptr()));
     env.extend(image.runtime.iter().map(|r| r.setting.as_ptr()));
     env.push(std::ptr::null());
     #[cfg(feature = "build-proof")]
@@ -685,6 +704,7 @@ pub fn start(
     let streams = Streams {
         build: build.is_some(),
         ssh: ssh.is_some(),
+        capture: capture.is_some(),
     };
     #[cfg(feature = "build-proof")]
     let slot = match channels.callback {
@@ -707,17 +727,7 @@ pub fn start(
         {
             return Err(refused());
         }
-        let mut rules = child_rules(
-            wayland,
-            Streams {
-                build: false,
-                ssh: false,
-            },
-            true,
-            false,
-            false,
-            None,
-        )?;
+        let mut rules = child_rules(wayland, Streams::default(), true, false, false, None)?;
         if signed {
             private_messages(&mut rules);
         }
@@ -815,17 +825,7 @@ mod tests {
             mem::MaybeUninit,
         };
 
-        let mut rules = child_rules(
-            Some(77),
-            Streams {
-                build: false,
-                ssh: false,
-            },
-            true,
-            false,
-            false,
-            None,
-        )?;
+        let mut rules = child_rules(Some(77), Streams::default(), true, false, false, None)?;
         private_messages(&mut rules);
         let filter = ChildCalls::nested_guest(&rules, true)?;
         std::thread::spawn(move || -> io::Result<()> {
@@ -1185,6 +1185,55 @@ mod tests {
 
     #[test]
     #[cfg(feature = "build-proof")]
+    fn capture_gets_only_its_relay_without_control_messages_or_tool_rights() -> io::Result<()> {
+        use rustix::net::{RecvFlags, SendFlags, recvmsg, sendmsg};
+        use std::os::unix::net::{UnixListener, UnixStream};
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("capture");
+        let listener = UnixListener::bind(&path)?;
+        assert_eq!(
+            service_setting(Service::Capture, &listener)?.to_bytes(),
+            format!("PIPEWIRE_REMOTE={}", path.display()).as_bytes()
+        );
+        let server = UnixListener::bind(root.path().join("pipewire-0"))?;
+        assert!(service_setting(Service::Capture, &server).is_err());
+        let relay = || Streams {
+            capture: true,
+            ..Streams::default()
+        };
+        assert!(child_calls(None, relay(), false, true, false, None).is_err());
+        assert!(child_calls(Some(77), relay(), false, false, true, None).is_err());
+        assert!(child_calls(None, relay(), false, false, false, Some(72)).is_err());
+        let prepared = child_calls(None, relay(), false, false, false, None)?;
+        std::thread::spawn(move || {
+            assert!(prepared.install());
+            let client = UnixStream::connect(path).unwrap();
+            assert_eq!(
+                UnixStream::pair().unwrap_err().raw_os_error(),
+                Some(libc::EPERM)
+            );
+            assert_eq!(
+                sendmsg(&client, &[], &mut Default::default(), SendFlags::NOSIGNAL).unwrap_err(),
+                rustix::io::Errno::PERM
+            );
+            assert_eq!(
+                recvmsg(
+                    &client,
+                    &mut [],
+                    &mut Default::default(),
+                    RecvFlags::DONTWAIT
+                )
+                .unwrap_err(),
+                rustix::io::Errno::PERM
+            );
+        })
+        .join()
+        .unwrap();
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(feature = "build-proof")]
     fn only_the_supplied_ssh_listener_sets_the_agent_address() -> io::Result<()> {
         use std::os::unix::net::UnixListener;
         let directory = tempfile::tempdir()?;
@@ -1213,7 +1262,10 @@ mod tests {
             assert!(
                 child_calls(
                     None,
-                    Streams { build: false, ssh },
+                    Streams {
+                        ssh,
+                        ..Streams::default()
+                    },
                     false,
                     true,
                     false,
@@ -1222,7 +1274,19 @@ mod tests {
                 .is_err()
             );
             assert!(
-                child_calls(None, Streams { build: true, ssh }, true, true, false, None).is_err()
+                child_calls(
+                    None,
+                    Streams {
+                        build: true,
+                        ssh,
+                        capture: false
+                    },
+                    true,
+                    true,
+                    false,
+                    None
+                )
+                .is_err()
             );
         }
         for (build, ssh, signed, cargo) in [
@@ -1235,7 +1299,18 @@ mod tests {
         ] {
             let dir = tempfile::tempdir()?;
             let path = dir.path().join("new");
-            let prepared = child_calls(None, Streams { build, ssh }, signed, cargo, false, None)?;
+            let prepared = child_calls(
+                None,
+                Streams {
+                    build,
+                    ssh,
+                    capture: false,
+                },
+                signed,
+                cargo,
+                false,
+                None,
+            )?;
             std::thread::spawn(move || {
                 assert!(prepared.install());
                 assert_eq!(
@@ -1276,7 +1351,11 @@ mod tests {
         let prepare = |wayland, ssh, signed, push| {
             child_calls(
                 wayland,
-                Streams { build: true, ssh },
+                Streams {
+                    build: true,
+                    ssh,
+                    capture: false,
+                },
                 signed,
                 false,
                 push,

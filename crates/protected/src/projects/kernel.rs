@@ -400,6 +400,8 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
                 .load(1, 0, 0)
                 .jump_if(1, If::Not, 0, "allow")
                 .load(1, 0, 24)
+                .jump_if(1, If::Not, 0, "allow")
+                .load(1, 0, 32)
                 .jump_if(1, If::Equal, 0, "deny");
         }
         Channel::Bind => {
@@ -414,17 +416,19 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
                 c.load(1, 6, 8)
                     .load(1, 1, cookie)
                     // An uninspected socket can have a zero cookie. It
-                    // must never match an absent build or SSH listener.
+                    // must never match an absent listener.
                     .jump_if(1, If::Equal, 0, "display")
                     .load(2, 0, 0)
                     .jump_if_both(1, If::Equal, 2, "allow")
                     .load(2, 0, 24)
                     .jump_if_both(1, If::Equal, 2, "allow")
+                    .load(2, 0, 32)
+                    .jump_if_both(1, If::Equal, 2, "allow")
                     .here("display")
                     .load(1, 6, 0);
             } else {
                 // Reusing WAYLAND_SOCKET's descriptor number must never
-                // enable SCM_RIGHTS on the status, build or SSH connection.
+                // enable SCM_RIGHTS on status, build, SSH or capture.
                 #[cfg(feature = "nested-proof")]
                 {
                     // sendto, recvfrom, read and write still exchange ordinary

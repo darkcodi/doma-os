@@ -223,6 +223,11 @@ impl Broker {
                     projects: Some(&mut projects),
                     build: live.build.as_ref(),
                     ssh: live.ssh.as_ref(),
+                    capture: live
+                        .capture
+                        .as_ref()
+                        .map(|endpoint| endpoint.listener(gid))
+                        .transpose()?,
                     #[cfg(feature = "push-proof")]
                     push,
                     #[cfg(not(feature = "push-proof"))]

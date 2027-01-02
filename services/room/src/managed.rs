@@ -1,6 +1,7 @@
 //! A trusted launcher experiment, never selected by a session or an app.
 //! See docs/PERMISSIONS_WITHOUT_ROOMS.md. Use on the network broker's LocalSet.
 
+mod capture;
 mod desktop;
 mod launch;
 #[cfg(feature = "downloaded-proof")]
@@ -9,7 +10,6 @@ mod package;
 pub use package::read_package;
 
 use crate::gate::{Held, RoomGate};
-use crate::{builds, sound};
 use anyhow::{Result, bail, ensure};
 use doma_bus::PermissionsProxy;
 use doma_launch_proof::{Identity, group::Group, picker};
@@ -46,6 +46,7 @@ pub struct Live {
     display: Option<doma_launch_proof::launch::Display>,
     build: Option<Listener>,
     ssh: Option<Listener>,
+    capture: Option<capture::Capture>,
     refresh_requested: Notify,
 }
 
@@ -95,6 +96,7 @@ impl Live {
             display: None,
             build: None,
             ssh: None,
+            capture: None,
             refresh_requested: Notify::new(),
         })
     }
@@ -135,7 +137,7 @@ impl Live {
         let now = self.answers.answers();
         let mut before = now.borrow().clone();
         self.refresh().await?;
-        let work = self.with_clipboard(work);
+        let work = self.with_clipboard(self.with_capture_guard(work));
         tokio::pin!(work);
         loop {
             {
@@ -179,36 +181,6 @@ impl Live {
         ensure!(rustix::process::geteuid().is_root());
         self.ssh = Some(listener);
         Ok(self)
-    }
-
-    /// Optional, only on a separate test desktop with its own sockets.
-    /// All listeners and programs come from the trusted side of the launch.
-    pub async fn desktop(
-        &self,
-        pipewire: PathBuf,
-        capture: Listener,
-        cargo: UnixListener,
-        server: PathBuf,
-    ) -> Result<()> {
-        let now = self.answers.answers();
-        let desk = builds::Desk {
-            app: self.who.app.clone(),
-            name: now.borrow().0.name.clone(),
-            gate: self.gate.clone(),
-            now: now.clone(),
-            server,
-        };
-        let _builds = builds::serve_managed(cargo, desk, self.who.clone())?;
-        let _sound = sound::managed(
-            Some(pipewire),
-            capture,
-            self.who.clone(),
-            self.gate.clone(),
-            now,
-        )
-        .await?;
-        // The clipboard guard runs inside watch for either launch path.
-        std::future::pending().await
     }
 }
 

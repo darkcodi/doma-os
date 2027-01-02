@@ -55,8 +55,8 @@ impl Maps {
             groups: Table::hash(8, 8, 1)?,
             inspect: Table::hash(8, 16, 64)?,
             compositor: Table::hash(8, 8, 1)?,
-            // Build listener, Wayland client, signed package, SSH agent.
-            channels: Table::hash(8, 32, 1)?,
+            // Build listener, Wayland client, signed package, SSH agent, capture relay.
+            channels: Table::hash(8, 40, 1)?,
             #[cfg(feature = "nested-proof")]
             pairs: Table::hash(8, 8, 1024)?,
             #[cfg(feature = "push-proof")]
@@ -102,7 +102,7 @@ pub struct Projects {
     pins: PathBuf,
     maps: Maps,
     held: HashMap<u64, OwnedFd>,
-    listeners: [Option<OwnedFd>; 2],
+    listeners: [Option<OwnedFd>; 3],
 }
 
 fn denied() -> io::Error {
@@ -227,7 +227,7 @@ impl Projects {
             pins,
             maps,
             held: HashMap::new(),
-            listeners: [None, None],
+            listeners: [None, None, None],
         })
     }
 
@@ -283,7 +283,7 @@ impl Projects {
         listener: BorrowedFd<'_>,
         wayland: Option<BorrowedFd<'_>>,
     ) -> io::Result<()> {
-        self.channels(group, Some(listener), None, wayland, None)
+        self.channels(group, Some(listener), None, None, wayland, None)
     }
 
     /// Only for the disposable nested checks. The pinned link owns its
@@ -298,7 +298,7 @@ impl Projects {
     ) -> io::Result<()> {
         if group != self.group
             || self.maps.groups.get::<_, 1>(&group)? == [0]
-            || !matches!(self.maps.channels.get::<_, 4>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
+            || !matches!(self.maps.channels.get::<_, 5>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
         {
             return Err(denied());
         }
@@ -321,7 +321,7 @@ impl Projects {
         } else {
             1
         };
-        self.maps.channels.put(&group, &[0, cookie, pairs, 0])
+        self.maps.channels.put(&group, &[0, cookie, pairs, 0, 0])
     }
 
     /// Each listener comes from its trusted creator. Never look one up by
@@ -332,24 +332,26 @@ impl Projects {
         group: u64,
         build: Option<BorrowedFd<'_>>,
         ssh: Option<BorrowedFd<'_>>,
+        capture: Option<BorrowedFd<'_>>,
         wayland: Option<BorrowedFd<'_>>,
         package: Option<&File>,
     ) -> io::Result<()> {
         let [pipefs] = self.maps.groups.get(&group)?;
         if group != self.group
             || wayland.is_some() != (pipefs != 0)
-            || build.is_none() && ssh.is_none() && package.is_none()
-            || !matches!(self.maps.channels.get::<_, 4>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
+            || build.is_none() && ssh.is_none() && capture.is_none() && package.is_none()
+            || !matches!(self.maps.channels.get::<_, 5>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
         {
             return Err(denied());
         }
-        let [build_pin, ssh_pin] =
-            [build, ssh].map(|fd| fd.map(|fd| fd.try_clone_to_owned()).transpose());
-        let pins = [build_pin?, ssh_pin?];
+        let [build_pin, ssh_pin, capture_pin] =
+            [build, ssh, capture].map(|fd| fd.map(|fd| fd.try_clone_to_owned()).transpose());
+        let pins = [build_pin?, ssh_pin?, capture_pin?];
         let listener = |fd: Option<BorrowedFd<'_>>| fd.map(|fd| stream(fd, true)).transpose();
         let build = listener(build)?.unwrap_or(0);
         let ssh = listener(ssh)?.unwrap_or(0);
-        if ssh != 0 && ssh == build {
+        let capture = listener(capture)?.unwrap_or(0);
+        if ssh != 0 && ssh == build || capture != 0 && (capture == ssh || capture == build) {
             return Err(denied());
         }
         let display = wayland
@@ -359,9 +361,10 @@ impl Projects {
         if let Some(folder) = package {
             self.package(folder)?;
         }
-        self.maps
-            .channels
-            .put(&group, &[build, display, u64::from(package.is_some()), ssh])?;
+        self.maps.channels.put(
+            &group,
+            &[build, display, u64::from(package.is_some()), ssh, capture],
+        )?;
         self.listeners = pins;
         Ok(())
     }
