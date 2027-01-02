@@ -1,6 +1,7 @@
 //! Only a disposable test environment. See docs/PERMISSIONS_WITHOUT_ROOMS.md.
 mod fixture;
 mod kernel;
+mod worker;
 
 use anyhow::{Result, ensure};
 use doma_permissions::Level;
@@ -11,6 +12,12 @@ use tokio::time::timeout;
 
 fn main() -> Result<()> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
+    if let [mode, grep, denied, record] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && mode == "--worker"
+        && rustix::process::geteuid().as_raw() == kernel::OWNER
+    {
+        return worker::run(grep, denied, record);
+    }
     ensure!(
         std::env::args().skip(1).eq(["--isolated"]) && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
@@ -34,6 +41,47 @@ mod tests {
     use doma_permissions::{FileRule, May, Request, Verdict};
 
     struct OldService;
+
+    #[tokio::test]
+    async fn revoking_a_selected_tool_stops_the_run() -> Result<()> {
+        use doma_permissions::{Change, From, Program};
+        let root = tempfile::tempdir()?;
+        let fixture = Fixture::new(root.path()).await?;
+        let who = Identity {
+            app: "one".into(),
+            group: 101,
+        };
+        let start = fixture.start(&who.app, Level::Yes).await?;
+        let live = fixture.live(&who, start).await?;
+        let allow = |level| {
+            fixture.service.change(
+                &who.app,
+                &[Change::Program {
+                    program: Program {
+                        program: "grep".into(),
+                        from: From::YourApps,
+                        answer: Some(level),
+                        last_started: None,
+                        until_closed: false,
+                    },
+                }],
+            )
+        };
+        let tool = |name: &str| Request::Program {
+            program: name.into(),
+            from: From::YourApps,
+            command: name.into(),
+        };
+        allow(Level::Yes)?;
+        let work = async {
+            ensure!(live.gate().may(tool("grep")).await == Verdict::Yes);
+            ensure!(live.gate().may(tool("coreutils")).await == Verdict::No);
+            allow(Level::No)?;
+            std::future::pending().await
+        };
+        ensure!(timeout(Duration::from_secs(5), live.supervise(work)).await?? == End::Revoked);
+        Ok(())
+    }
 
     #[zbus::interface(name = "os.doma.Permissions1")]
     impl OldService {

@@ -1,18 +1,19 @@
-//! Private test network. The only worker is the fixed code below. It never
-//! executes a file, takes commands or has access to a real session.
+//! One launch from the permission service to revocation on a private network.
 use super::*;
+use doma_launch_proof::launch::{Tool, Verified};
 use doma_launch_proof::{group::Group, picker};
+use doma_permissions::{Change, From, Program};
 use doma_room::managed::Broker;
 use doma_room_net::{netlink, shared::Queue};
 use rustix::process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid};
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Write};
-use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::{fs::chown, net::UnixDatagram};
+use std::os::fd::AsFd;
+use std::os::unix::fs::{PermissionsExt, chown};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-const OWNER: u32 = 65534;
+pub const OWNER: u32 = 65534;
 const QUEUE: u16 = 1043;
 
 fn install() -> Result<()> {
@@ -35,114 +36,54 @@ fn install() -> Result<()> {
     Ok(())
 }
 
-// No allocator, library locks or runtime in the clone. Only the status
-// socket survives. Neither the project nor a network socket is inherited.
-fn worker(home: i32, channel: i32, parent: i32) -> bool {
-    let mut byte = 0u8;
-    let mut reply = [0u8; 512];
-    let query = b"\x12\x34\x01\0\0\x01\0\0\0\0\0\0\x04site\x07example\0\0\x01\0\x01";
-    let address = libc::sockaddr_in {
-        sin_family: libc::AF_INET as _,
-        sin_port: 53u16.to_be(),
-        sin_addr: libc::in_addr {
-            s_addr: u32::from_ne_bytes([127, 0, 0, 1]),
-        },
-        sin_zero: [0; 8],
-    };
-    // SAFETY: all byte ranges are local or static, only this child changes
-    // its descriptors, working directory, privilege and parent-death signal.
-    unsafe {
-        if libc::fchdir(home) != 0
-            || libc::dup2(channel, 0) != 0
-            || libc::syscall(libc::SYS_close_range, 1u32, u32::MAX, 0u32) != 0
-            || libc::setgroups(0, std::ptr::null()) != 0
-            || libc::setresgid(OWNER, OWNER, OWNER) != 0
-            || libc::setresuid(OWNER, OWNER, OWNER) != 0
-            || libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
-            || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0
-            || libc::getppid() != parent
-            || libc::open(c"work/note".as_ptr(), libc::O_RDONLY) != -1
-            || *libc::__errno_location() != libc::EACCES
-            || libc::send(0, b"r".as_ptr().cast(), 1, 0) != 1
-            || libc::recv(0, (&raw mut byte).cast(), 1, 0) != 1
-            || byte != b'g'
-        {
-            return false;
-        }
-        let note = libc::open(c"work/note".as_ptr(), libc::O_WRONLY);
-        if note < 0
-            || libc::write(note, b"y".as_ptr().cast(), 1) != 1
-            || libc::open(c"other/note".as_ptr(), libc::O_RDONLY) != -1
-            || *libc::__errno_location() != libc::EACCES
-        {
-            return false;
-        }
-        let sock = libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0);
-        if sock < 0
-            || libc::connect(
-                sock,
-                (&raw const address).cast(),
-                size_of_val(&address) as _,
-            ) != 0
-            || libc::send(sock, query.as_ptr().cast(), query.len(), 0) != query.len() as isize
-        {
-            return false;
-        }
-        let n = libc::recv(sock, reply.as_mut_ptr().cast(), reply.len(), 0);
-        if n < 4
-            || n > reply.len() as isize
-            || !reply[..n as usize].ends_with(&[203, 0, 113, 6])
-            || libc::send(0, b"y".as_ptr().cast(), 1, 0) != 1
-        {
-            return false;
-        }
-        // Only a kill on revocation counts, never a normal return.
-        libc::recv(0, (&raw mut byte).cast(), 1, 0);
-    }
-    false
-}
-
-fn spawn(group: &Group, home: &Path) -> Result<(OwnedFd, tokio::net::UnixDatagram)> {
-    let home = File::open(home)?;
-    let folder = File::open(group.folder())?;
-    let (server, child) = UnixDatagram::pair()?;
-    server.set_nonblocking(true)?;
-    let server = tokio::net::UnixDatagram::from_std(server)?;
-    let mut pidfd = -1i32;
-    let parent = std::process::id() as i32;
-    // SAFETY: fork-like clone with separate memory and descriptors, a
-    // synchronous pidfd result and only async-signal-safe code in the child.
-    unsafe {
-        let mut args: libc::clone_args = std::mem::zeroed();
-        args.flags = libc::CLONE_INTO_CGROUP | libc::CLONE_PIDFD as u64;
-        args.cgroup = folder.as_raw_fd() as u64;
-        args.exit_signal = libc::SIGCHLD as u64;
-        args.pidfd = (&raw mut pidfd) as u64;
-        match libc::syscall(libc::SYS_clone3, &args, size_of_val(&args)) {
-            -1 => Err(io::Error::last_os_error().into()),
-            0 => libc::_exit(i32::from(!worker(
-                home.as_raw_fd(),
-                child.as_raw_fd(),
-                parent,
-            ))),
-            _ => Ok((OwnedFd::from_raw_fd(pidfd), server)),
-        }
-    }
+async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Result<()> {
+    let mut data = [0; 512];
+    let n = line.recv(&mut data).await?;
+    ensure!(
+        data[..n] == [wanted],
+        "{}",
+        String::from_utf8_lossy(&data[..n])
+    );
+    Ok(())
 }
 
 pub async fn prove() -> Result<()> {
+    let digest = std::env::var("DOMA_PROOF_SHA256")?;
+    let app = format!("proof.{digest}");
+    let image = Verified::open(&app, &std::env::current_exe()?, &digest)?;
+    ensure!(image.for_app("another").is_err());
+    let grep = std::env::var("DOMA_PROOF_GREP")?;
+    let denied = std::env::var("DOMA_PROOF_DENIED")?;
+    let tools = [
+        Tool::installed(Path::new(&grep))?,
+        Tool::installed(Path::new(&denied))?,
+    ];
     install()?;
     let queue = Queue::bind(QUEUE).await?;
     let root = tempfile::tempdir()?;
     let fixture = Fixture::new(root.path()).await?;
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
     let home = root.path().join("home");
     for folder in ["work", "other"] {
         fs::create_dir_all(home.join(folder))?;
         let path = home.join(folder).join("note");
-        fs::write(&path, b"n")?;
+        fs::write(&path, if folder == "work" { "n" } else { "outside\n" })?;
         chown(path, Some(OWNER), None)?;
     }
-    let start = fixture.start("proof", Level::Yes).await?;
+    chown(&home, Some(OWNER), Some(OWNER))?;
+    let start = fixture.start(&app, Level::Yes).await?;
+    fixture.service.change(
+        &app,
+        &[Change::Program {
+            program: Program {
+                program: "grep".into(),
+                from: From::YourApps,
+                answer: Some(Level::Yes),
+                last_started: None,
+                until_closed: false,
+            },
+        }],
+    )?;
     let run = start.run.clone();
     let group = Group::create(1, &start.app, OWNER)?;
     let who = group.identity().clone();
@@ -151,10 +92,23 @@ pub async fn prove() -> Result<()> {
     // starting the worker. No PID from the wire is ever trusted.
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
     let broker = Broker::install(group, portal, home.clone())?;
-    let (exit, line) = spawn(broker.group(), &home)?;
+    let mut child = None;
     let exercise = async {
-        let mut byte = [0];
-        ensure!(line.recv(&mut byte).await? == 1 && byte == *b"r");
+        let args = [
+            "--worker".into(),
+            grep.into(),
+            denied.into(),
+            broker.group().registration().as_os_str().into(),
+        ];
+        let (exit, line) = broker.launch(&live, &image, OWNER, &args, &tools).await?;
+        // SAFETY: AsyncFd takes ownership and keeps the pidfd stable.
+        let exit = child.insert(unsafe { tokio::io::unix::AsyncFd::register(exit)? });
+        tokio::select! {
+            biased;
+            _ = exit.readable() => anyhow::bail!("The verified executable ended before its first access."),
+            result = expect(&line, b'r') => result?,
+        }
+        ensure!(doma_launch_proof::registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
         fixture.choose(&run).await?;
         let project = home.join("work");
         tokio::task::spawn_blocking(move || {
@@ -162,9 +116,12 @@ pub async fn prove() -> Result<()> {
         })
         .await??;
         line.send(b"g").await?;
-        ensure!(line.recv(&mut byte).await? == 1 && byte == *b"y");
+        expect(&line, b'e').await?;
         ensure!(fs::read(home.join("work/note"))? == b"y");
-        fixture.revoke("proof")?;
+        fs::write(home.join("work/note"), "outside\n")?;
+        line.send(b"x").await?;
+        expect(&line, b'y').await?;
+        fixture.revoke(&app)?;
         std::future::pending().await
     };
     let lookup = |name: String| async move {
@@ -174,14 +131,20 @@ pub async fn prove() -> Result<()> {
         Ok(vec![[203, 0, 113, 6].into()])
     };
     let result = broker.run(&live, queue, lookup, exercise).await;
-    // SAFETY: AsyncFd takes ownership and keeps the pidfd stable.
-    let exit = unsafe { tokio::io::unix::AsyncFd::register(exit)? };
+    let Some(exit) = child else {
+        broker.finish()?;
+        anyhow::bail!("No child started: {:?}", result?);
+    };
     exit.readable().await?.retain_ready();
     let status = waitid(WaitId::PidFd(exit.get_ref().as_fd()), WaitIdOptions::EXITED)?;
     broker.finish()?;
+    eprintln!("Managed process status: {status:?}");
     ensure!(
         result? == End::Revoked
             && status.and_then(|s| s.terminating_signal()) == Some(libc::SIGKILL)
+    );
+    println!(
+        "Verified launch, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
     );
     Ok(())
 }

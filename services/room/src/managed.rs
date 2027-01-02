@@ -1,6 +1,8 @@
 //! A trusted launcher experiment, never selected by a session or an app.
 //! See docs/PERMISSIONS_WITHOUT_ROOMS.md. Use on the network broker's LocalSet.
 
+mod launch;
+
 use crate::gate::{Held, RoomGate};
 use crate::{builds, sound, wayland};
 use anyhow::{Result, bail, ensure};
