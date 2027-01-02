@@ -30,15 +30,9 @@ use tokio::time::timeout;
 
 const PAIR_LIMIT: Duration = Duration::from_secs(10);
 
-fn guest_limit(cargo: bool) -> Duration {
-    // The nested worker and two successive sign-in pairs share this deadline.
-    // Leave ten seconds of the VM's fifty for boot and shutdown.
-    Duration::from_secs(if cargo || cfg!(feature = "nested-proof") {
-        40
-    } else {
-        20
-    })
-}
+// Even the minimal guest checks profiles and paste before both sign-in pairs.
+// Leave ten seconds of the VM's fifty for boot and shutdown.
+const GUEST_LIMIT: Duration = Duration::from_secs(40);
 
 fn main() -> Result<()> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
@@ -140,7 +134,7 @@ fn main() -> Result<()> {
             kernel::install()?;
             return timeout(Duration::from_secs(40), Box::pin(claude::prove())).await?;
         }
-        timeout(guest_limit(cargo), Box::pin(kernel::prove(cargo, push))).await?
+        timeout(GUEST_LIMIT, Box::pin(kernel::prove(cargo, push))).await?
     })
 }
 
@@ -152,12 +146,10 @@ mod tests {
 
     struct OldService;
 
-    #[cfg(feature = "nested-proof")]
     #[test]
     fn nested_guest_has_time_for_both_pairs_and_the_other_launches() {
-        let limit = guest_limit(false);
-        assert!(limit > PAIR_LIMIT * 2);
-        assert!(limit <= Duration::from_secs(40));
+        assert!(GUEST_LIMIT > PAIR_LIMIT * 2);
+        assert!(GUEST_LIMIT <= Duration::from_secs(40));
     }
 
     #[tokio::test]
