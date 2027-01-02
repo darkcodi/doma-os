@@ -29,6 +29,27 @@ can decrypt its old session. Keep its room until both have been checked and
 the kernel protects its files and the owner's hidden files from other apps.
 Never merge the two profiles to resolve a conflict.
 
+## One writer during a change of home
+
+The [ordinary launcher](../services/room/src/run.rs) takes a shared lock on
+`~/.local/share/doma/rooms/<app>` before even the guard's test in the app's
+home. Other ordinary rooms can share it. A second start in the same session
+still joins its room. The [verified launcher](../services/room/src/managed/launch.rs)
+needs the exclusive lock on that directory before inspecting its contents.
+For a new profile the lock moves with the staging directory when the rename
+succeeds. If a room created the destination first, the rename fails.
+
+Neither launcher waits for a lock. A conflict or a lock error stops the
+attempt. The ordinary supervisor holds its descriptor until the room ends.
+The verified broker holds its descriptor through the empty group check,
+even if the first process has exited. Neither app inherits the descriptor
+across execution. Closing it releases the lock without leaving a lock file.
+
+This coordinates launches through these versions of both programs. The lock
+is advisory. An older launcher, an outside writer or a process left behind
+by a crashed supervisor might still have access. Keep the room when the
+trusted launcher cannot rule those out.
+
 ## First launch in a populated Home
 
 Only a trusted launcher that knows the exact image is newly installed and
@@ -92,9 +113,8 @@ app’s private file. The launcher checked its own mount table and machine
 ID before, during and after the run. Both stayed unchanged.
 
 The test used made-up data. Restoring a real sign-in after a restart is
-**untested**. There must also be no concurrent writer to that private
-profile during inspection. Keep the room whenever these conditions
-cannot be established.
+**untested**. Keep the room until that works and the
+[checks for other writers](#one-writer-during-a-change-of-home) hold.
 
 ## Open a link and come back
 
@@ -358,6 +378,7 @@ tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room
   launch::tests::cargo_file_calls_require_both_the_verified_tool_and_its_listener \
   launch::xdg::tests::a_different_app_directory_or_machine_id_cannot_replace_a_pin \
   workflow::profile::first::tests::a_new_profile_persists_without_copying_other_logins \
+  workflow::profile::first::tests::a_verified_profile_excludes_rooms_until_the_last_holder_leaves \
   workflow::profile::first::tests::a_link_an_old_answer_or_an_incomplete_profile_blocks_creation \
   managed::launch::tests::an_existing_profile_keeps_its_room
 tests/queue.sh cargo test -p doma-room --features cargo-proof --example managed -- --exact \

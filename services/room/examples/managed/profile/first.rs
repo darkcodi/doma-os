@@ -1,5 +1,5 @@
 //! The guest's Home already has owner settings and two other profiles.
-use super::{MACHINE, OWNER, PRIVATE_ID, ROOTS, outside, session};
+use super::{MACHINE, OWNER, PRIVATE_ID, ROOMS, ROOTS, outside, session};
 use crate::{End, Fixture, Level, kernel::QUEUE};
 use anyhow::{Result, ensure};
 use doma_launch_proof::{group::Group, launch::Verified};
@@ -47,12 +47,20 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str) -> Result<()> {
                 status.and_then(|s| s.exit_status()) == Some(0),
                 "Profile worker failed to {visit}: {status:?}"
             );
+            // The worker has exited. The trusted broker still holds the
+            // profile for the whole group, on first use and on reopen.
+            let room = fs::File::open(home.join(ROOMS).join(&app))?;
+            ensure!(matches!(
+                room.try_lock_shared(),
+                Err(fs::TryLockError::WouldBlock)
+            ));
             Ok(())
         };
         let offline = |_| async { Err(io::ErrorKind::PermissionDenied.into()) };
         let result = broker.run(&live, queue, offline, Box::pin(work)).await;
         broker.finish()?;
         ensure!(result? == End::Finished);
+        fs::File::open(home.join(ROOMS).join(&app))?.try_lock_shared()?;
         ensure!(answers == fixture.service.app(&app)?);
         let id = fs::read(session(home, &app))?;
         ensure!(id != PRIVATE_ID.trim_ascii() && id != fs::read(MACHINE)?.trim_ascii());

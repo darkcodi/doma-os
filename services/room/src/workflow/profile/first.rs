@@ -104,16 +104,52 @@ mod tests {
         assert_eq!(id.len(), 32);
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
         fs::write(room.join("home/.config/session"), "saved")?;
+        let machine = fstat(&staged.machine)?.st_ino;
+        drop(staged);
         assert!(initialize(&who, dir.as_fd(), &app).is_err());
         let again = prepare(&who, dir.as_fd(), &app)?;
-        assert_eq!(
-            fstat(&staged.machine)?.st_ino,
-            fstat(&again.machine)?.st_ino
-        );
+        assert_eq!(machine, fstat(&again.machine)?.st_ino);
         again.file(Path::new(".config/session"))?;
         assert_eq!(fs::read_to_string(room.join("machine-id"))?, id);
         assert_eq!(fs::read_to_string(home.join(".config/login"))?, "owner");
         assert_eq!(fs::read_dir(rooms)?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_verified_profile_excludes_rooms_until_the_last_holder_leaves() -> io::Result<()> {
+        use crate::run::share_profile;
+        use io::ErrorKind::WouldBlock;
+
+        let fixture = tempfile::tempdir()?;
+        let dir = File::open(fixture.path())?;
+        let (who, app) = first();
+        let rooms = fixture.path().join(".local/share/doma/rooms");
+        let room = rooms.join(&who.app);
+        let reopen = || prepare(&who, dir.as_fd(), &app);
+        let new = initialize(&who, dir.as_fd(), &app)?;
+        assert_eq!(share_profile(&room).unwrap_err().kind(), WouldBlock);
+        assert_eq!(reopen().err().unwrap().kind(), WouldBlock);
+        let _other = share_profile(&rooms.join("other"))?;
+        drop(new);
+
+        let one = share_profile(&room)?;
+        let two = share_profile(&room)?;
+        drop(one);
+        // A busy profile must be refused even before inspecting its contents.
+        fs::write(room.join("empty/kept"), "private")?;
+        assert_eq!(reopen().err().unwrap().kind(), WouldBlock);
+        drop(two);
+        assert_eq!(
+            reopen().err().unwrap().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(fs::read_to_string(room.join("empty/kept"))?, "private");
+        fs::remove_file(room.join("empty/kept"))?;
+        let again = reopen()?;
+        assert_eq!(share_profile(&room).unwrap_err().kind(), WouldBlock);
+        drop(again);
+        share_profile(&room)?;
         Ok(())
     }
 

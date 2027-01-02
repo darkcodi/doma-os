@@ -358,7 +358,8 @@ async fn first(
 
     let rooms = home.join(".local/share/doma/rooms").join(&wanted.app);
     let own_home = rooms.join("home");
-    // Before anything in there is touched.
+    // Even the guard's fallback can make a test file in the app's home.
+    let _profile = share_profile(&rooms)?;
     guarded::says(&in_room(&wanted, &found.program), &own_home).await?;
     for folder in [".config", ".cache", ".local"] {
         DirBuilder::new()
@@ -404,6 +405,23 @@ async fn first(
     let _ = fs::remove_dir_all(&folder);
     drop(lock);
     ended
+}
+
+/// All ordinary rooms may use this profile together. The runtime lock
+/// above is for joining one session and does not cover another session.
+pub(crate) fn share_profile(room: &Path) -> std::io::Result<OwnedFd> {
+    use rustix::fs::{Mode, OFlags, open};
+
+    // Only the enclosing directory. The guard must answer before we
+    // create or open the app's private home.
+    DirBuilder::new().recursive(true).mode(0o700).create(room)?;
+    let held = open(
+        room,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    flock(&held, FlockOperation::NonBlockingLockShared)?;
+    Ok(held)
 }
 
 /// For the guard of protected files.

@@ -241,10 +241,13 @@ impl Broker {
         }
         let profile = match home {
             Home::Fresh | Home::SignIn(_) => None,
-            Home::NewXdg => Some(self.stage(live, gid, true).await?),
-            Home::Xdg(_) | Home::XdgSignIn(_) => Some(self.stage(live, gid, false).await?),
+            Home::NewXdg | Home::Xdg(_) | Home::XdgSignIn(_) => {
+                let staged = self.stage(live, gid, matches!(home, Home::NewXdg)).await?;
+                ensure!(self.profile.set(staged).is_ok());
+                self.profile.get()
+            }
         };
-        let xdg = profile.as_ref().map(|profile| Xdg {
+        let xdg = profile.map(|profile| Xdg {
             who: &profile.who,
             machine: profile.machine.as_fd(),
             roots: &profile.roots,

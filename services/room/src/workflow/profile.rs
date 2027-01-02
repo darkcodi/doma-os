@@ -7,7 +7,9 @@ pub(crate) use first::initialize;
 
 use super::{Identity, denied, verified};
 use doma_permissions::{App, May, Source, is_app};
-use rustix::fs::{Dir, FileType, Mode, OFlags, ResolveFlags, fstat, openat2};
+use rustix::fs::{
+    Dir, FileType, FlockOperation, Mode, OFlags, ResolveFlags, flock, fstat, openat2,
+};
 use rustix::io::Errno;
 use std::ffi::OsStr;
 use std::io;
@@ -21,6 +23,7 @@ pub struct Staged {
     pub who: Identity,
     pub machine: OwnedFd,
     pub(crate) roots: [OwnedFd; 4],
+    _lease: OwnedFd,
 }
 
 const ROOTS: [&str; 4] = [".config", ".cache", ".local/share", ".local/state"];
@@ -154,6 +157,10 @@ fn inspect_room(
     uid: u32,
     room: OwnedFd,
 ) -> io::Result<Staged> {
+    // The same directory as run::share_profile. A first launch locks
+    // its private staging directory before the no-replace rename. The
+    // lock follows that inode into place, without a window for a writer.
+    flock(&room, FlockOperation::NonBlockingLockExclusive)?;
     let empty = directory(&room, Path::new("empty"), uid)?;
     entries(&empty, |_| Err(denied()))?;
     let private = directory(&room, Path::new("home"), uid)?;
@@ -193,6 +200,7 @@ fn inspect_room(
         who: who.clone(),
         machine,
         roots,
+        _lease: room,
     })
 }
 
@@ -239,10 +247,13 @@ mod tests {
         assert!(ready.file(Path::new(".config/../.secret")).is_err());
         symlink(home.join(".secret"), private.join(".config/Claude/link")).unwrap();
         assert!(ready.file(Path::new(".config/Claude/link")).is_err());
+        drop(ready);
         assert!(stage(&app).is_err());
         fs::remove_file(private.join(".config/Claude/link")).unwrap();
+        let ready = stage(&app).unwrap();
         fs::hard_link(home.join(".secret"), private.join(".config/Claude/alias")).unwrap();
         assert!(ready.file(Path::new(".config/Claude/alias")).is_err());
+        drop(ready);
         assert!(stage(&app).is_err());
         fs::remove_file(private.join(".config/Claude/alias")).unwrap();
         app.files.push(FileRule {
@@ -296,18 +307,19 @@ mod tests {
         }
         let file = private.join(".local/state/app/nested/login");
         fs::write(&file, "fixture")?;
-        let ready = stage()?;
-        let old = fstat(ready.file(Path::new(".local/state/app/nested/login"))?)?;
-        assert!(owned(&ready.machine, old.st_uid.wrapping_add(1)).is_err());
         rustix::fs::mkfifoat(rustix::fs::CWD, file.with_file_name("pipe"), Mode::RUSR)?;
         assert!(stage().is_err());
         fs::remove_file(file.with_file_name("pipe"))?;
+        let ready = stage()?;
+        let old = fstat(ready.file(Path::new(".local/state/app/nested/login"))?)?;
+        assert!(owned(&ready.machine, old.st_uid.wrapping_add(1)).is_err());
         fs::rename(private.join(".local/state"), room.join("moved"))?;
         fs::create_dir_all(file.parent().unwrap())?;
         fs::write(&file, "replacement")?;
         let same = fstat(ready.file(Path::new(".local/state/app/nested/login"))?)?;
         assert_eq!(same.st_ino, old.st_ino);
         assert_ne!(rustix::fs::stat(&file)?.st_ino, same.st_ino);
+        drop(ready);
         fs::write(room.join("machine-id"), "short")?;
         assert!(stage().is_err());
         Ok(())

@@ -211,6 +211,9 @@ impl Live {
 /// its portal's pidfd separately, never through a picker connection.
 pub struct Broker {
     group: Group,
+    // Keep the exclusive profile lock through group teardown, including
+    // cancellation and descendants outliving the original program.
+    profile: std::sync::OnceLock<crate::workflow::profile::Staged>,
     #[cfg(feature = "downloaded-proof")]
     package: std::sync::OnceLock<package::Package>,
     mark: u32,
@@ -253,6 +256,7 @@ impl Broker {
         let projects = Arc::new(Mutex::new(Projects::start(id)?));
         Ok(Self {
             group,
+            profile: std::sync::OnceLock::new(),
             #[cfg(feature = "downloaded-proof")]
             package: std::sync::OnceLock::new(),
             mark,
