@@ -778,7 +778,6 @@ fn current() -> Schema {
                 of: Box::new(text(Format::Opener)),
             },
         )
-        // Only links and web pages are, see [`crate::opens_the_web`].
         .sensitive(),
     ];
     profile.extend(pointing());

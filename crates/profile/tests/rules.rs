@@ -1630,7 +1630,7 @@ mod differences_in_plain_words {
                 "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
                 "security.new-projects" => with("[security]\nnew-projects = false"),
                 "security.default-apps" => with("[security]\ndefault-apps = false"),
-                "open-with" => with("[open-with]\n\"x-scheme-handler/https\" = \"chatgpt\""),
+                "open-with" => with("[open-with]\n\"text/plain\" = \"kate\""),
                 "security.doma-keys" => with("[security]\ndoma-keys = false"),
                 "keys.close-with-screen" => with("[keys]\nclose-with-screen = false"),
                 key => match key.strip_prefix("services.") {

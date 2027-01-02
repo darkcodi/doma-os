@@ -333,7 +333,7 @@ mod rank {
     pub const LID: u8 = 7;
     /// Doma no longer asks about something that could do harm.
     pub const ASK: u8 = 8;
-    /// Another app gets what is behind a link, such as the address with a sign-in.
+    /// Another app gets the files and links that somebody opens, such as an address with a sign-in.
     pub const OPENER: u8 = 9;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
@@ -719,11 +719,7 @@ fn open_with(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
             Some(app) => format!("{files} open with {}", by_desktop_file(app, titles)),
             None => format!("{files} open with the usual app again"),
         };
-        let rank = match crate::opens_the_web(kind) {
-            true => rank::OPENER,
-            false => rank::LOOK,
-        };
-        out.push(Said::new(format!("open-with.{kind}"), rank, what));
+        out.push(Said::new(format!("open-with.{kind}"), rank::OPENER, what));
     }
 }
 

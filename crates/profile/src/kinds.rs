@@ -78,13 +78,6 @@ const KINDS: &[(&str, &str)] = &[
 /// What stands before the slash for an address, such as `x-scheme-handler/https`.
 const LINK: &str = "x-scheme-handler";
 
-/// Whether this is a kind of link, or a web page. Whoever opens those gets addresses with what is secret in them, so another app needs
-/// the yes of the owner.
-pub fn opens_the_web(kind: &str) -> bool {
-    let group = kind.split_once('/').map(|(group, _)| group);
-    group == Some(LINK) || ["text/html", "application/xhtml+xml"].contains(&kind)
-}
-
 /// Whether `[open-with]` takes this as a kind of file or link. What an app says about itself can be anything.
 pub fn is_file_kind(kind: &str) -> bool {
     crate::Format::FileKind.check(kind).is_ok()

@@ -457,7 +457,7 @@ Here the cup for Stay awake is behind the arrow and Telegram’s icon is hidden.
 
 - **The kind is a [MIME type](https://www.iana.org/assignments/media-types/media-types.xhtml),** because file managers and browsers on every Linux go by them. `text/plain` also counts for other files with text in them, such as `.toml`, unless they have a line of their own.
 - **A kind of link is `x-scheme-handler/` and what stands before the colon.** A browser needs `x-scheme-handler/http`, `x-scheme-handler/https`, `text/html` and `application/xhtml+xml`. Default Programs writes all four.
-- **Links and web pages are [sensitive settings](SECURITY.md#sensitive-settings),** because an address can have a sign-in in it. A program from outside Doma can't choose another app for them without your yes. For other files it can.
+- **Every line is a [sensitive setting](SECURITY.md#sensitive-settings),** because the app gets whatever you open, and an address can have a sign-in in it. A program from outside Doma can't choose another app for any kind of link or file without your yes, and can't take a line away either.
 - **The app is named by its desktop file,** as in the [Start menu](#the-start-menu).
 - **An app that isn't on this computer is no mistake.** The next one that can open the file takes over there.
 - **Without a choice, web addresses and web pages go to a browser at first,** to Firefox before others, and not to another app that says it can open them, such as ChatGPT.

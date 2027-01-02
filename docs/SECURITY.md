@@ -93,7 +93,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Turning off [Doma Keys](DOMA_KEYS.md), or leaving it open while the screen is locked
 - Locking later when nobody is there, or never
 - No longer asking before a project of somebody else starts something
-- Choosing another app for links or web pages, because addresses can have a sign-in in them, and no longer [asking before an app takes them over](PROFILES.md#security)
+- Choosing another app for any kind of link or file, or taking such a choice away, because that app gets whatever you open, and no longer [asking before an app takes them over](PROFILES.md#security)
 - Letting [new things start by themselves](#nothing-starts-by-itself) again
 - Doing nothing when the lid is closed, plugged in or on battery, because a laptop that stays on in a bag gets hot. Every other choice for the lid is safe
 - No longer asking before a [push with a key in it](#keys-in-a-push)

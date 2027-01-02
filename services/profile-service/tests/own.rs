@@ -549,25 +549,41 @@ async fn something_sensitive_asks_the_owner_when_another_program_wants_it() {
     assert_eq!(prompt.asked().len(), 2);
 }
 
-/// Every link goes to the browser, also one with a sign-in in it.
+/// Every link goes to the browser, also one with a sign-in in it, and every text to the editor.
 #[tokio::test]
-async fn no_other_program_chooses_the_browser_without_a_question() {
+async fn no_other_program_chooses_what_opens_something_without_a_question() {
     let computer = Computer::with(PROFILE).await;
     let (prompt, _bus) = Prompt::on(&computer, "no").await;
-    let browser = set("open-with.x-scheme-handler/https", json!("chatgpt"));
-    assert_eq!(error(computer.apply(&[browser]).await).0, "Denied");
-    let asked = prompt.asked();
-    assert_eq!(
-        asked[0].differences[0].text,
-        "Web addresses open with Chatgpt"
-    );
+    for (kind, app, says) in [
+        (
+            "x-scheme-handler/https",
+            "chatgpt",
+            "Web addresses open with Chatgpt",
+        ),
+        ("text/plain", "kate", "Text files open with Kate"),
+    ] {
+        let opener = set(&format!("open-with.{kind}"), json!(app));
+        assert_eq!(error(computer.apply(&[opener]).await).0, "Denied");
+        let asked = prompt.asked();
+        assert_eq!(asked.last().unwrap().differences[0].text, says);
+    }
     let off = set("security.default-apps", json!(false));
     assert_eq!(error(computer.apply(&[off]).await).0, "Denied");
     assert_eq!(computer.doma_toml(), PROFILE);
-    // Which app opens a text is nothing that somebody could lose.
+
+    *prompt.answer.lock().unwrap() = "yes";
     let editor = set("open-with.text/plain", json!("kate"));
     assert!(computer.apply(&[editor]).await.unwrap().changed);
-    assert_eq!(prompt.asked().len(), 2);
+    // Without the line, another app may get them.
+    *prompt.answer.lock().unwrap() = "no";
+    let chosen = computer.doma_toml();
+    let away = Change::Unset {
+        key: "open-with.text/plain".into(),
+        computers: Computers::All,
+    };
+    assert_eq!(error(computer.apply(&[away]).await).0, "Denied");
+    assert_eq!(computer.doma_toml(), chosen);
+    assert_eq!(prompt.asked().len(), 5);
 }
 
 /// Whoever turns off the lock gets in when nobody is there.

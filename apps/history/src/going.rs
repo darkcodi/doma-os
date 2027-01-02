@@ -127,10 +127,6 @@ fn said(difference: &Difference, shortcuts: &[Shortcut]) -> Option<String> {
             },
         );
     }
-    if key.starts_with("open-with.") {
-        let (files, app) = text.split_once(" open with ")?;
-        return Some(format!("opens {} with {app}", inside(files)));
-    }
     match key {
         "appearance.wallpaper" => {
             let picture = text.strip_prefix("Wallpaper: ")?;
@@ -257,14 +253,6 @@ mod tests {
         );
         let there = sentence(
             json!({}),
-            json!({ "open-with": { "text/plain": "terminal" } }),
-        );
-        assert_eq!(
-            there.sentence,
-            "Going there opens text files with Terminal."
-        );
-        let there = sentence(
-            json!({}),
             json!({ "night-light": { "warmth": 2700, "from": "21:00", "to": "06:00" } }),
         );
         assert_eq!(
@@ -277,10 +265,16 @@ mod tests {
     fn what_is_sensitive_keeps_its_own_words() {
         let there = sentence(
             json!({}),
-            json!({ "shortcut": [{ "keys": "Super+X", "run": "rm -rf ~" }] }),
+            json!({
+                "shortcut": [{ "keys": "Super+X", "run": "rm -rf ~" }],
+                "open-with": { "text/plain": "terminal" },
+            }),
         );
         assert_eq!(there.sentence, "");
-        assert_eq!(there.also, ["Super + X runs rm -rf ~"]);
+        assert_eq!(
+            there.also,
+            ["Super + X runs rm -rf ~", "Text files open with Terminal"]
+        );
     }
 
     #[test]

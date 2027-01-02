@@ -287,6 +287,12 @@ async fn a_computer_that_does_it_alone_stops_only_for_questions_and_restarts() {
         told.await
     };
     two.there("Krita and Steam", "\"firefox\"", "\"krita\", \"steam\"");
+    // It is sensitive, so Get changes lists it first. That is no reason to wait.
+    two.there(
+        "Another editor",
+        "[software]",
+        "[open-with]\n\"text/plain\" = \"kate\"\n\n[software]",
+    );
     let mut listener = two.computer.listen().await;
     wake().await.unwrap();
     let end = loop {
@@ -299,6 +305,7 @@ async fn a_computer_that_does_it_alone_stops_only_for_questions_and_restarts() {
     };
     assert_eq!(end.state, JobState::Done, "{end:?}");
     assert_eq!(helper.calls(), ["prepare", "switch now"]);
+    assert_eq!(two.computer.setup().await.open_with["text/plain"], "kate");
     assert!(
         two.computer
             .setup()
