@@ -1,6 +1,8 @@
 //! The trusted catalog supplies the app ID, path and digest together.
 mod xdg;
 pub use xdg::Xdg;
+mod display;
+pub use display::Display;
 
 use super::{group::Group, protected, refused};
 use doma_limits::{
@@ -158,7 +160,7 @@ pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, 
     }
 }
 
-fn calls() -> io::Result<ChildCalls> {
+fn calls(wayland: Option<i32>) -> io::Result<ChildCalls> {
     // No cross-process access, namespace changes, group changes, io_uring
     // or connections to desktop services.
     let mut calls = [
@@ -206,7 +208,27 @@ fn calls() -> io::Result<ChildCalls> {
         With(libc::SYS_socket, 0, libc::AF_INET as u32),
         With(libc::SYS_socket, 0, libc::AF_INET6 as u32),
     ]);
+    if let Some(fd) = wayland {
+        calls.extend([
+            Any(libc::SYS_ppoll),
+            With(libc::SYS_sendmsg, 0, fd as u32),
+            With(libc::SYS_recvmsg, 0, fd as u32),
+        ]);
+    }
     ChildCalls::prepare(&calls)
+}
+
+// An AF_UNIX datagram pair can be reconnected or used with sendto to
+// reach unrelated services. A sequenced packet pair keeps a fixed peer.
+fn channel() -> io::Result<(UnixDatagram, OwnedFd)> {
+    use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+    let (server, child) = socketpair(
+        AddressFamily::UNIX,
+        SocketType::SEQPACKET,
+        SocketFlags::CLOEXEC,
+        None,
+    )?;
+    Ok((server.into(), child))
 }
 
 /// Only after installing the group's file, execution and network policies.
@@ -219,11 +241,13 @@ pub fn start(
     home: &Path,
     args: &[OsString],
     profile: Option<Xdg<'_>>,
+    display: Option<&Display>,
 ) -> io::Result<(OwnedFd, UnixDatagram)> {
     let uid = group.owner();
     let file = image.for_app(&group.identity().app)?;
     let directory = File::open(home)?;
     if gid == 0
+        || display.is_some_and(|display| display.owner != uid)
         || gid == u32::MAX
         || uid == 0
         || uid == u32::MAX
@@ -234,7 +258,7 @@ pub fn start(
         return Err(refused());
     }
     let null = File::options().read(true).write(true).open("/dev/null")?;
-    let (server, child) = UnixDatagram::pair()?;
+    let (server, mut child) = channel()?;
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
         .map(|s| CString::new(s.as_encoded_bytes()))
@@ -249,9 +273,14 @@ pub fn start(
     let source = profile.as_ref().map(Xdg::source);
     let home = CString::new([b"HOME=".as_slice(), home.as_os_str().as_encoded_bytes()].concat())?;
     let mut env = vec![home.as_ptr(), c"LC_ALL=C".as_ptr()];
+    let wayland = display.map(|_| child.as_raw_fd());
+    let socket = wayland.map(|fd| CString::new(format!("WAYLAND_SOCKET={fd}")).unwrap());
+    if let Some(socket) = &socket {
+        env.extend([socket.as_ptr(), c"XDG_SESSION_TYPE=wayland".as_ptr()]);
+    }
     env.extend(settings.iter().map(|item| item.as_ptr()));
     env.push(std::ptr::null());
-    let calls = calls()?;
+    let calls = calls(wayland)?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
@@ -280,6 +309,7 @@ pub fn start(
                 || libc::dup2(status, 0) != 0
                 || libc::dup2(normal, 1) != 1
                 || libc::dup2(normal, 2) != 2
+                || display.is_some_and(|display| display.install(&mut child).is_err())
                 || !calls.install()
             {
                 libc::_exit(120);
@@ -302,7 +332,7 @@ mod tests {
 
     #[test]
     fn child_filter_cannot_signal_the_launcher_or_change_groups() {
-        let prepared = calls().unwrap();
+        let prepared = calls(None).unwrap();
         std::thread::spawn(move || {
             assert!(prepared.install());
             // SAFETY: signal zero sends nothing. The group call uses

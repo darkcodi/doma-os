@@ -160,7 +160,15 @@ impl Broker {
                 )?;
             }
         }
-        let (exit, line) = launch::start(&self.group, image, gid, &self.home, args, xdg)?;
+        let (exit, line) = launch::start(
+            &self.group,
+            image,
+            gid,
+            &self.home,
+            args,
+            xdg,
+            live.display.as_ref(),
+        )?;
         line.set_nonblocking(true)?;
         Ok((exit, UnixDatagram::from_std(line)?))
     }

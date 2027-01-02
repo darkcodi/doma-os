@@ -1,6 +1,7 @@
 //! A trusted launcher experiment, never selected by a session or an app.
 //! See docs/PERMISSIONS_WITHOUT_ROOMS.md. Use on the network broker's LocalSet.
 
+mod desktop;
 mod launch;
 #[cfg(feature = "downloaded-proof")]
 mod package;
@@ -8,7 +9,7 @@ mod package;
 pub use package::read_package;
 
 use crate::gate::{Held, RoomGate};
-use crate::{builds, sound, wayland};
+use crate::{builds, sound};
 use anyhow::{Result, bail, ensure};
 use doma_bus::PermissionsProxy;
 use doma_launch_proof::{Identity, group::Group, picker};
@@ -42,6 +43,7 @@ pub struct Live {
     answers: Arc<RoomGate>,
     gate: Arc<dyn Gate>,
     network: Rc<Network>,
+    display: Option<doma_launch_proof::launch::Display>,
     refresh_requested: Notify,
 }
 
@@ -88,6 +90,7 @@ impl Live {
             answers,
             gate,
             network,
+            display: None,
             refresh_requested: Notify::new(),
         })
     }
@@ -128,6 +131,7 @@ impl Live {
         let now = self.answers.answers();
         let mut before = now.borrow().clone();
         self.refresh().await?;
+        let work = self.with_clipboard(work);
         tokio::pin!(work);
         loop {
             {
@@ -157,7 +161,6 @@ impl Live {
     /// All listeners and programs come from the trusted side of the launch.
     pub async fn desktop(
         &self,
-        desktop: PathBuf,
         pipewire: PathBuf,
         capture: Listener,
         cargo: UnixListener,
@@ -180,8 +183,8 @@ impl Live {
             now,
         )
         .await?;
-        wayland::managed_clipboard(desktop, &self.who, self.gate.clone()).await;
-        bail!("The clipboard broker stopped.")
+        // The clipboard guard runs inside watch for either launch path.
+        std::future::pending().await
     }
 }
 

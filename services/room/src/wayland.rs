@@ -8,6 +8,7 @@ use crate::{Extras, Room};
 use anyhow::{Context, Result, bail};
 use doma_desktop::{Client, ClientEvent, Refusal, ToCompositor, ToProgram, code};
 use doma_permissions::{Gate, Request, Verdict};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use std::{
     io::{BufRead, BufReader},
     os::fd::{AsFd, AsRawFd},
@@ -16,7 +17,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::{io::unix::AsyncFd, sync::mpsc, task::JoinHandle};
+use tokio::{io::unix::AsyncFd, task::JoinHandle};
 
 /// The name of the socket in the app's `XDG_RUNTIME_DIR`.
 const SOCKET: &str = "wayland-0";
@@ -131,12 +132,15 @@ pub(crate) fn keep_open(command: &mut Command, number: i32) -> &mut Command {
 
 /// The root launcher calls this with the Gate of exactly this verified
 /// group. A desktop connection from the app itself cannot register it.
-pub async fn managed_clipboard(
-    desktop: PathBuf,
+#[cfg(feature = "managed-proof")]
+pub(crate) async fn managed_clipboard(
+    stream: std::os::unix::net::UnixStream,
     who: &doma_launch_proof::Identity,
     gate: Arc<dyn Gate>,
-) {
-    answer_for_the_clipboard(desktop, who.clipboard(), gate).await
+    ready: tokio::sync::oneshot::Sender<()>,
+) -> Result<()> {
+    let client = Client::new(stream, "room", env!("CARGO_PKG_VERSION"))?;
+    answer(client, &who.clipboard(), &gate, Some(ready)).await
 }
 
 /// Answers the compositor for as long as the room is there. After a desktop comes the next one.
@@ -159,13 +163,26 @@ async fn answer_for_the_clipboard(desktop: PathBuf, app: String, gate: Arc<dyn G
 
 /// Returns once this desktop has gone.
 async fn serve(desktop: &Path, app: &str, gate: &Arc<dyn Gate>) -> Result<()> {
-    let mut client = Client::connect_to(desktop, "room", env!("CARGO_PKG_VERSION"))?;
+    let client = Client::connect_to(desktop, "room", env!("CARGO_PKG_VERSION"))?;
+    answer(client, app, gate, None).await
+}
+
+async fn answer(
+    mut client: Client,
+    app: &str,
+    gate: &Arc<dyn Gate>,
+    ready: Option<tokio::sync::oneshot::Sender<()>>,
+) -> Result<()> {
     client.send(&ToCompositor::GuardClipboard { app: app.into() });
+    // A reply on this same connection means GuardClipboard was processed.
+    let mut barrier =
+        ready.map(|ready| (client.ask(|request| ToCompositor::Front { request }), ready));
     // The client itself says when something is there, so this only has to wake up.
     let wakes = client.as_fd().try_clone_to_owned()?;
     // SAFETY: the descriptor belongs to the `AsyncFd` alone, and stays open for as long as that exists.
     let wakes = unsafe { AsyncFd::register(wakes) }?;
-    let (decided, mut answers) = mpsc::unbounded_channel::<(u64, bool)>();
+    // Losing this connection cancels even questions still awaiting the owner.
+    let mut answers = FuturesUnordered::new();
     loop {
         tokio::select! {
             ready = wakes.readable() => {
@@ -173,12 +190,15 @@ async fn serve(desktop: &Path, app: &str, gate: &Arc<dyn Gate>) -> Result<()> {
                 ready?.clear_ready();
                 for event in client.dispatch() {
                     match event {
+                        ClientEvent::Line(ToProgram::Done(done))
+                            if barrier.as_ref().is_some_and(|(id, _)| *id == done.request) => {
+                            if !done.ok {
+                                bail!("The desktop did not answer.");
+                            }
+                            let _ = barrier.take().unwrap().1.send(());
+                        }
                         ClientEvent::Line(ToProgram::WantsClipboard { request, by_hand }) => {
-                            let (gate, decided) = (gate.clone(), decided.clone());
-                            tokio::spawn(async move {
-                                let yes = may_read(&*gate, by_hand).await;
-                                let _ = decided.send((request, yes));
-                            });
+                            answers.push(async move { (request, may_read(&**gate, by_hand).await) });
                         }
                         ClientEvent::Line(line) => {
                             if let Some(request) = line.request() {
@@ -190,7 +210,7 @@ async fn serve(desktop: &Path, app: &str, gate: &Arc<dyn Gate>) -> Result<()> {
                     }
                 }
             }
-            Some((request, yes)) = answers.recv() => {
+            Some((request, yes)) = answers.next(), if !answers.is_empty() => {
                 let no = Refusal::new(code::DENIED, "The app may not read the clipboard.");
                 client.answer(request, yes.then_some(()).ok_or(no));
             }
@@ -213,7 +233,7 @@ mod tests {
     use doma_desktop::{Server, ServerEvent};
     use doma_permissions::Asking;
     use std::os::unix::net::UnixListener;
-    use tokio::sync::Mutex;
+    use tokio::sync::{Mutex, mpsc};
 
     /// The owner takes a while to answer.
     struct Owner(Arc<Mutex<mpsc::UnboundedReceiver<Verdict>>>);
@@ -227,6 +247,61 @@ mod tests {
             let owner = self.0.clone();
             Box::pin(async move { owner.lock().await.recv().await.unwrap() })
         }
+    }
+
+    #[cfg(feature = "managed-proof")]
+    #[tokio::test]
+    async fn a_managed_guard_registers_before_launch_and_ends_with_the_desktop() -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let who = doma_launch_proof::Identity {
+                app: "one".into(),
+                group: 41,
+            };
+            let (stream, other) = std::os::unix::net::UnixStream::pair()?;
+            let mut server = Server::new()?;
+            let id = server.add(other)?;
+            // SAFETY: the duplicate lives for the entire registration.
+            let wakes = unsafe { AsyncFd::register(server.as_fd().try_clone_to_owned()?) }?;
+            let (says, hears) = mpsc::unbounded_channel();
+            let gate = Arc::new(Owner(Arc::new(Mutex::new(hears))));
+            let (ready, mut registered) = tokio::sync::oneshot::channel();
+            let service = managed_clipboard(stream, &who, gate, ready);
+            let desktop = async {
+                let mut guarded = false;
+                let mut asked = None;
+                loop {
+                    wakes.readable().await?.clear_ready();
+                    for event in server.dispatch() {
+                        match event {
+                            ServerEvent::Line(_, ToCompositor::GuardClipboard { app }) => {
+                                assert_eq!(app, who.clipboard());
+                                guarded = true;
+                            }
+                            ServerEvent::Line(_, ToCompositor::Front { request }) => {
+                                assert!(guarded && registered.try_recv().is_err());
+                                server.answer(id, request, Ok(()));
+                                (&mut registered).await?;
+                                asked = Some(server.ask(id, |request| ToProgram::WantsClipboard {
+                                    request,
+                                    by_hand: true,
+                                }));
+                                says.send(Verdict::Yes)?;
+                            }
+                            ServerEvent::Line(_, ToCompositor::Done(done)) => {
+                                assert_eq!(Some(done.request), asked);
+                                assert!(done.ok);
+                                drop(server);
+                                return Ok::<_, anyhow::Error>(());
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            };
+            tokio::try_join!(service, desktop)?;
+            Ok::<_, anyhow::Error>(())
+        })
+        .await?
     }
 
     #[tokio::test]

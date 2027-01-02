@@ -4,6 +4,40 @@ The [desktop checks](PERMISSIONS_WITHOUT_ROOMS.md) are **open**. No normal
 session starts this experiment. Keep the app in its room until all the
 following checks work together on a disposable desktop.
 
+## Direct Wayland
+
+The trusted launcher can now call
+[`Live::with_display`](../services/room/src/managed/desktop.rs) before
+`run` or `run_pair`. The trusted session must supply the compositor's
+pidfd, the session manager's pidfd if it created the listeners, and
+`O_PATH` handles pinned at bind time for `wayland-direct` and
+`desktop.sock`. Neither the app nor its environment supplies a path.
+The [launcher](../crates/launch-proof/src/launch/display.rs) checks the
+installed programs and owner. It checks both connections against the
+live listener creator, which can differ from the process accepting them.
+
+The launcher registers the clipboard guard with that launch's Gate and
+waits for a reply on the same control connection before starting work.
+Losing the control connection, compositor or listener creator ends the
+supervised run. Only the child connects to Wayland, after entering the
+protected group and dropping root. The app receives `WAYLAND_SOCKET`.
+It can use `sendmsg` and `recvmsg` on that descriptor number and cannot
+create a Unix socket. The worker's status channel uses sequenced packets
+so it cannot send datagrams to other services.
+
+Named tests exercised a replaced socket path, a wrong listener, a dead
+compositor, the worker's messages on standard input and the clipboard
+guard on a private connection. The ignored test
+`launch::display::tests::a_wayland_sync_reaches_the_private_compositor_under_the_child_filter`
+also passed with the [returned test program](TESTING.md#remote-rust-builds).
+It uses Doma's installed compositor headlessly, private listeners created
+by the test in place of the session manager and a real Wayland client
+under the syscall filter. This checks a sync reply only. The test does
+not start a privileged group or exercise the kernel's file rules.
+Those rules still refuse incoming descriptors, including keyboard maps
+and clipboard pipes. A full graphical app and clipboard transfer remain
+untested.
+
 ## What the launcher has to provide
 
 Use the [protected group and registration](PROOF_IDENTITY.md) before
@@ -16,10 +50,8 @@ The portal rejects missing handles while the managed hierarchy exists.
 - Give the app the direct Wayland app socket. The compositor checks the
   connecting process by pidfd, rejects the private desktop socket and
   applies the existing paste rules. The app proxy refuses managed clients
-  because it forwards only a numeric PID. The root launcher runs
-  [`managed_clipboard`](../services/room/src/wayland.rs) with the desktop
-  socket, verified identity and that launch's Gate. End the task with
-  the last member of the group.
+  because it forwards only a numeric PID. Keep the supervised run alive
+  until the last member of the group exits.
 - Bind [`picker::socket(group)`](../crates/launch-proof/src/picker.rs) as
   root under the protected registration directory. Allow the session user
   to connect. For each connection call `picker::serve` with the trusted
