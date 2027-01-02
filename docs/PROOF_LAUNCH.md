@@ -91,6 +91,19 @@ Only a matching, decided answer with a run ID can create a group.
 **Empty folder** answer still needs a room. The same client connection
 stays with the live answers. No installed session selects this path.
 
+For a direct ELF with known XDG support,
+[`run_installed`](../services/room/src/managed/start/session.rs) takes the
+desktop ID and requires the trusted session to check the exact pinned file
+and its installation history. There is no default list of eligible apps.
+The session supplies Home, the group ID of the user, a verified display and
+the installed portal's process handle. Only [the installed network
+queue](PROOF_NET.md#successive-launches-on-one-queue) supplies the routes.
+The app gets no extra arguments or tools. The broker supervises the group
+until its last member leaves and returns the original child's exit status.
+Cancel and revocation have separate results. Errors never select another
+launch path. A picker still reading a request loses access to the policy
+when the group ends.
+
 In the combined guest the two main workers use the same startup code
 after the fixture verifies its fixed image. The guest makes a hard link
 to its driver named `doma-room`. It runs the real permission service in
@@ -102,6 +115,8 @@ neither the installed launcher binary nor the installed services.
 
 ```sh
 tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
+  managed::an_unfinished_picker_cannot_keep_or_change_the_retired_policy \
+  managed::start::tests::earlier_or_broken_records_stop_the_open_before_start_on_the_same_connection \
   managed::start::tests::only_an_explicit_answer_for_the_verified_app_can_start \
   managed::start::tests::replacing_the_service_during_or_after_start_loses_the_run
 ```

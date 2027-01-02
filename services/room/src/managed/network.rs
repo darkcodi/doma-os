@@ -22,6 +22,10 @@ pub struct Installed {
     ancestor: u64,
 }
 
+/// Only the queue inside Installed::during can admit installed apps.
+#[derive(Clone, Copy)]
+pub struct SessionRoutes<'a>(pub(super) &'a Routes);
+
 /// Run once as root, before any launcher can create a group. Failure stops
 /// startup. Never replace a live ancestor, append rules or flush other tables.
 pub fn install() -> Result<Installed> {
@@ -100,10 +104,16 @@ fn command(nft: &File) -> Command {
 impl Installed {
     /// On the launcher's LocalSet, run supervised launches with one queue.
     /// Bind failures, including a busy local DNS port, prevent all launches.
-    pub async fn during<T>(&self, work: impl AsyncFnOnce(&Routes) -> Result<T>) -> Result<T> {
+    pub async fn during<T>(
+        &self,
+        work: impl AsyncFnOnce(SessionRoutes<'_>) -> Result<T>,
+    ) -> Result<T> {
         ensure!(fs::metadata(NET)?.ino() == self.namespace);
         ensure!(protected(Path::new(GROUPS))?.ino() == self.ancestor);
-        Queue::bind(QUEUE).await?.during(lookup, work).await
+        Queue::bind(QUEUE)
+            .await?
+            .during(lookup, async |routes| work(SessionRoutes(routes)).await)
+            .await
     }
 }
 

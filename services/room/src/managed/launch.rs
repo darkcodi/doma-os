@@ -22,6 +22,7 @@ mod remembered;
 pub struct FirstXdg<'a> {
     image: &'a Verified,
     client: zbus::Connection,
+    service: zbus::names::OwnedUniqueName,
 }
 
 impl<'a> FirstXdg<'a> {
@@ -31,14 +32,20 @@ impl<'a> FirstXdg<'a> {
         image: &'a Verified,
     ) -> Result<Self> {
         image.for_app(app)?;
-        // App alone returns defaults for both a new app and a saved record
-        // with no choices. Apps includes old, imported and legacy records.
-        let known: Vec<doma_permissions::App> =
-            serde_json::from_str(&tokio::time::timeout(super::LIMIT, service.apps()).await??)?;
-        ensure!(!known.iter().any(|old| old.app == app));
+        let destination = service
+            .inner()
+            .destination()
+            .as_str()
+            .to_owned()
+            .try_into()?;
+        no_record(service, app).await?;
         let client = service.inner().connection().clone();
         ensure!(client.unique_name().is_some());
-        Ok(Self { image, client })
+        Ok(Self {
+            image,
+            client,
+            service: destination,
+        })
     }
 
     pub async fn launch(
@@ -53,11 +60,25 @@ impl<'a> FirstXdg<'a> {
         ensure!(
             client.server_guid() == self.client.server_guid()
                 && client.unique_name() == self.client.unique_name()
+                && live.service.inner().destination().as_str() == self.service.as_str()
         );
         broker
             .start(live, self.image, gid, args, tools, Home::NewXdg)
             .await
     }
+}
+
+// App alone returns defaults for both a new app and a saved record with
+// no choices. Apps includes old, imported and legacy records.
+pub(super) async fn no_record(service: &doma_bus::PermissionsProxy<'_>, app: &str) -> Result<()> {
+    let known: Vec<doma_permissions::App> =
+        serde_json::from_str(&tokio::time::timeout(super::LIMIT, service.apps()).await??)?;
+    ensure!(
+        known
+            .iter()
+            .all(|old| doma_permissions::is_app(&old.app) && old.app != app)
+    );
+    Ok(())
 }
 
 enum Home<'a> {

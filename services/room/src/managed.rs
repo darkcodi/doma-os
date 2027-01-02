@@ -3,11 +3,12 @@
 
 mod capture;
 mod desktop;
+pub use desktop::SessionDisplay;
 mod exit;
 mod launch;
 pub use launch::FirstXdg;
 mod start;
-pub use start::{Launcher, Opening};
+pub use start::{Launcher, Opening, Outcome, Session, XdgProfile};
 #[cfg(feature = "downloaded-proof")]
 mod package;
 #[cfg(feature = "downloaded-proof")]

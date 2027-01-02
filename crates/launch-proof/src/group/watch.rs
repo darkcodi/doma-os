@@ -191,17 +191,29 @@ fn wait(fd: &impl AsFd, flags: PollFlags, deadline: Instant) -> io::Result<()> {
     }
 }
 
+impl super::Group {
+    /// After closing admission and issuing cgroup.kill, retain the pinned
+    /// policies until the last exiting child has actually left the group.
+    pub fn wait_until_empty(&self) -> io::Result<()> {
+        wait_until_empty(self.events()?)
+    }
+}
+
+fn wait_until_empty(events: Events) -> io::Result<()> {
+    let deadline = Instant::now() + LIMIT;
+    while !events.empty()? {
+        wait(&events, PollFlags::PRI, deadline)?;
+    }
+    Ok(())
+}
+
 fn finish(kill: BorrowedFd<'_>, record: BorrowedFd<'_>, launcher: Pid) -> io::Result<()> {
     // Only this descriptor can terminate anything, even if a name has gone.
     if rustix::io::write(kill, b"1")? != 1 {
         return Err(refused());
     }
     let (folder, registration) = paths(kill, record, launcher)?;
-    let events = Events::open(&folder)?;
-    let deadline = Instant::now() + LIMIT;
-    while !events.empty()? {
-        wait(&events, PollFlags::PRI, deadline)?;
-    }
+    wait_until_empty(Events::open(&folder)?)?;
     paths(kill, record, launcher)?;
     fs::remove_dir(folder)?;
     fs::remove_file(registration)

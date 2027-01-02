@@ -1,6 +1,6 @@
 //! Start on the trusted session bus, before creating a group. The connection
 //! belongs to this launch alone. Closing it ends the permission service's run.
-use super::{Broker, Group, LIMIT, Live, PermissionsProxy, Source, Started, check};
+use super::{Broker, FirstXdg, Group, LIMIT, Live, PermissionsProxy, Source, Started, check};
 use anyhow::{Context, Result, bail, ensure};
 use doma_bus::PERMISSIONS;
 use doma_launch_proof::{launch::Verified, registered_peer};
@@ -13,6 +13,9 @@ use std::{
 };
 use tokio::{io::unix::AsyncFd, sync::Mutex, time::timeout};
 use zbus::{Connection, fdo::DBusProxy, names::OwnedUniqueName, proxy::CacheProperties};
+
+mod session;
+pub use session::{Outcome, Session, XdgProfile};
 
 pub struct Launcher {
     bus: Connection,
@@ -31,6 +34,14 @@ pub struct Opening {
 enum Service {
     Installed,
     Fixture,
+}
+
+struct Admitted<'a> {
+    group: Group,
+    live: Live,
+    run: String,
+    image: &'a Verified,
+    first: Option<FirstXdg<'a>>,
 }
 
 // Keep the subscription across the gap between Start and supervision.
@@ -74,31 +85,70 @@ impl Launcher {
     /// The private guest runs the real service inside its test driver. Only
     /// its fixed verified worker can use that fixture in place of the guard.
     pub async fn open_guest(self, digest: &str) -> Result<Option<Opening>> {
+        let app = format!("proof.{digest}");
+        let image = Self::guest_image(&app, digest)?;
+        self.open(&app, image, Service::Fixture).await
+    }
+
+    fn guest_image(app: &str, digest: &str) -> Result<Verified> {
         ensure!(
             rustix::process::geteuid().is_root()
                 && std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
                 && std::env::current_exe()? == Path::new("/opt/proof/doma-room")
         );
-        let app = format!("proof.{digest}");
-        let image = Verified::open(&app, Path::new("/opt/proof/managed"), digest)?;
-        self.open(&app, image, Service::Fixture).await
+        Ok(Verified::open(
+            app,
+            Path::new("/opt/proof/managed"),
+            digest,
+        )?)
     }
 
     async fn open(self, app: &str, image: Verified, service: Service) -> Result<Option<Opening>> {
+        let Some(Admitted {
+            group, live, run, ..
+        }) = self.admit(app, &image, service, false).await?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Opening {
+            group,
+            live,
+            image,
+            run,
+        }))
+    }
+
+    async fn admit<'a>(
+        self,
+        app: &str,
+        image: &'a Verified,
+        service: Service,
+        first: bool,
+    ) -> Result<Option<Admitted<'a>>> {
         ensure!(self.owner != 0 && self.owner != u32::MAX);
-        let request = request(app, &image)?;
-        let Some((start, proxy, origin)) = self.ask(&request, service).await? else {
+        let request = request(app, image)?;
+        let Some((start, proxy, origin, first)) = self
+            .ask(&request, service, async |proxy| {
+                if first {
+                    Ok(Some(FirstXdg::before_start(proxy, app, image).await?))
+                } else {
+                    Ok(None)
+                }
+            })
+            .await?
+        else {
             return Ok(None);
         };
         let run = start.run.clone();
         let group = Group::create(self.slot, &start.app, self.owner)?;
         let mut live = Live::new(group.identity(), proxy, start)?;
         live.origin = Some(origin);
-        Ok(Some(Opening {
+        Ok(Some(Admitted {
             group,
             live,
-            image,
             run,
+            image,
+            first,
         }))
     }
 
@@ -153,24 +203,28 @@ impl Launcher {
         ))
     }
 
-    async fn ask(
+    async fn ask<T>(
         &self,
         request: &Start,
         service: Service,
-    ) -> Result<Option<(Started, PermissionsProxy<'static>, Origin)>> {
+        before_start: impl AsyncFnOnce(&PermissionsProxy<'static>) -> Result<T>,
+    ) -> Result<Option<(Started, PermissionsProxy<'static>, Origin, T)>> {
         let (proxy, origin) = timeout(LIMIT, self.pin(service)).await??;
-        let reply = tokio::select! {
+        let (reply, first) = tokio::select! {
             biased;
             _ = origin.lost() => bail!("The permission service changed."),
             result = async {
+                // Start itself writes a record. Check on the authenticated
+                // connection before asking, even for an undecided app.
+                let first = before_start(&proxy).await?;
                 // The first-start window waits for a person. Only bus checks
                 // have a short deadline, just as during the supervised run.
                 let answer = proxy.start(&serde_json::to_string(request)?).await?;
                 timeout(LIMIT, self.current()).await??;
-                accepted(&request.app, &answer)
+                Ok::<_, anyhow::Error>((accepted(&request.app, &answer)?, first))
             } => result?,
         };
-        Ok(reply.map(|start| (start, proxy, origin)))
+        Ok(reply.map(|start| (start, proxy, origin, first)))
     }
 }
 
@@ -307,10 +361,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn replacing_the_service_during_or_after_start_loses_the_run() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let config = root.path().join("bus.conf");
+    fn bus(root: &Path) -> Result<ends::Bus> {
+        let config = root.join("bus.conf");
         fs::write(
             &config,
             format!(
@@ -318,10 +370,85 @@ mod tests {
             <type>session</type><listen>unix:path={}/bus</listen><auth>EXTERNAL</auth>
             <policy context="default"><allow send_destination="*" eavesdrop="true"/>
             <allow eavesdrop="true"/><allow own="*"/></policy></busconfig>"#,
-                root.path().display()
+                root.display()
             ),
         )?;
-        let bus = ends::Bus::start(&config, |_| {});
+        Ok(ends::Bus::start(&config, |_| {}))
+    }
+
+    struct Records {
+        answers: std::collections::VecDeque<&'static str>,
+        calls: mpsc::UnboundedSender<(&'static str, String)>,
+    }
+
+    #[zbus::interface(name = "os.doma.Permissions1")]
+    impl Records {
+        fn apps(&mut self, #[zbus(header)] header: zbus::message::Header<'_>) -> String {
+            self.calls
+                .send(("Apps", header.sender().unwrap().to_string()))
+                .unwrap();
+            self.answers.pop_front().unwrap().into()
+        }
+
+        fn start(
+            &self,
+            #[zbus(header)] header: zbus::message::Header<'_>,
+            _request: String,
+        ) -> String {
+            self.calls
+                .send(("Start", header.sender().unwrap().to_string()))
+                .unwrap();
+            serde_json::to_string(&reply()).unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn earlier_or_broken_records_stop_the_open_before_start_on_the_same_connection()
+    -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let bus = bus(root.path())?;
+        let connect = || zbus::connection::Builder::address(bus.address.as_str()).build();
+        let server = connect().await?;
+        let (calls, mut log) = mpsc::unbounded_channel();
+        let answers = [
+            r#"[{"app":"other"}]"#,
+            r#"[{"app":"one"}]"#,
+            "[{}]",
+            "broken",
+        ]
+        .into();
+        server
+            .object_server()
+            .at(PERMISSIONS.path, Records { answers, calls })
+            .await?;
+        server.request_name(PERMISSIONS.bus).await?;
+        let client = connect().await?;
+        let caller = client.unique_name().unwrap().to_string();
+        let launcher = Launcher::new(client, server.unique_name().unwrap().to_owned(), 65534, 1);
+        let wanted = Start {
+            app: "one".into(),
+            ..Start::default()
+        };
+        let attempt = || {
+            launcher.ask(&wanted, Service::Fixture, async |proxy| {
+                crate::managed::launch::no_record(proxy, &wanted.app).await
+            })
+        };
+        ensure!(attempt().await?.is_some());
+        for method in ["Apps", "Start"] {
+            ensure!(log.try_recv()? == (method, caller.clone()));
+        }
+        for _ in 0..3 {
+            ensure!(attempt().await.is_err());
+            ensure!(log.try_recv()? == ("Apps", caller.clone()) && log.is_empty());
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn replacing_the_service_during_or_after_start_loses_the_run() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let bus = bus(root.path())?;
         let connect = || zbus::connection::Builder::address(bus.address.as_str()).build();
         let (send, mut calls) = mpsc::channel(1);
         let server = connect().await?;
@@ -353,7 +480,7 @@ mod tests {
             Ok(())
         };
         for during in [true, false] {
-            let attempt = launcher.ask(&wanted, Service::Fixture);
+            let attempt = launcher.ask(&wanted, Service::Fixture, async |_| Ok(()));
             let respond = async {
                 let (request, send) = calls.recv().await.context("No Start")?;
                 ensure!(serde_json::from_str::<Start>(&request)? == wanted);
@@ -370,7 +497,7 @@ mod tests {
                 next.release_name(PERMISSIONS.bus).await?;
                 server.request_name(PERMISSIONS.bus).await?;
             } else {
-                let (started, proxy, origin) = result?.context("No run")?;
+                let (started, proxy, origin, _) = result?.context("No run")?;
                 ensure!(
                     started == reply()
                         && proxy.inner().connection().unique_name() == client.unique_name()
