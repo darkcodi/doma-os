@@ -61,7 +61,7 @@ pub(crate) fn programs(these: &[PathBuf]) -> Result<(), RulesetError> {
 }
 
 /// What the kernel starts to start this program: `PT_INTERP` of an ELF file for 64 bits.
-fn loader(program: &Path) -> io::Result<Option<PathBuf>> {
+pub fn loader(program: &Path) -> io::Result<Option<PathBuf>> {
     let file = File::open(program)?;
     let mut head = [0; 64];
     file.read_exact_at(&mut head, 0)?;

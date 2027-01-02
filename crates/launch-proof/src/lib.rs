@@ -80,7 +80,11 @@ pub fn protected(path: &Path) -> io::Result<fs::Metadata> {
     for piece in path.components() {
         here.push(piece);
         metadata = fs::symlink_metadata(&here)?;
-        if metadata.uid() != 0 || metadata.is_symlink() || metadata.mode() & 0o022 != 0 {
+        if metadata.uid() != 0
+            || metadata.is_symlink()
+            || metadata.mode() & 0o022 != 0
+                && !(here == Path::new("/nix/store") && metadata.mode() & 0o1000 != 0)
+        {
             return Err(refused());
         }
     }

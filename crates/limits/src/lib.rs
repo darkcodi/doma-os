@@ -14,7 +14,7 @@ mod folders;
 
 pub use apps::{Limits, give_up, of};
 pub use calls::{Call, only};
-pub use folders::folders;
+pub use folders::{folders, loader};
 
 use rustix::process::{Resource, Rlimit};
 use std::io;
