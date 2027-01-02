@@ -218,6 +218,17 @@ only a sandbox check and exit. The identity guest checks the original
 process. It has not verified the syscall filter, BPF file restrictions or
 group membership inside such a child.
 
+Before allowing that call, a guest would have to match the child's
+kernel pidfd, app and owner to the same protected group from the launcher's
+namespace. A user or group ID without a mapping in the child must never
+be used to identify the owner. Capabilities inside the new namespace
+must grant no authority over the launcher's files, credentials or
+namespaces. The child would have to fail the same forbidden opens and
+syscalls, including attempts to change ID maps, join another namespace,
+reach unrelated services or move to another group. Revocation must stop
+the whole group, even if the original process has exited. None of these
+checks has run inside a nested user namespace.
+
 The next identity check passed in 40.563 seconds. The signed process
 created two packet pairs, one before the denied `clone` and one after.
 The last denial before `SIGTRAP` was `setsockopt` with `EPERM` (x86-64
