@@ -31,6 +31,7 @@ pub(crate) struct Open {
 
 pub(crate) struct Waiting {
     pub run: Option<String>,
+    process: Arc<crate::caller::Process>,
     answer: oneshot::Sender<Verdict>,
     deadline: Option<Instant>,
 }
@@ -40,7 +41,7 @@ impl Open {
     /// Never let a fresh request revive a window whose last caller expired.
     fn active(&mut self, now: Instant) -> bool {
         self.waiting
-            .retain(|wait| wait.deadline.is_none_or(|end| end > now));
+            .retain(|wait| wait.deadline.is_none_or(|end| end > now) && wait.process.live());
         let stays = now < self.until && !self.waiting.is_empty();
         if !stays {
             self.over.notify_one();
@@ -104,6 +105,7 @@ impl Service {
             let (answer, answered) = oneshot::channel();
             let waits = Waiting {
                 run: whose.run.clone(),
+                process: Arc::clone(&whose.process),
                 answer,
                 deadline,
             };

@@ -47,6 +47,37 @@ fn once(allow: bool) -> Answer {
 }
 
 #[tokio::test]
+async fn a_saved_run_needs_the_same_room_and_process_after_a_restart() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let mut computer = Computer::started().await;
+    computer.knows("krita").await;
+    let room = computer.room().await;
+    let wrong_pid = room.run("krita").await.run;
+    let stranger = room.run("krita").await.run;
+    computer.kill();
+
+    let path = computer.path("run/doma/permission-runs.json");
+    let mut saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let runs = &mut saved["runs"];
+    assert_eq!(runs[&wrong_pid]["pid"], room.pid);
+    runs[&wrong_pid]["pid"] = json!(std::process::id());
+    runs[&stranger]["sender"] = json!(computer.connection.unique_name().unwrap().as_str());
+    runs[&stranger]["pid"] = json!(std::process::id());
+    fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    computer.start(&[]).await;
+    assert_eq!(
+        room.call("Used", &[&wrong_pid, "[]"]).await.unwrap_err(),
+        "os.doma.Error.Denied"
+    );
+    let reply = computer.proxy().await.used(&stranger, "[]").await;
+    assert!(
+        matches!(reply, Err(zbus::Error::MethodError(name, ..)) if name == "os.doma.Error.Denied")
+    );
+}
+
+#[tokio::test]
 async fn a_yes_counts_only_for_the_link_that_was_shown() {
     let computer = Computer::started().await;
     let mut owner = Owner::at(&computer).await;

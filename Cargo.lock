@@ -2695,6 +2695,7 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-desktop",
+ "doma-launch-proof",
  "doma-log",
  "doma-permissions",
  "doma-who",

@@ -1,5 +1,6 @@
 //! Runs of apps, first starts, and changes. The questions are in `line.rs`.
 
+use crate::caller::{self, Process, ROOM};
 use crate::line::Open;
 use crate::places::Places;
 use crate::runs::{self, Run, Runs, new_id, now};
@@ -69,6 +70,7 @@ pub struct Service {
 #[derive(Debug, Clone)]
 pub struct Whose {
     pub app: String,
+    pub(crate) process: Arc<Process>,
     /// `None`: the portal asks, and names the app.
     pub run: Option<String>,
 }
@@ -89,9 +91,13 @@ impl Service {
         let dbus = zbus::fdo::DBusProxy::new(&bus).await?;
         let bus_id = dbus.get_id().await?.to_string();
         let mut runs = runs::load(&places, &bus_id);
-        for (id, run) in std::mem::take(&mut runs) {
-            let sender = UniqueName::try_from(run.sender.clone())?;
-            if dbus.name_has_owner(sender.into()).await.unwrap_or(false) {
+        for (id, mut run) in std::mem::take(&mut runs) {
+            if let Ok(sender) = UniqueName::try_from(run.sender.clone())
+                && let Some((name, room)) = caller::program(&bus, &places, &sender).await
+                && name == ROOM
+                && run.pid == Some(room.pid)
+            {
+                run.process = Some(room);
                 runs.insert(id, run);
             }
         }
@@ -127,8 +133,10 @@ impl Service {
         state.store.arrive();
         state.store.write();
         for (id, run) in &state.runs {
-            if let Ok(sender) = OwnedUniqueName::try_from(run.sender.clone()) {
-                self.watch_run(id.clone(), sender);
+            if let Ok(sender) = OwnedUniqueName::try_from(run.sender.clone())
+                && let Some(room) = &run.process
+            {
+                self.watch_run(id.clone(), sender, Arc::clone(room));
             }
         }
         drop(state);
@@ -363,10 +371,15 @@ impl Service {
     pub async fn start(
         self: &Arc<Self>,
         sender: &UniqueName<'_>,
-        pid: Option<u32>,
+        room: Option<Arc<Process>>,
         start: Start,
     ) -> Result<Started, Error> {
         checked(&start.app)?;
+        let ended = || Error::Failed("The room has ended.".into());
+        let room = match room {
+            Some(room) => room,
+            None => Process::of(&self.bus, sender).await.ok_or_else(ended)?,
+        };
         let mut gone = std::pin::pin!(gone(&self.bus, sender.to_owned()));
         let is_decided = {
             let mut state = self.state();
@@ -386,7 +399,8 @@ impl Service {
         if !is_decided {
             let starts = tokio::select! {
                 starts = self.first_start(&start) => starts?,
-                () = &mut gone => return Err(Error::Failed("The room has ended.".into())),
+                () = &mut gone => return Err(ended()),
+                () = room.exited() => return Err(ended()),
             };
             if !starts {
                 let state = self.state();
@@ -397,6 +411,9 @@ impl Service {
                     everywhere: state.store.everywhere().clone(),
                 });
             }
+        }
+        if !room.live() {
+            return Err(ended());
         }
         let id = new_id().map_err(|error| Error::Failed(format!("No run can begin: {error}.")))?;
         let mut state = self.state();
@@ -423,14 +440,15 @@ impl Service {
             Run {
                 app: start.app.clone(),
                 sender: sender.to_string(),
-                pid,
+                pid: Some(room.pid),
+                process: Some(Arc::clone(&room)),
                 started: now(),
                 before: app.clone(),
                 told: Default::default(),
             },
         );
         runs::save(&self.places, &self.bus_id, &state.runs);
-        self.watch_run(id.clone(), sender.to_owned().into());
+        self.watch_run(id.clone(), sender.to_owned().into(), room);
         Ok(Started {
             start: true,
             run: id,
@@ -566,10 +584,13 @@ impl Service {
         }
     }
 
-    fn watch_run(self: &Arc<Self>, id: String, sender: OwnedUniqueName) {
+    fn watch_run(self: &Arc<Self>, id: String, sender: OwnedUniqueName, room: Arc<Process>) {
         let service = Arc::clone(self);
         tokio::spawn(async move {
-            gone(&service.bus, sender.into_inner()).await;
+            tokio::select! {
+                () = gone(&service.bus, sender.into_inner()) => {}
+                () = room.exited() => {}
+            }
             service.run_ended(&id);
         });
     }
@@ -604,25 +625,29 @@ impl Service {
         self.activity.send_modify(|count| *count += 1);
     }
 
-    /// For whom this caller asks. `is_portal` is only looked up if it matters.
+    /// For whom this caller asks. The portal is only looked up if it matters.
     pub async fn whose(
         &self,
         sender: &UniqueName<'_>,
         run: &str,
-        is_portal: impl Future<Output = bool>,
+        portal: impl Future<Output = Option<Arc<Process>>>,
     ) -> Result<Whose, Error> {
         if let Some(known) = self.state().runs.get(run)
             && known.sender == sender.as_str()
+            && let Some(process) = &known.process
+            && process.live()
         {
             return Ok(Whose {
                 app: known.app.clone(),
+                process: Arc::clone(process),
                 run: Some(run.into()),
             });
         }
-        if is_portal.await {
+        if let Some(process) = portal.await {
             checked(run)?;
             return Ok(Whose {
                 app: run.into(),
+                process,
                 run: None,
             });
         }

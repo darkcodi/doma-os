@@ -1,6 +1,6 @@
 //! `os.doma.Permissions1`. The types are in `crates/permissions`, as JSON.
 
-use crate::caller::{self, PORTAL, ROOM};
+use crate::caller::{self, PORTAL, Process, ROOM};
 use crate::service::{Service, Whose};
 use doma_bus::Error;
 use doma_permissions::{Change, Kind, Level};
@@ -33,13 +33,13 @@ fn sender(header: &Header<'_>) -> Result<UniqueName<'static>, Error> {
 }
 
 impl Interface {
-    async fn program(&self, sender: &UniqueName<'_>) -> Option<String> {
+    async fn program(&self, sender: &UniqueName<'_>) -> Option<(String, Arc<Process>)> {
         caller::program(&self.service.bus, &self.service.places, sender).await
     }
 
     async fn only_windows(&self, header: &Header<'_>) -> Result<(), Error> {
         let program = self.program(&sender(header)?).await;
-        if program.as_deref().is_some_and(caller::is_window) {
+        if program.is_some_and(|(name, _)| caller::is_window(&name)) {
             return Ok(());
         }
         Err(Error::Denied(
@@ -64,7 +64,10 @@ impl Interface {
             }]
         );
         if always_records
-            && self.program(&sender(header)?).await.as_deref() == Some(PORTAL)
+            && self
+                .program(&sender(header)?)
+                .await
+                .is_some_and(|(name, _)| name == PORTAL)
             && self.service.app(app)?.level(Kind::Screen) != Level::No
         {
             return Ok(());
@@ -74,8 +77,11 @@ impl Interface {
 
     async fn whose(&self, header: &Header<'_>, run: &str) -> Result<Whose, Error> {
         let sender = sender(header)?;
-        let is_portal = async { self.program(&sender).await.as_deref() == Some(PORTAL) };
-        self.service.whose(&sender, run, is_portal).await
+        let portal = async {
+            let (name, process) = self.program(&sender).await?;
+            (name == PORTAL).then_some(process)
+        };
+        self.service.whose(&sender, run, portal).await
     }
 }
 
@@ -121,20 +127,19 @@ impl Interface {
     async fn start(
         &self,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
         start: String,
     ) -> Result<String, Error> {
         let _busy = self.service.busy().await;
         let sender = sender(&header)?;
-        if self.program(&sender).await.as_deref() != Some(ROOM) {
-            return Err(Error::Denied("Only Doma starts apps.".into()));
-        }
-        let known = zbus::fdo::DBusProxy::new(connection).await?;
-        let known = known
-            .get_connection_credentials(sender.clone().into())
-            .await;
-        let pid = known.ok().and_then(|known| known.process_id());
-        let started = self.service.start(&sender, pid, read(&start)?).await?;
+        let (_, room) = self
+            .program(&sender)
+            .await
+            .filter(|(name, _)| name == ROOM)
+            .ok_or_else(|| Error::Denied("Only Doma starts apps.".into()))?;
+        let started = self
+            .service
+            .start(&sender, Some(room), read(&start)?)
+            .await?;
         written(&started)
     }
 

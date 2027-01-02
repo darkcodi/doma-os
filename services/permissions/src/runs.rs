@@ -1,7 +1,7 @@
 //! Apps that run right now. A run ends with the connection of the room that started it.
 //!
 //! They are also in `$XDG_RUNTIME_DIR/doma/permission-runs.json`. If this service crashes, the next one goes on with them, and the
-//! rooms notice nothing. Names on a bus are never given twice, so a run belongs to the same room as long as its name is there.
+//! rooms notice nothing. Check the live room again before restoring its run.
 
 use crate::places::{Places, write_whole};
 use doma_permissions::App;
@@ -16,6 +16,9 @@ pub struct Run {
     /// The room, by its name on the bus.
     pub sender: String,
     pub pid: Option<u32>,
+    /// Only the bus can supply this, also after a restart.
+    #[serde(skip)]
+    pub(crate) process: Option<std::sync::Arc<crate::caller::Process>>,
     /// Seconds since 1970.
     pub started: i64,
     /// The answers as they were at the start. What has been refused since then is no old no.

@@ -42,6 +42,13 @@ record. An app cannot supply a name, group or PID. For other services,
 [`registered`](../crates/launch-proof/src/lib.rs) takes a kernel peer pidfd.
 Only `Ok(None)` means outside the managed groups. Errors must stop the request.
 
+While the managed hierarchy exists, the [permission service](../services/permissions/src/caller.rs)
+requires the bus's original `ProcessFD` and a matching `ProcessID`. An app
+or its tools cannot act as Control Panel, Explorer, the portal or a room,
+even when they run the real program. The service checks that the same
+process and executable are still there after waiting. It checks the room
+again before restoring a saved run. Older buses work without this hierarchy.
+
 Each probe checks that it cannot signal the other process, write its registration
 or change groups, and that a forbidden program fails at exec. It forks an
 approved tool and exits. The launcher reaps precisely that parent by pidfd
