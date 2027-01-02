@@ -40,6 +40,29 @@ fn classic_view_opens_with_all_six_groups() {
 }
 
 #[test]
+fn each_group_has_one_row_and_all_of_them_show() {
+    let mut screen = open("");
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+        screen.app.set_scale(scale);
+        let list = screen.app.node(LIST).bounds;
+        for (name, keys) in GROUPS {
+            let item = |key: &&str| ITEMS.iter().find(|item| item.key == *key).unwrap();
+            let places = keys
+                .iter()
+                .map(|key| screen.app.node(&item(key).id()).bounds);
+            let places: Vec<_> = places.collect();
+            let row = places[0].y;
+            assert!(places.iter().all(|at| at.y == row), "{name} at {scale}");
+            let end = places
+                .iter()
+                .map(|at| at.y + at.height)
+                .max_by(f64::total_cmp);
+            assert!(end <= Some(list.y + list.height), "{name} at {scale}");
+        }
+    }
+}
+
+#[test]
 fn every_icon_opens_a_window_of_its_own() {
     let mut screen = open("");
     for item in ITEMS {

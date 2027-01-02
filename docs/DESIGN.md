@@ -479,7 +479,7 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 
 ### Control Panel
 
-[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under six headings.
+[Control Panel](images/builds/control-panel.png) opens in **Classic View**. All the large icons share one window, under six headings. It opens wide enough for seven icons beside each other, so each heading has one row. Once you have had it open, it opens where and as large as you left it.
 
 - **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts, Sounds and Multimedia, and [Tray Icons](#tray-icons).
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
