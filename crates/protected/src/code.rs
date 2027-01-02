@@ -15,6 +15,8 @@ pub enum Call {
     Put = 2,
     Remove = 3,
     ThreadAndProcess = 14,
+    #[cfg(feature = "projects")]
+    CurrentCgroup = 80,
     ReadMemory = 113,
     TimeSinceStart = 125,
     ReadText = 115,

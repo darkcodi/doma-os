@@ -2993,8 +2993,10 @@ dependencies = [
 name = "doma-protected"
 version = "0.3.0"
 dependencies = [
+ "doma-permissions",
  "libc",
  "rustix 1.1.7",
+ "tokio",
 ]
 
 [[package]]

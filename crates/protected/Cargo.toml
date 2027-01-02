@@ -10,7 +10,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A separate, opt-in kernel proof. No change to the guard on an installed system.
+projects = ["dep:doma-permissions", "dep:tokio"]
+
 [dependencies]
+doma-permissions = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 libc.workspace = true
 rustix.workspace = true
 
@@ -18,3 +24,7 @@ rustix.workspace = true
 [[example]]
 name = "inside_another"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "project_files"
+required-features = ["projects"]

@@ -29,6 +29,8 @@
 mod code;
 mod load;
 mod programs;
+#[cfg(feature = "projects")]
+pub mod projects;
 mod refusals;
 mod types;
 
@@ -212,7 +214,7 @@ impl Protection {
             for key in table.keys::<u64>() {
                 if table
                     .get::<_, 2>(&key)
-                    .is_ok_and(|[of, _]| of == thing.into())
+                    .is_ok_and(|[of, _]| of == u64::from(thing))
                 {
                     table.remove(&key)?;
                 }

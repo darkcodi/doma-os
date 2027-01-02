@@ -1,0 +1,292 @@
+use super::*;
+use doma_permissions::Asking;
+
+struct Answer(Verdict, Option<bool>);
+
+impl Gate for Answer {
+    fn look(&self, _: &Request) -> Verdict {
+        self.0
+    }
+    fn ask(&self, _: Request) -> Asking {
+        Box::pin(std::future::pending())
+    }
+    fn closed_inside(&self, _: &str) -> Option<bool> {
+        self.1
+    }
+}
+
+#[test]
+fn picker_requires_current_authority() {
+    let home = Path::new("/home/amber");
+    let selected = home.join("Project");
+    let yes = Answer(Verdict::Yes, Some(false));
+    for (access, mask) in [(Access::Read, READ), (Access::Change, READ | CHANGE)] {
+        let question = request(&selected, home, true, access).unwrap();
+        assert_eq!(picker_rule(&yes, &question).unwrap(), mask as u64);
+        for gate in [
+            Answer(Verdict::Ask, Some(false)),
+            Answer(Verdict::No, Some(false)),
+            Answer(Verdict::EmptyFolder, Some(false)),
+            Answer(Verdict::Yes, None),
+            Answer(Verdict::Yes, Some(true)),
+        ] {
+            assert!(picker_rule(&gate, &question).is_err());
+        }
+    }
+    for path in [
+        ".config",
+        ".config/doma",
+        ".local/share/doma/rooms",
+        "../bob",
+    ] {
+        assert!(request(&home.join(path), home, true, Access::Change).is_err());
+    }
+    assert!(hold(Path::new("/proc/self/root")).is_err());
+}
+
+#[tokio::test]
+async fn only_an_explicit_timely_yes_resumes_an_open() {
+    use tokio::time::{Duration, Instant};
+    let question = Request::File {
+        path: "~/p".into(),
+        is_folder: false,
+        change: false,
+    };
+    for verdict in [
+        Verdict::Yes,
+        Verdict::EmptyFolder,
+        Verdict::No,
+        Verdict::Ask,
+    ] {
+        let answer = Answer(verdict, None);
+        let until = Instant::now() + Duration::from_millis(20);
+        assert_eq!(
+            listener::approved(&answer, question.clone(), until).await,
+            verdict == Verdict::Yes
+        );
+        assert!(!listener::approved(&answer, question.clone(), Instant::now()).await);
+    }
+}
+
+#[test]
+fn all_project_checks_assemble_and_guard_both_rename_paths() {
+    let maps = example_maps();
+    let check = |types: &Types| {
+        let mut names = Vec::new();
+        for (name, code) in kernel::programs(types, &maps) {
+            let code = code.unwrap();
+            let uses = |table: &Table| {
+                code.as_chunks::<8>()
+                    .0
+                    .iter()
+                    .filter(|op| op[0] == 0x18 && op[4..] == table.number().to_le_bytes())
+                    .count()
+            };
+            match name {
+                "inode_rename" => assert_eq!(uses(&maps.rules), 2 * (crate::DEEP + 1)),
+                "file_open" => assert!(uses(&maps.pending) > 0 && uses(&maps.answers) == 0),
+                "file_post_open" => assert!(uses(&maps.answers) > 0 && uses(&maps.once) > 0),
+                "file_free_security" => assert_eq!(uses(&maps.once), 1),
+                "inode_free_security" => assert_eq!(uses(&maps.rules), 1),
+                "inode_getattr" => assert_eq!(uses(&maps.inspect), 1),
+                _ => assert_eq!(uses(&maps.groups), 1),
+            }
+            names.push(name);
+        }
+        for required in [
+            "file_open",
+            "file_post_open",
+            "inode_create",
+            "inode_rename",
+            "inode_unlink",
+            "inode_link",
+            "inode_symlink",
+            "file_receive",
+            "file_permission",
+        ] {
+            assert!(names.contains(&required));
+        }
+    };
+    check(&Types::example());
+    if let Ok(types) = Types::read(Path::new("/sys/kernel/btf/vmlinux")) {
+        check(&types);
+    }
+}
+
+fn example_maps() -> Maps {
+    Maps {
+        groups: Table::example(),
+        inspect: Table::example(),
+        rules: Table::example(),
+        pending: Table::example(),
+        answers: Table::example(),
+        once: Table::example(),
+    }
+}
+
+// Exercise the actual emitted instructions without asking the kernel for
+// privileges. The synthetic structures have the field order of Types::example.
+#[derive(Default)]
+struct Machine {
+    words: HashMap<u64, u64>,
+    entries: HashMap<(u64, u64), u64>,
+    time: u64,
+}
+
+impl Machine {
+    fn read(&self, address: u64) -> u64 {
+        self.words.get(&address).copied().unwrap_or_default()
+    }
+
+    fn put(&mut self, table: u64, key: u64, value: &[u64]) {
+        let address = 0x100000 + self.words.len() as u64 * 32;
+        let address = *self.entries.entry((table, key)).or_insert(address);
+        for (i, word) in value.iter().enumerate() {
+            self.words.insert(address + i as u64 * 8, *word);
+        }
+    }
+
+    fn node(&mut self, at: u64, parent: u64, kind: u32, links: u64) {
+        self.words.extend([
+            (at + 8, at + 32),
+            (at + 16, parent),
+            (at + 32, kind as u64),
+            (at + 40, links),
+        ]);
+    }
+
+    fn run(&mut self, maps: &Maps, code: &[u8], args: &[u64]) -> bool {
+        let mut r = [0u64; 11];
+        r[1] = 0x100;
+        r[10] = 0x10000;
+        for i in 0..8 {
+            self.words.insert(
+                0x100 + 8 * i,
+                args.get(i as usize).copied().unwrap_or_default(),
+            );
+        }
+        let ops = code.as_chunks::<8>().0;
+        let mut pc = 0;
+        loop {
+            let [op, reg, lo, hi, a, b, c, d] = ops[pc];
+            pc += 1;
+            let off = i16::from_le_bytes([lo, hi]) as i64;
+            let number = i32::from_le_bytes([a, b, c, d]) as u64;
+            let dst = (reg & 15) as usize;
+            let src = (reg >> 4) as usize;
+            match op {
+                0x18 => {
+                    r[dst] = number;
+                    pc += 1;
+                }
+                0x79 | 0x61 | 0x69 => r[dst] = self.read(r[src].wrapping_add_signed(off)),
+                0x7b => {
+                    self.words.insert(r[dst].wrapping_add_signed(off), r[src]);
+                }
+                0xbf => r[dst] = r[src],
+                0xbc => r[dst] = r[src] & 0xffff_ffff,
+                0xb7 => r[dst] = number,
+                0x07 => r[dst] = r[dst].wrapping_add(number),
+                0x57 => r[dst] &= number,
+                0x85 => {
+                    let key = self.read(r[2]);
+                    r[0] = match number {
+                        1 => *self.entries.get(&(r[1], key)).unwrap_or(&0),
+                        2 => {
+                            let n = if r[1] == maps.pending.number() as u64 {
+                                3
+                            } else {
+                                1
+                            };
+                            let v = [self.read(r[3]), self.read(r[3] + 8), self.read(r[3] + 16)];
+                            self.put(r[1], key, &v[..n]);
+                            0
+                        }
+                        3 => {
+                            self.entries.remove(&(r[1], key));
+                            0
+                        }
+                        14 => (55 << 32) | 27,
+                        80 => 123,
+                        125 => {
+                            self.time += 1;
+                            self.time
+                        }
+                        _ => panic!("helper {number}"),
+                    };
+                    r[1..=5].fill(0);
+                }
+                0x95 => return r[0] == 0,
+                jump if jump & 7 == 5 => {
+                    let rhs = if jump & 8 == 0 { number } else { r[src] };
+                    if match jump & 0xf0 {
+                        0 => true,
+                        0x10 => r[dst] == rhs,
+                        0x40 => r[dst] & rhs != 0,
+                        0x50 => r[dst] != rhs,
+                        _ => panic!("jump {jump}"),
+                    } {
+                        pc = pc.checked_add_signed(off as isize).unwrap();
+                    }
+                }
+                _ => panic!("instruction {op}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn actual_programs_refuse_crossing_boundaries_and_unanswered_opens() {
+    let mut machine = Machine::default();
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let table = |map: &Table| map.number() as u64;
+    let run =
+        |machine: &mut Machine, hook: &str, args: &[u64]| machine.run(&maps, &programs[hook], args);
+    let (root, work, other, ask, read, note, private, question, file) = (
+        0x1000, 0x1100, 0x1200, 0x1300, 0x1400, 0x1500, 0x1600, 0x1700, 0x1800,
+    );
+    for folder in [root, work, other, ask, read] {
+        machine.node(folder, root, libc::S_IFDIR, 2);
+    }
+    machine.node(note, work, libc::S_IFREG, 1);
+    machine.node(private, other, libc::S_IFREG, 1);
+    machine.node(question, ask, libc::S_IFREG, 1);
+    machine.put(table(&maps.groups), 123, &[1]);
+    for (folder, rule) in [(work, READ | CHANGE), (ask, ASK), (read, READ)] {
+        machine.put(table(&maps.rules), folder + 32, &[rule as u64]);
+    }
+    let open = |machine: &mut Machine, at, mode| {
+        machine
+            .words
+            .extend([(file, at + 32), (file + 8, at), (file + 16, mode)]);
+        run(machine, "file_open", &[file])
+    };
+    assert!(open(&mut machine, note, 3));
+    assert!(open(&mut machine, read, 1));
+    assert!(!open(&mut machine, read, 3));
+    assert!(!open(&mut machine, other, 1));
+    assert!(!open(&mut machine, private, 1));
+    assert!(!run(&mut machine, "inode_rename", &[0, note, 0, private]));
+    assert!(!run(&mut machine, "inode_rename", &[0, private, 0, note]));
+    assert!(run(&mut machine, "inode_rename", &[0, note, 0, note]));
+    for (kind, links) in [(libc::S_IFCHR, 1), (libc::S_IFREG, 2)] {
+        machine.node(note, work, kind, links);
+        assert!(!open(&mut machine, note, 1));
+    }
+    assert!(!open(&mut machine, question, 3));
+    assert!(open(&mut machine, question, 1));
+    assert!(!run(&mut machine, "file_post_open", &[file, 0]));
+    assert!(!run(&mut machine, "file_permission", &[file, 4]));
+    machine.put(table(&maps.answers), 27, &[machine.time]);
+    // A late answer to the failed operation cannot open the same file again.
+    assert!(open(&mut machine, question, 1));
+    assert!(!run(&mut machine, "file_post_open", &[file, 0]));
+    machine.put(table(&maps.answers), 27, &[machine.time]);
+    assert!(run(&mut machine, "file_post_open", &[file, 0]));
+    assert!(run(&mut machine, "file_permission", &[file, 4]));
+    assert!(run(&mut machine, "file_free_security", &[file]));
+    assert!(!run(&mut machine, "file_permission", &[file, 4]));
+}

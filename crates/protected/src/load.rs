@@ -186,3 +186,11 @@ pub fn load(name: &str, code: &[u8], function: u32) -> io::Result<OwnedFd> {
 pub fn attach(program: &OwnedFd) -> io::Result<OwnedFd> {
     new_descriptor(ATTACH, &[(8, descriptor(program))])
 }
+
+/// A link in bpffs keeps its program and maps alive even if the service exits.
+#[cfg(feature = "projects")]
+pub fn pin(link: &OwnedFd, path: &std::path::Path) -> io::Result<()> {
+    const OBJ_PIN: u32 = 6;
+    let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes())?;
+    bpf(OBJ_PIN, &[(0, path.as_ptr() as u64), (8, descriptor(link))]).map(drop)
+}
