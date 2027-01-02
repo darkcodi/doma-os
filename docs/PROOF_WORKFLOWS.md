@@ -29,6 +29,26 @@ can decrypt its old session. Keep its room until both have been checked and
 the kernel protects its files and the owner's hidden files from other apps.
 Never merge the two profiles to resolve a conflict.
 
+## The same app key after reopening
+
+The [Secret portal](../services/portal/src/service/secret.rs) accepts only
+the desktop portal frontend. The original caller's room or verified launch
+selects the app ID for the existing `RoomKey` request to Doma Keys. A new
+launch of the same app gets the same 64 bytes. The launch group identifies
+who may receive them now. A different app has its own key.
+
+For a managed caller the portal checks the held pidfd against the same app
+and group before and after asking Doma Keys and again before each write
+attempt. It accepts only the writing end of an anonymous pipe. The request
+owns the pipe and writes the whole key at once. Cancellation or a timeout
+closes it even if the lookup is still running. The lookup has 25 seconds,
+including the wait for sign-in, and the pipe has five.
+
+The checks use a private Doma Keys fixture and stand-ins for live launch
+registrations. A separate private bus check covers an ordinary room and
+refuses a direct request. A managed app using the real desktop frontend
+and reopening an old signed-in session remains untested.
+
 ## One writer during a change of home
 
 The [ordinary launcher](../services/room/src/run.rs) takes a shared lock on
@@ -374,6 +394,14 @@ doma_permission_guest managed "$nft" --build-env "$build_env" --push
 Use the selected Doma Build server. These checks have private fixtures.
 
 ```sh
+tests/queue.sh cargo test -p doma-portal --lib -- --exact \
+  service::secret::tests::a_reopened_app_gets_only_its_old_room_key \
+  service::secret::tests::a_bad_caller_or_output_never_reaches_keys \
+  service::secret::tests::the_launch_must_match_after_lookup_and_at_the_write \
+  service::secret::tests::a_full_pipe_gets_no_key_after_the_deadline \
+  service::secret::tests::cancellation_closes_the_pipe_while_keys_is_still_waiting
+tests/queue.sh cargo test -p doma-portal --test service -- --exact \
+  an_app_in_a_room_gets_a_key_of_its_own_and_nobody_else_gets_one
 tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room/managed-proof --lib -- --exact \
   launch::tests::cargo_file_calls_require_both_the_verified_tool_and_its_listener \
   launch::xdg::tests::a_different_app_directory_or_machine_id_cannot_replace_a_pin \
