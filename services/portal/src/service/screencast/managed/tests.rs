@@ -1,22 +1,13 @@
 use super::*;
+use crate::service::testing::{bus, connect, soon};
 use doma_permissions::App;
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use std::{
     fs,
     process::{Command, Stdio},
     sync::Mutex,
-    time::Duration,
 };
 use zbus::object_server::SignalEmitter;
-
-#[path = "../../../../../../crates/fakes/tests/common/ends.rs"]
-mod ends;
-
-async fn soon<T>(wait: impl Future<Output = T>) -> T {
-    tokio::time::timeout(Duration::from_secs(10), wait)
-        .await
-        .expect("the watch did not respond")
-}
 
 #[tokio::test]
 async fn the_original_pidfd_and_the_registration_each_end_sharing() {
@@ -43,23 +34,6 @@ async fn the_original_pidfd_and_the_registration_each_end_sharing() {
     assert!(child.wait().unwrap().success());
     fs::remove_file(&path).unwrap();
     assert!(kernel(&held, &path).is_err());
-}
-
-fn bus(dir: &Path) -> ends::Bus {
-    let config = dir.join("bus.conf");
-    fs::write(&config, format!(
-        "<busconfig><type>session</type><listen>unix:path={}/bus</listen><policy context=\"default\">\
-         <allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/>\
-         <allow own=\"*\"/></policy></busconfig>", dir.display(),
-    )).unwrap();
-    ends::Bus::start(&config, |_| {})
-}
-
-async fn connect(bus: &ends::Bus) -> Connection {
-    zbus::connection::Builder::address(bus.address.as_str())
-        .build()
-        .await
-        .unwrap()
 }
 
 #[tokio::test]

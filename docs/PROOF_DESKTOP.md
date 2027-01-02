@@ -180,6 +180,19 @@ The portal rejects missing handles while the managed hierarchy exists.
   camera grants and the lifetime of any PipeWire connection it hands out.
   A camera question alone cannot enforce those grants.
 
+## Keeping the portal open
+
+The launcher pins one portal for the file picker. Without a hold, that
+portal can exit after thirty seconds without a question and end the app.
+The owner's installed `doma-room` calls [`HoldForLaunch`](../services/portal/src/service/settings/launch.rs)
+on `os.doma.Pointers1` over a dedicated connection. The portal checks the
+bus credentials, executable and original process handle. A managed app
+cannot take a hold. The call grants no access to files or other services.
+
+The portal counts each connection once. Losing the connection, the
+launcher process or the portal's bus name ends the hold. When the last
+hold and other requests are gone, the usual idle timeout starts again.
+
 ## Sharing a screen
 
 The [portal](../services/portal/src/service/screencast/managed.rs) keeps the

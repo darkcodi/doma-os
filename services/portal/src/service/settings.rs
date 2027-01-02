@@ -6,9 +6,11 @@
 use std::{collections::HashMap, time::Duration};
 
 use doma_profile::PointerSize;
-use zbus::{Connection, OwnedVariant, Variant, fdo, object_server::SignalEmitter};
+use zbus::{Connection, OwnedVariant, Variant, fdo, message::Header, object_server::SignalEmitter};
 
 use super::{PATH, Portal, value};
+
+mod launch;
 
 const APPEARANCE: &str = "org.freedesktop.appearance";
 /// Where apps made with GTK look, on every desktop.
@@ -124,17 +126,39 @@ impl Settings {
     }
 }
 
-/// `os.doma.Pointers1`. Whoever calls it only makes the portal look at the profile once more.
-pub struct Pointers(pub(super) Portal);
+/// Doma's own calls on the portal's bus name.
+pub struct Pointers {
+    portal: Portal,
+    launches: launch::Holds,
+}
+
+impl Pointers {
+    pub(super) fn new(portal: Portal) -> Self {
+        Self {
+            portal,
+            launches: launch::Holds::default(),
+        }
+    }
+}
 
 #[zbus::interface(name = "os.doma.Pointers1")]
 impl Pointers {
     async fn look_again(&self, #[zbus(connection)] bus: &Connection) -> fdo::Result<()> {
-        let _busy = self.0.busy();
+        let _busy = self.portal.busy();
         let size = pointer_size(bus).await.into();
         let emitter = SignalEmitter::new(bus, PATH)?;
         Settings::setting_changed(&emitter, INTERFACE, "cursor-size", size).await?;
         Ok(())
+    }
+
+    /// Keep this portal alive for the launcher's dedicated connection.
+    async fn hold_for_launch(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &Connection,
+    ) -> fdo::Result<()> {
+        let sender = header.sender().ok_or_else(crate::rooms::denied)?;
+        self.launches.hold(&self.portal, bus, sender).await
     }
 }
 

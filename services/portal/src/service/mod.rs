@@ -27,6 +27,9 @@ pub mod secret;
 pub mod settings;
 pub mod sharing;
 
+#[cfg(test)]
+mod testing;
+
 use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use tokio::sync::watch;
@@ -184,7 +187,7 @@ impl Portal {
         server
             .at(PATH, settings::Settings::new(self.clone()))
             .await?;
-        let pointers = settings::Pointers(self.clone());
+        let pointers = settings::Pointers::new(self.clone());
         server.at(doma_bus::POINTERS.path, pointers).await?;
         server.at(PATH, chooser::FileChooser(self.clone())).await?;
         server.at(PATH, access::Access(self.clone())).await?;
