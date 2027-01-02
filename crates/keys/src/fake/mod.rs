@@ -637,6 +637,7 @@ pub fn asker(role: Role) -> Asker {
         _ => ("", "", ""),
     };
     let who = Who {
+        launch: Some(doma_guard::Launch::Outside),
         by: By {
             name: by.0.into(),
             place: by.1.into(),
@@ -878,7 +879,7 @@ impl Core for Fake {
 
     fn use_it(&self, by: &Asker, id: &Id, what: &Use, fields: &[&str]) -> Result<Values, Refusal> {
         let row = self.world().item(id)?.row();
-        let question = what.question(Some(&row), &by.program);
+        let question = by.use_question(&row, what);
         let is_free = {
             let mut world = self.world();
             let free = by.is_free(what);

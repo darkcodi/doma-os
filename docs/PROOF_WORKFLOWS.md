@@ -176,6 +176,33 @@ tests/queue.sh cargo build -p doma-room --features cargo-proof --example managed
 doma_permission_guest managed "$nft" --build-env "$build_env"
 ```
 
+## Ask Doma Keys about one push
+
+The [SSH agent](../services/keys/src/ssh.rs) holds the kernel's peer
+pidfd and checks the sender of each message. The
+[guard](../services/guard/src/bus.rs) can inspect the owner's processes
+even though Doma Keys cannot. It reads the protected launch registration.
+Only an explicit answer that the process is outside the managed groups
+keeps the ordinary SSH rules. A missing answer, including from an older
+guard, stops the connection. Update the guard first.
+
+For a managed app the agent checks the owner, app and group, the installed
+`ssh` under an installed `git push`, the receive command and the server's
+SSH session binding. It offers public keys without their titles. It skips
+`doma-key-look`, which would read the app's Git and SSH settings as the
+unrestricted owner. Only built-in server keys give a proven name here.
+The guard asks about the registered app, even after its parent has gone.
+Grants for a tool or a parent cannot cover the app, so only **Once** is
+available. The guard rechecks the launch after the answer. The agent
+rechecks it and both programs before signing.
+
+The private SSH test supplies the registration and the answers. A push
+updated a bare repository to the expected commit. A refusal left it
+unchanged. Changing the group while waiting for an answer stopped the
+signature. A separate test of the guard on a private bus rejected a false
+claim of group membership. These checks do not exercise a launcher grant
+for the agent socket or a signed app running in a protected group.
+
 ## Repeat the narrow checks
 
 Use the selected Doma Build server. These checks have private fixtures.
@@ -202,7 +229,15 @@ tests/queue.sh cargo test -p doma-room -p doma-room-net --features doma-room/wor
   knowing_the_build_socket_is_no_proof_of_the_callers_group \
   only_an_app_that_may_start_cargo_builds \
   builds::tests::only_an_app_that_may_go_everywhere_has_something_downloaded
+tests/queue.sh cargo test -p doma-guard-service --test service -- --exact \
+  a_key_question_cannot_name_a_launch_for_an_unmanaged_process \
+  a_key_is_asked_about_over_the_bus
+tests/queue.sh cargo test -p doma-keys --lib -- --exact \
+  rights::tests::a_managed_push_cannot_use_the_terminal_or_a_tools_permission
 tests/queue.sh cargo test -p doma-keys-service --test ssh -- --exact \
+  a_managed_push_needs_its_own_yes_and_never_gets_the_private_key \
+  no_signature_if_the_launch_changes_while_keys_asks \
+  an_older_guard_cannot_assert_that_an_ssh_client_is_outside \
   an_agent_that_pushes_is_one_question_with_everything_in_it \
   a_no_ends_the_push_and_says_which_key_it_was
 ```

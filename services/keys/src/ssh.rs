@@ -7,6 +7,7 @@
 //! This language has no greeting, so a program can send something and turn into `ssh` before somebody looks (`doma_keys::door::Heard`). It gains
 //! nothing by that: with the same words it could have started `ssh` itself.
 
+use doma_guard::Launch;
 use doma_key_programs::agent::{self, Asked, Store, Talk};
 use doma_key_programs::git::{self, Told, Work};
 use doma_key_programs::keys::{Key, checksum, public_of, tidy};
@@ -61,9 +62,15 @@ pub fn serve(listener: UnixListener, core: Arc<dyn Core>) -> io::Result<()> {
         let (core, refused) = (core.clone(), refused.clone());
         door::begin("ssh", move || {
             let Ok(peer) = Peer::of(&stream) else { return };
+            // An older guard can't distinguish a managed peer from an
+            // ordinary one. Only an explicit Outside means the latter.
+            let Some(launch) = core.who(peer.process()).and_then(|by| by.who.launch) else {
+                return;
+            };
             let program = Program {
                 core: &*core,
                 peer: &peer,
+                launch,
                 refused: &refused,
                 is_busy: &is_busy,
                 said_no: RefCell::default(),
@@ -78,6 +85,7 @@ pub fn serve(listener: UnixListener, core: Arc<dyn Core>) -> io::Result<()> {
 struct Program<'a> {
     core: &'a dyn Core,
     peer: &'a Peer,
+    launch: Launch,
     refused: &'a Refused,
     is_busy: &'a AtomicBool,
     /// The servers at which this `ssh` has heard a no.
@@ -127,16 +135,42 @@ impl Program<'_> {
         rows
     }
 
-    /// Asks again each time, because the program can have turned into another one since.
-    fn who(&self) -> Option<(Asker, Seen)> {
+    /// The kernel holds the same process. It can still have changed its
+    /// executable, its words or its group while waiting for the owner.
+    fn caller(&self) -> Option<Asker> {
         let by = self.core.who(self.peer.process())?;
+        if by.who.launch.as_ref() != Some(&self.launch) {
+            return None;
+        }
+        if let Launch::Managed { user, group, .. } = &self.launch {
+            let [ssh, git, ..] = &by.who.programs[..] else {
+                return None;
+            };
+            if *user == 0
+                || *user != self.peer.user()
+                || *group == 0
+                || ssh.name != "ssh"
+                || !ssh.of_system
+                || git.name != "git"
+                || !git.of_system
+                || git::called(&git.words)?.what != "push"
+                || !matches!(git::ssh(&ssh.words)?.work, Work::Push(_))
+            {
+                return None;
+            }
+        }
+        Some(by)
+    }
+
+    fn who(&self) -> Option<(Asker, Seen)> {
+        let by = self.caller()?;
         let first = by.who.programs.first();
         let name = first.map(|first| first.name.as_str()).unwrap_or_default();
         let told = first
             .filter(|_| name == "ssh")
             .and_then(|first| git::ssh(&first.words));
-        let look = match name {
-            "ssh" | "ssh-keygen" => self.core.look(&by),
+        let look = match (&self.launch, name) {
+            (Launch::Outside, "ssh" | "ssh-keygen") => self.core.look(&by),
             _ => None,
         };
         let look = look.map(|said| look::Look::read(&said));
@@ -287,6 +321,17 @@ impl Program<'_> {
 
     fn decide(&self, asked: &Asked) -> Option<Key> {
         let (by, seen) = self.who()?;
+        if matches!(self.launch, Launch::Managed { .. })
+            && !matches!(
+                asked.what,
+                agent::Use::SignIn {
+                    server: Some(_),
+                    ..
+                }
+            )
+        {
+            return None;
+        }
         let mut rows = self.rows().into_iter();
         let is_it = |row: &Row| public_of(&row.public_key).as_deref() == Some(asked.key);
         let row = rows.find(is_it)?;
@@ -313,6 +358,12 @@ impl Program<'_> {
             self.said_no.borrow_mut().push(server.clone());
         }
         let values = used.ok()?;
+        let now = self.caller()?;
+        if matches!(self.launch, Launch::Managed { .. })
+            && by.who.programs[..2] != now.who.programs[..2]
+        {
+            return None;
+        }
         let (_, private) = values.first()?;
         let key = Key::from_file(private.reveal()).filter(|key| key.public == asked.key);
         let Some(key) = key else {
@@ -337,6 +388,9 @@ impl Program<'_> {
     }
 
     fn put_in(&self, key: Key) -> bool {
+        if self.launch != Launch::Outside {
+            return false;
+        }
         // Whoever has the key may also know that it is there.
         let is_here = |row: Row| public_of(&row.public_key).as_ref() == Some(&key.public);
         if self.rows().into_iter().any(is_here) {
@@ -386,6 +440,11 @@ impl Store for Program<'_> {
         through: &[agent::Server],
     ) -> Vec<(Vec<u8>, String)> {
         let is_open = self.core.wait_open(false, OPENS);
+        if self.caller().is_none()
+            || self.launch != Launch::Outside && (server.is_none() || !through.is_empty())
+        {
+            return Vec::new();
+        }
         let mut rows = self.rows();
         let server = server.map(|server| checksum(&server.key));
         let took = server.as_ref().and_then(|server| self.core.takes(server));
@@ -410,6 +469,7 @@ impl Store for Program<'_> {
             }
             let title = doma_guard::clean(&row.title, 60);
             let name = match (through.is_empty(), is_open) {
+                _ if self.launch != Launch::Outside => String::new(),
                 // Another computer has no reason to hear its name.
                 (false, _) => "a key in Doma Keys, which other computers can't use".into(),
                 (true, true) => format!("{title}, in Doma Keys"),

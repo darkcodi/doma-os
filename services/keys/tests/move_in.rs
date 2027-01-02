@@ -31,6 +31,7 @@ fn below_the_window(keys: &Fake) {
     keys.finds_with(|process| {
         let chain = Reader::default().of_pidfd(process.as_fd())?;
         let mut who = Who::of(&chain, String::new());
+        who.launched(doma_guard::Launch::Outside);
         for program in &mut who.programs {
             let is_ssh = program.name == "ssh" && program.file.ends_with("/bin/ssh");
             program.of_system = is_ssh;

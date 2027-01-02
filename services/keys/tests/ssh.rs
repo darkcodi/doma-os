@@ -9,7 +9,7 @@ mod common;
 mod pc;
 
 use common::{Sshd, command, find, keygen, run, text};
-use doma_guard::{Answer, Who};
+use doma_guard::{Answer, Launch, Who};
 use doma_key_programs::keys::{Key, checksum, public_of};
 use doma_key_programs::look::{Look, look};
 use doma_key_programs::wire::Writer;
@@ -51,6 +51,7 @@ fn who(process: Arc<OwnedFd>, shell: i32) -> Option<Asker> {
         chain.end = End::Console;
     }
     let mut who = Who::of(&chain, String::new());
+    who.launched(Launch::Outside);
     for program in &mut who.programs {
         program.of_system = is_of_the_system(program);
     }
@@ -333,6 +334,142 @@ fn address(server: &Sshd) -> String {
 fn checksum_of(server: &Sshd) -> String {
     let line = fs::read_to_string(server.host_key.with_extension("pub")).unwrap();
     checksum(&public_of(&line).unwrap())
+}
+
+fn managed(group: u64) -> Launch {
+    Launch::Managed {
+        user: rustix::process::getuid().as_raw(),
+        app: "example.shop".into(),
+        group,
+    }
+}
+
+/// Stand in only for the guard's registration lookup. Even if the chain
+/// looks typed, nothing above Git is needed to identify the app.
+fn tool(process: Arc<OwnedFd>, launch: Launch) -> Option<Asker> {
+    let mut who = who(process.clone(), 0)?.who;
+    who.programs.truncate(2);
+    who.by.is_owner = true;
+    if let Some(git) = who.programs.get_mut(1) {
+        git.typed = true;
+    }
+    who.launched(launch);
+    Some(Asker::of(who, Some(process)))
+}
+
+#[test]
+fn a_managed_push_needs_its_own_yes_and_never_gets_the_private_key() {
+    let place = Place::new();
+    let server = Sshd::start(place.path(), "a", "PerSourcePenalties no");
+    place.knows(&[(&address(&server), &server)]);
+    let id = place.key("PC");
+    let project = place.project("shop", &server);
+    let there = place.path().join("sam/shop.git");
+    let head = |project: &Path| place.git(project, &["rev-parse", "HEAD"]);
+    place.keys.finds_with(|process| tool(process, managed(42)));
+    place
+        .keys
+        .looks_with(|_| panic!("no unrestricted lookup for a managed push"));
+    let push = || {
+        place
+            .with("git")
+            .current_dir(&project)
+            .args(["push", "origin", "main"])
+            .output()
+            .unwrap()
+    };
+    let first = head(&project);
+    place.keys.will_say(Answer::Once);
+    let yes = push();
+    assert!(yes.status.success(), "{}", text(&yes));
+    assert_eq!(head(&there), first);
+    place.git(&project, &["commit", "-q", "--allow-empty", "-m", "Two"]);
+    assert_ne!(head(&project), first);
+    place.keys.will_say(Answer::No);
+    let no = push();
+    assert!(!no.status.success());
+    assert_eq!(head(&there), first);
+    assert_eq!(place.questions(), 2);
+    for question in place.keys.asked() {
+        assert_eq!(question.launch, Some(managed(42)));
+        assert_eq!(question.minutes, 0);
+        assert!(!question.always && !question.seen);
+        assert!(question.wants.starts_with("push to "));
+        assert_eq!(fact(&question, "Key"), Some("“PC”, which stays here"));
+    }
+    for line in place.keys.logged() {
+        assert!(!line.by.is_owner && !line.seen);
+        assert_eq!(line.by.name, "example.shop");
+    }
+    let file = place.keys.value(&id, field::PRIVATE_KEY).unwrap();
+    let secret = file.reveal().lines().nth(3).unwrap();
+    for shown in [
+        text(&yes),
+        text(&no),
+        format!("{:?}{:?}", place.keys.asked(), place.keys.logged()),
+    ] {
+        assert!(!shown.contains(secret));
+    }
+    assert!(
+        !place
+            .with("git")
+            .current_dir(&project)
+            .arg("fetch")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(
+        !place
+            .ssh(&server)
+            .arg("true")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(place.questions(), 2);
+}
+
+#[test]
+fn no_signature_if_the_launch_changes_while_keys_asks() {
+    let place = Place::new();
+    let server = Sshd::start(place.path(), "a", "");
+    place.knows(&[(&address(&server), &server)]);
+    place.key("PC");
+    let project = place.project("shop", &server);
+    let keys = place.keys.clone();
+    place.keys.finds_with(move |process| {
+        let group = if keys.asked().is_empty() { 42 } else { 43 };
+        tool(process, managed(group))
+    });
+    place.keys.will_say(Answer::Once);
+    let output = place
+        .with("git")
+        .current_dir(&project)
+        .args(["push", "origin", "main"])
+        .output()
+        .unwrap();
+    place.keys.finds_with(|_| None);
+    assert_eq!(place.last_answer(), Answer::Once);
+    assert!(!output.status.success());
+    assert!(!place.path().join("sam/shop.git/refs/heads/main").exists());
+}
+
+#[test]
+fn an_older_guard_cannot_assert_that_an_ssh_client_is_outside() {
+    let place = Place::new();
+    place.key("PC");
+    place.keys.finds_with(|process| {
+        let mut by = who(process, 0)?;
+        by.who = serde_json::from_str("{}").unwrap();
+        Some(by)
+    });
+    let output = place.with("ssh-add").arg("-L").output().unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(place.keys.revealed().is_empty());
 }
 
 #[test]

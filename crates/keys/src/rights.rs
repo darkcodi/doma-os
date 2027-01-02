@@ -19,7 +19,7 @@
 
 use crate::one_password::Wish;
 use crate::{Kind, Request, Row, Use};
-use doma_guard::{Answer, By, Who};
+use doma_guard::{Answer, By, Launch, Question, Who};
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
@@ -224,6 +224,9 @@ impl Asker {
     /// Whether this may happen without a question. **What leaves Doma Keys always needs a click.** What only uses a key doesn't if the
     /// owner has typed it, and if it goes where the words of the command lead.
     pub fn is_free(&self, what: &Use) -> Option<Free> {
+        if matches!(self.who.launch, Some(Launch::Managed { .. })) {
+            return None;
+        }
         if let Some(tried) = tried_by_the_window(&self.who, what) {
             let Use::SignIn { server, .. } = what else {
                 return None;
@@ -247,6 +250,22 @@ impl Asker {
             answer: Answer::Typed,
             once_for,
         })
+    }
+
+    /// A permission for a tool or a program above it is not a permission
+    /// for the verified app. Its push gets the existing single-use question.
+    pub fn use_question(&self, row: &Row, what: &Use) -> Question {
+        let mut question = what.question(Some(row), &self.program);
+        if matches!(what, Use::Push { .. })
+            && matches!(self.who.launch, Some(Launch::Managed { .. }))
+        {
+            question.launch = self.who.launch.clone();
+            question.minutes = 0;
+            question.always = false;
+            question.covers.clear();
+            question.may.clear();
+        }
+        question
     }
 
     /// Why this isn't free, if it only isn't because the shell has read something that root doesn't know. The owner has typed `git push` and wonders
@@ -530,6 +549,37 @@ mod tests {
             user: "sam".into(),
             command: String::new(),
         }
+    }
+
+    #[test]
+    fn a_managed_push_cannot_use_the_terminal_or_a_tools_permission() {
+        let typed = chain(&[("ssh", false, true), ("git", true, true)]);
+        let push = Use::Push {
+            server: server(true, true),
+            user: "git".into(),
+            repository: "sam/shop".into(),
+            to: Vec::new(),
+            commits: None,
+            is_forced: false,
+        };
+        let row = Row::of_new(&NewEntry::ssh_key("PC", Secret::new("")));
+        assert!(typed.is_free(&push).is_some());
+        assert!(typed.use_question(&row, &push).minutes > 0);
+        let launch = Launch::Managed {
+            user: 1000,
+            group: 42,
+            app: "example.shop".into(),
+        };
+        let mut who = typed.who;
+        who.launched(launch.clone());
+        let tool = Asker::of(who, None);
+        assert!(tool.is_free(&push).is_none());
+        assert!(!tool.by.is_owner);
+        assert_eq!(tool.role, Role::Program);
+        let question = tool.use_question(&row, &push);
+        assert_eq!(question.launch, Some(launch));
+        assert_eq!(question.minutes, 0);
+        assert!(!question.always);
     }
 
     #[test]
