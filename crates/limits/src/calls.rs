@@ -50,11 +50,32 @@ pub enum Call {
     With(libc::c_long, u8, u32),
     /// All three integer arguments must match in the same rule.
     FirstThree(libc::c_long, [u32; 3]),
+    /// One setsockopt level, option name and integer length in the same rule.
+    SetSocketInt {
+        level: libc::c_int,
+        name: libc::c_int,
+    },
     /// Only without the argument with this number, which is the address of something in memory. A filter can't look there.
     Without(libc::c_long, u8),
 }
 
 type Rules = BTreeMap<libc::c_long, Vec<SeccompRule>>;
+
+fn integer_arguments(arguments: [(u8, u32); 3]) -> io::Result<SeccompRule> {
+    let conditions = arguments
+        .into_iter()
+        .map(|(i, value)| {
+            SeccompCondition::new(
+                i,
+                SeccompCmpArgLen::Dword,
+                SeccompCmpOp::Eq,
+                u64::from(value),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(io::Error::other)?;
+    SeccompRule::new(conditions).map_err(io::Error::other)
+}
 
 fn rule(
     argument: u8,
@@ -185,18 +206,17 @@ fn allowed(more: &[Call], child: bool) -> io::Result<Rules> {
             Call::With(call, argument, value) => {
                 (call, rule(argument, Dword, Eq, u64::from(value))?)
             }
-            Call::FirstThree(call, values) => {
-                let conditions = values
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, value)| SeccompCondition::new(i as u8, Dword, Eq, u64::from(value)))
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(io::Error::other)?;
-                (
-                    call,
-                    SeccompRule::new(conditions).map_err(io::Error::other)?,
-                )
+            Call::FirstThree(call, [a, b, c]) => {
+                (call, integer_arguments([(0, a), (1, b), (2, c)])?)
             }
+            Call::SetSocketInt { level, name } => (
+                libc::SYS_setsockopt,
+                integer_arguments([
+                    (1, level as u32),
+                    (2, name as u32),
+                    (4, size_of::<libc::c_int>() as u32),
+                ])?,
+            ),
             Call::Without(call, argument) => (call, rule(argument, Qword, Eq, 0)?),
         };
         rules.entry(call).or_default().push(rule);

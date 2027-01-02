@@ -89,9 +89,10 @@ pub async fn prove() -> Result<()> {
         fs::write(
             trace.join("filter"),
             format!(
-                "common_pid == {pid} && (ret == -1 || ret == -13 || ((id == {} || id == {}) && ret == 0) || (id == {} && ret == -{}) || (id == {} && ret > 0))",
+                "common_pid == {pid} && (ret == -1 || ret == -13 || ((id == {} || id == {} || id == {}) && ret == 0) || (id == {} && ret == -{}) || (id == {} && ret > 0))",
                 libc::SYS_pipe2,
                 libc::SYS_socketpair,
+                libc::SYS_setsockopt,
                 libc::SYS_clone3,
                 libc::ENOSYS,
                 libc::SYS_clone
@@ -122,6 +123,8 @@ pub async fn prove() -> Result<()> {
                 println!("The signed process created a pipe.");
             } else if number == libc::SYS_socketpair && result == 0 {
                 println!("The signed process created a private packet pair.");
+            } else if number == libc::SYS_setsockopt && result == 0 {
+                println!("The signed process set the sender credential option.");
             } else if number == libc::SYS_clone3 && result == -libc::ENOSYS {
                 println!("The signed process saw clone3 as unavailable.");
             } else if number == libc::SYS_clone && result > 0 {

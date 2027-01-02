@@ -17,7 +17,7 @@ pub use startup::Startup;
 
 use super::{group::Group, protected, refused};
 use doma_limits::{
-    Call::{Any, FirstThree, With},
+    Call::{Any, FirstThree, SetSocketInt, With},
     ChildCalls,
 };
 use doma_permissions::{From, Request};
@@ -382,6 +382,12 @@ fn child_rules(
         // Let the sandbox check the saved IDs as well as the real and
         // effective IDs. No call to change any of them is available.
         calls.extend([Any(libc::SYS_getresuid), Any(libc::SYS_getresgid)]);
+        // Chromium asks the kernel to identify the sender on receipt.
+        // The socket and descriptor transfer checks still apply.
+        calls.push(SetSocketInt {
+            level: libc::SOL_SOCKET,
+            name: libc::SO_PASSCRED,
+        });
         for flags in [0, libc::SOCK_CLOEXEC] {
             calls.push(FirstThree(
                 libc::SYS_socketpair,
@@ -836,6 +842,51 @@ mod tests {
             })
             .join()
             .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_signed_clients_can_request_sender_credentials_and_no_other_option() -> io::Result<()> {
+        use libc::{SO_PASSCRED, SOL_SOCKET};
+        use rustix::net::sockopt::{set_socket_passcred, socket_passcred};
+        for signed in [false, true] {
+            let (socket, _peer) = channel()?;
+            let local = socket.try_clone()?;
+            assert!(!socket_passcred(&socket)?);
+            let prepared = calls(Some(77), false, signed)?;
+            std::thread::spawn(move || {
+                assert!(prepared.install());
+                let result = set_socket_passcred(&local, true);
+                if signed {
+                    result.unwrap();
+                } else {
+                    assert_eq!(result, Err(rustix::io::Errno::PERM));
+                }
+                let int = size_of::<libc::c_int>() as libc::socklen_t;
+                for (level, name, len) in [
+                    (libc::IPPROTO_IP, SO_PASSCRED, int),
+                    (libc::IPPROTO_TCP, SO_PASSCRED, int),
+                    (SOL_SOCKET, SO_PASSCRED, int - 1),
+                    (SOL_SOCKET, SO_PASSCRED, int + 1),
+                    (SOL_SOCKET, libc::SO_MARK, int),
+                    (SOL_SOCKET, libc::SO_ATTACH_BPF, int),
+                    (SOL_SOCKET, libc::SO_BINDTODEVICE, int),
+                    (SOL_SOCKET, libc::SO_RCVBUFFORCE, int),
+                    (SOL_SOCKET, libc::SO_KEEPALIVE, int),
+                ] {
+                    let value = [1i32, 0];
+                    // SAFETY: Every tested length fits in value.
+                    let result = unsafe {
+                        libc::setsockopt(local.as_raw_fd(), level, name, value.as_ptr().cast(), len)
+                    };
+                    assert_eq!(result, -1);
+                    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+                }
+            })
+            .join()
+            .unwrap();
+            assert_eq!(socket_passcred(&socket)?, signed);
         }
         Ok(())
     }

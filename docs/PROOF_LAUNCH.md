@@ -233,12 +233,24 @@ additional arguments, tools, build listener or SSH channel.
 This identity check passed in 44.400 seconds on Linux 6.18.71. The
 verified thread made two successful `clone` calls and created both packet
 pairs. There was no `clone` denial. The last denial before `SIGTRAP`
-remained `setsockopt` with `EPERM`. A temporary diagnostic returned no
-data and was removed. The successful clone flags and socket option remain
-unknown. No socket option was allowed. **Startup still failed.**
+remained `setsockopt` with `EPERM`.
+
+In 43.944 seconds a guest sampled only the flags of the two successful
+`clone` calls and the denied socket option's level and name. The flags
+were `0x3d0f00` (a POSIX thread) and `0x10000011` (`CLONE_NEWUSER | SIGCHLD`).
+The option was `SOL_SOCKET` (1), `SO_PASSCRED` (16). The temporary
+diagnostic read no option value or pointer and was removed.
+
+The signed runtime can now request sender credentials on sockets it holds.
+One filter rule checks the level, name and integer length together.
+Other socket options and transfers of descriptors through unrelated
+sockets remain blocked. In 42.452 seconds the guest saw this option
+succeed. **Startup still failed.** The last denial before `SIGTRAP` was
+another `clone` with `EPERM`. Its flags and the cause of the exit are unknown.
 
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
+  launch::tests::only_signed_clients_can_request_sender_credentials_and_no_other_option \
   launch::tests::signed_clients_can_read_saved_ids_but_setters_stay_blocked \
   launch::tests::signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups \
   launch::tests::only_signed_display_clients_get_ordinary_pipe_flags \
