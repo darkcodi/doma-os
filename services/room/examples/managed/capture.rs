@@ -85,15 +85,16 @@ async fn private_registry_has_the_three_synthetic_nodes() -> Result<()> {
 }
 
 use super::{
-    End, Fixture, Level,
+    End, Fixture, Level, display,
     kernel::{OWNER, QUEUE, expect},
+    profile,
 };
 use doma_launch_proof::{group::Group, launch::Verified, registered};
 use doma_permissions::{Change, Kind};
 use doma_room::managed::Broker;
 use doma_room_net::shared::Queue;
 use rustix::{
-    net::{SendFlags, send},
+    net::{RecvFlags, SendFlags, recv, send},
     process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid},
 };
 use std::{
@@ -101,12 +102,14 @@ use std::{
     os::{
         fd::{AsFd, FromRawFd, OwnedFd},
         unix::{
-            fs::{PermissionsExt, chown},
+            fs::{MetadataExt, PermissionsExt, chown},
             net::UnixListener,
         },
     },
     path::PathBuf,
 };
+
+const OTHER: &str = "proof.unrelated";
 
 pub async fn prove() -> Result<()> {
     // Granting the camera or revoking either source requires a restart.
@@ -117,7 +120,7 @@ pub async fn prove() -> Result<()> {
             .with_context(|| format!("Checking {source}"))?;
     }
     println!(
-        "Verified workers captured a tone and an RGB frame, each seeing only its permitted source. Direct connections failed and both revocations stopped capture."
+        "Verified graphical workers kept their XDG sessions, mapped sealed keymaps, tested denied and allowed paste and copied both selections. They captured a tone and an RGB frame, each seeing only its permitted source. Direct connections failed and both revocations stopped capture."
     );
     Ok(())
 }
@@ -139,6 +142,9 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
     let fixture = Fixture::new(root.path()).await?;
     let digest = std::env::var("DOMA_PROOF_SHA256")?;
     let app = format!("proof.{digest}");
+    let original = profile::Original::signed_in(&home, &app)?;
+    profile::Original::signed_in(&home, OTHER)?;
+    let login = fs::File::open(profile::session(&home, &app))?;
     let image = Verified::open(&app, &std::env::current_exe()?, &digest)?;
     let mut start = fixture.start(&app, Level::No).await?;
     let set = |level| {
@@ -159,20 +165,44 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
         .await?
         .with_capture(&group, OWNER, runtime.join("pipewire-0"), listener)?
         .with_native_capture(daemon)?;
+    let desktop = root.path().join("display");
+    let (mut compositor, live) = display::start(&desktop, &group, live).await?;
+    let mut clipboard = display::source(&desktop, OWNER).await?;
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
-    let broker = Broker::install(group, portal, home)?;
+    let broker = Broker::install(group, portal, home.clone())?;
     let mut child = None;
     let mut ready = None;
     let work = async {
-        let args = ["--capture-worker".into(), source.into()];
-        let (fd, line) = broker.launch(&live, &image, OWNER, &args, &[]).await?;
+        let args = [
+            "--capture-worker".into(),
+            source.into(),
+            app.as_str().into(),
+        ];
+        let (fd, line) = broker.launch_xdg(&live, &image, OWNER, &args, &[]).await?;
         // SAFETY: the registered pidfd remains owned here until reaped.
         let exit = child.insert(unsafe { AsyncFd::register(fd)? });
         tokio::select! {
-            result = expect(&line,b'r') => result?,
+            result = expect(&line,b'p') => result?,
             _ = exit.readable() => anyhow::bail!("Worker exited before receiving data."),
         }
         ensure!(registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
+        // The same process already has a recording and a focused window.
+        // Change only the clipboard answer, then use the original offer.
+        fixture.service.change(
+            &app,
+            &[Change::Level {
+                kind: Kind::Clipboard,
+                level: Level::Yes,
+            }],
+        )?;
+        live.answers()
+            .wait_for(|(app, _)| app.level(Kind::Clipboard) == Level::Yes)
+            .await?;
+        line.send(b"a").await?;
+        expect(&line, b'c').await?;
+        ensure!(clipboard.wait().await?.success());
+        display::paste(&desktop, OWNER).await?;
+        expect(&line, b'r').await?;
         // Keep the status socket open while the service withdraws this grant.
         ready = Some(line);
         set(Level::No)?;
@@ -189,6 +219,7 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
     }
     broker.finish()?;
     drop(live);
+    compositor.kill().await?;
     for server in children.iter_mut().rev() {
         server.kill().await?;
     }
@@ -198,19 +229,48 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
             && status.and_then(|s| s.terminating_signal()) == Some(libc::SIGKILL),
         "Expected a live worker killed on withdrawal."
     );
+    original.check(&home, &app)?;
+    let path = profile::session(&home, &app);
+    let (before, now) = (login.metadata()?, fs::metadata(&path)?);
+    ensure!((before.dev(), before.ino()) == (now.dev(), now.ino()));
+    ensure!(now.nlink() == 1 && fs::read_to_string(path)? == app);
+    ensure!(fs::read_to_string(profile::session(&home, OTHER))? == OTHER);
+    ensure!(!home.join(".config/session").try_exists()?);
     Ok(())
 }
 
-pub fn worker(source: &str) -> Result<()> {
+pub fn worker(source: &str, app: &str) -> Result<()> {
     let line = io::stdin();
     let run = || -> Result<()> {
         let fd = std::env::var("DOMA_PIPEWIRE_FD")?.parse::<i32>()?;
+        ensure!(fd != std::env::var("WAYLAND_SOCKET")?.parse::<i32>()?);
         // SAFETY: This is the first action in the single-threaded worker.
-        // Its launcher leaves only this extra descriptor open at exec.
+        // Its launcher supplies separate Wayland and PipeWire descriptors.
         // Check the number and that it is an open, inherited descriptor.
         ensure!(fd >= 3 && unsafe { libc::fcntl(fd, libc::F_GETFD) } == 0);
         // SAFETY: The inherited descriptor has no other owner in this worker.
         let native = unsafe { OwnedFd::from_raw_fd(fd) };
+        let home = std::env::current_dir()?;
+        ensure!(home == Path::new(&std::env::var_os("HOME").unwrap_or_default()));
+        profile::worker(&home, app)?;
+        ensure!(fs::read_to_string(profile::session(&home, app))? == app);
+        let denied = profile::session(&home, OTHER);
+        ensure!(fs::read(&denied).unwrap_err().kind() == io::ErrorKind::PermissionDenied);
+        ensure!(
+            fs::OpenOptions::new()
+                .write(true)
+                .open(denied)
+                .unwrap_err()
+                .kind()
+                == io::ErrorKind::PermissionDenied
+        );
+        let mut window = display::restricted(
+            &home
+                .parent()
+                .context("Missing home parent")?
+                .join("display"),
+        )?;
+        window.paste(false)?;
         let remote =
             PathBuf::from(std::env::var_os("PIPEWIRE_REMOTE").context("No capture socket")?);
         let server = remote
@@ -229,6 +289,15 @@ pub fn worker(source: &str) -> Result<()> {
         ensure!(nodes == [source], "Unexpected synthetic sources: {nodes:?}");
         rustix::net::connect(&native, &rustix::net::SocketAddrUnix::new(&remote)?)?;
         stream::check(native, source, || {
+            ensure!(send(&line, b"p", SendFlags::NOSIGNAL)? == 1);
+            let mut byte = [0];
+            ensure!(recv(&line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"a");
+            window.paste(true)?;
+            window.copy(|| {
+                send(&line, b"c", SendFlags::NOSIGNAL)
+                    .map(|_| ())
+                    .map_err(Into::into)
+            })?;
             ensure!(send(&line, b"r", SendFlags::NOSIGNAL)? == 1);
             Ok(())
         })

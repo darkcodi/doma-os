@@ -171,12 +171,19 @@ native stream, the trusted launcher also supplies a live pidfd for its
 private PipeWire daemon. It checks the daemon's installed executable
 and owner, and gives the worker one unconnected client socket. The
 worker connects under the same listener and group checks as before.
-The native path runs alone. It cannot be combined with Wayland, build,
-SSH, a sign-in callback or a signed package in this proof.
+It can also have a pinned Wayland connection. Native capture still
+excludes build, SSH, a sign-in callback and a signed package.
 
-Only that descriptor number gets `sendmsg` and `recvmsg`. The kernel
-compares the socket cookie on receipt of control data and refuses
-outgoing control data. The [file checks](../crates/protected/src/projects/kernel/media.rs)
+Only the inherited PipeWire and Wayland socket numbers get `sendmsg`
+and `recvmsg`. For control data, the kernel matches the actual system
+call argument to the socket cookie. Swapping the numbers fails. The
+file hook reads the argument of the same call on the same thread. Only
+Wayland can deliver a clipboard writer or the compositor's sealed,
+read-only keymap. The keymap still requires a private mapping, and
+cannot gain write access through `mprotect`. PipeWire cannot receive
+control data from the app.
+
+The [file checks](../crates/protected/src/projects/kernel/media.rs)
 use the credentials that opened each file and the actual kernel file
 type. The private daemon can supply eventfds and unlinked buffers on
 the kernel's shmem mount. Buffers must be sealed against changes of
@@ -226,13 +233,22 @@ The optional [capture case](../services/room/examples/managed/capture.rs)
 starts a private PipeWire server and WirePlumber as the guest user.
 The only devices are a tone, a test pattern and a synthetic speaker.
 
-**Passed on Linux 6.18.71 in 9.970 seconds**, including the Nix shell,
+**Passed on Linux 6.18.71 in 10.654 seconds**, including the Nix shell,
 boot and shutdown. The guest launched the same verified worker twice
 with fresh protected registrations and opposite microphone and camera
 answers. The first saw only the tone and recorded non-silent audio.
 The second saw only the test pattern and received an RGB frame.
 Both were refused direct access to the ordinary server. With each
 stream open, withdrawing its grant killed the worker.
+
+Each worker also used the installed headless compositor. It opened a
+focused Wayland window, committed a single-pixel buffer and mapped its
+sealed keymap. It tried a refused paste, then retried the same offer
+after the clipboard answer changed while its media stream was open.
+An ordinary client read both the clipboard and primary selection back
+from the worker. Under the guest user's real `HOME`, each worker used
+its existing XDG folders, login file and private machine ID. It could
+neither read nor change another app's login. Both logins were fixtures.
 
 The [registry reader](../services/room/examples/managed/capture/client.rs)
 waits for the reply to its own synchronization request. A separate

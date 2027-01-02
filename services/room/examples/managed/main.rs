@@ -41,11 +41,11 @@ fn guest_limit(cargo: bool) -> Duration {
 
 fn main() -> Result<()> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
-    if let [mode, source] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+    if let [mode, source, app] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--capture-worker"
         && rustix::process::geteuid().as_raw() == kernel::OWNER
     {
-        return capture::worker(source);
+        return capture::worker(source, app);
     }
     #[cfg(feature = "nested-proof")]
     if std::env::args().skip(1).eq(["--nested-worker"])
