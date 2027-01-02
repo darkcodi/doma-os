@@ -290,6 +290,9 @@ fn child_calls(
         ]);
     }
     if signed {
+        // Let the sandbox check the saved IDs as well as the real and
+        // effective IDs. No call to change any of them is available.
+        calls.extend([Any(libc::SYS_getresuid), Any(libc::SYS_getresgid)]);
         calls.push(FirstThree(
             libc::SYS_socketpair,
             [libc::AF_UNIX as u32, libc::SOCK_SEQPACKET as u32, 0],
@@ -736,6 +739,45 @@ mod tests {
             })
             .join()
             .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn signed_clients_can_read_saved_ids_but_setters_stay_blocked() -> io::Result<()> {
+        let read = |call| -> io::Result<[u32; 3]> {
+            let mut ids = [0; 3];
+            let [real, effective, saved] = &mut ids;
+            // SAFETY: getresuid and getresgid each fill three distinct u32s.
+            if unsafe { libc::syscall(call, real, effective, saved) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(ids)
+        };
+        for signed in [false, true] {
+            let prepared = calls(Some(77), false, signed)?;
+            std::thread::spawn(move || -> io::Result<()> {
+                let uid = read(libc::SYS_getresuid)?;
+                let gid = read(libc::SYS_getresgid)?;
+                assert!(prepared.install());
+                for (get, set, ids) in [
+                    (libc::SYS_getresuid, libc::SYS_setresuid, uid),
+                    (libc::SYS_getresgid, libc::SYS_setresgid, gid),
+                ] {
+                    if signed {
+                        assert_eq!(read(get)?, ids);
+                    } else {
+                        assert_eq!(read(get).unwrap_err().raw_os_error(), Some(libc::EPERM));
+                    }
+                    // SAFETY: Ask only for the thread's unchanged IDs.
+                    let [real, effective, saved] = ids;
+                    assert_eq!(unsafe { libc::syscall(set, real, effective, saved) }, -1);
+                    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+                }
+                Ok(())
+            })
+            .join()
+            .unwrap()?;
         }
         Ok(())
     }

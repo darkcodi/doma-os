@@ -193,8 +193,14 @@ signed process create a thread with `clone`. The last denial before
 `SIGTRAP` was `getresuid` with `EPERM` (x86-64 syscall 118). The app
 reported a sandbox check failure. The exact check remains unknown.
 
+The signed runtime can now read its own real, effective and saved
+user and group IDs with `getresuid` and `getresgid`. A named test checked
+all six values and refused both setters. This change has not run in
+the signed guest yet.
+
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
+  launch::tests::signed_clients_can_read_saved_ids_but_setters_stay_blocked \
   launch::tests::signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups \
   launch::tests::only_signed_display_clients_get_ordinary_pipe_flags \
   launch::startup::tests::only_fixed_categories_leave_the_private_pipe \
