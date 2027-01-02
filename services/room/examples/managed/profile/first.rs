@@ -167,7 +167,7 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str, pins: &Pins) ->
         }
     }
     println!(
-        "After the worker exited, its child saved the locked XDG profile and exited normally. Reopening kept the edit and machine ID. Owner data stayed hidden. The compositor acknowledged a shared bitmap frame and released its buffer. The private runtime folder lasted through the child and was fresh on reopening."
+        "After the worker exited, its child saved the locked XDG profile and exited normally. Reopening kept the edit and machine ID. An atomic save in a new settings folder survived reopening. Moves across the profile boundary were refused both ways. Owner data stayed hidden. The compositor acknowledged a shared bitmap frame and released its buffer. The private runtime folder lasted through the child and was fresh on reopening."
     );
     Ok(())
 }
@@ -276,6 +276,38 @@ fn draw() -> Result<()> {
     Ok(())
 }
 
+fn settings(home: &Path, config: &Path, visit: &str) -> Result<()> {
+    let folder = config.join("editor");
+    let menu = folder.join("menu.conf");
+    if visit == "save" {
+        fs::create_dir(&folder)?;
+        fs::write(&menu, "old")?;
+        let scratch = folder.join("scratch");
+        fs::create_dir(&scratch)?;
+        let staged = scratch.join("menu.tmp");
+        fs::write(&staged, "new")?;
+        let replacement = fs::metadata(&staged)?.ino();
+        fs::rename(&staged, &menu)?;
+        ensure!(fs::metadata(&menu)?.ino() == replacement);
+        fs::write(&staged, "abandoned")?;
+        fs::remove_file(&staged)?;
+        fs::remove_dir(&scratch)?;
+    }
+    // Both sides belong to the same guest account and filesystem. Only
+    // the app's own config directory allows changes.
+    let owner = home.join(".config/owner");
+    for result in [
+        fs::create_dir(home.join(".config/editor")),
+        fs::rename(&owner, folder.join("outside")),
+        fs::rename(&menu, home.join(".config/menu.conf")),
+        fs::remove_file(&owner),
+    ] {
+        ensure!(result.is_err_and(|e| e.raw_os_error() == Some(libc::EACCES)));
+    }
+    ensure!(fs::read(menu)? == b"new");
+    Ok(())
+}
+
 fn profile(app: &str, visit: &str) -> Result<()> {
     let home = std::env::current_dir()?;
     ensure!(home == Path::new(&std::env::var_os("HOME").unwrap_or_default()));
@@ -283,9 +315,12 @@ fn profile(app: &str, visit: &str) -> Result<()> {
     let machine = fs::read(MACHINE)?;
     ensure!(machine.len() == 32 && machine.iter().all(u8::is_ascii_hexdigit));
     for (key, _) in ROOTS {
-        let file = Path::new(&std::env::var_os(key).unwrap_or_default()).join("session");
+        let root = std::env::var_os(key).context("Missing XDG folder")?;
+        let root = Path::new(&root);
+        let file = root.join("session");
         if key == "XDG_CONFIG_HOME" {
             ensure!(file == session(&home, app));
+            settings(&home, root, visit).context("Save private settings")?;
         }
         match visit {
             "save" => {

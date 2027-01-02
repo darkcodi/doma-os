@@ -530,6 +530,17 @@ fn child_calls(
                 calls.push(With(libc::SYS_memfd_create, 1, value));
             }
             calls.push(Any(libc::SYS_ftruncate));
+            // This XDG launch has the project hooks on all changes of
+            // names, including both parents of an atomic replacement.
+            // renameat, renameat2 and unlinkat are already in base_calls.
+            calls.push(Any(libc::SYS_mkdirat));
+            #[cfg(target_arch = "x86_64")]
+            calls.extend([
+                Any(libc::SYS_mkdir),
+                Any(libc::SYS_rename),
+                Any(libc::SYS_unlink),
+                Any(libc::SYS_rmdir),
+            ]);
         }
         // GLib's wakeup pipe is private and close-on-exec, like the
         // paste pipe. Both ends must be nonblocking from creation.
@@ -1404,6 +1415,62 @@ mod tests {
             })
             .join()
             .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_display_only_xdg_launch_can_create_settings_folders_and_replace_files() -> io::Result<()> {
+        use rustix::fs::{AtFlags, Mode, fchmod, mkdirat, renameat, unlinkat};
+        use std::fs;
+
+        for pixels in [false, true] {
+            let root = tempfile::tempdir()?;
+            let path = root.path().to_owned();
+            let dir = File::open(&path)?;
+            let prepared = child_calls(
+                Some(77),
+                Streams {
+                    pixels,
+                    ..Streams::default()
+                },
+                false,
+                false,
+                false,
+                None,
+            )?;
+            std::thread::spawn(move || -> io::Result<()> {
+                assert!(prepared.install());
+                let create = mkdirat(&dir, "settings", Mode::RWXU);
+                if !pixels {
+                    assert_eq!(create, Err(rustix::io::Errno::PERM));
+                    assert_eq!(
+                        fs::create_dir(path.join("folder"))
+                            .unwrap_err()
+                            .raw_os_error(),
+                        Some(libc::EPERM)
+                    );
+                    return Ok(());
+                }
+                create?;
+                let file = path.join("settings/menu");
+                fs::write(&file, "old")?;
+                fs::write(path.join("new"), "saved")?;
+                renameat(&dir, "new", &dir, "settings/menu")?;
+                assert_eq!(fs::read(&file)?, b"saved");
+                assert_eq!(fchmod(&dir, Mode::RWXU), Err(rustix::io::Errno::PERM));
+                assert!(fs::hard_link(&file, path.join("link")).is_err());
+                assert!(std::os::unix::fs::symlink(&file, path.join("alias")).is_err());
+                fs::create_dir(path.join("folder"))?;
+                let moved = path.join("folder/moved");
+                fs::rename(file, &moved)?;
+                fs::remove_file(moved)?;
+                fs::remove_dir(path.join("folder"))?;
+                unlinkat(&dir, "settings", AtFlags::REMOVEDIR)?;
+                Ok(())
+            })
+            .join()
+            .unwrap()?;
         }
         Ok(())
     }

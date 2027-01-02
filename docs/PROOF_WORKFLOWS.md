@@ -140,6 +140,17 @@ belongs to the guest user with mode `0700`. The same path stays empty
 in the launcher's namespace. Reopening must let the worker create the
 same name afresh while keeping the saved profile.
 
+At `7afea76e7` the combined guest passed this lifetime check on Linux
+6.18.71. The compositor also acknowledged the worker's shared bitmap
+frame and released its buffer.
+
+For a verified XDG launch with only the display, the worker can create a
+settings folder and replace a file by renaming a temporary file over it.
+The [file rules](PROOF_FILES.md#how-it-fits) check both folders. The
+worker must be able to remove abandoned work and read the replacement
+after reopening. Creating or deleting entries in the owner's settings
+and moving files across that boundary in either direction must fail.
+
 The [combined guest](../services/room/examples/managed/profile/first.rs)
 at `23275b2f0` passed on Linux 6.18.71 in 33.852 seconds. In a Home with
 settings and two other profiles, a new worker saved a file in each private
@@ -200,7 +211,7 @@ first runs of galculator 2.1.4 reported `EPERM` from GLib at
 filter](PROOF_LAUNCH.md#the-private-display) now supports both operations.
 At `31d29ea5f` the app exited with `SIGSEGV` before the first window.
 The kernel reported a fault in `libc.so.6`. The private pipe yielded no
-recognized error. At `ae2fd28f4` the ordinary guest account opened both
+recognized error. At `ae2fd28f4` and `7afea76e7` the ordinary guest account opened both
 windows and restored the menu setting. The managed launch still ended
 with `SIGSEGV` before the first window. The cause is unknown and reopening
 under management remains untested.
