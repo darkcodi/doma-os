@@ -182,8 +182,20 @@ The next guest took 43.333 seconds. The kernel reported a successful
 (x86-64 syscall 435). There was no recognized fatal message. The check
 did not establish what the app was trying to start or why it exited.
 
+For the signed image only, the [child filters](../crates/limits/src/calls.rs)
+now return `ENOSYS` for every `clone3`. This lets glibc use `clone`,
+whose flags the filter can check directly. Only the exact flags for a
+POSIX thread pass. The signed process cannot fork, change namespaces or
+choose a group. Other launches keep their previous rules.
+
+In 42.536 seconds the guest saw `clone3` return `ENOSYS` and the
+signed process create a thread with `clone`. The last denial before
+`SIGTRAP` was `getresuid` with `EPERM` (x86-64 syscall 118). The app
+reported a sandbox check failure. The exact check remains unknown.
+
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
+  launch::tests::signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups \
   launch::tests::only_signed_display_clients_get_ordinary_pipe_flags \
   launch::startup::tests::only_fixed_categories_leave_the_private_pipe \
   launch::display::tests::only_a_display_client_can_create_the_clipboard_pipe \

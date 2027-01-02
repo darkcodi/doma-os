@@ -71,26 +71,70 @@ fn rule(
 /// everything else fails: other files, the network, other programs.
 pub fn only(more: &[Call]) -> io::Result<()> {
     let rules = allowed(more, false)?;
+    seccompiler::apply_filter(&missing_clone3()?).map_err(io::Error::other)?;
+    apply(rules, refused(), SeccompAction::Allow)
+}
+
+fn missing_clone3() -> io::Result<BpfProgram> {
     // What `clone3` should do is in memory. The C library asks for `clone` if there is none.
     let clone3 = BTreeMap::from([(libc::SYS_clone3, Vec::new())]);
     let missing = SeccompAction::Errno(libc::ENOSYS as u32);
-    apply(clone3, SeccompAction::Allow, missing)?;
-    apply(rules, refused(), SeccompAction::Allow)
+    compile(clone3, SeccompAction::Allow, missing)
 }
 
 /// Compile in the launcher, before a fork-like clone from a threaded
 /// process. Do not bake the launcher's PID into a child's signal rights.
-pub struct ChildCalls(BpfProgram);
+pub struct ChildCalls {
+    missing: Option<BpfProgram>,
+    filter: BpfProgram,
+}
 
 impl ChildCalls {
     pub fn prepare(more: &[Call]) -> io::Result<Self> {
         let rules = allowed(more, true)?;
-        Ok(Self(compile(rules, refused(), SeccompAction::Allow)?))
+        Ok(Self {
+            missing: None,
+            filter: compile(rules, refused(), SeccompAction::Allow)?,
+        })
+    }
+
+    /// The glibc pthread flags, with no exit signal or namespace changes.
+    /// Replace any other clone rules. Check the entire flags word.
+    pub fn threads_only(more: &[Call]) -> io::Result<Self> {
+        let mut rules = allowed(more, true)?;
+        let flags = libc::CLONE_VM
+            | libc::CLONE_FS
+            | libc::CLONE_FILES
+            | libc::CLONE_SIGHAND
+            | libc::CLONE_THREAD
+            | libc::CLONE_SYSVSEM
+            | libc::CLONE_SETTLS
+            | libc::CLONE_PARENT_SETTID
+            | libc::CLONE_CHILD_CLEARTID;
+        rules.insert(
+            libc::SYS_clone,
+            vec![rule(
+                0,
+                SeccompCmpArgLen::Qword,
+                SeccompCmpOp::Eq,
+                flags as u64,
+            )?],
+        );
+        // The first filter always refuses clone3. Let its ENOSYS reach
+        // libc instead of overriding it with this filter's default EPERM.
+        rules.insert(libc::SYS_clone3, Vec::new());
+        Ok(Self {
+            missing: Some(missing_clone3()?),
+            filter: compile(rules, refused(), SeccompAction::Allow)?,
+        })
     }
 
     /// Only prctl and seccomp. On failure the child must _exit immediately.
     pub fn install(&self) -> bool {
-        seccompiler::apply_filter(&self.0).is_ok()
+        self.missing
+            .as_ref()
+            .is_none_or(|first| seccompiler::apply_filter(first).is_ok())
+            && seccompiler::apply_filter(&self.filter).is_ok()
     }
 }
 

@@ -251,7 +251,6 @@ fn child_calls(
     #[cfg(target_arch = "x86_64")]
     calls.push(Any(libc::SYS_arch_prctl));
     calls.extend([
-        With(libc::SYS_clone, 0, libc::SIGCHLD as u32),
         With(libc::SYS_prlimit64, 0, 0),
         With(libc::SYS_socket, 0, libc::AF_INET as u32),
         With(libc::SYS_socket, 0, libc::AF_INET6 as u32),
@@ -318,7 +317,12 @@ fn child_calls(
             With(libc::SYS_recvmsg, 0, fd as u32),
         ]);
     }
-    ChildCalls::prepare(&calls)
+    if signed {
+        ChildCalls::threads_only(&calls)
+    } else {
+        calls.push(With(libc::SYS_clone, 0, libc::SIGCHLD as u32));
+        ChildCalls::prepare(&calls)
+    }
 }
 
 // An AF_UNIX datagram pair can be reconnected or used with sendto to
@@ -734,6 +738,79 @@ mod tests {
             .unwrap();
         }
         Ok(())
+    }
+
+    #[test]
+    fn signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups() -> io::Result<()> {
+        let prepared = calls(Some(77), false, true)?;
+        std::thread::spawn(move || -> io::Result<()> {
+            assert!(prepared.install());
+            let parent = rustix::thread::gettid();
+            let process = std::process::id();
+            std::thread::Builder::new()
+                .spawn(move || {
+                    assert_ne!(rustix::thread::gettid(), parent);
+                    assert_eq!(std::process::id(), process);
+                    let refused = |result, errno| {
+                        assert_eq!(result, -1);
+                        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(errno));
+                    };
+                    // SAFETY: No valid namespace or cgroup descriptor, no new
+                    // identity, and signal zero. The clone3 arguments live through the call.
+                    unsafe {
+                        let mut args: libc::clone_args = std::mem::zeroed();
+                        args.flags = libc::CLONE_INTO_CGROUP;
+                        args.cgroup = u64::MAX;
+                        refused(
+                            libc::syscall(libc::SYS_clone3, &args, size_of_val(&args)),
+                            libc::ENOSYS,
+                        );
+                        refused(
+                            libc::syscall(libc::SYS_setns, -1, libc::CLONE_NEWUSER),
+                            libc::EPERM,
+                        );
+                        refused(libc::syscall(libc::SYS_unshare, 0), libc::EPERM);
+                        refused(libc::syscall(libc::SYS_setgid, libc::getgid()), libc::EPERM);
+                        refused(
+                            libc::syscall(libc::SYS_tgkill, process, parent.as_raw_pid(), 0),
+                            libc::EPERM,
+                        );
+                        // A thread with no shared signal table is invalid even without the filter.
+                        for extra in [
+                            0,
+                            libc::CLONE_NEWCGROUP,
+                            libc::CLONE_NEWNS,
+                            libc::CLONE_NEWUSER,
+                        ] {
+                            refused(
+                                libc::syscall(
+                                    libc::SYS_clone,
+                                    libc::CLONE_THREAD | extra,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                ),
+                                libc::EPERM,
+                            );
+                        }
+                        // With SIGCHLD alone clone is fork-like. Reap an unexpected
+                        // child without letting it return to the threaded test harness.
+                        let pid = libc::syscall(libc::SYS_clone, libc::SIGCHLD, 0, 0, 0, 0);
+                        if pid == 0 {
+                            libc::_exit(1);
+                        } else if pid > 0 {
+                            libc::waitpid(pid as i32, std::ptr::null_mut(), 0);
+                        }
+                        refused(pid, libc::EPERM);
+                    }
+                })?
+                .join()
+                .unwrap();
+            Ok(())
+        })
+        .join()
+        .unwrap()
     }
 
     #[test]

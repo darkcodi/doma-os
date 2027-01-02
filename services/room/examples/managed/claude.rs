@@ -89,8 +89,11 @@ pub async fn prove() -> Result<()> {
         fs::write(
             trace.join("filter"),
             format!(
-                "common_pid == {pid} && (ret == -1 || ret == -13 || (id == {} && ret == 0))",
-                libc::SYS_pipe2
+                "common_pid == {pid} && (ret == -1 || ret == -13 || (id == {} && ret == 0) || (id == {} && ret == -{}) || (id == {} && ret > 0))",
+                libc::SYS_pipe2,
+                libc::SYS_clone3,
+                libc::ENOSYS,
+                libc::SYS_clone
             ),
         )?;
         fs::write(trace.join("enable"), "1")?;
@@ -116,6 +119,10 @@ pub async fn prove() -> Result<()> {
         {
             if number == libc::SYS_pipe2 && result == 0 {
                 println!("The signed process created a pipe.");
+            } else if number == libc::SYS_clone3 && result == -libc::ENOSYS {
+                println!("The signed process saw clone3 as unavailable.");
+            } else if number == libc::SYS_clone && result > 0 {
+                println!("The signed process created a thread.");
             } else if result == -libc::EPERM || result == -libc::EACCES {
                 println!("Denied syscall: NR {number} = {result}");
             }
