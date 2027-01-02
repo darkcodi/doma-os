@@ -5,23 +5,25 @@ use super::{
     profile,
 };
 use anyhow::{Context, Result, bail, ensure};
-use doma_launch_proof::{group::Group, launch::Verified, registered_peer};
+use doma_launch_proof::{Identity, group::Group, launch::Verified, registered_peer};
 use doma_permissions::Kind;
 use doma_room::managed::Broker;
 use doma_room_net::shared::Queue;
-use rustix::process::{PidfdFlags, getpid, pidfd_open};
+use rustix::process::{Pid, PidfdFlags, getpid, pidfd_open};
 use serde_json::{Value, json};
 use std::{
     fs, io,
     os::{
-        fd::AsFd,
+        fd::{AsFd, OwnedFd},
         unix::fs::{PermissionsExt, chown},
     },
     path::Path,
+    process::Stdio,
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::UnixStream,
+    process::Command,
 };
 
 const APP: &str = "galculator";
@@ -42,6 +44,117 @@ async fn screen(input: &mut BufReader<UnixStream>, id: u64, steps: Value) -> Res
     Ok(reply)
 }
 
+async fn focused(
+    input: &mut BufReader<UnixStream>,
+    visit: u64,
+    pid: &OwnedFd,
+    expected: Option<&Identity>,
+) -> Result<()> {
+    let ready = screen(
+        input,
+        2 * visit + 1,
+        json!([
+            {"do":"wait", "target":{"role":"window"}, "until":{"focused":true}, "timeout-ms":5000},
+            {"do":"windows"}
+        ]),
+    )
+    .await?;
+    let window = &ready["results"][1]["windows"][0];
+    let number = window["pid"]
+        .as_u64()
+        .context("Missing window PID")?
+        .try_into()?;
+    ensure!(
+        window["visible"] == true
+            && window["active"] == true
+            && registered_peer(pid.as_fd(), number)?.as_ref() == expected,
+        "Unexpected window: {window}"
+    );
+    Ok(())
+}
+
+async fn toggle_and_quit(input: &mut BufReader<UnixStream>, visit: u64) -> Result<()> {
+    // These are the accelerators in galculator's main_frame.ui.
+    screen(
+        input,
+        2 * visit + 2,
+        json!([
+            {"do":"press", "keys":"Ctrl+M"}, {"do":"press", "keys":"Ctrl+Q"}
+        ]),
+    )
+    .await?;
+    Ok(())
+}
+
+fn check_menu(config: &Path, first: &mut Option<String>) -> Result<()> {
+    let settings = fs::read_to_string(config.join("galculator/galculator.conf"))
+        .context("Missing private galculator settings")?;
+    let menu = settings
+        .lines()
+        .filter_map(|s| s.split_once('='))
+        .find(|(k, _)| k.trim() == "show_menu_bar")
+        .context("Missing menu setting")?
+        .1
+        .trim();
+    ensure!(!menu.is_empty());
+    // An app that forgets the previous setting writes the same value twice.
+    if let Some(previous) = first.replace(menu.to_owned()) {
+        ensure!(previous != menu, "galculator forgot its saved menu setting");
+    }
+    Ok(())
+}
+
+// Run before creating the managed profile. This ordinary guest user has
+// a separate compositor and an empty home. Use a non-default config path
+// so that a successful visit really checks XDG_CONFIG_HOME.
+async fn control(path: &Path) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
+    let home = root.path().join("home");
+    let config = home.join("settings");
+    let runtime = root.path().join("display");
+    for dir in [&home, &config] {
+        fs::create_dir(dir)?;
+        chown(dir, Some(OWNER), Some(OWNER))?;
+    }
+    let (mut compositor, _pins, input) = display::private(&runtime, OWNER, true).await?;
+    let input = input.context("Missing private screen")?;
+    input.set_nonblocking(true)?;
+    let mut input = BufReader::new(UnixStream::from_std(input)?);
+    let mut first = None;
+    for visit in 0..2 {
+        let mut child = Command::new(path)
+            .env_clear()
+            .current_dir(&home)
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("WAYLAND_DISPLAY", "wayland-direct")
+            .env("XDG_SESSION_TYPE", "wayland")
+            .env("LC_ALL", "C")
+            .uid(OWNER)
+            .gid(OWNER)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()?;
+        let id = child.id().context("Missing control process")?;
+        let pid = pidfd_open(Pid::from_raw(id.try_into()?).unwrap(), PidfdFlags::empty())?;
+        tokio::select! {
+            result = child.wait() => bail!("Control exited before showing a window: {}", result?),
+            result = focused(&mut input, visit, &pid, None) => result?,
+        }
+        toggle_and_quit(&mut input, visit).await?;
+        let status = child.wait().await?;
+        ensure!(status.success(), "Control failed: {status}");
+        check_menu(&config, &mut first)?;
+    }
+    compositor.kill().await?;
+    println!("Ordinary galculator showed both windows and reopened the XDG menu setting.");
+    Ok(())
+}
+
 pub async fn prove() -> Result<()> {
     let package = fs::read_to_string("/work/galculator")?;
     let (path, digest) = package
@@ -50,6 +163,7 @@ pub async fn prove() -> Result<()> {
     let path = Path::new(path);
     ensure!(path.starts_with("/nix/store") && path.ends_with("bin/galculator"));
     let image = Verified::open(APP, path, digest)?;
+    control(path).await.context("Ordinary galculator control")?;
     let root = tempfile::tempdir()?;
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
     let home = root.path().join("home");
@@ -81,39 +195,15 @@ pub async fn prove() -> Result<()> {
         let work = async {
             let (pid, _line, sample) = broker.launch_calculator_check(&live, &image, OWNER).await?;
             let mut wait = Box::pin(broker.wait_for_exit(pid.try_clone()?));
-            let ready = tokio::select! {
+            tokio::select! {
                 result = &mut wait => bail!("galculator exited before showing a window: {:?}, startup category: {:?}", result?, sample.diagnostic()?),
-                result = screen(&mut input, 2 * visit + 1, json!([
-                    {"do":"wait", "target":{"role":"window"}, "until":{"focused":true}, "timeout-ms":5000},
-                    {"do":"windows"}
-                ])) => result?,
-            };
-            let window = &ready["results"][1]["windows"][0];
-            let number = window["pid"]
-                .as_u64()
-                .context("Missing window PID")?
-                .try_into()?;
-            ensure!(
-                window["visible"] == true
-                    && window["active"] == true
-                    && registered_peer(pid.as_fd(), number)?.as_ref()
-                        == Some(broker.group().identity()),
-                "Unexpected window: {window}"
-            );
+                result = focused(&mut input, visit, &pid, Some(broker.group().identity())) => result?,
+            }
             println!(
                 "galculator showed a verified window on visit {}.",
                 visit + 1
             );
-            // Toggle the menu on both visits. An app that forgets the
-            // previous setting writes the same value both times.
-            screen(
-                &mut input,
-                2 * visit + 2,
-                json!([
-                    {"do":"press", "keys":"Ctrl+M"}, {"do":"press", "keys":"Ctrl+Q"}
-                ]),
-            )
-            .await?;
+            toggle_and_quit(&mut input, visit).await?;
             let status = wait.await?;
             ensure!(
                 status.exit_status() == Some(0),
@@ -128,20 +218,10 @@ pub async fn prove() -> Result<()> {
         broker.finish()?;
         ensure!(result? == End::Finished);
         original.unchanged(&home, APP)?;
-        let config =
-            home.join(".local/share/doma/rooms/galculator/home/.config/galculator/galculator.conf");
-        let settings =
-            fs::read_to_string(&config).context("Missing private galculator settings")?;
-        let menu = settings
-            .lines()
-            .filter_map(|s| s.split_once('='))
-            .find(|(k, _)| k.trim() == "show_menu_bar")
-            .context("Missing menu setting")?
-            .1
-            .trim();
-        if let Some(previous) = first.replace(menu.to_owned()) {
-            ensure!(previous != menu, "galculator forgot its saved menu setting");
-        }
+        check_menu(
+            &home.join(".local/share/doma/rooms/galculator/home/.config"),
+            &mut first,
+        )?;
     }
     compositor.kill().await?;
     println!(

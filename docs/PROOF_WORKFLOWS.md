@@ -197,8 +197,17 @@ recognized error. The cause is unknown and reopening remains untested.
 The [galculator guest](../services/room/examples/managed/galculator.rs)
 uses the unmodified ELF from the read-only Nix store. The runner checks
 the package path on the host and the launcher checks its digest in the
-guest. Only this test chooses the image. It supplies no arguments, tools
-or extra settings to the app. All listed permissions are **No**.
+guest. Only this test chooses the image. Neither launch takes arguments.
+
+First the ordinary guest account tries both visits with an empty Home,
+a separate private compositor and a non-default `XDG_CONFIG_HOME`. The
+test checks the focused process against its pidfd and requires that it
+belongs to no managed group. Both visits must save the menu setting in
+`galculator/galculator.conf` under that config folder. A failure here
+stops the check before the managed profile exists.
+
+Then the verified launch uses its own populated Home and display.
+It supplies no tools or extra settings. All listed permissions are **No**.
 
 For each visit the private compositor must show a focused window whose
 process matches the launcher's original pidfd and protected group. The
