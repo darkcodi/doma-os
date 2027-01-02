@@ -42,6 +42,18 @@ case "$proof" in
     ./project_files
     ;;
   shared_net|managed)
+    if [ "$proof" = managed ] && [ -f /work/owner-bus ]; then
+      # Only the guest's temporary root. Keep the three peers in one root-owned build.
+      install -m555 /work/doma-permission-service /work/doma-portal .
+      ln managed doma-room
+      mkdir -p system/sw/bin
+      ln -s "$PWD"/doma-{room,portal,permission-service} system/sw/bin/
+      for link in booted-system current-system; do ln -sfnT "$PWD/system" "/run/$link"; done
+      install -d -m700 -o 65534 -g 65534 /home/fixture /home/fixture/permissions /run/user/65534
+      DOMA_PROOF_SHA256="$(</work/digest)" ./doma-room --isolated --owner-bus
+      echo "$proof passed."
+      exit 0
+    fi
     if [ "$proof" = managed ]; then
       modprobe nft_socket
       ln -sfnT "$(</work/current-system)" /run/current-system

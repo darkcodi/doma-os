@@ -47,6 +47,9 @@ enum Check {
         /// Only the two offline returns through a real headless Firefox.
         #[arg(long, num_args = 2, value_names = ["FIREFOX", "OPENSSL"], conflicts_with_all = ["capture", "claude", "build_env", "push"])]
         firefox: Option<Vec<PathBuf>>,
+        /// Only check the privileged launcher's client on an unprivileged private bus.
+        #[arg(long, conflicts_with_all = ["capture", "claude", "build_env", "push", "firefox"])]
+        owner_bus: bool,
     },
 }
 
@@ -115,6 +118,7 @@ impl Proof {
                 push,
                 capture,
                 firefox,
+                owner_bus,
             } => {
                 if let Some(programs) = firefox {
                     let image =
@@ -149,28 +153,44 @@ impl Proof {
                 if let Some(runtime) = claude {
                     claude::stage(&shared, &runtime)?;
                 }
-                // The installed compositor can be newer than the running kernel.
-                let system = Path::new("/run/current-system").canonicalize()?;
-                if !system.starts_with("/nix/store")
-                    || !system.join("sw/bin/doma-compositor").is_file()
-                {
-                    return Err("The managed check needs the installed Doma compositor.".into());
+                if owner_bus {
+                    for name in ["doma-portal", "doma-permission-service"] {
+                        shared.copy(self.examples.join("..").join(name), name)?;
+                    }
+                    shared.write("owner-bus", "yes")?;
+                } else {
+                    // The installed compositor can be newer than the running kernel.
+                    let system = Path::new("/run/current-system").canonicalize()?;
+                    if !system.starts_with("/nix/store")
+                        || !system.join("sw/bin/doma-compositor").is_file()
+                    {
+                        return Err("The managed check needs the installed Doma compositor.".into());
+                    }
+                    shared.write(
+                        "current-system",
+                        system.to_str().ok_or("expected a store path")?,
+                    )?;
+                    shared.copy(nft, "nft")?;
                 }
-                shared.write(
-                    "current-system",
-                    system.to_str().ok_or("expected a store path")?,
-                )?;
-                shared.copy(nft, "nft")?;
                 shared.write("digest", &digest(&self.examples.join("managed"))?)?;
                 shared.write("etc/machine-id", "0123456789abcdef0123456789abcdef\n")?;
-                let accounts = if push {
+                let accounts = if owner_bus {
+                    "root:x:0:0:root:/root:/bin/sh\nfixture:x:65534:65534::/home/fixture:/bin/sh\n"
+                } else if push {
                     shared.write("push", "yes")?;
                     include_str!("../../protected/src/projects/guest-passwd")
                 } else {
                     "root:x:0:0:root:/root:/bin/sh\n"
                 };
                 shared.write("etc/passwd", accounts)?;
-                shared.write("etc/group", "root:x:0:\n")?;
+                shared.write(
+                    "etc/group",
+                    if owner_bus {
+                        "root:x:0:\nfixture:x:65534:\n"
+                    } else {
+                        "root:x:0:\n"
+                    },
+                )?;
                 "managed"
             }
         };
@@ -179,5 +199,45 @@ impl Proof {
         let mut machine = Machine::new("lsm=landlock,yama,bpf")?;
         machine.share(&shared)?;
         machine.run(shared, 50, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn owner_bus_is_a_separate_managed_check() {
+        let parse = |extra: &[&str]| {
+            crate::Arguments::try_parse_from(
+                ["vm", "proof", "examples", "managed", "nft"]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
+            )
+        };
+        for (extra, expected) in [(&[][..], false), (&["--owner-bus"][..], true)] {
+            let crate::Tests::Proof(Proof {
+                check: Check::Managed { owner_bus, .. },
+                ..
+            }) = parse(extra).unwrap().tests
+            else {
+                panic!("expected the managed check")
+            };
+            assert_eq!(owner_bus, expected);
+        }
+        for other in [
+            &["--capture"][..],
+            &["--claude", "runtime"],
+            &["--build-env", "tools"],
+            &["--firefox", "browser", "openssl"],
+        ] {
+            let mut flags = vec!["--owner-bus"];
+            flags.extend_from_slice(other);
+            assert_eq!(
+                parse(&flags).unwrap_err().kind(),
+                clap::error::ErrorKind::ArgumentConflict
+            );
+        }
     }
 }

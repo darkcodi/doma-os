@@ -21,21 +21,25 @@ pub struct Fixture {
     bus: ends::Bus,
 }
 
-impl Fixture {
-    pub async fn new(root: &Path) -> Result<Self> {
-        let config = root.join("bus.conf");
-        fs::write(
-            &config,
-            format!(
-                r#"<busconfig>
+pub fn bus_config(root: &Path) -> Result<std::path::PathBuf> {
+    let config = root.join("bus.conf");
+    fs::write(
+        &config,
+        format!(
+            r#"<busconfig>
           <type>session</type><listen>unix:path={}/bus</listen><auth>EXTERNAL</auth>
           <policy context="default"><allow send_destination="*" eavesdrop="true"/>
           <allow eavesdrop="true"/><allow own="*"/></policy>
         </busconfig>"#,
-                root.display()
-            ),
-        )?;
-        let bus = ends::Bus::start(&config, |_| {});
+            root.display()
+        ),
+    )?;
+    Ok(config)
+}
+
+impl Fixture {
+    pub async fn new(root: &Path) -> Result<Self> {
+        let bus = ends::Bus::start(&bus_config(root)?, |_| {});
         let connect = || zbus::connection::Builder::address(bus.address.as_str()).build();
         let server = connect().await?;
         let client = connect().await?;

@@ -4,6 +4,32 @@ The last [checks before removing rooms](PERMISSIONS_WITHOUT_ROOMS.md) are
 **open**. The feature `workflow-proof` of `doma-room` enables the checks below.
 It never selects how an app starts.
 
+## The launcher's connection to the owner's bus
+
+The [owner bus check](../services/room/examples/managed/owner_bus.rs)
+starts a private `dbus-daemon`, the compiled permission service and the
+compiled portal under a temporary guest account. Only the guest has the
+links in `/run/booted-system/sw/bin`. Its root driver runs as `doma-room`
+through a hard link to the managed example. It starts the same
+unprivileged client as the launcher. Root never connects to the bus.
+
+The service has saved answers for the verified test image. The check
+requires **Start**, asks the service for **Internet** and **Microphone**
+and expects **Yes** and **No**. It stops the permission service while
+the original portal process is still alive. Supervision must end and
+the earlier **Yes** must no longer work. No window opens and no app,
+network or installed session is needed.
+
+Use the [guest rules and helper](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
+Build all four programs in the same target folder. Only the last command
+starts a guest and needs explicit permission.
+
+```sh
+tests/queue.sh cargo build -p doma-small-vm -p doma-permission-service -p doma-portal
+tests/queue.sh cargo build -p doma-room --features managed-proof --example managed
+doma_permission_guest managed "$nft" --owner-bus
+```
+
 ## Keep the old profile
 
 After [identifying the launch](PROOF_IDENTITY.md), hold the app stopped. Use

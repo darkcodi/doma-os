@@ -14,6 +14,7 @@ mod lifetime;
 mod mounts;
 #[cfg(feature = "nested-proof")]
 mod nested;
+mod owner_bus;
 mod profile;
 #[cfg(feature = "push-proof")]
 mod push;
@@ -37,6 +38,12 @@ const GUEST_LIMIT: Duration = Duration::from_secs(40);
 
 fn main() -> Result<()> {
     doma_launch_proof::group::watch_group();
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--owner-client")) {
+        std::process::exit(doma_room::managed::owner_client());
+    }
+    if std::env::args().skip(1).eq(["--owner-ready"]) {
+        return owner_bus::ready();
+    }
     if std::env::args_os().skip(1).eq([lifetime::MODE]) {
         return lifetime::launcher();
     }
@@ -96,6 +103,7 @@ fn main() -> Result<()> {
         return firefox::handler(link);
     }
     let firefox = std::env::args().skip(1).eq(["--isolated", "--firefox"]);
+    let owner_bus = std::env::args().skip(1).eq(["--isolated", "--owner-bus"]);
     let capture = std::env::args().skip(1).eq(["--isolated", "--capture"]);
     let signed = cfg!(feature = "downloaded-proof")
         && std::env::args().skip(1).eq(["--isolated", "--claude"]);
@@ -106,6 +114,7 @@ fn main() -> Result<()> {
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
             && (signed
+                || owner_bus
                 || capture
                 || firefox
                 || cargo
@@ -114,7 +123,7 @@ fn main() -> Result<()> {
         "Run only in an isolated privileged fixture."
     );
     let workers = std::env::current_exe()? == std::path::Path::new(kernel::LAUNCHER);
-    if workers {
+    if workers && !owner_bus {
         // Only the driver's two workers inherit its already isolated network.
         let parent = rustix::process::getppid().unwrap();
         ensure!(
@@ -139,6 +148,10 @@ fn main() -> Result<()> {
     // The dispatcher lives throughout the check. Keep its size independent
     // of the largest optional guest compiled into this binary.
     tokio::task::LocalSet::new().block_on(&runtime, async {
+        if owner_bus {
+            ensure!(workers);
+            return timeout(Duration::from_secs(20), Box::pin(owner_bus::prove())).await?;
+        }
         if workers {
             return timeout(GUEST_LIMIT, Box::pin(kernel::workers(cargo, push))).await?;
         }
