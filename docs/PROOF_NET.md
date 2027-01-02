@@ -10,6 +10,8 @@ For a named, unprivileged check of the broker, use the selected Doma Build serve
 tests/queue.sh cargo test -p doma-room-net --features network-proof --lib -- --exact \
   shared::tests::cache_and_names_belong_to_the_group \
   shared::tests::one_question_expires_without_an_answer \
+  shared::tests::one_group_can_leave_while_the_other_keeps_its_route \
+  shared::tests::departing_target_closes_the_return_path_including_old_snapshots \
   shared::tests::the_answer_covers_one_stream_until_it_ends \
   shared::tests::callback_requires_the_exact_listener_and_expires \
   shared::tests::only_the_live_callback_target_can_reply_to_the_browser \
@@ -17,6 +19,9 @@ tests/queue.sh cargo test -p doma-room-net --features network-proof --lib -- --e
   shared::diag::tests::reads_the_socket_group_and_never_ulp_info \
   shared::queue::tests::queue_preserves_kernel_identity_and_rejects_truncation
 tests/queue.sh cargo build -p doma-room-net --features network-proof --example shared_net
+tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
+  managed::marks::tests::broker_restart_and_exhaustion_never_recycle_a_mark \
+  managed::pair::tests::the_queue_needs_distinct_marks_and_a_separate_browser
 ```
 
 The [privileged checks](PERMISSIONS_WITHOUT_ROOMS.md) describe how to run the guest with the owner's permission. Run the built `shared_net --isolated` as root **only on a disposable test machine** with a writable cgroup v2 hierarchy, BPF cgroup socket hooks, network and mount namespaces, `pidfd_getfd`, veth, IPv6, nftables with NFQUEUE, and INET_DIAG with cgroup IDs and SOCK_DESTROY for TCP and UDP. Put the system's `nft` in its trusted path. A missing facility or a timeout is a failure.
@@ -31,8 +36,37 @@ The example creates its own network and private mounts before it changes anythin
 - The second app opens a loopback listener. The broker checks its kernel cookie and cgroup. Both directions go through the queue. The first app sends a request and gets the second app's reply. Only that pair of addresses and ports works until the deadline or revocation of either app. Neither app can start another connection to the listener.
 - On revocation the broker refuses further packets and destroys the group's connected TCP and UDP sockets by cookie. The client must observe that all four connections ended. A failure to enumerate or destroy sockets is a failed check.
 
+## Successive launches on one queue
+
+In the [managed guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
+the launcher creates the protected `doma-managed` cgroup before installing
+the output chain. The rule matches that ancestor of a socket’s group.
+It stays in place when a launch ends or the broker loses its queue.
+Unrelated processes of the same user keep their own network.
+The guest requires `nft_socket`. There is no fallback if the rule fails.
+
+The [launcher](../services/room/src/managed/marks.rs) allocates each
+socket mark once per boot. It locks a root-owned file under
+`/run/doma-launch` and increases its length before attaching the program.
+An unused number after a failure stays spent. If the numbers run out,
+the next launch fails. Keep this file and the protected ancestor until
+shutdown, even if the launcher restarts.
+
+[`Queue::during`](../crates/room-net/src/shared/queue.rs) holds the
+packet queue and resolver socket while the launcher adds and removes
+[registrations](../crates/room-net/src/shared/routes.rs). Leaving ends
+the launch’s decisions and closes return paths to its group. A waiting
+answer still refers to the old launch. Other launches retain their own
+answers. Named tests checked a late reply, a replacement group, an
+unaffected peer, repeated marks, broker restart and exhaustion.
+
+The default `managed` case sends an unrelated same-user datagram on
+loopback with no broker listening, then exercises the two successive
+[sign-in pairs](PROOF_WORKFLOWS.md#two-verified-workers-on-one-queue)
+on one queue. Run this check alone with the owner's permission.
+
 ## Limits
 
-This exercises the kernel path with an in-memory owner and a shared resolver fixture. It does not start the real permission service, nsncd, Firefox or Claude. For a real session, the launcher must keep cgroups and socket marks unique, protect sockets against transfer between apps, hide alternative resolver services, route permission changes to revocation and fail closed when the broker stops. Inbound listeners and permission changes during a real sign-in still need integration checks.
+The separate `shared_net` guest uses an in-memory owner and a shared resolver fixture. The managed guest uses the permission service. Neither exercises the installed session with nsncd, Firefox and Claude. Inbound listeners, alternative resolver services and permission changes during a real sign-in still need integration checks.
 
 Multiple names seen for one IP make the broker ask about the number. After ten seconds without a fresh lookup, it also uses the number for a new connection. An encrypted lookup or a new site on an already shared address may be invisible. The broker cannot establish which website an encrypted connection actually uses.

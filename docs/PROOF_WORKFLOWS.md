@@ -86,7 +86,9 @@ sign-in request and its response.
 The [combined guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
 passed the [paired check](../services/room/examples/managed/sign_in.rs) on
 Linux 6.18.71. Use the ordinary `managed` command without optional arguments.
-Each pair starts in a fresh network namespace. The launcher verifies the
+The original run gave each pair a fresh network namespace. Both pairs
+now share [one queue and resolver socket](PROOF_NET.md#successive-launches-on-one-queue)
+in the same guest network namespace. The launcher verifies the
 same fixture executable for two roles, the caller and a stand-in for
 Firefox. They run as the same user in separate groups. Each has a private
 channel to the launcher. Neither gets the other’s channel.
