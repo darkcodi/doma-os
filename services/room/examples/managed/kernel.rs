@@ -47,13 +47,13 @@ async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Result<()> {
     Ok(())
 }
 
-pub async fn prove() -> Result<()> {
+pub async fn prove(cargo: bool) -> Result<()> {
     install()?;
-    launch(false).await?;
-    launch(true).await
+    launch(false, false).await?;
+    launch(true, cargo).await
 }
 
-async fn launch(xdg: bool) -> Result<()> {
+async fn launch(xdg: bool, cargo: bool) -> Result<()> {
     let digest = std::env::var("DOMA_PROOF_SHA256")?;
     let app = format!("proof.{digest}");
     let image = Verified::open(&app, &std::env::current_exe()?, &digest)?;
@@ -79,6 +79,12 @@ async fn launch(xdg: bool) -> Result<()> {
         chown(path, Some(OWNER), None)?;
     }
     chown(&home, Some(OWNER), Some(OWNER))?;
+    #[cfg(feature = "cargo-proof")]
+    let mut project_build = if cargo {
+        Some(cargo::Project::prepare(home.join("work")).await?)
+    } else {
+        None
+    };
     let original = xdg
         .then(|| profile::Original::prepare(&home, &app))
         .transpose()?;
@@ -165,8 +171,6 @@ async fn launch(xdg: bool) -> Result<()> {
             })
             .await?;
         line.send(b"p").await?;
-        expect(&line, b'b').await?;
-        builds.check_peer_and_stop().await?;
         expect(&line, b'c').await?;
         ensure!(source.wait().await?.success());
         display::paste(&runtime).await?;
@@ -180,7 +184,17 @@ async fn launch(xdg: bool) -> Result<()> {
         expect(&line, b'e').await?;
         ensure!(fs::read(home.join("work/note"))? == b"y");
         fs::write(home.join("work/note"), "outside\n")?;
-        line.send(b"x").await?;
+        #[cfg(feature = "cargo-proof")]
+        if let Some(build) = &project_build {
+            build.edit()?;
+        }
+        line.send(if cargo { b"B" } else { b"x" }).await?;
+        expect(&line, b'b').await?;
+        builds.check_peer_and_stop().await?;
+        #[cfg(feature = "cargo-proof")]
+        if let Some(build) = &mut project_build {
+            build.verify().await?;
+        }
         expect(&line, b'y').await?;
         // Cancelling the work must not close stdin and let the worker
         // exit on EOF before the broker kills the group.

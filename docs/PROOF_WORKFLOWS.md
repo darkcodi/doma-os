@@ -130,9 +130,42 @@ for-room` answered that the build must stay offline. While that connection
 was open, the same user outside the group tried the same listener and got
 a refusal. Stopping the service closed the worker's open connection.
 
-The guest used temporary local build settings. It stopped at the handshake,
-before sending a project or starting a compiler. The host's server selection
-and build history were outside the guest.
+## Build an outside edit offline
+
+The usual managed check stops at the handshake. With `--build-env`, the
+same guest also [starts a local Doma Build server](../services/room/examples/managed/cargo.rs)
+as the test user. The server has its own temporary home, cache, settings
+and history. It accepts only local requests. The guest has no network
+adapter. The host's server selection and history stay outside the guest.
+
+This check passed on Linux 6.18.71 in 11.602 seconds, including the Nix
+development shell, startup and shutdown. During the XDG launch the picker
+granted the project. An outside writer replaced `src/main.rs` by renaming
+a file over it. The [verified worker's test client](../services/build-server/src/managed_proof.rs)
+read that file and `Cargo.toml` and sent both through a new connection to
+the same listener. The installed server and worker ran Cargo offline in
+Bubblewrap. The client checked the returned program against the transfer
+checksum. The launcher found the unique text of the edit in the ELF file
+without executing it. Doma Build recorded one successful local build
+for **Verified worker**, with two source files sent and one program back.
+
+The client uses the Doma Build protocol for this one project. Running
+the installed `doma-cargo` inside a verified group still needs a check.
+It keeps a local report and cache, reads `/dev/urandom` for report IDs
+and uses file operations such as `openat2` to transfer a project. The
+verified worker still has no access to devices or the owner's cache.
+The guest did not run Claude Desktop or open Build Monitor.
+
+Use the [guest instructions](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
+and the same permission for a single guest. Set `build_env` to the
+installed `bin/doma-build-env` in the Nix store. The runner passes only
+its canonical path to the guest.
+
+```sh
+tests/queue.sh cargo build -p doma-small-vm
+tests/queue.sh cargo build -p doma-room --features cargo-proof --example managed
+doma_permission_guest managed "$nft" --build-env "$build_env"
+```
 
 ## Repeat the narrow checks
 

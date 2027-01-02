@@ -25,8 +25,8 @@ use tokio::{io::AsyncReadExt, sync::oneshot};
 const REFUSED: u8 = 2;
 const READY_OFFLINE: u8 = 3;
 
-/// In the disposable guest, before threads start. Only the installed
-/// for-room program sees these settings. There is no daemon or compiler.
+/// Before threads start. Both for-room and the optional local daemon use
+/// this empty, disposable state. Neither sees the host's server selection.
 pub fn settings() -> Result<tempfile::TempDir> {
     let root = tempfile::tempdir()?;
     fs::write(
@@ -37,7 +37,7 @@ pub fn settings() -> Result<tempfile::TempDir> {
     // SAFETY: the guest's main thread hasn't started an executor yet.
     unsafe {
         std::env::set_var("DOMA_BUILD_STATE", root.path());
-        std::env::set_var("DOMA_BUILD_CACHE", root.path());
+        std::env::set_var("DOMA_BUILD_CACHE", root.path().join("cache"));
     }
     Ok(root)
 }

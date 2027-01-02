@@ -62,6 +62,8 @@ case "$proof" in
       chown -R 65534:65534 /opt/proof/home
       mount -t tracefs none /sys/kernel/tracing
       args+=(--claude)
+    elif [ "$proof" = managed ] && [ -f /work/build-env ]; then
+      args+=(--cargo)
     fi
     PATH="$PWD:$PATH" "./$proof" "${args[@]}"
     ;;

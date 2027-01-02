@@ -3086,6 +3086,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "doma-beside",
+ "doma-build-server",
  "doma-bus",
  "doma-debian",
  "doma-desktop",

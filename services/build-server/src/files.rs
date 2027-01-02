@@ -258,32 +258,43 @@ pub(crate) fn send(
         return Ok(());
     }
     let dir = File::open(root)?;
+    compressed(wire, |compressed| {
+        for path in wanted {
+            let Item::File { size, ref hash, .. } = files[path] else {
+                unreachable!()
+            };
+            // Never reopen the example by name after checking it. An editor may
+            // have replaced it with real credentials while the PC was answering.
+            if let Some(example) = crate::source::public_example(path) {
+                ensure!(
+                    size == example.len() as u64 && *hash == digest(example)?,
+                    "The example changed during transfer."
+                );
+                compressed.write_all(example)?;
+                continue;
+            }
+            let mut source = open(&dir, path)?.take(size);
+            let written = io::copy(&mut source, compressed)?;
+            ensure!(
+                written == size,
+                "{} changed during transfer. Try again.",
+                path.display()
+            );
+        }
+        Ok(())
+    })
+}
+
+/// The same transfer envelope for files read from disk and a held snapshot.
+pub(crate) fn compressed(
+    wire: &mut impl Write,
+    send: impl FnOnce(&mut dyn Write) -> Result<()>,
+) -> Result<()> {
     let mut compressed = ZlibEncoder::new(
         BufWriter::with_capacity(60 * 1024, wire),
         Compression::fast(),
     );
-    for path in wanted {
-        let Item::File { size, ref hash, .. } = files[path] else {
-            unreachable!()
-        };
-        // Never reopen the example by name after checking it. An editor may
-        // have replaced it with real credentials while the PC was answering.
-        if let Some(example) = crate::source::public_example(path) {
-            ensure!(
-                size == example.len() as u64 && *hash == digest(example)?,
-                "The example changed during transfer."
-            );
-            compressed.write_all(example)?;
-            continue;
-        }
-        let mut source = open(&dir, path)?.take(size);
-        let written = io::copy(&mut source, &mut compressed)?;
-        ensure!(
-            written == size,
-            "{} changed during transfer. Try again.",
-            path.display()
-        );
-    }
+    send(&mut compressed)?;
     // flate2 may ask its BufRead for the next byte while draining buffered
     // decompressed data. Send a terminator before waiting for the next reply.
     let mut output = compressed.finish()?;

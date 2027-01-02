@@ -1,5 +1,7 @@
 //! Only a disposable test environment. See docs/PERMISSIONS_WITHOUT_ROOMS.md.
 mod builds;
+#[cfg(feature = "cargo-proof")]
+mod cargo;
 #[cfg(feature = "downloaded-proof")]
 mod claude;
 mod display;
@@ -41,9 +43,11 @@ fn main() -> Result<()> {
     }
     let signed = cfg!(feature = "downloaded-proof")
         && std::env::args().skip(1).eq(["--isolated", "--claude"]);
+    let cargo =
+        cfg!(feature = "cargo-proof") && std::env::args().skip(1).eq(["--isolated", "--cargo"]);
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
-            && (signed || std::env::args().skip(1).eq(["--isolated"]))
+            && (signed || cargo || std::env::args().skip(1).eq(["--isolated"]))
             && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
     );
@@ -61,7 +65,11 @@ fn main() -> Result<()> {
             kernel::install()?;
             return timeout(Duration::from_secs(40), claude::prove()).await?;
         }
-        timeout(Duration::from_secs(20), kernel::prove()).await?
+        timeout(
+            Duration::from_secs(if cargo { 40 } else { 20 }),
+            kernel::prove(cargo),
+        )
+        .await?
     })
 }
 

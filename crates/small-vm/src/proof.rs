@@ -35,6 +35,9 @@ enum Check {
         /// Only the signed Claude Desktop identity check, with this Doma runtime
         #[arg(long, value_name = "USUAL_LINUX")]
         claude: Option<PathBuf>,
+        /// Also build the selected example with a disposable local Doma Build server.
+        #[arg(long, value_name = "DOMA_BUILD_ENV", conflicts_with = "claude")]
+        build_env: Option<PathBuf>,
     },
 }
 
@@ -78,7 +81,21 @@ impl Proof {
                 shared.copy(nft, "nft")?;
                 "shared_net"
             }
-            Check::Managed { nft, claude } => {
+            Check::Managed {
+                nft,
+                claude,
+                build_env,
+            } => {
+                if let Some(tools) = build_env {
+                    let tools = tools.canonicalize()?;
+                    if !tools.starts_with("/nix/store")
+                        || !tools.ends_with("bin/doma-build-env")
+                        || !tools.is_file()
+                    {
+                        return Err("Expected an installed Doma Build environment.".into());
+                    }
+                    shared.write("build-env", tools.to_str().ok_or("expected a store path")?)?;
+                }
                 if let Some(runtime) = claude {
                     claude::stage(&shared, &runtime)?;
                 }

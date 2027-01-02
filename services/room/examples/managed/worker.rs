@@ -94,9 +94,6 @@ fn exercise(
     send(line, b"r", SendFlags::empty())?;
     ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"p");
     let mut build = builds::request(true)?;
-    send(line, b"b", SendFlags::empty())?;
-    // Stopping the service must end the backend and its open connection.
-    ensure!(build.read(&mut byte)? == 0);
     window.paste(true)?;
     window.copy(|| {
         send(line, b"c", SendFlags::empty())
@@ -107,8 +104,17 @@ fn exercise(
     fs::write(&note, b"y")?;
     ensure!(fs::read("other/note").unwrap_err().kind() == io::ErrorKind::PermissionDenied);
     send(line, b"e", SendFlags::empty())?;
-    ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"x");
+    ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1);
     ensure!(fs::read(&note)? == b"outside\n");
+    match byte[0] {
+        b'x' => {}
+        #[cfg(feature = "cargo-proof")]
+        b'B' => doma_build_server::managed_proof::build(builds::request(true)?, Path::new("work"))?,
+        _ => anyhow::bail!("Unexpected edit notification."),
+    }
+    send(line, b"b", SendFlags::empty())?;
+    // Stopping the service must end the backend and its open connection.
+    ensure!(build.read(&mut byte)? == 0);
     for (path, file, expected) in [
         (grep, "work/note", 0),
         (grep, "other/note", 2),
