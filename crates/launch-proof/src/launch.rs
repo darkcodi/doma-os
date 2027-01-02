@@ -215,6 +215,8 @@ fn calls(wayland: Option<i32>) -> io::Result<ChildCalls> {
     if let Some(fd) = wayland {
         calls.extend([
             Any(libc::SYS_ppoll),
+            // A paste offers only the write end of a new private pipe.
+            With(libc::SYS_pipe2, 1, libc::O_CLOEXEC as u32),
             With(libc::SYS_sendmsg, 0, fd as u32),
             With(libc::SYS_recvmsg, 0, fd as u32),
         ]);

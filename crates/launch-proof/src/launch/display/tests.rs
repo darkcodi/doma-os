@@ -139,6 +139,29 @@ fn the_worker_still_sends_and_receives_each_status_on_standard_input() -> io::Re
     Ok(())
 }
 
+#[test]
+fn only_a_display_client_can_create_the_clipboard_pipe() -> io::Result<()> {
+    let (_server, slot) = channel()?;
+    for wayland in [None, Some(slot.as_raw_fd())] {
+        let filter = calls(wayland)?;
+        std::thread::spawn(move || -> io::Result<()> {
+            assert!(filter.install());
+            if wayland.is_none() {
+                assert_eq!(io::pipe().unwrap_err().raw_os_error(), Some(libc::EPERM));
+            } else {
+                let (read, write) = io::pipe()?;
+                for fd in [read.as_fd(), write.as_fd()] {
+                    assert!(fcntl_getfd(fd)?.contains(FdFlags::CLOEXEC));
+                }
+            }
+            Ok(())
+        })
+        .join()
+        .unwrap()?;
+    }
+    Ok(())
+}
+
 struct Running(Child);
 
 impl Drop for Running {
