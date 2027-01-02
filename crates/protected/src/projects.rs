@@ -49,7 +49,8 @@ impl Maps {
             groups: Table::hash(8, 8, 1)?,
             inspect: Table::hash(8, 16, 64)?,
             compositor: Table::hash(8, 8, 1)?,
-            channels: Table::hash(8, 24, 1)?,
+            // Build listener, Wayland client, signed package, SSH agent.
+            channels: Table::hash(8, 32, 1)?,
             rules: Table::hash(8, 8, 4096)?,
             pending: Table::hash(8, 24, 4096)?,
             answers: Table::hash(8, 8, 4096)?,
@@ -91,7 +92,7 @@ pub struct Projects {
     pins: PathBuf,
     maps: Maps,
     held: HashMap<u64, OwnedFd>,
-    build: Option<OwnedFd>,
+    listeners: [Option<OwnedFd>; 2],
 }
 
 fn denied() -> io::Error {
@@ -99,7 +100,7 @@ fn denied() -> io::Error {
 }
 
 // SO_COOKIE forces allocation of the nonzero skc_cookie that the hooks
-// compare. The socket name only tells Cargo where to try connecting.
+// compare. The name only tells a client where to try connecting.
 fn stream(fd: BorrowedFd<'_>, listening: bool) -> io::Result<u64> {
     use rustix::net::{SocketAddrUnix, SocketType, getsockname, sockopt};
     SocketAddrUnix::try_from(getsockname(fd)?)?;
@@ -216,7 +217,7 @@ impl Projects {
             pins,
             maps,
             held: HashMap::new(),
-            build: None,
+            listeners: [None, None],
         })
     }
 
@@ -272,42 +273,48 @@ impl Projects {
         listener: BorrowedFd<'_>,
         wayland: Option<BorrowedFd<'_>>,
     ) -> io::Result<()> {
-        self.channels(group, Some(listener), wayland, None)
+        self.channels(group, Some(listener), None, wayland, None)
     }
 
-    /// Arm the control-message checks even for a signed package without a
-    /// build listener. Only a verified, read-only package needs packet pairs.
+    /// Each listener comes from its trusted creator. Never look one up by
+    /// name. Even a signed package without listeners needs the checks on
+    /// control messages, since it can make connected packet pairs.
     pub fn channels(
         &mut self,
         group: u64,
-        listener: Option<BorrowedFd<'_>>,
+        build: Option<BorrowedFd<'_>>,
+        ssh: Option<BorrowedFd<'_>>,
         wayland: Option<BorrowedFd<'_>>,
         package: Option<&File>,
     ) -> io::Result<()> {
         let [pipefs] = self.maps.groups.get(&group)?;
         if group != self.group
             || wayland.is_some() != (pipefs != 0)
-            || listener.is_none() && package.is_none()
-            || !matches!(self.maps.channels.get::<_, 3>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
+            || build.is_none() && ssh.is_none() && package.is_none()
+            || !matches!(self.maps.channels.get::<_, 4>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
         {
             return Err(denied());
         }
-        let service = listener
-            .map(|fd| stream(fd, true))
-            .transpose()?
-            .unwrap_or(0);
+        let [build_pin, ssh_pin] =
+            [build, ssh].map(|fd| fd.map(|fd| fd.try_clone_to_owned()).transpose());
+        let pins = [build_pin?, ssh_pin?];
+        let listener = |fd: Option<BorrowedFd<'_>>| fd.map(|fd| stream(fd, true)).transpose();
+        let build = listener(build)?.unwrap_or(0);
+        let ssh = listener(ssh)?.unwrap_or(0);
+        if ssh != 0 && ssh == build {
+            return Err(denied());
+        }
         let display = wayland
             .map(|fd| stream(fd, false))
             .transpose()?
             .unwrap_or(0);
-        let pin = listener.map(|fd| fd.try_clone_to_owned()).transpose()?;
         if let Some(folder) = package {
             self.package(folder)?;
         }
         self.maps
             .channels
-            .put(&group, &[service, display, u64::from(package.is_some())])?;
-        self.build = pin;
+            .put(&group, &[build, display, u64::from(package.is_some()), ssh])?;
+        self.listeners = pins;
         Ok(())
     }
 

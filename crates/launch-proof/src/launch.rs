@@ -200,12 +200,17 @@ pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, 
 
 #[cfg(test)]
 fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCalls> {
-    child_calls(wayland, build, signed, false)
+    child_calls(wayland, Streams { build, ssh: false }, signed, false)
+}
+
+struct Streams {
+    build: bool,
+    ssh: bool,
 }
 
 fn child_calls(
     wayland: Option<i32>,
-    build: bool,
+    streams: Streams,
     signed: bool,
     cargo: bool,
 ) -> io::Result<ChildCalls> {
@@ -255,9 +260,9 @@ fn child_calls(
         With(libc::SYS_socket, 0, libc::AF_INET as u32),
         With(libc::SYS_socket, 0, libc::AF_INET6 as u32),
     ]);
-    if build {
+    if streams.build || streams.ssh {
         // Even a signed package must never get an unconnected packet socket.
-        // The kernel restricts streams to the actual listener for this group.
+        // The kernel restricts streams to this group's pinned listeners.
         for flags in [
             0,
             libc::SOCK_CLOEXEC,
@@ -271,7 +276,7 @@ fn child_calls(
         }
     }
     if cargo {
-        if !build || signed {
+        if !streams.build || signed {
             return Err(refused());
         }
         // Only with the verified Cargo tool and its listener. The kernel still
@@ -341,8 +346,8 @@ fn channel() -> io::Result<(UnixDatagram, OwnedFd)> {
     Ok((server.into(), child))
 }
 
-/// Supplied by the trusted launcher. The listener is a duplicate of the
-/// one the owner's build service accepts on for this launch alone.
+/// Supplied by the trusted launcher. Only duplicates of the build listener
+/// dedicated to this group and the SSH listener of Doma Keys belong here.
 #[derive(Default)]
 pub struct Channels<'a> {
     #[cfg(feature = "build-proof")]
@@ -353,24 +358,38 @@ pub struct Channels<'a> {
     #[cfg(feature = "build-proof")]
     pub build: Option<&'a std::os::unix::net::UnixListener>,
     #[cfg(feature = "build-proof")]
+    pub ssh: Option<&'a std::os::unix::net::UnixListener>,
+    #[cfg(feature = "build-proof")]
     pub cargo: Option<&'a Tool>,
     #[cfg(feature = "build-proof")]
     pub package: Option<&'a File>,
 }
 
 #[cfg(feature = "build-proof")]
-fn build_setting(listener: &std::os::unix::net::UnixListener) -> io::Result<CString> {
+enum Service {
+    Build,
+    Ssh,
+}
+
+#[cfg(feature = "build-proof")]
+fn service_setting(
+    service: Service,
+    listener: &std::os::unix::net::UnixListener,
+) -> io::Result<CString> {
     let address = listener.local_addr()?;
     let path = address
         .as_pathname()
         .filter(|p| p.is_absolute())
         .ok_or_else(refused)?;
+    // Catch a swapped Doma Keys endpoint. Only the kernel cookie of
+    // the supplied listener grants a connection, never this address.
+    let name: &[u8] = match service {
+        Service::Build => b"DOMA_ROOM_BUILDS=",
+        Service::Ssh if path.ends_with("doma-keys/ssh") => b"SSH_AUTH_SOCK=",
+        Service::Ssh => return Err(refused()),
+    };
     Ok(CString::new(
-        [
-            b"DOMA_ROOM_BUILDS=".as_slice(),
-            path.as_os_str().as_encoded_bytes(),
-        ]
-        .concat(),
+        [name, path.as_os_str().as_encoded_bytes()].concat(),
     )?)
 }
 
@@ -418,23 +437,35 @@ pub fn start(
         return Err(refused());
     }
     #[cfg(feature = "build-proof")]
-    let build = {
+    let (build, ssh) = {
         if signed != channels.package.is_some() {
             return Err(refused());
         }
-        let setting = channels.build.map(build_setting).transpose()?;
-        if signed || setting.is_some() {
+        let build = channels
+            .build
+            .map(|fd| service_setting(Service::Build, fd))
+            .transpose()?;
+        let ssh = channels
+            .ssh
+            .map(|fd| service_setting(Service::Ssh, fd))
+            .transpose()?;
+        if signed || build.is_some() || ssh.is_some() {
             channels.projects.ok_or_else(refused)?.channels(
                 group.identity().group,
                 channels.build.map(AsFd::as_fd),
+                channels.ssh.map(AsFd::as_fd),
                 setup.as_ref().map(|setup| setup.socket.as_fd()),
                 channels.package,
             )?;
         }
-        setting
+        (build, ssh)
     };
     #[cfg(not(feature = "build-proof"))]
-    let build: Option<CString> = if signed { return Err(refused()) } else { None };
+    let (build, ssh): (Option<CString>, Option<CString>) = if signed {
+        return Err(refused());
+    } else {
+        (None, None)
+    };
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
         .map(|s| CString::new(s.as_encoded_bytes()))
@@ -464,13 +495,18 @@ pub fn start(
     }
     env.extend(settings.iter().map(|item| item.as_ptr()));
     env.extend(build.iter().map(|item| item.as_ptr()));
+    env.extend(ssh.iter().map(|item| item.as_ptr()));
     env.extend(image.runtime.iter().map(|r| r.setting.as_ptr()));
     env.push(std::ptr::null());
     #[cfg(feature = "build-proof")]
     let cargo = channels.cargo.is_some_and(Tool::is_guest_cargo);
     #[cfg(not(feature = "build-proof"))]
     let cargo = false;
-    let calls = child_calls(wayland, build.is_some(), signed, cargo)?;
+    let streams = Streams {
+        build: build.is_some(),
+        ssh: ssh.is_some(),
+    };
+    let calls = child_calls(wayland, streams, signed, cargo)?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
@@ -702,30 +738,72 @@ mod tests {
         let path = directory.path().join("build.sock");
         let listener = UnixListener::bind(&path)?;
         assert_eq!(
-            build_setting(&listener)?.to_bytes(),
+            service_setting(Service::Build, &listener)?.to_bytes(),
             format!("DOMA_ROOM_BUILDS={}", path.display()).as_bytes()
         );
         let unnamed = SocketAddr::from_abstract_name([])?;
-        assert!(build_setting(&UnixListener::bind_addr(&unnamed)?).is_err());
+        assert!(service_setting(Service::Build, &UnixListener::bind_addr(&unnamed)?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(feature = "build-proof")]
+    fn only_the_supplied_ssh_listener_sets_the_agent_address() -> io::Result<()> {
+        use std::os::unix::net::UnixListener;
+        let directory = tempfile::tempdir()?;
+        let keys = directory.path().join("doma-keys");
+        std::fs::create_dir(&keys)?;
+        let path = keys.join("ssh");
+        let listener = UnixListener::bind(&path)?;
+        assert_eq!(
+            service_setting(Service::Ssh, &listener)?.to_bytes(),
+            format!("SSH_AUTH_SOCK={}", path.display()).as_bytes()
+        );
+        for wrong in [
+            keys.join("secret"),
+            directory.path().join("ssh"),
+            directory.path().join("build.sock"),
+        ] {
+            assert!(service_setting(Service::Ssh, &UnixListener::bind(wrong)?).is_err());
+        }
         Ok(())
     }
 
     #[test]
     fn cargo_file_calls_require_both_the_verified_tool_and_its_listener() -> io::Result<()> {
         use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
-        assert!(child_calls(None, false, false, true).is_err());
-        assert!(child_calls(None, true, true, true).is_err());
-        for (build, signed, cargo) in [
-            (false, false, false),
-            (true, false, false),
-            (true, true, false),
-            (true, false, true),
+        for ssh in [false, true] {
+            assert!(child_calls(None, Streams { build: false, ssh }, false, true).is_err());
+            assert!(child_calls(None, Streams { build: true, ssh }, true, true).is_err());
+        }
+        for (build, ssh, signed, cargo) in [
+            (false, false, false, false),
+            (false, true, false, false),
+            (true, false, false, false),
+            (true, false, true, false),
+            (true, false, false, true),
+            (true, true, false, true),
         ] {
             let dir = tempfile::tempdir()?;
             let path = dir.path().join("new");
-            let prepared = child_calls(None, build, signed, cargo)?;
+            let prepared = child_calls(None, Streams { build, ssh }, signed, cargo)?;
             std::thread::spawn(move || {
                 assert!(prepared.install());
+                assert_eq!(
+                    std::os::unix::net::UnixDatagram::unbound()
+                        .unwrap_err()
+                        .raw_os_error(),
+                    Some(libc::EPERM)
+                );
+                assert_eq!(
+                    rustix::net::socket(
+                        rustix::net::AddressFamily::UNIX,
+                        rustix::net::SocketType::STREAM,
+                        None
+                    )
+                    .is_ok(),
+                    build || ssh
+                );
                 assert_eq!(std::fs::create_dir(&path).is_ok(), cargo);
                 let opened = openat2(
                     CWD,

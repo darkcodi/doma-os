@@ -306,6 +306,8 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
                 .jump("deny")
                 .here("stream")
                 .load(1, 0, 0)
+                .jump_if(1, If::Not, 0, "allow")
+                .load(1, 0, 24)
                 .jump_if(1, If::Equal, 0, "deny");
         }
         Channel::Bind => {
@@ -319,14 +321,18 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
             if what == Channel::Connect {
                 c.load(1, 6, 8)
                     .load(1, 1, cookie)
+                    // An uninspected socket can have a zero cookie. It
+                    // must never match an absent build or SSH listener.
+                    .jump_if(1, If::Equal, 0, "display")
                     .load(2, 0, 0)
-                    .jump_if(2, If::Equal, 0, "display")
+                    .jump_if_both(1, If::Equal, 2, "allow")
+                    .load(2, 0, 24)
                     .jump_if_both(1, If::Equal, 2, "allow")
                     .here("display")
                     .load(1, 6, 0);
             } else {
                 // Reusing WAYLAND_SOCKET's descriptor number must never
-                // enable SCM_RIGHTS on the status or build connection.
+                // enable SCM_RIGHTS on the status, build or SSH connection.
                 c.load(1, 6, 8)
                     .load(1, 1, t.field("msghdr", "msg_controllen")?)
                     .jump_if(1, If::Equal, 0, "allow")

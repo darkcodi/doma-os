@@ -282,7 +282,7 @@ fn only_the_pinned_build_listener_and_wayland_control_socket() {
     let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
     let (socket, peer, local, msg) = (0x1000, 0x1100, 0x1200, 0x1300);
     let channel = maps.channels.number() as u64;
-    m.put(channel, 123, &[cookie, 0, 0]);
+    m.put(channel, 123, &[cookie, 0, 0, 0]);
     m.words.extend([
         (socket, local),
         (local + 8, libc::AF_UNIX as u64),
@@ -296,7 +296,7 @@ fn only_the_pinned_build_listener_and_wayland_control_socket() {
     assert!(!run(&mut m, "unix_stream_connect", &[local, peer, 0, 1]));
     m.words.insert(peer, cookie + 1);
     assert!(!run(&mut m, "unix_stream_connect", &[local, peer]));
-    m.put(channel, 123, &[cookie, display, 0]);
+    m.put(channel, 123, &[cookie, display, 0, 0]);
     assert!(!run(&mut m, "unix_stream_connect", &[local, peer]));
     for hook in ["socket_sendmsg", "socket_recvmsg"] {
         m.words.extend([(local, 0), (msg, 0)]);
@@ -311,7 +311,7 @@ fn only_the_pinned_build_listener_and_wayland_control_socket() {
     // A package without a build service must not turn a zero peer cookie
     // into an exception. Reusing the display fd cannot transfer a descriptor.
     for service in [0, cookie] {
-        m.put(channel, 123, &[service, display, 1]);
+        m.put(channel, 123, &[service, display, 1, 0]);
         m.words.extend([(local, 0), (peer, 0), (msg, 16)]);
         let unix = libc::AF_UNIX as u64;
         assert!(run(&mut m, "socket_create", &[unix, 5, 0]));
@@ -329,6 +329,34 @@ fn only_the_pinned_build_listener_and_wayland_control_socket() {
         );
         m.words.extend([(local, display), (peer, 0)]);
         assert!(run(&mut m, "unix_stream_connect", &[local, peer]));
+    }
+}
+
+#[test]
+fn the_ssh_agent_and_build_listener_are_independent() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let mut m = Machine::default();
+    let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
+    let (socket, peer, local, msg) = (0x1000, 0x1100, 0x1200, 0x1300);
+    m.words.extend([(socket, local), (msg, 16)]);
+    // A shared low word must not authorize either of the other listeners.
+    let (cargo, agent, secret) = (0x100000001, 0x200000001, 0x300000001);
+    for (build, ssh) in [(cargo, 0), (0, agent), (cargo, agent)] {
+        m.put(maps.channels.number() as u64, 123, &[build, 0, 0, ssh]);
+        assert!(run(&mut m, "socket_create", &[libc::AF_UNIX as u64, 1]));
+        assert!(!run(&mut m, "socket_create", &[libc::AF_UNIX as u64, 5]));
+        for cookie in [0, cargo, agent, secret] {
+            m.words.insert(peer, cookie);
+            assert_eq!(
+                run(&mut m, "unix_stream_connect", &[local, peer]),
+                cookie != 0 && (cookie == build || cookie == ssh)
+            );
+        }
+        assert!(!run(&mut m, "socket_sendmsg", &[socket, msg]));
+        assert!(!run(&mut m, "socket_recvmsg", &[socket, msg]));
     }
 }
 

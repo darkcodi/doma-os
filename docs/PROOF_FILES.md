@@ -72,27 +72,38 @@ service must run as the owner, separately from the root launcher. It
 checks the peer's user and registered group before and after asking
 about Cargo. The proof does not start this service automatically.
 
-Before admission, `Projects::channels` can register one listening
-Unix stream for the group. The launcher supplies the listener itself.
-The kernel compares its `SO_COOKIE` with the actual listener in
-`unix_stream_connect`. A socket bound later at the same path cannot take
-its place. The broker keeps a copy of the listener until the group is empty.
-Only after registration succeeds does the launcher permit Unix stream
-creation in seccomp. It supplies the listener's absolute address in
-`DOMA_ROOM_BUILDS`. The client connects from inside the group. The
-application inherits no copy of the listener. Without a build listener
-even a display launch still cannot create a Unix stream.
+The launcher supplies the listener's absolute address in
+`DOMA_ROOM_BUILDS`. Cargo's extra file calls require both this listener
+and the verified Cargo tool.
+
+## The SSH agent of Doma Keys
+
+In a supervised proof with a matching Doma Keys service, the launcher
+can call [`Live::with_ssh_agent`](../services/room/src/managed.rs) with
+the SSH listener supplied by its trusted creator. The launcher sets
+`SSH_AUTH_SOCK` from the listener's address, which must end in
+`doma-keys/ssh`. It never looks for an agent in the owner's session.
+The grant allows an SSH connection only. Doma Keys still has to
+authenticate the caller and decide whether to sign.
+
+Before admission, `Projects::channels` registers either listener or both.
+The two must be distinct. The kernel compares their `SO_COOKIE` values
+with the actual listener in `unix_stream_connect`. A socket bound later
+at the same path cannot take its place. The broker keeps copies until
+the group is empty. The application inherits neither listener and
+connects from inside the group. Only after registration succeeds does
+the launcher permit Unix stream creation in seccomp.
 
 Only a [verified signed package](PROOF_LAUNCH.md#the-signed-image-in-the-managed-guest)
 can also create a connected pair with `socketpair(AF_UNIX, SOCK_SEQPACKET, 0)`.
 The syscall filter rejects a standalone packet socket, datagrams and any
-flags on the pair. The kernel checks the group even without a build
+flags on the pair. The kernel checks the group even without either
 listener. A missing listener never matches a peer with a zero cookie.
 
 The group cannot bind Unix sockets. With a display, the launcher also
 registers its empty Wayland client before the child connects. The launcher still checks the peer
 before exec. Only this client can send or receive control data, even if
-the app reuses its descriptor number for a build connection. Without a
+the app reuses its descriptor number for a build or SSH connection. Without a
 display no socket can carry control data.
 
 ## What passed
@@ -121,12 +132,14 @@ kernel withheld an owner's file, a device, a socket, an unsealed memfd,
 a pipe reader and a named FIFO writer. This guest did not run a compositor
 or the launcher's syscall filter together with the file hooks.
 
-With the build policy active the guest moved the registered listener and
-bound another one at the old path. The child exchanged bytes with the
-original, failed to connect to the replacement and could not create a
-Unix datagram socket. The build stream refused descriptor transfer in
-both directions, including a clipboard pipe writer. The listener was a
-fixture. This check did not start Cargo or a build server.
+The guest rejected two copies of one listener for the two services.
+It moved the registered build and SSH listeners and bound replacements
+at both old paths. The child exchanged bytes with both originals,
+failed to connect to either replacement or a third socket for secrets,
+and could not create a Unix datagram socket. Both streams refused
+descriptor transfer in both directions, including a clipboard pipe
+writer. This check used private fixtures without Cargo, a build server
+or real SSH keys.
 
 ## Running the check
 

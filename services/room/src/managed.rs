@@ -45,6 +45,7 @@ pub struct Live {
     network: Rc<Network>,
     display: Option<doma_launch_proof::launch::Display>,
     build: Option<Listener>,
+    ssh: Option<Listener>,
     refresh_requested: Notify,
 }
 
@@ -93,6 +94,7 @@ impl Live {
             network,
             display: None,
             build: None,
+            ssh: None,
             refresh_requested: Notify::new(),
         })
     }
@@ -166,6 +168,16 @@ impl Live {
         ensure!(self.who == *group.identity() && self.build.is_none());
         ensure!(rustix::process::geteuid().is_root());
         self.build = Some(listener);
+        Ok(self)
+    }
+
+    /// Only for the supervised proof with a matching Doma Keys service.
+    /// Its trusted listener creator supplies the SSH agent descriptor.
+    /// Never discover an agent from the owner's session or the app.
+    pub fn with_ssh_agent(mut self, group: &Group, listener: Listener) -> Result<Self> {
+        ensure!(self.who == *group.identity() && self.ssh.is_none());
+        ensure!(rustix::process::geteuid().is_root());
+        self.ssh = Some(listener);
         Ok(self)
     }
 

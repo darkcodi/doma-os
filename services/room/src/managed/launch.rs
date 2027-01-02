@@ -193,6 +193,7 @@ impl Broker {
                     display: live.display.as_ref(),
                     projects: Some(&mut projects),
                     build: live.build.as_ref(),
+                    ssh: live.ssh.as_ref(),
                     cargo: allowed
                         .iter()
                         .find_map(|&(tool, _)| tool.is_guest_cargo().then_some(tool)),
