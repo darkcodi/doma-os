@@ -18,8 +18,8 @@ impl Startup {
     }
 
     /// Sample once even if the app lives on or a descendant holds the pipe.
-    /// No bytes from the app can be returned to the caller.
-    pub fn category(mut self) -> io::Result<Option<&'static str>> {
+    /// Only fixed labels and a bounded source line can leave this module.
+    pub fn diagnostic(mut self) -> io::Result<Option<String>> {
         let mut bytes = [0; 8192];
         match self.reader.read(&mut bytes) {
             Ok(n) => Ok(classify(&bytes[..n])),
@@ -29,11 +29,27 @@ impl Startup {
     }
 }
 
-fn classify(bytes: &[u8]) -> Option<&'static str> {
+fn classify(bytes: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(bytes);
     let fatal = text.lines().find(|line| {
         line.contains("FATAL:") || line.contains("Check failed:") || line.contains("Fatal error")
     })?;
+    if let Some((file, line)) = location(fatal) {
+        let reason = [
+            ("Operation not permitted", " (EPERM)"),
+            ("Permission denied", " (EACCES)"),
+            ("No such file or directory", " (ENOENT)"),
+            ("Invalid argument", " (EINVAL)"),
+            ("Function not implemented", " (ENOSYS)"),
+            ("Bad file descriptor", " (EBADF)"),
+            ("Broken pipe", " (EPIPE)"),
+            ("Connection reset by peer", " (ECONNRESET)"),
+        ]
+        .into_iter()
+        .find_map(|(message, name)| fatal.contains(message).then_some(name))
+        .unwrap_or_default();
+        return Some(format!("{file}:{line}{reason}"));
+    }
     for (marker, category) in [
         ("No usable sandbox", "no usable sandbox"),
         ("namespace", "namespace setup"),
@@ -47,10 +63,44 @@ fn classify(bytes: &[u8]) -> Option<&'static str> {
         ("ozone", "display setup"),
     ] {
         if fatal.contains(marker) {
-            return Some(category);
+            return Some(category.into());
         }
     }
-    Some("other fatal error")
+    Some("other fatal error".into())
+}
+
+// Only sandbox and zygote sources from the signed image. Never copy text
+// from the diagnostic, even when the app claims a familiar source path.
+fn location(fatal: &str) -> Option<(&'static str, u16)> {
+    let (_, message) = fatal.split_once("FATAL:")?;
+    let (source, _) = message.split_once(']')?;
+    let (file, line) = source.rsplit_once(':')?;
+    let basename = file.rsplit('/').next()?;
+    let name = [
+        "zygote_host_impl_linux.cc",
+        "zygote_communication_linux.cc",
+        "zygote_linux.cc",
+        "zygote_main_linux.cc",
+        "sandbox_host_linux.cc",
+        "sandbox_bpf.cc",
+        "trap.cc",
+        "credentials.cc",
+        "init_process_reaper.cc",
+        "libc_interceptor.cc",
+        "namespace_sandbox.cc",
+        "proc_util.cc",
+        "thread_helpers.cc",
+        "yama.cc",
+        "setuid_sandbox_client.cc",
+        "setuid_sandbox_host.cc",
+        "broker_channel.cc",
+        "broker_host.cc",
+        "sandbox_debug_handling_linux.cc",
+        "sandbox_linux.cc",
+    ]
+    .into_iter()
+    .find(|name| *name == basename)?;
+    Some((name, line.parse().ok()?))
 }
 
 #[cfg(test)]
@@ -60,7 +110,7 @@ mod tests {
 
     #[test]
     fn only_fixed_categories_leave_the_private_pipe() -> io::Result<()> {
-        assert_eq!(Startup::new()?.category()?, None);
+        assert_eq!(Startup::new()?.diagnostic()?, None);
         for (bytes, expected) in [
             ("ERROR: private text", None),
             ("Check failed: pipe() private text", Some("pipe setup")),
@@ -70,7 +120,23 @@ mod tests {
             ),
             (
                 "FATAL:sandbox_host_linux.cc:41] private text",
-                Some("sandbox channel"),
+                Some("sandbox_host_linux.cc:41"),
+            ),
+            (
+                "[1:FATAL:private/path/credentials.cc:71] secret: Operation not permitted (1)",
+                Some("credentials.cc:71 (EPERM)"),
+            ),
+            (
+                "FATAL:secret-credentials.cc:71] private text",
+                Some("other fatal error"),
+            ),
+            (
+                "FATAL:credentials.cc:65536] private text",
+                Some("other fatal error"),
+            ),
+            (
+                "FATAL:credentials.cc:71 private text] private text",
+                Some("other fatal error"),
             ),
             (
                 "FATAL:zygote.cc:1] No usable sandbox!",
@@ -79,7 +145,7 @@ mod tests {
         ] {
             let mut sample = Startup::new()?;
             sample.writer.write_all(bytes.as_bytes())?;
-            assert_eq!(sample.category()?, expected);
+            assert_eq!(sample.diagnostic()?.as_deref(), expected);
         }
         Ok(())
     }

@@ -277,8 +277,27 @@ did not show a successful `recvmsg` or explain the exit. A confirmation
 with room for 40 results timed out after package verification, before
 the loader observation, in 48.137 seconds.
 
+The next guest followed only the verified thread and its descendants,
+keeping the last 20 matching syscall results. The private pipe can report
+a known sandbox source name, a bounded line number and a known error.
+The identity check passed in 44.677 seconds. **Startup stopped in the
+setuid sandbox helper check.** The app reported `setuid_sandbox_host.cc:162`
+and exited with `SIGTRAP`. The main thread sent eight bytes. Its final
+recorded `stat` returned `EPERM`. Helpers saw two `openat` refusals with
+`EACCES`. The trace collected no paths.
+
+The image identifies Chromium 156.0.8078.159. In that upstream version,
+[the namespace probe](https://github.com/chromium/chromium/blob/156.0.8078.159/sandbox/linux/services/credentials.cc#L246-L291)
+sets its user and group maps, drops capabilities and tries a second user
+namespace. The guest permits one namespace and no map writes. That cannot
+satisfy this probe. The [zygote host](https://github.com/chromium/chromium/blob/156.0.8078.159/content/browser/zygote_host/zygote_host_impl_linux.cc#L101-L119)
+can then select the [setuid helper](https://github.com/chromium/chromium/blob/156.0.8078.159/sandbox/linux/suid/client/setuid_sandbox_host.cc#L146-L174).
+This explains a possible fallback. It does not identify the denied files.
+Keep both sandboxes and `no_new_privs` in place.
+
 ```sh
 tests/queue.sh cargo test -p doma-room --features downloaded-proof,nested-proof --example managed -- --exact \
+  claude::only_the_last_twenty_numeric_results_leave_the_trace \
   claude::denied_clone::only_one_complete_clone_flag_word_is_reported
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
   launch::tests::only_signed_clients_can_request_sender_credentials_and_no_other_option \

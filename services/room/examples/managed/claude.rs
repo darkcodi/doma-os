@@ -88,13 +88,18 @@ pub async fn prove() -> Result<()> {
             "The signed image entered its ELF loader as the registered user with XDG, seccomp and a private /lib64."
         );
         // The optional sample is separate from the syscall numbers and results.
-        let trace = Path::new("/sys/kernel/tracing/events/raw_syscalls/sys_exit");
+        let tracing = Path::new("/sys/kernel/tracing");
+        let trace = &tracing.join("events/raw_syscalls/sys_exit");
         #[cfg(target_arch = "x86_64")]
         let denied = denied_clone::Sample::watch(trace, pid).ok();
+        // This is a fresh tracefs in a disposable guest. Follow only tasks
+        // started by the verified thread after the loader is released.
+        fs::write(tracing.join("set_event_pid"), pid.to_string())?;
+        fs::write(tracing.join("options/event-fork"), "1")?;
         fs::write(
             trace.join("filter"),
             format!(
-                "common_pid == {pid} && (ret == -1 || ret == -13 || ((id == {} || id == {} || id == {}) && ret == 0) || (id == {} && ret == -{}) || ((id == {} || id == {} || id == {}) && ret > 0))",
+                "ret == -1 || ret == -13 || ((id == {} || id == {} || id == {}) && ret == 0) || (id == {} && ret == -{}) || ((id == {} || id == {}) && ret > 0) || id == {} || id == {} || id == {}",
                 libc::SYS_pipe2,
                 libc::SYS_socketpair,
                 libc::SYS_setsockopt,
@@ -102,7 +107,9 @@ pub async fn prove() -> Result<()> {
                 libc::ENOSYS,
                 libc::SYS_clone,
                 libc::SYS_sendmsg,
-                libc::SYS_recvmsg
+                libc::SYS_recvmsg,
+                libc::SYS_execve,
+                libc::SYS_execveat
             ),
         )?;
         fs::write(trace.join("enable"), "1")?;
@@ -115,38 +122,12 @@ pub async fn prove() -> Result<()> {
         if let Some(flags) = denied.and_then(|sample| sample.flags()) {
             println!("First clone refused with EPERM used flags {flags:#x}.");
         }
-        if let Some(category) = startup.category()? {
-            println!("Startup diagnostic from the app: {category}.");
+        if let Some(diagnostic) = startup.diagnostic()? {
+            println!("Startup diagnostic from the app: {diagnostic}.");
         }
-        for (number, result) in fs::read_to_string("/sys/kernel/tracing/trace")?
-            .lines()
-            .filter_map(|s| {
-                let (_, event) = s.rsplit_once("sys_exit: NR ")?;
-                let (number, result) = event.split_once(" = ")?;
-                Some((
-                    number.parse::<libc::c_long>().ok()?,
-                    result.parse::<i32>().ok()?,
-                ))
-            })
-            .take(20)
-        {
-            if number == libc::SYS_pipe2 && result == 0 {
-                println!("The signed process created a pipe.");
-            } else if number == libc::SYS_socketpair && result == 0 {
-                println!("The signed process created a private packet pair.");
-            } else if number == libc::SYS_setsockopt && result == 0 {
-                println!("The signed process set the sender credential option.");
-            } else if number == libc::SYS_clone3 && result == -libc::ENOSYS {
-                println!("The signed process saw clone3 as unavailable.");
-            } else if number == libc::SYS_clone && result > 0 {
-                println!("The signed process created a thread or child.");
-            } else if number == libc::SYS_sendmsg && result > 0 {
-                println!("The signed process sent a message.");
-            } else if number == libc::SYS_recvmsg && result > 0 {
-                println!("The signed process received a message.");
-            } else if result == -libc::EPERM || result == -libc::EACCES {
-                println!("Denied syscall: NR {number} = {result}");
-            }
+        for (thread, number, result) in last_calls(&fs::read_to_string(tracing.join("trace"))?) {
+            let task = if thread == pid { "main" } else { "helper" };
+            println!("Signed {task} syscall: NR {number} = {result}");
         }
         if let Ok(ready) = exited {
             ready?.retain_ready();
@@ -168,6 +149,40 @@ pub async fn prove() -> Result<()> {
     original.unchanged(&home, APP)?;
     ensure!(result? == End::Finished);
     Ok(())
+}
+
+// Discard task names and all other text. Read backwards so early probes
+// cannot crowd the last failure out of the bounded report.
+fn last_calls(trace: &str) -> Vec<(i32, libc::c_long, i32)> {
+    let mut calls: Vec<_> = trace
+        .lines()
+        .rev()
+        .filter_map(|s| {
+            let (prefix, event) = s.rsplit_once("sys_exit: NR ")?;
+            let (task, _) = prefix.rsplit_once('[')?;
+            let (_, pid) = task.trim_end().rsplit_once('-')?;
+            let (number, result) = event.split_once(" = ")?;
+            Some((
+                pid.parse().ok()?,
+                number.parse().ok()?,
+                result.parse().ok()?,
+            ))
+        })
+        .take(20)
+        .collect();
+    calls.reverse();
+    calls
+}
+
+#[test]
+fn only_the_last_twenty_numeric_results_leave_the_trace() {
+    let mut trace = "secret-name-123   [000] ... 0.1: sys_exit: NR 46 = 7\n".repeat(20);
+    trace.push_str("worker-234 [001] ... 0.2: sys_exit: NR 47 = -1\n");
+    trace.push_str("worker-234 [001] ... 0.3: sys_exit: NR 12 = 3 extra text\n");
+    let got = last_calls(&trace);
+    assert_eq!(got.len(), 20);
+    assert_eq!(got[0], (123, 46, 7));
+    assert_eq!(got[19], (234, 47, -1));
 }
 
 fn watch(path: &Path) -> Result<AsyncFd<OwnedFd>> {
