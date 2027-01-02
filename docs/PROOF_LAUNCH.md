@@ -452,6 +452,8 @@ tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --e
   projects::tests::only_live_private_pairs_of_the_signed_guest_exchange_messages \
   projects::tests::one_user_namespace_per_verified_group_preserves_prior_refusals \
   projects::tests::only_the_mapping_task_can_write_and_consume_its_unshare \
+  projects::tests::only_the_selected_parent_gets_one_isolated_zygote \
+  projects::mapping::only_namespace_init_with_the_original_owner_and_filters_can_set_maps \
   projects::tests::only_the_pinned_build_listener_and_wayland_control_socket \
   projects::tests::only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive \
   projects::tests::actual_programs_refuse_crossing_boundaries_and_unanswered_opens
@@ -467,6 +469,32 @@ tests/queue.sh cargo test -p doma-launch-proof --features nested-proof,push-proo
 tests/queue.sh cargo build -p doma-room --features nested-proof --example managed
 doma_permission_guest managed "$nft"
 ```
+
+### One isolated Chromium child
+
+The [signed guest broker](../services/room/examples/managed/claude/namespace.rs)
+now holds the probe at its successful exit. It checks the live pidfd,
+the changed user namespace, empty new maps and consumption of the
+`unshare` permission. Only after the probe exits can the original
+verified main thread request one `clone` with exactly `0x70000011`.
+The [kernel hook](../crates/protected/src/projects/kernel.rs) checks
+the flags, task and syscall and consumes the grant once.
+
+Before granting any [map writes](../crates/protected/src/projects/mapping.rs)
+the broker requires a direct child in the same protected group, with
+the original outer credentials, no supplementary groups, seccomp and
+no new privileges. It must be PID 1 in a separate PID namespace, with
+new user and network namespaces but unchanged mount and cgroup namespaces.
+Only that thread can write its three pinned map files. It gets no
+`/proc` directory grant. The broker removes the rules and checks both
+maps and `setgroups` before allowing exec to proceed to the file hook.
+
+At `3d73dc14c` the identity check passed in 43.448 seconds on Linux
+6.18.71. The broker verified the second user namespace. A fourth
+`clone` succeeded. **The isolated child's map checks were not reached.**
+The main thread's `recvmsg` returned `ECONNRESET`, and the app reported
+`zygote_host_impl_linux.cc:228` and exited with `SIGTRAP` before opening
+a window. The trace did not identify why the connection closed.
 
 ## The private display
 
