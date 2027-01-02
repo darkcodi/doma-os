@@ -1,0 +1,73 @@
+# Three browsers, and others that open something. None of them can be started: they are only their entries. They are there before the
+# first look at who opens what, so Doma asks about none of them.
+schema = 1
+title = "A home folder with entries of three browsers and two other apps"
+size = "1440x900"
+
+# In a real system, /etc says that browsers come first.
+[[file]]
+path = "~/.config/mimeapps.list"
+text = """
+[Default Applications]
+x-scheme-handler/https=firefox.desktop
+"""
+
+[[file]]
+path = "~/.local/share/applications/firefox.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Icon=firefox
+Exec=true %u
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+"""
+
+[[file]]
+path = "~/.local/share/applications/harbor.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Harbor
+Icon=harbor
+Exec=true %u
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+"""
+
+[[file]]
+path = "~/.local/share/applications/lantern.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Lantern
+Icon=lantern
+Exec=true %u
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+"""
+
+[[file]]
+path = "~/.local/share/applications/chatter.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Chatter
+Icon=chatter
+Exec=true %u
+Categories=Network;
+MimeType=x-scheme-handler/https;x-scheme-handler/chatter;
+"""
+
+[[file]]
+path = "~/.local/share/applications/draw.desktop"
+text = """
+[Desktop Entry]
+Type=Application
+Name=Draw
+Icon=draw
+Exec=true %u
+Categories=Graphics;
+MimeType=image/png;
+"""

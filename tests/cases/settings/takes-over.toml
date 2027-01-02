@@ -1,0 +1,178 @@
+# docs/DESIGN.md, "An app that wants to open your files and links": a new app says that it opens web addresses, and later sets itself.
+# Firefox keeps them until somebody says yes, and then Default Programs shows the new one. With the switch off, nobody is asked.
+schema = 1
+title = "An app asks before it takes web addresses from Firefox"
+fixture = "browsers"
+
+# What opens them before anything happens.
+[[step]]
+do = "file"
+path = "~/.config/doma-mimeapps.list"
+contains = "x-scheme-handler/https=firefox.desktop"
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", """
+printf '[Desktop Entry]\\nType=Application\\nName=ChatGPT\\nIcon=chatgpt\\nExec=true %u\\nMimeType=x-scheme-handler/https;\\n' > ~/.local/share/applications/chatgpt.desktop
+"""]
+
+[[step]]
+do = "wait"
+target = { id = "ask.text" }
+until = { name = "ChatGPT wants to open web addresses." }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "question.keep" }
+until = { name = "Keep Firefox", disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "question.keep" }
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/openers.json"
+contains = "chatgpt"
+timeout-ms = 10000
+
+[[step]]
+do = "file"
+path = "~/.config/doma-mimeapps.list"
+contains = "x-scheme-handler/https=firefox.desktop"
+
+# As xdg-settings does it.
+[[step]]
+do = "run"
+command = ["bash", "-c", """
+printf '[Default Applications]\\nx-scheme-handler/https=chatgpt.desktop\\n' > ~/.config/mimeapps.list
+"""]
+
+[[step]]
+do = "wait"
+target = { id = "question.use" }
+until = { name = "Use ChatGPT", disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "profile"
+changed = []
+
+[[step]]
+do = "click"
+target = { id = "question.use" }
+
+[[step]]
+do = "profile"
+key = 'open-with."x-scheme-handler/https"'
+is = "chatgpt"
+timeout-ms = 10000
+
+[[step]]
+do = "file"
+path = "~/.config/doma-mimeapps.list"
+contains = "x-scheme-handler/https=chatgpt.desktop"
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/default-apps"]
+wait-ready = true
+
+# Firefox still has the web pages.
+[[step]]
+do = "wait"
+target = { id = "settings.default-apps.web" }
+until = { value = "Several programs" }
+timeout-ms = 10000
+
+# Its list has the two kinds of web addresses in lines of their own, because different apps open them.
+[[step]]
+do = "click"
+target = { id = "settings.sheet.1" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.default-apps.files.1" }
+until = { name = "Web addresses (http)" }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.0" }
+
+# Off: what an app writes counts at once for what nobody has chosen.
+[[step]]
+do = "click"
+target = { id = "settings.default-apps.ask" }
+
+[[step]]
+do = "profile"
+key = "security.default-apps"
+is = false
+timeout-ms = 10000
+
+[[step]]
+do = "file"
+path = "~/.local/state/doma/openers.json"
+exists = false
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", """
+printf '[Default Applications]\\ntext/html=harbor.desktop\\napplication/xhtml+xml=harbor.desktop\\nx-scheme-handler/http=harbor.desktop\\nimage/png=draw.desktop\\n' > ~/.config/mimeapps.list
+"""]
+
+[[step]]
+do = "wait"
+target = { id = "settings.default-apps.pictures" }
+until = { value = "Draw" }
+timeout-ms = 20000
+
+# On again: what is so now stays, and the next one asks.
+[[step]]
+do = "click"
+target = { id = "settings.default-apps.ask" }
+
+[[step]]
+do = "file"
+path = "~/.config/doma-mimeapps.list"
+contains = "image/png=draw.desktop"
+timeout-ms = 10000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", """
+printf '[Default Applications]\\nx-scheme-handler/http=lantern.desktop\\n' > ~/.config/mimeapps.list
+"""]
+
+[[step]]
+do = "wait"
+target = { id = "question.keep" }
+until = { name = "Keep Harbor", disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "press"
+keys = "Return"
+
+[[step]]
+do = "wait"
+target = { id = "question.keep" }
+until = { gone = true }
+timeout-ms = 10000
+
+# The yes was a click in a window of Doma, and so were the others.
+[[step]]
+do = "run"
+command = ["bash", "-c", "grep -c '\"helper\":\"confirm\"' ~/.local/state/doma/fake-calls.jsonl > ~/asked; true"]
+
+[[expect]]
+do = "file"
+path = "~/asked"
+contains = "0"
+timeout-ms = 10000

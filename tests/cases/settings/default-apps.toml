@@ -1,22 +1,9 @@
-# docs/DESIGN.md, "Default Programs": two browsers and an app that can open addresses, too. The choice is in the profile, and the list
-# that other programs go by follows. A new app shows while the window is open.
+# docs/DESIGN.md, "Default Programs": three browsers and an app that can open addresses, too. The choice is in the profile, and the
+# list that other programs go by follows. No choice brings a question, and taking one back leads to the app from before. A new app
+# shows while the window is open.
 schema = 1
 title = "Another browser for everything on the web, and another app for one kind of file"
-fixture = "studio"
-
-[[step]]
-do = "run"
-command = ["bash", "-c", """
-mkdir -p ~/.local/share/applications
-add() {
-  printf '[Desktop Entry]\\nType=Application\\nName=%s\\nExec=true %%u\\nCategories=%s\\nMimeType=%s\\n' "$2" "$3" "$4" > ~/.local/share/applications/$1.desktop
-}
-web='text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;'
-add harbor Harbor 'Network;WebBrowser;' $web
-add lantern Lantern 'Network;WebBrowser;' $web
-add chatter Chatter 'Network;' 'x-scheme-handler/https;x-scheme-handler/chatter;'
-add draw Draw 'Graphics;' 'image/png;'
-"""]
+fixture = "browsers"
 
 [[step]]
 do = "run"
@@ -31,18 +18,18 @@ target = { id = "settings.default-apps.web" }
 do = "click"
 target = { name = "Lantern" }
 
-[[expect]]
+[[step]]
 do = "profile"
 key = 'open-with."x-scheme-handler/https"'
 is = "lantern"
 timeout-ms = 10000
 
-[[expect]]
+[[step]]
 do = "profile"
 key = 'open-with."text/html"'
 is = "lantern"
 
-[[expect]]
+[[step]]
 do = "file"
 path = "~/.config/doma-mimeapps.list"
 contains = "x-scheme-handler/https=lantern.desktop"
@@ -64,11 +51,57 @@ target = { id = "settings.default-apps.files.1" }
 until = { name = "Chatter links" }
 timeout-ms = 20000
 
+# Web addresses are the first line. Without a choice, they go back to Firefox.
+[[step]]
+do = "click"
+target = { id = "settings.default-apps.files.0" }
+
+[[step]]
+do = "click"
+target = { id = "settings.default-apps.change" }
+
+[[step]]
+do = "click"
+target = { name = "No choice of my own" }
+
+[[step]]
+do = "click"
+target = { id = "open-with.ok" }
+
+[[step]]
+do = "profile"
+key = 'open-with."x-scheme-handler/https"'
+absent = true
+timeout-ms = 10000
+
+[[step]]
+do = "file"
+path = "~/.config/doma-mimeapps.list"
+contains = "x-scheme-handler/https=firefox.desktop"
+timeout-ms = 10000
+
 [[step]]
 do = "run"
 command = ["bash", "-c", """
 printf '[Desktop Entry]\\nType=Application\\nName=Anchor\\nExec=true %u\\nMimeType=x-scheme-handler/anchor;\\n' > ~/.local/share/applications/anchor.desktop
 """]
+
+# It is the only question so far: one about Lantern would be in front of it.
+[[step]]
+do = "wait"
+target = { id = "ask.text" }
+until = { name = "Anchor wants to open Anchor links." }
+timeout-ms = 20000
+
+[[step]]
+do = "wait"
+target = { id = "question.keep" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "question.keep" }
 
 [[step]]
 do = "wait"
