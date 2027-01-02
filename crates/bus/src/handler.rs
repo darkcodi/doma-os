@@ -1,6 +1,6 @@
 //! Which app opens a kind of address, such as a web page. The session starts it, see [`Session::open`](crate::Session).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// What the browser says that it opens.
@@ -8,7 +8,8 @@ pub const WEB: &str = "x-scheme-handler/https";
 /// The same for whatever writes mail.
 pub const MAIL: &str = "x-scheme-handler/mailto";
 
-/// Which app opens what, in the order in which it counts. Doma writes the first one from `[open-with]` of the profile, and other
+/// Which app opens what, in the order in which it counts. Doma writes the first one, from `[open-with]` of the profile and from what it
+/// remembers (`takeover.rs` in the session manager), and other
 /// programs and people write the second. Every folder for settings can have both.
 pub const LISTS: [&str; 2] = ["doma-mimeapps.list", "mimeapps.list"];
 
@@ -45,13 +46,23 @@ pub fn find_for_file(kind: &str) -> Option<String> {
 }
 
 fn find_for_file_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
-    let is_there = |id: &&str| {
-        apps.iter()
-            .any(|folder| folder.join(format!("{id}.desktop")).is_file())
-    };
-    let usual = usual(kind).filter(is_there).map(str::to_owned);
-    let chosen = chosen_in(kind, settings, apps, &handlers(kind, apps));
-    chosen.or(usual).or_else(|| find_in(kind, settings, apps))
+    let found = Found::look(kind, settings, apps);
+    let usual = usual(kind).filter(|id| !found.removed.contains(*id) && is_there(id, apps));
+    let usual = usual.map(str::to_owned);
+    found.chosen.clone().or(usual).or_else(|| found.first())
+}
+
+/// Files with a text in them that isn't called `text/…`. Whatever opens `text/plain` opens them, too, if nothing else does.
+pub fn is_text(kind: &str) -> bool {
+    const TEXTS: [&str; 6] = [
+        "application/toml",
+        "application/json",
+        "application/yaml",
+        "application/xml",
+        "application/x-shellscript",
+        "application/x-desktop",
+    ];
+    kind.starts_with("text/") || TEXTS.contains(&kind)
 }
 
 /// The ID of the app that shows a terminal. It is Doma's own, unless the person names another one in `xdg-terminals.list`.
@@ -90,31 +101,106 @@ fn folders() -> (Vec<PathBuf>, Vec<PathBuf>) {
     (settings, apps)
 }
 
-fn find_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
-    let handlers = handlers(kind, apps);
-    let chosen = chosen_in(kind, settings, apps, &handlers);
-    // One that is hidden from menus is a helper. It is better than nothing.
-    let shown = handlers.iter().find(|(_, hidden)| !**hidden);
-    chosen.or_else(|| shown.or(handlers.iter().next()).map(|(id, _)| id.clone()))
+/// Kinds of files and addresses, and the IDs of apps for each.
+pub type Kinds = BTreeMap<String, Vec<String>>;
+
+/// One of the [`LISTS`]. What somebody has only added counts for nothing here, because it is no choice.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct List {
+    /// The first app that is installed counts.
+    pub chosen: Kinds,
+    /// Apps that don't get this kind unless somebody chooses them. In Doma's own list, nobody has said yes to them.
+    pub removed: Kinds,
 }
 
-fn chosen_in(
-    kind: &str,
-    settings: &[PathBuf],
-    apps: &[PathBuf],
-    handlers: &BTreeMap<String, bool>,
-) -> Option<String> {
-    let folders = settings.iter().chain(apps);
-    let mut lists = folders.flat_map(|folder| LISTS.map(|list| folder.join(list)));
-    lists.find_map(|list| {
-        let text = std::fs::read_to_string(list).ok()?;
-        let line = text.lines().find_map(|line| {
-            let (key, value) = line.split_once('=')?;
-            (key.trim() == kind).then(|| value.to_owned())
-        })?;
-        let mut ids = line.split(';').map(|id| desktop_id(id.trim()));
-        ids.find(|id| handlers.contains_key(*id)).map(str::to_owned)
-    })
+impl List {
+    pub fn read(text: &str) -> List {
+        let mut list = List::default();
+        let mut group = "";
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                group = line;
+                continue;
+            }
+            let into = match group {
+                "[Default Applications]" => &mut list.chosen,
+                "[Removed Associations]" => &mut list.removed,
+                _ => continue,
+            };
+            let Some((kind, ids)) = line.split_once('=') else {
+                continue;
+            };
+            let ids = ids.split(';').map(str::trim).filter(|id| !id.is_empty());
+            let ids = ids.map(|id| desktop_id(id).to_owned());
+            into.entry(kind.trim().to_owned()).or_default().extend(ids);
+        }
+        list
+    }
+}
+
+/// What the lists and the apps say about one kind.
+struct Found {
+    chosen: Option<String>,
+    removed: BTreeSet<String>,
+    /// Whoever says that it can, and whether menus hide it.
+    handlers: BTreeMap<String, bool>,
+}
+
+impl Found {
+    fn look(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Found {
+        let mut removed = BTreeSet::new();
+        let mut chosen = None;
+        let folders = settings.iter().chain(apps);
+        for file in folders.flat_map(|folder| LISTS.map(|list| folder.join(list))) {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            let mut list = List::read(&text);
+            let ids = list.chosen.remove(kind).unwrap_or_default();
+            // A list that counts more has said no to it.
+            let mut ids = ids.into_iter().filter(|id| !removed.contains(id));
+            chosen = ids.find(|id| is_there(id, apps));
+            if chosen.is_some() {
+                break;
+            }
+            removed.extend(list.removed.remove(kind).unwrap_or_default());
+        }
+        let handlers = match chosen {
+            Some(_) => BTreeMap::new(),
+            None => handlers(kind, apps),
+        };
+        Found {
+            chosen,
+            removed,
+            handlers,
+        }
+    }
+
+    /// Any app that says it can. One that is hidden from menus is a helper. It is better than nothing.
+    fn first(&self) -> Option<String> {
+        let allowed = self
+            .handlers
+            .iter()
+            .filter(|(id, _)| !self.removed.contains(*id));
+        let first = allowed.min_by_key(|(_, hidden)| **hidden);
+        first.map(|(id, _)| id.clone())
+    }
+}
+
+fn find_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
+    let found = Found::look(kind, settings, apps);
+    found.chosen.clone().or_else(|| found.first())
+}
+
+/// Whether an app is installed. The first file with this ID counts, and it can say that there is none.
+fn is_there(id: &str, apps: &[PathBuf]) -> bool {
+    let file = format!("{id}.desktop");
+    let mut texts = apps
+        .iter()
+        .filter_map(|folder| std::fs::read_to_string(folder.join(&file)).ok());
+    texts
+        .next()
+        .is_some_and(|text| !text.lines().any(|line| line.trim() == "Hidden=true"))
 }
 
 /// The apps that open this kind, and whether menus hide them.
@@ -232,6 +318,41 @@ mod tests {
             assert_eq!(found().as_deref(), Some("chatgpt"), "{own}");
             std::fs::remove_file(at("own").join(own)).unwrap();
         }
+    }
+
+    #[test]
+    fn an_app_that_got_a_no_opens_nothing_whatever_it_writes() {
+        let folder = tempfile::tempdir().unwrap();
+        let files = [folder.path().to_owned()];
+        let write =
+            |name: &str, text: &str| std::fs::write(folder.path().join(name), text).unwrap();
+        let kind = "x-scheme-handler/claude";
+        let found = || find_in(kind, &files, &files);
+        write(
+            "claude.desktop",
+            &format!("[Desktop Entry]\nMimeType={kind};\n"),
+        );
+        write(
+            "mimeapps.list",
+            &format!("[Default Applications]\n{kind}=claude.desktop\n"),
+        );
+        assert_eq!(found().as_deref(), Some("claude"));
+        let removed = format!("[Removed Associations]\n{kind}=claude.desktop\n");
+        write("doma-mimeapps.list", &removed);
+        assert_eq!(found(), None);
+        assert_eq!(find_for_file_in(kind, &files, &files), None);
+        // Another one that was there before.
+        write(
+            "other.desktop",
+            &format!("[Desktop Entry]\nMimeType={kind};\n"),
+        );
+        assert_eq!(found().as_deref(), Some("other"));
+        // Somebody says yes, and the list has both for a moment.
+        write(
+            "doma-mimeapps.list",
+            &format!("{removed}[Default Applications]\n{kind}=claude.desktop\n"),
+        );
+        assert_eq!(found().as_deref(), Some("claude"));
     }
 
     #[test]

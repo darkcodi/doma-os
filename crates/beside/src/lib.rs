@@ -34,18 +34,28 @@ pub fn build() -> Option<PathBuf> {
 /// Follows the links from a path to a program, such as `/run/current-system/sw/bin/doma-explorer`. Returns the last place on the
 /// way that is in a build, without links in its folder.
 pub fn in_build(program: &Path) -> Option<PathBuf> {
-    let mut at = absolute(program).ok()?;
+    last_in(program, "share/doma/session.toml")
+}
+
+/// The same for the desktop file of an app, in `share/applications/` of a build.
+pub fn desktop_file_in_build(file: &Path) -> Option<PathBuf> {
+    last_in(file, "doma/session.toml")
+}
+
+/// `mark` is what a build has beside the folder that the file is in.
+fn last_in(file: &Path, mark: &str) -> Option<PathBuf> {
+    let mut at = absolute(file).ok()?;
     let mut found = None;
     // As many as the kernel follows.
     for _ in 0..40 {
         let folder = at.parent()?.canonicalize().ok()?;
         at = folder.join(at.file_name()?);
-        if folder.parent()?.join("share/doma/session.toml").is_file() {
+        if folder.parent()?.join(mark).is_file() {
             found = Some(at.clone());
         }
         match at.read_link() {
             Ok(next) => at = folder.join(next),
-            // The program itself, or nothing at all.
+            // The file itself, or nothing at all.
             Err(_) => return found.filter(|_| at.is_file()),
         }
     }
@@ -128,6 +138,18 @@ mod tests {
         assert_eq!(called("explorer/bin/doma-explorer", ""), None);
         assert_eq!(called("doma-explorer", "nowhere"), None);
         assert_eq!(called("", "one/bin"), None);
+    }
+
+    #[test]
+    fn a_desktop_file_of_a_build_is_told_from_any_other() {
+        let (_folder, root) = store();
+        let own = root.join("two/share/applications");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("viewer.desktop"), "").unwrap();
+        fs::write(root.join("other.desktop"), "").unwrap();
+        let found = desktop_file_in_build(&root.join("path/share/applications/viewer.desktop"));
+        assert_eq!(found, Some(own.join("viewer.desktop")));
+        assert_eq!(desktop_file_in_build(&root.join("other.desktop")), None);
     }
 
     #[test]
