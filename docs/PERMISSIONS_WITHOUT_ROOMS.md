@@ -23,6 +23,7 @@ were built beforehand.
 | Real project files and unexpected opens | Passed | 4.432 s |
 | Two-way callback, shared DNS and revocation | Passed | 7.404 s |
 | Combined check with the original fixed worker | Passed | 4.424 s |
+| Combined check with a verified executable and installed tool | Passed | 5.927 s |
 
 ### 1. [Identify the caller before it runs](PROOF_IDENTITY.md)
 
@@ -63,6 +64,8 @@ The [combined check](../services/room/examples/managed/) uses the real
 permission service on a private bus. Its [launcher](../services/room/src/managed.rs)
 uses one protected group for the file rules, picker and network. It reads
 the answers again after subscribing and before accepting a selection.
+Remembering a Yes for a site lets that same launch continue. Taking back
+the grant, adding a refusal or getting ambiguous address rules ends it.
 Revoking network access stops the broker, closes sockets and ends the
 test group. Losing the service also stops the run.
 
@@ -72,6 +75,7 @@ two apps, revocation, service loss and answers that still require a room.
 ```sh
 tests/queue.sh cargo test -p doma-room --features managed-proof --example managed -- --exact \
   tests::chosen_is_live_only_for_its_app_and_revoking_stops_lookup \
+  tests::remembering_a_site_keeps_the_launch_alive_until_the_grant_is_removed \
   tests::losing_the_service_stops_even_a_previous_yes \
   tests::refuses_unrelated_legacy_empty_or_cancelled_answers
 ```
@@ -82,6 +86,11 @@ before selection, edited it afterwards, stayed locked out of another
 project and resolved a test name through NFQUEUE. The permission change
 ended the worker. The kernel reported an empty group before the file
 rules were removed.
+
+The [second run](PROOF_LAUNCH.md) executed the checked program with its
+test home. It saw an external edit, used the installed `grep` with the
+same restrictions, failed to start a refused tool and resolved the test
+name. Revocation killed the worker. This is the version the guest now runs.
 
 ## When Firefox returns to the app
 
@@ -97,7 +106,9 @@ Losing permission on either side stops both launches.
 Named checks without a VM covered conflicting marks, another launch of
 the same app, and revocation on either side during a pending handoff.
 The network guest exercised a two-way callback with test clients.
-The paired brokers still need a check together with a real browser.
+The [offline Firefox check](PROOF_WORKFLOWS.md#open-a-link-and-come-back)
+passed separately for both an app link and a loopback return. A browser
+under these paired brokers still needs a check of its own.
 
 ```sh
 tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
