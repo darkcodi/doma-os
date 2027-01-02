@@ -127,8 +127,8 @@ arguments, 1, 5 and 0. The request was for an `AF_UNIX` pair of type
 `SOCK_SEQPACKET` with protocol 0 and no flags. Both runs ended with
 `SIGTRAP`.
 
-The launcher now permits that exact `socketpair` call only for the
-verified, bundled runtime. A single seccomp rule checks all three
+The launcher first permitted that exact `socketpair` call only for the
+verified, bundled runtime. Each seccomp rule checks all three
 arguments. The [kernel rules](PROOF_FILES.md#a-private-build-listener)
 are in place first, even without a build listener. The pair cannot bind
 a name or carry descriptors. Other launches still cannot create a pair.
@@ -203,8 +203,26 @@ both with `EPERM`.
 A 43.239-second guest sampled only those denied calls on the verified
 thread. The `clone` flags were `0x10000011` (`CLONE_NEWUSER | SIGCHLD`).
 The `socketpair` arguments were `1, 524293, 0` (`AF_UNIX`,
-`SOCK_SEQPACKET | SOCK_CLOEXEC`, protocol 0). Both requests remain
-blocked. The trace does not establish which failure caused the exit.
+`SOCK_SEQPACKET | SOCK_CLOEXEC`, protocol 0). Both requests failed.
+The trace did not establish which failure caused the exit.
+
+Only the verified, bundled runtime can now add `SOCK_CLOEXEC` to the
+private packet pair. A named check verified the flag on both ends,
+exchanged a byte and checked that other flags, nonzero protocols and
+descriptor transfers still fail.
+
+The launcher still refuses `clone(CLONE_NEWUSER | SIGCHLD)`. A rule for
+those flags would let any thread start a separate process with capabilities
+in a new user namespace. The filter cannot require that process to perform
+only a sandbox check and exit. The identity guest checks the original
+process. It has not verified the syscall filter, BPF file restrictions or
+group membership inside such a child.
+
+The next identity check passed in 40.563 seconds. The signed process
+created two packet pairs, one before the denied `clone` and one after.
+The last denial before `SIGTRAP` was `setsockopt` with `EPERM` (x86-64
+syscall 54). The trace recorded neither the socket nor the option.
+The cause of the exit remains unknown.
 
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
@@ -214,7 +232,7 @@ tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- -
   launch::startup::tests::only_fixed_categories_leave_the_private_pipe \
   launch::display::tests::only_a_display_client_can_create_the_clipboard_pipe \
   launch::tests::only_the_signed_runtime_can_half_close_its_sandbox_channel \
-  launch::tests::signed_ipc_only_allows_an_unflagged_private_packet_pair \
+  launch::tests::only_signed_clients_get_private_packet_pairs_with_optional_cloexec \
   launch::tests::child_filter_cannot_signal_the_launcher_or_change_groups
 tests/queue.sh cargo test -p doma-protected --features projects --lib -- --exact \
   projects::tests::only_the_pinned_build_listener_and_wayland_control_socket \

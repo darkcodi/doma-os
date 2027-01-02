@@ -298,10 +298,16 @@ fn child_calls(
         // Let the sandbox check the saved IDs as well as the real and
         // effective IDs. No call to change any of them is available.
         calls.extend([Any(libc::SYS_getresuid), Any(libc::SYS_getresgid)]);
-        calls.push(FirstThree(
-            libc::SYS_socketpair,
-            [libc::AF_UNIX as u32, libc::SOCK_SEQPACKET as u32, 0],
-        ));
+        for flags in [0, libc::SOCK_CLOEXEC] {
+            calls.push(FirstThree(
+                libc::SYS_socketpair,
+                [
+                    libc::AF_UNIX as u32,
+                    (libc::SOCK_SEQPACKET | flags) as u32,
+                    0,
+                ],
+            ));
+        }
         // Chromium makes its sandbox channel one-way. The child owns its
         // endpoints. The file hooks never admit another process's sockets.
         calls.extend([
@@ -600,10 +606,11 @@ mod tests {
     }
 
     #[test]
-    fn signed_ipc_only_allows_an_unflagged_private_packet_pair() -> io::Result<()> {
+    fn only_signed_clients_get_private_packet_pairs_with_optional_cloexec() -> io::Result<()> {
         use libc::{
             AF_INET, AF_UNIX, SOCK_CLOEXEC, SOCK_DGRAM, SOCK_NONBLOCK, SOCK_SEQPACKET, SOCK_STREAM,
         };
+        use rustix::io::{FdFlags, fcntl_getfd};
         use rustix::net::{
             AddressFamily, RecvFlags, SendFlags, SocketType, recvmsg, sendmsg, socket,
         };
@@ -624,9 +631,11 @@ mod tests {
                     (AF_INET, SOCK_SEQPACKET, 0),
                     (AF_UNIX, SOCK_DGRAM, 0),
                     (AF_UNIX, SOCK_STREAM, 0),
-                    (AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0),
                     (AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0),
+                    (AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0),
+                    (AF_UNIX, SOCK_SEQPACKET | 0x40000000, 0),
                     (AF_UNIX, SOCK_SEQPACKET, 1),
+                    (AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 1),
                 ] {
                     assert_eq!(
                         pair(domain, kind, protocol).unwrap_err().raw_os_error(),
@@ -639,9 +648,19 @@ mod tests {
                         rustix::io::Errno::PERM
                     );
                 }
-                let result = pair(AF_UNIX, SOCK_SEQPACKET, 0);
-                if signed {
+                for flags in [0, SOCK_CLOEXEC] {
+                    let result = pair(AF_UNIX, SOCK_SEQPACKET | flags, 0);
+                    if !signed {
+                        assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::EPERM));
+                        continue;
+                    }
                     let [one, two] = result.unwrap();
+                    for end in [&one, &two] {
+                        assert_eq!(
+                            fcntl_getfd(end).unwrap().contains(FdFlags::CLOEXEC),
+                            flags == SOCK_CLOEXEC
+                        );
+                    }
                     assert_eq!(rustix::io::write(&one, b"a").unwrap(), 1);
                     assert_eq!(rustix::io::read(&two, &mut [0; 1]).unwrap(), 1);
                     assert_eq!(
@@ -653,8 +672,6 @@ mod tests {
                             .unwrap_err(),
                         rustix::io::Errno::PERM
                     );
-                } else {
-                    assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::EPERM));
                 }
             })
             .join()
@@ -914,15 +931,17 @@ mod tests {
                                 libc::EPERM,
                             );
                         }
-                        // With SIGCHLD alone clone is fork-like. Reap an unexpected
-                        // child without letting it return to the threaded test harness.
-                        let pid = libc::syscall(libc::SYS_clone, libc::SIGCHLD, 0, 0, 0, 0);
-                        if pid == 0 {
-                            libc::_exit(1);
-                        } else if pid > 0 {
-                            libc::waitpid(pid as i32, std::ptr::null_mut(), 0);
+                        // Neither an ordinary fork nor Chromium's user namespace
+                        // probe. Reap any unexpected child outside the test harness.
+                        for flags in [libc::SIGCHLD, libc::CLONE_NEWUSER | libc::SIGCHLD] {
+                            let pid = libc::syscall(libc::SYS_clone, flags, 0, 0, 0, 0);
+                            if pid == 0 {
+                                libc::_exit(1);
+                            } else if pid > 0 {
+                                libc::waitpid(pid as i32, std::ptr::null_mut(), 0);
+                            }
+                            refused(pid, libc::EPERM);
                         }
-                        refused(pid, libc::EPERM);
                     }
                 })?
                 .join()
