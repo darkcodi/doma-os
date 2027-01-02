@@ -48,6 +48,8 @@ pub enum Call {
     Any(libc::c_long),
     /// Only if the argument with this number is this one.
     With(libc::c_long, u8, u32),
+    /// All three integer arguments must match in the same rule.
+    FirstThree(libc::c_long, [u32; 3]),
     /// Only without the argument with this number, which is the address of something in memory. A filter can't look there.
     Without(libc::c_long, u8),
 }
@@ -119,6 +121,18 @@ fn allowed(more: &[Call], child: bool) -> io::Result<Rules> {
             // The kernel reads no more than the lower half of a number.
             Call::With(call, argument, value) => {
                 (call, rule(argument, Dword, Eq, u64::from(value))?)
+            }
+            Call::FirstThree(call, values) => {
+                let conditions = values
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, value)| SeccompCondition::new(i as u8, Dword, Eq, u64::from(value)))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(io::Error::other)?;
+                (
+                    call,
+                    SeccompRule::new(conditions).map_err(io::Error::other)?,
+                )
             }
             Call::Without(call, argument) => (call, rule(argument, Qword, Eq, 0)?),
         };

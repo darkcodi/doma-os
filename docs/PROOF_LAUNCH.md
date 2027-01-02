@@ -119,12 +119,27 @@ group, the running image to the signed executable and the child's
 `/lib64` to the read-only store directory. It checked the XDG paths,
 empty supplementary groups, no new privileges and the active syscall filter.
 
-After the loader continued, the guest recorded denials of `prctl`,
+After the loader continued, the first guest recorded denials of `prctl`,
 `statfs`, `openat` and `write`. The last denial was `socketpair` with
-`EPERM` (x86-64 syscall 53). The process ended with `SIGTRAP`. This
-doesn't establish which denial caused the exit or whether the app read
-`app.asar`. Opening a window, signing in and restoring a session remain
-unverified. The broker stopped the group and checked that it was empty.
+`EPERM` (x86-64 syscall 53). A second run took 41.497 seconds. A kernel
+event filtered to that process and denial recorded only the three numeric
+arguments, 1, 5 and 0. The request was for an `AF_UNIX` pair of type
+`SOCK_SEQPACKET` with protocol 0 and no flags. Both runs ended with
+`SIGTRAP`.
+
+The launcher now permits that exact `socketpair` call only for the
+verified, bundled runtime. A single seccomp rule checks all three
+arguments. The [kernel rules](PROOF_FILES.md#a-private-build-listener)
+are in place first, even without a build listener. The pair cannot bind
+a name or carry descriptors. Other launches still cannot create a pair.
+
+With this rule the identity check passed in 42.222 seconds. There was
+no longer a `socketpair` denial. The next denials were `shutdown`
+(`EPERM`) and `write` (`EACCES`), followed by `SIGTRAP`. The trace
+did not identify the descriptors or establish the cause of the exit.
+The broker stopped the group and checked that it was empty. Reading
+`app.asar` from the running app, opening a window, signing in and
+restoring a session remain unverified.
 
 Follow the [guest rules](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 Build the runner and the managed example with `downloaded-proof`. Only

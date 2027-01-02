@@ -155,7 +155,7 @@ fn the_worker_still_sends_and_receives_each_status_on_standard_input() -> io::Re
 fn only_a_display_client_can_create_the_clipboard_pipe() -> io::Result<()> {
     let (_server, slot) = channel()?;
     for wayland in [None, Some(slot.as_raw_fd())] {
-        let filter = calls(wayland, false)?;
+        let filter = calls(wayland, false, false)?;
         std::thread::spawn(move || -> io::Result<()> {
             assert!(filter.install());
             if wayland.is_none() {
@@ -234,7 +234,7 @@ fn a_wayland_sync_reaches_the_private_compositor_under_the_child_filter() -> io:
     let worker = std::thread::spawn(move || -> io::Result<()> {
         let (_, mut slot) = channel()?;
         display.install(&mut slot)?;
-        let filter = calls(Some(slot.as_raw_fd()), false)?;
+        let filter = calls(Some(slot.as_raw_fd()), false, false)?;
         assert!(filter.install());
         assert!(UnixStream::pair().is_err());
         assert!(

@@ -296,7 +296,17 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
             c.load(1, 6, 0)
                 .jump_if(1, If::Not, libc::AF_UNIX, "allow")
                 .load(1, 6, 8)
-                .jump_if(1, If::Not, libc::SOCK_STREAM, "deny");
+                .jump_if(1, If::Equal, libc::SOCK_STREAM, "stream")
+                // Seccomp permits this type only through socketpair.
+                .jump_if(1, If::Not, libc::SOCK_SEQPACKET, "deny")
+                .load(1, 6, 16)
+                .jump_if(1, If::Not, 0, "deny")
+                .load(1, 0, 16)
+                .jump_if(1, If::Equal, 1, "allow")
+                .jump("deny")
+                .here("stream")
+                .load(1, 0, 0)
+                .jump_if(1, If::Equal, 0, "deny");
         }
         Channel::Bind => {
             c.load(1, 6, 0)
@@ -310,7 +320,9 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
                 c.load(1, 6, 8)
                     .load(1, 1, cookie)
                     .load(2, 0, 0)
+                    .jump_if(2, If::Equal, 0, "display")
                     .jump_if_both(1, If::Equal, 2, "allow")
+                    .here("display")
                     .load(1, 6, 0);
             } else {
                 // Reusing WAYLAND_SOCKET's descriptor number must never

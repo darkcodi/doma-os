@@ -9,7 +9,7 @@ pub use display::Display;
 
 use super::{group::Group, protected, refused};
 use doma_limits::{
-    Call::{Any, With},
+    Call::{Any, FirstThree, With},
     ChildCalls,
 };
 use doma_permissions::{From, Request};
@@ -165,7 +165,7 @@ pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, 
     }
 }
 
-fn calls(wayland: Option<i32>, build: bool) -> io::Result<ChildCalls> {
+fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCalls> {
     // No cross-process access, namespace changes, group changes, io_uring
     // or connections to desktop services.
     let mut calls = [
@@ -214,9 +214,25 @@ fn calls(wayland: Option<i32>, build: bool) -> io::Result<ChildCalls> {
         With(libc::SYS_socket, 0, libc::AF_INET6 as u32),
     ]);
     if build {
-        // Only after Projects has restricted creation to streams and
-        // connect to the actual listener for this group.
-        calls.push(With(libc::SYS_socket, 0, libc::AF_UNIX as u32));
+        // Even a signed package must never get an unconnected packet socket.
+        // The kernel restricts streams to the actual listener for this group.
+        for flags in [
+            0,
+            libc::SOCK_CLOEXEC,
+            libc::SOCK_NONBLOCK,
+            libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+        ] {
+            calls.push(FirstThree(
+                libc::SYS_socket,
+                [libc::AF_UNIX as u32, (libc::SOCK_STREAM | flags) as u32, 0],
+            ));
+        }
+    }
+    if signed {
+        calls.push(FirstThree(
+            libc::SYS_socketpair,
+            [libc::AF_UNIX as u32, libc::SOCK_SEQPACKET as u32, 0],
+        ));
     }
     if let Some(fd) = wayland {
         calls.extend([
@@ -249,10 +265,11 @@ fn channel() -> io::Result<(UnixDatagram, OwnedFd)> {
 pub struct Channels<'a> {
     pub display: Option<&'a Display>,
     #[cfg(feature = "build-proof")]
-    pub build: Option<(
-        &'a mut doma_protected::projects::Projects,
-        &'a std::os::unix::net::UnixListener,
-    )>,
+    pub projects: Option<&'a mut doma_protected::projects::Projects>,
+    #[cfg(feature = "build-proof")]
+    pub build: Option<&'a std::os::unix::net::UnixListener>,
+    #[cfg(feature = "build-proof")]
+    pub package: Option<&'a File>,
 }
 
 #[cfg(feature = "build-proof")]
@@ -301,20 +318,28 @@ pub fn start(
     let null = File::options().read(true).write(true).open("/dev/null")?;
     let (server, mut child) = channel()?;
     let setup = display.map(Display::prepare).transpose()?;
+    let signed = image.runtime.is_some();
+    if signed && (!image.app.starts_with("download.debian.") || !args.is_empty()) {
+        return Err(refused());
+    }
     #[cfg(feature = "build-proof")]
-    let build = if let Some((projects, listener)) = channels.build {
-        let setting = build_setting(listener)?;
-        projects.build_channel(
-            group.identity().group,
-            listener.as_fd(),
-            setup.as_ref().map(|setup| setup.socket.as_fd()),
-        )?;
-        Some(setting)
-    } else {
-        None
+    let build = {
+        if signed != channels.package.is_some() {
+            return Err(refused());
+        }
+        let setting = channels.build.map(build_setting).transpose()?;
+        if signed || setting.is_some() {
+            channels.projects.ok_or_else(refused)?.channels(
+                group.identity().group,
+                channels.build.map(AsFd::as_fd),
+                setup.as_ref().map(|setup| setup.socket.as_fd()),
+                channels.package,
+            )?;
+        }
+        setting
     };
     #[cfg(not(feature = "build-proof"))]
-    let build: Option<CString> = None;
+    let build: Option<CString> = if signed { return Err(refused()) } else { None };
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
         .map(|s| CString::new(s.as_encoded_bytes()))
@@ -346,7 +371,7 @@ pub fn start(
     env.extend(build.iter().map(|item| item.as_ptr()));
     env.extend(image.runtime.iter().map(|r| r.setting.as_ptr()));
     env.push(std::ptr::null());
-    let calls = calls(wayland, build.is_some())?;
+    let calls = calls(wayland, build.is_some(), signed)?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
@@ -421,7 +446,7 @@ mod tests {
             (None, true),
             (Some(77), true),
         ] {
-            let prepared = calls(wayland, build)?;
+            let prepared = calls(wayland, build, false)?;
             std::thread::spawn(move || {
                 assert!(prepared.install());
                 assert_eq!(
@@ -432,6 +457,70 @@ mod tests {
                     UnixStream::pair().unwrap_err().raw_os_error(),
                     Some(libc::EPERM)
                 );
+            })
+            .join()
+            .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn signed_ipc_only_allows_an_unflagged_private_packet_pair() -> io::Result<()> {
+        use libc::{
+            AF_INET, AF_UNIX, SOCK_CLOEXEC, SOCK_DGRAM, SOCK_NONBLOCK, SOCK_SEQPACKET, SOCK_STREAM,
+        };
+        use rustix::net::{
+            AddressFamily, RecvFlags, SendFlags, SocketType, recvmsg, sendmsg, socket,
+        };
+        let pair = |domain, kind, protocol| -> io::Result<[OwnedFd; 2]> {
+            let mut sockets = [-1; 2];
+            // SAFETY: socketpair writes two owned descriptors only on success.
+            if unsafe { libc::socketpair(domain, kind, protocol, sockets.as_mut_ptr()) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: Each descriptor has one owner and is closed after this case.
+            Ok(sockets.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) }))
+        };
+        for (build, signed) in [(false, false), (true, false), (false, true), (true, true)] {
+            let prepared = calls(Some(77), build, signed)?;
+            std::thread::spawn(move || {
+                assert!(prepared.install());
+                for (domain, kind, protocol) in [
+                    (AF_INET, SOCK_SEQPACKET, 0),
+                    (AF_UNIX, SOCK_DGRAM, 0),
+                    (AF_UNIX, SOCK_STREAM, 0),
+                    (AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0),
+                    (AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0),
+                    (AF_UNIX, SOCK_SEQPACKET, 1),
+                ] {
+                    assert_eq!(
+                        pair(domain, kind, protocol).unwrap_err().raw_os_error(),
+                        Some(libc::EPERM)
+                    );
+                }
+                for kind in [SocketType::DGRAM, SocketType::SEQPACKET] {
+                    assert_eq!(
+                        socket(AddressFamily::UNIX, kind, None).unwrap_err(),
+                        rustix::io::Errno::PERM
+                    );
+                }
+                let result = pair(AF_UNIX, SOCK_SEQPACKET, 0);
+                if signed {
+                    let [one, two] = result.unwrap();
+                    assert_eq!(rustix::io::write(&one, b"a").unwrap(), 1);
+                    assert_eq!(rustix::io::read(&two, &mut [0; 1]).unwrap(), 1);
+                    assert_eq!(
+                        sendmsg(&one, &[], &mut Default::default(), SendFlags::empty()),
+                        Err(rustix::io::Errno::PERM)
+                    );
+                    assert_eq!(
+                        recvmsg(&two, &mut [], &mut Default::default(), RecvFlags::DONTWAIT)
+                            .unwrap_err(),
+                        rustix::io::Errno::PERM
+                    );
+                } else {
+                    assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::EPERM));
+                }
             })
             .join()
             .unwrap();
@@ -460,7 +549,7 @@ mod tests {
 
     #[test]
     fn child_filter_cannot_signal_the_launcher_or_change_groups() {
-        let prepared = calls(None, false).unwrap();
+        let prepared = calls(None, false, false).unwrap();
         std::thread::spawn(move || {
             assert!(prepared.install());
             // SAFETY: signal zero sends nothing. The group call uses

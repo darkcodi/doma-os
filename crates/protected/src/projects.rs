@@ -49,7 +49,7 @@ impl Maps {
             groups: Table::hash(8, 8, 1)?,
             inspect: Table::hash(8, 16, 64)?,
             compositor: Table::hash(8, 8, 1)?,
-            channels: Table::hash(8, 16, 1)?,
+            channels: Table::hash(8, 24, 1)?,
             rules: Table::hash(8, 8, 4096)?,
             pending: Table::hash(8, 24, 4096)?,
             answers: Table::hash(8, 8, 4096)?,
@@ -272,18 +272,42 @@ impl Projects {
         listener: BorrowedFd<'_>,
         wayland: Option<BorrowedFd<'_>>,
     ) -> io::Result<()> {
+        self.channels(group, Some(listener), wayland, None)
+    }
+
+    /// Arm the control-message checks even for a signed package without a
+    /// build listener. Only a verified, read-only package needs packet pairs.
+    pub fn channels(
+        &mut self,
+        group: u64,
+        listener: Option<BorrowedFd<'_>>,
+        wayland: Option<BorrowedFd<'_>>,
+        package: Option<&File>,
+    ) -> io::Result<()> {
         let [pipefs] = self.maps.groups.get(&group)?;
-        if group != self.group || wayland.is_some() != (pipefs != 0) || self.build.is_some() {
+        if group != self.group
+            || wayland.is_some() != (pipefs != 0)
+            || listener.is_none() && package.is_none()
+            || !matches!(self.maps.channels.get::<_, 3>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
+        {
             return Err(denied());
         }
-        let service = stream(listener, true)?;
+        let service = listener
+            .map(|fd| stream(fd, true))
+            .transpose()?
+            .unwrap_or(0);
         let display = wayland
             .map(|fd| stream(fd, false))
             .transpose()?
             .unwrap_or(0);
-        let pin = listener.try_clone_to_owned()?;
-        self.maps.channels.put(&group, &[service, display])?;
-        self.build = Some(pin);
+        let pin = listener.map(|fd| fd.try_clone_to_owned()).transpose()?;
+        if let Some(folder) = package {
+            self.package(folder)?;
+        }
+        self.maps
+            .channels
+            .put(&group, &[service, display, u64::from(package.is_some())])?;
+        self.build = pin;
         Ok(())
     }
 
@@ -308,7 +332,7 @@ impl Projects {
 
     /// The trusted launcher keeps this freshly verified, root-owned tree
     /// private until every entry is read-only. No child gains execution.
-    pub fn package(&mut self, folder: &File) -> io::Result<()> {
+    fn package(&mut self, folder: &File) -> io::Result<()> {
         let info = fstat(folder)?;
         if info.st_uid != 0
             || info.st_mode & libc::S_IFMT != libc::S_IFDIR

@@ -103,7 +103,10 @@ impl Broker {
         let program = image.for_app(&live.who.app)?;
         let downloaded = live.who.app.starts_with("download.debian.");
         #[cfg(not(feature = "downloaded-proof"))]
-        ensure!(!downloaded, "This download still needs its room.");
+        let resources = {
+            ensure!(!downloaded, "This download still needs its room.");
+            None
+        };
         #[cfg(feature = "downloaded-proof")]
         let resources = if downloaded {
             let package = self
@@ -143,10 +146,6 @@ impl Broker {
         let (exit, line) = {
             let mut projects = self.projects.lock().unwrap();
             projects.runtime()?;
-            #[cfg(feature = "downloaded-proof")]
-            if let Some(folder) = resources {
-                projects.package(folder)?;
-            }
             projects.executable(program, false)?;
             for (file, once) in allowed {
                 projects.executable(file, once)?;
@@ -172,10 +171,9 @@ impl Broker {
                 xdg,
                 launch::Channels {
                     display: live.display.as_ref(),
-                    build: live
-                        .build
-                        .as_ref()
-                        .map(|listener| (&mut *projects, listener)),
+                    projects: Some(&mut projects),
+                    build: live.build.as_ref(),
+                    package: resources,
                 },
             )?
         };

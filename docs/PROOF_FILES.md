@@ -72,20 +72,25 @@ service must run as the owner, separately from the root launcher. It
 checks the peer's user and registered group before and after asking
 about Cargo. The proof does not start this service automatically.
 
-Before admission, `Projects::build_channel` can register one listening
+Before admission, `Projects::channels` can register one listening
 Unix stream for the group. The launcher supplies the listener itself.
 The kernel compares its `SO_COOKIE` with the actual listener in
 `unix_stream_connect`. A socket bound later at the same path cannot take
 its place. The broker keeps a copy of the listener until the group is empty.
-Only after registration succeeds does the launcher permit Unix socket
+Only after registration succeeds does the launcher permit Unix stream
 creation in seccomp. It supplies the listener's absolute address in
 `DOMA_ROOM_BUILDS`. The client connects from inside the group. The
-application inherits no copy of the listener. Without registration even
-a display launch still cannot create a Unix socket.
+application inherits no copy of the listener. Without a build listener
+even a display launch still cannot create a Unix stream.
 
-The group can create only stream sockets in the Unix family and cannot
-bind them. With a display, the launcher also registers its empty Wayland
-client before the child connects. The launcher still checks the peer
+Only a [verified signed package](PROOF_LAUNCH.md#the-signed-image-in-the-managed-guest)
+can also create a connected pair with `socketpair(AF_UNIX, SOCK_SEQPACKET, 0)`.
+The syscall filter rejects a standalone packet socket, datagrams and any
+flags on the pair. The kernel checks the group even without a build
+listener. A missing listener never matches a peer with a zero cookie.
+
+The group cannot bind Unix sockets. With a display, the launcher also
+registers its empty Wayland client before the child connects. The launcher still checks the peer
 before exec. Only this client can send or receive control data, even if
 the app reuses its descriptor number for a build connection. Without a
 display no socket can carry control data.
