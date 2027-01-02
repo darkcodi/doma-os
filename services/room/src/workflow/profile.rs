@@ -1,5 +1,5 @@
-//! Stage the app's existing private data in place. No copying into the owner's
-//! dot folders, no merging of credentials and no change to any answer.
+//! Check the app's existing private data in place. No copying into the
+//! owner's dot folders, merging of credentials or change to any answer.
 use super::{Identity, denied, verified};
 use doma_permissions::{App, May, Source, is_app};
 use rustix::fs::{Dir, FileType, Mode, OFlags, ResolveFlags, fstat, openat2};
@@ -8,17 +8,17 @@ use std::ffi::OsStr;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Component, Path};
 
-/// Held only by the launcher. Dropping this cancels staging. Never give the
-/// app the home descriptor, a writable profile in the owner's home, or a key.
+/// Never give the app the home descriptor or a key. Dropping the descriptors
+/// leaves both homes untouched.
 pub struct Staged {
-    /// Also the existing app ID for the Secret portal.
     pub who: Identity,
-    /// Retain the room's machine ID for programs that bind their login to it.
     pub machine: OwnedFd,
-    private: OwnedFd,
+    pub(crate) roots: [OwnedFd; 4],
 }
+
+const ROOTS: [&str; 4] = [".config", ".cache", ".local/share", ".local/state"];
 
 fn below(base: impl AsFd, path: &Path, flags: OFlags) -> Result<OwnedFd, Errno> {
     openat2(
@@ -30,36 +30,75 @@ fn below(base: impl AsFd, path: &Path, flags: OFlags) -> Result<OwnedFd, Errno> 
     )
 }
 
-fn directory(base: impl AsFd, path: &Path) -> io::Result<OwnedFd> {
-    Ok(below(base, path, OFlags::RDONLY | OFlags::DIRECTORY)?)
+fn owned(file: impl AsFd, uid: u32) -> io::Result<FileType> {
+    let stat = fstat(file)?;
+    let kind = FileType::from_raw_mode(stat.st_mode);
+    if stat.st_uid != uid
+        || stat.st_mode & 0o6022 != 0
+        || !(kind == FileType::Directory || kind == FileType::RegularFile && stat.st_nlink == 1)
+    {
+        return Err(denied());
+    }
+    Ok(kind)
 }
 
-fn regular(base: impl AsFd, path: &Path) -> io::Result<OwnedFd> {
+fn directory(base: impl AsFd, path: &Path, uid: u32) -> io::Result<OwnedFd> {
+    let folder = below(base, path, OFlags::RDONLY | OFlags::DIRECTORY)?;
+    owned(&folder, uid)?;
+    Ok(folder)
+}
+
+fn regular(base: impl AsFd, path: &Path, uid: u32) -> io::Result<OwnedFd> {
     // Even inspecting a device or a pipe must have no side effects.
     let held = below(base, path, OFlags::PATH)?;
-    let stat = fstat(&held)?;
-    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile || stat.st_nlink != 1 {
+    if owned(&held, uid)? != FileType::RegularFile {
         return Err(denied());
     }
     Ok(held)
 }
 
 impl Staged {
-    /// Pin an existing regular file for the next check. A path in this profile
-    /// never resolves against the real HOME, even through a link after staging.
+    /// Resolve only below the pinned root, even if its old name is replaced.
     pub fn file(&self, path: &Path) -> io::Result<OwnedFd> {
-        if !ROOTS.iter().any(|root| path.starts_with(root))
-            || path
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
-        {
+        if path.components().any(|c| c == Component::ParentDir) {
             return Err(denied());
         }
-        regular(&self.private, path)
+        for (name, held) in ROOTS.iter().zip(&self.roots) {
+            if let Ok(rest) = path.strip_prefix(name) {
+                return regular(held, rest, fstat(held)?.st_uid);
+            }
+        }
+        Err(denied())
     }
 }
 
-const ROOTS: [&str; 4] = [".config", ".cache", ".local/share", ".local/state"];
+/// List through a fresh open description so the pinned descriptor is never
+/// consumed. A closed, unreadable or partly enumerated tree fails the check.
+fn entries(folder: &OwnedFd, mut visit: impl FnMut(&Path) -> io::Result<()>) -> io::Result<()> {
+    let listing = below(folder, Path::new("."), OFlags::RDONLY | OFlags::DIRECTORY)?;
+    for entry in Dir::new(listing)? {
+        let entry = entry?;
+        let name = entry.file_name().to_bytes();
+        if !matches!(name, b"." | b"..") {
+            visit(Path::new(OsStr::from_bytes(name)))?;
+        }
+    }
+    Ok(())
+}
+
+fn inspect(folder: &OwnedFd, uid: u32, depth: usize) -> io::Result<()> {
+    // Stay within the ancestor walk in the project LSM.
+    entries(folder, |name| {
+        if depth >= 63 {
+            return Err(denied());
+        }
+        let held = below(folder, name, OFlags::PATH)?;
+        if owned(&held, uid)? == FileType::Directory {
+            inspect(&held, uid, depth + 1)?;
+        }
+        Ok(())
+    })
+}
 
 /// The launcher holds the app stopped, uses the owner's rights and an open
 /// descriptor of the real home. Any error leaves the app in its old room.
@@ -73,7 +112,7 @@ pub fn stage(peer: BorrowedFd<'_>, home: BorrowedFd<'_>, answers: &App) -> io::R
     Ok(staged)
 }
 
-fn prepare(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<Staged> {
+pub(crate) fn prepare(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<Staged> {
     if !is_app(&who.app)
         || who.app.starts_with('.')
         || who.app != answers.app
@@ -86,56 +125,53 @@ fn prepare(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<St
     {
         return Err(denied());
     }
-    let room = directory(home, &Path::new(".local/share/doma/rooms").join(&who.app))?;
-    let empty = directory(&room, Path::new("empty"))?;
-    // The app may have written into an earlier Empty folder.
-    for entry in Dir::new(empty)? {
-        if !matches!(entry?.file_name().to_bytes(), b"." | b"..") {
-            return Err(denied());
-        }
+    let uid = rustix::process::geteuid().as_raw();
+    if owned(home, uid)? != FileType::Directory {
+        return Err(denied());
     }
-    let private = directory(&room, Path::new("home"))?;
-    for parent in ["", ".local"].into_iter().chain(ROOTS) {
-        let at = Path::new(parent);
-        let folder = match parent {
-            "" => directory(&private, Path::new("."))?,
-            _ => match directory(&private, at) {
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                other => other?,
-            },
-        };
-        for entry in Dir::new(folder)? {
-            let entry = entry?;
-            let name = entry.file_name().to_bytes();
-            if matches!(name, b"." | b"..") {
-                continue;
+    let mut room = home.try_clone_to_owned()?;
+    for name in [".local", "share", "doma", "rooms", &who.app] {
+        room = directory(&room, Path::new(name), uid)?;
+    }
+    let empty = directory(&room, Path::new("empty"), uid)?;
+    entries(&empty, |_| Err(denied()))?;
+    let private = directory(&room, Path::new("home"), uid)?;
+    let local = directory(&private, Path::new(".local"), uid)?;
+    for (folder, allowed) in [
+        (&private, &[".config", ".cache", ".local"][..]),
+        (&local, &["share", "state"][..]),
+    ] {
+        entries(folder, |name| {
+            if allowed.iter().any(|part| name == Path::new(part)) {
+                Ok(())
+            } else {
+                Err(denied())
             }
-            let path = at.join(OsStr::from_bytes(name));
-            if matches!(parent, "" | ".local") {
-                if path != Path::new(".local") && !ROOTS.iter().any(|root| path == Path::new(root))
-                {
-                    return Err(denied());
-                }
-                continue;
-            }
-            // Even a dangling link or unreadable location counts as a conflict.
-            if !matches!(below(home, &path, OFlags::PATH), Err(Errno::NOENT)) {
+        })?;
+    }
+    let [config, cache, data, state] = ROOTS.map(|path| directory(&private, Path::new(path), uid));
+    let roots = [config?, cache?, data?, state?];
+    for (path, root) in ROOTS.iter().zip(&roots) {
+        entries(root, |name| {
+            // Even a dangling link or unreadable location is a conflict.
+            if !matches!(
+                below(home, &Path::new(path).join(name), OFlags::PATH),
+                Err(Errno::NOENT)
+            ) {
                 return Err(denied());
             }
-            let item = below(&private, &path, OFlags::PATH)?;
-            let stat = fstat(&item)?;
-            match FileType::from_raw_mode(stat.st_mode) {
-                FileType::Directory => {}
-                FileType::RegularFile if stat.st_nlink == 1 => {}
-                _ => return Err(denied()),
-            }
-        }
+            Ok(())
+        })?;
+        inspect(root, uid, 0)?;
     }
-    let machine = regular(&room, Path::new("machine-id"))?;
+    let machine = regular(&room, Path::new("machine-id"), uid)?;
+    if !matches!(fstat(&machine)?.st_size, 32 | 33) {
+        return Err(denied());
+    }
     Ok(Staged {
         who: who.clone(),
         machine,
-        private,
+        roots,
     })
 }
 
@@ -154,6 +190,9 @@ mod tests {
         let private = room.join("home");
         let login = private.join(".config/Claude/session");
         fs::create_dir_all(login.parent().unwrap()).unwrap();
+        for root in ROOTS {
+            fs::create_dir_all(private.join(root)).unwrap();
+        }
         fs::create_dir(room.join("empty")).unwrap();
         fs::write(room.join("machine-id"), "a".repeat(32)).unwrap();
         fs::write(&login, "session in the room").unwrap();
@@ -179,8 +218,12 @@ mod tests {
         assert!(ready.file(Path::new(".config/../.secret")).is_err());
         symlink(home.join(".secret"), private.join(".config/Claude/link")).unwrap();
         assert!(ready.file(Path::new(".config/Claude/link")).is_err());
+        assert!(stage(&app).is_err());
+        fs::remove_file(private.join(".config/Claude/link")).unwrap();
         fs::hard_link(home.join(".secret"), private.join(".config/Claude/alias")).unwrap();
         assert!(ready.file(Path::new(".config/Claude/alias")).is_err());
+        assert!(stage(&app).is_err());
+        fs::remove_file(private.join(".config/Claude/alias")).unwrap();
         app.files.push(FileRule {
             path: "~/Documents".into(),
             may: May::EmptyFolder,
@@ -206,5 +249,46 @@ mod tests {
             "owner login"
         );
         assert_eq!(fs::read_to_string(home.join(".secret")).unwrap(), "owner");
+    }
+
+    #[test]
+    fn all_four_roots_stay_pinned_and_every_nested_entry_is_checked() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let home = fixture.path();
+        let room = home.join(".local/share/doma/rooms/one");
+        let private = room.join("home");
+        let who = Identity {
+            app: "one".into(),
+            group: 9,
+        };
+        let answers = App {
+            app: who.app.clone(),
+            ..App::default()
+        };
+        let dir = fs::File::open(home)?;
+        let stage = || prepare(&who, dir.as_fd(), &answers);
+        fs::create_dir_all(room.join("empty"))?;
+        fs::write(room.join("machine-id"), "b".repeat(32))?;
+        for root in ROOTS {
+            assert!(stage().is_err());
+            fs::create_dir_all(private.join(root).join("app/nested"))?;
+        }
+        let file = private.join(".local/state/app/nested/login");
+        fs::write(&file, "fixture")?;
+        let ready = stage()?;
+        let old = fstat(ready.file(Path::new(".local/state/app/nested/login"))?)?;
+        assert!(owned(&ready.machine, old.st_uid.wrapping_add(1)).is_err());
+        rustix::fs::mkfifoat(rustix::fs::CWD, file.with_file_name("pipe"), Mode::RUSR)?;
+        assert!(stage().is_err());
+        fs::remove_file(file.with_file_name("pipe"))?;
+        fs::rename(private.join(".local/state"), room.join("moved"))?;
+        fs::create_dir_all(file.parent().unwrap())?;
+        fs::write(&file, "replacement")?;
+        let same = fstat(ready.file(Path::new(".local/state/app/nested/login"))?)?;
+        assert_eq!(same.st_ino, old.st_ino);
+        assert_ne!(rustix::fs::stat(&file)?.st_ino, same.st_ino);
+        fs::write(room.join("machine-id"), "short")?;
+        assert!(stage().is_err());
+        Ok(())
     }
 }

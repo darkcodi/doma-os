@@ -9,18 +9,19 @@ It never selects how an app starts.
 After [identifying the launch](PROOF_IDENTITY.md), hold the app stopped. Use
 the owner's rights, an open descriptor for Home and the permission service's
 answers. [Profile staging](../services/room/src/workflow/profile.rs) pins the
-existing private home and machine ID. The app ID stays the same, including
+existing private directories and machine ID. The app ID stays the same, including
 for the Secret portal. No password, key or profile is copied. Dropping the
 descriptors leaves both homes as they were.
 
-Only the room's existing XDG config, cache, data and state directories are
-candidates. A conflicting top-level entry in the owner's corresponding
+All four private XDG directories must already exist. Config, cache, data and state are
+pinned separately. A conflicting top-level entry in the owner's corresponding
 directory, another kind of private data such as `~/.mozilla`, an **Empty
 folder** rule or old contents of a substitute folder keep the app in its
 room. So does an error. Each file must be checked separately. A descriptor
 for one file gives no right to its neighbours. Links, extra mounts and
-multiply linked files fail this check. An earlier app already using the
-owner's home stays on that path during the experiment.
+multiply linked files fail this check, even deep in a folder. Every entry must
+belong to the owner. Group or public write access, set-ID bits, a special file
+or a tree too deep for the kernel check also keep the app in its room.
 
 Staging cannot prove that an app observes XDG settings or that a new launch
 can decrypt its old session. Keep its room until both have been checked and
@@ -87,6 +88,7 @@ tests/queue.sh cargo test -p doma-room-files --lib -- --exact \
 tests/queue.sh cargo test -p doma-room -p doma-room-net --features doma-room/workflow-proof \
   --lib --test builds --test outside -- --exact \
   workflow::profile::tests::sign_in_stays_private_and_conflicts_keep_the_room \
+  workflow::profile::tests::all_four_roots_stay_pinned_and_every_nested_entry_is_checked \
   workflow::sign_in::tests::sign_in_returns_only_to_the_registered_app_or_its_exact_listener \
   sign_in_opens_only_the_web_link_and_the_return_to_the_app \
   shared::tests::callback_requires_the_exact_listener_and_expires \
