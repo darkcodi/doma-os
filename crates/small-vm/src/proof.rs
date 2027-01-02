@@ -1,4 +1,4 @@
-//! One privileged permission check per boot, with no desktop, disks or network adapter.
+//! One privileged permission check per boot, with no installed session, disks or network adapter.
 
 use std::path::{Path, PathBuf};
 
@@ -27,7 +27,7 @@ enum Check {
     Files,
     /// Two clients sharing the network and a DNS cache, and then a revocation
     Network { nft: PathBuf },
-    /// A protected launch, project selection and network revocation by the permission service
+    /// A protected launch, private display, project selection and network revocation
     Managed { nft: PathBuf },
 }
 
@@ -72,6 +72,17 @@ impl Proof {
                 "shared_net"
             }
             Check::Managed { nft } => {
+                // The installed compositor can be newer than the running kernel.
+                let system = Path::new("/run/current-system").canonicalize()?;
+                if !system.starts_with("/nix/store")
+                    || !system.join("sw/bin/doma-compositor").is_file()
+                {
+                    return Err("The managed check needs the installed Doma compositor.".into());
+                }
+                shared.write(
+                    "current-system",
+                    system.to_str().ok_or("expected a store path")?,
+                )?;
                 shared.copy(nft, "nft")?;
                 shared.write("digest", &digest(&self.examples.join("managed"))?)?;
                 shared.write("etc/machine-id", "0123456789abcdef0123456789abcdef\n")?;

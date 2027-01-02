@@ -58,5 +58,7 @@ url = { version = "2", optional = true }
 zbus.workspace = true
 
 [dev-dependencies]
+wayland-client.workspace = true
+wayland-protocols.workspace = true
 doma-permission-service = { path = "../permissions" }
 tempfile.workspace = true

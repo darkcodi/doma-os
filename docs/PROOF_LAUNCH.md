@@ -92,6 +92,39 @@ set `DOMA_DEB_RUNTIME` to the canonical `/nix/store/…-doma-usual-linux`
 output. Run the named ignored test as an ordinary user with the
 [returned test program](TESTING.md#remote-rust-builds).
 
+## The private display
+
+The [fixture](../services/room/examples/managed/display.rs) starts the
+installed Doma compositor headlessly as the test user, with an empty
+environment apart from a private home and runtime directory. It uses
+the system selected by root in `/run/current-system`, which can be newer
+than the kernel's booted system. The compositor owns both listeners.
+Before starting any other process as that user, the fixture pins both
+socket nodes and supplies the compositor's pidfd to `Live::with_display`.
+
+The launcher and child share an unconnected socket. Only the child
+connects, after dropping root inside the group. The kernel then identifies
+the child to the compositor. The file rules prevent the child from
+opening a pidfd with `SO_PEERPIDFD`. The launcher therefore checks the
+other end on its copy of the connected socket, checks both pinned
+processes are alive and closes its copy. The child waits for that answer
+on the private status channel before it can execute the app. A missing
+or wrong answer, a timeout or a failed check stops the launch.
+
+The [worker](../services/room/examples/managed/worker.rs) completed a
+Wayland round trip and opened a one-pixel window. It read and privately
+mapped the sealed XKB keymap. It could neither write to the map nor
+connect to `desktop.sock`, create a Unix socket pair, create a Wayland
+security context or pass descriptors over the status channel.
+
+An ordinary client outside the group copied text. The worker received
+no bytes with **Clipboard** set to **No**. After the permission service
+changed the answer to **Yes**, the worker pasted the same offer without
+a new connection or a gesture. It then copied text back to another
+ordinary client through a pipe. This exercised the launch's clipboard
+guard, the syscall filter and BPF file hooks together. The [other desktop
+checks](PROOF_DESKTOP.md) still need an installed session.
+
 ## What passed
 
 The [worker](../services/room/examples/managed/worker.rs) cannot signal

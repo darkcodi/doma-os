@@ -78,7 +78,16 @@ fn exercise(line: &UnixDatagram, grep: &str, denied: &str, registration: &str) -
     let note = home.join("work/note");
     ensure!(fs::read(&note).unwrap_err().kind() == io::ErrorKind::PermissionDenied);
     let mut byte = [0];
+    let mut window = display::restricted(&home.parent().unwrap().join("display"))?;
+    window.paste(false)?;
     send(line, b"r", SendFlags::empty())?;
+    ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"p");
+    window.paste(true)?;
+    window.copy(|| {
+        send(line, b"c", SendFlags::empty())
+            .map(|_| ())
+            .map_err(Into::into)
+    })?;
     ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"g");
     fs::write(&note, b"y")?;
     ensure!(fs::read("other/note").unwrap_err().kind() == io::ErrorKind::PermissionDenied);

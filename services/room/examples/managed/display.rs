@@ -1,0 +1,167 @@
+//! A standalone installed compositor, and an ordinary clipboard peer outside
+//! the managed group. Neither process has root or access to a host session.
+use super::{kernel::OWNER, window::Window};
+use anyhow::{Context, Result, ensure};
+use doma_launch_proof::group::Group;
+use doma_room::managed::Live;
+use rustix::{
+    fs::{Mode, OFlags, open},
+    io::{FdFlags, fcntl_setfd},
+    process::{Pid, PidfdFlags, pidfd_open},
+};
+use std::{
+    fs,
+    io::{self, Write},
+    os::{
+        fd::AsRawFd,
+        unix::{
+            fs::{DirBuilderExt, chown},
+            net::{UnixListener, UnixStream},
+        },
+    },
+    path::Path,
+    process::Stdio,
+};
+use tokio::{
+    io::AsyncReadExt,
+    process::{Child, Command},
+};
+use wayland_client::Connection;
+
+const WAYLAND: &str = "wayland-direct";
+const DESKTOP: &str = "doma/desktop.sock";
+
+fn ordinary(program: &Path, runtime: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .env_clear()
+        .current_dir(runtime)
+        .env("XDG_RUNTIME_DIR", runtime)
+        .env("HOME", runtime)
+        .uid(OWNER)
+        .gid(OWNER)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    command
+}
+
+pub async fn start(runtime: &Path, group: &Group, live: Live) -> Result<(Child, Live)> {
+    let program = Path::new("/run/current-system/sw/bin/doma-compositor").canonicalize()?;
+    ensure!(program.starts_with("/nix/store"));
+    doma_launch_proof::protected(&program)?;
+    fs::DirBuilder::new().mode(0o700).create(runtime)?;
+    chown(runtime, Some(OWNER), Some(OWNER))?;
+
+    // Standalone headless mode binds its own direct and desktop sockets
+    // when given a screen listener. Leave that listener unreachable.
+    let screen = UnixListener::bind(runtime.join("screen"))?;
+    fs::remove_file(runtime.join("screen"))?;
+    let (mut ready, tells) = tokio::net::UnixStream::pair()?;
+    let mut command = ordinary(&program, runtime);
+    command
+        .args([
+            "--backend",
+            "headless",
+            "--display",
+            "640x480",
+            "--satellite",
+            "off",
+            "--wayland",
+            WAYLAND,
+        ])
+        .args(["--screen-fd", &screen.as_raw_fd().to_string()])
+        .args(["--ready-fd", &tells.as_raw_fd().to_string()]);
+    // SAFETY: preserve only the two private descriptors across exec.
+    unsafe {
+        command.pre_exec(move || {
+            fcntl_setfd(&screen, FdFlags::empty())?;
+            fcntl_setfd(&tells, FdFlags::empty())?;
+            Ok(())
+        });
+    }
+    let child = command.spawn()?;
+    drop(command);
+    let pid = child.id().context("The compositor exited.")?;
+    let pin = pidfd_open(Pid::from_raw(pid as i32).unwrap(), PidfdFlags::empty())?;
+    let mut message = String::new();
+    ready.read_to_string(&mut message).await?;
+    let line: serde_json::Value = serde_json::from_str(&message)?;
+    ensure!(line["pid"] == pid, "Compositor startup: {message}");
+
+    // The runtime is still private to the compositor. Pin both sockets
+    // before another process runs as this user.
+    let node = |name| {
+        open(
+            runtime.join(name),
+            OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+    };
+    let live = live.with_display(group, pin, None, node(WAYLAND)?, node(DESKTOP)?)?;
+    Ok((child, live))
+}
+
+pub async fn source(runtime: &Path) -> Result<Child> {
+    let mut child = ordinary(&std::env::current_exe()?, runtime)
+        .arg("--copy")
+        .stdout(Stdio::piped())
+        .spawn()?;
+    ensure!(child.stdout.take().unwrap().read_u8().await? == b'r');
+    Ok(child)
+}
+
+pub async fn paste(runtime: &Path) -> Result<()> {
+    let status = ordinary(&std::env::current_exe()?, runtime)
+        .arg("--paste")
+        .status()
+        .await?;
+    ensure!(status.success(), "The clipboard reader failed: {status}");
+    Ok(())
+}
+
+pub fn other(copy: bool) -> Result<()> {
+    ensure!(rustix::process::geteuid().as_raw() == OWNER);
+    ensure!(rustix::process::getegid().as_raw() == OWNER);
+    ensure!(rustix::process::getgroups()?.is_empty());
+    let connection = Connection::from_socket(UnixStream::connect(WAYLAND)?)?;
+    let mut window = Window::open(connection, false)?;
+    if copy {
+        window.copy(|| {
+            let mut ready = io::stdout().lock();
+            ready.write_all(b"r")?;
+            ready.flush()
+        })?;
+    } else {
+        window.paste(true)?;
+    }
+    Ok(())
+}
+
+pub fn restricted(runtime: &Path) -> Result<Window> {
+    use rustix::net::{RecvFlags, SendFlags, recvmsg, sendmsg};
+    let status = io::stdin();
+    ensure!(
+        sendmsg(&status, &[], &mut Default::default(), SendFlags::empty())
+            == Err(rustix::io::Errno::PERM)
+    );
+    ensure!(
+        recvmsg(
+            &status,
+            &mut [],
+            &mut Default::default(),
+            RecvFlags::DONTWAIT
+        )
+        .unwrap_err()
+            == rustix::io::Errno::PERM
+    );
+    ensure!(UnixStream::pair().unwrap_err().raw_os_error() == Some(libc::EPERM));
+    ensure!(
+        UnixStream::connect(runtime.join(DESKTOP))
+            .unwrap_err()
+            .raw_os_error()
+            == Some(libc::EPERM)
+    );
+    let connection = Connection::connect_to_env()?;
+    connection.roundtrip()?;
+    Ok(Window::open(connection, true)?)
+}

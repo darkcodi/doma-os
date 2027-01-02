@@ -1,6 +1,9 @@
 //! Only a disposable test environment. See docs/PERMISSIONS_WITHOUT_ROOMS.md.
+mod display;
 mod fixture;
 mod kernel;
+#[path = "../../../../crates/launch-proof/src/launch/display/tests/window.rs"]
+mod window;
 mod worker;
 
 use anyhow::{Result, ensure};
@@ -12,6 +15,11 @@ use tokio::time::timeout;
 
 fn main() -> Result<()> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
+    if let [mode] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && matches!(mode.as_str(), "--copy" | "--paste")
+    {
+        return display::other(mode == "--copy");
+    }
     #[cfg(feature = "downloaded-proof")]
     if let [mode, uid, gid, name, version] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--read-package"
@@ -25,7 +33,9 @@ fn main() -> Result<()> {
         return worker::run(grep, denied, record);
     }
     ensure!(
-        std::env::args().skip(1).eq(["--isolated"]) && rustix::process::geteuid().is_root(),
+        std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
+            && std::env::args().skip(1).eq(["--isolated"])
+            && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
     );
     // SAFETY: single threaded, before starting the runtime or changing any rules.

@@ -2,7 +2,7 @@
 use super::*;
 use doma_launch_proof::launch::{Tool, Verified};
 use doma_launch_proof::{group::Group, picker};
-use doma_permissions::{Change, From, Program};
+use doma_permissions::{Change, From, Kind, Program};
 use doma_room::managed::Broker;
 use doma_room_net::{netlink, shared::Queue};
 use rustix::process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid};
@@ -88,11 +88,15 @@ pub async fn prove() -> Result<()> {
     let group = Group::create(1, &start.app, OWNER)?;
     let who = group.identity().clone();
     let live = fixture.live(&who, start).await?;
+    let runtime = root.path().join("display");
+    let (mut compositor, live) = display::start(&runtime, &group, live).await?;
+    let mut source = display::source(&runtime).await?;
     // This process is also the fixture's trusted picker. Pin it before
     // starting the worker. No PID from the wire is ever trusted.
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
     let broker = Broker::install(group, portal, home.clone())?;
     let mut child = None;
+    let mut finished = None;
     let exercise = async {
         let args = [
             "--worker".into(),
@@ -109,6 +113,22 @@ pub async fn prove() -> Result<()> {
             result = expect(&line, b'r') => result?,
         }
         ensure!(doma_launch_proof::registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
+        // The first paste returned no bytes. Repeat on the same offer
+        // once the supervised launch has the new answer.
+        fixture.service.change(
+            &app,
+            &[Change::Level {
+                kind: Kind::Clipboard,
+                level: Level::Yes,
+            }],
+        )?;
+        live.answers()
+            .wait_for(|(app, _)| app.level(Kind::Clipboard) == Level::Yes)
+            .await?;
+        line.send(b"p").await?;
+        expect(&line, b'c').await?;
+        ensure!(source.wait().await?.success());
+        display::paste(&runtime).await?;
         fixture.choose(&run).await?;
         let project = home.join("work");
         tokio::task::spawn_blocking(move || {
@@ -121,6 +141,9 @@ pub async fn prove() -> Result<()> {
         fs::write(home.join("work/note"), "outside\n")?;
         line.send(b"x").await?;
         expect(&line, b'y').await?;
+        // Cancelling the work must not close stdin and let the worker
+        // exit on EOF before the broker kills the group.
+        finished = Some(line);
         fixture.revoke(&app)?;
         std::future::pending().await
     };
@@ -138,13 +161,15 @@ pub async fn prove() -> Result<()> {
     exit.readable().await?.retain_ready();
     let status = waitid(WaitId::PidFd(exit.get_ref().as_fd()), WaitIdOptions::EXITED)?;
     broker.finish()?;
+    compositor.kill().await?;
     eprintln!("Managed process status: {status:?}");
     ensure!(
         result? == End::Revoked
+            && finished.is_some()
             && status.and_then(|s| s.terminating_signal()) == Some(libc::SIGKILL)
     );
     println!(
-        "Verified launch, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
+        "Verified launch, Wayland sync, sealed keymap, denied and allowed paste, copy, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
     );
     Ok(())
 }

@@ -43,6 +43,7 @@ case "$proof" in
     ;;
   shared_net|managed)
     if [ "$proof" = managed ]; then
+      ln -sfnT "$(</work/current-system)" /run/current-system
       mount -t bpf none /sys/fs/bpf
       DOMA_PROOF_GREP=$(realpath /usr/bin/grep)
       DOMA_PROOF_DENIED=$(realpath /usr/bin/false)

@@ -3112,6 +3112,8 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "wayland-client",
+ "wayland-protocols",
  "zbus",
 ]
 
