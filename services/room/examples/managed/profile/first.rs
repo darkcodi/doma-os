@@ -108,7 +108,13 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str, pins: &Pins) ->
                                 XdgProfile::NewInstallation => {
                                     save(broker, pid, &line, home, &app).await?
                                 }
-                                XdgProfile::Existing => broker.wait_for_exit(pid).await?,
+                                XdgProfile::Existing => {
+                                    let status = broker.wait_for_exit(pid).await?;
+                                    expect(&line, b'w')
+                                        .await
+                                        .context("Draw the reopened window")?;
+                                    status
+                                }
                             };
                             locked(home, &app)?;
                             Ok(status)
@@ -131,7 +137,7 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str, pins: &Pins) ->
         }
     }
     println!(
-        "After the worker exited, its child saved the locked XDG profile and exited normally. Reopening kept the edit and machine ID. Owner data stayed hidden."
+        "After the worker exited, its child saved the locked XDG profile and exited normally. Reopening kept the edit and machine ID. Owner data stayed hidden. The compositor acknowledged a shared bitmap frame and released its buffer."
     );
     Ok(())
 }
@@ -167,7 +173,64 @@ pub fn worker(app: &str, visit: &str) -> Result<()> {
         send(&line, b"d", SendFlags::empty())?;
         return Ok(());
     }
-    profile(app, visit)
+    let result = profile(app, visit).and_then(|()| draw());
+    match &result {
+        Ok(()) => send(&io::stdin(), b"w", SendFlags::empty())?,
+        Err(error) => send(
+            &io::stdin(),
+            format!("reopen: {error:#}").as_bytes(),
+            SendFlags::empty(),
+        )?,
+    };
+    result
+}
+
+// Only the ordinary display launch gets an app-owned drawing buffer.
+// No file in Home, device, or screenshot of the desktop is involved.
+fn draw() -> Result<()> {
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create};
+    use std::os::fd::AsRawFd;
+
+    const WIDTH: i32 = 64;
+    const HEIGHT: i32 = 40;
+    const SIZE: usize = (WIDTH * HEIGHT * 4) as usize;
+    let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING | MemfdFlags::NOEXEC_SEAL;
+    let memory = memfd_create("display", flags).context("Create private buffer")?;
+    ftruncate(&memory, SIZE as u64).context("Size private buffer")?;
+    fcntl_add_seals(&memory, SealFlags::SHRINK | SealFlags::GROW).context("Fix buffer size")?;
+    // SAFETY: the new mapping has a fixed size and is still private to
+    // this worker. No reference outlives munmap. Never run any of its data.
+    unsafe {
+        let map = |prot| {
+            libc::mmap(
+                std::ptr::null_mut(),
+                SIZE,
+                prot,
+                libc::MAP_SHARED,
+                memory.as_raw_fd(),
+                0,
+            )
+        };
+        let address = map(libc::PROT_READ | libc::PROT_WRITE);
+        if address == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error()).context("Map private buffer");
+        }
+        let pixels = std::slice::from_raw_parts_mut(address.cast::<u32>(), SIZE / 4);
+        for row in pixels.chunks_exact_mut(WIDTH as usize) {
+            let (left, right) = row.split_at_mut(WIDTH as usize / 2);
+            left.fill(0xff00_0000);
+            right.fill(0xffff_ffff);
+        }
+        ensure!(libc::munmap(address, SIZE) == 0);
+        ensure!(map(libc::PROT_READ | libc::PROT_EXEC) == libc::MAP_FAILED);
+        ensure!(matches!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::EPERM | libc::EACCES)
+        ));
+    }
+    let connection = wayland_client::Connection::connect_to_env()?;
+    crate::window::Window::show(connection, true, Some((memory.as_fd(), WIDTH, HEIGHT)))?;
+    Ok(())
 }
 
 fn profile(app: &str, visit: &str) -> Result<()> {

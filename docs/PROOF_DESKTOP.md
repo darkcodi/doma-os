@@ -126,6 +126,15 @@ read the sealed keymap, got no clipboard bytes under **No**, pasted
 the same offer under **Yes** and copied text back. The shared window
 helper now checks the primary selection as well.
 
+The [profile reopen check](../services/room/examples/managed/profile/first.rs)
+also draws a 64 by 40 bitmap through `wl_shm`. The worker fixes the size
+of a private memory file, draws two contrasting halves through a shared
+mapping and checks that it cannot map the buffer for execution. It sends
+the buffer to the private compositor over its pinned display connection.
+The check requires keyboard focus, a sealed keymap, a frame callback and
+the compositor's release of the buffer. It does not compare a screenshot
+or show that a particular third-party app can open a window.
+
 The [fresh-home case](../services/room/examples/managed/kernel.rs) passed
 **Ctrl+V** and its expiry inside the group at `87e414ba6`. Only the driver
 connected to the private screen as the guest user. It removed the socket

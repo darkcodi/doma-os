@@ -14,8 +14,9 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
-        wl_data_source, wl_keyboard, wl_registry, wl_seat, wl_surface,
+        wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager,
+        wl_data_offer, wl_data_source, wl_keyboard, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+        wl_surface,
     },
 };
 use wayland_protocols::{
@@ -64,6 +65,14 @@ pub struct Window {
 
 impl Window {
     pub fn open(connection: Connection, restricted: bool) -> io::Result<Self> {
+        Self::show(connection, restricted, None)
+    }
+
+    pub(super) fn show(
+        connection: Connection,
+        restricted: bool,
+        bitmap: Option<(BorrowedFd<'_>, i32, i32)>,
+    ) -> io::Result<Self> {
         let (globals, mut queue) =
             registry_queue_init::<Events>(&connection).map_err(io::Error::other)?;
         let h = queue.handle();
@@ -84,8 +93,6 @@ impl Window {
         let compositor: wl_compositor::WlCompositor =
             globals.bind(&h, 4..=6, ()).map_err(io::Error::other)?;
         let wm: xdg_wm_base::XdgWmBase = globals.bind(&h, 1..=6, ()).map_err(io::Error::other)?;
-        let pixels: WpSinglePixelBufferManagerV1 =
-            globals.bind(&h, 1..=1, ()).map_err(io::Error::other)?;
         let surface = compositor.create_surface(&h, ());
         let xdg = wm.get_xdg_surface(&surface, &h, ());
         let window = xdg.get_toplevel(&h, ());
@@ -97,16 +104,44 @@ impl Window {
                 .blocking_dispatch(&mut events)
                 .map_err(io::Error::other)?;
         }
-        let pixel = pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX, &h, ());
-        surface.attach(Some(&pixel), 0, 0);
-        surface.damage_buffer(0, 0, 1, 1);
+        let (buffer, width, height) = if let Some((fd, width, height)) = bitmap {
+            let shm: wl_shm::WlShm = globals.bind(&h, 1..=1, ()).map_err(io::Error::other)?;
+            let stride = width * 4;
+            let pool = shm.create_pool(fd, stride * height, &h, ());
+            let buffer =
+                pool.create_buffer(0, width, height, stride, wl_shm::Format::Xrgb8888, &h, ());
+            pool.destroy();
+            surface.frame(&h, ());
+            (buffer, width, height)
+        } else {
+            let pixels: WpSinglePixelBufferManagerV1 =
+                globals.bind(&h, 1..=1, ()).map_err(io::Error::other)?;
+            (
+                pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX, &h, ()),
+                1,
+                1,
+            )
+        };
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, width, height);
         surface.commit();
-        while events.focus.is_none() {
+        while events.focus.is_none() || (bitmap.is_some() && !events.frame) {
             queue
                 .blocking_dispatch(&mut events)
                 .map_err(io::Error::other)?;
         }
         assert!(events.keymap);
+        if bitmap.is_some() {
+            // The compositor can hold the current buffer until it is replaced.
+            surface.attach(None, 0, 0);
+            surface.commit();
+            while !events.released {
+                queue
+                    .blocking_dispatch(&mut events)
+                    .map_err(io::Error::other)?;
+            }
+            buffer.destroy();
+        }
         Ok(Self {
             queue,
             events,
@@ -183,6 +218,8 @@ impl Window {
 pub(super) struct Events {
     keymap: bool,
     configured: bool,
+    frame: bool,
+    released: bool,
     focus: Option<u32>,
     ctrl: bool,
     ctrl_v: bool,
@@ -203,6 +240,16 @@ macro_rules! hear {
 }
 
 hear!(wl_registry::WlRegistry, GlobalListContents, |_s, _p, _e| {});
+hear!(wl_callback::WlCallback, (), |s, _p, event| {
+    if let wl_callback::Event::Done { .. } = event {
+        s.frame = true;
+    }
+});
+hear!(wl_buffer::WlBuffer, (), |s, _p, event| {
+    if let wl_buffer::Event::Release = event {
+        s.released = true;
+    }
+});
 hear!(xdg_wm_base::XdgWmBase, (), |_s, wm, event| {
     if let xdg_wm_base::Event::Ping { serial } = event {
         wm.pong(serial);
@@ -336,7 +383,8 @@ delegate_noop!(Events: WpSinglePixelBufferManagerV1);
 delegate_noop!(Events: wl_compositor::WlCompositor);
 delegate_noop!(Events: ignore wl_seat::WlSeat);
 delegate_noop!(Events: ignore wl_surface::WlSurface);
-delegate_noop!(Events: ignore wl_buffer::WlBuffer);
+delegate_noop!(Events: ignore wl_shm::WlShm);
+delegate_noop!(Events: wl_shm_pool::WlShmPool);
 delegate_noop!(Events: ignore wl_data_offer::WlDataOffer);
 delegate_noop!(Events: wl_data_device_manager::WlDataDeviceManager);
 delegate_noop!(Events: ignore xdg_toplevel::XdgToplevel);
