@@ -2,7 +2,7 @@
 //! starts an executable before the group and the execution policy exist.
 
 use super::service;
-use doma_launch_proof::{GROUPS, Identity, RECORDS, protected};
+use doma_launch_proof::{group::Group, protected};
 use doma_limits::Call::{Any, With};
 use doma_permissions::App;
 use landlock::{
@@ -12,79 +12,16 @@ use landlock::{
 use sha2::{Digest, Sha256};
 use std::{
     ffi::CString,
-    fs::{self, File},
-    io::{self, Read, Write},
+    fs::File,
+    io::{self, Read},
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
-        unix::{
-            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
-            net::UnixDatagram,
-        },
+        unix::{fs::MetadataExt, net::UnixDatagram},
     },
     path::{Path, PathBuf},
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-pub struct Group {
-    folder: PathBuf,
-    registration: PathBuf,
-    pub identity: Identity,
-}
-
-impl Group {
-    fn create(slot: usize, app: &App, owner: u32) -> Result<Self> {
-        for path in [GROUPS, RECORDS] {
-            let dir = Path::new(path);
-            protected(dir.parent().unwrap())?;
-            match fs::create_dir(dir) {
-                Ok(()) if path == RECORDS => {
-                    fs::set_permissions(dir, fs::Permissions::from_mode(0o755))?
-                }
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error.into()),
-            }
-            protected(dir)?;
-        }
-        if rustix::fs::statfs(GROUPS)?.f_type != 0x63677270 {
-            return Err("cgroup v2 is required".into());
-        }
-        let name = format!("{}-{slot}", std::process::id());
-        let folder = Path::new(GROUPS).join(&name);
-        let registration = Path::new(RECORDS).join(&name);
-        fs::create_dir(&folder)?;
-        let mut file = File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&registration)
-            .inspect_err(|_| {
-                let _ = fs::remove_dir(&folder);
-            })?;
-        let id = protected(&folder)?.ino();
-        let group = Group {
-            folder,
-            registration,
-            identity: Identity {
-                app: app.app.clone(),
-                group: id,
-            },
-        };
-        write!(file, "{id} {owner} {}", app.app)?;
-        file.set_permissions(fs::Permissions::from_mode(0o644))?;
-        Ok(group)
-    }
-}
-
-impl Drop for Group {
-    fn drop(&mut self) {
-        // Only the newly created, non-delegated group of this one run.
-        let _ = fs::write(self.folder.join("cgroup.kill"), "1");
-        let _ = fs::remove_file(&self.registration);
-        let _ = fs::remove_dir(&self.folder);
-    }
-}
 
 pub struct Run {
     pub group: Group,
@@ -211,7 +148,7 @@ impl Setup {
         let image = image(path, sha256)?;
         let rules = limits(self, path, app, &image)?;
         let group = Group::create(slot, app, self.uid)?;
-        let folder = File::open(&group.folder)?;
+        let folder = File::open(group.folder())?;
         let null = File::options().read(true).write(true).open("/dev/null")?;
         let (socket, client) = service::channel()?;
         let environment = [
@@ -220,7 +157,7 @@ impl Setup {
             CString::new(format!("DOMA_PROOF_DENIED={}", self.denied.display()))?,
             CString::new(format!(
                 "DOMA_PROOF_RECORD={}",
-                group.registration.display()
+                group.registration().display()
             ))?,
         ];
         let mut env: Vec<_> = environment.iter().map(|s| s.as_ptr()).collect();

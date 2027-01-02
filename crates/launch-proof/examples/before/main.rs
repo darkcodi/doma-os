@@ -64,25 +64,25 @@ fn main() -> Result<()> {
     let one = setup.start(1, &yes, Path::new(first), sum_one)?;
     let two = setup.start(2, &no, Path::new(second), sum_two)?;
     let service = service::Service([
-        (one.group.identity.clone(), yes),
-        (two.group.identity.clone(), no),
+        (one.group.identity().clone(), yes),
+        (two.group.identity().clone(), no),
     ]);
     for run in [&one, &two] {
-        service.answer(&run.socket, &run.group.identity, b'm')?;
+        service.answer(&run.socket, run.group.identity(), b'm')?;
     }
     one.socket.send(&two.pid.to_ne_bytes())?;
     two.socket.send(&one.pid.to_ne_bytes())?;
     for run in [&one, &two] {
         for op in *b"lc" {
-            service.answer(&run.socket, &run.group.identity, op)?;
+            service.answer(&run.socket, run.group.identity(), op)?;
         }
     }
     for run in [&one, &two] {
         wait(&run.exit)?;
         for op in *b"wm" {
-            service.answer(&run.socket, &run.group.identity, op)?;
+            service.answer(&run.socket, run.group.identity(), op)?;
         }
-        let tool = service.answer(&run.socket, &run.group.identity, b'c')?;
+        let tool = service.answer(&run.socket, run.group.identity(), b'c')?;
         wait(&tool)?;
     }
     println!("Two images, two opposite answers, each repeated after exec and parent exit.");

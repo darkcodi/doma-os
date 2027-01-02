@@ -11,9 +11,10 @@ publish.workspace = true
 workspace = true
 
 [features]
-network-proof = []
+network-proof = ["dep:libc"]
 
 [dependencies]
+libc = { workspace = true, optional = true }
 doma-permissions.workspace = true
 rustix.workspace = true
 socket2 = { version = "0.6", features = ["all"] }

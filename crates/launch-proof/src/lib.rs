@@ -3,6 +3,7 @@
 //! An app's name, launcher PID or membership of a user scope proves nothing.
 //! See docs/PROOF_IDENTITY.md.
 
+pub mod group;
 pub mod picker;
 
 use rustix::{

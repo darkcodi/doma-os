@@ -83,6 +83,34 @@ fn send(mut stream: UnixStream, selection: &Selection) -> io::Result<()> {
     Ok(())
 }
 
+/// The trusted session supplies the portal pidfd separately, never over
+/// the socket being authorized. A disposable launcher may act as its own
+/// picker. Every other process must be the installed portal of this user.
+pub fn verify_portal(portal: BorrowedFd<'_>, owner: u32) -> io::Result<()> {
+    let pid = number(portal)?;
+    if pid != rustix::process::getpid().as_raw_nonzero().get() {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status"))?;
+        let users = status
+            .lines()
+            .find_map(|line| line.strip_prefix("Uid:"))
+            .ok_or_else(refused)?;
+        let exe = format!("/proc/{pid}/exe");
+        if owner == 0
+            || !users
+                .split_whitespace()
+                .map(|id| id.parse::<u32>().ok())
+                .eq([Some(owner); 4])
+            || !doma_who::is_in_a_system(Path::new(&exe), "doma-portal")
+        {
+            return Err(refused());
+        }
+    }
+    if registered(portal)?.is_some() {
+        return Err(refused());
+    }
+    Ok(())
+}
+
 /// Serve one accepted connection for a known launch. The launcher pins the
 /// trusted portal from the session, never from this request. `member` is a
 /// live member of the launch, which can outlive the original app process.
@@ -90,14 +118,15 @@ fn send(mut stream: UnixStream, selection: &Selection) -> io::Result<()> {
 pub fn serve(
     stream: &UnixStream,
     trusted_portal: BorrowedFd<'_>,
+    owner: u32,
     member: BorrowedFd<'_>,
     who: &Identity,
     pick: impl FnMut(&Path, Access) -> io::Result<PathBuf>,
 ) -> io::Result<()> {
     let peer = doma_who::other_end(stream.as_fd())?;
     let verify = || {
+        verify_portal(trusted_portal, owner)?;
         if number(peer.as_fd())? != number(trusted_portal)?
-            || registered(trusted_portal)?.is_some()
             || registered(member)?.as_ref() != Some(who)
         {
             return Err(refused());
@@ -142,6 +171,22 @@ fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_program_of_this_user_is_not_the_portal() {
+        use rustix::process::{Pid, PidfdFlags, getuid, pidfd_open};
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        let fd = pidfd_open(
+            Pid::from_raw(child.id() as i32).unwrap(),
+            PidfdFlags::empty(),
+        )
+        .unwrap();
+        let answer = verify_portal(fd.as_fd(), getuid().as_raw());
+        child.wait().unwrap();
+        assert!(answer.is_err());
+        assert!(verify_portal(fd.as_fd(), getuid().as_raw()).is_err());
+    }
 
     #[test]
     fn only_the_same_live_launch_and_all_installed_paths_get_a_reply() {

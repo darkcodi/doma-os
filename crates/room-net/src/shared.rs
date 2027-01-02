@@ -3,6 +3,7 @@
 //! identity. Nothing in the ordinary room path installs hooks or uses this code.
 
 mod diag;
+pub mod mark;
 mod queue;
 pub use queue::Queue;
 
@@ -281,11 +282,17 @@ impl Network {
     /// close already-connected sockets by their kernel cookies in this namespace.
     /// An error means the launcher must keep this group stopped.
     pub fn revoke(&self) -> io::Result<usize> {
+        self.stop();
+        diag::destroy(self.group)
+    }
+
+    /// Synchronously close the broker before stopping an entire launch.
+    /// The launcher must also revoke the group's sockets before releasing it.
+    pub fn stop(&self) {
         self.revoked.set(true);
         self.callback.take();
         self.streams.borrow_mut().clear();
         self.names.borrow_mut().clear();
-        diag::destroy(self.group)
     }
 }
 
