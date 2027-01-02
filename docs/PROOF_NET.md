@@ -20,6 +20,9 @@ tests/queue.sh cargo test -p doma-room-net --features network-proof --lib -- --e
   shared::queue::tests::queue_preserves_kernel_identity_and_rejects_truncation
 tests/queue.sh cargo build -p doma-room-net --features network-proof --example shared_net
 tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
+  managed::network::tests::one_exclusive_batch_queues_only_the_protected_group \
+  managed::network::tests::never_adopt_a_previous_ancestor_or_an_untrusted_helper \
+  managed::network::tests::system_lookup_can_only_ask_for_the_exact_approved_name \
   managed::marks::tests::broker_restart_and_exhaustion_never_recycle_a_mark \
   managed::pair::tests::the_queue_needs_distinct_marks_and_a_separate_browser
 tests/queue.sh cargo test -p doma-room --features managed-proof --example managed -- --exact \
@@ -42,12 +45,24 @@ The example creates its own network and private mounts before it changes anythin
 
 ## Successive launches on one queue
 
-In the [managed guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
-the launcher creates the protected `doma-managed` cgroup before installing
-the output chain. The rule matches that ancestor of a socket’s group.
-It stays in place when a launch ends or the broker loses its queue.
-Unrelated processes of the same user keep their own network.
-The guest requires `nft_socket`. There is no fallback if the rule fails.
+Before the first launch the [trusted launcher](../services/room/src/managed/network.rs)
+creates the protected `doma-managed` cgroup. One transaction creates the
+`inet managed` table and its output chain. An existing group or table
+stops setup. The rules send TCP and UDP from sockets under that ancestor
+to queue 1043 and drop other traffic from it. Losing the queue blocks
+those sockets. Unrelated processes of the same user keep their own network.
+
+For a boot service, `network::install` uses the system’s
+[`managed-nft`](../nix/modules/rooms.nix). Its `Installed::during` binds the
+queue and local resolver before accepting launches. Only after the app’s
+gate approves a name does the broker give the system resolver that exact
+name with a final dot, so it cannot add a search suffix. No boot service
+or desktop route enables this yet.
+
+The [managed guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
+uses the same installation in a new network namespace, with its own
+`/opt/proof/nft`, loopback and an offline resolver. The guest requires
+`nft_socket`. There is no fallback if the rule fails.
 
 The [worker](../services/room/examples/managed/worker.rs) checks both
 libc’s IPv4 `getaddrinfo` and a direct UDP query. The guest has no nscd

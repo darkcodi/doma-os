@@ -35,6 +35,7 @@ const LIMIT: Duration = Duration::from_secs(5);
 
 mod grants;
 mod marks;
+pub mod network;
 mod pair;
 mod reads;
 

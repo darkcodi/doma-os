@@ -60,7 +60,8 @@ pub fn verify(file: impl Read, sha256: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn image(path: &Path) -> io::Result<File> {
+/// Pin a protected ELF executable. The trusted caller must select its path.
+pub fn image(path: &Path) -> io::Result<File> {
     let info = protected(path)?;
     if !info.is_file() || info.mode() & 0o111 == 0 || info.mode() & 0o6000 != 0 {
         return Err(refused());

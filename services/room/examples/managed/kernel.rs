@@ -8,40 +8,18 @@ use doma_room_net::{netlink, shared::Queue};
 use rustix::process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid};
 use std::cell::RefCell;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::fs::{PermissionsExt, chown};
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::rc::Rc;
 
 pub const OWNER: u32 = 65534;
-pub(super) const QUEUE: u16 = 1043;
+pub(super) use doma_room::managed::network::QUEUE;
 
 pub(super) fn install() -> Result<()> {
     netlink::Netlink::open()?.change(netlink::turn_on(1, 0))?;
-    // nft resolves the protected ancestor's cgroup ID when the rule is
-    // loaded. Keep that ancestor for the entire guest, across broker exits.
-    let groups = Path::new(doma_launch_proof::GROUPS);
-    fs::create_dir(groups)?;
-    doma_launch_proof::protected(groups)?;
-    let name = groups.strip_prefix("/sys/fs/cgroup")?.to_str().unwrap();
-    let mut nft = Command::new("nft")
-        .args(["-f", "-"])
-        .stdin(Stdio::piped())
-        .spawn()?;
-    writeln!(
-        nft.stdin.take().unwrap(),
-        "table inet managed {{
-        chain check {{
-            type filter hook output priority filter; policy accept;
-            socket cgroupv2 level 1 \"{name}\" meta l4proto {{ tcp, udp }} queue num {QUEUE}
-            socket cgroupv2 level 1 \"{name}\" drop
-        }}
-    }}"
-    )?;
-    ensure!(nft.wait()?.success(), "nft refused the private test rules.");
-    Ok(())
+    doma_room::managed::network::install_guest()
 }
 
 pub(super) async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Result<()> {
