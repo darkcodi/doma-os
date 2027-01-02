@@ -302,7 +302,7 @@ Publish the programs before pushing a changed `main`. For a release candidate, w
 
 **All archives go into `programs`, and there is never a second entry.** The [owner decided that](DECISIONS.md#the-product). GitHub allows 1,000 files in it, and `deliver` stops before that. Then files of older versions go:
 
-- **These stay:** every archive in the list of the latest release, in every list of `main` since then, and in the new list. Look at the lists of all branches and worktrees, because another agent may be about to push.
+- **These stay:** every archive in the list of the latest release, in that of `main` on GitHub, in the new list, and in the current list of each branch and worktree, because another agent may be about to push. Lists of `main` that a newer one has replaced don't count, also those since the latest release.
 - **The others go** with `gh api -X DELETE repos/darkcodi/doma-os/releases/assets/ID`, one after the other. Save their names first. Afterwards, check that none is missing for the lists that stay, also with `nix/programs.sh --check --commit` and the tag of the latest release.
 
 A computer keeps the older versions that it has. It can't get others any more.
