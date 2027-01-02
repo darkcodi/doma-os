@@ -63,8 +63,8 @@ pub async fn prove() -> Result<()> {
     let mut child = None;
     let work = async {
         let watch = watch(&codec)?;
-        let (exit, _status) = broker
-            .launch_xdg(&live, image, OWNER, &[], &[])
+        let (exit, _status, startup) = broker
+            .launch_signed_check(&live, image, OWNER)
             .await
             .context("Start the verified XDG app on the private display")?;
         // SAFETY: AsyncFd owns this pidfd until the child is reaped.
@@ -88,7 +88,10 @@ pub async fn prove() -> Result<()> {
         let trace = Path::new("/sys/kernel/tracing/events/raw_syscalls/sys_exit");
         fs::write(
             trace.join("filter"),
-            format!("common_pid == {pid} && (ret == -1 || ret == -13)"),
+            format!(
+                "common_pid == {pid} && (ret == -1 || ret == -13 || (id == {} && ret == 0))",
+                libc::SYS_pipe2
+            ),
         )?;
         fs::write(trace.join("enable"), "1")?;
         // Closing the last listener releases the loader. The BPF file rules
@@ -96,13 +99,26 @@ pub async fn prove() -> Result<()> {
         drop(watch);
         let exited = timeout(Duration::from_secs(3), exit.readable()).await;
         fs::write(trace.join("enable"), "0")?;
-        for line in fs::read_to_string("/sys/kernel/tracing/trace")?
+        if let Some(category) = startup.category()? {
+            println!("Startup diagnostic from the app: {category}.");
+        }
+        for (number, result) in fs::read_to_string("/sys/kernel/tracing/trace")?
             .lines()
-            .filter_map(|s| s.split_once("sys_exit: "))
-            .map(|(_, result)| result)
+            .filter_map(|s| {
+                let (_, event) = s.rsplit_once("sys_exit: NR ")?;
+                let (number, result) = event.split_once(" = ")?;
+                Some((
+                    number.parse::<libc::c_long>().ok()?,
+                    result.parse::<i32>().ok()?,
+                ))
+            })
             .take(20)
         {
-            println!("Denied syscall: {line}");
+            if number == libc::SYS_pipe2 && result == 0 {
+                println!("The signed process created a pipe.");
+            } else if result == -libc::EPERM || result == -libc::EACCES {
+                println!("Denied syscall: NR {number} = {result}");
+            }
         }
         if let Ok(ready) = exited {
             ready?.retain_ready();

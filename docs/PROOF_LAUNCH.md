@@ -162,14 +162,37 @@ In 42.819 seconds the next guest recorded successful calls to
 `shutdown(5, SHUT_RD)` and `shutdown(6, SHUT_WR)`. **Startup still
 stopped.** The last denial before `SIGTRAP` was `pipe2` with `EPERM`
 (x86-64 syscall 293). The trace did not establish its flags or whether
-that denial caused the exit. The pipe rules stayed unchanged. The
-temporary diagnostics were removed. Chromium's sandbox remains required.
+that denial caused the exit. Chromium's sandbox remains required.
+
+Only the signed runtime on a verified display can now request all four
+combinations of `O_CLOEXEC` and `O_NONBLOCK` at `pipe2` creation. Packet,
+notification and unknown flags are refused. This check governs creation.
+It does not change the existing `fcntl` rules for an open descriptor.
+Other display clients still need `O_CLOEXEC` alone. The kernel file rules
+refuse filesystem FIFOs and transfers through unrelated sockets.
+
+The [signed guest diagnostic](../crates/launch-proof/src/launch/startup.rs)
+uses a private nonblocking pipe for standard error. Only the launcher
+makes the pair. It reads at most 8 KiB once and can report a fixed
+category. The app's words never leave the pipe reader or decide access.
+Normal launches keep standard error on `/dev/null`.
+
+The next guest took 43.333 seconds. The kernel reported a successful
+`pipe2`. The last denial before `SIGTRAP` was `clone3` with `EPERM`
+(x86-64 syscall 435). There was no recognized fatal message. The check
+did not establish what the app was trying to start or why it exited.
 
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
+  launch::tests::only_signed_display_clients_get_ordinary_pipe_flags \
+  launch::startup::tests::only_fixed_categories_leave_the_private_pipe \
+  launch::display::tests::only_a_display_client_can_create_the_clipboard_pipe \
   launch::tests::only_the_signed_runtime_can_half_close_its_sandbox_channel \
   launch::tests::signed_ipc_only_allows_an_unflagged_private_packet_pair \
   launch::tests::child_filter_cannot_signal_the_launcher_or_change_groups
+tests/queue.sh cargo test -p doma-protected --features projects --lib -- --exact \
+  projects::tests::only_the_pinned_build_listener_and_wayland_control_socket \
+  projects::tests::only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive
 ```
 
 Follow the [guest rules](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).

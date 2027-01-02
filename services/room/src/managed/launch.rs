@@ -14,9 +14,9 @@ use std::{
 };
 use tokio::net::UnixDatagram;
 
-enum Home {
+enum Home<'a> {
     Fresh,
-    Xdg,
+    Xdg(Option<&'a launch::Startup>),
 }
 
 fn fresh(home: &Path) -> Result<()> {
@@ -52,7 +52,23 @@ impl Broker {
         args: &[OsString],
         tools: &[Tool],
     ) -> Result<(OwnedFd, UnixDatagram)> {
-        self.start(live, image, gid, args, tools, Home::Xdg).await
+        self.start(live, image, gid, args, tools, Home::Xdg(None))
+            .await
+    }
+
+    /// Only for the disposable signed guest, without arguments or tools.
+    #[cfg(feature = "downloaded-proof")]
+    pub async fn launch_signed_check(
+        &self,
+        live: &Live,
+        image: &Verified,
+        gid: u32,
+    ) -> Result<(OwnedFd, UnixDatagram, launch::Startup)> {
+        let sample = launch::Startup::new()?;
+        let (exit, line) = self
+            .start(live, image, gid, &[], &[], Home::Xdg(Some(&sample)))
+            .await?;
+        Ok((exit, line, sample))
     }
 
     /// A dedicated thread drops all root credentials. Never do this on an
@@ -92,7 +108,7 @@ impl Broker {
         gid: u32,
         args: &[OsString],
         tools: &[Tool],
-        home: Home,
+        home: Home<'_>,
     ) -> Result<(OwnedFd, UnixDatagram)> {
         ensure!(
             self.group.identity() == &live.who
@@ -136,7 +152,7 @@ impl Broker {
         }
         let profile = match home {
             Home::Fresh => None,
-            Home::Xdg => Some(self.stage(live, gid).await?),
+            Home::Xdg(_) => Some(self.stage(live, gid).await?),
         };
         let xdg = profile.as_ref().map(|profile| Xdg {
             who: &profile.who,
@@ -170,6 +186,10 @@ impl Broker {
                 args,
                 xdg,
                 launch::Channels {
+                    startup: match home {
+                        Home::Fresh => None,
+                        Home::Xdg(sample) => sample,
+                    },
                     display: live.display.as_ref(),
                     projects: Some(&mut projects),
                     build: live.build.as_ref(),

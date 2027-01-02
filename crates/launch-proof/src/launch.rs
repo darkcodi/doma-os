@@ -6,6 +6,10 @@ mod xdg;
 pub use xdg::Xdg;
 mod display;
 pub use display::Display;
+#[cfg(feature = "build-proof")]
+mod startup;
+#[cfg(feature = "build-proof")]
+pub use startup::Startup;
 
 use super::{group::Group, protected, refused};
 use doma_limits::{
@@ -297,6 +301,13 @@ fn child_calls(
             With(libc::SYS_shutdown, 1, libc::SHUT_RD as u32),
             With(libc::SYS_shutdown, 1, libc::SHUT_WR as u32),
         ]);
+        // The display policy already checks pipefs and admits O_CLOEXEC
+        // below. No packet, notification or unknown flags at creation.
+        if wayland.is_some() {
+            for flags in [0, libc::O_NONBLOCK, libc::O_NONBLOCK | libc::O_CLOEXEC] {
+                calls.push(With(libc::SYS_pipe2, 1, flags as u32));
+            }
+        }
     }
     if let Some(fd) = wayland {
         calls.extend([
@@ -327,6 +338,8 @@ fn channel() -> io::Result<(UnixDatagram, OwnedFd)> {
 /// one the owner's build service accepts on for this launch alone.
 #[derive(Default)]
 pub struct Channels<'a> {
+    #[cfg(feature = "build-proof")]
+    pub startup: Option<&'a Startup>,
     pub display: Option<&'a Display>,
     #[cfg(feature = "build-proof")]
     pub projects: Option<&'a mut doma_protected::projects::Projects>,
@@ -382,6 +395,15 @@ pub fn start(
         return Err(refused());
     }
     let null = File::options().read(true).write(true).open("/dev/null")?;
+    let errors = null.as_raw_fd();
+    #[cfg(feature = "build-proof")]
+    let errors = match channels.startup {
+        Some(check) if image.runtime.is_some() && display.is_some() && profile.is_some() => {
+            check.writer.as_raw_fd()
+        }
+        Some(_) => return Err(refused()),
+        None => errors,
+    };
     let (server, mut child) = channel()?;
     let setup = display.map(Display::prepare).transpose()?;
     let signed = image.runtime.is_some();
@@ -446,7 +468,7 @@ pub fn start(
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
     let program = file.as_raw_fd();
-    if [normal, status, program].iter().any(|&fd| fd < 3) {
+    if [normal, errors, status, program].iter().any(|&fd| fd < 3) {
         return Err(refused());
     }
     // SAFETY: all memory and filters were prepared above. Use raw credential
@@ -473,7 +495,7 @@ pub fn start(
                 ) != 0
                 || libc::dup2(status, 0) != 0
                 || libc::dup2(normal, 1) != 1
-                || libc::dup2(normal, 2) != 2
+                || libc::dup2(errors, 2) != 2
                 || setup.as_ref().is_some_and(|setup| {
                     libc::close(server.as_raw_fd()) != 0 || setup.install(&mut child).is_err()
                 })
@@ -594,6 +616,48 @@ mod tests {
             })
             .join()
             .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_signed_display_clients_get_ordinary_pipe_flags() -> io::Result<()> {
+        use libc::{O_CLOEXEC, O_DIRECT, O_EXCL, O_NONBLOCK};
+        let pipe = |flags| -> io::Result<[OwnedFd; 2]> {
+            let mut ends = [-1; 2];
+            // SAFETY: pipe2 writes two descriptors on success only.
+            if unsafe { libc::pipe2(ends.as_mut_ptr(), flags) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: No other owner has received either descriptor.
+            Ok(ends.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) }))
+        };
+        for display in [None, Some(77)] {
+            for signed in [false, true] {
+                let prepared = calls(display, false, signed)?;
+                std::thread::spawn(move || {
+                    assert!(prepared.install());
+                    for flags in [0, O_CLOEXEC, O_NONBLOCK, O_CLOEXEC | O_NONBLOCK] {
+                        let result = pipe(flags);
+                        if display.is_some() && (signed || flags == O_CLOEXEC) {
+                            let [reader, writer] = result.unwrap();
+                            assert_eq!(rustix::io::write(&writer, b"a").unwrap(), 1);
+                            assert_eq!(rustix::io::read(&reader, &mut [0; 1]).unwrap(), 1);
+                        } else {
+                            assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::EPERM));
+                        }
+                        // O_EXCL is Linux's O_NOTIFICATION_PIPE for pipe2.
+                        for special in [O_EXCL, O_DIRECT, libc::O_APPEND, i32::MIN] {
+                            assert_eq!(
+                                pipe(flags | special).unwrap_err().raw_os_error(),
+                                Some(libc::EPERM)
+                            );
+                        }
+                    }
+                })
+                .join()
+                .unwrap();
+            }
         }
         Ok(())
     }
