@@ -6,6 +6,8 @@ mod desktop;
 mod exit;
 mod launch;
 pub use launch::FirstXdg;
+mod start;
+pub use start::{Launcher, Opening};
 #[cfg(feature = "downloaded-proof")]
 mod package;
 #[cfg(feature = "downloaded-proof")]
@@ -45,6 +47,7 @@ mod reads;
 pub struct Live {
     who: Identity,
     service: PermissionsProxy<'static>,
+    origin: Option<start::Origin>,
     answers: Arc<RoomGate>,
     gate: Arc<dyn Gate>,
     network: Rc<Network>,
@@ -55,12 +58,11 @@ pub struct Live {
     refresh_requested: Notify,
 }
 
-fn check(who: &Identity, app: &App) -> Result<()> {
+fn check(id: &str, app: &App) -> Result<()> {
     ensure!(
-        who.group != 0
-            && who.app == app.app
-            && doma_permissions::is_app(&who.app)
-            && app.source == Source::of(&who.app)
+        id == app.app
+            && doma_permissions::is_app(id)
+            && app.source == Source::of(id)
             && app.decided
             && !app.everything
             && app.from_before.is_none()
@@ -86,16 +88,17 @@ pub enum End {
 impl Live {
     pub fn new(who: &Identity, service: PermissionsProxy<'static>, start: Started) -> Result<Self> {
         ensure!(
-            start.start && !start.run.is_empty(),
+            who.group != 0 && start.start && !start.run.is_empty(),
             "The app did not start."
         );
-        check(who, &start.app)?;
+        check(&who.app, &start.app)?;
         let answers = RoomGate::snapshot(service.clone(), start.run, start.app, start.everywhere);
         let gate: Arc<dyn Gate> = Arc::new(Held(answers.clone()));
         let network = Rc::new(Network::new(who.group, gate.clone(), LIMIT)?);
         Ok(Self {
             who: who.clone(),
             service,
+            origin: None,
             answers,
             gate,
             network,
@@ -142,7 +145,7 @@ impl Live {
             timeout(LIMIT, self.answers.read_again(&self.who.app)).await?,
             "Lost the answers."
         );
-        check(&self.who, &self.answers.answers().borrow().0)
+        check(&self.who.app, &self.answers.answers().borrow().0)
     }
 
     pub async fn supervise(&self, work: impl Future<Output = Result<()>>) -> Result<End> {
@@ -154,6 +157,18 @@ impl Live {
     }
 
     async fn watch(&self, work: impl Future<Output = Result<End>>) -> Result<End> {
+        if let Some(origin) = &self.origin {
+            tokio::select! {
+                biased;
+                _ = origin.lost() => bail!("The permission service changed."),
+                result = self.watch_answers(work) => result,
+            }
+        } else {
+            self.watch_answers(work).await
+        }
+    }
+
+    async fn watch_answers(&self, work: impl Future<Output = Result<End>>) -> Result<End> {
         let mut owners = self.service.inner().receive_owner_changed().await?;
         let mut changes = self.service.receive_permissions_changed().await?;
         let now = self.answers.answers();

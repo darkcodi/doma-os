@@ -1,0 +1,387 @@
+//! Start on the trusted session bus, before creating a group. The connection
+//! belongs to this launch alone. Closing it ends the permission service's run.
+use super::{Broker, Group, LIMIT, Live, PermissionsProxy, Source, Started, check};
+use anyhow::{Context, Result, bail, ensure};
+use doma_bus::PERMISSIONS;
+use doma_launch_proof::{launch::Verified, registered_peer};
+use doma_permissions::Start;
+use futures_util::StreamExt;
+use std::{
+    fs,
+    os::fd::{AsFd, AsRawFd, OwnedFd},
+    path::Path,
+};
+use tokio::{io::unix::AsyncFd, sync::Mutex, time::timeout};
+use zbus::{Connection, fdo::DBusProxy, names::OwnedUniqueName, proxy::CacheProperties};
+
+pub struct Launcher {
+    bus: Connection,
+    permissions: OwnedUniqueName,
+    owner: u32,
+    slot: usize,
+}
+
+pub struct Opening {
+    pub group: Group,
+    pub live: Live,
+    pub image: Verified,
+    pub run: String,
+}
+
+enum Service {
+    Installed,
+    Fixture,
+}
+
+// Keep the subscription across the gap between Start and supervision.
+// The unique destination alone would miss a release without a disconnect.
+pub(super) struct Origin {
+    names: Mutex<Option<zbus::proxy::OwnerChangedStream<'static>>>,
+    process: AsyncFd<OwnedFd>,
+}
+
+impl Origin {
+    pub(super) async fn lost(&self) {
+        let mut names = self.names.lock().await;
+        let Some(stream) = names.as_mut() else { return };
+        tokio::select! {
+            _ = stream.next() => (),
+            _ = self.process.readable() => (),
+        }
+        *names = None;
+    }
+}
+
+impl Launcher {
+    /// The trusted session supplies its own, dedicated connection and the
+    /// permission service's unique name on that bus. Neither comes from an app.
+    pub fn new(bus: Connection, permissions: OwnedUniqueName, owner: u32, slot: usize) -> Self {
+        Self {
+            bus,
+            permissions,
+            owner,
+            slot,
+        }
+    }
+
+    /// An ordinary open. The guard supplies the app, package and executable.
+    /// None is the owner's Cancel. An error leaves this entry unavailable.
+    pub async fn open_installed(self, app: &str) -> Result<Option<Opening>> {
+        let image = Broker::installed(app).await?;
+        self.open(app, image, Service::Installed).await
+    }
+
+    /// The private guest runs the real service inside its test driver. Only
+    /// its fixed verified worker can use that fixture in place of the guard.
+    pub async fn open_guest(self, digest: &str) -> Result<Option<Opening>> {
+        ensure!(
+            rustix::process::geteuid().is_root()
+                && std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
+                && std::env::current_exe()? == Path::new("/opt/proof/doma-room")
+        );
+        let app = format!("proof.{digest}");
+        let image = Verified::open(&app, Path::new("/opt/proof/managed"), digest)?;
+        self.open(&app, image, Service::Fixture).await
+    }
+
+    async fn open(self, app: &str, image: Verified, service: Service) -> Result<Option<Opening>> {
+        ensure!(self.owner != 0 && self.owner != u32::MAX);
+        let request = request(app, &image)?;
+        let Some((start, proxy, origin)) = self.ask(&request, service).await? else {
+            return Ok(None);
+        };
+        let run = start.run.clone();
+        let group = Group::create(self.slot, &start.app, self.owner)?;
+        let mut live = Live::new(group.identity(), proxy, start)?;
+        live.origin = Some(origin);
+        Ok(Some(Opening {
+            group,
+            live,
+            image,
+            run,
+        }))
+    }
+
+    async fn current(&self) -> Result<()> {
+        let daemon = DBusProxy::new(&self.bus).await?;
+        ensure!(daemon.get_name_owner(PERMISSIONS.bus.try_into()?).await? == self.permissions);
+        Ok(())
+    }
+
+    async fn pin(&self, service: Service) -> Result<(PermissionsProxy<'static>, Origin)> {
+        let named = PermissionsProxy::builder(&self.bus)
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await?;
+        let names = named.inner().receive_owner_changed().await?;
+        self.current().await?;
+        let daemon = DBusProxy::new(&self.bus).await?;
+        let known = daemon
+            .get_connection_credentials(self.permissions.inner().to_owned().into())
+            .await?;
+        let pid = known.process_id().context("Missing service PID")?;
+        let uid = known.unix_user_id().context("Missing service UID")?;
+        let peer = OwnedFd::from(known.into_process_fd().context("Missing service pidfd")?);
+        match service {
+            Service::Installed => {
+                ensure!(
+                    uid == self.owner
+                        && doma_who::is_in_a_system(
+                            Path::new(&format!("/proc/{pid}/exe")),
+                            "doma-permission-service"
+                        )
+                );
+            }
+            Service::Fixture => {
+                ensure!(pid == std::process::id() && uid == rustix::process::geteuid().as_raw())
+            }
+        }
+        ensure!(registered_peer(peer.as_fd(), pid)?.is_none());
+        // SAFETY: AsyncFd takes sole ownership of the original process handle.
+        let process = unsafe { AsyncFd::register(peer)? };
+        let proxy = PermissionsProxy::builder(&self.bus)
+            .destination(self.permissions.clone())
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await?;
+        Ok((
+            proxy,
+            Origin {
+                names: Mutex::new(Some(names)),
+                process,
+            },
+        ))
+    }
+
+    async fn ask(
+        &self,
+        request: &Start,
+        service: Service,
+    ) -> Result<Option<(Started, PermissionsProxy<'static>, Origin)>> {
+        let (proxy, origin) = timeout(LIMIT, self.pin(service)).await??;
+        let reply = tokio::select! {
+            biased;
+            _ = origin.lost() => bail!("The permission service changed."),
+            result = async {
+                // The first-start window waits for a person. Only bus checks
+                // have a short deadline, just as during the supervised run.
+                let answer = proxy.start(&serde_json::to_string(request)?).await?;
+                timeout(LIMIT, self.current()).await??;
+                accepted(&request.app, &answer)
+            } => result?,
+        };
+        Ok(reply.map(|start| (start, proxy, origin)))
+    }
+}
+
+fn request(app: &str, image: &Verified) -> Result<Start> {
+    let file = image.for_app(app)?;
+    ensure!(Source::of(app) == Source::Nixpkgs);
+    // Only this output and this exact desktop file were proved by the guard.
+    let exe = fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+    let browser = if let Some(output) = crate::store::item(&exe) {
+        let entry = output
+            .join("share/applications")
+            .join(format!("{app}.desktop"));
+        ensure!(doma_launch_proof::protected(&entry)?.is_file());
+        crate::run::web_browser(&fs::read_to_string(entry)?)
+    } else {
+        false
+    };
+    Ok(Start {
+        app: app.into(),
+        source: Source::Nixpkgs,
+        at_first: crate::run::nix_at_first(browser),
+        ..Start::default()
+    })
+}
+
+fn accepted(app: &str, text: &str) -> Result<Option<Started>> {
+    let reply: Started = serde_json::from_str(text)?;
+    // The wire types default missing fields for older rooms. Missing answers
+    // cannot stand in for an explicit Cancel or a managed launch.
+    let fields: serde_json::Value = serde_json::from_str(text)?;
+    ensure!(
+        fields["start"].is_boolean()
+            && fields["run"].is_string()
+            && fields["app"]["source"].is_string()
+            && fields["app"]["everything"].is_boolean()
+            && fields["app"]["files"].is_array()
+            && fields["app"]["levels"].is_object()
+            && fields["everywhere"]["closed-folders"].is_array()
+            && fields["everywhere"]["camera-off"].is_boolean()
+            && fields["everywhere"]["microphone-off"].is_boolean()
+    );
+    ensure!(reply.app.app == app && reply.app.source == Source::Nixpkgs);
+    if !reply.start {
+        ensure!(reply.run.is_empty());
+        return Ok(None);
+    }
+    check(app, &reply.app)?;
+    ensure!(
+        reply
+            .run
+            .strip_prefix("run-")
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    );
+    Ok(Some(reply))
+}
+
+#[cfg(test)]
+#[path = "../../../../crates/fakes/tests/common/ends.rs"]
+mod ends;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doma_permissions::{App, FileRule, May};
+    use tokio::sync::{mpsc, oneshot};
+
+    fn reply() -> Started {
+        Started {
+            start: true,
+            run: format!("run-{}", "a".repeat(32)),
+            app: App {
+                app: "one".into(),
+                decided: true,
+                ..App::default()
+            },
+            ..Started::default()
+        }
+    }
+
+    #[test]
+    fn only_an_explicit_answer_for_the_verified_app_can_start() -> Result<()> {
+        let read = |answer: &Started| accepted("one", &serde_json::to_string(answer)?);
+        ensure!(read(&reply())? == Some(reply()));
+        let mut cancel = reply();
+        cancel.start = false;
+        ensure!(read(&cancel).is_err());
+        cancel.run.clear();
+        ensure!(read(&cancel)?.is_none());
+        for text in ["{", "{}", r#"{"start":true,"run":"bad"}"#] {
+            ensure!(accepted("one", text).is_err());
+        }
+        let mut broken = serde_json::to_value(reply())?;
+        broken.as_object_mut().unwrap().remove("everywhere");
+        ensure!(accepted("one", &broken.to_string()).is_err());
+        for error in [
+            "wrong ID",
+            "wrong source",
+            "undecided",
+            "legacy",
+            "old",
+            "empty",
+            "run",
+        ] {
+            let mut bad = reply();
+            match error {
+                "wrong ID" => bad.app.app = "two".into(),
+                "wrong source" => bad.app.source = Source::Flathub,
+                "undecided" => bad.app.decided = false,
+                "legacy" => bad.app.everything = true,
+                "old" => bad.app.from_before = Some(false),
+                "empty" => bad.app.files.push(FileRule {
+                    path: "~/private".into(),
+                    may: May::EmptyFolder,
+                    is_folder: true,
+                    last_used: None,
+                    until_closed: false,
+                }),
+                _ => bad.run = "not a run".into(),
+            }
+            ensure!(read(&bad).is_err(), "{error}");
+        }
+        Ok(())
+    }
+
+    struct Waiting(mpsc::Sender<(String, oneshot::Sender<()>)>);
+
+    #[zbus::interface(name = "os.doma.Permissions1")]
+    impl Waiting {
+        async fn start(&self, start: String) -> String {
+            let (send, answer) = oneshot::channel();
+            self.0.send((start, send)).await.unwrap();
+            let _ = answer.await;
+            serde_json::to_string(&reply()).unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn replacing_the_service_during_or_after_start_loses_the_run() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let config = root.path().join("bus.conf");
+        fs::write(
+            &config,
+            format!(
+                r#"<busconfig>
+            <type>session</type><listen>unix:path={}/bus</listen><auth>EXTERNAL</auth>
+            <policy context="default"><allow send_destination="*" eavesdrop="true"/>
+            <allow eavesdrop="true"/><allow own="*"/></policy></busconfig>"#,
+                root.path().display()
+            ),
+        )?;
+        let bus = ends::Bus::start(&config, |_| {});
+        let connect = || zbus::connection::Builder::address(bus.address.as_str()).build();
+        let (send, mut calls) = mpsc::channel(1);
+        let server = connect().await?;
+        server
+            .object_server()
+            .at(PERMISSIONS.path, Waiting(send))
+            .await?;
+        server.request_name(PERMISSIONS.bus).await?;
+        let next = connect().await?;
+        let client = connect().await?;
+        let launch = |owner: &Connection| {
+            Launcher::new(
+                client.clone(),
+                owner.unique_name().unwrap().to_owned(),
+                65534,
+                1,
+            )
+        };
+        ensure!(launch(&next).pin(Service::Fixture).await.is_err());
+        let launcher = launch(&server);
+        ensure!(launcher.pin(Service::Installed).await.is_err());
+        let wanted = Start {
+            app: "one".into(),
+            ..Start::default()
+        };
+        let switch = async || -> Result<()> {
+            server.release_name(PERMISSIONS.bus).await?;
+            next.request_name(PERMISSIONS.bus).await?;
+            Ok(())
+        };
+        for during in [true, false] {
+            let attempt = launcher.ask(&wanted, Service::Fixture);
+            let respond = async {
+                let (request, send) = calls.recv().await.context("No Start")?;
+                ensure!(serde_json::from_str::<Start>(&request)? == wanted);
+                if during {
+                    switch().await?;
+                }
+                let _ = send.send(());
+                Ok::<_, anyhow::Error>(())
+            };
+            let (result, sent) = timeout(LIMIT, async { tokio::join!(attempt, respond) }).await?;
+            sent?;
+            if during {
+                ensure!(result.is_err());
+                next.release_name(PERMISSIONS.bus).await?;
+                server.request_name(PERMISSIONS.bus).await?;
+            } else {
+                let (started, proxy, origin) = result?.context("No run")?;
+                ensure!(
+                    started == reply()
+                        && proxy.inner().connection().unique_name() == client.unique_name()
+                );
+                ensure!(
+                    proxy.inner().destination().as_str() == server.unique_name().unwrap().as_str()
+                );
+                switch().await?;
+                timeout(LIMIT, origin.lost()).await?;
+            }
+        }
+        Ok(())
+    }
+}

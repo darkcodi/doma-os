@@ -457,12 +457,20 @@ fn at_first(wanted: &Wanted, home: &Path) -> BTreeMap<Kind, Level> {
     let mut files = files.into_iter().flatten().flatten();
     let is_browser = files.any(|file| {
         let text = fs::read_to_string(file.path()).unwrap_or_default();
-        let mut lines = text
-            .lines()
-            .filter_map(|line| line.strip_prefix("Categories="));
-        lines.any(|line| line.split(';').any(|one| one == "WebBrowser"))
+        web_browser(&text)
     });
-    is_browser
+    nix_at_first(is_browser)
+}
+
+pub(crate) fn web_browser(entry: &str) -> bool {
+    entry
+        .lines()
+        .filter_map(|line| line.strip_prefix("Categories="))
+        .any(|line| line.split(';').any(|one| one == "WebBrowser"))
+}
+
+pub(crate) fn nix_at_first(browser: bool) -> BTreeMap<Kind, Level> {
+    browser
         .then_some((Kind::Internet, Level::Yes))
         .into_iter()
         .collect()

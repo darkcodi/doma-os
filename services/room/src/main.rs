@@ -5,6 +5,8 @@ use doma_room::{inside, stage};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    #[cfg(feature = "managed-proof")]
+    doma_launch_proof::group::watch_group();
     let mut words = std::env::args_os().skip(1);
     let code = match words.next().as_deref().and_then(|word| word.to_str()) {
         // These two have to be the only thread of their process.
