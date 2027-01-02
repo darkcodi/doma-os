@@ -286,12 +286,12 @@ An [ordinary display client](#the-private-display) needs `O_CLOEXEC`
 and may include `O_NONBLOCK`. The kernel file rules refuse filesystem
 FIFOs and transfers through unrelated sockets.
 
-The [diagnostic](../crates/launch-proof/src/launch/startup.rs) for the
-signed guest and the [GTK guest](PROOF_WORKFLOWS.md#an-installed-gtk-app-on-a-private-screen)
-uses a private nonblocking pipe for standard error. Only the launcher
+Only the signed guest's [diagnostic](../crates/launch-proof/src/launch/startup.rs)
+uses a private nonblocking pipe for standard error. The launcher
 makes the pair. It reads at most 8 KiB once and can report a fixed
 category. The app's words never leave the pipe reader or decide access.
-Normal launches keep standard error on `/dev/null`.
+The [GTK guest](PROOF_WORKFLOWS.md#an-installed-gtk-app-on-a-private-screen)
+and normal launches keep standard error on `/dev/null`.
 
 The next guest took 43.333 seconds. The kernel reported a successful
 `pipe2`. The last denial before `SIGTRAP` was `clone3` with `EPERM`

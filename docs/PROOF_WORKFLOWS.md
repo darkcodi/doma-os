@@ -207,7 +207,7 @@ The test used made-up data. Restoring a real sign-in after a restart is
 
 ### An installed GTK app on a private screen
 
-**Galculator 2.1.4 passed on Linux 6.18.71 at `23552edde`.** The
+**Galculator 2.1.4 passed on Linux 6.18.71 at `f4ea1fe97`.** The
 ordinary guest account and the verified launch each opened two focused
 windows and restored the menu setting on the second visit. The verified
 launch kept all eight permissions at **No**.
@@ -229,11 +229,19 @@ belongs to no managed group. Both visits must save the menu setting in
 `galculator/galculator.conf` under that config folder. A failure here
 stops the check before the managed profile exists.
 
-Then the verified launch uses its own populated Home and display.
+The verified launch uses its own populated Home and display. It now
+shares [admission and supervision](../services/room/src/managed/start/session.rs)
+with the profile worker and the installed XDG entry. Each attempt calls
+`Start` on a dedicated connection to the permission service. **Cancel**
+left galculator unopened and its answers undecided. The next attempt
+chose **Start** with **No** in every row. The driver removed the scripted
+first-start window before reopening and checked that all eight answers
+stayed the same. The combined guest also passed separately in 29.588 seconds.
+
 Both launches use the installed system's Fontconfig settings, font cache
 and Doma pointers. The managed launch uses its private XDG cache and
 runtime folder for writes, including temporary files and `/dev/shm`.
-It supplies no tools. All listed permissions are **No**.
+It supplies no tools.
 
 For each visit the private compositor must show a focused window whose
 process matches the launcher's original pidfd and protected group. The
