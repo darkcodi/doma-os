@@ -8,6 +8,9 @@
     "fuse"
   ];
 
+  # Reserved for the trusted launcher. Recording the executable starts no service.
+  doma.recorded.managed-nft = pkgs.nftables;
+
   # `doma-room` takes these from `/run/current-system/doma/room-tools/bin`, and never from the owner's PATH, in which anything can be.
   doma.recorded.room-tools = pkgs.buildEnv {
     name = "doma-room-tools";

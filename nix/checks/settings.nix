@@ -2353,6 +2353,7 @@ let
           config.networking.hostName
           (lib.elem "blender" config.doma.apps.set.names.apps)
           (lib.attrNames config.doma.recorded)
+          (toString config.doma.recorded.managed-nft)
           (lib.isString config.system.build.toplevel.drvPath)
         ];
       expected = [
@@ -2369,6 +2370,7 @@ let
           "hardware.json"
           "make-apps.nix"
           "make-parts.nix"
+          "managed-nft"
           "needs-system.txt"
           "passwords.json"
           "room-alsa"
@@ -2377,6 +2379,7 @@ let
           "snapshot.json"
           "vm"
         ]
+        (toString pkgs.nftables)
         true
       ];
     };
