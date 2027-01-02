@@ -1,5 +1,8 @@
 //! Only the disposable managed guest with the exact public, signed package.
 //! Hold the loader's first access to the bundled codec before Electron's main.
+#[cfg(target_arch = "x86_64")]
+mod denied_clone;
+
 use super::{
     Fixture, display,
     kernel::{OWNER, QUEUE},
@@ -84,8 +87,10 @@ pub async fn prove() -> Result<()> {
         println!(
             "The signed image entered its ELF loader as the registered user with XDG, seccomp and a private /lib64."
         );
-        // Only record the syscall number and result of this guest process.
+        // The optional sample is separate from the syscall numbers and results.
         let trace = Path::new("/sys/kernel/tracing/events/raw_syscalls/sys_exit");
+        #[cfg(target_arch = "x86_64")]
+        let denied = denied_clone::Sample::watch(trace, pid).ok();
         fs::write(
             trace.join("filter"),
             format!(
@@ -104,6 +109,10 @@ pub async fn prove() -> Result<()> {
         drop(watch);
         let exited = timeout(Duration::from_secs(3), exit.readable()).await;
         fs::write(trace.join("enable"), "0")?;
+        #[cfg(target_arch = "x86_64")]
+        if let Some(flags) = denied.and_then(|sample| sample.flags()) {
+            println!("First clone refused with EPERM used flags {flags:#x}.");
+        }
         if let Some(category) = startup.category()? {
             println!("Startup diagnostic from the app: {category}.");
         }
