@@ -19,7 +19,7 @@ use std::{
         fd::{AsRawFd, BorrowedFd},
         unix::fs::MetadataExt,
     },
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub const GROUPS: &str = "/sys/fs/cgroup/doma-managed";
@@ -117,7 +117,31 @@ fn record(text: &str, group: u64, owner: u32) -> io::Result<Identity> {
 /// inside it is always an error. Never treat an error as an unmanaged caller.
 /// The service runs in the launcher's mount, PID and cgroup namespaces.
 pub fn registered(caller: BorrowedFd<'_>) -> io::Result<Option<Identity>> {
+    Ok(lookup(caller, None)?.map(|(who, _)| who))
+}
+
+/// D-Bus supplies both ProcessFD and ProcessID. Check that the original
+/// process is the one whose files the service will look up by number.
+pub fn registered_peer(caller: BorrowedFd<'_>, pid: u32) -> io::Result<Option<Identity>> {
+    Ok(lookup(caller, Some(pid))?.map(|(who, _)| who))
+}
+
+/// A service with a lasting grant watches this file and checks the identity
+/// again after installing the watch. Only managed callers have a registration.
+pub fn registration(caller: BorrowedFd<'_>) -> io::Result<PathBuf> {
+    lookup(caller, None)?
+        .map(|(_, path)| path)
+        .ok_or_else(refused)
+}
+
+fn lookup(
+    caller: BorrowedFd<'_>,
+    expected: Option<u32>,
+) -> io::Result<Option<(Identity, PathBuf)>> {
     let pid = number(caller)?;
+    if expected.is_some_and(|wanted| wanted != pid.cast_unsigned()) {
+        return Err(refused());
+    }
     let membership = || fs::read_to_string(format!("/proc/{pid}/cgroup"));
     let before = membership()?;
     let group = before
@@ -148,11 +172,8 @@ pub fn registered(caller: BorrowedFd<'_>) -> io::Result<Option<Identity>> {
         if users.len() != 4 || !users.iter().all(|user| *user == users[0]) {
             return Err(refused());
         }
-        Some(record(
-            &fs::read_to_string(registration)?,
-            here.ino(),
-            users[0],
-        )?)
+        let who = record(&fs::read_to_string(&registration)?, here.ino(), users[0])?;
+        Some((who, registration))
     } else {
         None
     };
@@ -197,6 +218,22 @@ mod tests {
             assert!(record(line, 64, 1000).is_err());
         }
         assert!(protected(Path::new("/tmp")).is_err());
+    }
+
+    #[test]
+    fn the_bus_pid_must_match_the_original_process() {
+        use std::os::fd::AsFd;
+        let pid = std::process::id();
+        let held = pidfd_open(
+            Pid::from_raw(pid.cast_signed()).unwrap(),
+            PidfdFlags::empty(),
+        )
+        .unwrap();
+        assert_eq!(registered_peer(held.as_fd(), pid).unwrap(), None);
+        assert!(registration(held.as_fd()).is_err());
+        for wrong in [0, pid + 1, u32::MAX] {
+            assert!(registered_peer(held.as_fd(), wrong).is_err());
+        }
     }
 
     #[test]
