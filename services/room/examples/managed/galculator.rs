@@ -196,7 +196,7 @@ pub async fn prove() -> Result<()> {
             let (pid, _line, sample) = broker.launch_calculator_check(&live, &image, OWNER).await?;
             let mut wait = Box::pin(broker.wait_for_exit(pid.try_clone()?));
             tokio::select! {
-                result = &mut wait => bail!("galculator exited before showing a window: {:?}, startup category: {:?}", result?, sample.diagnostic()?),
+                result = &mut wait => bail!("galculator exited before showing a window: {:?}, startup categories: {:?}", result?, sample.display_diagnostic()?),
                 result = focused(&mut input, visit, &pid, Some(broker.group().identity())) => result?,
             }
             println!(
