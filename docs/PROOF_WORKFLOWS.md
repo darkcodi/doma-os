@@ -40,6 +40,32 @@ address only that verified browser launch. The app never gets a browser
 control socket. The app and identity provider still have to validate the
 sign-in request and its response.
 
+## The two Firefox returns
+
+The [offline browser check](../services/room/src/workflow/sign_in/firefox.rs)
+passed with Firefox 162.0.2. It starts headless Firefox with a fresh profile
+for each return. Bubblewrap gives the test a temporary Home, a private
+process list and only loopback. A local HTTPS issuer returns a made-up code
+and the request's random state. The app handler must receive the full
+`claude://auth` link. For the other request, Firefox must send both values
+to the temporary listener. A wrong handler or port must fail the broker's
+redirect check before Firefox starts.
+
+This tests the redirect check against Doma's handler list. The disposable
+profile already allows the test certificate and app handler. It skips
+Firefox's prompts. The receiving app is a fixture. This run does not verify
+launcher identities, packet filtering, a real account or a saved session.
+
+On a Nix host with Bubblewrap, set `DOMA_FIREFOX` to the unwrapped Firefox
+executable and `DOMA_OPENSSL` to OpenSSL 3.5, both in the Nix store. Use the
+`doma_room` test executable reported by the first command as `test_program`.
+
+```sh
+tests/queue.sh cargo test -p doma-room --features workflow-proof --lib --no-run --message-format=json
+tests/queue.sh "$test_program" --ignored --exact \
+  workflow::sign_in::firefox::firefox_returns_to_an_app_link_and_a_temporary_listener
+```
+
 ## Build and push
 
 The trusted launcher holds [one build socket](../services/room/src/builds.rs)
