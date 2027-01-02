@@ -187,6 +187,12 @@ and [both offline returns through Firefox](PROOF_WORKFLOWS.md#firefox-on-the-man
 The second caller reopened its private data and kept its answers. The
 combined guest checked a private `XDG_RUNTIME_DIR`, and the compositor
 acknowledged a shared bitmap frame and released its buffer.
+At `23552edde` the combined guest passed in 29.071 seconds, including
+both versions of the [keyboard map check](PROOF_DESKTOP.md#direct-wayland).
+In a separate offline guest, [galculator 2.1.4](PROOF_WORKFLOWS.md#an-installed-gtk-app-on-a-private-screen)
+opened two verified windows and restored its private menu setting in a
+populated Home with all eight permissions set to **No**.
+
 In the [build and push guest](PROOF_WORKFLOWS.md#push-the-same-edit-from-the-verified-group)
 a verified worker built and pushed an outside edit. After it exited, its
 child still could not open the other project, resolve a refused cached

@@ -132,12 +132,14 @@ of a private memory file, draws two contrasting halves through a shared
 mapping and checks that it cannot map the buffer for execution. It sends
 the buffer to the private compositor over its pinned display connection.
 The check requires keyboard focus, a sealed keymap, a frame callback and
-the compositor's release of the buffer. The same worker also binds a
-second `wl_seat` at version 5, as GTK 3 does. It must read the compositor's
-per-client, unnamed XKB file and map it with `MAP_SHARED` for reading.
-Writing, resizing, mapping for writing or execution and adding those
-rights to the read-only mapping must all fail. It does not compare a screenshot
-or show that a particular third-party app can open a window.
+the compositor's release of the buffer.
+
+At `23552edde` on Linux 6.18.71 the worker also bound a second `wl_seat`
+at version 5, as GTK 3 does. It read the compositor's per-client, unnamed
+XKB file and mapped it with `MAP_SHARED` for reading. The kernel refused
+writes, resizing, writable and executable mappings, and attempts to add
+either right to the read-only mapping. A [separate guest](PROOF_WORKFLOWS.md#an-installed-gtk-app-on-a-private-screen)
+opened galculator twice. Neither check compared screenshots.
 
 The [fresh-home case](../services/room/examples/managed/kernel.rs) passed
 **Ctrl+V** and its expiry inside the group at `87e414ba6`. Only the driver

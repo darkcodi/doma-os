@@ -207,16 +207,15 @@ The test used made-up data. Restoring a real sign-in after a restart is
 
 ### An installed GTK app on a private screen
 
-**Startup failed. Keep galculator in its room.** On Linux 6.18.71 the
-first runs of galculator 2.1.4 reported `EPERM` from GLib at
-`pthread_create`, then when creating its wakeup pipe. The [display
-filter](PROOF_LAUNCH.md#the-private-display) now supports both operations.
-At `31d29ea5f` the app exited with `SIGSEGV` before the first window.
-The kernel reported a fault in `libc.so.6`. The private pipe yielded no
-recognized error. At `ae2fd28f4` and `7afea76e7` the ordinary guest account opened both
-windows and restored the menu setting. The managed launch still ended
-with `SIGSEGV` before the first window. The cause is unknown and reopening
-under management remains untested.
+**Galculator 2.1.4 passed on Linux 6.18.71 at `23552edde`.** The
+ordinary guest account and the verified launch each opened two focused
+windows and restored the menu setting on the second visit. The verified
+launch kept all eight permissions at **No**.
+
+GTK 3.24.52 uses version 5 of `wl_seat`. The compositor sends it a
+separate unnamed [keyboard map](PROOF_DESKTOP.md#direct-wayland) that
+GTK maps for reading with `MAP_SHARED`. The [display filter](PROOF_LAUNCH.md#the-private-display)
+also lets GTK and Wayland use private drawing buffers.
 
 The [galculator guest](../services/room/examples/managed/galculator.rs)
 uses the unmodified ELF from the read-only Nix store. The runner checks
@@ -242,6 +241,10 @@ guest presses **Ctrl+M** to toggle the menu bar and **Ctrl+Q** to quit.
 The second visit must save the opposite value in the private XDG settings.
 The owner's settings, another app's data and both machine IDs must stay
 unchanged.
+
+This was a fresh offline guest with a made-up existing XDG profile.
+It used no real account or installed desktop session. Keep the room
+until the app's data can be migrated safely.
 
 Follow the [single guest instructions](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 Set `galculator` to the installed `bin/galculator` in the Nix store.
