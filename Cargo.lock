@@ -1250,6 +1250,7 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
+ "doma-launch-proof",
  "doma-log",
  "libc",
  "rustix 1.1.7",
@@ -1494,6 +1495,7 @@ dependencies = [
  "doma-app-proxy",
  "doma-beside",
  "doma-desktop",
+ "doma-launch-proof",
  "doma-log",
  "doma-look",
  "doma-pointers",
@@ -3074,6 +3076,7 @@ dependencies = [
  "doma-desktop",
  "doma-guard",
  "doma-keys",
+ "doma-launch-proof",
  "doma-log",
  "doma-permissions",
  "doma-room-files",

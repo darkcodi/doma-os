@@ -18,6 +18,7 @@ clap.workspace = true
 drm-ffi = "0.9"
 doma-beside.workspace = true
 doma-desktop.workspace = true
+doma-launch-proof.workspace = true
 doma-log.workspace = true
 doma-look.workspace = true
 doma-pointers.workspace = true

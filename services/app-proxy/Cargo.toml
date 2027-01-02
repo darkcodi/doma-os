@@ -17,6 +17,7 @@ libc.workspace = true
 rustix.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+doma-launch-proof.workspace = true
 doma-log.workspace = true
 # For the descriptions of the protocols: names, versions and signatures. Only `door.rs` uses their connections.
 wayland-backend = "0.3"

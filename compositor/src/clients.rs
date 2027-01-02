@@ -6,7 +6,7 @@
 
 use std::{
     collections::BTreeSet,
-    os::unix::net::UnixStream,
+    os::{fd::AsFd, unix::net::UnixStream},
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -42,6 +42,7 @@ pub(crate) type Left = Arc<Mutex<Vec<Option<i32>>>>;
 #[derive(Debug)]
 pub struct ClientState {
     pub kind: Kind,
+    managed: Option<doma_launch_proof::Identity>,
     pub(crate) compositor: CompositorClientState,
     pid: OnceLock<i32>,
     /// It is the app proxy, which speaks for the app behind this connection.
@@ -150,20 +151,32 @@ pub(crate) fn is_sandboxed(client: &Client) -> bool {
         .is_some_and(|state| state.kind == Kind::Sandboxed)
 }
 
-/// The ID of an app in one of Doma's rooms.
+/// The key for clipboard decisions. Only the verified group can get a
+/// managed key, even if another client supplies its own security context.
 pub(crate) fn room(client: &Client) -> Option<Arc<str>> {
     let state = client.get_data::<ClientState>()?;
+    if let Some(who) = &state.managed {
+        return Some(who.clipboard().into());
+    }
     let sandbox = state.sandbox.as_ref()?;
     if sandbox.sandbox_engine.as_deref() != Some(ROOM) {
         return None;
     }
-    sandbox.app_id.as_deref().map(Into::into)
+    sandbox
+        .app_id
+        .as_deref()
+        .filter(|id| !id.contains('/'))
+        .map(Into::into)
 }
 
 /// What the sandbox of a surface says about itself: its engine, and the ID of the app.
 pub fn sandbox(surface: &WlSurface) -> Option<(String, String)> {
     let client = surface.client()?;
-    let sandbox = client.get_data::<ClientState>()?.sandbox.clone()?;
+    let state = client.get_data::<ClientState>()?;
+    if let Some(who) = &state.managed {
+        return Some((ROOM.into(), who.app.clone()));
+    }
+    let sandbox = state.sandbox.clone()?;
     Some((sandbox.sandbox_engine?, sandbox.app_id?))
 }
 
@@ -257,6 +270,10 @@ impl State {
         sandbox: Option<SecurityContext>,
         is_proven: bool,
     ) -> Option<Client> {
+        // Before any privileged globals are announced. A managed process
+        // cannot speak for another app or come through the desktop door.
+        let managed = doma_launch_proof::peer(stream.as_fd()).ok()?;
+        let kind = admitted(kind, managed.is_some())?;
         let peer = rustix::net::sockopt::socket_peercred(&stream).ok();
         let pid = peer.map(|peer| peer.pid.as_raw_nonzero().get());
         let is_of_root = peer.is_some_and(|peer| peer.uid.is_root());
@@ -265,6 +282,7 @@ impl State {
             .is_some_and(|sandbox| sandbox.sandbox_engine.as_deref() == Some(ROOM));
         let state = Arc::new(ClientState {
             kind,
+            managed,
             is_proxy: pid.is_some_and(|pid| match kind {
                 Kind::App => self.app_proxy == Some(pid) || runs_proxy(pid),
                 // Each room has a proxy of its own, and lets its app through to nothing else.
@@ -304,5 +322,34 @@ impl State {
                 None
             }
         }
+    }
+}
+
+fn admitted(kind: Kind, managed: bool) -> Option<Kind> {
+    match (managed, kind) {
+        (false, _) => Some(kind),
+        (true, Kind::App) => Some(Kind::Sandboxed),
+        (true, Kind::Part | Kind::Sandboxed) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_managed_peer_cannot_choose_another_identity_or_the_desktop_door() {
+        assert_eq!(admitted(Kind::Part, true), None);
+        assert_eq!(admitted(Kind::Sandboxed, true), None);
+        assert_eq!(admitted(Kind::App, true), Some(Kind::Sandboxed));
+        assert_eq!(admitted(Kind::Part, false), Some(Kind::Part));
+        let mut peer = doma_launch_proof::Identity {
+            group: 7,
+            app: "a".into(),
+        };
+        let first = peer.clipboard();
+        peer.group += 1;
+        assert_ne!(first, peer.clipboard());
+        assert!(first.contains('/'));
     }
 }

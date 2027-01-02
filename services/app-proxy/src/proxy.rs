@@ -238,6 +238,11 @@ impl Proxy {
     }
 
     fn welcome(&mut self, socket: OwnedFd) {
+        // This protocol only forwards a numeric PID. A managed app must
+        // reach the compositor directly so it can check SO_PEERPIDFD.
+        if !matches!(doma_launch_proof::peer(socket.as_fd()), Ok(None)) {
+            return;
+        }
         // Zero stands for a process that can't be seen from here.
         let process =
             sockopt::socket_peercred(&socket).map_or(0, |peer| peer.pid.as_raw_nonzero().get());

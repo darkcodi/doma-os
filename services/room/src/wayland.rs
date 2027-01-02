@@ -129,6 +129,16 @@ pub(crate) fn keep_open(command: &mut Command, number: i32) -> &mut Command {
     }
 }
 
+/// The root launcher calls this with the Gate of exactly this verified
+/// group. A desktop connection from the app itself cannot register it.
+pub async fn managed_clipboard(
+    desktop: PathBuf,
+    who: &doma_launch_proof::Identity,
+    gate: Arc<dyn Gate>,
+) {
+    answer_for_the_clipboard(desktop, who.clipboard(), gate).await
+}
+
 /// Answers the compositor for as long as the room is there. After a desktop comes the next one.
 async fn answer_for_the_clipboard(desktop: PathBuf, app: String, gate: Arc<dyn Gate>) {
     let mut failures = 0;

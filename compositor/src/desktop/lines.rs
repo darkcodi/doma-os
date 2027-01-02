@@ -52,6 +52,8 @@ pub(super) struct Lines {
     /// The name of this virtual screen, if it is one.
     screen: Option<String>,
     programs: BTreeMap<ProgramId, Program>,
+    /// Only a launcher that connected as root can guard a managed group.
+    launchers: BTreeSet<ProgramId>,
     /// Questions of ours that nobody has answered.
     asked: HashMap<(ProgramId, u64), Asked>,
     /// When `Super` was tapped before anybody listened.
@@ -395,10 +397,20 @@ pub(super) fn listen(state: &mut State, listen: Listen) -> Result<(), StartError
     state.desktop.lines.server = Some(server);
     state.desktop.lines.path = socket.path().map(Into::into);
     socket.watch(state, |state, stream| {
-        if let Some(server) = state.desktop.lines.server()
-            && let Err(error) = server.add(stream)
-        {
-            tracing::warn!("A program can't talk to the desktop: {error}");
+        if !matches!(doma_launch_proof::peer(stream.as_fd()), Ok(None)) {
+            return;
+        }
+        let root =
+            rustix::net::sockopt::socket_peercred(&stream).is_ok_and(|peer| peer.uid.is_root());
+        let lines = &mut state.desktop.lines;
+        if let Some(server) = lines.server() {
+            match server.add(stream) {
+                Ok(id) if root => {
+                    lines.launchers.insert(id);
+                }
+                Ok(_) => {}
+                Err(error) => tracing::warn!("A program can't talk to the desktop: {error}"),
+            }
         }
     })?;
     Ok(())
@@ -453,6 +465,7 @@ impl State {
             match event {
                 ServerEvent::Line(id, line) => self.hear(id, line),
                 ServerEvent::Gone(id) => {
+                    self.desktop.lines.launchers.remove(&id);
                     if self.desktop.sharing.remove(&id).is_some() {
                         self.redraw_all();
                     }
@@ -514,7 +527,9 @@ impl State {
                 self.desktop.lines.answer(id, request, done);
             }
             ToCompositor::GuardClipboard { app } => {
-                if let Some(program) = lines.programs.get_mut(&id) {
+                if (!app.contains('/') || lines.launchers.contains(&id))
+                    && let Some(program) = lines.programs.get_mut(&id)
+                {
                     program.guards = Some(app);
                 }
             }
