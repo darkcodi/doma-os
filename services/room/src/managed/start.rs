@@ -1,6 +1,8 @@
 //! Start on the trusted session bus, before creating a group. The connection
 //! belongs to this launch alone. Closing it ends the permission service's run.
-use super::{Broker, FirstXdg, Group, LIMIT, Live, PermissionsProxy, Source, Started, check};
+use super::{
+    Broker, FirstXdg, Group, LIMIT, Live, PermissionsProxy, Source, Started, check, client::Client,
+};
 use anyhow::{Context, Result, bail, ensure};
 use doma_bus::PERMISSIONS;
 use doma_launch_proof::{launch::Verified, registered_peer};
@@ -32,7 +34,7 @@ pub struct Opening {
 }
 
 enum Service {
-    Installed,
+    Owner(Box<Client>),
     Fixture,
 }
 
@@ -46,26 +48,32 @@ struct Admitted<'a> {
 
 // Keep the subscription across the gap between Start and supervision.
 // The unique destination alone would miss a release without a disconnect.
-pub(super) struct Origin {
-    names: Mutex<Option<zbus::proxy::OwnerChangedStream<'static>>>,
-    process: AsyncFd<OwnedFd>,
+pub(super) enum Origin {
+    Owner(Box<Client>),
+    Direct {
+        names: Mutex<Option<zbus::proxy::OwnerChangedStream<'static>>>,
+        process: AsyncFd<OwnedFd>,
+    },
 }
 
 impl Origin {
     pub(super) async fn lost(&self) {
-        let mut names = self.names.lock().await;
+        let (names, process) = match self {
+            Self::Owner(client) => return client.lost().await,
+            Self::Direct { names, process } => (names, process),
+        };
+        let mut names = names.lock().await;
         let Some(stream) = names.as_mut() else { return };
         tokio::select! {
             _ = stream.next() => (),
-            _ = self.process.readable() => (),
+            _ = process.readable() => (),
         }
         *names = None;
     }
 }
 
 impl Launcher {
-    /// The trusted session supplies its own, dedicated connection and the
-    /// permission service's unique name on that bus. Neither comes from an app.
+    /// The private guest driver supplies its own dedicated connection.
     pub fn new(bus: Connection, permissions: OwnedUniqueName, owner: u32, slot: usize) -> Self {
         Self {
             bus,
@@ -75,11 +83,36 @@ impl Launcher {
         }
     }
 
-    /// An ordinary open. The guard supplies the app, package and executable.
-    /// None is the owner's Cancel. An error leaves this entry unavailable.
-    pub async fn open_installed(self, app: &str) -> Result<Option<Opening>> {
-        let image = Broker::installed(app).await?;
-        self.open(app, image, Service::Installed).await
+    async fn for_owner(
+        app: &str,
+        image: &Verified,
+        owner: u32,
+        gid: u32,
+        slot: usize,
+    ) -> Result<(Self, Service, OwnedFd)> {
+        let (client, bus, name, portal) = Client::open(&request(app, image)?, owner, gid).await?;
+        Ok((
+            Self::new(bus, name, owner, slot),
+            Service::Owner(Box::new(client)),
+            portal,
+        ))
+    }
+
+    /// The same owner client and installed service checks, for the fixed
+    /// verified worker of the disposable driver alone.
+    pub async fn open_owner_guest(
+        digest: &str,
+        owner: u32,
+        gid: u32,
+        slot: usize,
+    ) -> Result<Option<(Opening, OwnedFd)>> {
+        let app = format!("proof.{digest}");
+        let image = Self::guest_image(&app, digest)?;
+        let (launcher, service, portal) = Self::for_owner(&app, &image, owner, gid, slot).await?;
+        Ok(launcher
+            .open(&app, image, service)
+            .await?
+            .map(|open| (open, portal)))
     }
 
     /// The private guest runs the real service inside its test driver. Only
@@ -159,6 +192,16 @@ impl Launcher {
     }
 
     async fn pin(&self, service: Service) -> Result<(PermissionsProxy<'static>, Origin)> {
+        let proxy = PermissionsProxy::builder(&self.bus)
+            .destination(self.permissions.clone())
+            .cache_properties(CacheProperties::No)
+            .build()
+            .await?;
+        if let Service::Owner(client) = service {
+            ensure!(!self.bus.is_bus());
+            return Ok((proxy, Origin::Owner(client)));
+        }
+        ensure!(self.bus.is_bus());
         let named = PermissionsProxy::builder(&self.bus)
             .cache_properties(CacheProperties::No)
             .build()
@@ -172,31 +215,13 @@ impl Launcher {
         let pid = known.process_id().context("Missing service PID")?;
         let uid = known.unix_user_id().context("Missing service UID")?;
         let peer = OwnedFd::from(known.into_process_fd().context("Missing service pidfd")?);
-        match service {
-            Service::Installed => {
-                ensure!(
-                    uid == self.owner
-                        && doma_who::is_in_a_system(
-                            Path::new(&format!("/proc/{pid}/exe")),
-                            "doma-permission-service"
-                        )
-                );
-            }
-            Service::Fixture => {
-                ensure!(pid == std::process::id() && uid == rustix::process::geteuid().as_raw())
-            }
-        }
+        ensure!(pid == std::process::id() && uid == rustix::process::geteuid().as_raw());
         ensure!(registered_peer(peer.as_fd(), pid)?.is_none());
         // SAFETY: AsyncFd takes sole ownership of the original process handle.
         let process = unsafe { AsyncFd::register(peer)? };
-        let proxy = PermissionsProxy::builder(&self.bus)
-            .destination(self.permissions.clone())
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await?;
         Ok((
             proxy,
-            Origin {
+            Origin::Direct {
                 names: Mutex::new(Some(names)),
                 process,
             },
@@ -220,7 +245,9 @@ impl Launcher {
                 // The first-start window waits for a person. Only bus checks
                 // have a short deadline, just as during the supervised run.
                 let answer = proxy.start(&serde_json::to_string(request)?).await?;
-                timeout(LIMIT, self.current()).await??;
+                if self.bus.is_bus() {
+                    timeout(LIMIT, self.current()).await??;
+                }
                 Ok::<_, anyhow::Error>((accepted(&request.app, &answer)?, first))
             } => result?,
         };
@@ -250,7 +277,7 @@ fn request(app: &str, image: &Verified) -> Result<Start> {
     })
 }
 
-fn accepted(app: &str, text: &str) -> Result<Option<Started>> {
+pub(super) fn accepted(app: &str, text: &str) -> Result<Option<Started>> {
     let reply: Started = serde_json::from_str(text)?;
     // The wire types default missing fields for older rooms. Missing answers
     // cannot stand in for an explicit Cancel or a managed launch.
@@ -469,7 +496,6 @@ mod tests {
         };
         ensure!(launch(&next).pin(Service::Fixture).await.is_err());
         let launcher = launch(&server);
-        ensure!(launcher.pin(Service::Installed).await.is_err());
         let wanted = Start {
             app: "one".into(),
             ..Start::default()

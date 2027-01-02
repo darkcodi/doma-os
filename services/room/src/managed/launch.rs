@@ -40,7 +40,7 @@ impl<'a> FirstXdg<'a> {
             .try_into()?;
         no_record(service, app).await?;
         let client = service.inner().connection().clone();
-        ensure!(client.unique_name().is_some());
+        ensure!(!client.is_bus() || client.unique_name().is_some());
         Ok(Self {
             image,
             client,
@@ -58,8 +58,9 @@ impl<'a> FirstXdg<'a> {
     ) -> Result<(OwnedFd, UnixDatagram)> {
         let client = live.service.inner().connection();
         ensure!(
-            client.server_guid() == self.client.server_guid()
-                && client.unique_name() == self.client.unique_name()
+            // Clones of this connection share the exact GUID allocation.
+            // A private peer has no bus-assigned name.
+            std::ptr::eq(client.server_guid(), self.client.server_guid())
                 && live.service.inner().destination().as_str() == self.service.as_str()
         );
         broker

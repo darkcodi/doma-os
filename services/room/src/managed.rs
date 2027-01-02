@@ -2,6 +2,8 @@
 //! See docs/PERMISSIONS_WITHOUT_ROOMS.md. Use on the network broker's LocalSet.
 
 mod capture;
+mod client;
+pub use client::owner_client;
 mod desktop;
 pub use desktop::SessionDisplay;
 mod exit;
@@ -172,8 +174,17 @@ impl Live {
     }
 
     async fn watch_answers(&self, work: impl Future<Output = Result<End>>) -> Result<End> {
-        let mut owners = self.service.inner().receive_owner_changed().await?;
-        let mut changes = self.service.receive_permissions_changed().await?;
+        let owners = if self.service.inner().connection().is_bus() {
+            let mut names = self.service.inner().receive_owner_changed().await?;
+            futures_util::future::Either::Left(async move {
+                names.next().await;
+            })
+        } else {
+            ensure!(matches!(self.origin, Some(start::Origin::Owner(_))));
+            futures_util::future::Either::Right(std::future::pending())
+        };
+        tokio::pin!(owners);
+        let mut changes = client::changes(&self.service).await?;
         let now = self.answers.answers();
         let mut before = now.borrow().clone();
         self.refresh().await?;
@@ -189,11 +200,11 @@ impl Live {
             }
             tokio::select! {
                 biased;
-                _ = owners.next() => bail!("The permission service changed."),
+                _ = &mut owners => bail!("The permission service changed."),
                 _ = self.refresh_requested.notified() => self.refresh().await?,
                 event = changes.next() => {
                     let Some(event) = event else { bail!("Lost permission changes.") };
-                    let app = event.args()?.app;
+                    let app = event?;
                     if app.is_empty() || app == self.who.app {
                         self.refresh().await?;
                     }

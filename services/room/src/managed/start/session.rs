@@ -4,21 +4,21 @@
 use super::{Admitted, Broker, FirstXdg, Group, Launcher, Live, Service};
 use crate::managed::{End, SessionDisplay, network::SessionRoutes};
 use anyhow::{Context, Result, bail, ensure};
-use doma_launch_proof::picker;
 use doma_room_net::shared::Routes;
 use rustix::process::{PidfdFlags, WaitIdStatus, getpid, pidfd_open};
 use std::{
     ffi::OsString,
     fs::File,
-    os::fd::{AsFd, OwnedFd},
+    os::fd::OwnedFd,
     path::{Path, PathBuf},
 };
 use tokio::{io::unix::AsyncFd, net::UnixDatagram};
 
 pub struct Session {
+    pub owner: u32,
+    pub slot: usize,
     pub home: PathBuf,
     pub gid: u32,
-    pub portal: OwnedFd,
     pub display: SessionDisplay,
 }
 
@@ -40,23 +40,23 @@ impl Launcher {
     /// from the open request. The session supplies every handle and checks
     /// XDG support and installation history against the pinned file.
     pub async fn run_installed(
-        self,
         app: &str,
         session: Session,
         routes: SessionRoutes<'_>,
         eligible: impl FnOnce(&File) -> Result<XdgProfile>,
     ) -> Result<Outcome> {
         let Session {
+            owner,
+            slot,
             home,
             gid,
-            portal,
             display,
         } = session;
         ensure!(home.is_absolute() && gid != 0 && gid != u32::MAX);
-        picker::verify_installed_portal(portal.as_fd(), self.owner)?;
         let image = Broker::installed(app).await?;
         let first = eligible(image.for_app(app)?)? == XdgProfile::NewInstallation;
-        let Some(open) = self.admit(app, &image, Service::Installed, first).await? else {
+        let (launcher, service, portal) = Self::for_owner(app, &image, owner, gid, slot).await?;
+        let Some(open) = launcher.admit(app, &image, service, first).await? else {
             return Ok(Outcome::Cancelled);
         };
         open.run(
