@@ -25,6 +25,14 @@ const PATHS: [(&str, &str); 4] = [
 ];
 
 pub(super) const RUNTIME: &std::ffi::CStr = c"/run/doma-launch/runtime";
+pub(super) const SHM: &std::ffi::CStr = c"/dev/shm";
+
+#[cfg(feature = "build-proof")]
+fn shm_target(info: &rustix::fs::Stat) -> bool {
+    // The usual mode is 1777. Only the protected parent can replace
+    // this entry, and nothing underneath it enters the new mount.
+    info.st_uid == 0 && info.st_mode & libc::S_IFMT == libc::S_IFDIR
+}
 
 /// Display-only XDG launches use the installed system's read-only fonts,
 /// precomputed caches and pointers. No search through the owner's home.
@@ -68,8 +76,14 @@ fn graphics_paths(
 /// protected before creating it and no app can rename or fill it.
 #[cfg(feature = "build-proof")]
 pub(super) fn prepare_runtime() -> io::Result<()> {
+    use rustix::fs::{AtFlags, CWD, statat};
     use std::{fs, os::unix::fs::DirBuilderExt};
 
+    if !crate::protected(Path::new("/dev"))?.is_dir()
+        || !shm_target(&statat(CWD, SHM, AtFlags::SYMLINK_NOFOLLOW)?)
+    {
+        return Err(refused());
+    }
     let parent = Path::new(crate::RECORDS);
     if !crate::protected(parent)?.is_dir() {
         return Err(refused());
@@ -173,6 +187,23 @@ pub(super) fn bind_machine(source: &super::mounts::Detached) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(feature = "build-proof")]
+    #[test]
+    fn shared_memory_needs_a_real_root_owned_directory() -> io::Result<()> {
+        let mut info = fstat(File::open(".")?)?;
+        info.st_uid = 0;
+        info.st_mode = libc::S_IFDIR | 0o1777;
+        assert!(shm_target(&info));
+        info.st_uid = 1000;
+        assert!(!shm_target(&info));
+        info.st_uid = 0;
+        for kind in [libc::S_IFLNK, libc::S_IFREG, libc::S_IFCHR] {
+            info.st_mode = kind | 0o777;
+            assert!(!shm_target(&info));
+        }
+        Ok(())
+    }
 
     #[cfg(feature = "build-proof")]
     #[test]

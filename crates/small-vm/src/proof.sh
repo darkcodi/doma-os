@@ -77,9 +77,8 @@ case "$proof" in
       args+=(--claude)
     elif [ "$proof" = managed ] && [ -f /work/galculator ]; then
       # NixOS fonts.conf includes /etc/fonts/conf.d by absolute name.
-      # Only the managed child mounts its fresh tmpfs at this target.
       ln -sT /run/current-system/etc/fonts /etc/fonts
-      ln -sT /run/doma-launch/runtime /dev/shm
+      mkdir -p /dev/shm
       args+=(--galculator)
     elif [ "$proof" = managed ] && [ -f /work/capture ]; then
       args+=(--capture)
@@ -92,8 +91,8 @@ case "$proof" in
       install -m444 /work/cargo.sha256 /opt/proof/cargo.sha256
       if [ -f /work/push ]; then args+=(--push); else args+=(--cargo); fi
     elif [ "$proof" = managed ]; then
-      # Exercise GTK's shared memory fallback in the XDG profile worker.
-      ln -sT /run/doma-launch/runtime /dev/shm
+      # Empty mount point for the XDG profile worker.
+      mkdir -p /dev/shm
     fi
     PATH="$PWD:$PATH" "./$proof" "${args[@]}"
     ;;

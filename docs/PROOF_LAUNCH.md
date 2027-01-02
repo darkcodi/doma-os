@@ -706,8 +706,10 @@ to write the file itself. Other modes and launches still get `EPERM`.
 
 GTK 3 asks for `memfd_create` with only `MFD_CLOEXEC`. The same display
 filter refuses exactly these flags with `ENOSYS`. GTK can then create a
-buffer with `shm_open` and unlink it before sizing it. In the calculator
-and profile guests, `/dev/shm` points at the private runtime folder.
+buffer with `shm_open` and unlink it before sizing it. In the child's
+mount namespace the launcher mounts the same private tmpfs at `/dev/shm`
+and at the runtime folder. A missing target, a link or a directory
+that does not belong to root stops the launch.
 The profile worker checks both kinds of buffer, including refusal of
 executable mappings and refusal to resize a file that still has a name.
 

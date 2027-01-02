@@ -849,6 +849,12 @@ pub fn start(
         .as_ref()
         .map(|p| mounts::Detached::new(p.machine))
         .transpose()?;
+    // Clone only the newly created private tmpfs, never the system's
+    // shared memory. Both names must attach or exec fails.
+    let shared_memory = runtime_dir
+        .as_ref()
+        .map(|tree| mounts::Detached::new(tree.0.as_fd()))
+        .transpose()?;
     let libraries = image
         .runtime
         .as_ref()
@@ -959,6 +965,7 @@ pub fn start(
                 || libraries.as_ref().is_some_and(|tree| !tree.attach(c"/lib64"))
                 || machine.as_ref().is_some_and(|id| !xdg::bind_machine(id))
                 || runtime_dir.as_ref().is_some_and(|tree| !tree.attach(xdg::RUNTIME))
+                || shared_memory.as_ref().is_some_and(|tree| !tree.attach(xdg::SHM))
                 || libc::syscall(libc::SYS_setgroups, 0, std::ptr::null::<u32>()) != 0
                 || libc::syscall(libc::SYS_setresgid, gid, gid, gid) != 0
                 || libc::syscall(libc::SYS_setresuid, uid, uid, uid) != 0

@@ -35,14 +35,21 @@ fn private_runtime(broker: &Broker, child: &OwnedFd) -> Result<()> {
         doma_launch_proof::registered_peer(child.as_fd(), pid)?.as_ref() == Some(group.identity())
     );
     let mounted = fs::File::open(format!("/proc/{pid}/root{RUNTIME}"))?;
-    ensure!(fstatfs(&mounted)?.f_type == libc::TMPFS_MAGIC);
-    ensure!(
-        fstatvfs(&mounted)?
-            .f_flag
-            .contains(Flags::NODEV | Flags::NOSUID | Flags::NOEXEC)
-    );
-    let anchor = fs::symlink_metadata(RUNTIME)?;
-    ensure!(anchor.is_dir() && anchor.uid() == 0 && anchor.dev() != mounted.metadata()?.dev());
+    let original = mounted.metadata()?;
+    for target in [RUNTIME, "/dev/shm"] {
+        let path = format!("/proc/{pid}/root{target}");
+        let info = fs::symlink_metadata(&path)?;
+        ensure!(info.is_dir() && (info.dev(), info.ino()) == (original.dev(), original.ino()));
+        let tree = fs::File::open(path)?;
+        ensure!(fstatfs(&tree)?.f_type == libc::TMPFS_MAGIC);
+        ensure!(
+            fstatvfs(&tree)?
+                .f_flag
+                .contains(Flags::NODEV | Flags::NOSUID | Flags::NOEXEC)
+        );
+        let anchor = fs::symlink_metadata(target)?;
+        ensure!(anchor.is_dir() && anchor.uid() == 0 && anchor.dev() != original.dev());
+    }
     ensure!(fs::read_dir(RUNTIME)?.next().is_none());
     Ok(())
 }
