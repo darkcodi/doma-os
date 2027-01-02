@@ -2,7 +2,7 @@
   "format": 2,
   "version": "0.3.0",
   "system": "x86_64-linux",
-  "source": "3da76100028feb781eb95f119fbdd88f97db1011",
+  "source": "b8aabee6642c75d497b29df3fc21985a65436860",
   "programs": {
     "cargo-credential-doma": {
       "bucket": "programs",
@@ -518,11 +518,11 @@
     },
     "doma-room": {
       "bucket": "programs",
-      "archive": "doma-room-4c741fdf508dfafd42bcc24b265aff3845dfd042f775749b7a4fce6d0e314ab1.tar.zst",
-      "sha256": "4c741fdf508dfafd42bcc24b265aff3845dfd042f775749b7a4fce6d0e314ab1",
-      "fileSize": 7117903,
-      "binarySha256": "fe20ed4a70cb34e1f5a2986a0735555106111863bc3d9b83a8779b451cc0066e",
-      "unpackedSize": 30728408
+      "archive": "doma-room-a4637b7644b3d3ea06028caa0e5d1df85f9ee6eae8d2abe10b6e38738ed9d9aa.tar.zst",
+      "sha256": "a4637b7644b3d3ea06028caa0e5d1df85f9ee6eae8d2abe10b6e38738ed9d9aa",
+      "fileSize": 7118356,
+      "binarySha256": "6c183f97fec29e5133d7f9f3e90b8f8f75f5032ee5704bd14197045ce7f2d681",
+      "unpackedSize": 30729768
     },
     "doma-room-bring": {
       "bucket": "programs",
