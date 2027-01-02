@@ -1,4 +1,3 @@
-| Default Programs | [Which app opens](#default-programs) web addresses, e-mail, pictures and every other kind of file and link |
 # Design
 
 How Doma looks and handles, what its apps do and what they say. [Architecture](ARCHITECTURE.md) covers what happens underneath.
@@ -442,7 +441,7 @@ You have the last word, even about your SSH keys.
 
 A 3MF file shows the full icon of the app that opens it, or the 3D model icon if the app has no icon or is missing. **Always** for a 3MF file leaves ZIP archives alone.
 
-A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), and other programs, such as Firefox, do the same. [Default Programs](#default-programs) in Control Panel has all of them. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer says so and names no app.
+A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), and other programs, such as Firefox, do the same. [Default Programs](#default-programs) in Control Panel has all of them. Without a choice, a file opens with [the app that Doma remembers](#an-app-that-wants-to-open-your-files-and-links) for it. At first, that is Notepad for texts, the Picture Viewer for the pictures that it knows, and the first app that says it can for everything else. If there is none, Explorer says so and names no app.
 
 **Archives.** **Extract here** makes a folder beside the archive, with its name. If there is just one folder or file in the archive, that is all you get, without a second folder around it. **Extract to…** asks for another place. **Compress** makes a ZIP of what is selected, and its name can be typed at once. All three show how far they are, can be stopped, and Undo takes them back. Explorer extracts ZIP, 7z, tar, and what gzip, xz, zstd and bzip2 have packed, and asks for a password where there is one. RAR is the format of one company. Explorer doesn't know it, says so and leads to Software.
 
@@ -500,6 +499,7 @@ A click describes an item at the left. A double-click opens it. The headings sta
 | --- | --- |
 | Wi-Fi, Bluetooth | [Networks](#networks) and devices, and whether a password is included in your repository, where it is always encrypted. Whatever you turn off stays off until you turn it on again, also after a restart |
 | App Permissions | [What each app may reach](APP_ISOLATION.md#app-permissions-in-control-panel), sorted by what it is about, with a search. The camera and the microphone can be turned off for all apps |
+| Default Programs | [Which app opens](#default-programs) web addresses, e-mail, pictures and every other kind of file and link |
 | Security Settings | [What Doma asks about, looks for and puts away](#security-settings), with a box for each |
 | Starts by Itself | [What was put away](#starts-by-itself) at the start of the computer, and what may start |
 | Tailscale | The [private network](#tailscale) of your devices: signing in, its devices, and the way to the internet through one of them |
@@ -735,8 +735,8 @@ Windows 2000 had File Types for this, and Windows XP **Set Program Access and De
 
 - **Programs** has a field for each of the seven that people look for. It lists the apps that say they can open such things. **Web browser** sets web addresses and web pages together, and its list has real browsers first, and then apps that only take addresses, such as ChatGPT. The other fields set what the chosen app can open. GIMP gets PNG pictures, and WebP pictures stay where they are.
 - **A field shows who gets it now,** also if nobody has chosen. *Several programs* means that there isn't one app for all of it, and *None* that no app is there. An app that is in the profile and not on this computer shows by its ID, with *not installed*.
-- **Files and links** has every kind that an installed app opens or that the profile names. Links are first. **Change…** or a double-click opens the same small window as **Open with** in Explorer. For a link, it has only the apps that know this kind. **No choice of my own** is its first line for a kind that has a line in the profile, and takes that away.
-- **Ask me when an app wants to change one of these** is a [switch of the profile](PROFILES.md#security), and also in Security Settings.
+- **Files and links** has every kind that an installed app opens or that the profile names. Links are first. **Change…** or a double-click opens the same small window as **Open with** in Explorer. For a link, it has only the apps that know this kind. **No choice of my own** is its first line for a kind that has a line in the profile, and takes that away. The app that had it before opens it again. If there was none, it stays with the one that you had chosen.
+- **Ask me when an app wants to change one of these** is about [this question](#an-app-that-wants-to-open-your-files-and-links). What you choose in this window asks nothing. It is a [switch of the profile](PROFILES.md#security), and also in Security Settings.
 - **It follows,** while it is open: a new app, one that is gone, and a choice that somebody made elsewhere.
 - An address opens it at one place: `doma:settings/default-apps/web`, or `doma:settings/default-apps/files` for the second tab.
 

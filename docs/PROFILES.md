@@ -1,4 +1,3 @@
-| `default-apps` | The question before an app takes over [a kind of link or file](#which-app-opens-a-file) | At once |
 # Profiles
 
 A profile is the description of a desktop: which apps are installed, which services run, which shortcuts exist, which folders survive a restart. Doma writes it as you click. It is plain [TOML](https://toml.io/) in a Git repository, so you can also read it, compare it and edit it by hand. Yours is in `~/.config/doma`, which is always kept.
@@ -461,9 +460,9 @@ Here the cup for Stay awake is behind the arrow and Telegram’s icon is hidden.
 - **Links and web pages are [sensitive settings](SECURITY.md#sensitive-settings),** because an address can have a sign-in in it. A program from outside Doma can't choose another app for them without your yes. For other files it can.
 - **The app is named by its desktop file,** as in the [Start menu](#the-start-menu).
 - **An app that isn't on this computer is no mistake.** The next one that can open the file takes over there.
-- **Without a choice, web addresses and web pages go to a browser,** Firefox first, and not to another app that says it can open them, such as ChatGPT.
+- **Without a choice, web addresses and web pages go to a browser at first,** to Firefox before others, and not to another app that says it can open them, such as ChatGPT.
 - **Other programs follow,** such as Firefox. Doma writes what opens each kind to `~/.config/doma-mimeapps.list`, which counts before `~/.config/mimeapps.list` in a session of Doma. That has your choices, and for every other kind the app that opens it now. If something else changes this file, Doma writes it again. ([The standard](https://specifications.freedesktop.org/mime-apps-spec/latest/) for both files)
-- **An app that wants to open something [has to ask](DESIGN.md#an-app-that-wants-to-open-your-files-and-links).** A new one that says what it can open asks, and so does one that writes itself into `~/.config/mimeapps.list`, as `xdg-mime` and `xdg-settings` do. Doma never changes that file. What was in it the first time that Doma looked still counts. With `default-apps = false` in `[security]`, nobody is asked, and every line in it counts for the kinds that your profile doesn't have.
+- **An app that wants to open something [has to ask](DESIGN.md#an-app-that-wants-to-open-your-files-and-links).** A new one that says what it can open asks, and so does one that writes itself into `~/.config/mimeapps.list`, as `xdg-mime` and `xdg-settings` do. Doma never changes that file. What was in it the first time that Doma looked still counts. With `default-apps = false` in `[security]`, nobody is asked, and every line in it counts for the kinds that your profile doesn't have. Its `[Added Associations]` never count as a choice.
 - **If you say no and no other app opens that kind,** it stays without one. Doma then opens nothing. Programs that read only a part of the list, such as `xdg-mime`, can still name the app.
 - **If an app goes,** the next one that can open the kind takes over without a question. What Doma remembers about all this is in `~/.local/state/doma/openers.json` and not in your profile.
 
@@ -667,6 +666,7 @@ known-holes = true          # Looks once a day for known holes in the packages o
 | `doma-keys` | What [Doma Keys](#doma-keys) does for Firefox, `ssh`, Git and `gh` | After a build |
 | `ask-for-root` | [The window](SECURITY.md#becoming-root) for `sudo` and every other way to root | After a build |
 | `new-projects` | [The window](SECURITY.md#projects-of-somebody-else), and the settings for Git, Claude Code, npm and pnpm that belong to it | After a build |
+| `default-apps` | The question before an app takes over [a kind of link or file](#which-app-opens-a-file) | At once |
 | `nothing-by-itself` | The look at the start of the computer for what [starts by itself](SECURITY.md#nothing-starts-by-itself) from your home folder | After a build |
 | `keys-in-pushes` | [The look at each push](SECURITY.md#keys-in-a-push), for every project | At once |
 | `keys-in-files` | The daily look for [keys that lie around](SECURITY.md#keys-that-lie-around) | At once |
