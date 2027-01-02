@@ -1,6 +1,5 @@
 //! Only a disposable test environment. See docs/PERMISSIONS_WITHOUT_ROOMS.md.
 mod builds;
-#[cfg(test)]
 mod capture;
 #[cfg(feature = "cargo-proof")]
 mod cargo;
@@ -30,6 +29,12 @@ use tokio::time::timeout;
 
 fn main() -> Result<()> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
+    if let [mode, source] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && mode == "--capture-worker"
+        && rustix::process::geteuid().as_raw() == kernel::OWNER
+    {
+        return capture::worker(source);
+    }
     #[cfg(feature = "nested-proof")]
     if std::env::args().skip(1).eq(["--nested-worker"])
         && rustix::process::geteuid().as_raw() == nested::OWNER
@@ -63,6 +68,7 @@ fn main() -> Result<()> {
     let pair = ["app", "browser"]
         .into_iter()
         .find(|side| std::env::args().skip(1).eq(["--pair", *side]));
+    let capture = std::env::args().skip(1).eq(["--isolated", "--capture"]);
     let signed = cfg!(feature = "downloaded-proof")
         && std::env::args().skip(1).eq(["--isolated", "--claude"]);
     let push =
@@ -71,7 +77,11 @@ fn main() -> Result<()> {
         || cfg!(feature = "cargo-proof") && std::env::args().skip(1).eq(["--isolated", "--cargo"]);
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
-            && (signed || cargo || pair.is_some() || std::env::args().skip(1).eq(["--isolated"]))
+            && (signed
+                || capture
+                || cargo
+                || pair.is_some()
+                || std::env::args().skip(1).eq(["--isolated"]))
             && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
     );
@@ -79,13 +89,17 @@ fn main() -> Result<()> {
     unsafe {
         unshare_unsafe(UnshareFlags::NEWNET)?;
     }
-    let _settings = (!signed && pair.is_none())
+    let _settings = (!signed && !capture && pair.is_none())
         .then(builds::settings)
         .transpose()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     tokio::task::LocalSet::new().block_on(&runtime, async {
+        if capture {
+            kernel::install()?;
+            return timeout(Duration::from_secs(20), capture::prove()).await?;
+        }
         if let Some(side) = pair {
             kernel::install()?;
             return timeout(Duration::from_secs(10), sign_in::pair(side)).await?;

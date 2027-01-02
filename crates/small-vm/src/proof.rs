@@ -41,6 +41,9 @@ enum Check {
         /// Push the outside edit to a disposable SSH server in the same guest.
         #[arg(long, requires = "build_env")]
         push: bool,
+        /// Only check the private capture listener against synthetic PipeWire sources.
+        #[arg(long, conflicts_with_all = ["claude", "build_env", "push"])]
+        capture: bool,
     },
 }
 
@@ -89,7 +92,11 @@ impl Proof {
                 claude,
                 build_env,
                 push,
+                capture,
             } => {
+                if capture {
+                    shared.write("capture", "yes")?;
+                }
                 if let Some(tools) = build_env {
                     let tools = tools.canonicalize()?;
                     if !tools.starts_with("/nix/store")

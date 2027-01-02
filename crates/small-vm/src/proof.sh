@@ -62,6 +62,8 @@ case "$proof" in
       chown -R 65534:65534 /opt/proof/home
       mount -t tracefs none /sys/kernel/tracing
       args+=(--claude)
+    elif [ "$proof" = managed ] && [ -f /work/capture ]; then
+      args+=(--capture)
     elif [ "$proof" = managed ] && [ -f /work/build-env ]; then
       install -Dm555 /work/cargo /opt/proof/bin/cargo
       install -m444 /work/cargo.sha256 /opt/proof/cargo.sha256

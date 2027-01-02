@@ -82,3 +82,152 @@ async fn private_registry_has_the_three_synthetic_nodes() -> Result<()> {
     }
     Ok(())
 }
+
+use super::{
+    End, Fixture, Level,
+    kernel::{OWNER, QUEUE, expect},
+};
+use doma_launch_proof::{group::Group, launch::Verified, registered};
+use doma_permissions::{Change, Kind};
+use doma_room::managed::Broker;
+use doma_room_net::shared::Queue;
+use rustix::{
+    net::{RecvFlags, SendFlags, recv, send},
+    process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid},
+};
+use std::{
+    io,
+    os::{
+        fd::AsFd,
+        unix::{
+            fs::{PermissionsExt, chown},
+            net::UnixListener,
+        },
+    },
+    path::PathBuf,
+};
+
+pub async fn prove() -> Result<()> {
+    // Granting the camera or revoking either source requires a restart.
+    // Fresh launches also rule out stale grants for the very same app.
+    for (kind, source) in [(Kind::Microphone, "tone"), (Kind::Camera, "bars")] {
+        launch(kind, source)
+            .await
+            .with_context(|| format!("Checking {source}"))?;
+    }
+    println!(
+        "Verified workers saw only the allowed PipeWire source. Refused direct connections and both revocations passed."
+    );
+    Ok(())
+}
+
+async fn launch(kind: Kind, source: &str) -> Result<()> {
+    let root = tempfile::tempdir()?;
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
+    let home = root.path().join("home");
+    let runtime = root.path().join("server");
+    for dir in [&home, &runtime] {
+        fs::create_dir(dir)?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        chown(dir, Some(OWNER), Some(OWNER))?;
+    }
+    let mut children = servers(&runtime, Some(OWNER)).await?;
+    let fixture = Fixture::new(root.path()).await?;
+    let digest = std::env::var("DOMA_PROOF_SHA256")?;
+    let app = format!("proof.{digest}");
+    let image = Verified::open(&app, &std::env::current_exe()?, &digest)?;
+    let mut start = fixture.start(&app, Level::No).await?;
+    let set = |level| {
+        fixture
+            .service
+            .change(&app, &[Change::Level { kind, level }])
+    };
+    set(Level::Yes)?;
+    start.app = fixture.service.app(&app)?;
+    let group = Group::create(1, &start.app, OWNER)?;
+    let who = group.identity().clone();
+    let path = root.path().join("capture");
+    let listener = UnixListener::bind(&path)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    chown(&path, Some(OWNER), Some(OWNER))?;
+    let live = fixture.live(&who, start).await?.with_capture(
+        &group,
+        OWNER,
+        runtime.join("pipewire-0"),
+        listener,
+    )?;
+    let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
+    let broker = Broker::install(group, portal, home)?;
+    let mut child = None;
+    let mut ready = None;
+    let work = async {
+        let args = ["--capture-worker".into(), source.into()];
+        let (fd, line) = broker.launch(&live, &image, OWNER, &args, &[]).await?;
+        // SAFETY: the registered pidfd remains owned here until reaped.
+        let exit = child.insert(unsafe { AsyncFd::register(fd)? });
+        tokio::select! {
+            result = expect(&line,b'r') => result?,
+            _ = exit.readable() => anyhow::bail!("Worker exited before confirming its registry."),
+        }
+        ensure!(registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
+        // Keep the status socket open while the service withdraws this grant.
+        ready = Some(line);
+        set(Level::No)?;
+        std::future::pending().await
+    };
+    let deny = |_: String| async { Err(io::ErrorKind::PermissionDenied.into()) };
+    let result = broker
+        .run(&live, Queue::bind(QUEUE).await?, deny, work)
+        .await;
+    let mut status = None;
+    if let Some(exit) = child {
+        exit.readable().await?.retain_ready();
+        status = waitid(WaitId::PidFd(exit.get_ref().as_fd()), WaitIdOptions::EXITED)?;
+    }
+    broker.finish()?;
+    drop(live);
+    for server in children.iter_mut().rev() {
+        server.kill().await?;
+    }
+    ensure!(
+        result? == End::Revoked
+            && ready.is_some()
+            && status.and_then(|s| s.terminating_signal()) == Some(libc::SIGKILL),
+        "Expected a live worker killed on withdrawal."
+    );
+    Ok(())
+}
+
+pub fn worker(source: &str) -> Result<()> {
+    let line = io::stdin();
+    let run = || -> Result<()> {
+        let remote =
+            PathBuf::from(std::env::var_os("PIPEWIRE_REMOTE").context("No capture socket")?);
+        let server = remote
+            .parent()
+            .context("Missing parent")?
+            .join("server/pipewire-0");
+        let direct = UnixStream::connect(server)
+            .err()
+            .context("The real server was reachable.")?;
+        ensure!(
+            direct.kind() == io::ErrorKind::PermissionDenied,
+            "Direct access: {direct}"
+        );
+        let socket = UnixStream::connect(remote).context("Connecting to the private listener")?;
+        let nodes = client::nodes(&socket)?;
+        ensure!(nodes == [source], "Unexpected synthetic sources: {nodes:?}");
+        ensure!(send(&line, b"r", SendFlags::NOSIGNAL)? == 1);
+        recv(&line, &mut [0; 1], RecvFlags::empty())?;
+        anyhow::bail!("Expected the worker to be killed on revocation.")
+    };
+    let result = run();
+    if let Err(error) = &result {
+        let _ = send(
+            &line,
+            format!("Capture check: {error:#}").as_bytes(),
+            SendFlags::NOSIGNAL,
+        );
+    }
+    result
+}

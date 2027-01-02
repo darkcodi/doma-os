@@ -198,3 +198,26 @@ frames, inherited capture sockets after peer exit, abrupt broker
 process death and the protected registration together with PipeWire
 remain untested. The existing room recording test also needs a build
 environment where Bubblewrap can change mount propagation.
+
+## Capture in a verified guest
+
+The optional [capture case](../services/room/examples/managed/capture.rs)
+starts a private PipeWire server and WirePlumber as the guest user.
+The only devices are a tone, a test pattern and a synthetic speaker.
+The guest launches the same verified worker twice with fresh registrations
+and opposite microphone and camera answers. Each worker must see just
+the permitted source through the relay. Connecting directly to the
+ordinary server must return a permission error. Taking back the grant
+must kill the worker while its native connection is open.
+
+The [registry reader](../services/room/examples/managed/capture/client.rs)
+waits for the reply to its own synchronization request. It neither
+imports descriptors nor starts a stream. This check cannot establish
+that recording, video frames or real devices work in the managed group.
+
+Build the [managed example and runner](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
+first. With permission for this single identity guest, run it alone.
+
+```sh
+doma_permission_guest managed "$nft" --capture
+```
