@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 # A separate, opt-in kernel proof. No change to the guard on an installed system.
-projects = ["dep:doma-permissions", "dep:tokio"]
+projects = ["dep:doma-permissions", "dep:tokio", "rustix/pipe"]
 
 [dependencies]
 doma-permissions = { workspace = true, optional = true }

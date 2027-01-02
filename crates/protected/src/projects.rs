@@ -35,6 +35,7 @@ pub enum Access {
 struct Maps {
     groups: Table,
     inspect: Table,
+    compositor: Table,
     rules: Table,
     pending: Table,
     answers: Table,
@@ -45,7 +46,8 @@ impl Maps {
     fn new() -> io::Result<Self> {
         Ok(Self {
             groups: Table::hash(8, 8, 1)?,
-            inspect: Table::hash(8, 8, 64)?,
+            inspect: Table::hash(8, 16, 64)?,
+            compositor: Table::hash(8, 8, 1)?,
             rules: Table::hash(8, 8, 4096)?,
             pending: Table::hash(8, 24, 4096)?,
             answers: Table::hash(8, 8, 4096)?,
@@ -53,18 +55,32 @@ impl Maps {
         })
     }
 
-    fn inode(&self, fd: BorrowedFd<'_>) -> io::Result<u64> {
+    // Arm only the broker thread, for exactly one call. The second word is
+    // the filesystem containing the inode, or the one required of a keymap.
+    fn inspect(
+        &self,
+        arm: [u64; 2],
+        call: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<[u64; 2]> {
         let id = |n: rustix::process::Pid| n.as_raw_nonzero().get() as u64;
         let thread = id(rustix::process::getpid()) << 32 | id(rustix::thread::gettid());
-        self.inspect.put(&thread, &[0])?;
-        let stat = fstat(fd);
+        self.inspect.put(&thread, &arm)?;
+        let result = call();
         let heard = self.inspect.get(&thread);
         self.inspect.remove(&thread)?;
-        stat?;
+        result?;
         match heard? {
-            [0] => Err(io::Error::other("inode_getattr did not run")),
-            [inode] => Ok(inode),
+            [0 | 1, _] | [_, 0] => Err(io::Error::other("the inspection hook did not run")),
+            pair => Ok(pair),
         }
+    }
+
+    fn object(&self, fd: BorrowedFd<'_>) -> io::Result<[u64; 2]> {
+        self.inspect([0, 0], || Ok(fstat(fd).map(drop)?))
+    }
+
+    fn inode(&self, fd: BorrowedFd<'_>) -> io::Result<u64> {
+        Ok(self.object(fd)?[0])
     }
 }
 
@@ -166,7 +182,8 @@ impl Projects {
             for (name, link) in &links {
                 load::pin(link, &pins.join(name))?;
             }
-            maps.groups.put(&cgroup, &[1])
+            // Zero means no display or incoming descriptors.
+            maps.groups.put(&cgroup, &[0])
         };
         if let Err(error) = install() {
             // No group was admitted. Undo only this attempt's pins.
@@ -182,6 +199,48 @@ impl Projects {
             maps,
             held: HashMap::new(),
         })
+    }
+
+    /// Only before launch with a verified Display, whose supervised Wayland
+    /// stream is the child's sole route for incoming descriptors. Supply the
+    /// compositor's pidfd, even when a session manager owns the listener.
+    pub fn display(&mut self, group: u64, compositor: BorrowedFd<'_>) -> io::Result<()> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        use rustix::fs::{MemfdFlags, memfd_create};
+        if group != self.group || self.maps.groups.get(&group)? != [0] {
+            return Err(denied());
+        }
+        let peer = || {
+            let mut exit = [PollFd::from_borrowed_fd(compositor, PollFlags::IN)];
+            if poll(&mut exit, Some(&Timespec::default()))? != 0 {
+                return Err(denied());
+            }
+            let info = fs::read_to_string(format!("/proc/self/fdinfo/{}", compositor.as_raw_fd()))?;
+            info.lines()
+                .find_map(|s| s.strip_prefix("Pid:"))
+                .and_then(|s| s.trim().parse().ok())
+                .filter(|&pid| pid > 0)
+                .ok_or_else(denied)
+        };
+        // Both are private kernel mounts. A tmpfs file or named FIFO on
+        // another mount cannot substitute for either, even after unlink.
+        let memory = memfd_create("reference", MemfdFlags::CLOEXEC)?;
+        let (pipe, _) = rustix::pipe::pipe()?;
+        let shmem = self.maps.object(memory.as_fd())?[1];
+        let pipefs = self.maps.object(pipe.as_fd())?[1];
+        let pid = peer()?;
+        self.maps.inspect([1, shmem], || {
+            // SAFETY: No pointers. The result can be zero in the init process
+            // group, and only the hook matters here.
+            if unsafe { libc::getpgid(pid) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        })?;
+        if peer()? != pid {
+            return Err(denied());
+        }
+        self.maps.groups.put(&group, &[pipefs])
     }
 
     /// The loader and shared libraries live here. A directory rule never

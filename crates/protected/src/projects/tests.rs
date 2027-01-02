@@ -93,7 +93,8 @@ fn all_project_checks_assemble_and_guard_both_rename_paths() {
                 "file_post_open" => assert!(uses(&maps.answers) > 0 && uses(&maps.once) > 0),
                 "file_free_security" => assert_eq!(uses(&maps.once), 1),
                 "inode_free_security" => assert_eq!(uses(&maps.rules), 1),
-                "inode_getattr" => assert_eq!(uses(&maps.inspect), 1),
+                "inode_getattr" | "task_getpgid" => assert_eq!(uses(&maps.inspect), 1),
+                "cred_free" => assert_eq!(uses(&maps.compositor), 1),
                 _ => assert_eq!(uses(&maps.groups), 1),
             }
             names.push(name);
@@ -123,6 +124,7 @@ fn example_maps() -> Maps {
     Maps {
         groups: Table::example(),
         inspect: Table::example(),
+        compositor: Table::example(),
         rules: Table::example(),
         pending: Table::example(),
         answers: Table::example(),
@@ -214,6 +216,11 @@ impl Machine {
                         }
                         14 => (55 << 32) | 27,
                         80 => 123,
+                        113 => {
+                            assert_eq!(r[2], 4);
+                            self.words.insert(r[1], self.read(r[3]) & 0xffff_ffff);
+                            0
+                        }
                         125 => {
                             self.time += 1;
                             self.time
@@ -260,7 +267,7 @@ fn actual_programs_refuse_crossing_boundaries_and_unanswered_opens() {
     machine.node(note, work, libc::S_IFREG, 1);
     machine.node(private, other, libc::S_IFREG, 1);
     machine.node(question, ask, libc::S_IFREG, 1);
-    machine.put(table(&maps.groups), 123, &[1]);
+    machine.put(table(&maps.groups), 123, &[0]);
     for (folder, rule) in [(work, READ | CHANGE), (ask, ASK), (read, READ)] {
         machine.put(table(&maps.rules), folder + 32, &[rule as u64]);
     }
@@ -319,4 +326,85 @@ fn actual_programs_refuse_crossing_boundaries_and_unanswered_opens() {
     assert!(run(&mut machine, "file_permission", &[file, 4]));
     assert!(run(&mut machine, "file_free_security", &[file]));
     assert!(!run(&mut machine, "file_permission", &[file, 4]));
+}
+
+#[test]
+fn only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive() {
+    let mut machine = Machine::default();
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let run =
+        |machine: &mut Machine, hook: &str, args: &[u64]| machine.run(&maps, &programs[hook], args);
+    let table = |map: &Table| map.number() as u64;
+    let (file, node, peer, cred, shmem, pipefs, vma) =
+        (0x1000, 0x1100, 0x1200, 0x1300, 0x1400, 0x1500, 0x1600);
+    machine.node(node, node, libc::S_IFREG, 0);
+    let inode = node + 32;
+    machine.words.extend([
+        (file, inode),
+        (file + 8, node),
+        (file + 16, 3),
+        (file + 32, cred),
+        (peer, cred),
+        (inode + 16, shmem),
+        (inode - 8, 15),
+        (vma, file),
+    ]);
+    machine.put(table(&maps.groups), 123, &[0]);
+    machine.put(table(&maps.inspect), (55 << 32) | 27, &[1, shmem]);
+    assert!(!run(&mut machine, "task_getpgid", &[peer, 1]));
+    assert!(run(&mut machine, "task_getpgid", &[peer]));
+    assert!(!run(&mut machine, "file_receive", &[file]));
+    machine.put(table(&maps.groups), 123, &[pipefs]);
+    for (at, wrong) in [
+        (file + 32, cred + 1),
+        (file + 16, 1),
+        (inode + 16, shmem + 1),
+        (inode + 8, 1),
+        (inode, libc::S_IFCHR as u64),
+        (inode, libc::S_IFSOCK as u64),
+        (inode - 8, 14),
+        (inode - 8, 13),
+        (inode - 8, 11),
+        (inode - 8, 7),
+    ] {
+        let before = machine.words.insert(at, wrong).unwrap();
+        assert!(!run(&mut machine, "file_receive", &[file]));
+        machine.words.insert(at, before);
+    }
+    assert!(!run(&mut machine, "file_receive", &[file, 1]));
+    assert!(!run(&mut machine, "file_permission", &[file, 4]));
+    assert!(run(&mut machine, "file_receive", &[file]));
+    assert!(run(&mut machine, "file_permission", &[file, 4]));
+    assert!(!run(&mut machine, "file_permission", &[file, 4, 1]));
+    assert!(!run(&mut machine, "file_permission", &[file, 2]));
+    assert!(!run(&mut machine, "file_truncate", &[file]));
+    assert!(run(&mut machine, "mmap_file", &[file, 1, 1, 2]));
+    for (prot, flags) in [(1, 1), (3, 2), (5, 2)] {
+        assert!(!run(&mut machine, "mmap_file", &[file, prot, prot, flags]));
+    }
+    assert!(!run(&mut machine, "file_mprotect", &[vma, 3, 3]));
+    assert!(!run(&mut machine, "file_mprotect", &[vma, 5, 5]));
+    assert!(run(&mut machine, "file_free_security", &[file]));
+    assert!(!run(&mut machine, "file_permission", &[file, 4]));
+    assert!(run(&mut machine, "cred_free", &[cred]));
+    assert!(!run(&mut machine, "file_receive", &[file]));
+
+    machine.words.insert(inode, libc::S_IFIFO as u64);
+    machine.words.insert(file + 16, 2);
+    assert!(!run(&mut machine, "file_receive", &[file]));
+    assert!(!run(&mut machine, "file_permission", &[file, 2]));
+    machine.words.insert(inode + 16, pipefs);
+    assert!(run(&mut machine, "file_receive", &[file]));
+    assert!(run(&mut machine, "file_permission", &[file, 2]));
+    assert!(!run(&mut machine, "file_permission", &[file, 4]));
+    machine.words.insert(file + 16, 1);
+    assert!(!run(&mut machine, "file_receive", &[file]));
+    assert!(run(&mut machine, "file_permission", &[file, 4]));
+    machine.put(table(&maps.groups), 123, &[0]);
+    assert!(!run(&mut machine, "file_permission", &[file, 4]));
+    machine.words.insert(file + 16, 2);
+    assert!(!run(&mut machine, "file_receive", &[file]));
 }

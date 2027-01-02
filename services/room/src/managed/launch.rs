@@ -159,6 +159,10 @@ impl Broker {
                     profile.machine,
                 )?;
             }
+            if let Some(display) = &live.display {
+                let [_, compositor] = display.processes();
+                projects.display(live.who.group, compositor)?;
+            }
         }
         let (exit, line) = launch::start(
             &self.group,

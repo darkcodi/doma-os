@@ -11,12 +11,17 @@ use std::io;
 #[derive(Clone, Copy, PartialEq)]
 enum Check {
     Inspect,
+    InspectPeer,
     Execute,
     ForgetInode,
     ForgetFile,
+    ForgetPeer,
     Open,
     After,
     Use,
+    Map,
+    Protect,
+    Receive,
     ChangeFile,
     Attributes,
     ChangeNames(&'static [i16]),
@@ -30,12 +35,16 @@ use Check::*;
 const HOOKS: &[(&str, i16, Check)] = &[
     ("inode_free_security", 1, ForgetInode),
     ("file_free_security", 1, ForgetFile),
+    ("cred_free", 1, ForgetPeer),
     ("inode_getattr", 1, Inspect),
+    ("task_getpgid", 1, InspectPeer),
     ("bprm_check_security", 1, Execute),
     ("file_open", 1, Open),
     ("file_post_open", 2, After),
     ("file_permission", 2, Use),
-    ("mmap_file", 4, Use),
+    ("file_receive", 1, Receive),
+    ("mmap_file", 4, Map),
+    ("file_mprotect", 3, Protect),
     ("file_truncate", 1, ChangeFile),
     ("inode_create", 3, ChangeNames(&[1])),
     ("inode_mkdir", 3, ChangeNames(&[1])),
@@ -44,7 +53,7 @@ const HOOKS: &[(&str, i16, Check)] = &[
     ("inode_rmdir", 2, ChangeNames(&[1])),
     ("inode_rename", 4, ChangeNames(&[1, 3])),
     // In this experiment there is no way to authorise an alias, device,
-    // imported descriptor, ACL change or filesystem-specific command.
+    // ACL change or filesystem-specific command.
     ("inode_link", 3, Refuse),
     ("inode_symlink", 3, Refuse),
     ("inode_mknod", 4, Refuse),
@@ -52,7 +61,6 @@ const HOOKS: &[(&str, i16, Check)] = &[
     ("inode_removexattr", 3, Refuse),
     ("inode_set_acl", 4, Refuse),
     ("inode_remove_acl", 3, Refuse),
-    ("file_receive", 1, Refuse),
     ("file_ioctl", 3, Refuse),
     ("file_ioctl_compat", 3, Refuse),
 ];
@@ -89,40 +97,67 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
     let parent = t.field("dentry", "d_parent")?;
     let dentry = t.field("path", "dentry")?;
     let file_name = t.field("file", "f_path")? + dentry;
-    if matches!(check, ForgetInode | ForgetFile) {
+    if matches!(check, ForgetInode | ForgetFile | ForgetPeer) {
         c.load(1, 1, 0).store(10, -8, 1);
-        forget(
-            &mut c,
-            if check == ForgetInode {
-                &m.rules
-            } else {
-                &m.once
-            },
-            -8,
-        );
+        let map = match check {
+            ForgetInode => &m.rules,
+            ForgetFile => &m.once,
+            _ => &m.compositor,
+        };
+        forget(&mut c, map, -8);
         c.end(0);
         return c.bytes();
     }
     c.copy(6, 1)
         .load(2, 6, args * 8)
         .jump_if(2, If::Not, 0, "deny");
-    if check == Inspect {
-        // The trusted broker arms this hook around fstat of an already held
-        // descriptor. It never opens the name again to identify the inode.
+    if matches!(check, Inspect | InspectPeer) {
         c.call(Call::ThreadAndProcess)
             .store(10, -24, 0)
             .look_up(&m.inspect, -24)
             .jump_if(0, If::Equal, 0, "allow")
-            .load(1, 6, 0)
-            .load(1, 1, dentry)
-            .load(1, 1, inode)
-            .store(0, 0, 1);
+            .load(2, 0, 0)
+            .load(1, 6, 0);
+        if check == Inspect {
+            // fstat of a held object, without another name lookup.
+            c.jump_if(2, If::Not, 0, "allow")
+                .load(1, 1, dentry)
+                .load(1, 1, inode)
+                .store(0, 0, 1)
+                .load(2, 1, t.field("inode", "i_sb")?)
+                .store(0, 8, 2);
+        } else {
+            // getpgid of the verified compositor. Record the actual credential
+            // object while it is live, never a PID or UID. cred_free removes it.
+            c.jump_if(2, If::Not, 1, "allow")
+                .load(1, 1, t.field("task_struct", "cred")?)
+                .jump_if(1, If::Equal, 0, "deny")
+                .store(0, 0, 1)
+                .store(10, -8, 1)
+                .load(2, 0, 8)
+                .store(10, -16, 2);
+            update(&mut c, &m.compositor, -8, -16);
+        }
     } else {
         c.call(Call::CurrentCgroup)
             .store(10, -16, 0)
             .look_up(&m.groups, -16)
             .jump_if(0, If::Equal, 0, "allow");
         match check {
+            Receive => receive(&mut c, t, m)?,
+            Protect => {
+                // An imported keymap cannot acquire write or execute after mmap.
+                c.load(1, 6, 0)
+                    .load(1, 1, t.field("vm_area_struct", "vm_file")?)
+                    .jump_if(1, If::Equal, 0, "allow")
+                    .store(10, -32, 1)
+                    .look_up(&m.once, -32)
+                    .jump_if(0, If::Equal, 0, "allow")
+                    .load(1, 0, 0)
+                    .jump_if(1, If::Not, 0, "allow")
+                    .load(1, 6, 16)
+                    .jump_if(1, If::Has, libc::PROT_WRITE | libc::PROT_EXEC, "deny");
+            }
             Execute => {
                 // Never walk parents here. Project access and loading a
                 // library are independent of executing an installed tool.
@@ -166,15 +201,10 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                         .here(&format!("next{arg}"));
                 }
             }
-            Open | After | Use | ChangeFile => {
+            Open | After | Use | Map | ChangeFile => {
                 c.load(9, 6, 0);
-                if check == Use {
-                    // mmap with no backing file. An approved one-time open is
-                    // valid for reads and mappings of that exact file description.
-                    c.jump_if(9, If::Equal, 0, "allow")
-                        .store(10, -32, 9)
-                        .look_up(&m.once, -32)
-                        .jump_if(0, If::Not, 0, "allow");
+                if matches!(check, Use | Map) {
+                    use_file(&mut c, t, m, check)?;
                 }
                 c.set(8, CHANGE);
                 if check != ChangeFile {
@@ -232,6 +262,101 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
     }
     c.here("allow").end(0).here("deny").end(-libc::EACCES);
     c.bytes()
+}
+
+// R8 is the kernel's anonymous pipe filesystem, or zero without a display.
+// Neither a FIFO on another filesystem nor a device is such a pipe.
+fn pipe(c: &mut Code, t: &Types, other: &str) -> io::Result<()> {
+    c.load(1, 9, t.field("file", "f_inode")?)
+        .load(2, 1, t.field("inode", "i_sb")?)
+        .jump_if_both(2, If::Not, 8, other)
+        .load_quarter(2, 1, t.field("inode", "i_mode")?)
+        .and(2, libc::S_IFMT as i32)
+        .jump_if(2, If::Not, libc::S_IFIFO as i32, "deny")
+        .load_half(2, 9, t.field("file", "f_mode")?)
+        .and(2, 3);
+    Ok(())
+}
+
+fn receive(c: &mut Code, t: &Types, m: &Maps) -> io::Result<()> {
+    c.load(8, 0, 0)
+        .jump_if(8, If::Equal, 0, "deny")
+        .load(9, 6, 0);
+    pipe(c, t, "keymap")?;
+    // A clipboard source receives only the writer. A paste destination
+    // supplies its own pipe and never needs an incoming read end.
+    c.jump_if(2, If::Equal, 2, "allow")
+        .jump("deny")
+        .here("keymap")
+        .load(1, 9, t.field("file", "f_cred")?)
+        .store(10, -8, 1)
+        .look_up(&m.compositor, -8)
+        .jump_if(0, If::Equal, 0, "deny")
+        .load(7, 0, 0)
+        .load(3, 9, t.field("file", "f_inode")?)
+        .load(2, 3, t.field("inode", "i_sb")?)
+        .jump_if_both(2, If::Not, 7, "deny")
+        .load_quarter(2, 3, t.field("inode", "i_mode")?)
+        .and(2, libc::S_IFMT as i32)
+        .jump_if(2, If::Not, libc::S_IFREG as i32, "deny")
+        .load_half(2, 3, t.field("inode", "i_nlink")?)
+        .jump_if(2, If::Not, 0, "deny")
+        .load_half(2, 9, t.field("file", "f_mode")?)
+        .and(2, 3)
+        .jump_if(2, If::Not, 3, "deny");
+    // Only after establishing shmem provenance can we follow the embedded
+    // inode back to its seals. All four seals are irreversible.
+    let offset =
+        t.field("shmem_inode_info", "seals")? - t.field("shmem_inode_info", "vfs_inode")?;
+    let seals = libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
+    c.plus(3, offset.into())
+        .copy(1, 10)
+        .plus(1, -48)
+        .set(2, 4)
+        .call(Call::ReadMemory)
+        .jump_if(0, If::Not, 0, "deny")
+        .load_half(1, 10, -48)
+        .and(1, seals)
+        .jump_if(1, If::Not, seals, "deny")
+        .store(10, -32, 9)
+        .set(1, 0)
+        .store(10, -48, 1);
+    // Zero identifies a received keymap. An approved open has a nonzero TID.
+    update(c, &m.once, -32, -48);
+    Ok(())
+}
+
+fn use_file(c: &mut Code, t: &Types, m: &Maps, check: Check) -> io::Result<()> {
+    c.jump_if(9, If::Equal, 0, "allow");
+    if check == Use {
+        c.load(8, 0, 0).jump_if(8, If::Equal, 0, "opening");
+        pipe(c, t, "opening")?;
+        c.load(1, 6, 8)
+            .jump_if(2, If::Equal, 2, "writer")
+            .jump_if(2, If::Not, 1, "deny")
+            .jump_if(1, If::Equal, libc::R_OK, "allow")
+            .jump("deny")
+            .here("writer")
+            .jump_if(1, If::Equal, libc::W_OK, "allow")
+            .jump("deny")
+            .here("opening");
+    }
+    c.store(10, -32, 9)
+        .look_up(&m.once, -32)
+        .jump_if(0, If::Equal, 0, "ordinary")
+        .load(1, 0, 0)
+        .jump_if(1, If::Not, 0, "allow");
+    if check == Use {
+        c.load(1, 6, 8).jump_if(1, If::Not, libc::R_OK, "deny");
+    } else {
+        c.load(1, 6, 16)
+            .jump_if(1, If::Not, libc::PROT_READ, "deny")
+            .load(1, 6, 24)
+            .and(1, libc::MAP_TYPE)
+            .jump_if(1, If::Not, libc::MAP_PRIVATE, "deny");
+    }
+    c.jump("allow").here("ordinary");
+    Ok(())
 }
 
 /// A device node is never an ordinary file. Refuse regular files with aliases
