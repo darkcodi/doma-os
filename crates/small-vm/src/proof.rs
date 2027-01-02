@@ -27,6 +27,8 @@ enum Check {
     Files,
     /// Two clients sharing the network and a DNS cache, and then a revocation
     Network { nft: PathBuf },
+    /// A protected launch, project selection and network revocation by the permission service
+    Managed { nft: PathBuf },
 }
 
 impl Proof {
@@ -62,9 +64,14 @@ impl Proof {
             Check::Files => "project_files",
             Check::Network { nft } => {
                 shared.copy(nft, "nft")?;
-                shared.write("etc/resolv.conf", "")?;
-                shared.write("etc/nsswitch.conf", "")?;
                 "shared_net"
+            }
+            Check::Managed { nft } => {
+                shared.copy(nft, "nft")?;
+                shared.write("etc/machine-id", "0123456789abcdef0123456789abcdef\n")?;
+                shared.write("etc/passwd", "root:x:0:0:root:/root:/bin/sh\n")?;
+                shared.write("etc/group", "root:x:0:\n")?;
+                "managed"
             }
         };
         shared.copy(self.examples.join(program), program)?;

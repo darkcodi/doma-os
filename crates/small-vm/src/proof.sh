@@ -41,10 +41,11 @@ case "$proof" in
     mount -t bpf none /sys/fs/bpf
     ./project_files
     ;;
-  shared_net)
+  shared_net|managed)
+    if [ "$proof" = managed ]; then mount -t bpf none /sys/fs/bpf; fi
     modprobe -a veth nfnetlink_queue nft_queue tcp_diag udp_diag
     install /work/nft nft
-    PATH="$PWD:$PATH" ./shared_net --isolated
+    PATH="$PWD:$PATH" "./$proof" --isolated
     ;;
   *) exit 1 ;;
 esac
