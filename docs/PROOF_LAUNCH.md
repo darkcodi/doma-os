@@ -9,7 +9,7 @@ No installed session starts this launcher.
 
 ## What the launcher trusts
 
-The trusted side supplies the app ID, an installed ELF file and its expected
+In the disposable guest the trusted side supplies the app ID, an ELF and its expected
 SHA-256 together. The [launcher](../crates/launch-proof/src/launch.rs)
 checks the path and the open file, then uses that descriptor for both the
 kernel grant and `execveat`. The test runner supplies the digest from the
@@ -31,6 +31,41 @@ the syscall filter and creates the child directly in the protected group.
 The child drops root, supplementary groups, the launcher's environment
 and all unrelated descriptors. It enters the real home supplied by the
 fixture and receives its path in `HOME`. Its children inherit these limits.
+
+## An installed app from Nix
+
+The managed [broker](../services/room/src/managed/launch.rs) can now ask
+the guard for an app by its exact desktop ID, such as `galculator`.
+`Broker::installed` connects to the fixed system bus and checks that the
+guard’s unique connection belongs to root. Only root can ask. The
+request contains no package, path, hash or command to execute.
+
+The [guard](../services/guard/src/files/store/installed.rs) reads the two
+links in the current app set without following them. The desktop entry
+must have that same ID in the package, and its main `Exec` must name the
+executable that the set links from `bin`. Both must be regular files of
+the **same output**. The guard applies its existing [proof of where an
+output came from](PROTECTED_FILES.md#which-program-it-is). The owner's
+list of apps and the names in the store cannot prove that by themselves.
+
+This first case covers ordinary opens of a direct ELF, with at most one
+file or URL placeholder. A script, a recognized Nix wrapper, a second
+possible desktop ID, a terminal command or an unsupported entry keeps its
+room. The guard hashes the open image and checks that the output and the
+current set still match. The broker checks the returned ID, opens the
+protected store file, verifies its digest and keeps that descriptor for
+the kernel grant and execution. An absent or older guard cannot supply
+the proof.
+
+This checks identity only. No installed session calls the broker, and no
+answer about an app's files, XDG support or first launch follows from the
+package. The named guard tests use a disposable store. The separate
+`files::store::tests::installed_desktop_in_a_read_only_store` check takes
+an immutable set, desktop ID and expected program in `DOMA_PROOF_SET`,
+`DOMA_PROOF_APP` and `DOMA_PROOF_PROGRAM`. It asks Nix offline about that
+one output, checks the desktop entry, and pins the program without
+executing it. It substitutes the selected set for the active profile
+and does not call the installed system service.
 
 ## An Electron app from a signed Debian repository
 

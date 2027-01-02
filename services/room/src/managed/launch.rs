@@ -76,7 +76,55 @@ fn fresh(home: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The caller can choose an ID only. Pin the system guard's unique
+/// connection and use that one connection for the complete answer.
+async fn installed_image(app: &str) -> Result<Verified> {
+    let bus = zbus::connection::Builder::address("unix:path=/run/dbus/system_bus_socket")
+        .build()
+        .await?;
+    let daemon = zbus::fdo::DBusProxy::new(&bus).await?;
+    let owner = daemon
+        .get_name_owner(doma_bus::GUARD.bus.try_into()?)
+        .await?;
+    ensure!(
+        daemon
+            .get_connection_unix_user(owner.inner().to_owned().into())
+            .await?
+            == 0
+    );
+    let guard = doma_bus::GuardFilesProxy::builder(&bus)
+        .destination(owner)
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await?;
+    let (id, path, digest) = guard.installed(app).await?;
+    check_install(app, &id, Path::new(&path))?;
+    Ok(
+        tokio::task::spawn_blocking(move || Verified::open(&id, Path::new(&path), &digest))
+            .await??,
+    )
+}
+
+fn check_install(app: &str, id: &str, path: &Path) -> Result<()> {
+    ensure!(id == app && doma_permissions::Source::of(app) == doma_permissions::Source::Nixpkgs);
+    ensure!(
+        path.parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "bin")
+            && path.ancestors().nth(3) == Some(Path::new("/nix/store"))
+            && doma_guard::files::InStore::of(path).is_some()
+    );
+    Ok(())
+}
+
 impl Broker {
+    /// Before creating the group, pin a verified direct Nix app for an
+    /// ordinary open. Any missing evidence leaves it in its room.
+    pub async fn installed(app: &str) -> Result<Verified> {
+        ensure!(rustix::process::geteuid().is_root() && doma_permissions::is_app(app));
+        tokio::time::timeout(super::LIMIT, installed_image(app)).await?
+    }
+
     /// The dispatcher and supervised guest use only this entry.
     pub async fn launch(
         &self,
@@ -328,6 +376,16 @@ impl Broker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_installed_reply_must_name_the_requested_nix_app_and_direct_image() {
+        let file = Path::new("/nix/store/01234567890123456789012345678901-paint-2.0/bin/paint");
+        assert!(check_install("org.Paint", "org.Paint", file).is_ok());
+        assert!(check_install("org.Paint", "paint", file).is_err());
+        assert!(check_install("download.paint", "download.paint", file).is_err());
+        assert!(check_install("paint", "paint", Path::new("/usr/bin/paint")).is_err());
+        assert!(check_install("paint", "paint", &file.join("bin/paint")).is_err());
+    }
 
     #[test]
     fn an_existing_profile_keeps_its_room() -> Result<()> {

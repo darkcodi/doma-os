@@ -479,3 +479,176 @@ fn nix_says_half_of_it() {
     let proven = store.prove(&BTreeSet::from([other]));
     assert_eq!(proven, Proven::default());
 }
+
+const ENTRY: &str = "[Desktop Entry]\nType=Application\nName=Paint\nExec=paint %U\n";
+
+fn installed_app(from: From) -> (Computer, PathBuf, PathBuf) {
+    let computer = Computer::new();
+    let package = computer.has("paint-2.0", from, &[], &[]);
+    let set = computer.has("doma-apps", From::Built, &[], &[]);
+    let root = computer.folder.path().join("store");
+    let package = root.join(package);
+    let set = root.join(set);
+    for folder in ["bin", "share/applications"] {
+        fs::create_dir_all(package.join(folder)).unwrap();
+        fs::create_dir_all(set.join(folder)).unwrap();
+    }
+    let desktop = "share/applications/org.example.Paint.desktop";
+    fs::write(package.join(desktop), ENTRY).unwrap();
+    let mut image = elf(true);
+    image[4..6].copy_from_slice(&[2, 1]);
+    fs::write(package.join("bin/paint"), image).unwrap();
+    for (file, mode) in [(desktop, 0o444), ("bin/paint", 0o555)] {
+        fs::set_permissions(package.join(file), fs::Permissions::from_mode(mode)).unwrap();
+        symlink(package.join(file), set.join(file)).unwrap();
+    }
+    computer.nix.0.lock().unwrap().own_apps = Some(set.clone());
+    (computer, package, set)
+}
+
+#[test]
+fn only_the_installed_desktop_and_its_own_program_count() {
+    let (computer, package, set) = installed_app(From::Cache);
+    let store = computer.store();
+    let app = "org.example.Paint";
+    let program = package.join("bin/paint");
+    let (id, path, hash) = store.installed(app).unwrap();
+    assert_eq!(id, app);
+    assert_eq!(Path::new(&path), program);
+    assert_eq!(
+        hash,
+        doma_launch_proof::launch::digest(fs::File::open(&program).unwrap()).unwrap()
+    );
+    for other in [
+        "paint",
+        "org.example.paint",
+        "org.example.Paint.desktop",
+        "../org.example.Paint",
+        "download.paint",
+        "flathub.paint",
+    ] {
+        assert!(store.installed(other).is_none(), "{other}");
+    }
+    let other = computer.has("paint-1.0", From::Cache, &["bin/paint"], &[]);
+    let old = store.folder.join(other);
+    fs::remove_file(set.join("bin/paint")).unwrap();
+    symlink(old.join("bin/paint"), set.join("bin/paint")).unwrap();
+    assert!(store.installed(app).is_none());
+    let alias = "share/applications/alias.desktop";
+    symlink(
+        package.join("share/applications/org.example.Paint.desktop"),
+        set.join(alias),
+    )
+    .unwrap();
+    assert!(store.installed("alias").is_none());
+}
+
+#[test]
+fn an_app_set_cannot_prove_a_package_or_select_another_command() {
+    let app = "org.example.Paint";
+    for from in [From::Built, From::Added] {
+        let (computer, package, _) = installed_app(from);
+        let name = package.file_name().unwrap().to_str().unwrap().to_owned();
+        computer
+            .nix
+            .0
+            .lock()
+            .unwrap()
+            .apps
+            .push(("paint".into(), vec![name]));
+        assert!(computer.store().installed(app).is_none());
+    }
+    let (computer, package, _) = installed_app(From::Cache);
+    let store = computer.store();
+    computer.nix.0.lock().unwrap().is_silent = true;
+    assert!(store.installed(app).is_none());
+    computer.nix.0.lock().unwrap().is_silent = false;
+    let desktop = package.join("share/applications/org.example.Paint.desktop");
+    for exec in [
+        "sh -c paint",
+        "paint --install",
+        "paint %U %f",
+        "paint\nExec=paint",
+        "paint\n[Desktop Entry]\nExec=paint",
+        "paint\nHidden=true",
+        "paint\nTerminal=true",
+        "paint\nTryExec=other",
+        "paint\nPath=/tmp",
+        "paint\nX-Doma-Exec=paint",
+        "paint\nDBusActivatable=true",
+        "../bin/paint",
+        "/usr/bin/paint",
+    ] {
+        fs::remove_file(&desktop).unwrap();
+        fs::write(&desktop, ENTRY.replace("paint %U", exec)).unwrap();
+        fs::set_permissions(&desktop, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(store.installed(app).is_none(), "{exec}");
+    }
+    fs::remove_file(&desktop).unwrap();
+    fs::write(
+        &desktop,
+        ENTRY.replace("paint %U", package.join("bin/paint").to_str().unwrap()),
+    )
+    .unwrap();
+    fs::set_permissions(&desktop, fs::Permissions::from_mode(0o444)).unwrap();
+    assert!(store.installed(app).is_some());
+}
+
+#[test]
+fn a_managed_desktop_refuses_wrappers_aliases_and_libraries() {
+    let (computer, package, set) = installed_app(From::Cache);
+    let store = computer.store();
+    let app = "org.example.Paint";
+    let program = package.join("bin/paint");
+    let mut wrapper = fs::read(&program).unwrap();
+    wrapper.extend_from_slice(b"makeCWrapper '/other-program'");
+    let mut library = elf(false);
+    library[4..6].copy_from_slice(&[2, 1]);
+    for image in [wrapper, b"#!/bin/sh\n".to_vec(), library] {
+        fs::remove_file(&program).unwrap();
+        fs::write(&program, image).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o555)).unwrap();
+        assert!(store.installed(app).is_none());
+    }
+    fs::remove_file(&program).unwrap();
+    symlink("/dev/null", &program).unwrap();
+    assert!(store.installed(app).is_none());
+    fs::rename(set.join("bin"), set.join("elsewhere")).unwrap();
+    symlink("elsewhere", set.join("bin")).unwrap();
+    assert!(store.installed(app).is_none());
+}
+
+/// The test selects an immutable set in place of the owner's current one.
+/// Ask Nix offline about just the expected output. Never start the app.
+#[test]
+#[ignore = "needs a Nix store with a cached direct ELF and its app set"]
+fn installed_desktop_in_a_read_only_store() {
+    use super::super::nix::{Real, name};
+    let set = PathBuf::from(std::env::var_os("DOMA_PROOF_SET").unwrap());
+    let app = std::env::var("DOMA_PROOF_APP").unwrap();
+    let program = PathBuf::from(std::env::var_os("DOMA_PROOF_PROGRAM").unwrap());
+    let output = name(&program).unwrap();
+    let nix = Real {
+        owner: String::new(),
+    };
+    let info = nix.info(std::slice::from_ref(&output), false).unwrap();
+    assert!(info[&output].is_from_a_cache());
+    let made = Made::default();
+    {
+        let mut world = made.0.lock().unwrap();
+        world.info = info;
+        world.own_apps = Some(set);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(
+        "/nix/store".into(),
+        dir.path().join("proof"),
+        Box::new(made),
+    );
+    let (id, path, digest) = store.installed(&app).unwrap();
+    assert_eq!(Path::new(&path), program);
+    let image = doma_launch_proof::launch::Verified::open(&id, &program, &digest).unwrap();
+    assert!(image.for_app(&app).is_ok());
+    assert!(image.for_app("another.app").is_err());
+    assert!(doma_launch_proof::launch::Verified::open(&id, &program, &"0".repeat(64)).is_err());
+}

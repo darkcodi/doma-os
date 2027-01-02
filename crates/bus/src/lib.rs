@@ -650,6 +650,9 @@ pub trait Guard {
     default_path = "/os/doma/Guard"
 )]
 pub trait GuardFiles {
+    /// Root only. Verified desktop ID, direct Nix executable and SHA-256. Never starts a program.
+    #[zbus(no_autostart)]
+    fn installed(&self, app: &str) -> zbus::Result<(String, String, String)>;
     /// Returns `State`: the list, and whether it is on. Only for the owner, like everything here.
     #[zbus(no_autostart)]
     fn state(&self) -> zbus::Result<String>;

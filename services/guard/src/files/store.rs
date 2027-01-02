@@ -4,6 +4,8 @@
 //! cache that root trusts, if it is in a system that root has installed, or if the running system works out that the app is there. Everything
 //! that a real folder needs is real as well. A folder in the store never changes, so this is written down.
 
+mod installed;
+
 use super::nix::{Info, Nix};
 use super::places::FileId;
 use doma_guard::files::{InStore, Program};
@@ -620,8 +622,12 @@ fn is_started(file: &Path) -> bool {
     let Some(start) = beginning(file) else {
         return false;
     };
+    executable(&start)
+}
+
+fn executable(start: &[u8]) -> bool {
     let number = |at: usize, long: usize| {
-        let bytes = start.get(at..at + long)?;
+        let bytes = start.get(at..at.checked_add(long)?)?;
         Some(
             bytes
                 .iter()
@@ -638,7 +644,9 @@ fn is_started(file: &Path) -> bool {
     const FIXED: usize = 2;
     const NAMES_ITS_LOADER: usize = 3;
     sort == FIXED
-        || (0..many.min(64)).any(|line| number(table + line * long, 4) == Some(NAMES_ITS_LOADER))
+        || (0..many.min(64)).any(|line| {
+            table.checked_add(line * long).and_then(|at| number(at, 4)) == Some(NAMES_ITS_LOADER)
+        })
 }
 
 #[cfg(test)]

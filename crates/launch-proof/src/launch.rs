@@ -66,6 +66,14 @@ fn image(path: &Path) -> io::Result<File> {
         return Err(refused());
     }
     let file = File::open(path)?;
+    let opened = file.metadata()?;
+    if opened.dev() != info.dev()
+        || opened.ino() != info.ino()
+        || opened.mode() != info.mode()
+        || opened.uid() != 0
+    {
+        return Err(refused());
+    }
     let mut magic = [0; 6];
     file.read_exact_at(&mut magic, 0)?;
     if &magic != b"\x7fELF\x02\x01" {

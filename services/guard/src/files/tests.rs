@@ -1221,3 +1221,53 @@ async fn nix_doesnt_answer() {
     until("it is protected", || tried.programs(".ssh").len() == 3).await;
     assert_eq!(tried.files.state().trouble, "");
 }
+
+#[path = "../../../../crates/fakes/tests/common/ends.rs"]
+mod ends;
+
+#[tokio::test]
+async fn the_owner_cannot_request_a_managed_image_on_the_bus() {
+    let tried = Tried::new(&[".ssh"]).await;
+    let root = tried.computer.folder.path();
+    let config = root.join("private.conf");
+    fs::write(
+        &config,
+        format!(
+            r#"<busconfig><type>session</type><listen>unix:path={}/bus</listen>
+        <auth>EXTERNAL</auth><policy context="default">
+        <allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/>
+        </policy></busconfig>"#,
+            root.display()
+        ),
+    )
+    .unwrap();
+    let bus = ends::Bus::start(&config, |_| {});
+    let uid = rustix::process::getuid().as_raw();
+    let interface = bus::Interface {
+        files: tried.files.clone(),
+        owner: crate::people::Person {
+            name: "sam".into(),
+            user: uid,
+            group: 0,
+            home: tried.home(""),
+        },
+        believes_all: true,
+    };
+    let connect = || zbus::connection::Builder::address(bus.address.as_str());
+    let _service = connect()
+        .serve_at(doma_bus::GUARD.path, interface)
+        .name(doma_bus::GUARD.bus)
+        .build()
+        .await
+        .unwrap();
+    let client = connect().build().await.unwrap();
+    let guard = doma_bus::GuardFilesProxy::new(&client).await.unwrap();
+    assert!(guard.state().await.is_ok());
+    let answer = guard.installed("org.example.Paint").await.unwrap_err();
+    let answer = doma_bus::Error::from(answer);
+    if uid == 0 {
+        assert!(matches!(answer, doma_bus::Error::Refused(_)));
+    } else {
+        assert!(matches!(answer, doma_bus::Error::Denied(_)));
+    }
+}

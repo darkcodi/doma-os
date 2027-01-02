@@ -55,13 +55,19 @@ fn path(text: &str) -> Result<PathBuf, Error> {
 }
 
 impl Interface {
-    /// Only the owner and root may call anything here.
-    async fn is_owner(&self, bus: &zbus::Connection, header: &Header<'_>) -> Result<(), Error> {
+    async fn user(bus: &zbus::Connection, header: &Header<'_>) -> Result<u32, Error> {
         let unknown = || Error::Denied("The bus doesn't say who asks.".into());
         let sender = header.sender().ok_or_else(unknown)?.to_owned();
         let known = zbus::fdo::DBusProxy::new(bus).await?;
-        let user = known.get_connection_unix_user(BusName::from(sender)).await;
-        match user.map_err(|_| unknown())? {
+        known
+            .get_connection_unix_user(BusName::from(sender))
+            .await
+            .map_err(|_| unknown())
+    }
+
+    /// Only the owner and root may call anything here.
+    async fn is_owner(&self, bus: &zbus::Connection, header: &Header<'_>) -> Result<(), Error> {
+        match Self::user(bus, header).await? {
             0 => Ok(()),
             user if user == self.owner.user => Ok(()),
             _ => Err(Error::Denied(
@@ -165,6 +171,20 @@ impl Files {
 
 #[zbus::interface(name = "os.doma.GuardFiles1")]
 impl Interface {
+    async fn installed(
+        &self,
+        app: String,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: Header<'_>,
+    ) -> Result<(String, String, String), Error> {
+        if Self::user(bus, &header).await? != 0 {
+            return Err(Error::Denied("Only the launcher may ask.".into()));
+        }
+        self.slowly(move |files| files.store.installed(&app))
+            .await?
+            .ok_or_else(|| Error::Refused("This app still needs its room.".into()))
+    }
+
     async fn state(
         &self,
         #[zbus(connection)] bus: &zbus::Connection,
