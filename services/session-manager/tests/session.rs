@@ -2618,3 +2618,125 @@ async fn shift_print_starts_snipping_on_the_shell_socket() {
         stage.path("run/doma/wayland-direct").to_string_lossy()
     );
 }
+
+/// In place of `doma-question`. It says what it was asked through one pipe, and waits at another one for what it answers.
+fn question(stage: &Stage) {
+    for pipe in ["asked", "answer"] {
+        let made = std::process::Command::new("mkfifo")
+            .arg(stage.path(pipe))
+            .status();
+        assert!(made.unwrap().success());
+    }
+    let root = stage.root.display();
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = opens ] || exit 2\n: > {root}/window\nread -r question\n\
+         echo \"$question\" > {root}/asked\nread -r answer < {root}/answer\necho \"$answer\"\n"
+    );
+    let program = stage.path("store/a/bin/doma-question");
+    std::fs::write(&program, script).unwrap();
+    let may_run = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&program, may_run).unwrap();
+}
+
+/// What the next window asks.
+async fn asked(stage: &Stage) -> serde_json::Value {
+    let pipe = stage.path("asked");
+    let read = tokio::task::spawn_blocking(move || std::fs::read_to_string(pipe).unwrap());
+    let text = tokio::time::timeout(Duration::from_secs(20), read).await;
+    let text = text.unwrap_or_else(|_| panic!("nobody was asked\n{}", stage.log()));
+    serde_json::from_str(&text.unwrap()).unwrap()
+}
+
+/// Waits until a file says this.
+async fn says(stage: &Stage, file: &str, what: &str) {
+    use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+    let (file, what) = (stage.path(file), what.to_owned());
+    let wait = tokio::task::spawn_blocking(move || {
+        let folder = file.parent().unwrap();
+        std::fs::create_dir_all(folder).unwrap();
+        let changes = inotify::init(CreateFlags::CLOEXEC).unwrap();
+        inotify::add_watch(&changes, folder, WatchFlags::MOVED_TO).unwrap();
+        let mut buffer = [std::mem::MaybeUninit::uninit(); 1024];
+        let mut news = inotify::Reader::new(&changes, &mut buffer);
+        while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains(&what)) {
+            assert!(!news.next().unwrap().events().contains(ReadFlags::IGNORED));
+        }
+    });
+    let done = tokio::time::timeout(Duration::from_secs(20), wait).await;
+    done.unwrap_or_else(|_| panic!("the file never said it\n{}", stage.log()))
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_app_asks_before_it_takes_over_what_another_one_opens() {
+    let mut stage = Stage::new().await;
+    stage.build("a", EARLY);
+    question(&stage);
+    let folder = stage.path("share/applications");
+    std::fs::create_dir_all(&folder).unwrap();
+    let app = |name: &str, kinds: &str| {
+        let text = format!(
+            "[Desktop Entry]\nType=Application\nName={name}\nExec=true\nMimeType={kinds}\n"
+        );
+        std::fs::write(folder.join(format!("{name}.desktop")), text).unwrap();
+    };
+    let web = "x-scheme-handler/https";
+    app("Firefox", web);
+    stage.setup(json!({}));
+    stage.sign_in("a").await;
+    let compositor = stage.started("compositor").await;
+    let list = "home/.config/doma-mimeapps.list";
+    says(&stage, list, &format!("\n{web}=Firefox.desktop\n")).await;
+
+    // Somebody installs it, and keeps Firefox.
+    app("ChatGPT", web);
+    let question = json!({"app": "ChatGPT", "icon": "", "more": 0,
+                          "kinds": [{"kind": "Web addresses", "now": "Firefox"}]});
+    assert_eq!(asked(&stage).await, question);
+    std::fs::write(stage.path("answer"), "{\"answer\":\"keep\"}\n").unwrap();
+    says(&stage, "home/.local/state/doma/openers.json", "ChatGPT").await;
+
+    // Then it sets itself, and this time it may.
+    let theirs = format!("[Default Applications]\n{web}=ChatGPT.desktop\n");
+    std::fs::write(stage.path("home/.config/mimeapps.list"), &theirs).unwrap();
+    assert_eq!(asked(&stage).await, question);
+    let text = std::fs::read_to_string(stage.path(list)).unwrap();
+    assert!(
+        text.contains(&format!("\n{web}=Firefox.desktop\n")),
+        "{text}"
+    );
+    assert!(!stage.has_heard(|h| h.what == "apply"));
+    let yes = "{\"answer\":\"use\",\"kinds\":[0],\"quiet\":false}\n";
+    std::fs::write(stage.path("answer"), yes).unwrap();
+    let wrote = stage.wait("profile-service", "apply").await;
+    assert_eq!(
+        wrote.data["changes"],
+        json!([{"do": "set", "key": format!("open-with.{web}"), "value": "ChatGPT", "computers": "all"}])
+    );
+    says(&stage, list, &format!("\n{web}=ChatGPT.desktop")).await;
+    let kept = std::fs::read_to_string(stage.path("home/.config/mimeapps.list")).unwrap();
+    assert_eq!(kept, theirs, "it belongs to others");
+
+    // Nobody can answer behind the lock screen. Until then, the new link opens nothing.
+    let session = stage.session().await;
+    session.lock().await.unwrap();
+    stage.started("lock").await;
+    std::fs::remove_file(stage.path("window")).unwrap();
+    app("Claude", "x-scheme-handler/claude");
+    says(&stage, list, "\nx-scheme-handler/claude=Claude.desktop\n").await;
+    let text = std::fs::read_to_string(stage.path(list)).unwrap();
+    assert!(
+        text.contains("\n[Removed Associations]\nx-scheme-handler/claude="),
+        "{text}"
+    );
+    assert!(!stage.path("window").exists());
+    stage.say(&compositor, json!({"type": "lock", "state": "open"}));
+    let asked = asked(&stage).await;
+    assert_eq!(
+        asked["kinds"],
+        json!([{"kind": "Addresses with claude:", "now": null}])
+    );
+    // The session ends with its window.
+    stage.session().await.leave("sign-out").await.unwrap();
+    assert!(stage.ended().await);
+}

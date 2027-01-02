@@ -277,6 +277,10 @@ pub struct Setup {
     pub sounds: doma_profile::Sounds,
     /// Kinds of files and the ID of the app that opens them.
     pub open_with: BTreeMap<String, String>,
+    /// `security.default-apps`: whether Doma asks before an app takes over a kind of link or file.
+    pub default_apps: bool,
+    /// `software.apps`
+    pub apps: Vec<String>,
     /// The displays of this computer, as the profile service gives them. They aren't part of the setup itself, so `None` says
     /// that nobody has asked for them.
     pub displays: Option<Vec<serde_json::Value>>,
@@ -320,6 +324,8 @@ impl Setup {
             pointing: None,
             sounds: doma_profile::Sounds::default(),
             open_with: BTreeMap::new(),
+            default_apps: true,
+            apps: Vec::new(),
             displays: None,
             projection: None,
         }
@@ -409,6 +415,14 @@ impl Setup {
             open_with: setup
                 .get("open-with")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default(),
+            default_apps: setup
+                .get("security")
+                .and_then(|security| security.get("default-apps")?.as_bool())
+                .unwrap_or(true),
+            apps: setup
+                .get("software")
+                .and_then(|software| serde_json::from_value(software.get("apps")?.clone()).ok())
                 .unwrap_or_default(),
             ..Setup::new(
                 list("shortcut").filter_map(shortcut).collect(),

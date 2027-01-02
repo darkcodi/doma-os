@@ -2,6 +2,8 @@
 //!
 //! The file format is the [Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry-spec/latest/).
 
+use crate::takeover::{App, is_kind};
+use doma_bus::handler::{Kinds, LISTS, List};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
@@ -386,8 +388,8 @@ impl Kind {
 }
 
 /// Prefer the chosen app, then Doma Mail for the Mail key, then a visible app. The calculator is always Doma's own.
-/// `None` if there is no such app.
-pub fn of_kind(kind: Kind, places: &Places) -> Option<String> {
+/// `None` if there is no such app. `profile` is `[open-with]`.
+pub fn of_kind(kind: Kind, places: &Places, profile: &BTreeMap<String, String>) -> Option<String> {
     if kind == Kind::Calculator {
         let is_there = find(CALCULATOR, &[], places).is_ok();
         return is_there.then(|| CALCULATOR.to_owned());
@@ -398,43 +400,70 @@ pub fn of_kind(kind: Kind, places: &Places) -> Option<String> {
         handles.is_some_and(|kind| entry.handles.iter().any(|one| one == kind))
             || category.is_some_and(|name| entry.categories.iter().any(|one| one == name))
     };
-    let folders = places.data.iter().map(|data| data.join("applications"));
-    let lists = places.settings.iter().cloned().chain(folders);
-    let chosen = handles.and_then(|kind| {
-        lists
-            .flat_map(|folder| doma_bus::handler::LISTS.map(|list| folder.join(list)))
-            .filter_map(|list| std::fs::read_to_string(list).ok())
-            .find_map(|text| chosen(&text, kind, &entries))
-    });
+    let said = handles.and_then(|kind| profile.get(kind));
+    let said = said.filter(|app| entries.contains_key(*app)).cloned();
+    // Mail reads an inbox and replies. It cannot handle a mailto link, so Doma's list never names it, and it comes before the app
+    // that Doma only remembers for those.
+    let inbox =
+        || (kind == Kind::Mail && places.program("doma-mail").is_some()).then(|| "mail".to_owned());
+    let (mut listed, mut removed) = (None, Vec::new());
+    for mut list in handles.into_iter().flat_map(|_| lists(places)) {
+        let of = |kinds: &mut Kinds| {
+            handles
+                .and_then(|kind| kinds.remove(kind))
+                .unwrap_or_default()
+        };
+        let mut ids = of(&mut list.chosen).into_iter();
+        listed = ids.find(|id| !removed.contains(id) && entries.contains_key(id));
+        if listed.is_some() {
+            break;
+        }
+        removed.extend(of(&mut list.removed));
+    }
     let shown = || {
         let mut fitting = entries
             .iter()
-            .filter(|(_, entry)| fits(entry) && !entry.no_display);
+            .filter(|(id, entry)| fits(entry) && !entry.no_display && !removed.contains(*id));
         fitting.next().map(|(id, _)| id.clone())
     };
-    chosen
-        .or_else(|| {
-            // Mail reads an inbox and replies. It cannot handle a mailto link.
-            (kind == Kind::Mail && places.program("doma-mail").is_some()).then(|| "mail".into())
-        })
-        .or_else(shown)
+    said.or_else(inbox).or(listed).or_else(shown)
 }
 
-/// The first installed app that a `mimeapps.list` has for this.
-fn chosen(list: &str, kind: &str, entries: &BTreeMap<String, Entry>) -> Option<String> {
-    let lines = list
-        .lines()
-        .map(str::trim)
-        .skip_while(|line| *line != "[Default Applications]")
-        .skip(1)
-        .take_while(|line| !line.starts_with('['));
-    lines
-        .filter_map(|line| line.split_once('='))
-        .filter(|(key, _)| key.trim() == kind)
-        .flat_map(|(_, apps)| apps.split(';'))
-        .map(|app| doma_bus::handler::desktop_id(app.trim()))
-        .find(|app| entries.contains_key(*app))
-        .map(str::to_owned)
+/// What people and programs have chosen, the most important first.
+pub fn lists(places: &Places) -> Vec<List> {
+    let folders = places.data.iter().map(|data| data.join("applications"));
+    let folders = places.settings.iter().cloned().chain(folders);
+    let files = folders.flat_map(|folder| LISTS.map(|list| folder.join(list)));
+    let texts = files.filter_map(|file| std::fs::read_to_string(file).ok());
+    texts.map(|text| List::read(&text)).collect()
+}
+
+/// Every app that is installed, for [`takeover`](crate::takeover).
+pub fn installed(places: &Places) -> BTreeMap<String, App> {
+    let is_own = |file: &Path| {
+        let in_build = |build: &PathBuf| file.starts_with(build);
+        // Only root writes there. Anybody can make a folder somewhere else that looks like a build.
+        let in_system = file.starts_with(&places.system);
+        places.build.as_ref().is_some_and(in_build)
+            || in_system && doma_beside::desktop_file_in_build(file).is_some()
+    };
+    let app = |(id, entry): (String, Entry)| {
+        let kinds = entry.handles.into_iter().filter(|kind| is_kind(kind));
+        let app = App {
+            own: is_own(&entry.path),
+            name: entry.name,
+            icon: entry.icon.unwrap_or_default(),
+            kinds: kinds.collect(),
+            hidden: entry.no_display,
+        };
+        (id, app)
+    };
+    entries(places).into_iter().map(app).collect()
+}
+
+/// The desktop file of an app in `software.apps`, if it has one and is there.
+pub fn id_of(app: &str, places: &Places) -> Option<String> {
+    find(app, &[], places).ok()?.into_iter().next()?.id
 }
 
 /// Every app by the ID of its desktop file, without `.desktop`.
@@ -835,6 +864,14 @@ mod tests {
         format!("[Desktop Entry]\nType=Application\nName=An App\nExec={exec}\n")
     }
 
+    fn remember(installed: &Installed, kind: &str, app: &str) {
+        let list = List {
+            chosen: Kinds::from([(kind.to_owned(), vec![app.to_owned()])]),
+            ..List::default()
+        };
+        crate::openers::write(&installed.places.settings[0], &list).unwrap();
+    }
+
     impl Installed {
         fn command(&self, app: &str, files: &[&str]) -> Vec<String> {
             let files: Vec<_> = files.iter().map(|f| f.to_string()).collect();
@@ -872,7 +909,8 @@ mod tests {
         ];
         let programs = ["firefox", "zen", "tunes"];
         let installed = install(&programs, &files);
-        let of = |kind, places: &Places| of_kind(kind, places);
+        let nothing = BTreeMap::new();
+        let of = |kind, places: &Places| of_kind(kind, places, &nothing);
         assert_eq!(of(Kind::Browser, &installed.places).unwrap(), "firefox");
         assert_eq!(of(Kind::Music, &installed.places).unwrap(), "tunes");
         assert_eq!(of(Kind::Mail, &installed.places), None);
@@ -882,8 +920,7 @@ mod tests {
         let programs = ["firefox", "zen", "tunes", "doma-calculator"];
         let installed = install(&programs, &chosen);
         assert_eq!(of(Kind::Browser, &installed.places).unwrap(), "zen");
-        let own = BTreeMap::from([("x-scheme-handler/https".into(), "firefox".into())]);
-        crate::openers::write(&installed.places.settings[0], &own).unwrap();
+        remember(&installed, doma_bus::handler::WEB, "firefox");
         assert_eq!(of(Kind::Browser, &installed.places).unwrap(), "firefox");
         let calculator = of(Kind::Calculator, &installed.places).unwrap();
         assert_eq!(installed.command(&calculator, &[]), ["doma-calculator"]);
@@ -904,10 +941,9 @@ mod tests {
         let mut installed = install(&["chatgpt", "firefox"], &files);
         let system = installed.folder.path().join("system");
         installed.places.settings.push(system);
-        let key = || of_kind(Kind::Browser, &installed.places);
+        let key = || of_kind(Kind::Browser, &installed.places, &BTreeMap::new());
         assert_eq!(key().as_deref(), Some("firefox"));
-        let chosen = BTreeMap::from([(doma_bus::handler::WEB.into(), "chatgpt".into())]);
-        crate::openers::write(&installed.places.settings[0], &chosen).unwrap();
+        remember(&installed, doma_bus::handler::WEB, "chatgpt");
         assert_eq!(key().as_deref(), Some("chatgpt"));
         // The real folder is there, whatever the environment says, and after the owner's.
         let real = Places::from_environment(|_| None, Path::new("/home/ada")).settings;
@@ -922,11 +958,13 @@ mod tests {
         let other = entry("other") + "MimeType=x-scheme-handler/mailto;\n";
         let programs = ["doma-mail", "other"];
         let installed = install(&programs, &[("shared/applications/other.desktop", &other)]);
-        let key = || of_kind(Kind::Mail, &installed.places);
-        assert_eq!(key().as_deref(), Some("mail"));
+        let key = |profile| of_kind(Kind::Mail, &installed.places, &profile);
+        assert_eq!(key(BTreeMap::new()).as_deref(), Some("mail"));
+        // What opens a link to an address is no choice for the key.
+        remember(&installed, doma_bus::handler::MAIL, "other");
+        assert_eq!(key(BTreeMap::new()).as_deref(), Some("mail"));
         let chosen = BTreeMap::from([(doma_bus::handler::MAIL.into(), "other".into())]);
-        crate::openers::write(&installed.places.settings[0], &chosen).unwrap();
-        assert_eq!(key().as_deref(), Some("other"));
+        assert_eq!(key(chosen).as_deref(), Some("other"));
     }
 
     #[test]
@@ -965,11 +1003,7 @@ mod tests {
         );
         let id = "org.telegram.desktop";
         let list = "[Default Applications]\nx-scheme-handler/tg=org.telegram.desktop.desktop\n";
-        let apps = entries(&installed.places);
-        assert_eq!(
-            chosen(list, "x-scheme-handler/tg", &apps).as_deref(),
-            Some(id)
-        );
+        assert_eq!(List::read(list).chosen["x-scheme-handler/tg"], [id]);
         assert_eq!(installed.command(id, &[]), ["Telegram", "--"]);
         assert_eq!(
             installed.command("org.telegram.desktop.desktop", &["tg://test"]),

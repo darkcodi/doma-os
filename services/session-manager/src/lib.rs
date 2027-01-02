@@ -20,6 +20,7 @@
 //! | [`darker`] | A darker display on battery |
 //! | [`clock`] | The time zone, and where the time comes from |
 //! | [`openers`] | Which app opens what, for other programs |
+//! | [`takeover`] | When another app wants to open a kind of link or file, and Doma asks. Tested without files |
 //! | [`windows`] | Shortcuts that close or hide a window |
 
 pub mod handover;
@@ -73,5 +74,7 @@ pub mod sounds;
 pub mod successor;
 #[cfg(feature = "manager")]
 pub mod surroundings;
+#[cfg(feature = "manager")]
+pub mod takeover;
 #[cfg(feature = "manager")]
 pub mod windows;

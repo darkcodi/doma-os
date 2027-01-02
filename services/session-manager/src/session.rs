@@ -29,6 +29,7 @@ use crate::sockets::{self, DISPLAY, Sockets, Which};
 use crate::sounds::{Around, Loudspeaker, Notes as SoundNotes, Player, Sounds};
 use crate::successor::{self, Luggage, Notes, PrivateBus, Waits};
 use crate::surroundings::{self, Held, LoginNews, Logind, PATIENCE, Shared, within};
+use crate::takeover::{self, run::Wishes};
 use crate::windows;
 use anyhow::{Context, Result, bail};
 use doma_bus::types::BatteryLevel;
@@ -48,7 +49,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::signal::unix::{Signal as SignalStream, SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 use zbus::Connection;
 
 /// How long an app that has just started may take to show up on the bus.
@@ -303,6 +304,11 @@ struct Session {
     darkened: crate::darker::Darkened,
     lid: Hold,
     moon_key: Hold,
+    /// What [`takeover::run::follow`] goes by, and whether the screen is locked.
+    openers: watch::Sender<Option<Wishes>>,
+    is_locked: watch::Sender<bool>,
+    /// Its task. Its window goes with it.
+    asks: Option<JoinHandle<()>>,
     /// What [`clock::follow`] goes by.
     clock: watch::Sender<Clock>,
     no_profile: bool,
@@ -709,6 +715,9 @@ async fn session(
         darkened: before.darkened,
         lid,
         moon_key,
+        openers: watch::Sender::new(None),
+        is_locked: watch::Sender::new(false),
+        asks: None,
         clock,
         no_profile: false,
         bus,
@@ -731,6 +740,7 @@ async fn session(
         finished: None,
     };
     session.take_in(before.launched, before.waiting);
+    session.ask_about_openers();
 
     loop {
         session.settle_power(None);
@@ -902,6 +912,30 @@ fn with_other_sources(folders: String, home: Option<OsString>) -> String {
         .unwrap_or(folders)
 }
 
+/// Shows a notification of Doma itself. It is in the log all the same.
+fn notify(bus: Option<Connection>, title: String, text: String) {
+    tracing::warn!("{title}. {text}");
+    let Some(bus) = bus else { return };
+    tokio::spawn(async move {
+        let hints: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
+        let actions: [&str; 0] = [];
+        let body = ("Doma", 0u32, "", title, text, &actions[..], hints, -1i32);
+        let call = async {
+            bus.call_method(
+                Some("org.freedesktop.Notifications"),
+                "/org/freedesktop/Notifications",
+                Some("org.freedesktop.Notifications"),
+                "Notify",
+                &body,
+            )
+            .await
+        };
+        if let Err(e) = within(Duration::from_secs(30), call).await {
+            tracing::debug!("no notification: {e}");
+        }
+    });
+}
+
 async fn tell_surroundings(mut shared: Shared, mut tasks: mpsc::UnboundedReceiver<Tell>) {
     while let Some(task) = tasks.recv().await {
         match task {
@@ -979,6 +1013,7 @@ async fn watch_profile(bus: Connection, news: mpsc::UnboundedSender<News>) {
                 "projection",
                 "night-light",
                 "open-with",
+                "security.default-apps",
                 "system.keyboard",
                 "keyboard",
                 "system.time-zone",
@@ -1296,8 +1331,14 @@ impl Session {
     ) {
         // The next one gets them.
         process::hold_signals();
+        // Nobody would hear the answer. Whoever goes on asks again.
+        if let Some(asks) = self.asks.take() {
+            asks.abort();
+            let _ = asks.await;
+        }
         self.try_to_become_next(heard, asked, endings).await;
         process::take_signals();
+        self.ask_about_openers();
     }
 
     async fn try_to_become_next(
@@ -1343,6 +1384,22 @@ impl Session {
         };
         tracing::warn!("the session manager stays the one from before: {problem:#}");
         self.queue.push_back(Event::StateKept);
+    }
+
+    /// Asks before an app takes over a kind of link or file. The desktop around a session in a window does that itself.
+    fn ask_about_openers(&mut self) {
+        if !matches!(self.mode, Mode::Real | Mode::Virtual(_)) {
+            return;
+        }
+        self.is_locked.send_replace(self.machine.locked());
+        let bus = self.bus.clone();
+        self.asks = Some(tokio::spawn(takeover::run::follow(
+            self.openers.subscribe(),
+            self.is_locked.subscribe(),
+            self.saved.file("openers.json"),
+            self.bus.clone(),
+            move |title, text| notify(bus.clone(), title, text),
+        )));
     }
 
     /// Everything that the next session manager has to know. Only between two builds.
@@ -1628,6 +1685,7 @@ impl Session {
                 }
             }
             Effect::LockedChanged(locked) => {
+                self.is_locked.send_replace(locked);
                 self.view().locked = locked;
                 let _ = self.say.send(Say::Locked);
                 match std::mem::take(&mut self.locks_by_hand) {
@@ -1676,28 +1734,8 @@ impl Session {
 
     /// Tells the owner something, as a notification and in the log.
     fn notify(&self, title: String, text: String) {
-        tracing::warn!("{title}. {text}");
-        let Some(bus) = self.bus.clone().filter(|_| self.mode != Mode::Window) else {
-            return;
-        };
-        tokio::spawn(async move {
-            let hints: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
-            let actions: [&str; 0] = [];
-            let body = ("Doma", 0u32, "", title, text, &actions[..], hints, -1i32);
-            let call = async {
-                bus.call_method(
-                    Some("org.freedesktop.Notifications"),
-                    "/org/freedesktop/Notifications",
-                    Some("org.freedesktop.Notifications"),
-                    "Notify",
-                    &body,
-                )
-                .await
-            };
-            if let Err(e) = within(Duration::from_secs(30), call).await {
-                tracing::debug!("no notification: {e}");
-            }
-        });
+        let bus = self.bus.clone().filter(|_| self.mode != Mode::Window);
+        notify(bus, title, text);
     }
 
     fn say_ready(&mut self) {
@@ -2674,13 +2712,15 @@ impl Session {
             !self.setup.away.never_password,
             !self.setup.away_on_battery.never_password,
         );
-        // Before anything starts that goes by it. Without a profile, whatever is there stays.
-        if (first || self.setup.open_with != before.open_with)
-            && has_said
-            && let Some(folder) = self.places().settings.first()
-            && let Err(error) = crate::openers::write(folder, &self.setup.open_with)
-        {
-            tracing::warn!("other programs don't hear which apps open files: {error}");
+        // Without a profile, whatever is there stays.
+        if has_said {
+            self.openers.send_replace(Some(Wishes {
+                places: self.places(),
+                open_with: self.setup.open_with.clone(),
+                apps: self.setup.apps.clone(),
+                asks: self.setup.default_apps,
+                environment: self.environment(),
+            }));
         }
         if self.setup.shortcuts != before.shortcuts || self.power.power_button() != button {
             self.send_shortcuts();
@@ -2885,9 +2925,10 @@ impl Session {
 
     /// A key for a kind of app. Without such an app nothing happens: the person can't do anything about it with this key.
     fn open_for_key(&self, kind: apps::Kind) {
-        let places = self.places();
+        let (places, chosen) = (self.places(), self.setup.open_with.clone());
         self.beside(async move {
-            let found = tokio::task::spawn_blocking(move || apps::of_kind(kind, &places)).await;
+            let find = move || apps::of_kind(kind, &places, &chosen);
+            let found = tokio::task::spawn_blocking(find).await;
             News::ForKey(found.unwrap_or_default())
         });
     }

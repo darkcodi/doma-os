@@ -14,6 +14,17 @@ done
 echo 'MimeType=text/plain;' >> ~/.local/share/applications/pad.desktop
 """]
 
+# Pad is new and says that it opens text files. This case is about somebody who chooses by hand.
+[[step]]
+do = "wait"
+target = { id = "question.keep" }
+until = { disabled = false }
+timeout-ms = 20000
+
+[[step]]
+do = "click"
+target = { id = "question.keep" }
+
 [[step]]
 do = "run"
 command = ["explorer", "~/Documents"]

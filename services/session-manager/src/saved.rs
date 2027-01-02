@@ -29,6 +29,11 @@ impl Saved {
         self.root.join("windows")
     }
 
+    /// A file of the session manager itself.
+    pub fn file(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
     fn make_windows(&self) -> Result<()> {
         let windows = self.windows();
         if fs::symlink_metadata(&windows).is_ok_and(|m| !m.is_dir()) {
