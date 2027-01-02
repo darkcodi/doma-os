@@ -2,7 +2,7 @@
 //! The nearest grant wins. A missing grant, an unreadable field or a walk that runs
 //! out of steps refuses the operation. Another LSM's refusal always wins as well.
 
-use super::{ASK, CHANGE, Maps, READ};
+use super::{ASK, CHANGE, EXECUTE, EXECUTE_ONCE, Maps, READ, STORE};
 use crate::code::{Call, Code, If};
 use crate::load::Table;
 use crate::types::Types;
@@ -11,6 +11,7 @@ use std::io;
 #[derive(Clone, Copy, PartialEq)]
 enum Check {
     Inspect,
+    Execute,
     ForgetInode,
     ForgetFile,
     Open,
@@ -30,6 +31,7 @@ const HOOKS: &[(&str, i16, Check)] = &[
     ("inode_free_security", 1, ForgetInode),
     ("file_free_security", 1, ForgetFile),
     ("inode_getattr", 1, Inspect),
+    ("bprm_check_security", 1, Execute),
     ("file_open", 1, Open),
     ("file_post_open", 2, After),
     ("file_permission", 2, Use),
@@ -121,6 +123,23 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
             .look_up(&m.groups, -16)
             .jump_if(0, If::Equal, 0, "allow");
         match check {
+            Execute => {
+                // Never walk parents here. Project access and loading a
+                // library are independent of executing an installed tool.
+                c.load(1, 6, 0)
+                    .load(1, 1, t.field("linux_binprm", "file")?)
+                    .load(1, 1, t.field("file", "f_inode")?)
+                    .store(10, -8, 1)
+                    .look_up(&m.rules, -8)
+                    .jump_if(0, If::Equal, 0, "deny")
+                    .load(1, 0, 0)
+                    .jump_if(1, If::Has, EXECUTE, "allow")
+                    .jump_if(1, If::Not, EXECUTE_ONCE | READ | STORE, "deny");
+                // One concurrent caller can consume this permission. The
+                // runtime still lets the ELF loader read the store file.
+                forget(&mut c, &m.rules, -8);
+                c.jump_if(0, If::Equal, 0, "allow").jump("deny");
+            }
             Refuse => {
                 c.jump("deny");
             }
@@ -227,7 +246,11 @@ fn safe_kind(c: &mut Code, t: &Types, missing: &str) -> io::Result<()> {
         .jump_if(2, If::Equal, libc::S_IFDIR as i32, &label)
         .jump_if(2, If::Not, libc::S_IFREG as i32, "deny")
         .load_half(2, 1, t.field("inode", "i_nlink")?)
-        .jump_if(2, If::Not, 1, "deny")
+        .jump_if(2, If::Equal, 1, &label)
+        // Nix can share identical files. Only immutable runtime grants
+        // carry STORE and no change or fanotify answer can satisfy it.
+        .jump_if(8, If::Not, READ, "deny")
+        .set(8, STORE)
         .here(&label);
     Ok(())
 }

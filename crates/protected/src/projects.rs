@@ -22,6 +22,9 @@ use std::path::{Path, PathBuf};
 const READ: i32 = 1;
 const CHANGE: i32 = 2;
 const ASK: i32 = 4;
+const EXECUTE: i32 = 8;
+const STORE: i32 = 16;
+const EXECUTE_ONCE: i32 = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -181,6 +184,50 @@ impl Projects {
         })
     }
 
+    /// The loader and shared libraries live here. A directory rule never
+    /// authorizes exec. Only this read-only mount can contain store aliases.
+    pub fn runtime(&mut self) -> io::Result<()> {
+        if !self.held.is_empty() {
+            return Err(denied());
+        }
+        let store = hold(Path::new("/nix/store"))?;
+        let info = fstat(&store)?;
+        if info.st_uid != 0
+            || info.st_mode & libc::S_IFMT != libc::S_IFDIR
+            || !rustix::fs::fstatvfs(&store)?
+                .f_flag
+                .contains(rustix::fs::StatVfsMountFlags::RDONLY)
+        {
+            return Err(denied());
+        }
+        self.grant(store, (READ | STORE) as u64)
+    }
+
+    /// Only the trusted launcher, after verifying the app or asking about
+    /// this exact installed tool. Keep the inode alive for the whole run.
+    pub fn executable(&mut self, image: &File, once: bool) -> io::Result<()> {
+        let info = fstat(image)?;
+        if info.st_uid != 0
+            || info.st_mode & libc::S_IFMT != libc::S_IFREG
+            || info.st_mode & 0o6022 != 0
+            || info.st_mode & 0o111 == 0
+        {
+            return Err(denied());
+        }
+        let execute = if once { EXECUTE_ONCE } else { EXECUTE };
+        self.grant(
+            image.as_fd().try_clone_to_owned()?,
+            (READ | STORE | execute) as u64,
+        )
+    }
+
+    fn grant(&mut self, file: OwnedFd, rule: u64) -> io::Result<()> {
+        let inode = self.maps.inode(file.as_fd())?;
+        self.maps.rules.put(&inode, &[rule])?;
+        self.held.insert(inode, file);
+        Ok(())
+    }
+
     /// After the permission service has accepted Chosen, the picker must wait for
     /// this result. Never return a path on an error or a stale service snapshot.
     pub fn pick(
@@ -201,9 +248,7 @@ impl Projects {
             return Err(denied());
         }
         let rule = picker_rule(gate, &request(selected, home, folder, access)?)?;
-        let inode = self.maps.inode(file.as_fd())?;
-        self.maps.rules.put(&inode, &[rule])?;
-        self.held.insert(inode, file);
+        self.grant(file, rule)?;
         Ok(selected.to_owned())
     }
 

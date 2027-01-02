@@ -98,6 +98,7 @@ fn all_project_checks_assemble_and_guard_both_rename_paths() {
         }
         for required in [
             "file_open",
+            "bprm_check_security",
             "file_post_open",
             "inode_create",
             "inode_rename",
@@ -272,6 +273,30 @@ fn actual_programs_refuse_crossing_boundaries_and_unanswered_opens() {
     assert!(!open(&mut machine, read, 3));
     assert!(!open(&mut machine, other, 1));
     assert!(!open(&mut machine, private, 1));
+    let bprm = 0x1900;
+    machine.words.insert(bprm, file);
+    assert!(!run(&mut machine, "bprm_check_security", &[bprm]));
+    machine.put(table(&maps.rules), other + 32, &[(READ | STORE) as u64]);
+    machine.node(private, other, libc::S_IFREG, 2);
+    assert!(open(&mut machine, private, 1));
+    assert!(!open(&mut machine, private, 3));
+    assert!(!run(&mut machine, "bprm_check_security", &[bprm]));
+    machine.put(
+        table(&maps.rules),
+        private + 32,
+        &[(READ | STORE | EXECUTE) as u64],
+    );
+    assert!(run(&mut machine, "bprm_check_security", &[bprm]));
+    assert!(!run(&mut machine, "bprm_check_security", &[bprm, 1]));
+    machine.put(
+        table(&maps.rules),
+        private + 32,
+        &[(READ | STORE | EXECUTE_ONCE) as u64],
+    );
+    assert!(run(&mut machine, "bprm_check_security", &[bprm]));
+    assert!(!run(&mut machine, "bprm_check_security", &[bprm]));
+    assert!(open(&mut machine, note, 1));
+    assert!(!run(&mut machine, "bprm_check_security", &[bprm]));
     assert!(!run(&mut machine, "inode_rename", &[0, note, 0, private]));
     assert!(!run(&mut machine, "inode_rename", &[0, private, 0, note]));
     assert!(run(&mut machine, "inode_rename", &[0, note, 0, note]));
