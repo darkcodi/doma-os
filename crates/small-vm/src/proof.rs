@@ -31,6 +31,12 @@ enum Check {
     Managed { nft: PathBuf },
 }
 
+fn digest(file: &Path) -> Result<String> {
+    let line = output("sha256sum", [file.canonicalize()?])?;
+    let (sum, _) = line.split_once(' ').ok_or("missing digest")?;
+    Ok(sum.to_owned())
+}
+
 impl Proof {
     pub fn run(self) -> Result<bool> {
         let shared = Shared::new(None)?;
@@ -54,8 +60,7 @@ impl Proof {
                     {
                         return Err(format!("not an installed file: {name}").into());
                     }
-                    let line = output("sha256sum", [&file])?;
-                    let (sum, _) = line.split_once(' ').ok_or("missing digest")?;
+                    let sum = digest(&file)?;
                     packages.push_str(&format!("{name}\n{sum}\n"));
                 }
                 shared.write("packages", &packages)?;
@@ -68,6 +73,7 @@ impl Proof {
             }
             Check::Managed { nft } => {
                 shared.copy(nft, "nft")?;
+                shared.write("digest", &digest(&self.examples.join("managed"))?)?;
                 shared.write("etc/machine-id", "0123456789abcdef0123456789abcdef\n")?;
                 shared.write("etc/passwd", "root:x:0:0:root:/root:/bin/sh\n")?;
                 shared.write("etc/group", "root:x:0:\n")?;

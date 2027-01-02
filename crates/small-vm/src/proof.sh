@@ -42,7 +42,12 @@ case "$proof" in
     ./project_files
     ;;
   shared_net|managed)
-    if [ "$proof" = managed ]; then mount -t bpf none /sys/fs/bpf; fi
+    if [ "$proof" = managed ]; then
+      mount -t bpf none /sys/fs/bpf
+      DOMA_PROOF_GREP=$(realpath /usr/bin/grep)
+      DOMA_PROOF_DENIED=$(realpath /usr/bin/false)
+      export DOMA_PROOF_GREP DOMA_PROOF_DENIED DOMA_PROOF_SHA256="$(</work/digest)"
+    fi
     modprobe -a veth nfnetlink_queue nft_queue tcp_diag udp_diag
     install /work/nft nft
     PATH="$PWD:$PATH" "./$proof" --isolated
