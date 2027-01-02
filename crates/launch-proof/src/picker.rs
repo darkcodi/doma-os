@@ -83,6 +83,14 @@ fn send(mut stream: UnixStream, selection: &Selection) -> io::Result<()> {
     Ok(())
 }
 
+/// The installed launcher can never be its own portal.
+pub fn verify_installed_portal(portal: BorrowedFd<'_>, owner: u32) -> io::Result<()> {
+    if number(portal)? == rustix::process::getpid().as_raw_nonzero().get() {
+        return Err(refused());
+    }
+    verify_portal(portal, owner)
+}
+
 /// The trusted session supplies the portal pidfd separately, never over
 /// the socket being authorized. A disposable launcher may act as its own
 /// picker. Every other process must be the installed portal of this user.
@@ -171,6 +179,14 @@ fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_installed_launcher_cannot_be_its_own_portal() -> io::Result<()> {
+        use rustix::process::{PidfdFlags, getpid, getuid, pidfd_open};
+        let own = pidfd_open(getpid(), PidfdFlags::empty())?;
+        assert!(verify_installed_portal(own.as_fd(), getuid().as_raw()).is_err());
+        Ok(())
+    }
 
     #[test]
     fn another_program_of_this_user_is_not_the_portal() {
