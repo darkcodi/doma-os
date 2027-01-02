@@ -703,7 +703,7 @@ pub fn start(
             false,
             None,
         )?;
-        ChildCalls::nested_guest(&rules)?
+        ChildCalls::nested_guest(&rules, signed)?
     } else {
         normal_calls()?
     };
@@ -789,7 +789,7 @@ mod tests {
     #[test]
     fn the_nested_fixture_refuses_other_clone_flags_and_ordinary_images() -> io::Result<()> {
         assert!(Verified::nested_guest("fake").is_err());
-        let prepared = ChildCalls::nested_guest(&base_calls())?;
+        let prepared = ChildCalls::nested_guest(&base_calls(), false)?;
         std::thread::spawn(move || {
             assert!(prepared.install());
             let probe = (libc::CLONE_NEWUSER | libc::SIGCHLD) as u64;
@@ -815,6 +815,58 @@ mod tests {
         })
         .join()
         .unwrap();
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(all(feature = "nested-proof", target_arch = "x86_64"))]
+    fn only_the_signed_guest_can_fork_with_glibc_and_its_child_stays_filtered() -> io::Result<()> {
+        let rules = base_calls();
+        for (prepared, allowed) in [
+            (ChildCalls::threads_only(&rules)?, false),
+            (ChildCalls::nested_guest(&rules, false)?, false),
+            (ChildCalls::nested_guest(&rules, true)?, true),
+        ] {
+            std::thread::spawn(move || {
+                assert!(prepared.install());
+                let fork = 0x1200011u64;
+                for flags in [
+                    libc::SIGCHLD as u64,
+                    fork | libc::CLONE_NEWNS as u64,
+                    fork | libc::CLONE_NEWUSER as u64,
+                    fork | libc::CLONE_NEWCGROUP as u64,
+                    fork | (1 << 40),
+                    fork,
+                ] {
+                    let mut tid = 0i32;
+                    // SAFETY: An independent address space, a live child TID
+                    // slot and only raw syscalls before the child exits.
+                    unsafe {
+                        let pid = libc::syscall(libc::SYS_clone, flags, 0, 0, &raw mut tid, 0);
+                        if pid == 0 {
+                            let restricted = tid == libc::gettid()
+                                && libc::syscall(libc::SYS_unshare, 0) == -1
+                                && libc::syscall(libc::SYS_setgid, libc::getgid()) == -1
+                                && libc::syscall(libc::SYS_kill, libc::getppid(), 0) == -1;
+                            libc::_exit(if restricted { 0 } else { 1 });
+                        }
+                        if pid > 0 {
+                            let mut status = 0;
+                            assert_eq!(libc::waitpid(pid as i32, &mut status, 0), pid as i32);
+                            assert_eq!(status, 0);
+                        } else {
+                            assert_eq!(
+                                io::Error::last_os_error().raw_os_error(),
+                                Some(libc::EPERM)
+                            );
+                        }
+                        assert_eq!(pid > 0, allowed && flags == fork);
+                    }
+                }
+            })
+            .join()
+            .unwrap();
+        }
         Ok(())
     }
 

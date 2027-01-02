@@ -184,9 +184,9 @@ did not establish what the app was trying to start or why it exited.
 
 For the signed image only, the [child filters](../crates/limits/src/calls.rs)
 now return `ENOSYS` for every `clone3`. This lets glibc use `clone`,
-whose flags the filter can check directly. Only the exact flags for a
-POSIX thread pass. The signed process cannot fork, change namespaces or
-choose a group. Other launches keep their previous rules.
+whose flags the filter can check directly. Outside the one-use guest check,
+only the exact flags for a POSIX thread pass. The signed process cannot
+fork, change namespaces or choose a group there.
 
 In 42.536 seconds the guest saw `clone3` return `ENOSYS` and the
 signed process create a thread with `clone`. The last denial before
@@ -246,9 +246,27 @@ One filter rule checks the level, name and integer length together.
 Other socket options and transfers of descriptors through unrelated
 sockets remain blocked. In 42.452 seconds the guest saw this option
 succeed. **Startup still failed.** The last denial before `SIGTRAP` was
-another `clone` with `EPERM`. Its flags and the cause of the exit are unknown.
+another `clone` with `EPERM`.
+
+In 46.130 seconds the [guest diagnostic](../services/room/examples/managed/claude/denied_clone.rs)
+identified `0x1200011`, the glibc fork flags
+`CLONE_CHILD_SETTID | CLONE_CHILD_CLEARTID | SIGCHLD`. On x86-64 the
+guest can sample just the flags of the verified thread's first `clone`
+refused with `EPERM`. Missing samples do not affect the identity check.
+
+Only the sealed signed image in the one-use guest check gets this
+additional flag combination. Its child inherits the group and syscall
+filter. Neither a bare `SIGCHLD` nor another namespace flag passes.
+
+In 44.966 seconds the guest recorded a third successful `clone` and no
+further `clone` denial. **Startup still failed.** The app reported a
+zygote startup failure. The last denial before `SIGTRAP` was `sendmsg`
+with `EPERM` (x86-64 syscall 46). The trace did not identify the socket
+or establish the cause of the exit.
 
 ```sh
+tests/queue.sh cargo test -p doma-room --features downloaded-proof,nested-proof --example managed -- --exact \
+  claude::denied_clone::only_one_complete_clone_flag_word_is_reported
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
   launch::tests::only_signed_clients_can_request_sender_credentials_and_no_other_option \
   launch::tests::signed_clients_can_read_saved_ids_but_setters_stay_blocked \
@@ -341,6 +359,7 @@ tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --e
   projects::tests::actual_programs_refuse_crossing_boundaries_and_unanswered_opens
 tests/queue.sh cargo test -p doma-launch-proof --features nested-proof,push-proof --lib -- --exact \
   launch::tests::only_the_selected_signed_guest_can_request_the_probe \
+  launch::tests::only_the_signed_guest_can_fork_with_glibc_and_its_child_stays_filtered \
   launch::tests::the_nested_fixture_refuses_other_clone_flags_and_ordinary_images \
   launch::tests::signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups \
   launch::tests::git_needs_the_agent_and_display_and_cannot_open_another_channel \
