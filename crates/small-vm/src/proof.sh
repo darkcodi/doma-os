@@ -43,6 +43,7 @@ case "$proof" in
     ;;
   shared_net|managed)
     if [ "$proof" = managed ]; then
+      modprobe nft_socket
       ln -sfnT "$(</work/current-system)" /run/current-system
       mount -t bpf none /sys/fs/bpf
       DOMA_PROOF_GREP=$(realpath /usr/bin/grep)

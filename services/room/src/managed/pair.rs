@@ -1,16 +1,17 @@
-//! In a fresh network namespace the app and Firefox share one NFQUEUE.
-//! Neither launch may keep using it after the other loses permission.
+//! Revoking either side of a sign-in stops just the two related launches.
 
 use super::*;
 use crate::keys::BROWSERS;
 use crate::workflow::sign_in::Handoff;
 
-const FIREFOX: u32 = 2;
+fn identities(app: &Identity, firefox: &Identity) -> Result<()> {
+    ensure!(app.group != firefox.group && BROWSERS.contains(&firefox.app.as_str()));
+    Ok(())
+}
 
 fn check_pair(app: (u32, &Identity), firefox: (u32, &Identity)) -> Result<()> {
-    ensure!((app.0, firefox.0) == (MARK, FIREFOX));
-    ensure!(app.1.group != firefox.1.group && BROWSERS.contains(&firefox.1.app.as_str()));
-    Ok(())
+    ensure!(app.0 != 0 && firefox.0 != 0 && app.0 != firefox.0);
+    identities(app.1, firefox.1)
 }
 
 struct Networks<'a>(&'a Live, &'a Live);
@@ -30,7 +31,7 @@ impl Live {
         browser: &Live,
         work: impl AsyncFnOnce(&Handoff<'_>) -> Result<()>,
     ) -> Result<End> {
-        check_pair((MARK, &self.who), (FIREFOX, &browser.who))?;
+        identities(&self.who, &browser.who)?;
         let _networks = Networks(self, browser);
         self.watch(browser.watch(async {
             work(&Handoff {
@@ -46,25 +47,30 @@ impl Live {
     }
 }
 
-// Close both groups, even on cancellation or a failure ending the first one.
-struct Running<'a>(Option<[(&'a Broker, &'a Live); 2]>);
+// Close every related group even on cancellation or a failed socket close.
+pub(super) struct Running<'a, const N: usize>(Option<[(&'a Broker, &'a Live); N]>);
 
-impl Running<'_> {
-    fn stop(&mut self) -> Result<()> {
-        if let Some(pair) = self.0.take() {
-            let [one, two] = pair.map(|(broker, live)| {
+impl<'a, const N: usize> Running<'a, N> {
+    pub(super) fn new(groups: [(&'a Broker, &'a Live); N]) -> Self {
+        Self(Some(groups))
+    }
+
+    pub(super) fn stop(&mut self) -> Result<()> {
+        if let Some(groups) = self.0.take() {
+            let results = groups.map(|(broker, live)| {
                 let sockets = live.network.revoke();
                 fs::write(broker.group.folder().join("cgroup.kill"), "1")?;
                 sockets.map(|_| ())
             });
-            one?;
-            two?;
+            for result in results {
+                result?;
+            }
         }
         Ok(())
     }
 }
 
-impl Drop for Running<'_> {
+impl<const N: usize> Drop for Running<'_, N> {
     fn drop(&mut self) {
         let _ = self.stop();
     }
@@ -72,38 +78,34 @@ impl Drop for Running<'_> {
 
 impl Broker {
     /// The other half of a sign-in pair. The launcher installs both brokers
-    /// before admitting any process. Never reuse the namespace for another pair.
+    /// before admitting any process. The browser has its own fresh mark.
     pub fn install_browser(group: Group, portal: OwnedFd, home: PathBuf) -> Result<Self> {
         ensure!(BROWSERS.contains(&group.identity().app.as_str()));
-        Self::marked(group, portal, home, FIREFOX)
+        Self::marked(group, portal, home, true)
     }
 
     /// As for run(), reap and finish both launches after this returns.
-    pub async fn run_pair<F, R>(
+    pub async fn run_pair(
         &self,
         live: &Live,
         firefox: (&Self, &Live),
-        queue: Queue,
-        lookup: F,
+        routes: &Routes,
         work: impl AsyncFnOnce(&Handoff<'_>) -> Result<()>,
-    ) -> Result<End>
-    where
-        F: Fn(String) -> R + Clone + 'static,
-        R: Future<Output = io::Result<Vec<IpAddr>>> + 'static,
-    {
+    ) -> Result<End> {
         let (other, browser) = firefox;
+        ensure!(!self.browser && other.browser);
         ensure!(self.group.owner() == other.group.owner());
         let pair = [(self, live), firefox];
         for (broker, session) in pair {
             ensure!(broker.group.identity() == &session.who);
         }
         check_pair((self.mark, &live.who), (other.mark, &browser.who))?;
-        let mut running = Running(Some(pair));
-        let apps = pair.map(|(broker, session)| (broker.mark, session.network.clone()));
+        let mut running = Running::new(pair);
+        let _app = routes.register(self.mark, live.network.clone())?;
+        let _browser = routes.register(other.mark, browser.network.clone())?;
         let result = live
             .supervise_sign_in(browser, async |handoff| {
                 tokio::select! {
-                    result = Rc::new(queue).serve(&apps, lookup) => result.map_err(Into::into),
                     result = self.picks(live) => result,
                     result = other.picks(browser) => result,
                     result = work(handoff) => result,
@@ -123,6 +125,8 @@ mod tests {
 
     #[test]
     fn the_queue_needs_distinct_marks_and_a_separate_browser() {
+        const MARK: u32 = 101;
+        const FIREFOX: u32 = 77;
         let app = Identity {
             app: "one".into(),
             group: 81,
@@ -132,7 +136,8 @@ mod tests {
             group: 82,
         };
         assert!(check_pair((MARK, &app), (FIREFOX, &browser)).is_ok());
-        for marks in [(0, FIREFOX), (MARK, 0), (MARK, MARK), (FIREFOX, MARK)] {
+        assert!(check_pair((FIREFOX, &app), (MARK, &browser)).is_ok());
+        for marks in [(0, FIREFOX), (MARK, 0), (MARK, MARK), (FIREFOX, FIREFOX)] {
             assert!(check_pair((marks.0, &app), (marks.1, &browser)).is_err());
         }
         assert!(check_pair((FIREFOX, &browser), (MARK, &app)).is_err());

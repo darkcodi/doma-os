@@ -77,9 +77,6 @@ fn main() -> Result<()> {
     {
         return sign_in::worker(role);
     }
-    let pair = ["app", "browser"]
-        .into_iter()
-        .find(|side| std::env::args().skip(1).eq(["--pair", *side]));
     let capture = std::env::args().skip(1).eq(["--isolated", "--capture"]);
     let signed = cfg!(feature = "downloaded-proof")
         && std::env::args().skip(1).eq(["--isolated", "--claude"]);
@@ -89,11 +86,7 @@ fn main() -> Result<()> {
         || cfg!(feature = "cargo-proof") && std::env::args().skip(1).eq(["--isolated", "--cargo"]);
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
-            && (signed
-                || capture
-                || cargo
-                || pair.is_some()
-                || std::env::args().skip(1).eq(["--isolated"]))
+            && (signed || capture || cargo || std::env::args().skip(1).eq(["--isolated"]))
             && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
     );
@@ -101,9 +94,7 @@ fn main() -> Result<()> {
     unsafe {
         unshare_unsafe(UnshareFlags::NEWNET)?;
     }
-    let _settings = (!signed && !capture && pair.is_none())
-        .then(builds::settings)
-        .transpose()?;
+    let _settings = (!signed && !capture).then(builds::settings).transpose()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -113,10 +104,6 @@ fn main() -> Result<()> {
         if capture {
             kernel::install()?;
             return timeout(Duration::from_secs(20), Box::pin(capture::prove())).await?;
-        }
-        if let Some(side) = pair {
-            kernel::install()?;
-            return timeout(PAIR_LIMIT, Box::pin(sign_in::pair(side))).await?;
         }
         #[cfg(feature = "downloaded-proof")]
         if signed {

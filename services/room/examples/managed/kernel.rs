@@ -18,10 +18,12 @@ pub(super) const QUEUE: u16 = 1043;
 
 pub(super) fn install() -> Result<()> {
     netlink::Netlink::open()?.change(netlink::turn_on(1, 0))?;
-    #[cfg(feature = "nested-proof")]
-    let owners = format!("{{ {OWNER}, {} }}", nested::OWNER);
-    #[cfg(not(feature = "nested-proof"))]
-    let owners = OWNER;
+    // nft resolves the protected ancestor's cgroup ID when the rule is
+    // loaded. Keep that ancestor for the entire guest, across broker exits.
+    let groups = Path::new(doma_launch_proof::GROUPS);
+    fs::create_dir(groups)?;
+    doma_launch_proof::protected(groups)?;
+    let name = groups.strip_prefix("/sys/fs/cgroup")?.to_str().unwrap();
     let mut nft = Command::new("nft")
         .args(["-f", "-"])
         .stdin(Stdio::piped())
@@ -31,8 +33,8 @@ pub(super) fn install() -> Result<()> {
         "table inet managed {{
         chain check {{
             type filter hook output priority filter; policy accept;
-            meta skuid {owners} meta l4proto {{ tcp, udp }} queue num {QUEUE}
-            meta skuid {owners} drop
+            socket cgroupv2 level 1 \"{name}\" meta l4proto {{ tcp, udp }} queue num {QUEUE}
+            socket cgroupv2 level 1 \"{name}\" drop
         }}
     }}"
     )?;
@@ -53,21 +55,41 @@ pub(super) async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Resul
 
 pub async fn prove(cargo: bool, push: bool) -> Result<()> {
     install()?;
+    unrelated_owner().await?;
     launch(false, cargo, false).await?;
     launch(true, cargo, push).await?;
     if !cargo {
         #[cfg(feature = "nested-proof")]
         nested::prove().await?;
-        // Each pair owns a new network namespace, including its queue and marks.
-        for side in ["app", "browser"] {
-            let status = tokio::process::Command::new(std::env::current_exe()?)
-                .args(["--pair", side])
-                .kill_on_drop(true)
-                .status()
-                .await?;
-            ensure!(status.success(), "Failed while revoking the {side}.");
-        }
+        Box::pin(sign_in::both()).await?;
     }
+    Ok(())
+}
+
+// The queue is absent. An ordinary process of the same owner must still
+// reach a local service without passing through any managed app's Gate.
+async fn unrelated_owner() -> Result<()> {
+    use rustix::{
+        process::{Gid, Uid},
+        thread,
+    };
+    let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
+    let address = server.local_addr()?;
+    std::thread::spawn(move || -> io::Result<()> {
+        thread::set_thread_groups(&[])?;
+        let (uid, gid) = (Uid::from_raw(OWNER), Gid::from_raw(OWNER));
+        thread::set_thread_res_gid(gid, gid, gid)?;
+        thread::set_thread_res_uid(uid, uid, uid)?;
+        std::net::UdpSocket::bind("127.0.0.1:0")?.send_to(b"u", address)?;
+        Ok(())
+    })
+    .join()
+    .unwrap()?;
+    let mut bytes = [0; 2];
+    ensure!(
+        timeout(Duration::from_secs(1), server.recv(&mut bytes)).await?? == 1 && bytes[0] == b'u'
+    );
+    println!("An unrelated process of the same owner reached loopback with the queue unbound.");
     Ok(())
 }
 

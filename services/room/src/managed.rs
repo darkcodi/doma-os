@@ -15,7 +15,7 @@ use doma_bus::PermissionsProxy;
 use doma_launch_proof::{Identity, group::Group, picker};
 use doma_permissions::{App, Everywhere, Gate, May, Source, Started};
 use doma_protected::projects::{Access, Projects};
-use doma_room_net::shared::{Network, Queue, mark};
+use doma_room_net::shared::{Network, Queue, Routes, mark};
 use futures_util::StreamExt;
 use std::fs::{self, File};
 use std::io;
@@ -33,6 +33,7 @@ use tokio::time::timeout;
 const LIMIT: Duration = Duration::from_secs(5);
 
 mod grants;
+mod marks;
 mod pair;
 
 /// The service already authenticated this launcher's connection at Start.
@@ -192,6 +193,7 @@ pub struct Broker {
     #[cfg(feature = "downloaded-proof")]
     package: std::sync::OnceLock<package::Package>,
     mark: u32,
+    browser: bool,
     _mark: OwnedFd,
     projects: Arc<Mutex<Projects>>,
     picker: UnixListener,
@@ -207,14 +209,12 @@ impl Drop for Bound {
     }
 }
 
-const MARK: u32 = 1;
-
 impl Broker {
     pub fn install(group: Group, portal: OwnedFd, home: PathBuf) -> Result<Self> {
-        Self::marked(group, portal, home, MARK)
+        Self::marked(group, portal, home, false)
     }
 
-    fn marked(group: Group, portal: OwnedFd, home: PathBuf, mark: u32) -> Result<Self> {
+    fn marked(group: Group, portal: OwnedFd, home: PathBuf, browser: bool) -> Result<Self> {
         picker::verify_portal(portal.as_fd(), group.owner())?;
         ensure!(home.is_absolute());
         ensure!(
@@ -222,6 +222,7 @@ impl Broker {
                 .lines()
                 .any(|line| line == "populated 0")
         );
+        let mark = marks::allocate()?;
         let link = mark::attach(&File::open(group.folder())?, mark)?;
         let id = group.identity().group;
         let path = picker::socket(id);
@@ -234,6 +235,7 @@ impl Broker {
             #[cfg(feature = "downloaded-proof")]
             package: std::sync::OnceLock::new(),
             mark,
+            browser,
             _mark: link,
             projects,
             picker,
@@ -331,21 +333,32 @@ impl Broker {
         F: Fn(String) -> R + Clone + 'static,
         R: Future<Output = io::Result<Vec<IpAddr>>> + 'static,
     {
+        queue
+            .during(lookup, async |routes| self.run_in(live, routes, work).await)
+            .await
+    }
+
+    /// Register one independent launch for the duration of its supervised
+    /// run. Other apps and sign-in pairs can share these routes concurrently.
+    pub async fn run_in(
+        &self,
+        live: &Live,
+        routes: &Routes,
+        work: impl Future<Output = Result<()>>,
+    ) -> Result<End> {
         ensure!(self.group.identity() == &live.who);
-        let apps = [(self.mark, live.network.clone())];
+        let mut running = pair::Running::new([(self, live)]);
+        let _registration = routes.register(self.mark, live.network.clone())?;
         let result = live
             .supervise(async {
                 tokio::select! {
-                    result = Rc::new(queue).serve(&apps, lookup) => result.map_err(Into::into),
                     result = self.picks(live) => result,
                     result = work => result,
                 }
             })
             .await;
         // Stop even children which have outlived the original process.
-        let closed = live.network.revoke();
-        fs::write(self.group.folder().join("cgroup.kill"), "1")?;
-        closed?;
+        running.stop()?;
         live.answers.tell_used().await;
         result
     }

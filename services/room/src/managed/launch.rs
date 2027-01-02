@@ -53,7 +53,7 @@ impl Broker {
         args: &[OsString],
         slot: &launch::Callback,
     ) -> Result<(OwnedFd, UnixDatagram)> {
-        ensure!(self.mark == super::MARK && std::ptr::eq(handoff.caller, &live.who));
+        ensure!(!self.browser && std::ptr::eq(handoff.caller, &live.who));
         self.start(live, image, gid, args, &[], Home::SignIn(slot))
             .await
     }

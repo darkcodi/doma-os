@@ -18,7 +18,7 @@ use doma_room::{
     outside::kinds::{About, Apps},
     workflow::sign_in::Handoff,
 };
-use doma_room_net::shared::Queue;
+use doma_room_net::shared::{Queue, Routes};
 use rustix::process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid};
 use std::{
     fs, io,
@@ -52,7 +52,27 @@ impl Apps for Handler {
 
 type Worker = (OwnedFd, UnixDatagram);
 
-pub async fn pair(side: &str) -> Result<()> {
+pub async fn both() -> Result<()> {
+    Queue::bind(QUEUE)
+        .await?
+        .during(
+            |_| async { Err(io::ErrorKind::PermissionDenied.into()) },
+            async |routes| {
+                for side in ["app", "browser"] {
+                    tokio::time::timeout(super::PAIR_LIMIT, Box::pin(pair(side, routes)))
+                        .await
+                        .with_context(|| format!("Timed out revoking the {side}."))??;
+                }
+                println!(
+                    "Both sign-in pairs used the same queue, resolver socket and network namespace."
+                );
+                Ok(())
+            },
+        )
+        .await
+}
+
+async fn pair(side: &str, routes: &Routes) -> Result<()> {
     let root = tempfile::tempdir()?;
     let home = root.path().join("home");
     fs::create_dir(&home)?;
@@ -77,36 +97,30 @@ pub async fn pair(side: &str) -> Result<()> {
     let mut workers = Vec::new();
     let mut finished = false;
     let result = one
-        .run_pair(
-            &live,
-            (&two, &web),
-            Queue::bind(QUEUE).await?,
-            |_| async { Err(io::ErrorKind::PermissionDenied.into()) },
-            async |handoff| {
-                let args = ["--return".into(), slot.number().to_string().into()];
-                workers.push(
-                    one.launch_sign_in(&live, handoff, &caller, OWNER, &args, &slot)
-                        .await?,
-                );
-                workers.push(
-                    two.launch(
-                        &web,
-                        &browser,
-                        OWNER,
-                        &["--return".into(), "browser".into()],
-                        &[],
-                    )
+        .run_pair(&live, (&two, &web), routes, async |handoff| {
+            let args = ["--return".into(), slot.number().to_string().into()];
+            workers.push(
+                one.launch_sign_in(&live, handoff, &caller, OWNER, &args, &slot)
                     .await?,
-                );
-                for (_, line) in &workers {
-                    expect(line, b'r').await?;
-                }
-                exercise(handoff, &slot, &workers[0], &workers[1], &fixture, &live).await?;
-                finished = true;
-                fixture.revoke(if side == "app" { &app } else { WEB })?;
-                std::future::pending().await
-            },
-        )
+            );
+            workers.push(
+                two.launch(
+                    &web,
+                    &browser,
+                    OWNER,
+                    &["--return".into(), "browser".into()],
+                    &[],
+                )
+                .await?,
+            );
+            for (_, line) in &workers {
+                expect(line, b'r').await?;
+            }
+            exercise(handoff, &slot, &workers[0], &workers[1], &fixture, &live).await?;
+            finished = true;
+            fixture.revoke(if side == "app" { &app } else { WEB })?;
+            std::future::pending().await
+        })
         .await;
     let mut killed = 0;
     for (pid, _line) in workers {
