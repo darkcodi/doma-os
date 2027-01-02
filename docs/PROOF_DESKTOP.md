@@ -4,6 +4,27 @@ The [desktop checks](PERMISSIONS_WITHOUT_ROOMS.md) are **open**. No normal
 session starts this experiment. Keep the app in its room until all the
 following checks work together on a disposable desktop.
 
+## The signed-in owner
+
+The [experimental launcher](../services/room/src/managed/login.rs) can
+take an independently held session manager pidfd with
+`Login::from_session`. On a dedicated connection from the manager,
+`Login::from_control` takes the original pidfd and credentials from the
+kernel. Neither method takes a process number, account or path from
+the app. This adds no listener to the desktop.
+
+The manager must be an installed copy started by the sign-in, outside
+the managed groups. Its user and primary group must match the one
+[account](../services/room/src/managed/login/account.rs) that agrees
+with both the name and number in `/etc/doma/system.json`. The home and
+primary group come from `/etc/passwd`. The launcher checks the ownership
+of both files, the links to them and the home folder.
+
+The launcher keeps the original pidfd when collecting display handles.
+`Login::during` watches for exit even while a question is open. Named
+tests used a made-up sign-in and accounts, a private Unix connection
+and a child that exited during a wait. A real login remains untested.
+
 ## Direct Wayland
 
 The trusted launcher can now call

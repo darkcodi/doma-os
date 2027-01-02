@@ -64,6 +64,7 @@ url = { version = "2", optional = true }
 zbus.workspace = true
 
 [dev-dependencies]
+doma-who = { workspace = true, features = ["fake"] }
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 doma-permission-service = { path = "../permissions" }
