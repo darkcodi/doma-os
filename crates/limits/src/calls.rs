@@ -68,18 +68,48 @@ fn rule(
 /// From now on, this thread can use its memory and what is open, make threads and end. Beside that, only these calls work, and
 /// everything else fails: other files, the network, other programs.
 pub fn only(more: &[Call]) -> io::Result<()> {
+    let rules = allowed(more, false)?;
+    // What `clone3` should do is in memory. The C library asks for `clone` if there is none.
+    let clone3 = BTreeMap::from([(libc::SYS_clone3, Vec::new())]);
+    let missing = SeccompAction::Errno(libc::ENOSYS as u32);
+    apply(clone3, SeccompAction::Allow, missing)?;
+    apply(rules, refused(), SeccompAction::Allow)
+}
+
+/// Compile in the launcher, before a fork-like clone from a threaded
+/// process. Do not bake the launcher's PID into a child's signal rights.
+pub struct ChildCalls(BpfProgram);
+
+impl ChildCalls {
+    pub fn prepare(more: &[Call]) -> io::Result<Self> {
+        let rules = allowed(more, true)?;
+        Ok(Self(compile(rules, refused(), SeccompAction::Allow)?))
+    }
+
+    /// Only prctl and seccomp. On failure the child must _exit immediately.
+    pub fn install(&self) -> bool {
+        seccompiler::apply_filter(&self.0).is_ok()
+    }
+}
+
+fn allowed(more: &[Call], child: bool) -> io::Result<Rules> {
     use SeccompCmpArgLen::{Dword, Qword};
     use SeccompCmpOp::{Eq, MaskedEq};
     let mut rules: Rules = WORK.iter().map(|call| (*call, Vec::new())).collect();
-    // A new thread, never a new process.
-    let thread = libc::CLONE_THREAD as u64;
-    rules.insert(
-        libc::SYS_clone,
-        vec![rule(0, Dword, MaskedEq(thread), thread)?],
-    );
-    // A signal to itself, never to another program: this call reaches all that the owner runs.
-    let own = u64::from(std::process::id());
-    rules.insert(libc::SYS_tgkill, vec![rule(0, Dword, Eq, own)?]);
+    if child {
+        // Only an explicitly listed clone is available after fork.
+        rules.remove(&libc::SYS_clone3);
+    } else {
+        // A new thread, never a new process.
+        let thread = libc::CLONE_THREAD as u64;
+        rules.insert(
+            libc::SYS_clone,
+            vec![rule(0, Dword, MaskedEq(thread), thread)?],
+        );
+        // A signal to itself, never to another program.
+        let own = u64::from(std::process::id());
+        rules.insert(libc::SYS_tgkill, vec![rule(0, Dword, Eq, own)?]);
+    }
     for call in more {
         let (call, rule) = match *call {
             Call::Any(call) => {
@@ -94,11 +124,7 @@ pub fn only(more: &[Call]) -> io::Result<()> {
         };
         rules.entry(call).or_default().push(rule);
     }
-    // What `clone3` should do is in memory. The C library asks for `clone` if there is none.
-    let clone3 = BTreeMap::from([(libc::SYS_clone3, Vec::new())]);
-    let missing = SeccompAction::Errno(libc::ENOSYS as u32);
-    apply(clone3, SeccompAction::Allow, missing)?;
-    apply(rules, refused(), SeccompAction::Allow)
+    Ok(rules)
 }
 
 /// From now on, this thread has only the sockets of this computer, and nothing it starts has others. With `starts`, it may start
@@ -124,11 +150,15 @@ fn refused() -> SeccompAction {
 }
 
 fn apply(rules: Rules, others: SeccompAction, these: SeccompAction) -> io::Result<()> {
+    let filter = compile(rules, others, these)?;
+    // Also sets no_new_privs, which the kernel asks for.
+    seccompiler::apply_filter(&filter).map_err(io::Error::other)
+}
+
+fn compile(rules: Rules, others: SeccompAction, these: SeccompAction) -> io::Result<BpfProgram> {
     let arch = std::env::consts::ARCH
         .try_into()
         .map_err(io::Error::other)?;
     let filter = SeccompFilter::new(rules, others, these, arch).map_err(io::Error::other)?;
-    let filter: BpfProgram = filter.try_into().map_err(io::Error::other)?;
-    // Also sets no_new_privs, which the kernel asks for.
-    seccompiler::apply_filter(&filter).map_err(io::Error::other)
+    filter.try_into().map_err(io::Error::other)
 }

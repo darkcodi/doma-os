@@ -1,0 +1,304 @@
+//! The trusted catalog supplies the app ID, path and digest together.
+use super::{group::Group, protected, refused};
+use doma_limits::{
+    Call::{Any, With},
+    ChildCalls,
+};
+use doma_permissions::{From, Request};
+use sha2::{Digest, Sha256};
+use std::{
+    ffi::{CString, OsString},
+    fs::File,
+    io::{self, Read},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::{
+            fs::{FileExt, MetadataExt},
+            net::UnixDatagram,
+        },
+    },
+    path::{Path, PathBuf},
+};
+
+/// Hash the open file, never a second lookup of a package name.
+pub fn verify(mut file: impl Read, sha256: &str) -> io::Result<()> {
+    let mut hash = Sha256::new();
+    let mut block = [0u8; 65536];
+    loop {
+        let n = file.read(&mut block)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&block[..n]);
+    }
+    let bytes: [u8; 32] = hash.finalize().into();
+    if bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() != sha256 {
+        return Err(io::Error::other("wrong package"));
+    }
+    Ok(())
+}
+
+fn image(path: &Path) -> io::Result<File> {
+    let info = protected(path)?;
+    if !info.is_file() || info.mode() & 0o111 == 0 || info.mode() & 0o6000 != 0 {
+        return Err(refused());
+    }
+    let file = File::open(path)?;
+    let mut magic = [0; 6];
+    file.read_exact_at(&mut magic, 0)?;
+    if &magic != b"\x7fELF\x02\x01" {
+        return Err(refused());
+    }
+    Ok(file)
+}
+
+pub struct Verified {
+    app: String,
+    path: PathBuf,
+    file: File,
+}
+
+impl Verified {
+    pub fn open(app: &str, path: &Path, sha256: &str) -> io::Result<Self> {
+        if !doma_permissions::is_app(app) {
+            return Err(refused());
+        }
+        let file = image(path)?;
+        verify(&file, sha256)?;
+        Ok(Self {
+            app: app.to_owned(),
+            path: path.into(),
+            file,
+        })
+    }
+
+    pub fn for_app(&self, app: &str) -> io::Result<&File> {
+        if self.app != app {
+            return Err(refused());
+        }
+        Ok(&self.file)
+    }
+}
+
+/// Only canonical catalog entries, never a name or alias supplied by the app.
+pub struct Tool {
+    path: PathBuf,
+    file: File,
+}
+
+impl Tool {
+    pub fn installed(path: &Path) -> io::Result<Self> {
+        if !path.starts_with("/nix/store")
+            || path.canonicalize()? != path
+            || path
+                .parent()
+                .and_then(Path::file_name)
+                .is_none_or(|name| name != "bin")
+            || path
+                .to_str()
+                .is_none_or(|s| s.chars().any(char::is_whitespace))
+        {
+            return Err(refused());
+        }
+        Ok(Self {
+            path: path.into(),
+            file: image(path)?,
+        })
+    }
+
+    pub fn request(&self) -> Request {
+        Request::Program {
+            program: self
+                .path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            from: From::YourApps,
+            command: self.path.display().to_string(),
+        }
+    }
+
+    pub fn file(&self) -> &File {
+        &self.file
+    }
+}
+
+/// Start directly in the nondelegated group and return a pidfd.
+///
+/// # Safety
+/// The callback must not unwind. In a threaded launcher it must use only
+/// async-signal-safe operations. It must drop rights before executing code.
+pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, OwnedFd)> {
+    let folder = File::open(group.folder())?;
+    let mut exit = -1i32;
+    // SAFETY: fork-like clone with independent memory and descriptors.
+    // The kernel fills in the pidfd synchronously in the parent.
+    unsafe {
+        let mut args: libc::clone_args = std::mem::zeroed();
+        args.flags = libc::CLONE_INTO_CGROUP | libc::CLONE_PIDFD as u64;
+        args.cgroup = folder.as_raw_fd() as u64;
+        args.exit_signal = libc::SIGCHLD as u64;
+        args.pidfd = (&raw mut exit) as u64;
+        match libc::syscall(libc::SYS_clone3, &args, size_of_val(&args)) {
+            -1 => Err(io::Error::last_os_error()),
+            0 => {
+                child();
+                libc::_exit(121);
+            }
+            pid => Ok((pid as i32, OwnedFd::from_raw_fd(exit))),
+        }
+    }
+}
+
+fn calls() -> io::Result<ChildCalls> {
+    // No cross-process access, namespace changes, group changes, io_uring
+    // or connections to desktop services.
+    let mut calls = [
+        libc::SYS_openat,
+        libc::SYS_newfstatat,
+        libc::SYS_fstat,
+        libc::SYS_statx,
+        libc::SYS_pread64,
+        libc::SYS_readlink,
+        libc::SYS_readlinkat,
+        libc::SYS_access,
+        libc::SYS_faccessat,
+        libc::SYS_fcntl,
+        libc::SYS_set_tid_address,
+        libc::SYS_getuid,
+        libc::SYS_geteuid,
+        libc::SYS_getgid,
+        libc::SYS_getegid,
+        libc::SYS_getppid,
+        libc::SYS_getgroups,
+        libc::SYS_execveat,
+        libc::SYS_execve,
+        libc::SYS_getcwd,
+        libc::SYS_getdents64,
+        libc::SYS_uname,
+        libc::SYS_poll,
+        libc::SYS_wait4,
+        libc::SYS_connect,
+        libc::SYS_sendto,
+        libc::SYS_recvfrom,
+        libc::SYS_bind,
+        libc::SYS_getsockname,
+        libc::SYS_renameat2,
+        libc::SYS_renameat,
+        libc::SYS_unlinkat,
+        libc::SYS_fsync,
+    ]
+    .map(Any)
+    .to_vec();
+    #[cfg(target_arch = "x86_64")]
+    calls.push(Any(libc::SYS_arch_prctl));
+    calls.extend([
+        With(libc::SYS_clone, 0, libc::SIGCHLD as u32),
+        With(libc::SYS_prlimit64, 0, 0),
+        With(libc::SYS_socket, 0, libc::AF_INET as u32),
+        With(libc::SYS_socket, 0, libc::AF_INET6 as u32),
+    ]);
+    ChildCalls::prepare(&calls)
+}
+
+/// Only after installing the group's file, execution and network policies.
+/// FD 0 is a private status channel. No session, project or network
+/// descriptor from the launcher reaches the program.
+pub fn start(
+    group: &Group,
+    image: &Verified,
+    gid: u32,
+    home: &Path,
+    args: &[OsString],
+) -> io::Result<(OwnedFd, UnixDatagram)> {
+    let uid = group.owner();
+    let file = image.for_app(&group.identity().app)?;
+    let directory = File::open(home)?;
+    if gid == 0
+        || !home.is_absolute()
+        || directory.metadata()?.uid() != uid
+        || home.canonicalize()? != home
+    {
+        return Err(refused());
+    }
+    let null = File::options().read(true).write(true).open("/dev/null")?;
+    let (server, child) = UnixDatagram::pair()?;
+    let arguments = std::iter::once(image.path.as_os_str())
+        .chain(args.iter().map(|s| s.as_os_str()))
+        .map(|s| CString::new(s.as_encoded_bytes()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut argv: Vec<_> = arguments.iter().map(|s| s.as_ptr()).collect();
+    argv.push(std::ptr::null());
+    let home = CString::new([b"HOME=".as_slice(), home.as_os_str().as_encoded_bytes()].concat())?;
+    let env = [home.as_ptr(), c"LC_ALL=C".as_ptr(), std::ptr::null()];
+    let calls = calls()?;
+    let parent = std::process::id() as i32;
+    let normal = null.as_raw_fd();
+    let status = child.as_raw_fd();
+    let program = file.as_raw_fd();
+    if [normal, status, program].iter().any(|&fd| fd < 3) {
+        return Err(refused());
+    }
+    // SAFETY: all memory and filters were prepared above. Use raw credential
+    // syscalls since libc's wrappers try to coordinate with other threads.
+    let (_, exit) = unsafe {
+        clone_in(group, || {
+            if libc::setsid() < 0
+                || libc::fchdir(directory.as_raw_fd()) != 0
+                || libc::syscall(libc::SYS_setgroups, 0, std::ptr::null::<u32>()) != 0
+                || libc::syscall(libc::SYS_setresgid, gid, gid, gid) != 0
+                || libc::syscall(libc::SYS_setresuid, uid, uid, uid) != 0
+                || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0
+                || libc::getppid() != parent
+                || libc::syscall(
+                    libc::SYS_close_range,
+                    0u32,
+                    u32::MAX,
+                    libc::CLOSE_RANGE_CLOEXEC,
+                ) != 0
+                || libc::dup2(status, 0) != 0
+                || libc::dup2(normal, 1) != 1
+                || libc::dup2(normal, 2) != 2
+                || !calls.install()
+            {
+                libc::_exit(120);
+            }
+            libc::execveat(
+                program,
+                c"".as_ptr(),
+                argv.as_ptr().cast(),
+                env.as_ptr().cast(),
+                libc::AT_EMPTY_PATH,
+            );
+        })?
+    };
+    Ok((exit, server))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn child_filter_cannot_signal_the_launcher_or_change_groups() {
+        let prepared = calls().unwrap();
+        std::thread::spawn(move || {
+            assert!(prepared.install());
+            // SAFETY: signal zero sends nothing. The group call uses
+            // the unchanged ID and the filter must refuse it regardless.
+            unsafe {
+                for result in [
+                    libc::syscall(libc::SYS_tgkill, libc::getpid(), libc::gettid(), 0),
+                    libc::syscall(libc::SYS_setgid, libc::getgid()),
+                    libc::syscall(libc::SYS_clone3, std::ptr::null::<libc::clone_args>(), 0),
+                ] {
+                    assert_eq!(result, -1);
+                }
+            }
+            assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+        })
+        .join()
+        .unwrap();
+    }
+}

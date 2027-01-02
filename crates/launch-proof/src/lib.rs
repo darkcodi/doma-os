@@ -4,6 +4,7 @@
 //! See docs/PROOF_IDENTITY.md.
 
 pub mod group;
+pub mod launch;
 pub mod picker;
 
 use rustix::{

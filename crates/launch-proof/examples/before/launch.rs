@@ -2,6 +2,7 @@
 //! starts an executable before the group and the execution policy exist.
 
 use super::service;
+use doma_launch_proof::launch::{clone_in, verify};
 use doma_launch_proof::{group::Group, protected};
 use doma_limits::Call::{Any, With};
 use doma_permissions::{App, Level};
@@ -9,13 +10,11 @@ use landlock::{
     ABI, Access, AccessFs, CompatLevel, Compatible, PathBeneath, Ruleset, RulesetAttr,
     RulesetCreated, RulesetCreatedAttr, Scope,
 };
-use sha2::{Digest, Sha256};
 use std::{
     ffi::CString,
     fs::File,
-    io::{self, Read},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::{AsRawFd, OwnedFd},
         unix::{fs::MetadataExt, net::UnixDatagram},
     },
     path::{Path, PathBuf},
@@ -48,23 +47,6 @@ pub struct Package {
     path: PathBuf,
     file: File,
     pub policy: App,
-}
-
-fn verify(mut file: impl Read, sha256: &str) -> Result<()> {
-    let mut hash = Sha256::new();
-    let mut block = [0u8; 65536];
-    loop {
-        let n = file.read(&mut block)?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&block[..n]);
-    }
-    let bytes: [u8; 32] = hash.finalize().into();
-    if bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() != sha256 {
-        return Err("wrong package".into());
-    }
-    Ok(())
 }
 
 impl Electron {
@@ -188,7 +170,6 @@ impl Setup {
         let image = &self.electron.file;
         let rules = limits(self, package)?;
         let group = Group::create(slot, app, self.uid)?;
-        let folder = File::open(group.folder())?;
         let null = File::options().read(true).write(true).open("/dev/null")?;
         let (socket, client) = service::channel()?;
         let environment = [
@@ -205,20 +186,10 @@ impl Setup {
         let program = CString::new(self.electron.path.as_os_str().as_encoded_bytes())?;
         let archive = CString::new(package.path.as_os_str().as_encoded_bytes())?;
         let argv = [program.as_ptr(), archive.as_ptr(), std::ptr::null()];
-        let mut exit = -1i32;
         // SAFETY: no other threads. A fork-like clone3 with separate memory
         // and descriptor table. The child only returns through exec or _exit.
         unsafe {
-            let mut args: libc::clone_args = std::mem::zeroed();
-            args.flags = libc::CLONE_INTO_CGROUP | libc::CLONE_PIDFD as u64;
-            args.cgroup = folder.as_raw_fd() as u64;
-            args.exit_signal = libc::SIGCHLD as u64;
-            args.pidfd = (&raw mut exit) as u64;
-            let pid = libc::syscall(libc::SYS_clone3, &args, size_of_val(&args));
-            if pid < 0 {
-                return Err(io::Error::last_os_error().into());
-            }
-            if pid == 0 {
+            let (pid, exit) = clone_in(&group, || {
                 use super::probe::{PACKAGE, SERVICE};
                 if [image, &null, &package.file]
                     .iter()
@@ -249,12 +220,11 @@ impl Setup {
                     env.as_ptr().cast(),
                     libc::AT_EMPTY_PATH,
                 );
-                libc::_exit(121);
-            }
+            })?;
             Ok(Run {
                 group,
-                pid: pid as i32,
-                exit: OwnedFd::from_raw_fd(exit),
+                pid,
+                exit,
                 socket,
             })
         }
@@ -264,6 +234,7 @@ impl Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io;
 
     #[test]
     fn a_package_cannot_take_the_other_packages_answer() {
