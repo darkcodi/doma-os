@@ -22,21 +22,41 @@ Losing the control connection, compositor or listener creator ends the
 supervised run. Only the child connects to Wayland, after entering the
 protected group and dropping root. The app receives `WAYLAND_SOCKET`.
 It can use `sendmsg` and `recvmsg` on that descriptor number and cannot
-create a Unix socket. The worker's status channel uses sequenced packets
-so it cannot send datagrams to other services.
+create a Unix socket. For a paste the child can use `pipe2(O_CLOEXEC)`
+and give Wayland the write end. The worker's status channel uses sequenced
+packets so it cannot send datagrams to other services.
 
 Named tests exercised a replaced socket path, a wrong listener, a dead
 compositor, the worker's messages on standard input and the clipboard
-guard on a private connection. The ignored test
-`launch::display::tests::a_wayland_sync_reaches_the_private_compositor_under_the_child_filter`
-also passed with the [returned test program](TESTING.md#remote-rust-builds).
-It uses Doma's installed compositor headlessly, private listeners created
-by the test in place of the session manager and a real Wayland client
-under the syscall filter. This checks a sync reply only. The test does
-not start a privileged group or exercise the kernel's file rules.
-Those rules still refuse incoming descriptors, including keyboard maps
-and clipboard pipes. A full graphical app and clipboard transfer remain
-untested.
+guard on a private connection. Two further checks passed with Doma's
+installed compositor running headlessly on private listeners. The first
+got a sync reply over the direct socket. In the [second check](../crates/launch-proof/src/launch/display/tests/transfer.rs),
+three child processes opened one-pixel windows under the launcher's syscall
+filter. Each read the XKB keyboard map and mapped it privately for reading.
+It was an unlinked `O_RDWR` memfd sealed against writing, growing, shrinking
+and further changes to its seals. This needs `wl_keyboard` version 7 or
+newer. An older client's unsealed temporary file is outside this check.
+
+One app copied text. A second app without permission received no bytes.
+Another connection of the first app pasted the text through an anonymous
+pipe. The source received only its write end. None of the clients could
+connect to `desktop.sock`, create a Unix socket pair, pass descriptors on
+the status channel or create another Wayland security context.
+
+The test uses private Wayland security contexts for the two app IDs.
+It starts the filter in each test process before Wayland dispatch. It does
+not combine a [verified group](PROOF_IDENTITY.md), the launch's clipboard
+Gate and the [kernel file rules](PROOF_FILES.md). A full graphical app,
+primary selection and pasting after a gesture still need that check.
+
+To run just the transfer, use the [returned test program](TESTING.md#remote-rust-builds).
+Set `test_program` to the executable reported for `doma_launch_proof`.
+
+```sh
+tests/queue.sh cargo test -p doma-launch-proof --lib --no-run --message-format=json
+tests/queue.sh timeout 45 "$test_program" --ignored --exact \
+  launch::display::tests::transfer::keymap_and_clipboard_under_the_child_filter
+```
 
 ## What the launcher has to provide
 

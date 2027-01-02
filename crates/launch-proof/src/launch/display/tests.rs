@@ -13,6 +13,8 @@ use std::{
     time::Duration,
 };
 
+mod transfer;
+
 fn listen(folder: &Path, name: &str) -> io::Result<(UnixListener, Node)> {
     let path = folder.join(name);
     let listener = UnixListener::bind(&path)?;
@@ -171,18 +173,15 @@ impl Drop for Running {
     }
 }
 
-#[test]
-#[ignore = "needs the installed Doma compositor on a private headless display"]
-fn a_wayland_sync_reaches_the_private_compositor_under_the_child_filter() -> io::Result<()> {
-    let folder = tempfile::tempdir()?;
-    let (apps, direct) = listen(folder.path(), "wayland-direct")?;
-    let (control, desktop) = listen(folder.path(), "desktop.sock")?;
+fn headless(folder: &Path) -> io::Result<(Running, Display)> {
+    let (apps, direct) = listen(folder, "wayland-direct")?;
+    let (control, desktop) = listen(folder, "desktop.sock")?;
     let mut display = fixture(direct, desktop)?;
     let mut command = Command::new("/run/current-system/sw/bin/doma-compositor");
     command
         .env_clear()
-        .env("XDG_RUNTIME_DIR", folder.path())
-        .env("HOME", folder.path())
+        .env("XDG_RUNTIME_DIR", folder)
+        .env("HOME", folder)
         .args([
             "--backend",
             "headless",
@@ -213,6 +212,14 @@ fn a_wayland_sync_reaches_the_private_compositor_under_the_child_filter() -> io:
     let pid = Pid::from_raw(child.0.id() as i32).unwrap();
     display.compositor = pidfd_open(pid, PidfdFlags::empty())?;
     installed(&display.compositor, "doma-compositor", display.owner)?;
+    Ok((child, display))
+}
+
+#[test]
+#[ignore = "needs the installed Doma compositor on a private headless display"]
+fn a_wayland_sync_reaches_the_private_compositor_under_the_child_filter() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let (child, display) = headless(folder.path())?;
     let (finished, wait) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || -> io::Result<()> {
         let (_, mut slot) = channel()?;

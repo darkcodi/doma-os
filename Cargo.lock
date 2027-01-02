@@ -2312,6 +2312,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]
