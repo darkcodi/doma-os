@@ -40,6 +40,7 @@ mod debian;
 pub mod desktop;
 pub mod downloads;
 pub mod error;
+pub mod file_apps;
 pub mod firefox;
 pub mod first_start;
 pub mod flathub;
@@ -64,6 +65,7 @@ pub mod start;
 pub mod upkeep;
 pub mod visits;
 pub mod watch;
+mod web;
 pub mod written;
 
 pub use error::{Failure, Result};

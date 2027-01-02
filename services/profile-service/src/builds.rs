@@ -688,6 +688,7 @@ pub fn pending(service: &Service, loaded: &Loaded) -> Result<Vec<Pending>> {
     let apps = apps::pending(service, loaded, &pending);
     pending.extend(apps);
     pending.extend(crate::flathub::pending(service, loaded));
+    pending.extend(crate::file_apps::pending(service, loaded));
     Ok(pending)
 }
 
@@ -899,6 +900,7 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
         })
         .await?;
     let from_flathub = crate::flathub::try_again(service).await?;
+    let from_files = crate::file_apps::try_again(service).await?;
     let old = service.builds.now().going_on.clone();
     let mut old = old.filter(|going| going.alone);
     if let Some(going) = old.take_if(|going| !going.keys.is_same(&keys, &service.places)) {
@@ -910,7 +912,7 @@ pub async fn build(service: &Arc<Service>) -> Result<String> {
             return Ok(job);
         }
         // Nothing else is missing, so there is nothing to build.
-        if let Some(job) = from_flathub {
+        if let Some(job) = from_flathub.or(from_files) {
             return Ok(job);
         }
     } else {
@@ -1649,6 +1651,7 @@ pub fn back(service: &Service, loaded: &Loaded, key: &str) -> Result<Back> {
     let mut waiting = not_active(places, loaded)?;
     waiting.extend(apps::not_active(places, loaded));
     waiting.extend(crate::flathub::not_active(service, loaded));
+    waiting.extend(crate::file_apps::not_active(service, loaded));
     if !waiting.iter().any(|difference| difference.key == key) {
         return Err(gone());
     }
@@ -1663,6 +1666,9 @@ pub fn back(service: &Service, loaded: &Loaded, key: &str) -> Result<Back> {
     }
     if let Some(id) = key.strip_prefix("software.flathub.") {
         return Ok(Back::Changes(vec![crate::flathub::back(service, id)]));
+    }
+    if let Some(app) = key.strip_prefix("software.files.") {
+        return Ok(Back::Changes(vec![crate::file_apps::back(service, app)?]));
     }
     let running = serde_json::to_value(Running::read(places, loaded)?.setup)?;
     let entry = Schema::current().profile.iter().find(|entry| {

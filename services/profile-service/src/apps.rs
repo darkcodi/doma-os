@@ -477,6 +477,9 @@ pub async fn follow(service: Arc<Service>) {
         if let Err(failure) = crate::flathub::settle(&service).await {
             tracing::warn!("Nobody knows which apps from Flathub are missing: {failure}");
         }
+        if let Err(failure) = crate::file_apps::settle(&service).await {
+            tracing::warn!("Nobody knows which apps from files are missing: {failure}");
+        }
         service.apps.matter.notified().await;
     }
 }
@@ -729,11 +732,12 @@ pub async fn network_changed(service: &Arc<Service>) {
     service.start.network.notify_one();
     crate::first_start::network_changed(service).await;
     let from_flathub = crate::flathub::waits_for_network(service);
+    let from_files = crate::file_apps::waits_for_network(service);
     let waits = |now: &State| {
         let mut stuck = now.stuck.values();
         now.ahead_waits || stuck.any(|stuck| *stuck == Stuck::ForNetwork)
     };
-    if (!waits(&service.apps.now()) && !from_flathub) || service.is_metered().await {
+    if (!waits(&service.apps.now()) && !from_flathub && !from_files) || service.is_metered().await {
         return;
     }
     let mut now = service.apps.now();
@@ -742,6 +746,7 @@ pub async fn network_changed(service: &Arc<Service>) {
     now.ahead_waits = false;
     drop(now);
     crate::flathub::network_is_free(service);
+    crate::file_apps::network_is_free(service);
     service.apps.matter.notify_one();
     service.tell(News::Status);
 }

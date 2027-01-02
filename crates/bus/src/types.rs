@@ -77,13 +77,16 @@ impl Pending {
         self.difference.key.starts_with(Pending::NEXT_START)
     }
 
-    /// The app, by its name in nixpkgs or its ID on Flathub, if this is one that needs no part of the system: it is on its way in
-    /// or out by itself, and nobody activates it. `None` for an app that needs a part of the system, and for everything from a service that knows no set.
+    /// The app, by its name in nixpkgs, its ID on Flathub, or for one from a file its own ID without `download.`, if this is one
+    /// that needs no part of the system: it is on its way in or
+    /// out by itself, and nobody activates it. `None` for an app that needs a part of the system, and for everything
+    /// from a service that knows no set.
     pub fn app_of_the_set(&self) -> Option<&str> {
         let key = &self.difference.key;
         let app = key
             .strip_prefix("software.apps.")
-            .or_else(|| key.strip_prefix("software.flathub."))?;
+            .or_else(|| key.strip_prefix("software.flathub."))
+            .or_else(|| key.strip_prefix("software.files."))?;
         (self.difference.activation < Activation::Rebuild).then_some(app)
     }
 
@@ -233,10 +236,12 @@ pub struct Answer {
 pub struct Job {
     pub id: String,
     /// `keep`, `build`, `activate`, `push`, `look`, `get-changes`, `visit`, `look-for-updates`, `update`,
-    /// `use`, `prepare-source`, `apps`.
+    /// `use`, `prepare-source`, `apps`, `file`.
     ///
     /// `apps` gets apps for the set and takes others out of it. Nobody asks for such a job. It begins when the profile names
     /// other apps than there are.
+    ///
+    /// `file` is about a file with an app that isn't installed: looking at it, or at its address.
     pub kind: String,
     /// The app that this is about, by its name in nixpkgs. Only a job of the kind `apps` has one. If it is `None` there, the
     /// job is about several of them, or the service is an older one.

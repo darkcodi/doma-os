@@ -1,7 +1,7 @@
 //! Apps that came as a file: an AppImage, a `.deb` or a `.rpm`. `doma-downloads` unpacks them, and this gives that a job, and gets
 //! what all of them need.
 //!
-//! They aren't in the profile. Another computer couldn't get the file, because nobody knows whether its maker still has it.
+//! [`crate::file_apps`] is about those that are in the profile.
 
 use crate::apps::in_words;
 use crate::error::{Failure, Result};
@@ -18,8 +18,19 @@ use tokio::time::Instant;
 /// In a system: what makes the parts that apps from elsewhere need, see `nix/modules/apps.nix`.
 const MAKER: &str = "doma/make-parts.nix";
 
-fn downloads(service: &Service) -> Downloads {
+pub(crate) fn downloads(service: &Service) -> Downloads {
     Downloads::new(&service.places.home)
+}
+
+/// Only tests have another one.
+pub static HELPER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The program that unpacks. That is this one, with [`doma_downloads::HELPER`].
+pub(crate) fn helper() -> Result<PathBuf> {
+    match HELPER.get() {
+        Some(program) => Ok(program.clone()),
+        None => doma_beside::program().map_err(Failure::io("/proc/self/exe")),
+    }
 }
 
 pub fn list(service: &Service) -> Vec<Download> {
@@ -54,8 +65,7 @@ pub fn add(service: &Arc<Service>, file: &str) -> Result<String> {
                         .map(|percent| percent.min(100) as u8),
                 );
             };
-            // Which is this program, with [`doma_downloads::HELPER`].
-            let program = doma_beside::program().map_err(Failure::io("/proc/self/exe"))?;
+            let program = helper()?;
             let added =
                 downloads(service).add(&file, &program, &mut tell, &|| its_job.stop.is_set());
             added.map_err(|e| why(&its_name, "opened", e))
@@ -82,7 +92,7 @@ pub fn add(service: &Arc<Service>, file: &str) -> Result<String> {
 const SILENCE: Duration = Duration::from_secs(120);
 
 /// Ends once nothing was heard for that long.
-async fn silence(heard: &Mutex<Instant>) {
+pub(crate) async fn silence(heard: &Mutex<Instant>) {
     loop {
         let until = *heard.lock().unwrap_or_else(PoisonError::into_inner) + SILENCE;
         if Instant::now() >= until {

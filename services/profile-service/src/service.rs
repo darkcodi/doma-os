@@ -104,6 +104,8 @@ pub struct Service {
     pub apps: Apps,
     /// The state of [`crate::flathub`].
     pub flathub: crate::flathub::State,
+    /// The state of [`crate::file_apps`].
+    pub file_apps: crate::file_apps::State,
     /// Only one search or install fetches Debian indexes at a time, also while a cancelled download is ending.
     pub(crate) debian: Arc<tokio::sync::Mutex<()>>,
     /// The state of [`crate::notes`].
@@ -287,6 +289,7 @@ impl Service {
             builds: Builds::default(),
             apps: Apps::default(),
             flathub: crate::flathub::State::default(),
+            file_apps: crate::file_apps::State::default(),
             debian: Arc::default(),
             notes: crate::notes::State::default(),
             start: crate::start::State::default(),
@@ -652,6 +655,7 @@ impl Writer<'_> {
             crate::preferences::project(service, before, &now, false);
             service.apps.wish_changed(&keys);
             service.flathub.wish_changed(&keys);
+            service.file_apps.wish_changed(&keys);
             if keys.iter().any(|key| {
                 ["profile", "keep", "files", "storage"]
                     .iter()

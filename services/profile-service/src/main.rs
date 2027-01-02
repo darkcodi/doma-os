@@ -7,8 +7,8 @@ use doma_profile_service::firefox::Theirs;
 use doma_profile_service::places::{Places, boot};
 use doma_profile_service::service::Service;
 use doma_profile_service::{
-    apps, arrivals, builds, desktop, downloads, firefox, folders, included, names, notes, others,
-    start, upkeep, watch,
+    apps, arrivals, builds, desktop, downloads, file_apps, firefox, folders, included, names,
+    notes, others, start, upkeep, watch,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -111,6 +111,7 @@ pub fn serve(line: Line, theirs: impl FnOnce(&Places) -> Option<Theirs>) -> Resu
             included::sweep(&writer);
             writer.reload();
             drop(writer);
+            file_apps::sweep(service);
             let state = std::env::var_os("XDG_STATE_HOME")
                 .map(PathBuf::from)
                 .filter(|p| p.is_absolute() && std::env::var_os("DOMA_STATE").is_none())

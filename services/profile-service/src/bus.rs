@@ -4,7 +4,8 @@ use crate::caller::Caller;
 use crate::error::{Failure, Result};
 use crate::service::{News, Service};
 use crate::{
-    arrivals, builds, changes, downloads, flathub, folders, others, own, services, visits,
+    arrivals, builds, changes, downloads, file_apps, flathub, folders, others, own, services,
+    visits,
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -399,18 +400,22 @@ impl Interface {
     }
 
     async fn look_at_download(&self, file: String) -> Result<String, Error> {
-        let _ = file;
-        Err(Failure::unavailable("This isn't built yet.").into())
+        Ok(file_apps::look_at(&self.service, &file)?)
     }
 
     async fn check_download_address(&self, file: String, address: String) -> Result<String, Error> {
-        let _ = (file, address);
-        Err(Failure::unavailable("This isn't built yet.").into())
+        Ok(file_apps::check_address(&self.service, &file, &address)?)
     }
 
-    async fn install_download(&self, file: String, options: String) -> Result<String, Error> {
-        let _ = (file, options);
-        Err(Failure::unavailable("This isn't built yet.").into())
+    async fn install_download(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
+        file: String,
+        options: String,
+    ) -> Result<String, Error> {
+        let caller = Caller::new(bus, &header);
+        Ok(file_apps::install(&self.service, &caller, &file, &options).await?)
     }
 
     async fn remove_download(
@@ -420,11 +425,11 @@ impl Interface {
         id: String,
     ) -> Result<(), Error> {
         let wants = format!("remove {id} and everything that it kept");
-        Caller::new(bus, &header)
+        let caller = Caller::new(bus, &header);
+        caller
             .confirm(&self.service.places, &wants, Vec::new())
             .await?;
-        self.apart(move |service| downloads::remove(service, &id))
-            .await
+        Ok(file_apps::remove(&self.service, &caller, id).await?)
     }
 
     async fn install_from_flathub(

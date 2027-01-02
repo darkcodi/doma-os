@@ -427,7 +427,10 @@ impl Downloads {
             let noted = Download {
                 // Opening the file once more doesn't take the app out of the profile.
                 address: wish.address.map(String::from).or(there.address.clone()),
-                instead_of: wish.instead_of.map(String::from),
+                instead_of: wish
+                    .instead_of
+                    .map(String::from)
+                    .or(there.instead_of.clone()),
                 ..there.clone()
             };
             if noted != *there {
@@ -506,6 +509,17 @@ impl Downloads {
             sha256,
             installed,
         })
+    }
+
+    /// The profile names this app now, with this address.
+    pub fn is_from(&self, id: &str, address: &str) -> Result<(), Error> {
+        let _lock = self.lock_soon()?;
+        let mut there = self.find(id).ok_or(Error::Gone)?;
+        there.address = Some(address.into());
+        there.instead_of = None;
+        let text = serde_json::to_string_pretty(&there).map_err(|_| Error::Damaged)?;
+        write_whole(&self.of(id).ok_or(Error::Gone)?, ABOUT, &text)?;
+        Ok(())
     }
 
     /// The name of its package, as in its ID. An update can have changed it since.

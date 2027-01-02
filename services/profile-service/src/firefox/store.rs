@@ -1,16 +1,14 @@
 //! Extensions from addons.mozilla.org, by their ID. What the store says and what it sends goes through `doma-firefox-reader`. **The checksum, the
 //! size and the ID have to fit before the file goes anywhere,** and Firefox itself checks Mozilla's signature.
 //!
-//! Every program of the owner can have a part in the environment of this service. So the certificates are those of the system, the proxy is that of the
-//! running system, and nothing comes from a variable.
-//!
 //! What didn't come is tried again only after another start of Firefox.
 
 use super::state::look;
 use super::who;
 use crate::error::{Failure, Result};
 use crate::places::Places;
-use crate::service::{Service, recorded};
+use crate::service::Service;
+use crate::web::{Limits, agent};
 use doma_firefox::extension_id;
 use doma_firefox_files::extensions::Offer;
 use doma_firefox_files::{File as Kind, profiles_ini, reader};
@@ -21,16 +19,10 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::sync::Arc;
 use std::time::Duration;
-use ureq::tls::{PemItem, RootCerts, TlsConfig, parse_pem};
-use ureq::{Agent, Proxy};
+use ureq::Agent;
 
 /// Mozilla's store. An offer with a file anywhere else is none.
 pub(super) const STORE: &str = "https://addons.mozilla.org";
-/// Root makes it, with the certificates that the owner has added.
-const CERTIFICATES: &str = "/etc/ssl/certs/ca-certificates.crt";
-
-/// So long nothing has to come before it counts as gone.
-const QUIET: Duration = Duration::from_secs(20);
 /// For a whole file.
 const PATIENCE: Duration = Duration::from_secs(300);
 
@@ -51,30 +43,12 @@ impl Store {
     pub fn of(places: &Places) -> Result<Store> {
         let address = places.firefox.as_ref().map(|theirs| theirs.store.clone());
         let address = address.unwrap_or_else(|| STORE.into());
-        let proxy = recorded(places).and_then(|setup| setup.network.proxy.clone());
-        // Never around it, or somebody would learn what the owner has chosen not to tell.
-        let proxy = proxy.map(|proxy| Proxy::new(&proxy)).transpose();
-        let proxy = proxy.map_err(|_| failed("the proxy of this computer isn't one"))?;
-        let tls = TlsConfig::builder()
-            .root_certs(RootCerts::Specific(Arc::new(certificates())))
-            .unversioned_rustls_crypto_provider(Arc::new(
-                rustls::crypto::aws_lc_rs::default_provider(),
-            ))
-            .build();
-        let agent = Agent::config_builder()
-            .tls_config(tls)
-            // Only tests have another address.
-            .https_only(address.starts_with("https:"))
-            .proxy(proxy)
-            .max_redirects(3)
-            .user_agent("doma")
-            .timeout_global(Some(PATIENCE))
-            .timeout_resolve(Some(QUIET))
-            .timeout_connect(Some(QUIET))
-            .timeout_recv_response(Some(QUIET))
-            .timeout_per_read(Some(QUIET))
-            .build()
-            .new_agent();
+        let limits = Limits {
+            https_only: address.starts_with("https:"),
+            redirects: 3,
+            patience: PATIENCE,
+        };
+        let agent = agent(places, &limits).map_err(failed)?;
         Ok(Store { agent, address })
     }
 
@@ -127,19 +101,6 @@ impl Store {
             false => Err(failed("the file is that of another extension")),
         }
     }
-}
-
-/// None at all if nobody can read them. Then no server is believed.
-fn certificates() -> Vec<ureq::tls::Certificate<'static>> {
-    let text = std::fs::read(CERTIFICATES).unwrap_or_else(|error| {
-        tracing::warn!("{CERTIFICATES}: {error}");
-        Vec::new()
-    });
-    let all = parse_pem(&text).filter_map(|item| match item {
-        Ok(PemItem::Certificate(one)) => Some(one),
-        _ => None,
-    });
-    all.collect()
 }
 
 fn in_an_address(text: &str) -> String {
