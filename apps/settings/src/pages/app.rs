@@ -191,7 +191,7 @@ impl Sheet {
         self.draft.as_ref().is_some_and(Draft::is_changed)
     }
 
-    /// Whether single answers count: not for an app that may do everything.
+    /// Whether single answers count. A legacy app may still use the owner's home.
     pub fn is_limited(&self) -> bool {
         self.draft
             .as_ref()
@@ -285,7 +285,19 @@ impl Sheet {
                 last: line.last_started,
             }
         });
-        self.rows = [addresses.collect(), files.collect(), programs.collect()];
+        let opens = app.open_with.iter().map(|line| Row {
+            about: About::OpenWith(line.program.clone()),
+            what: super::permissions::lines::open_with(faces, &line.program),
+            from: "Your apps".into(),
+            said: Said::Level(app.open_level(&line.program)),
+            for_now: line.until_closed,
+            last: line.last_started,
+        });
+        self.rows = [
+            addresses.collect(),
+            files.collect(),
+            programs.chain(opens).collect(),
+        ];
         for (rows, columns) in self.rows.iter_mut().zip(&self.columns) {
             let sort = columns.as_ref().and_then(Columns::sort);
             let (column, backwards) = sort.unwrap_or(("what", false));

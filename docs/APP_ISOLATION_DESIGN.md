@@ -36,7 +36,7 @@ flowchart LR
 1. **The session manager decides whether the app gets a room** (`services/session-manager/src/apps.rs`). Doma's own apps, those of the system, Terminal and what isn't from the Nix store get none. Downloads and apps from Flathub always get one, and only Doma's own folders for them can have an app with such an ID.
 2. **It starts `doma-room run --app ID … -- PROGRAM`** in place of the app. The scope `app-doma-<id>-<pid>.scope` holds the whole room, as for [every app](ARCHITECTURE.md#groups-of-apps).
 3. **`doma-room` tells the permission service** on the bus (`os.doma.Permissions1`). At the first start, that one has `doma-ask` show the window. Meanwhile, `doma-room` finds out what the app needs of the Nix store.
-4. **With *everything*, `doma-room` becomes the app,** and it is as if there had never been a room. Otherwise it makes the room and stays until the last program in there has ended.
+4. **`doma-room` makes the room** and stays until the last program in there has ended. All **Yes** answers take this same path. The exception for an app from nixpkgs that already used the owner's home on this computer is below.
 5. **A second start of the same app** goes into the room that is there.
 
 If the permission service can't be reached, or if the build has no `doma-room`, the app doesn't start. It never runs free because something is missing. An app that the message bus would start goes the same way, because `nix/app-set` puts `doma-room open` into its service file.
@@ -114,8 +114,9 @@ The profile service (`services/profile-service/src/answers.rs`) reads the files 
 - **Only Control Panel and Explorer may change answers.** The service looks at the program behind each call (`caller.rs`). An app in a room can't reach it at all. A program without a room could write the files, as it could write everything of the owner.
 - **Exactness decides:** the longest path, and the address that names it most exactly. Of two equal ones, the no.
 - **The service runs only while an isolated app does,** and ends 10 seconds after the last one. If it crashes, the next one goes on with the apps that run.
-- **Apps from before** (`before.rs`): Nix keeps the systems of a computer. If one of them has Doma without this service, the computer was used before. Every app that is installed then gets *everything*, once, and `.begun.json` says that it has happened. The session manager calls the service at the first sign-in for that.
-- **One question counts only for what it shows.** Two links, or two commands of one program, are two questions. How often an app may ask is in `patience.rs`, which the portal goes by, too.
+- **Apps from before** (`before.rs`) keep their original home. At first sign-in the service checks the old Nix systems for a Doma from before isolation and lists the apps installed then in `.begun.json`, once. That list and an existing local `App.everything` from an older Doma keep the old behavior. No new answer sets that flag. Firefox still uses its existing profile. No files move between homes.
+- **Allow everything** sends `AllowListed` so an older service will refuse an unfamiliar change instead of dropping isolation. The current service accepts the older message as the same eight levels. It checks old profile lines under the usual import rules. An accepted `everything = "yes"` fills missing answers with **Yes** without replacing explicit answers or granting the owner's home.
+- **One question counts only for what it shows.** Two links, or two commands of one program, are two questions. Remembering **Open with Firefox** creates an `open-with` line, separate from the `program` line for starting a command. Older readers ignore the new field. How often an app may ask is in `patience.rs`, which the portal goes by, too.
 - **The question is a layer of the desktop** called `ask`, which no app can make. The compositor draws it above everything, gives it all keys and clicks, and [darkens the rest](DESIGN.md#a-question-about-an-app).
 
 ## Flathub and downloaded files

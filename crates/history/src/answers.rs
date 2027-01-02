@@ -269,6 +269,7 @@ fn of_line(name: &str) -> String {
         "microphone" => "Microphone".into(),
         "clipboard" => "Clipboard".into(),
         "own-programs" => "What came with it".into(),
+        "open-with" => format!("Open with {thing}"),
         "everything" => "Everything".into(),
         "first-start" => "First start".into(),
         "change-file" | "change-folder" => format!("Change {thing}"),
@@ -447,6 +448,16 @@ app.\"org.gimp.GIMP\".folder.\"~/Secret\" = \"no\"
     fn ids(answers: &Answers) -> Vec<&str> {
         let ids = answers.apps.keys().map(String::as_str);
         ids.filter(|id| !answers.is_unsure(id)).collect()
+    }
+
+    #[test]
+    fn opening_a_link_is_named_separately_from_running_a_command() {
+        let from = Answers::read("app.telegram.program.firefox = \"no\"\n");
+        let mut to = from.apps["telegram"].clone();
+        to.insert("open-with firefox".into(), "yes".into());
+        let change = said("telegram", &from.apps["telegram"], &to);
+        assert!(change.text.contains("Open with firefox Yes"));
+        assert!(change.sensitive);
     }
 
     #[test]

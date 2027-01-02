@@ -234,12 +234,15 @@ fn everything_is_allowed_and_forgotten_with_one_click() {
     let mut screen = open("doma:settings/app/gimp?permissions");
     screen.choose("settings.app.level.camera", "settings.app.level.camera.2");
     screen.click("settings.app.everything");
-    assert!(screen.app.node("settings.app.level.camera").disabled);
+    assert!(!screen.app.node("settings.app.level.camera").disabled);
     assert_eq!(screen.value("settings.app.level.home"), "Yes");
     screen.pictures("app-everything");
     assert!(!screen.answers.world().apps["gimp"].everything);
     screen.click("settings.app.apply");
-    assert!(screen.answers.world().apps["gimp"].everything);
+    let gimp = screen.answers.world().apps["gimp"].clone();
+    assert!(!gimp.everything && gimp.decided);
+    assert_eq!(gimp.levels, Kind::ALL.map(|kind| (kind, Level::Yes)).into());
+    assert!(!gimp.files.is_empty());
     screen.click("settings.app.forget");
     screen.pictures("app-forgotten");
     screen.click("settings.app.ok");
@@ -266,17 +269,15 @@ fn an_app_from_before_says_what_happens_to_its_things() {
     assert!(screen.name(note).contains("may do everything"));
     screen.click("settings.app.everything");
     let said = screen.name(note);
+    assert!(said.contains("a home folder of its own"), "{said}");
+    assert!(said.contains("kept in yours stays there"), "{said}");
     assert!(
-        said.contains("a home folder of its own, which is empty"),
+        said.contains("won't bring those files or sign-ins back"),
         "{said}"
     );
-    assert!(said.contains("stays in yours"), "{said}");
     screen.pictures("app-from-before");
-    // Nothing of it counts yet, and a second click takes it back.
+    // Nothing counts before Apply.
     assert!(screen.answers.world().apps["gimp"].everything);
-    screen.click("settings.app.everything");
-    assert!(screen.app.node("settings.app.apply").disabled);
-    screen.click("settings.app.everything");
     screen.click("settings.app.apply");
     let gimp = screen.answers.world().apps["gimp"].clone();
     assert!(!gimp.everything && !gimp.decided);
@@ -285,13 +286,15 @@ fn an_app_from_before_says_what_happens_to_its_things() {
         "The next time it opens, Doma asks what it may do."
     );
 
-    // The way back, once it has been open.
+    // Allowing the listed actions cannot switch it back to the owner's home.
     screen.answers.world().apps.get_mut("gimp").unwrap().decided = true;
     screen.answers.tell();
     screen.app.wait();
     screen.click("settings.app.everything");
-    assert!(screen.name(note).contains("uses your home folder"));
-    screen.pictures("app-from-before-back");
+    assert!(!screen.app.has(note));
+    screen.click("settings.app.apply");
+    let gimp = screen.answers.world().apps["gimp"].clone();
+    assert!(!gimp.everything && gimp.decided);
 }
 
 #[test]

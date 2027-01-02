@@ -15,6 +15,7 @@ pub enum About {
         is_folder: bool,
     },
     Program(String, From),
+    OpenWith(String),
     /// **No app may ask for this folder**
     Closed(String),
     /// The app may do everything.
@@ -59,7 +60,11 @@ impl Line {
     pub fn can_go(&self) -> bool {
         matches!(
             self.about,
-            About::Address(_) | About::File { .. } | About::Program(..) | About::Closed(_)
+            About::Address(_)
+                | About::File { .. }
+                | About::Program(..)
+                | About::OpenWith(_)
+                | About::Closed(_)
         )
     }
 
@@ -75,7 +80,7 @@ impl Line {
             About::Address(_) if kind == Kind::Home => "computer",
             About::Address(_) => "web",
             About::Program(_, From::App) => "terminal",
-            About::Program(_, From::YourApps) => "app",
+            About::Program(_, From::YourApps) | About::OpenWith(_) => "app",
             About::Everything | About::Own | About::Rest => words::kind_icon(kind),
         }
     }
@@ -99,7 +104,9 @@ pub fn choices(about: &About) -> Vec<Said> {
             all.copied().map(Said::May).collect()
         }
         About::Address(_) => levels(&yes_or_no),
-        About::Program(..) | About::Own | About::Rest => levels(&words::LEVELS),
+        About::Program(..) | About::OpenWith(_) | About::Own | About::Rest => {
+            levels(&words::LEVELS)
+        }
         About::Everything | About::Closed(_) => Vec::new(),
     }
 }
@@ -181,6 +188,13 @@ fn of_app(app: &App, kind: Kind, faces: &Faces, all: &mut Vec<Line>) {
             "Every other file"
         }
         Kind::Programs => {
+            for line in &app.open_with {
+                if let Some(answer) = line.answer {
+                    let about = About::OpenWith(line.program.clone());
+                    let what = open_with(faces, &line.program);
+                    add(about, what, Said::Level(answer), line.until_closed);
+                }
+            }
             for line in &app.programs {
                 // Without an answer, it only says that the program was started.
                 if let Some(answer) = line.answer {
@@ -201,6 +215,13 @@ fn of_app(app: &App, kind: Kind, faces: &Faces, all: &mut Vec<Line>) {
     };
     let level = Said::Level(lasting(app, kind));
     add(About::Rest, rest.into(), level, false);
+}
+
+pub fn open_with(faces: &Faces, program: &str) -> String {
+    let name = faces
+        .name_of(program)
+        .unwrap_or_else(|| words::plain(program));
+    format!("Open with {name}")
 }
 
 /// By the column with this ID. What is the same there goes by the other two.
@@ -352,6 +373,24 @@ mod tests {
             "Every other file | Blender | Ask me",
         ];
         assert_eq!(all[..pictures.len()], pictures);
+    }
+
+    #[test]
+    fn opening_and_running_have_separate_answers() {
+        let apps = [App {
+            programs: vec![program("firefox", From::YourApps, Some(Level::No), None)],
+            open_with: vec![program("firefox", From::YourApps, Some(Level::Yes), None)],
+            ..app("telegram", "Telegram", "telegram")
+        }];
+        let shown = shown(&of(&apps, Kind::Programs));
+        assert!(
+            shown.contains(&"Open with firefox | Telegram | Yes".into()),
+            "{shown:?}"
+        );
+        assert!(
+            shown.contains(&"firefox | Telegram | No".into()),
+            "{shown:?}"
+        );
     }
 
     #[test]

@@ -187,7 +187,11 @@ fn exceptions(own: &Sheet, kind: Kind) -> Option<String> {
         Kind::Home => words::counted(app.at_home.len(), "device", "devices"),
         Kind::Folders => words::counted(app.files.len(), "file or folder", "files and folders"),
         Kind::Programs => {
-            let answered = app.programs.iter().filter(|line| line.answer.is_some());
+            let answered = app
+                .programs
+                .iter()
+                .chain(&app.open_with)
+                .filter(|line| line.answer.is_some());
             words::counted(answered.count(), "program", "programs")
         }
         _ => return None,
@@ -407,7 +411,7 @@ fn programs(page: &Properties, own: &Sheet, there: bool, cx: &ViewCx) -> Vec<Vie
         .gap(6.0)
         .rigid(),
         list(own, cx, |row| match &row.about {
-            About::Program(program, From::YourApps) => {
+            About::Program(program, From::YourApps) | About::OpenWith(program) => {
                 named_with(page.faces.show(program, 16.0), row.what.as_str())
             }
             _ => named("terminal", row.what.as_str(), false),
@@ -545,8 +549,11 @@ fn sheet_event(page: &mut Properties, app: &str, event: &Event, cx: &mut Cx<Msg>
         (CHANGE, What::Activate) => page.change_row(app),
         (REMOVE, What::Activate) => page.remove_row(app),
         (EVERYTHING, What::Activate) => {
-            let on = page.sheet(app).is_some_and(Sheet::is_limited);
-            change(page, Change::Everything { on });
+            if page.sheet(app).is_some_and(Sheet::is_limited) {
+                change(page, Change::AllowListed);
+            } else {
+                change(page, Change::Everything { on: false });
+            }
         }
         (FORGET, What::Activate) => change(page, Change::Forget),
         (OWN, What::Change(Value::Choice(at))) => {

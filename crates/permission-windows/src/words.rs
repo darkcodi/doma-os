@@ -185,25 +185,20 @@ pub fn restart(name: &str) -> (String, String) {
     )
 }
 
-/// Before an app gets a home folder of its own, or goes back to the owner's: it then looks as if it were new, and nothing is lost.
-/// `None` if neither of it happens.
+/// Before an app from an older Doma starts using a home folder of its own.
 pub fn other_home(name: &str, was: &App, now: &App) -> Option<String> {
-    Some(match (was.everything, now.everything) {
-        (true, false) if now.decided => format!(
-            "{name} then goes back to its own home folder and to your answers from before. What it has kept in yours stays there, \
-             and comes back if you choose Allow everything."
-        ),
-        (true, false) => format!(
-            "The next time it opens, Doma asks what it may do. {name} then starts with a home folder of its own, which is empty at \
-             first. What it has kept so far stays in yours, and comes back if you choose Allow everything."
-        ),
-        // One that never ran has kept nothing.
-        (false, true) if was.decided || was.last_opened.is_some() => format!(
-            "{name} may then do everything, as if it weren't isolated, and uses your home folder. What it has kept in its own stays \
-             there."
-        ),
-        _ => return None,
-    })
+    if !was.everything || now.everything {
+        return None;
+    }
+    let first = if now.decided {
+        ""
+    } else {
+        "Doma will ask what it may do. "
+    };
+    Some(format!(
+        "{name} will use a home folder of its own. {first}What it kept in yours stays there. \
+         Allow everything won't bring those files or sign-ins back."
+    ))
 }
 
 /// The box that turns something off for all apps, and whether it is ticked.

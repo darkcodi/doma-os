@@ -88,6 +88,7 @@ fn told(app: &App) -> App {
     app.at_home.sort_by(|a, b| a.address.cmp(&b.address));
     app.files.sort_by(|a, b| a.path.cmp(&b.path));
     app.programs.sort_by(|a, b| a.program.cmp(&b.program));
+    app.open_with.sort_by(|a, b| a.program.cmp(&b.program));
     app
 }
 
@@ -97,7 +98,10 @@ fn replaces(new: &Change, old: &Change) -> bool {
     match (new, old) {
         (Forget, _) => true,
         (Level { kind, .. }, Level { kind: before, .. }) => kind == before,
-        (OwnPrograms { .. }, OwnPrograms { .. }) | (Everything { .. }, Everything { .. }) => true,
+        (OwnPrograms { .. }, OwnPrograms { .. }) | (AllowListed, AllowListed | Level { .. }) => {
+            true
+        }
+        (OpenWith { with, .. }, OpenWith { with: old, .. }) => with == old,
         (Address { address: new }, Address { address: old })
         | (DeviceAtHome { address: new }, DeviceAtHome { address: old }) => {
             new.address == old.address
@@ -165,8 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn everything_taken_and_given_back_is_no_change() {
-        let everything = |on| Change::Everything { on };
+    fn allowing_everything_never_reopens_the_owners_home() {
         let before = App {
             decided: true,
             everything: true,
@@ -174,21 +177,19 @@ mod tests {
             from_before: Some(false),
             ..App::default()
         };
-        let asked = App {
-            levels: Kind::ALL.map(|kind| (kind, Level::Ask)).into(),
-            everything: false,
-            from_before: None,
-            ..before.clone()
-        };
-        for (app, first) in [(before, false), (asked, true)] {
-            let mut draft = Draft::new(app.clone());
-            draft.change(everything(first)).unwrap();
-            assert!(draft.is_changed());
-            assert_eq!(draft.was(), &app);
-            draft.change(everything(!first)).unwrap();
-            assert!(!draft.is_changed());
-            assert_eq!(draft.app(), &app);
-        }
+        let mut draft = Draft::new(before.clone());
+        draft.change(Change::Everything { on: false }).unwrap();
+        draft.change(Change::AllowListed).unwrap();
+        assert!(draft.is_changed());
+        assert_eq!(draft.was(), &before);
+        assert!(!draft.app().everything);
+        let mut saved = before;
+        saved.apply(draft.changes()).unwrap();
+        assert_eq!(&saved, draft.app());
+        assert_eq!(
+            saved.levels,
+            Kind::ALL.map(|kind| (kind, Level::Yes)).into()
+        );
     }
 
     #[test]

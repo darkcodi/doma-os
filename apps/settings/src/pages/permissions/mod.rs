@@ -369,6 +369,7 @@ impl Permissions {
             },
             About::File { path, .. } => Change::RemoveFile { path },
             About::Program(program, from) => Change::RemoveProgram { program, from },
+            About::OpenWith(with) => Change::OpenWith { with, level: None },
             About::Closed(path) => {
                 let mut everywhere = self.everywhere.clone();
                 everywhere.closed_folders.retain(|closed| *closed != path);
@@ -582,6 +583,10 @@ pub fn change_for(app: Option<&App>, kind: Kind, about: About, said: Said) -> Ch
                 _ => Change::Address { address },
             }
         }
+        (About::OpenWith(with), _) => Change::OpenWith {
+            with,
+            level: Some(level),
+        },
         (About::Program(program, from), _) => {
             let own = app.map(|app| app.programs.iter());
             let is_it = |old: &&Program| old.program == program && old.from == from;

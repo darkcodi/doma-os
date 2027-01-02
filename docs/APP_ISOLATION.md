@@ -14,7 +14,7 @@ This page says what you see and what you can rely on. [How it works inside](APP_
 4. The app opens a picture by itself. It has to wait, and Doma asks: may it?
 5. Doma remembers the answer. You can change it later, in the app's properties or in Control Panel.
 
-**You have the last word,** as [everywhere in Doma](SECURITY.md#rules). An app can be allowed everything with one click, and nothing asks for a password.
+**You have the last word,** as [everywhere in Doma](SECURITY.md#rules). One click sets every listed answer to **Yes**. Nothing asks for a password.
 
 ## Which apps are isolated
 
@@ -23,7 +23,7 @@ This page says what you see and what you can rely on. [How it works inside](APP_
 | An app from nixpkgs that you install from now on | Yes |
 | [An app from Flathub, a Debian package or a downloaded file](#where-apps-come-from) | Yes, from the first day |
 | [An app from before](#apps-from-before) | No, until you want it |
-| An app with **Allow everything**, or with **Yes** in every row of its first window | No. It runs as every app did before. One from Flathub, a Debian package or a file expects another system around it, so it keeps a room, but with all of your files and no questions |
+| An app given **Allow everything**, or **Yes** in every row of its first window | Yes. Its own home, individual exceptions and restrictions for all apps stay in place |
 | [An app that is a part of the system](ARCHITECTURE.md#apps-that-need-a-part-of-the-system), such as Steam and 1Password | No, because it needs that part |
 | Doma's own apps | No. They are a part of Doma, and some [give up what they never need](SECURITY.md#domas-own-apps) |
 | Terminal, and everything that you start in it | No. What you type there runs as you. An app from nixpkgs that opens in Terminal, such as `htop`, is a part of that |
@@ -33,9 +33,9 @@ What isn't isolated can read and change all of your files, also those with the a
 
 ### Apps from before
 
-**An app that was installed before isolation came stays as it is.** In a room it would find an empty home folder, and your bookmarks and sign-ins would seem to be gone. So on a computer that has run an older Doma, every app that is installed at that moment gets **Allow everything**, once. Apps that come later ask.
+**An app that was installed before isolation came stays as it is.** The same goes for an app that already used your home on this computer because you gave it **Allow everything** in an older Doma. Your bookmarks and sign-ins stay where they were. Bringing answers from another computer cannot put an app outside its room.
 
-**To isolate such an app,** open its properties and choose **Don't allow everything**. Before you click **OK**, the window says what that means: the next time the app opens, Doma asks what it may do, and the app then starts with a home folder of its own, which is empty at first. What it has kept so far stays in yours, and comes back if you choose **Allow everything** again.
+**To isolate such an app,** open its properties and choose **Don't allow everything**. The next time it opens, it uses its own home folder. If it has no previous answers, Doma asks what it may do. Its files and sign-ins in your home stay there. **Allow everything** won't switch it back or copy those files.
 
 ## What the owner decided
 
@@ -82,7 +82,7 @@ It comes once for each app, when you open it for the first time. Nothing of the 
 | **Start** | Saves the answers and starts the app. It is the default button | |
 | **Cancel** | The app doesn't start, and the window comes again the next time | |
 
-**Yes** in every row is the same as **Allow everything**.
+**Yes** in every row answers just those seven questions. The clipboard keeps its own answer. You can change it in Properties or Control Panel.
 
 ### An app wants a file
 
@@ -118,7 +118,7 @@ Every app has properties, also Doma's own. Right-click it in the Start menu, its
 
 | Control | What it does |
 | --- | --- |
-| **Allow everything** | The app runs without a room from its next start on, and uses your home folder. The button is then called **Don't allow everything**, and leads back to the app's own home folder and to the answers from before |
+| **Allow everything** | Sets all eight rows to **Yes**. You can still change each one. Individual answers, including **No**, **Read** and **Empty folder**, still count. Restrictions for all apps, [Protected files](PROTECTED_FILES.md) and [Doma Keys](DOMA_KEYS.md) still apply |
 | **Forget all answers** | The next start asks as the first one did |
 
 ![The tab Permissions of Explorer's properties](images/app-isolation/app-of-doma.png)
@@ -155,6 +155,8 @@ Every app has properties, also Doma's own. Right-click it in the Start menu, its
 | **Everything else** | **Ask me** at the start |
 | The list | **Program**, **From** (the app itself or **Your apps**), **Answer** and **Last started** |
 | **Allow**, **Don't allow**, **Ask me** | The answer for the chosen program |
+
+**Open with Firefox** allows the app to send Firefox a link or file. Starting a Firefox command is a separate answer, even if you chose **Don't ask again**.
 
 A tab **History** belongs to the [later plan](FILE_HISTORY.md) and isn't built.
 
@@ -285,7 +287,7 @@ Isolated apps still share one Linux kernel with everything else, and a mistake i
 - **A no can get lost on a full disk.** Then Doma asks again.
 - **Some apps look for files by themselves.** A project in Blender or Kdenlive names its pictures and films, and the file dialog knows nothing of them. So there are questions.
 
-These things don't work for an app in a room. **Allow everything** brings all but the last one back:
+These limits of a room remain even with **Allow everything**.
 
 - **Gamepads, and programs for 32 bits.**
 - **Finding devices at home by itself,** such as a Chromecast or a printer that isn't set up in Doma. An address like `printer.local` works after a yes.

@@ -77,9 +77,9 @@ pub fn installed(places: &Places) -> Option<Installed> {
     };
     let needs_room = in_set.is_some();
     let file = in_set.or_else(in_system)?;
-    let home = match needs_room && !may_do_everything(places)? {
+    let home = match needs_room && !uses_owner_home(places)? {
         true => room_home(APP),
-        // A part of the system has no room, and neither has an app that may do everything.
+        // A system app or a local Firefox still using its home from an older Doma.
         false => String::new(),
     };
     Some(Installed {
@@ -88,8 +88,9 @@ pub fn installed(places: &Places) -> Option<Installed> {
     })
 }
 
-/// **Allow everything**. `None`: the answer is there, and nobody can read it.
-fn may_do_everything(places: &Places) -> Option<bool> {
+/// A local record from an older Doma. A list of Yes answers never selects another Firefox profile.
+/// `None`: the answer is there, and nobody can read it.
+fn uses_owner_home(places: &Places) -> Option<bool> {
     let own = places.own().ok()?.folder("permissions").ok()?;
     let Some(folder) = own else {
         return Some(false);

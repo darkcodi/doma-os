@@ -627,6 +627,25 @@ mod tests {
     }
 
     #[test]
+    fn a_restored_profile_cannot_select_the_owners_home() {
+        let studio = Studio::new();
+        let old = "app.firefox.everything = \"yes\"\napp.firefox.microphone = \"no\"\napp.firefox.folder.\"~/Private\" = \"empty-folder\"\n";
+        std::fs::write(studio.file(), old).unwrap();
+        studio.settle().unwrap();
+        studio.takes();
+        let migrated = studio.counts("firefox");
+        assert_eq!(migrated["internet"], "yes");
+        assert_eq!(migrated["microphone"], "no");
+        assert_eq!(migrated["folder ~/Private"], "empty-folder");
+        assert!(!migrated.contains_key("everything"));
+        assert!(!studio.profile().contains("everything"));
+        let here = Here::read(&studio.state("")).unwrap();
+        assert!(!here.apps["firefox"].as_ref().unwrap().everything);
+        studio.settle().unwrap();
+        assert_eq!(studio.counts("firefox"), migrated);
+    }
+
+    #[test]
     fn answers_from_before_move_once_and_a_new_computer_takes_them() {
         let studio = Studio::new();
         studio.answers("blender", NO);

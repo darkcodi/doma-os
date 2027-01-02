@@ -131,7 +131,8 @@ fn list(page: &Permissions, cx: &ViewCx) -> View {
             match things {
                 true => {
                     let first = match &line.about {
-                        About::Program(program, doma_permissions::From::YourApps) => {
+                        About::Program(program, doma_permissions::From::YourApps)
+                        | About::OpenWith(program) => {
                             named_with(page.faces.show(program, 16.0), line.what.as_str())
                         }
                         _ => named(line.icon(page.kind), line.what.as_str(), false),

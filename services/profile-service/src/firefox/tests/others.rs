@@ -54,7 +54,17 @@ fn the_one_in_the_start_menu_takes_part() {
     };
     answer(false);
     assert_eq!(installed(places).unwrap().home, room);
-    // Unless the owner has said that it may do everything.
+    // All Yes answers leave the private profile in place. Only a local legacy record selects the owner's home.
+    let mut listed = doma_permissions::App::new("firefox");
+    listed
+        .apply(&[doma_permissions::Change::AllowListed])
+        .unwrap();
+    fs::write(
+        answers.join("firefox.json"),
+        serde_json::to_vec(&listed).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(installed(places).unwrap().home, room);
     answer(true);
     assert_eq!(installed(places).unwrap().home, "");
     // Nobody can say where one keeps its things whose answers can't be read.
