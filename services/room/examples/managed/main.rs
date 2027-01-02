@@ -1,5 +1,7 @@
 //! Only a disposable test environment. See docs/PERMISSIONS_WITHOUT_ROOMS.md.
 mod builds;
+#[cfg(test)]
+mod capture;
 #[cfg(feature = "cargo-proof")]
 mod cargo;
 #[cfg(feature = "downloaded-proof")]

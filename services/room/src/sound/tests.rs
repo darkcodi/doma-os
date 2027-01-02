@@ -16,6 +16,7 @@ use wire::{Reader, Samples, Writer, command};
 mod wire;
 
 mod capture;
+mod config;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -69,36 +70,7 @@ impl Computer {
             folder,
             children: Vec::new(),
         };
-        let modules = [
-            "protocol-native",
-            "metadata",
-            "spa-device-factory",
-            "spa-node-factory",
-            "client-node",
-            "client-device",
-            "access",
-            "adapter",
-            "link-factory",
-            "session-manager",
-        ];
-        let modules = modules.map(|name| format!("{{ name = libpipewire-module-{name} }}"));
-        let camera = if camera {
-            "{ factory = spa-node-factory args = { factory.name = videotestsrc node.name = bars media.class = Video/Source device.id = 99 } }"
-        } else {
-            ""
-        };
-        let text = format!(
-            "context.properties = {{ core.daemon = true core.name = pipewire-0 support.dbus = false }}\n\
-             context.spa-libs = {{ support.* = support/libspa-support audio.convert.* = audioconvert/libspa-audioconvert \
-             audiotestsrc = audiotestsrc/libspa-audiotestsrc videotestsrc = videotestsrc/libspa-videotestsrc }}\n\
-             context.modules = [ {} ]\n\
-             context.objects = [\n\
-             {{ factory = adapter args = {{ factory.name = support.null-audio-sink node.name = speaker media.class = Audio/Sink \
-             audio.position = [ FL FR ] object.linger = true }} }}\n\
-             {{ factory = adapter args = {{ factory.name = audiotestsrc node.name = tone priority.session = 1000 media.class = Audio/Source \
-             audio.position = [ FL FR ] object.linger = true node.driver = true }} }}\n{camera}\n]\n",
-            modules.join(" ")
-        );
+        let text = config::pipewire(camera);
         let at = computer.path("pipewire.conf");
         std::fs::write(&at, text).unwrap();
         let mut server = computer.command(&pipewire);
@@ -106,23 +78,7 @@ impl Computer {
         computer.children.push(server.spawn().unwrap());
         computer.wait_for(&computer.path("pipewire-0"));
 
-        let own = computer.path("wireplumber/wireplumber.conf.d");
-        std::fs::create_dir_all(&own).unwrap();
-        std::fs::copy(settings, computer.path("wireplumber/wireplumber.conf")).unwrap();
-        let rooms = include_str!("../../data/wireplumber.conf");
-        std::fs::write(own.join("60-rooms.conf"), rooms).unwrap();
-        // Nothing of the computer that this runs on.
-        let without = [
-            "hardware.audio",
-            "hardware.bluetooth",
-            "hardware.video-capture",
-            "support.logind",
-            "support.portal-permissionstore",
-            "support.reserve-device",
-        ];
-        let without = without.map(|name| format!("{name} = disabled")).join(" ");
-        let text = format!("wireplumber.profiles = {{ main = {{ {without} }} }}\n");
-        std::fs::write(own.join("70-test.conf"), text).unwrap();
+        config::wireplumber(computer.folder.path(), &settings).unwrap();
         let mut command = computer.command(&manager);
         command.env("WIREPLUMBER_CONFIG_DIR", computer.path("wireplumber"));
         command.env("XDG_STATE_HOME", computer.path("state"));
