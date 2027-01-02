@@ -433,6 +433,15 @@ The signed guest now requires a pinned `capget` hook that compares the
 kernel's target task directly to the current task. The broker permits
 that check only for the identified helper during the drop.
 
+The merged guest at `203c6d628` passed the identity check in 43.822
+seconds on Linux 6.18.71. The broker verified both exact ID maps and
+the capability drop, then withdrew map access. The helper's `unshare`
+returned zero. The first `clone` refused with `EPERM` used `0x70000011`
+(`CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET | SIGCHLD`), consistent with
+[Chromium's namespace launch](https://github.com/chromium/chromium/blob/156.0.8078.159/sandbox/linux/services/namespace_sandbox.cc#L131-L196).
+Claude exited with `SIGTRAP` before opening a window. No diagnostic
+category matched. The trace does not establish the cause of the exit.
+
 Build the managed example with this feature for the same
 [authorized combined check](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 
