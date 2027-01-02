@@ -330,7 +330,12 @@ fn child_rules(
 ) -> io::Result<Vec<doma_limits::Call>> {
     let mut calls = base_calls();
     if let Some(fd) = callback {
-        if fd < 3 || wayland.is_some() || signed || streams.build || streams.ssh || streams.capture
+        if fd < 3
+            || wayland == Some(fd)
+            || signed
+            || streams.build
+            || streams.ssh
+            || streams.capture
         {
             return Err(refused());
         }
@@ -681,7 +686,13 @@ pub fn start(
         if channels.capture_daemon.is_some() && capture.is_none() {
             return Err(refused());
         }
-        if signed || build.is_some() || ssh.is_some() || capture.is_some() || nested {
+        if signed
+            || build.is_some()
+            || ssh.is_some()
+            || capture.is_some()
+            || nested
+            || setup.is_some()
+        {
             let projects = channels.projects.ok_or_else(refused)?;
             let wayland = setup.as_ref().map(|setup| setup.socket.as_fd());
             if nested {

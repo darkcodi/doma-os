@@ -376,7 +376,11 @@ impl Projects {
         let [pipefs] = self.maps.groups.get(&group)?;
         if group != self.group
             || wayland.is_some() != (pipefs != 0)
-            || build.is_none() && ssh.is_none() && capture.is_none() && package.is_none()
+            || build.is_none()
+                && ssh.is_none()
+                && capture.is_none()
+                && package.is_none()
+                && wayland.is_none()
             || !matches!(self.maps.channels.get::<_, 5>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
         {
             return Err(denied());

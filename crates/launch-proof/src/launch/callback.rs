@@ -80,6 +80,44 @@ mod tests {
     use rustix::net::{SocketFlags, accept_with};
 
     #[test]
+    fn callback_and_display_descriptors_have_separate_rights() -> io::Result<()> {
+        use rustix::net::{SendFlags, sendmsg};
+        use std::os::unix::net::UnixStream;
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        listener.set_nonblocking(true)?;
+        let (display, _peer) = UnixStream::pair()?;
+        let slot = Some(listener.as_raw_fd());
+        let wayland = Some(display.as_raw_fd());
+        assert!(child_calls(slot, Streams::default(), false, false, false, slot).is_err());
+        assert!(child_calls(wayland, Streams::default(), true, false, false, slot).is_err());
+        let calls = child_calls(wayland, Streams::default(), false, false, false, slot)?;
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                assert!(calls.install());
+                assert_eq!(
+                    accept_with(&listener, SocketFlags::CLOEXEC).unwrap_err(),
+                    Errno::AGAIN
+                );
+                assert_eq!(
+                    accept_with(&display, SocketFlags::CLOEXEC).unwrap_err(),
+                    Errno::PERM
+                );
+                assert_eq!(
+                    sendmsg(&listener, &[], &mut Default::default(), SendFlags::empty()),
+                    Err(Errno::PERM)
+                );
+                assert_eq!(
+                    sendmsg(&display, &[], &mut Default::default(), SendFlags::empty()),
+                    Ok(0)
+                );
+                assert_eq!(listen(&listener, 1), Err(Errno::PERM));
+            });
+        });
+        Ok(())
+    }
+
+    #[test]
     fn only_the_reserved_listener_can_accept_and_nobody_can_listen() -> io::Result<()> {
         let first = TcpListener::bind("127.0.0.1:0")?;
         let other = TcpListener::bind("127.0.0.1:0")?;

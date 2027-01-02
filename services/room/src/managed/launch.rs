@@ -17,6 +17,7 @@ use tokio::net::UnixDatagram;
 enum Home<'a> {
     Fresh,
     SignIn(&'a launch::Callback),
+    XdgSignIn(&'a launch::Callback),
     Xdg(Option<&'a launch::Startup>),
 }
 
@@ -55,6 +56,22 @@ impl Broker {
     ) -> Result<(OwnedFd, UnixDatagram)> {
         ensure!(!self.browser && std::ptr::eq(handoff.caller, &live.who));
         self.start(live, image, gid, args, &[], Home::SignIn(slot))
+            .await
+    }
+
+    /// As for launch_xdg, the trusted launcher has checked this image and
+    /// its existing session. The browser never receives the callback slot.
+    pub async fn launch_sign_in_xdg(
+        &self,
+        live: &Live,
+        handoff: &crate::workflow::sign_in::Handoff<'_>,
+        image: &Verified,
+        gid: u32,
+        args: &[OsString],
+        slot: &launch::Callback,
+    ) -> Result<(OwnedFd, UnixDatagram)> {
+        ensure!(!self.browser && std::ptr::eq(handoff.caller, &live.who));
+        self.start(live, image, gid, args, &[], Home::XdgSignIn(slot))
             .await
     }
 
@@ -168,7 +185,7 @@ impl Broker {
         }
         let profile = match home {
             Home::Fresh | Home::SignIn(_) => None,
-            Home::Xdg(_) => Some(self.stage(live, gid).await?),
+            Home::Xdg(_) | Home::XdgSignIn(_) => Some(self.stage(live, gid).await?),
         };
         let xdg = profile.as_ref().map(|profile| Xdg {
             who: &profile.who,
@@ -212,11 +229,11 @@ impl Broker {
                 xdg,
                 launch::Channels {
                     callback: match home {
-                        Home::SignIn(slot) => Some(slot),
+                        Home::SignIn(slot) | Home::XdgSignIn(slot) => Some(slot),
                         _ => None,
                     },
                     startup: match home {
-                        Home::Fresh | Home::SignIn(_) => None,
+                        Home::Fresh | Home::SignIn(_) | Home::XdgSignIn(_) => None,
                         Home::Xdg(sample) => sample,
                     },
                     display: live.display.as_ref(),
