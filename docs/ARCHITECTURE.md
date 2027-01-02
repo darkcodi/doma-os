@@ -38,7 +38,7 @@ flowchart TB
 | App proxy | You | Keeps third-party apps connected while the compositor is replaced |
 | Room (`doma-room`) | You | Runs an app from outside Doma [in a room of its own](#third-party-apps), and holds what the app wants until you have answered. There is one for each such app |
 | Permission service | You | Keeps what each app may do, and has `doma-ask` ask you. It is the only code that writes the answers that count, and runs only while an app in a room does. The profile service [brings the lasting ones into the profile](APP_ISOLATION_DESIGN.md#the-answers-and-the-questions) |
-| Small VM (`doma-vm`) | You | Runs a downloaded app [in a virtual machine](APP_ISOLATION_DESIGN.md#the-vm) and ends with it. Only after **Open in VM** |
+| Small VM (`doma-vm`) | You | Runs a downloaded app [in a virtual machine](APP_ISOLATION_DESIGN.md#the-vm) and ends with it. Only after **Open in VM**, which [nothing opens at the moment](APP_ISOLATION.md#open-in-vm) |
 | Greeter | Its own system user | Signs you in, before any session exists |
 | Lock screen | You | Covers the session until you sign in again |
 | Taskbar, Search, notifications and core apps | You | The interface. They ask the profile service for changes and never run Nix themselves |
@@ -487,7 +487,7 @@ These apps aren't in the set, because Nix doesn't make them. They are in folders
 
 - **An app from Flathub is in the profile,** with its version. The profile service compares that with what is there, as with every other app, and the program `flatpak` gets or removes what differs, one after the other. So **Discard**, **Get changes** and History work for them, too.
 - **A [Debian package](APP_ISOLATION.md#debian-packages) stays on this computer.** The profile holds the choice of repositories. Software reads the local lists. The profile service gets the signed lists and packages, then installs the app and its dependencies in the same place as apps from files. Newer versions come through Software.
-- **An app from a file also stays on this computer.** The program `doma-downloads` has it unpacked, with a job of the profile service.
+- **An app from a file can be in the profile,** by the address and the SHA-256 of the file. Otherwise it stays on this computer, too. The program `doma-downloads` has it unpacked, with a job of the profile service. A double-click leads to the wizard, `doma-app-wizard`, which has the service do all of it.
 - **Each needs a part that nobody has before:** `flatpak`, or the usual Linux around downloaded apps (`nix/rooms/fhs.nix`). It comes with the first of these apps, from the nixpkgs of the running system, and a link keeps it from being cleared away.
 - **Newer versions from Flathub come with [Doma Update](DESIGN.md#doma-update).** A check asks Flathub for one list, some kilobytes if nothing is new, and once more for each app that has another version there. **Install** gets the new versions beside the old ones and then writes all of them into the profile in one step. This doesn't wait for the system, and doesn't fail with it.
 - **What hangs is stopped:** `flatpak` after 10 minutes without a word, and unpacking after 2. Both can also be cancelled.

@@ -191,7 +191,7 @@ In Explorer, **Properties** of a folder has the tab **Apps**.
 
 ![Open free-converter.AppImage in a VM?](images/app-isolation/open-in-vm.png)
 
-It comes when you open a downloaded app.
+`doma-ask open-in-vm` shows it for a downloaded app. Nothing in Doma opens it at the moment: a double-click leads to [the wizard](#from-a-file) instead. The program and the machine are still there.
 
 | Control | What it does | At the start |
 | --- | --- | --- |
@@ -267,7 +267,7 @@ It can't see the name of your computer, other programs that run, your Wi-Fi, the
 
 ## In a VM
 
-Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. **Open in VM** runs a downloaded app in a small one, and nothing of yours is in it.
+Isolated apps still share one Linux kernel with everything else, and a mistake in there can let them out. A virtual machine has a kernel of its own. **Open in VM** runs a downloaded app in a small one, and nothing of yours is in it. A double-click on the file [doesn't offer that any more](#from-a-file).
 
 - **Its windows stand among yours,** with *(VM)* behind the title. No app in there can hide that.
 - **It has no file of yours,** and nothing else of the computer: no device at home, no other program, no sound and no camera. It gets what you have copied only when you press the keys for pasting.
@@ -336,17 +336,19 @@ Doma never runs the repository's commands or the packages' install scripts. Some
 
 ### From a file
 
-**A double-click on an AppImage, a `.deb` or a `.rpm`** asks first whether to [open it in a VM](#open-in-vm). Doma knows such a file by what is in it, and not by its name. **Open without VM** unpacks it, puts it into the Start menu and opens it in a room.
+**A double-click on an AppImage, a `.deb` or a `.rpm`** opens [a wizard](DESIGN.md#install-an-app) that installs the app. Doma knows such a file by what is in it, and not by its name. The app is in the Start menu afterwards and opens in a room.
 
 - **Nothing of it runs outside of its room,** and its install scripts never run.
+- **It can be in your profile,** if the same file is at an address on the internet. The profile gets the address and the SHA-256 of the file, and never the file. Another computer downloads it from there, and doesn't install it if it is another file by now. Without an address, the app stays on this computer.
+- **Firefox often knows the address,** because its history says where a download came from. Doma reads that on this computer and only for this file. A few other browsers write the address on the file itself. Otherwise you paste it. It has to begin with `https://` and can't have a name or a password in it.
+- **A newer file updates the app.** It keeps its home folder and your answers. If the address in the profile was on another site, the wizard says so before you update.
 - **It opens its own links,** such as `claude://` for Claude, so a browser can lead back to it after a sign-in. An isolated browser that is open already knows that from its next start on. The app gets no files and no addresses that many apps share, such as `https`, `mailto` and `ssh`. This goes for Debian packages, too.
 - **The first one takes a while.** Such apps expect the libraries of a usual Linux, and Doma gets those once. They take 1.5 GB.
 - **Doma keeps a copy of the file,** because its maker can delete it. It is in `~/.local/share/doma/downloads`.
-- **It isn't in your profile,** so another computer doesn't get it.
-- **A newer version is another app.** Doma doesn't look for one. If you open a newer file yourself, it asks anew and begins with an empty home folder.
+- **Doma doesn't look for newer versions.** You download the newer file yourself.
 - **Remove** in Software takes the app away, with its settings and Doma's copy of the file. Your files stay, and so do the answers. If you open the same file again, they count again.
 
-Nobody vouches for such a file. That is what the room and the VM are for.
+Nobody vouches for such a file. That is what the room is for.
 
 ### Why Flathub alone isn't enough
 

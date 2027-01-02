@@ -243,7 +243,7 @@ Most apps [need no root and no **Activate**](ARCHITECTURE.md#the-app-layer). So 
 
 **[Flathub](APP_ISOLATION.md#from-flathub) signs what it has, too,** and Doma checks that with the key in its own source (`crates/updates/data/flathub.gpg`). The signature says that a file is from Flathub, and not that the app is harmless.
 
-**Nobody signs [a file that you have downloaded](APP_ISOLATION.md#from-a-file).** So nothing of it runs before it is in its room or in a VM, and its install scripts never do. It is unpacked in a process of its own, by the same rules as [an archive](#archives), but not yet within its limits: a mistake in what reads it would have the rights of your session. What it says about itself is cut to one short line, and each question says that it is a download.
+**Nobody signs [a file that you have downloaded](APP_ISOLATION.md#from-a-file).** So nothing of it runs before it is in its room, and its install scripts never do. It is unpacked in a process of its own, by the same rules as [an archive](#archives), but not yet within its limits: a mistake in what reads it would have the rights of your session. What it says about itself is cut to one short line, and each question says that it is a download.
 
 ### A new password
 

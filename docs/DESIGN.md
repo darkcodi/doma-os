@@ -447,7 +447,7 @@ A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file
 
 A double-click on an archive does the same as **Extract here**, unless an app is there that opens archives. The first time, Explorer asks. An archive is never shown as if it were a folder.
 
-**A downloaded app,** an AppImage, a `.deb` or a `.rpm`, opens with a double-click. Doma asks first whether it should run [in a VM](APP_ISOLATION.md#open-in-vm). A balloon says how far it is until its window comes.
+**A downloaded app,** an AppImage, a `.deb` or a `.rpm`, opens with a double-click: [a wizard](#install-an-app) installs it.
 
 Archives can come from anybody. So nothing is written outside of the new folder and nothing is replaced. What would lead outside, devices and names that no file can have are left out, and a message names them. An archive that would fill the disk ends before that. [Security](SECURITY.md#archives) says more.
 
@@ -773,6 +773,33 @@ Software offers everything in nixpkgs. It opens with a list of apps in the order
 **File > Settings…** opens **Software Settings**. Under **Debian packages**, **Find apps in repositories listed by Debian (extrepo)** is on to begin with. With it off, Software still looks in Debian itself and in the repositories you added. **Add…** opens **Add Repository**. Enter the address, suite, component, address of the signing key and SHA-256 of the key file from the publisher. **Add** puts the repository in the list. Select one and choose **Remove** to leave it out. **OK** in Software Settings saves both the list and the checkbox in [the profile](PROFILES.md#settings-in-domas-apps). **Cancel** discards both changes. Installed apps stay on the computer either way.
 
 **If an app can't be had,** Software and **Your changes** say why, such as *The download broke off. Nothing has changed, and what has arrived is kept.* All other apps come and stay as if nothing had happened.
+
+### Install an App
+
+![Install an App: Install ZCode? Version 4.2.4, from ZCode-4.2.4-linux-x64.deb. It goes into the Start menu. It asks before it uses your files or the internet. The box Add ZCode to my profile, for my other computers is ticked. Below it is the address of the file, and a green tick: The same file is there](images/app-wizard/install.png)
+
+A double-click on [an AppImage, a `.deb` or a `.rpm`](APP_ISOLATION.md#from-a-file) opens this wizard, as in Windows 2000. Each file has a window of its own, with a button in the taskbar.
+
+1. **Doma looks at the file.** Nothing of it runs.
+2. **The app, with its version and the name of the file.** If the browser has kept the address, it is filled in, and the box for the profile is ticked. Doma compares your file with the one at the address. While it does, and if another file is there or nobody answers, **Install** is off. **Try again** compares once more.
+3. **The progress.** **Cancel** stops it, and everything is as before.
+4. **The end,** with **Open ZCode now**. **Cancel** is off there, because it is too late for that.
+
+Without the tick, the address can't be changed, and the app stays on this computer:
+
+![The same page without the tick. The address is empty and grey. ZCode is then only on this computer. You can add it to your profile later: open this file again](images/app-wizard/only-here.png)
+
+![Installing ZCode. You can go on working meanwhile. Unpacking ZCode-4.2.4-linux-x64.deb, with a bar below it](images/app-wizard/installing.png)
+
+![ZCode is installed. It is in the Start menu and in your profile. Commit and push it in Your changes, and your other computers can get it. Open ZCode now is ticked. The button is Finish](images/app-wizard/installed.png)
+
+**If you have the app from another file,** the wizard updates it. A warning below the address names both sites if the new one is on another site than the one in the profile. Without the tick, only this computer gets the new version.
+
+![Update ZCode? You have version 4.2.4. This file is version 4.3.0. The new version takes the place of the old one. Its settings, its sign-ins and what you allowed stay. The box Update it in my profile, too is ticked](images/app-wizard/update.png)
+
+**If the app came from exactly this file,** there is nothing to install. **Open** opens it. If it isn't in your profile yet, the box and the address are there, too, and the button is **Add**.
+
+**If something doesn't work,** the window says why, with **Try again**. After a failed installation, **< Back** leads to the page with the address.
 
 ### Doma Update
 
@@ -1445,7 +1472,7 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | Move a display | The new layout, with a countdown | The previous layout returns |
 | Install an app | That it needs a build, for [the few that do](#software) | Nothing is installed |
 | Open an app for the first time | [What it may do](APP_ISOLATION.md#the-first-start-of-an-app), filled in with careful answers | Nothing of it runs |
-| Open a downloaded app | Whether it should run [in a VM](APP_ISOLATION.md#open-in-vm) | Nothing runs |
+| Open a downloaded app | [What it is, and whether it gets into the profile](#install-an-app) | Nothing is installed |
 | Give an app a file of yours | [Which app, and which file](#a-question-about-an-app) | After 5 minutes, the app gets a no for this one time |
 | Remove an app | Which shortcuts go with it, and that your files stay | It stays |
 | Activate a new version of the system | What will change, and whether it needs a restart | It waits in Your changes |
@@ -1525,7 +1552,11 @@ If the computer has no profile yet, a small window, **Getting started**, offers 
 | *Krita couldn't read Documents.* *You said no on Monday. Click here to change that.* | The balloon about an old no |
 | *Firefox (downloaded)*, *Firefox (from Flathub)* | The name of a stranger in each question |
 | *Flathub*, *A file*. *Asking Flathub for Clocks*, *Getting the program for apps from Flathub. This happens only once* | Software |
-| *Getting what downloaded apps need. This happens only once* | The balloon after a double-click on a downloaded app |
+| *Getting what downloaded apps need. This happens only once* | **Install an App**, while it installs the first one |
+| *Install ZCode?* *Version 4.2.4, from ZCode-4.2.4-linux-x64.deb* *Add ZCode to my profile, for my other computers* **Install** | **Install an App** |
+| *Comparing it with your file…* *The same file is there.* *Paste the address that you downloaded it from.* *It has to begin with https:// and can't have a name or a password in it.* **Try again** | Below the address |
+| *Update ZCode?* *You have version 4.2.4. This file is version 4.3.0.* *This is another site. Until now it came from z.ai, and this is example.org.* **Update** | The same for an app that is there already |
+| *You have ZCode already* *Version 4.2.4 came from exactly this file.* **Open**, **Add** | The same for a file that is installed already |
 | *Vial (VM)* | The title of a window out of the VM |
 | *Unpacking it for the VM…* *free.AppImage didn't open in a VM.* *It ended right after its start. It may need something that the VM doesn't have, such as the internet.* | The balloons of **Open in VM** |
 | *Your files stay. Its settings go with it, and so does Doma's copy of free.AppImage.* | **Remove**, for an app from a file |
