@@ -132,6 +132,14 @@ impl Window {
         }
         assert!(events.keymap);
         if bitmap.is_some() {
+            // Only the private XDG drawing worker also binds GTK 3's seat
+            // version. Keep the modern keyboard and its seal checks above.
+            let legacy: wl_seat::WlSeat = globals.bind(&h, 5..=5, ()).map_err(io::Error::other)?;
+            let keyboard = legacy.get_keyboard(&h, Legacy);
+            queue.roundtrip(&mut events).map_err(io::Error::other)?;
+            assert!(events.legacy_keymap);
+            keyboard.release();
+            legacy.release();
             // The compositor can hold the current buffer until it is replaced.
             surface.attach(None, 0, 0);
             surface.commit();
@@ -217,6 +225,7 @@ impl Window {
 #[derive(Default)]
 pub(super) struct Events {
     keymap: bool,
+    legacy_keymap: bool,
     configured: bool,
     frame: bool,
     released: bool,
@@ -313,6 +322,72 @@ hear!(wl_keyboard::WlKeyboard, (), |s, _keyboard, event| {
         _ => {}
     }
 });
+struct Legacy;
+
+hear!(wl_keyboard::WlKeyboard, Legacy, |s, keyboard, event| {
+    if let wl_keyboard::Event::Keymap { format, fd, size } = event {
+        assert_eq!(keyboard.version(), 5);
+        assert_eq!(format, WEnum::Value(wl_keyboard::KeymapFormat::XkbV1));
+        let info = fstat(&fd).unwrap();
+        assert_eq!(info.st_mode & (libc::S_IFMT | 0o111), libc::S_IFREG);
+        assert_eq!(info.st_nlink, 0);
+        assert_eq!(info.st_size, i64::from(size));
+        let flags = fcntl_getfl(&fd).unwrap();
+        assert!(flags.contains(OFlags::TMPFILE));
+        assert_eq!(flags & OFlags::RWMODE, OFlags::RDWR);
+        let file = File::from(fd);
+        assert!((1..=4 * 1024 * 1024).contains(&size));
+        let mut bytes = vec![0; size as usize];
+        file.read_exact_at(&mut bytes, 0).unwrap();
+        assert!(bytes.starts_with(b"xkb_keymap"));
+        assert_eq!(bytes.last(), Some(&0));
+        assert!(matches!(
+            rustix::io::write(&file, b"x"),
+            Err(rustix::io::Errno::ACCESS | rustix::io::Errno::PERM)
+        ));
+        assert!(matches!(
+            rustix::fs::ftruncate(&file, u64::from(size) + 1),
+            Err(rustix::io::Errno::ACCESS | rustix::io::Errno::PERM)
+        ));
+        let denied = || {
+            assert!(matches!(
+                io::Error::last_os_error().raw_os_error(),
+                Some(libc::EACCES | libc::EPERM)
+            ))
+        };
+        // SAFETY: only the disposable compositor's per-client file, with
+        // its size checked above. Never borrow an unsealed mapping as a slice.
+        unsafe {
+            let map = |prot, kind| {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    bytes.len(),
+                    prot,
+                    kind,
+                    file.as_raw_fd(),
+                    0,
+                )
+            };
+            let address = map(libc::PROT_READ, libc::MAP_SHARED);
+            assert_ne!(address, libc::MAP_FAILED);
+            for i in [0, bytes.len() - 1] {
+                assert_eq!(address.cast::<u8>().add(i).read_volatile(), bytes[i]);
+            }
+            for bit in [libc::PROT_WRITE, libc::PROT_EXEC] {
+                let prot = libc::PROT_READ | bit;
+                for kind in [libc::MAP_SHARED, libc::MAP_PRIVATE] {
+                    assert_eq!(map(prot, kind), libc::MAP_FAILED);
+                    denied();
+                }
+                assert_eq!(libc::mprotect(address, bytes.len(), prot), -1);
+                denied();
+            }
+            assert_eq!(libc::munmap(address, bytes.len()), 0);
+        }
+        s.legacy_keymap = true;
+    }
+});
+
 fn send(mime_type: String, fd: OwnedFd, bytes: &[u8]) {
     assert_eq!(mime_type, "text/plain");
     let info = fstat(&fd).unwrap();

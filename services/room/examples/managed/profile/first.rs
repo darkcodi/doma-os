@@ -146,9 +146,9 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str, pins: &Pins) ->
                                 }
                                 XdgProfile::Existing => {
                                     let status = broker.wait_for_exit(pid).await?;
-                                    expect(&line, b'w')
-                                        .await
-                                        .context("Draw the reopened window")?;
+                                    expect(&line, b'w').await.context(
+                                        "Draw the reopened window and read both keyboard maps",
+                                    )?;
                                     status
                                 }
                             };
