@@ -14,18 +14,18 @@ use std::{
 };
 
 pub fn policy(app: &str, microphone: Level) -> App {
+    let allow = |name: &str| Program {
+        program: name.into(),
+        from: From::YourApps,
+        answer: Some(Level::Yes),
+        last_started: None,
+        until_closed: false,
+    };
     App {
         app: app.into(),
         levels: [(Kind::Microphone, microphone), (Kind::Programs, Level::No)].into(),
-        programs: ["before", "firefox"]
-            .map(|name| Program {
-                program: name.into(),
-                from: From::YourApps,
-                answer: Some(Level::Yes),
-                last_started: None,
-                until_closed: false,
-            })
-            .into(),
+        programs: vec![allow("before")],
+        open_with: vec![allow("firefox")],
         ..App::default()
     }
 }
@@ -98,10 +98,17 @@ pub fn receive(socket: &UnixDatagram) -> io::Result<(OwnedFd, u8)> {
         msg.msg_iovlen = 1;
         msg.msg_control = control.as_mut_ptr().cast();
         msg.msg_controllen = size_of_val(&control);
-        let size = libc::recvmsg(socket.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC);
-        if size < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let size = loop {
+            let size = libc::recvmsg(socket.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC);
+            if size >= 0 {
+                break size;
+            }
+            // The other app may exit while we wait for this request.
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        };
         let mut valid = size == 1 && msg.msg_flags & (libc::MSG_TRUNC | libc::MSG_CTRUNC) == 0;
         let mut sender = None;
         let mut header = libc::CMSG_FIRSTHDR(&msg);
@@ -175,6 +182,15 @@ mod tests {
         assert!(!permitted(&policy, b'm'));
         assert!(permitted(&policy, b'l'));
         assert!(!permitted(&policy, b'c'));
+        let firefox = Request::Program {
+            program: "firefox".into(),
+            from: From::YourApps,
+            command: "firefox".into(),
+        };
+        assert_eq!(
+            policy.verdict(&Everywhere::default(), &firefox),
+            Verdict::No
+        );
         assert!(!tool(&policy, "firefox"));
         assert!(tool(&policy, "before"));
         policy.programs[0].answer = Some(Level::Ask);
