@@ -156,6 +156,14 @@ impl ChildCalls {
         let mut rules = more.to_vec();
         rules.push(Call::Any(libc::SYS_capset));
         rules.push(Call::Any(libc::SYS_capget));
+        // A separate, inherited notification filter stops every duplicate
+        // and prctl for the broker to verify the task, arguments and source.
+        rules.push(Call::Any(libc::SYS_dup));
+        rules.push(Call::Any(libc::SYS_dup2));
+        rules.push(Call::FirstThree(
+            libc::SYS_prctl,
+            [libc::PR_SET_NO_NEW_PRIVS as u32, 1, 0],
+        ));
         Self::thread_rules(
             &rules,
             &[

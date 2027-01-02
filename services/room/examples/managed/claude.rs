@@ -75,15 +75,29 @@ pub async fn prove() -> Result<()> {
         // SAFETY: AsyncFd owns this pidfd until the child is reaped.
         let exit = child.insert(unsafe { AsyncFd::register(exit)? });
         #[cfg(feature = "nested-proof")]
-        namespace::initial(
+        let original = namespace::initial(
             startup.listener()?.try_clone()?,
             exit.get_ref(),
             broker.group().identity(),
         )
         .await?;
+        // Bare read-only opens may already occur in the ELF loader.
+        #[cfg(feature = "nested-proof")]
+        let mut controls = Box::pin(namespace::serve(
+            &broker,
+            startup.listener()?.try_clone()?,
+            original,
+            exit.get_ref(),
+        ));
+        #[cfg(not(feature = "nested-proof"))]
+        let mut controls = Box::pin(std::future::pending::<Result<()>>());
         tokio::select! {
             _ = exit.readable() => anyhow::bail!("The signed app exited before opening its bundled codec."),
             ready = watch.readable() => ready?.retain_ready(),
+            result = &mut controls => {
+                result?;
+                anyhow::bail!("The namespace broker ended before the loader check.");
+            }
         }
         let pid = check_loader(
             &watch,
@@ -127,16 +141,14 @@ pub async fn prove() -> Result<()> {
         // Closing the last listener releases the loader. The BPF file rules
         // still decide whether the access succeeds.
         drop(watch);
-        #[cfg(feature = "nested-proof")]
         let exited = tokio::select! {
             result = timeout(Duration::from_secs(3), exit.readable()) => result,
-            result = namespace::serve(&broker, startup.listener()?.try_clone()?, pid, exit.get_ref()) => {
+            result = &mut controls => {
                 result?;
                 anyhow::bail!("The namespace broker ended before its launch.");
             }
         };
-        #[cfg(not(feature = "nested-proof"))]
-        let exited = timeout(Duration::from_secs(3), exit.readable()).await;
+        drop(controls);
         fs::write(trace.join("enable"), "0")?;
         #[cfg(target_arch = "x86_64")]
         if let Some(flags) = denied.and_then(|sample| sample.flags()) {

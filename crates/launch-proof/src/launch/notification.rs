@@ -24,23 +24,27 @@ const RETURN: u32 = libc::BPF_RET | libc::BPF_K;
 
 // Guest is x86-64. Another independent filter still checks the full
 // flags word on clone and unshare. No pointer from seccomp_data is followed.
-const FILTER: [libc::sock_filter; 20] = [
+const FILTER: [libc::sock_filter; 24] = [
     op(LOAD, 4, 0, 0),
     op(IS, 0xc000_003e, 1, 0),
     op(RETURN, libc::SECCOMP_RET_KILL_PROCESS, 0, 0),
     op(LOAD, 0, 0, 0),
+    op(IS, libc::SYS_dup as u32, 17, 0),
+    op(IS, libc::SYS_dup2 as u32, 16, 0),
+    op(IS, libc::SYS_prctl as u32, 15, 0),
     op(IS, libc::SYS_clone as u32, 0, 2),
     op(LOAD, 16, 0, 0),
-    op(IS, doma_protected::projects::ZYGOTE_FLAGS as u32, 11, 12),
-    op(IS, libc::SYS_exit as u32, 10, 0),
-    op(IS, libc::SYS_exit_group as u32, 9, 0),
-    op(IS, libc::SYS_execve as u32, 8, 0),
-    op(IS, libc::SYS_execveat as u32, 7, 0),
-    op(IS, libc::SYS_capget as u32, 6, 0),
-    op(IS, libc::SYS_capset as u32, 5, 0),
-    op(IS, libc::SYS_unshare as u32, 4, 0),
-    op(IS, libc::SYS_openat as u32, 0, 4),
+    op(IS, doma_protected::projects::ZYGOTE_FLAGS as u32, 12, 13),
+    op(IS, libc::SYS_exit as u32, 11, 0),
+    op(IS, libc::SYS_exit_group as u32, 10, 0),
+    op(IS, libc::SYS_execve as u32, 9, 0),
+    op(IS, libc::SYS_execveat as u32, 8, 0),
+    op(IS, libc::SYS_capget as u32, 7, 0),
+    op(IS, libc::SYS_capset as u32, 6, 0),
+    op(IS, libc::SYS_unshare as u32, 5, 0),
+    op(IS, libc::SYS_openat as u32, 0, 5),
     op(LOAD, 16 + 2 * 8, 0, 0),
+    op(IS, libc::O_RDONLY as u32, 2, 0),
     op(
         libc::BPF_ALU | libc::BPF_AND | libc::BPF_K,
         libc::O_ACCMODE as u32,
@@ -143,6 +147,10 @@ mod tests {
             assert!(run(call, 0));
         }
         assert!(run(libc::SYS_openat, libc::O_WRONLY | libc::O_CLOEXEC));
+        assert!(run(libc::SYS_openat, libc::O_RDONLY));
+        assert!(run(libc::SYS_dup, 3));
+        assert!(run(libc::SYS_dup2, 4));
+        assert!(run(libc::SYS_prctl, libc::PR_SET_NO_NEW_PRIVS));
         assert!(!run(libc::SYS_openat, libc::O_RDONLY | libc::O_DIRECTORY));
         assert!(!run(libc::SYS_openat, libc::O_RDWR));
         assert!(!run(libc::SYS_read, libc::O_WRONLY));

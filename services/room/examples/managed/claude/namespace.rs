@@ -7,6 +7,8 @@ use rustix::process::Pid;
 use std::sync::Arc;
 use tokio::sync::mpsc::{Receiver, channel};
 
+mod setup;
+
 async fn next(queue: &mut Receiver<io::Result<Option<Held>>>) -> Result<Held> {
     match queue.recv().await.context("Lost the seccomp listener")?? {
         Some(request) => Ok(request),
@@ -58,21 +60,32 @@ fn ordinary(req: Held) -> bool {
 
 // The original descriptor-based exec must run before the loader can
 // reach fanotify. Every later exec passes the same independent file hook.
-pub(super) async fn initial(fd: OwnedFd, parent: &OwnedFd, who: &Identity) -> Result<()> {
+pub(super) async fn initial(fd: OwnedFd, parent: &OwnedFd, who: &Identity) -> Result<i32> {
     let listener = Arc::new(Listener::new(fd));
-    let wait = listener.clone();
-    let req = tokio::task::spawn_blocking(move || wait.next())
-        .await??
-        .context("Lost initial exec")?;
     let pin = fs::read_to_string(format!("/proc/self/fdinfo/{}", parent.as_raw_fd()))?;
-    ensure!(req.syscall == libc::SYS_execveat as u32 && req.args[4] == libc::AT_EMPTY_PATH as u64);
-    ensure!(pin.lines().any(|line| {
-        line.strip_prefix("Pid:")
-            .is_some_and(|n| n.trim() == req.pid.to_string())
-    }));
-    ensure!(registered(parent.as_fd())?.as_ref() == Some(who) && listener.waits(req.id));
-    answer(&listener, req, true);
-    Ok(())
+    // seccompiler reasserts no_new_privs before loading each of the two
+    // independent filters. The launcher's trusted stub still owns the task.
+    for _ in 0..3 {
+        let wait = listener.clone();
+        let req = tokio::task::spawn_blocking(move || wait.next())
+            .await??
+            .context("Lost initial exec")?;
+        ensure!(pin.lines().any(|line| {
+            line.strip_prefix("Pid:")
+                .is_some_and(|n| n.trim() == req.pid.to_string())
+        }));
+        ensure!(registered(parent.as_fd())?.as_ref() == Some(who) && listener.waits(req.id));
+        if setup::no_new_privileges(&req) {
+            answer(&listener, req, true);
+            continue;
+        }
+        ensure!(
+            req.syscall == libc::SYS_execveat as u32 && req.args[4] == libc::AT_EMPTY_PATH as u64
+        );
+        answer(&listener, req, true);
+        return Ok(req.pid as i32);
+    }
+    anyhow::bail!("Missing initial exec")
 }
 
 pub(super) async fn serve(
@@ -98,6 +111,7 @@ pub(super) async fn serve(
         let req = next(&mut queue).await?;
         let open = req.syscall == libc::SYS_openat as u32;
         if open
+            && req.args[2] & libc::O_ACCMODE as u64 == libc::O_WRONLY as u64
             && listener
                 .inspect(req.id, || helper(&req, parent))
                 .transpose()?
@@ -234,17 +248,37 @@ async fn renderer(
         "The isolated child is PID 1 with separate user and network namespaces and the original outer credentials and group."
     );
     answer(listener, initial, true);
+    let mut setup = setup::Remap::default();
     loop {
         let req = tokio::select! {
             biased;
             _ = pin.readable() => return Ok(()),
             req = next(queue) => req?,
         };
+        if req.pid == initial.pid && setup::requested(&req) {
+            let allow = listener
+                .inspect(req.id, || -> Result<bool> {
+                    ensure!(
+                        registered(pin.get_ref().as_fd())?.as_ref()
+                            == Some(broker.group().identity())
+                    );
+                    ensure!(helper(&req, parent)?);
+                    setup.allow(&req, pin.get_ref(), &maps)
+                })
+                .transpose()?
+                .unwrap_or(false);
+            answer(listener, req, allow);
+            continue;
+        }
         if req.pid == initial.pid && (exec(req) || exiting(req)) {
             if exec(req) {
                 ensure!(listener.waits(req.id));
                 ensure!(
                     registered(pin.get_ref().as_fd())?.as_ref() == Some(broker.group().identity())
+                );
+                ensure!(
+                    setup.ready(pin.get_ref(), &maps)?,
+                    "Unverified standard input"
                 );
                 maps.before_exec()
                     .context("End the isolated child's map access before exec")?;
