@@ -495,6 +495,50 @@ fn proc_anchor_allows_neither_listing_nor_opening_another_directory() {
     }
 }
 
+#[cfg(feature = "nested-proof")]
+#[test]
+fn isolated_directory_anchor_never_opens_files_or_survives_withdrawal() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let mut m = Machine::default();
+    let (file, root, status) = (0x1000, 0x1100, 0x1200);
+    m.put(maps.groups.number() as u64, 123, &[1]);
+    m.node(root, root, libc::S_IFDIR, 2);
+    m.node(status, root, libc::S_IFREG, 1);
+    let rule = (27_u64 << 32) | mapping::PROC as u64;
+    for grant in [0, rule, 0] {
+        m.put(maps.rules.number() as u64, root + 32, &[grant]);
+        for node in [root, status] {
+            for flags in [
+                0,
+                libc::O_DIRECTORY,
+                libc::O_DIRECTORY | libc::O_RDWR,
+                libc::O_DIRECTORY | libc::O_TRUNC,
+            ] {
+                m.words.extend([
+                    (file, node + 32),
+                    (file + 8, node),
+                    (file + 16, 1),
+                    (file + 24, flags as u64),
+                ]);
+                for hook in ["file_open", "file_post_open"] {
+                    assert_eq!(
+                        m.run(&maps, &programs[hook], &[file]),
+                        grant == rule && node == root && flags == libc::O_DIRECTORY
+                    );
+                }
+                assert!(!m.run(
+                    &maps,
+                    &programs["file_permission"],
+                    &[file, libc::R_OK as u64]
+                ));
+            }
+        }
+    }
+}
+
 #[test]
 fn only_the_pinned_build_listener_and_wayland_control_socket() {
     use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};

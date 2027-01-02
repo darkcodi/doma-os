@@ -280,12 +280,29 @@ async fn renderer(
                     setup.ready(pin.get_ref(), &maps)?,
                     "Unverified standard input"
                 );
-                maps.before_exec()
+                let anchor = maps
+                    .before_exec()
                     .context("End the isolated child's map access before exec")?;
                 ensure!(listener.waits(req.id));
                 println!(
                     "The isolated child set both exact ID maps and lost map access before exec."
                 );
+                answer(listener, req, true);
+                // Keep the anchor only for this image in the original
+                // isolated thread. A second exec gets no inherited grant.
+                loop {
+                    let req = tokio::select! {
+                        biased;
+                        _ = pin.readable() => return Ok(()),
+                        req = next(queue) => req?,
+                    };
+                    if req.pid == initial.pid && (exec(req) || exiting(req)) {
+                        drop(anchor);
+                        answer(listener, req, true);
+                        return Ok(());
+                    }
+                    answer(listener, req, ordinary(req));
+                }
             } else {
                 drop(maps);
             }

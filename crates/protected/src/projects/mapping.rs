@@ -51,6 +51,7 @@ pub struct MapProbe<'a> {
     namespace: File,
     rules: Table,
     held: Vec<(u64, OwnedFd)>,
+    proc_root: Option<(u64, OwnedFd)>,
     group: u64,
     permit: Option<Table>,
     signed_probe: bool,
@@ -151,6 +152,7 @@ impl Projects {
             permit,
             rules: self.maps.rules.try_clone()?,
             held: Vec::new(),
+            proc_root: None,
         };
         for file in FILES {
             let fd = hold(&dir.join(file))?;
@@ -165,18 +167,17 @@ impl Projects {
                 .rules
                 .put(inode, &[(u64::from(task) << 32) | MAP as u64])?;
         }
-        // Chromium counts the links on self/task with fstatat relative to
-        // this directory. The kernel still refuses getdents and all reads.
-        if probe.signed_probe {
+        // Pin the real procfs root before replying to the child. The
+        // zygote can open it only after the map grants are withdrawn.
+        if probe.signed_probe || probe.permit.is_none() {
             let fd = hold(Path::new("/proc"))?;
             if fstatfs(&fd)?.f_type as u64 != libc::PROC_SUPER_MAGIC as u64 {
                 return Err(denied());
             }
-            let inode = self.maps.inode(fd.as_fd())?;
-            probe.held.push((inode, fd));
-            probe
-                .rules
-                .put(&inode, &[(u64::from(task) << 32) | PROC as u64])?;
+            probe.proc_root = Some((self.maps.inode(fd.as_fd())?, fd));
+        }
+        if probe.signed_probe {
+            probe.allow_proc_anchor()?;
         }
         probe.check_task()?;
         Ok(probe)
@@ -223,7 +224,16 @@ fn only_namespace_init_with_the_original_owner_and_filters_can_set_maps() {
     }
 }
 
-impl MapProbe<'_> {
+impl<'a> MapProbe<'a> {
+    // Chromium counts the links on self/task with fstatat relative to
+    // this directory. The kernel still refuses getdents and all reads.
+    fn allow_proc_anchor(&mut self) -> io::Result<()> {
+        let (inode, fd) = self.proc_root.take().ok_or_else(denied)?;
+        self.held.push((inode, fd));
+        self.rules
+            .put(&inode, &[(u64::from(self.pid) << 32) | PROC as u64])
+    }
+
     /// The stopped child is about to duplicate this descriptor onto stdin.
     /// Check the actual open description against our pinned device.
     pub fn is_null_input(&self, source: BorrowedFd<'_>) -> io::Result<bool> {
@@ -260,7 +270,7 @@ impl MapProbe<'_> {
 
     /// The probe is stopped in a successful exit. Check the kernel really
     /// put it in another user namespace before trusting the parent again.
-    pub fn completed<'a>(&mut self, parent: BorrowedFd<'a>) -> io::Result<Zygote<'a>> {
+    pub fn completed<'p>(&mut self, parent: BorrowedFd<'p>) -> io::Result<Zygote<'p>> {
         let dir = PathBuf::from(format!("/proc/{}", self.pid));
         let user = fs::metadata(dir.join("ns/user"))?.ino();
         if !self.signed_probe
@@ -287,13 +297,16 @@ impl MapProbe<'_> {
         })
     }
 
-    /// End the zygote's write access before the executable is checked.
-    /// No new permission is issued at this step.
-    pub fn before_exec(mut self) -> io::Result<()> {
+    /// Withdraw every map and null-device grant before exec. Only the
+    /// zygote's own read-only directory anchor survives until guard drop.
+    pub fn before_exec(mut self) -> io::Result<impl Drop + 'a> {
         if self.permit.is_some() || self.signed_probe {
             return Err(denied());
         }
-        self.finish_maps(false)
+        self.finish_maps(false)?;
+        self.allow_proc_anchor()?;
+        self.check_task()?;
+        Ok(self)
     }
 
     fn finish_maps(&mut self, dropped: bool) -> io::Result<()> {
