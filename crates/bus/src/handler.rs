@@ -28,9 +28,11 @@ const USUAL: &[(&str, Option<&str>)] = &[
     ("image/", Some("viewer")),
 ];
 
-/// The ID of the usual app for files of this kind, whether it is installed or not.
-pub fn usual(kind: &str) -> Option<&'static str> {
-    USUAL.iter().find(|(group, _)| kind.starts_with(group))?.1
+/// The ID of the usual app for files of this kind, whether it is installed or not. Notepad opens every text, but Picture Viewer
+/// not every picture, so `says_so` tells whether an app says that it can.
+pub fn usual(kind: &str, says_so: impl Fn(&str) -> bool) -> Option<&'static str> {
+    let app = USUAL.iter().find(|(group, _)| kind.starts_with(group))?.1;
+    app.filter(|app| kind.starts_with("text/") || says_so(app))
 }
 
 /// The ID of the app: the one that somebody has chosen, or else the first that is installed. Reads a few files.
@@ -47,7 +49,8 @@ pub fn find_for_file(kind: &str) -> Option<String> {
 
 fn find_for_file_in(kind: &str, settings: &[PathBuf], apps: &[PathBuf]) -> Option<String> {
     let found = Found::look(kind, settings, apps);
-    let usual = usual(kind).filter(|id| !found.removed.contains(*id) && is_there(id, apps));
+    let usual = usual(kind, |id| found.handlers.contains_key(id));
+    let usual = usual.filter(|id| !found.removed.contains(*id) && is_there(id, apps));
     let usual = usual.map(str::to_owned);
     found.chosen.clone().or(usual).or_else(|| found.first())
 }
@@ -379,10 +382,12 @@ mod tests {
 
     #[test]
     fn a_web_page_is_no_text_for_the_editor() {
-        assert_eq!(usual("text/plain"), usual("text/markdown"));
-        assert_eq!(usual("text/html"), None);
-        assert!(usual("image/png").is_some());
-        assert_eq!(usual("application/pdf"), None);
+        let (yes, no) = (|_: &str| true, |_: &str| false);
+        assert_eq!(usual("text/plain", no), usual("text/markdown", no));
+        assert_eq!(usual("text/html", yes), None);
+        assert!(usual("image/png", yes).is_some());
+        assert_eq!(usual("image/x-xcf", no), None);
+        assert_eq!(usual("application/pdf", yes), None);
     }
 
     #[test]

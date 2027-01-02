@@ -1,7 +1,7 @@
 //! The lines of the tab **Files and links**.
 
 use super::Installed;
-use doma_profile::files_called;
+use doma_profile::{files_called, is_file_kind};
 use std::collections::{BTreeMap, BTreeSet};
 
 const LINK: &str = "x-scheme-handler/";
@@ -39,17 +39,6 @@ impl Row {
     }
 }
 
-/// What the profile takes as a kind. A desktop file can have anything in this place, and the name gets on screen.
-fn is_kind(kind: &str) -> bool {
-    let is_part = |part: &str| {
-        let fits =
-            |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "!#$&-^_.+".contains(c);
-        part.starts_with(|c: char| c.is_ascii_alphanumeric()) && part.chars().all(fits)
-    };
-    let parts = kind.split_once('/');
-    kind.len() <= 255 && parts.is_some_and(|(group, name)| is_part(group) && is_part(name))
-}
-
 /// Every kind that an installed app opens.
 pub fn kinds(installed: &Installed) -> impl Iterator<Item = &str> {
     let all = installed.apps.iter().flat_map(|app| &app.kinds);
@@ -59,7 +48,7 @@ pub fn kinds(installed: &Installed) -> impl Iterator<Item = &str> {
         let is_odd = installed.aliases.contains(*kind)
             || ["x-scheme-handler/unknown", "x-scheme-handler/about"].contains(kind)
             || kind.starts_with("x-content/");
-        is_kind(kind) && !is_odd
+        is_file_kind(kind) && !is_odd
     })
 }
 

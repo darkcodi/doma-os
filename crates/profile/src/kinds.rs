@@ -85,6 +85,11 @@ pub fn opens_the_web(kind: &str) -> bool {
     group == Some(LINK) || ["text/html", "application/xhtml+xml"].contains(&kind)
 }
 
+/// Whether `[open-with]` takes this as a kind of file or link. What an app says about itself can be anything.
+pub fn is_file_kind(kind: &str) -> bool {
+    crate::Format::FileKind.check(kind).is_ok()
+}
+
 /// `Text files` for `text/plain`, at the beginning of a sentence. What nobody has a name for is called by its type.
 pub fn files_called(kind: &str) -> String {
     if let Ok(at) = KINDS.binary_search_by_key(&kind, |(known, _)| known) {

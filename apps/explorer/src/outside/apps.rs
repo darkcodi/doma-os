@@ -6,10 +6,10 @@
 use crate::disk::read;
 use crate::kinds;
 use crate::model::{AppIcon, Known as WithAnswers, Opener, Openers};
-use doma_bus::handler::{LISTS, usual};
+use doma_bus::handler::{LISTS, List, is_text, usual};
 use doma_taskbar::installed::{Opener as Installed, Places};
 use doma_taskbar::model::apps::Catalog;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -36,16 +36,6 @@ struct Known {
     folders: Vec<(PathBuf, Option<SystemTime>)>,
     apps: Arc<Vec<Installed>>,
 }
-
-/// Files with a text in them that isn't called `text/…`.
-const TEXTS: [&str; 6] = [
-    "application/toml",
-    "application/json",
-    "application/yaml",
-    "application/xml",
-    "application/x-shellscript",
-    "application/x-desktop",
-];
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -201,31 +191,23 @@ impl Apps {
         all
     }
 
-    /// What people and programs have chosen, the most important first.
+    /// What people and programs have chosen, the most important first. The list that Doma writes comes right after the profile: it
+    /// has the app that Doma remembers for every other kind, and what somebody has said no to. It can be a moment older.
     fn lists(&self) -> Vec<List> {
         let mut lists = Vec::new();
         let profile = lock(&self.profile).clone();
-        let from_profile = profile.is_some();
         lists.extend(profile.map(|choices| {
+            let choices = choices.into_iter();
             List {
-                chosen: choices
-                    .into_iter()
-                    .map(|(kind, app)| (kind, vec![app]))
-                    .collect(),
-                removed: BTreeMap::new(),
+                chosen: choices.map(|(kind, app)| (kind, vec![app])).collect(),
+                ..List::default()
             }
         }));
         let folders = self.settings.iter().cloned();
         let folders = folders.chain(self.data.iter().map(|data| data.join("applications")));
-        for (at, folder) in folders.enumerate() {
-            for name in LISTS {
-                // Doma's own list says the same as the profile, or what that said a moment ago.
-                let is_known = at == 0 && name == LISTS[0] && from_profile;
-                if !is_known && let Ok(text) = fs::read_to_string(folder.join(name)) {
-                    lists.push(List::read(&text));
-                }
-            }
-        }
+        let files = folders.flat_map(|folder| LISTS.map(|list| folder.join(list)));
+        let texts = files.filter_map(|file| fs::read_to_string(file).ok());
+        lists.extend(texts.map(|text| List::read(&text)));
         lists
     }
 
@@ -280,22 +262,27 @@ fn kind_of(path: &Path) -> &'static str {
 fn for_kind(kind: &str, installed: &[Installed], lists: &[List]) -> Vec<usize> {
     let mut found: Vec<usize> = Vec::new();
     // An editor for plain text also opens a `.toml`.
-    let is_text = kind.starts_with("text/") || TEXTS.contains(&kind);
-    let plain = (is_text && kind != "text/plain").then_some("text/plain");
+    let plain = (is_text(kind) && kind != "text/plain").then_some("text/plain");
     for kind in [Some(kind), plain].into_iter().flatten() {
         let at = |id: &str| installed.iter().position(|app| app.app.id == id);
-        let chosen = lists.iter().filter_map(|list| list.chosen.get(kind));
-        let mut fits: Vec<usize> = chosen.flatten().filter_map(|id| at(id)).collect();
-        fits.extend(usual(kind).and_then(at));
-        let is_removed = |app: &Installed| {
-            let mut removed = lists.iter().filter_map(|list| list.removed.get(kind));
-            removed.any(|ids| ids.contains(&app.app.id))
-        };
+        let says_so = |at: usize| installed[at].kinds.iter().any(|own| own == kind);
+        // A no counts for every list after the one that it is in.
+        let (mut fits, mut removed) = (Vec::new(), BTreeSet::new());
+        for list in lists {
+            let chosen = list.chosen.get(kind).into_iter().flatten();
+            let chosen = chosen.filter(|id| !removed.contains(*id));
+            fits.extend(chosen.filter_map(|id| at(id)));
+            removed.extend(list.removed.get(kind).into_iter().flatten());
+        }
+        let usual = usual(kind, |id| at(id).is_some_and(says_so));
+        fits.extend(
+            usual
+                .filter(|id| !removed.contains(&(*id).to_owned()))
+                .and_then(at),
+        );
+        let is_removed = |at: usize| removed.contains(&installed[at].app.id);
         let mut can: Vec<usize> = (0..installed.len())
-            .filter(|at| {
-                let app = &installed[*at];
-                app.kinds.iter().any(|own| own == kind) && !is_removed(app)
-            })
+            .filter(|at| says_so(*at) && !is_removed(*at))
             .collect();
         // An app that is hidden from menus is a helper. It is better than nothing.
         can.sort_by_key(|at| (installed[*at].app.hidden, installed[*at].in_terminal));
@@ -309,42 +296,6 @@ fn for_kind(kind: &str, installed: &[Installed], lists: &[List]) -> Vec<usize> {
         }
     }
     found
-}
-
-/// One `mimeapps.list`: kinds of files, and the IDs of apps.
-#[derive(Debug, Default)]
-struct List {
-    /// The default first.
-    chosen: BTreeMap<String, Vec<String>>,
-    removed: BTreeMap<String, Vec<String>>,
-}
-
-impl List {
-    fn read(text: &str) -> List {
-        let (mut list, mut added) = (List::default(), BTreeMap::<String, Vec<String>>::new());
-        let mut group = "";
-        for line in text.lines().map(str::trim) {
-            if line.starts_with('[') {
-                group = line;
-            }
-            let Some((kind, ids)) = line.split_once('=') else {
-                continue;
-            };
-            let into = match group {
-                "[Default Applications]" => &mut list.chosen,
-                "[Added Associations]" => &mut added,
-                "[Removed Associations]" => &mut list.removed,
-                _ => continue,
-            };
-            let ids = ids.split(';').map(str::trim).filter(|id| !id.is_empty());
-            let ids = ids.map(|id| id.strip_suffix(".desktop").unwrap_or(id).to_owned());
-            into.entry(kind.trim().to_owned()).or_default().extend(ids);
-        }
-        for (kind, ids) in added {
-            list.chosen.entry(kind).or_default().extend(ids);
-        }
-        list
-    }
 }
 
 #[cfg(test)]
@@ -469,19 +420,54 @@ mod tests {
         };
         choose("text/plain", "kde-org.telegram.desktop");
         assert_eq!(of("a.txt")[0], ["kde-org.telegram.desktop"]);
-        // An app that isn't on this computer is no error.
+        // An app that isn't on this computer is no error. The one that Doma remembers is next.
         choose("text/plain", "not-here");
-        assert_eq!(of("a.txt")[0], ["blender"]);
+        assert_eq!(of("a.txt")[0], ["less"]);
         // One kind of text can have an app of its own.
         choose("application/toml", "pad");
         assert_eq!(of("a.toml")[0], ["pad"]);
-        assert_eq!(of("a.txt")[0], ["blender"]);
+        assert_eq!(of("a.txt")[0], ["less"]);
+    }
+
+    /// `services/session-manager/src/takeover.rs` writes the first list, and asks before anything in it changes.
+    #[test]
+    fn what_doma_remembers_counts_and_a_no_does_too() {
+        let (dir, apps) = apps();
+        let list = |name: &str, text: &str| {
+            fs::write(dir.path().join("config").join(name), text).unwrap();
+        };
+        let of = |name: &str| openers(&dir, &apps, &[name]);
+        list(
+            "doma-mimeapps.list",
+            "[Default Applications]\ntext/plain=pad.desktop\n[Removed Associations]\napplication/x-blender=blender.desktop\n",
+        );
+        // Some of them have written themselves in there, in each of the two ways.
+        list(
+            "mimeapps.list",
+            "[Default Applications]\ntext/plain=less.desktop\napplication/x-blender=blender.desktop\n\
+             [Added Associations]\napplication/x-blender=blender.desktop\napplication/x-tar=clock.desktop\n",
+        );
+        // With a profile that says nothing about them, and before anybody knows what it says.
+        for knows_profile in [false, true] {
+            if knows_profile {
+                apps.follow(&Choices::new());
+            }
+            assert_eq!(of("a.txt")[0], ["pad"], "{knows_profile}");
+            let [usual, can, others] = of("scene.blend");
+            assert_eq!([usual, can], [Vec::<String>::new(), Vec::new()]);
+            assert!(others.contains(&"blender".to_owned()), "by hand it works");
+            assert_eq!(of("a.tar")[0], ["a-helper"], "added isn't chosen");
+        }
+        // Somebody has just said yes, and the list still has the no.
+        let choice = ("application/x-blender".to_owned(), "blender".to_owned());
+        apps.follow(&Choices::from([choice]));
+        assert_eq!(of("scene.blend")[0], ["blender"]);
     }
 
     #[test]
     fn domas_own_app_is_the_usual_one_as_soon_as_it_is_there() {
         let (dir, apps) = apps();
-        let own = usual("text/plain").unwrap();
+        let own = usual("text/plain", |_| false).unwrap();
         assert_eq!(openers(&dir, &apps, &["a.md"])[0], ["pad"]);
         let place = dir
             .path()

@@ -2,7 +2,7 @@
 //!
 //! The file format is the [Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry-spec/latest/).
 
-use crate::takeover::{App, is_kind};
+use crate::takeover::App;
 use doma_bus::handler::{Kinds, LISTS, List};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -448,7 +448,10 @@ pub fn installed(places: &Places) -> BTreeMap<String, App> {
             || in_system && doma_beside::desktop_file_in_build(file).is_some()
     };
     let app = |(id, entry): (String, Entry)| {
-        let kinds = entry.handles.into_iter().filter(|kind| is_kind(kind));
+        let kinds = entry
+            .handles
+            .into_iter()
+            .filter(|kind| doma_profile::is_file_kind(kind));
         let app = App {
             own: is_own(&entry.path),
             name: entry.name,

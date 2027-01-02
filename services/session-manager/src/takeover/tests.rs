@@ -343,6 +343,7 @@ fn a_flood_and_odd_names_stay_within_limits() {
         ("image/svg+xml", true),
         ("application/vnd.ms-excel", true),
         ("image/*", false),
+        ("image/X-Odd", false),
         ("image/png\"]\nx", false),
         ("a=b/c", false),
         ("[x]/y", false),
@@ -351,9 +352,9 @@ fn a_flood_and_odd_names_stay_within_limits() {
         ("a/b/c", false),
         ("x-scheme-handler/a;b", false),
         ("x-scheme-handler/ä", false),
-        (&format!("a/{}", "b".repeat(200)), false),
+        (&format!("a/{}", "b".repeat(260)), false),
     ] {
-        assert_eq!(is_kind(kind), fits, "{kind}");
+        assert_eq!(is_file_kind(kind), fits, "{kind}");
     }
     let mut computer = Computer::begun();
     let kinds: Vec<String> = (0..5000)
@@ -410,4 +411,45 @@ fn two_apps_at_once_are_two_questions_and_a_line_of_somebody_else_asks_for_nobod
         computer.asked(),
         ("chromium".into(), pairs(&[(WEB, "Firefox")]))
     );
+}
+
+/// As Default Programs does it: a choice, another one, and **No choice of my own**.
+#[test]
+fn what_somebody_chooses_by_hand_asks_nothing_and_can_be_taken_back() {
+    let mut computer = Computer::begun();
+    computer.install("lantern", app("Lantern", &[WEB, HTTP]));
+    // Before the window has an answer.
+    let choose = |computer: &mut Computer, app: &str| {
+        for kind in [WEB, HTTP, "text/html"] {
+            computer.now.profile.insert(kind.into(), app.into());
+        }
+    };
+    assert_eq!(computer.asked().0, "lantern");
+    choose(&mut computer, "lantern");
+    assert_eq!(computer.look(), []);
+    assert_eq!(computer.opens(WEB), "lantern");
+    choose(&mut computer, "firefox");
+    assert_eq!(computer.look(), []);
+    choose(&mut computer, "lantern");
+    assert_eq!(computer.look(), []);
+    computer.now.profile.clear();
+    assert_eq!(computer.look(), []);
+    assert_eq!(computer.opens(WEB), "firefox");
+    // Nobody had this one before.
+    computer.install("claude", app("Claude", &[CLAUDE]));
+    computer.answer(true, false);
+    computer.now.profile.clear();
+    assert_eq!(computer.look(), []);
+    assert_eq!(computer.opens(CLAUDE), "claude");
+
+    // A computer that had a choice already before Doma asked about anything.
+    let mut computer = Computer::new();
+    computer.install("lantern", app("Lantern", &[WEB]));
+    computer.now.profile.insert(WEB.into(), "lantern".into());
+    computer.now.lists[0] = list(&[(WEB, "lantern")]);
+    assert_eq!(computer.look(), []);
+    assert_eq!(computer.opens(WEB), "lantern");
+    computer.now.profile.clear();
+    assert_eq!(computer.look(), []);
+    assert_eq!(computer.opens(WEB), "firefox");
 }

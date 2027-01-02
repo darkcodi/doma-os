@@ -10,24 +10,13 @@
 pub mod run;
 
 use doma_bus::handler::{self, Kinds, List};
+use doma_profile::is_file_kind;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 const LINK: &str = "x-scheme-handler/";
 /// Nobody reads more of them in a window. What is beyond that stays as it is.
 pub const MOST: usize = 200;
-
-/// Whether this is a kind at all, and safe to write into a list and into the profile.
-pub fn is_kind(kind: &str) -> bool {
-    let is_part = |part: &str| {
-        let fits = |c: char| c.is_ascii_alphanumeric() || "!#$&^_.+-".contains(c);
-        !part.is_empty() && part.chars().all(fits)
-    };
-    kind.len() <= 200
-        && kind
-            .split_once('/')
-            .is_some_and(|(group, name)| is_part(group) && is_part(name))
-}
 
 fn is_link(kind: &str) -> bool {
     kind.starts_with(LINK)
@@ -77,15 +66,13 @@ impl Look {
         let may = |id: &&str| self.is_there(id) && may(id);
         let listed = lists.iter().filter_map(|list| list.chosen.get(kind));
         let listed = listed.flatten().map(String::as_str).find(may);
-        // Notepad opens every text, but Picture Viewer not every picture.
-        let fits = |id: &&str| kind.starts_with("text/") || self.can(id, kind);
         let first = || {
             let can = self.apps.iter().filter(|(_, app)| app.kinds.contains(kind));
             let can = can.filter(|(id, _)| may(&id.as_str()));
             can.min_by_key(|(_, app)| app.hidden).map(|(id, _)| &**id)
         };
         let found = listed
-            .or_else(|| handler::usual(kind).filter(may).filter(fits))
+            .or_else(|| handler::usual(kind, |id| self.can(id, kind)).filter(may))
             .or_else(first);
         found.map(str::to_owned)
     }
@@ -109,6 +96,8 @@ pub struct State {
     begun: bool,
     /// Who opens each kind, without what the profile says.
     opens: BTreeMap<String, String>,
+    /// `[open-with]` at the last look.
+    chosen: BTreeMap<String, String>,
     /// Each app, and the kinds of it that are settled.
     knows: BTreeMap<String, BTreeSet<String>>,
     /// Nobody wants to be asked about these again.
@@ -141,6 +130,7 @@ impl State {
             self.begin(now);
             return Vec::new();
         }
+        self.without_a_choice(now);
         self.let_go(now);
         self.come_with_the_setup(now);
         self.read_lines(now);
@@ -216,7 +206,7 @@ impl State {
             kinds.map(move |kind| (kind, std::slice::from_ref(id)))
         });
         for (kind, apps) in claims.chain(lines.map(|(kind, apps)| (kind, &**apps))) {
-            if !is_kind(kind) || self.current(kind, now).is_some() {
+            if !is_file_kind(kind) || self.current(kind, now).is_some() {
                 continue;
             }
             let removed = list.removed.entry(kind.clone()).or_default();
@@ -226,7 +216,7 @@ impl State {
                 }
             }
         }
-        kinds.retain(|kind| is_kind(kind));
+        kinds.retain(|kind| is_file_kind(kind));
         for kind in kinds {
             // An app of the profile may come back at any time.
             let mut apps: Vec<String> = now.profile.get(kind).cloned().into_iter().collect();
@@ -259,14 +249,22 @@ impl State {
     /// The first look: all of it is right as it is.
     fn begin(&mut self, now: &Look) {
         let no = now.lists.first().map(|list| &list.removed);
+        // Doma's list begins with what the profile says. Who had the kind before comes after that.
+        let mut lists = now.lists.clone();
+        if let Some(own) = lists.first_mut() {
+            for (kind, app) in &now.profile {
+                let apps = own.chosen.entry(kind.clone()).or_default();
+                apps.retain(|one| one != app);
+            }
+        }
         let claimed = now.apps.values().flat_map(|app| &app.kinds);
         let listed = now.lists.iter().flat_map(|list| list.chosen.keys());
-        for kind in claimed.chain(listed).filter(|kind| is_kind(kind)) {
+        for kind in claimed.chain(listed).filter(|kind| is_file_kind(kind)) {
             // If the file with the state is broken, Doma's list still has the last no.
             let no = no.and_then(|no| no.get(kind));
             let may = |id: &str| no.is_none_or(|no| !no.iter().any(|app| app == id));
             if !self.opens.contains_key(kind)
-                && let Some(app) = now.usual(kind, &now.lists, may)
+                && let Some(app) = now.usual(kind, &lists, may)
             {
                 self.opens.insert(kind.clone(), app);
             }
@@ -279,7 +277,18 @@ impl State {
         let missing = now.setup.iter().filter(|(_, id)| id.is_none());
         self.awaited = missing.map(|(app, _)| app.clone()).collect();
         self.remember_lines(now);
+        self.chosen.clone_from(&now.profile);
         self.begun = true;
+    }
+
+    /// A kind whose line has gone from the profile goes back to the app from before. If there was none, it stays with the one that
+    /// somebody had chosen, because that got a yes, and nobody else did.
+    fn without_a_choice(&mut self, now: &Look) {
+        for (kind, app) in std::mem::replace(&mut self.chosen, now.profile.clone()) {
+            if !now.profile.contains_key(&kind) && now.is_there(&app) {
+                self.opens.entry(kind).or_insert(app);
+            }
+        }
     }
 
     /// An app that is gone, or that can't open a kind any more, makes room for the next one.
