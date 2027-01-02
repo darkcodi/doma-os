@@ -169,6 +169,23 @@ When a program such as Claude Code wants to use something from [Doma Keys](DOMA_
 - **Key** says which one it is, and whether it stays here or the program gets to see it.
 - **After 100 seconds** it closes, because a server hangs up then. A balloon *Nobody answered* says what was wanted, and stays in the list of missed ones.
 
+### An app that wants to open your files and links
+
+When another app than now wants to open a kind of link or file, the same kind of window asks. Until you say yes, nothing changes.
+
+<img src="images/default-app-question.png" width="438" alt="The window ChatGPT: ChatGPT wants to open web addresses. Now: Firefox. Then: ChatGPT. Below are a box Don't ask again for ChatGPT, which isn't ticked, and the buttons Use ChatGPT and Keep Firefox">
+
+<img src="images/default-apps-question.png" width="438" alt="The window GIMP: GIMP wants to open 9 kinds of files and links. Each has a ticked box and says which app has it now, such as PNG pictures, now Picture Viewer, and Photoshop pictures, now no app. Below are a box Don't ask again for GIMP, which isn't ticked, and the buttons Use GIMP and Change nothing">
+
+- **It comes when an app sets itself,** right after an installation for everything that the new app can open, and when a kind of link gets its first app, such as `claude://`.
+- **It doesn't come** for Doma's own apps, for the apps that a new computer starts with, and when an update of an app can open more kinds of files.
+- **One kind shows both apps,** and the button says which one stays. **Several kinds are one window** with a box for each, all of them ticked. You get what stays ticked when you click **Use**. A long list scrolls.
+- **`Return`, `Esc` and the × change nothing.** The same installation doesn't ask again, but an app that sets itself once more does.
+- **Don't ask again** counts for this app, with either button. What it opens then changes only if you choose it yourself, for example with **Open with**.
+- **Several apps come one after the other,** and none while the screen is locked.
+
+A yes is a line in [your profile](PROFILES.md#which-app-opens-a-file), as if you had chosen the app yourself. ([Proposed](DECISIONS.md#filled-in-by-these-docs): at most 200 kinds in one window. The others stay as they are, and a line says how many)
+
 ### A passkey
 
 When a website wants a [passkey](DOMA_KEYS.md#passkeys) from Doma Keys, or wants to make one, this window opens in front of Firefox.

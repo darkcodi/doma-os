@@ -462,7 +462,10 @@ Here the cup for Stay awake is behind the arrow and Telegram’s icon is hidden.
 - **The app is named by its desktop file,** as in the [Start menu](#the-start-menu).
 - **An app that isn't on this computer is no mistake.** The next one that can open the file takes over there.
 - **Without a choice, web addresses and web pages go to a browser,** Firefox first, and not to another app that says it can open them, such as ChatGPT.
-- **Other programs follow,** such as Firefox. Doma writes the choices to `~/.config/doma-mimeapps.list`, which counts before `~/.config/mimeapps.list` in a session of Doma. What you or other programs write into the second one stays, and counts for every kind that isn't in your profile. ([The standard](https://specifications.freedesktop.org/mime-apps-spec/latest/) for both files)
+- **Other programs follow,** such as Firefox. Doma writes what opens each kind to `~/.config/doma-mimeapps.list`, which counts before `~/.config/mimeapps.list` in a session of Doma. That has your choices, and for every other kind the app that opens it now. If something else changes this file, Doma writes it again. ([The standard](https://specifications.freedesktop.org/mime-apps-spec/latest/) for both files)
+- **An app that wants to open something [has to ask](DESIGN.md#an-app-that-wants-to-open-your-files-and-links).** A new one that says what it can open asks, and so does one that writes itself into `~/.config/mimeapps.list`, as `xdg-mime` and `xdg-settings` do. Doma never changes that file. What was in it the first time that Doma looked still counts. With `default-apps = false` in `[security]`, nobody is asked, and every line in it counts for the kinds that your profile doesn't have.
+- **If you say no and no other app opens that kind,** it stays without one. Doma then opens nothing. Programs that read only a part of the list, such as `xdg-mime`, can still name the app.
+- **If an app goes,** the next one that can open the kind takes over without a question. What Doma remembers about all this is in `~/.local/state/doma/openers.json` and not in your profile.
 
 **Your changes** says "Text files open with Terminal". ([Proposed](DECISIONS.md#filled-in-by-these-docs): the name of the key)
 
