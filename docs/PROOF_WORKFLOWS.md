@@ -138,7 +138,7 @@ as the test user. The server has its own temporary home, cache, settings
 and history. It accepts only local requests. The guest has no network
 adapter. The host's server selection and history stay outside the guest.
 
-This check passed on Linux 6.18.71 in 12.371 seconds, including the Nix
+This check passed on Linux 6.18.71 in 11.147 seconds, including the Nix
 development shell, startup and shutdown. The runner copied the freshly
 built [Doma Cargo launcher](../services/build-server/src/bin/doma-cargo.rs)
 and its SHA-256 into the guest. The trusted launcher checked the root-owned
@@ -154,7 +154,9 @@ source files through a new connection to the same listener. The installed
 server and worker built the project offline in Bubblewrap. Cargo checked
 the returned program against the transfer checksum. The launcher found the
 unique text of the edit in the ELF file without executing it. Doma Build
-recorded one successful local build for **Verified worker**.
+recorded one successful local build for **Verified worker**. The listener
+stays open until the outside report is saved. Stopping at the last reply
+could interrupt the writer even after Cargo had received the program.
 
 Only the launch with the approved Cargo executable and its private listener
 got the additional file operations for the transfer. The kernel still
@@ -183,6 +185,8 @@ tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room
   launch::tests::cargo_file_calls_require_both_the_verified_tool_and_its_listener \
   launch::xdg::tests::a_different_app_directory_or_machine_id_cannot_replace_a_pin \
   managed::launch::tests::an_existing_profile_keeps_its_room
+tests/queue.sh cargo test -p doma-room --features cargo-proof --example managed -- --exact \
+  cargo::the_build_listener_stays_until_the_final_report_is_saved
 tests/queue.sh cargo test -p doma-room-files --lib -- --exact \
   calls::tests::a_no_stops_even_an_open_listing \
   calls::tests::only_the_chosen_project_sees_an_external_save

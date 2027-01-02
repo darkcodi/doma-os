@@ -187,11 +187,11 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
         }
         line.send(if cargo && xdg { b"B" } else { b"x" }).await?;
         expect(&line, b'b').await?;
-        builds.check_peer_and_stop().await?;
         #[cfg(feature = "cargo-proof")]
         if let Some(build) = &mut project_build {
             build.verify().await?;
         }
+        builds.check_peer_and_stop().await?;
         expect(&line, b'y').await?;
         // Cancelling the work must not close stdin and let the worker
         // exit on EOF before the broker kills the group.

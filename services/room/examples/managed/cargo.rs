@@ -2,7 +2,7 @@
 //! worker receives only the selected source tree and its private listener.
 use super::kernel::OWNER;
 use anyhow::{Context, Result, ensure};
-use doma_build_server::State;
+use doma_build_server::{Record, State};
 use doma_launch_proof::launch::Tool;
 use std::{
     ffi::CString,
@@ -158,7 +158,6 @@ impl Project {
     }
 
     pub async fn verify(&mut self) -> Result<()> {
-        self.daemon.kill().await?;
         let program = fs::read(self.root.join("target/debug").join(PROJECT))?;
         ensure!(
             program.starts_with(b"\x7fELF")
@@ -167,9 +166,7 @@ impl Project {
                     .any(|w| w == self.marker.as_bytes()),
             "The returned program is missing the outside edit."
         );
-        let history = State::discover()?.history()?;
-        ensure!(history.len() == 1, "Expected a single build report.");
-        let job = &history[0];
+        let job = finished(&State::discover()?).await?;
         ensure!(
             job.by == "Verified worker"
                 && job.project == PROJECT
@@ -181,9 +178,62 @@ impl Project {
                 && job.report.as_ref().is_some_and(|report| report.status == 0),
             "Unexpected build report: {job:?}"
         );
+        self.daemon.kill().await?;
         println!(
             "Doma Cargo built the external edit offline and the local Doma Build server recorded one successful build for the verified worker."
         );
         Ok(())
     }
+}
+
+// for-room sends the final reply before it replaces its own report. Stopping
+// the listener at the reply would sometimes kill the writer in between.
+async fn finished(state: &State) -> Result<Record> {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    use tokio::io::{Interest, unix::AsyncFd};
+    let changes = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
+    inotify::add_watch(&changes, state.history_dir(), WatchFlags::MOVED_TO)?;
+    // SAFETY: this registration owns the nonblocking descriptor until drop.
+    let changes = unsafe { AsyncFd::register(changes) }?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let mut history = state.history()?;
+            ensure!(history.len() == 1, "Expected a single build report.");
+            let job = history.pop().unwrap();
+            if job.report.is_some() && job.status.is_some() {
+                return Ok(job);
+            }
+            changes
+                .async_io(Interest::READABLE, |fd| {
+                    rustix::io::read(fd, &mut [0; 4096]).map_err(Into::into)
+                })
+                .await?;
+        }
+    })
+    .await
+    .context("Waiting for the outside build report")?
+}
+
+#[tokio::test]
+async fn the_build_listener_stays_until_the_final_report_is_saved() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let state = State::new(home.path().join("state"), home.path().join("cache"));
+    let history = state.history_dir();
+    fs::create_dir_all(&history)?;
+    let mut record = Record {
+        id: "a".repeat(32),
+        ..Record::default()
+    };
+    let path = history.join(format!("{}.json", record.id));
+    fs::write(&path, serde_json::to_vec(&record)?)?;
+    let mut waiting = std::pin::pin!(finished(&state));
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    record.status = Some(0);
+    record.report = Some(Default::default());
+    let new = history.join("new");
+    fs::write(&new, serde_json::to_vec(&record)?)?;
+    fs::rename(new, path)?;
+    assert_eq!(waiting.await?.status, Some(0));
+    assert_eq!(finished(&state).await?.status, Some(0));
+    Ok(())
 }
