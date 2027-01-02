@@ -218,14 +218,133 @@ fn previous_pin(
     Ok(Some(previous))
 }
 
+// Several local pins may be waiting for one push. Check each original
+// differential stage, then make one private stage relative to published main.
+fn chain(repo: &Path, mode: Mode, base: &str, stages: &[String], run: &mut Run<'_>) -> Result<()> {
+    let git = |args: &[&str]| -> Result<String> {
+        Ok(String::from_utf8(output(
+            Command::new("git").current_dir(repo).args(args),
+        )?)?)
+    };
+    let head = git(&["rev-parse", "HEAD"])?;
+    let head = head.trim();
+    let base = git(&[
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        &format!("{base}^{{commit}}"),
+    ])?;
+    let base = base.trim();
+    let clean = || -> Result<()> {
+        ensure!(
+            git(&["status", "--porcelain=v1", "-uall"])?.is_empty()
+                && git(&["rev-parse", "HEAD"])?.trim() == head
+                && git(&["rev-parse", "refs/remotes/origin/main"])?.trim() == base,
+            "expected a clean checkout at {head} with origin/main at {base}"
+        );
+        Ok(())
+    };
+    clean()?;
+    let pins = git(&[
+        "rev-list",
+        "--reverse",
+        "--full-history",
+        &format!("{base}..{head}"),
+        "--",
+        "nix/archives.json",
+    ])?;
+    ensure!(
+        !stages.is_empty() && pins.lines().count() == stages.len(),
+        "supply one stage for each pin since {base}, oldest first:\n{pins}"
+    );
+    let work = tempfile::tempdir()?;
+    let pin = |commit: &str| -> Result<std::path::PathBuf> {
+        let file = work.path().join(commit);
+        fs::write(
+            &file,
+            git(&["cat-file", "blob", &format!("{commit}:nix/archives.json")])?,
+        )?;
+        Ok(file)
+    };
+    let base_pin = pin(base)?;
+    let published = Manifest::read(&base_pin)?;
+    published.check_source(repo, base)?;
+    ensure!(
+        published.programs.values().all(|p| p.bucket == "programs"),
+        "expected only the programs bucket"
+    );
+    let tip_pin = pin(head)?;
+    let tip = Manifest::read(&tip_pin)?;
+    tip.check_source(repo, head)?;
+    ensure!(
+        fs::read(repo.join("nix/archives.json"))? == fs::read(&tip_pin)?,
+        "nix/archives.json differs from HEAD"
+    );
+    let out = work.path().join("upload");
+    fs::create_dir(&out)?;
+    fs::copy(&tip_pin, out.join("programs.json"))?;
+
+    let mut prior = base;
+    let mut before = published.clone();
+    for (commit, stage) in pins.lines().zip(stages) {
+        let stage = Path::new(stage);
+        let pinned = pin(commit)?;
+        let previous = work.path().join(prior);
+        let next = verify(&pinned, Some(&previous), stage)
+            .with_context(|| format!("checking {} for {commit}", stage.display()))?;
+        ensure!(
+            next.programs.values().all(|p| p.bucket == "programs"),
+            "expected only the programs bucket at {commit}"
+        );
+        next.check_source(repo, commit)?;
+        git(&["merge-base", "--is-ancestor", prior, &next.source])?;
+        let source_pin = format!("{}:nix/archives.json", next.source);
+        ensure!(
+            git(&["cat-file", "blob", &source_pin])? == fs::read_to_string(previous)?,
+            "the source for {commit} did not use the pin at {prior}"
+        );
+        for (name, program) in &next.programs {
+            if before.programs.get(name) != Some(program)
+                && tip.programs.get(name) == Some(program)
+                && published.programs.get(name) != Some(program)
+            {
+                fs::copy(stage.join(&program.archive), out.join(&program.archive))?;
+            }
+        }
+        prior = commit;
+        before = next;
+    }
+    ensure!(
+        fs::read(work.path().join(prior))? == fs::read(&tip_pin)?,
+        "the last pin differs from HEAD"
+    );
+    // Even a published file superseded locally must still be intact. Never
+    // treat a copy in a later stage as permission to restore it.
+    missing(&published, None, run)?;
+    deliver(mode, &tip_pin, Some(&base_pin), &out, &mut |cmd| {
+        if cmd.get_args().next() == Some("release".as_ref()) {
+            clean()?;
+        }
+        run(cmd)
+    })?;
+    clean()
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let (mode, previous, out) = match args.as_slice() {
-        [previous, out] => (Mode::Plan, previous, out),
-        [flag, previous, out] if flag == "--check" => (Mode::Check, previous, out),
-        [flag, previous, out] if flag == "--upload" => (Mode::Upload, previous, out),
+    let (mode, args) = match args.as_slice() {
+        [flag, rest @ ..] if flag == "--check" => (Mode::Check, rest),
+        [flag, rest @ ..] if flag == "--upload" => (Mode::Upload, rest),
+        args => (Mode::Plan, args),
+    };
+    let root = Path::new(".");
+    let (previous, out) = match args {
+        [flag, base, stages @ ..] if flag == "--chain" => {
+            return chain(root, mode, base, stages, &mut output);
+        }
+        [previous, out] => (previous, out),
         _ => bail!(
-            "usage: deliver [--check | --upload] PREVIOUS OUT\nRun from the repository root. Use - for PREVIOUS on the first patch of a base."
+            "usage: deliver [--check | --upload] PREVIOUS OUT\n       deliver [--check | --upload] --chain BASE OUT...\nRun from the repository root. Use - for PREVIOUS on the first patch of a base."
         ),
     };
     let head = String::from_utf8(output(Command::new("git").args(["rev-parse", "HEAD"]))?)?;
@@ -242,7 +361,6 @@ fn main() -> Result<()> {
     let pin = tempfile::NamedTempFile::new()?;
     fs::write(pin.path(), data)?;
     let manifest = Manifest::read(pin.path())?;
-    let root = Path::new(".");
     manifest.check_source(root, head)?;
     let before = previous_pin(root, &manifest.source, previous)?;
     deliver(
@@ -305,6 +423,23 @@ mod tests {
         json!({"name":p.archive,"state":"uploaded","size":p.file_size,"digest":format!("sha256:{}", p.sha256)})
     }
 
+    fn commit(repo: &Path) -> Result<String> {
+        let git = |args: &[&str]| output(Command::new("git").current_dir(repo).args(args));
+        git(&["add", "."])?;
+        git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "-qm",
+            "Change",
+        ])?;
+        Ok(String::from_utf8(git(&["rev-parse", "HEAD"])?)?
+            .trim()
+            .to_owned())
+    }
+
     #[test]
     fn pins_the_previous_manifest_and_refuses_stale_app_sources() -> Result<()> {
         let temp = tempfile::tempdir()?;
@@ -313,21 +448,7 @@ mod tests {
         let repo = root.join("repo");
         fs::create_dir_all(repo.join("apps/mail/src"))?;
         let git = |args: &[&str]| output(Command::new("git").current_dir(&repo).args(args));
-        let commit = || -> Result<String> {
-            git(&["add", "."])?;
-            git(&[
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.com",
-                "commit",
-                "-qm",
-                "Change",
-            ])?;
-            Ok(String::from_utf8(git(&["rev-parse", "HEAD"])?)?
-                .trim()
-                .to_owned())
-        };
+        let commit = || commit(&repo);
         git(&["init", "-q"])?;
         fs::write(repo.join("apps/mail/src/main.rs"), "first")?;
         let first = commit()?;
@@ -362,6 +483,123 @@ mod tests {
         assert!(manifest.check_source(&repo, &commit()?).is_err());
         manifest.check_source(&repo, &pinned)?;
         assert!(manifest.check_source(&repo, &first).is_err());
+        Ok(())
+    }
+
+    // The first local pin changes Mail and adds Calculator. The next removes
+    // Mail. Only Calculator should be taken from the first upload folder.
+    #[test]
+    fn chains_only_the_final_archives_and_requires_the_whole_published_pin() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let mut m = stage(root)?;
+        let repo = root.join("repo");
+        fs::create_dir_all(repo.join("nix"))?;
+        let git = |args: &[&str]| output(Command::new("git").current_dir(&repo).args(args));
+        git(&["init", "-q"])?;
+        let pin = repo.join("nix/archives.json");
+        fs::write(repo.join("app.rs"), "first")?;
+        let mut old = m.clone();
+        old.source = commit(&repo)?;
+        old.programs.remove("doma-calculator");
+        let prior = old.programs.get_mut("doma-mail").unwrap();
+        prior.bucket = "programs".into();
+        prior.sha256 = "c".repeat(64);
+        prior.archive = format!("doma-mail-{}.tar.zst", prior.sha256);
+        prior.binary_sha256 = "d".repeat(64);
+        let published = asset(prior);
+        fs::write(&pin, serde_json::to_vec(&old)?)?;
+        let base = commit(&repo)?;
+        git(&["update-ref", "refs/remotes/origin/main", &base])?;
+
+        let first = root.join("first");
+        let next = root.join("next");
+        let mail = m.programs.get_mut("doma-mail").unwrap();
+        mail.bucket = "programs".into();
+        let superseded = first.join(&mail.archive);
+        fs::rename(next.join(&mail.archive), &superseded)?;
+        m.source = base.clone();
+        fs::write(&pin, serde_json::to_vec(&m)?)?;
+        fs::copy(&pin, first.join("programs.json"))?;
+        m.source = commit(&repo)?;
+        m.programs.remove("doma-mail");
+        fs::write(&pin, serde_json::to_vec(&m)?)?;
+        fs::copy(&pin, next.join("programs.json"))?;
+        commit(&repo)?;
+        fs::write(repo.join("README.md"), "Notes")?;
+        commit(&repo)?;
+        let stages = [first.display().to_string(), next.display().to_string()];
+        let calc = &m.programs["doma-calculator"];
+        let mut uploads = 0;
+        let mut run = |mode, assets: Vec<Value>| {
+            let mut assets = assets;
+            chain(&repo, mode, &base, &stages, &mut |cmd| {
+                let args: Vec<_> = cmd.get_args().map(|s| s.to_str().unwrap()).collect();
+                let answer = match args.as_slice() {
+                    [
+                        "api",
+                        "--hostname",
+                        "github.com",
+                        "repos/darkcodi/doma-os/releases/tags/programs",
+                    ] => json!({"tag_name":"programs","draft":false,"id":7}),
+                    [
+                        "api",
+                        "--hostname",
+                        "github.com",
+                        "--paginate",
+                        "--slurp",
+                        "repos/darkcodi/doma-os/releases/7/assets?per_page=100",
+                    ] => json!([assets]),
+                    [
+                        "release",
+                        "upload",
+                        "--repo",
+                        "github.com/darkcodi/doma-os",
+                        "programs",
+                        name,
+                    ] => {
+                        assert_eq!(*name, calc.archive);
+                        let dir = cmd.get_current_dir().unwrap();
+                        assert_ne!(dir, first);
+                        assert_eq!(fs::read(dir.join(name))?, fs::read(first.join(name))?);
+                        uploads += 1;
+                        assets.push(asset(calc));
+                        return Ok(vec![]);
+                    }
+                    _ => panic!("unexpected command {cmd:?}"),
+                };
+                Ok(serde_json::to_vec(&answer)?)
+            })
+        };
+        run(Mode::Plan, vec![published.clone()])?;
+        assert!(run(Mode::Check, vec![published.clone()]).is_err());
+        assert!(run(Mode::Upload, vec![]).is_err());
+        let mut broken = published.clone();
+        broken["digest"] = Value::Null;
+        assert!(run(Mode::Upload, vec![broken]).is_err());
+        run(Mode::Upload, vec![published.clone()])?;
+        run(Mode::Upload, vec![published.clone(), asset(calc)])?;
+        run(Mode::Check, vec![published, asset(calc)])?;
+        assert_eq!(uploads, 1);
+
+        let refuse = |dirs: &[String]| {
+            assert!(
+                chain(&repo, Mode::Upload, &base, dirs, &mut |_| panic!(
+                    "contacted GitHub"
+                ))
+                .is_err()
+            );
+        };
+        refuse(&stages[..1]);
+        refuse(&[stages[1].clone(), stages[0].clone()]);
+        let bytes = fs::read(&superseded)?;
+        fs::write(&superseded, "tampered")?;
+        refuse(&stages);
+        fs::write(&superseded, bytes)?;
+        fs::write(repo.join("app.rs"), "changed")?;
+        refuse(&stages);
+        commit(&repo)?;
+        refuse(&stages);
         Ok(())
     }
 

@@ -319,6 +319,8 @@ jq -e --arg v "$version" '.format == 2 and .version == $v' nix/archives.json
 nix/programs.sh --check
 ```
 
+**When several local pins are waiting for one push**, fetch `origin/main` and use `"$tools/deliver" --chain "$base" "$out1" "$out2"` with `base=$(git rev-parse origin/main)`. Give it one original upload directory for every change to `nix/archives.json` since that commit, oldest first. It checks every stage against its source and previous pin, checks the published files and lists only missing archives needed by `HEAD`. Review the plan, then repeat with `--upload` and finally `--check` before `--chain`. Keep the checkout clean and the same base throughout.
+
 **Before every push of main, run `nix/programs.sh --check`.** It checks the complete list, the source commit and GitHub's inventories, including retained files, without downloading programs. It also asks whether cache.nixos.org has [every tool of the build server](#when-rust-moves), and needs Nix for that. To have Git check the exact commit that will become `main`, set `git config core.hooksPath tests/hooks` once. The script only checks. It has no build or upload mode.
 
 ## The list of printers
