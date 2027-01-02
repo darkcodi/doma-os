@@ -5,6 +5,7 @@ mod kernel;
 mod listener;
 #[cfg(feature = "nested-proof")]
 mod mapping;
+mod media;
 #[cfg(feature = "nested-proof")]
 pub use mapping::{MapProbe, ZYGOTE_FLAGS, Zygote};
 #[cfg(test)]
@@ -42,6 +43,8 @@ struct Maps {
     groups: Table,
     inspect: Table,
     compositor: Table,
+    media: Table,
+    daemon: Table,
     channels: Table,
     #[cfg(feature = "nested-proof")]
     pairs: Table,
@@ -59,6 +62,8 @@ impl Maps {
             groups: Table::hash(8, 8, 1)?,
             inspect: Table::hash(8, 16, 64)?,
             compositor: Table::hash(8, 8, 1)?,
+            media: Table::hash(8, 24, 1)?,
+            daemon: Table::hash(8, 8, 1)?,
             // Build listener, Wayland client, signed package, SSH agent, capture relay.
             channels: Table::hash(8, 40, 1)?,
             #[cfg(feature = "nested-proof")]
@@ -87,7 +92,7 @@ impl Maps {
         self.inspect.remove(&thread)?;
         result?;
         match heard? {
-            [0 | 1, _] | [_, 0] => Err(io::Error::other("the inspection hook did not run")),
+            [0..=3, _] | [_, 0] => Err(io::Error::other("the inspection hook did not run")),
             pair => Ok(pair),
         }
     }

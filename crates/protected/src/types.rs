@@ -38,8 +38,9 @@ impl Types {
         };
         let mut types = vec![];
         for fields in [
-            "file f_inode f_path f_mode f_flags f_cred",
+            "file f_inode f_path f_mode f_flags f_cred f_op",
             "inode i_mode i_nlink i_sb",
+            "iattr ia_valid",
             "shmem_inode_info seals vfs_inode",
             "vm_area_struct vm_file",
             "path dentry",

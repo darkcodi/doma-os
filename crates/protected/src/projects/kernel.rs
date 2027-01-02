@@ -8,10 +8,13 @@ use crate::load::Table;
 use crate::types::Types;
 use std::io;
 
+mod media;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Check {
     Inspect,
     InspectPeer,
+    Ioctl,
     Execute,
     ForgetInode,
     ForgetFile,
@@ -87,7 +90,7 @@ const HOOKS: &[(&str, i16, Check)] = &[
     ("inode_removexattr", 3, Refuse),
     ("inode_set_acl", 4, Refuse),
     ("inode_remove_acl", 3, Refuse),
-    ("file_ioctl", 3, Refuse),
+    ("file_ioctl", 3, Ioctl),
     ("file_ioctl_compat", 3, Refuse),
 ];
 
@@ -211,12 +214,29 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
             _ => &m.compositor,
         };
         forget(&mut c, map, -8);
+        if check == ForgetPeer {
+            forget(&mut c, &m.daemon, -8);
+        }
         c.end(0);
         return c.bytes();
     }
     c.copy(6, 1)
         .load(2, 6, args * 8)
         .jump_if(2, If::Not, 0, "deny");
+    if check == Ioctl {
+        // Learn the eventfd operations only on the launcher's armed thread.
+        // The caller still cannot use an ioctl from the protected group.
+        c.call(Call::ThreadAndProcess)
+            .store(10, -24, 0)
+            .look_up(&m.inspect, -24)
+            .jump_if(0, If::Equal, 0, "ordinary-ioctl")
+            .load(2, 0, 0)
+            .jump_if(2, If::Not, 2, "ordinary-ioctl")
+            .load(1, 6, 0)
+            .load(1, 1, t.field("file", "f_op")?)
+            .store(0, 0, 1)
+            .here("ordinary-ioctl");
+    }
     if matches!(check, Inspect | InspectPeer) {
         c.call(Call::ThreadAndProcess)
             .store(10, -24, 0)
@@ -233,16 +253,24 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 .load(2, 1, t.field("inode", "i_sb")?)
                 .store(0, 8, 2);
         } else {
-            // getpgid of the verified compositor. Record the actual credential
+            // getpgid of the verified server. Record the actual credential
             // object while it is live, never a PID or UID. cred_free removes it.
-            c.jump_if(2, If::Not, 1, "allow")
+            c.jump_if(2, If::Equal, 3, "peer")
+                .jump_if(2, If::Not, 1, "allow")
+                .here("peer")
+                .store(10, -48, 2)
                 .load(1, 1, t.field("task_struct", "cred")?)
                 .jump_if(1, If::Equal, 0, "deny")
                 .store(0, 0, 1)
                 .store(10, -8, 1)
                 .load(2, 0, 8)
                 .store(10, -16, 2);
+            // The second word for a compositor names its shmem superblock.
+            // A daemon registration instead stores the verified group.
+            c.load(2, 10, -48).jump_if(2, If::Equal, 3, "daemon");
             update(&mut c, &m.compositor, -8, -16);
+            c.jump("allow").here("daemon");
+            update(&mut c, &m.daemon, -8, -16);
         }
     } else if let Channel(what) = check {
         channel(&mut c, t, m, what)?;
@@ -258,6 +286,9 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 c.load(1, 6, 0)
                     .load(1, 1, t.field("vm_area_struct", "vm_file")?)
                     .jump_if(1, If::Equal, 0, "allow")
+                    .copy(9, 1);
+                media::access(&mut c, t, m, check)?;
+                c.copy(1, 9)
                     .store(10, -32, 1)
                     .look_up(&m.once, -32)
                     .jump_if(0, If::Equal, 0, "allow")
@@ -283,11 +314,12 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 forget(&mut c, &m.rules, -8);
                 c.jump_if(0, If::Equal, 0, "allow").jump("deny");
             }
-            Refuse => {
+            Refuse | Ioctl => {
                 c.jump("deny");
             }
             Attributes => {
                 c.set(8, CHANGE).load(7, 6, 8);
+                media::resize(&mut c, t, m)?;
                 safe_kind(&mut c, t, "deny")?;
                 above(&mut c, t, m, 1)?;
                 c.jump_if_both(9, If::Has, 8, "allow").jump("deny");
@@ -313,6 +345,11 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 c.load(9, 6, 0);
                 if matches!(check, Use | Map) {
                     use_file(&mut c, t, m, check)?;
+                }
+                // Never add an open-by-name exception for shared memory,
+                // including a path through another process's /proc/.../fd.
+                if matches!(check, Use | Map | ChangeFile) {
+                    media::access(&mut c, t, m, check)?;
                 }
                 #[cfg(any(feature = "push-proof", feature = "nested-proof"))]
                 if matches!(check, Open | After | Use) {
@@ -583,8 +620,20 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
                     .load(1, 1, t.field("socket", "sk")?)
                     .jump_if(1, If::Equal, 0, "deny");
             }
-            c.load(1, 1, cookie)
-                .load(2, 0, 8)
+            c.load(1, 1, cookie);
+            if what == Channel::Receive {
+                c.copy(7, 1)
+                    .copy(8, 0)
+                    .look_up(&m.media, -16)
+                    .jump_if(0, If::Equal, 0, "other-receive")
+                    .load(2, 0, 0)
+                    .jump_if(2, If::Equal, 0, "deny")
+                    .jump_if_both(7, If::Equal, 2, "allow")
+                    .here("other-receive")
+                    .copy(1, 7)
+                    .copy(0, 8);
+            }
+            c.load(2, 0, 8)
                 .jump_if(2, If::Equal, 0, "deny")
                 .jump_if_both(1, If::Not, 2, "deny");
         }
@@ -607,9 +656,9 @@ fn pipe(c: &mut Code, t: &Types, other: &str) -> io::Result<()> {
 }
 
 fn receive(c: &mut Code, t: &Types, m: &Maps) -> io::Result<()> {
-    c.load(8, 0, 0)
-        .jump_if(8, If::Equal, 0, "deny")
-        .load(9, 6, 0);
+    c.load(8, 0, 0).load(9, 6, 0);
+    media::access(c, t, m, Receive)?;
+    c.jump_if(8, If::Equal, 0, "deny");
     pipe(c, t, "keymap")?;
     // A clipboard source receives only the writer. A paste destination
     // supplies its own pipe and never needs an incoming read end.

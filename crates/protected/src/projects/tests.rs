@@ -134,6 +134,8 @@ fn example_maps() -> Maps {
         groups: Table::example(),
         inspect: Table::example(),
         compositor: Table::example(),
+        media: Table::example(),
+        daemon: Table::example(),
         channels: Table::example(),
         #[cfg(feature = "nested-proof")]
         pairs: Table::example(),
@@ -266,6 +268,87 @@ impl Machine {
             }
         }
     }
+}
+
+#[test]
+fn native_capture_admits_only_daemon_events_and_fixed_buffers_on_the_pinned_socket() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
+    let mut m = Machine::default();
+    m.put(maps.groups.number() as u64, 123, &[0]);
+    m.put(maps.channels.number() as u64, 123, &[0, 0, 0, 0, 42]);
+    m.put(maps.media.number() as u64, 123, &[111, 222, 333]);
+    m.put(maps.daemon.number() as u64, 444, &[123]);
+    let (socket, sk, msg, file, inode, area) = (0x1000, 0x2000, 0x3000, 0x4000, 0x5000, 0x6000);
+    m.words.extend([
+        (socket, sk),
+        (msg, 16),
+        (file, inode),
+        (file + 16, 3),
+        (file + 32, 444),
+        (file + 40, 333),
+        (area, file),
+    ]);
+    for cookie in [111, 0, 42, 112] {
+        m.words.insert(sk, cookie);
+        assert_eq!(run(&mut m, "socket_recvmsg", &[socket, msg]), cookie == 111);
+        assert!(!run(&mut m, "socket_sendmsg", &[socket, msg]));
+    }
+    assert!(run(&mut m, "file_receive", &[file]));
+    assert!(run(&mut m, "file_permission", &[file, libc::W_OK as u64]));
+    m.words.insert(file + 32, 445);
+    assert!(!run(&mut m, "file_receive", &[file]));
+    m.words.insert(file + 32, 444);
+    m.words.insert(file + 40, 334);
+    assert!(!run(&mut m, "file_receive", &[file]));
+    let seals = (libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW) as u64;
+    m.words.extend([
+        (inode, libc::S_IFREG as u64),
+        (inode + 8, 0),
+        (inode + 16, 222),
+        (inode - 8, seals),
+    ]);
+    assert!(run(&mut m, "file_receive", &[file]));
+    assert!(!run(&mut m, "file_receive", &[file, 1]));
+    let dentry = 0x7000;
+    m.words.extend([(file + 8, dentry), (dentry + 8, inode)]);
+    for hook in ["file_open", "file_post_open"] {
+        assert!(!run(&mut m, hook, &[file]));
+    }
+    for (at, bad) in [
+        (file + 16, 1),
+        (file + 32, 445),
+        (inode, libc::S_IFCHR as u64),
+        (inode, libc::S_IFSOCK as u64),
+        (inode + 8, 1),
+        (inode + 16, 223),
+        (inode - 8, 0),
+        (inode - 8, 6),
+    ] {
+        let old = m.words.insert(at, bad).unwrap();
+        assert!(!run(&mut m, "file_receive", &[file]));
+        m.words.insert(at, old);
+    }
+    assert!(run(
+        &mut m,
+        "mmap_file",
+        &[file, 0, 3, libc::MAP_SHARED as u64]
+    ));
+    assert!(!run(
+        &mut m,
+        "mmap_file",
+        &[file, 0, 3, libc::MAP_PRIVATE as u64]
+    ));
+    assert!(!run(
+        &mut m,
+        "file_mprotect",
+        &[area, 0, libc::PROT_EXEC as u64]
+    ));
+    assert!(run(&mut m, "cred_free", &[444]));
+    assert!(!run(&mut m, "file_receive", &[file]));
 }
 
 #[cfg(feature = "nested-proof")]
