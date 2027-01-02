@@ -16,6 +16,7 @@ use tokio::net::UnixDatagram;
 
 enum Home<'a> {
     Fresh,
+    SignIn(&'a launch::Callback),
     Xdg(Option<&'a launch::Startup>),
 }
 
@@ -40,6 +41,21 @@ impl Broker {
         tools: &[Tool],
     ) -> Result<(OwnedFd, UnixDatagram)> {
         self.start(live, image, gid, args, tools, Home::Fresh).await
+    }
+
+    /// Only a paired caller can receive the reserved loopback listener.
+    pub async fn launch_sign_in(
+        &self,
+        live: &Live,
+        handoff: &crate::workflow::sign_in::Handoff<'_>,
+        image: &Verified,
+        gid: u32,
+        args: &[OsString],
+        slot: &launch::Callback,
+    ) -> Result<(OwnedFd, UnixDatagram)> {
+        ensure!(self.mark == super::MARK && std::ptr::eq(handoff.caller, &live.who));
+        self.start(live, image, gid, args, &[], Home::SignIn(slot))
+            .await
     }
 
     /// A trusted launcher has established XDG support for this exact image.
@@ -136,7 +152,7 @@ impl Broker {
         } else {
             None
         };
-        if let Home::Fresh = home {
+        if let Home::Fresh | Home::SignIn(_) = home {
             fresh(&self.home)?;
         }
         let mut allowed = Vec::new();
@@ -151,7 +167,7 @@ impl Broker {
             }
         }
         let profile = match home {
-            Home::Fresh => None,
+            Home::Fresh | Home::SignIn(_) => None,
             Home::Xdg(_) => Some(self.stage(live, gid).await?),
         };
         let xdg = profile.as_ref().map(|profile| Xdg {
@@ -195,8 +211,12 @@ impl Broker {
                 args,
                 xdg,
                 launch::Channels {
+                    callback: match home {
+                        Home::SignIn(slot) => Some(slot),
+                        _ => None,
+                    },
                     startup: match home {
-                        Home::Fresh => None,
+                        Home::Fresh | Home::SignIn(_) => None,
                         Home::Xdg(sample) => sample,
                     },
                     display: live.display.as_ref(),

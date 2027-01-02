@@ -7,7 +7,11 @@ pub use xdg::Xdg;
 mod display;
 pub use display::Display;
 #[cfg(feature = "build-proof")]
+mod callback;
+#[cfg(feature = "build-proof")]
 mod startup;
+#[cfg(feature = "build-proof")]
+pub use callback::Callback;
 #[cfg(feature = "build-proof")]
 pub use startup::Startup;
 
@@ -210,7 +214,14 @@ pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, 
 
 #[cfg(test)]
 fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCalls> {
-    child_calls(wayland, Streams { build, ssh: false }, signed, false, false)
+    child_calls(
+        wayland,
+        Streams { build, ssh: false },
+        signed,
+        false,
+        false,
+        None,
+    )
 }
 
 struct Streams {
@@ -224,6 +235,7 @@ fn child_calls(
     signed: bool,
     cargo: bool,
     push: bool,
+    callback: Option<i32>,
 ) -> io::Result<ChildCalls> {
     // No cross-process access, namespace changes, group changes, io_uring
     // or connections to desktop services.
@@ -271,6 +283,12 @@ fn child_calls(
         With(libc::SYS_socket, 0, libc::AF_INET as u32),
         With(libc::SYS_socket, 0, libc::AF_INET6 as u32),
     ]);
+    if let Some(fd) = callback {
+        if fd < 3 || wayland.is_some() || signed || streams.build || streams.ssh {
+            return Err(refused());
+        }
+        calls.push(With(libc::SYS_accept4, 0, fd as u32));
+    }
     if streams.build || streams.ssh {
         // Even a signed package must never get an unconnected packet socket.
         // The kernel restricts streams to this group's pinned listeners.
@@ -369,6 +387,14 @@ fn child_calls(
     }
 }
 
+fn install_callback(slot: Option<i32>) -> bool {
+    #[cfg(feature = "build-proof")]
+    if let Some(slot) = slot {
+        return callback::install(slot);
+    }
+    slot.is_none()
+}
+
 // An AF_UNIX datagram pair can be reconnected or used with sendto to
 // reach unrelated services. A sequenced packet pair keeps a fixed peer.
 fn channel() -> io::Result<(UnixDatagram, OwnedFd)> {
@@ -386,6 +412,8 @@ fn channel() -> io::Result<(UnixDatagram, OwnedFd)> {
 /// dedicated to this group and the SSH listener of Doma Keys belong here.
 #[derive(Default)]
 pub struct Channels<'a> {
+    #[cfg(feature = "build-proof")]
+    pub callback: Option<&'a Callback>,
     #[cfg(feature = "build-proof")]
     pub startup: Option<&'a Startup>,
     pub display: Option<&'a Display>,
@@ -567,7 +595,15 @@ pub fn start(
         build: build.is_some(),
         ssh: ssh.is_some(),
     };
-    let calls = child_calls(wayland, streams, signed, cargo, push)?;
+    #[cfg(feature = "build-proof")]
+    let slot = match channels.callback {
+        Some(slot) if slot.belongs_to(group) => Some(slot.number()),
+        Some(_) => return Err(refused()),
+        None => None,
+    };
+    #[cfg(not(feature = "build-proof"))]
+    let slot = None;
+    let calls = child_calls(wayland, streams, signed, cargo, push, slot)?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
@@ -603,6 +639,7 @@ pub fn start(
                 || setup.as_ref().is_some_and(|setup| {
                     libc::close(server.as_raw_fd()) != 0 || setup.install(&mut child).is_err()
                 })
+                || !install_callback(slot)
                 || !calls.install()
             {
                 libc::_exit(120);
@@ -845,8 +882,20 @@ mod tests {
     fn cargo_file_calls_require_both_the_verified_tool_and_its_listener() -> io::Result<()> {
         use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
         for ssh in [false, true] {
-            assert!(child_calls(None, Streams { build: false, ssh }, false, true, false).is_err());
-            assert!(child_calls(None, Streams { build: true, ssh }, true, true, false).is_err());
+            assert!(
+                child_calls(
+                    None,
+                    Streams { build: false, ssh },
+                    false,
+                    true,
+                    false,
+                    None
+                )
+                .is_err()
+            );
+            assert!(
+                child_calls(None, Streams { build: true, ssh }, true, true, false, None).is_err()
+            );
         }
         for (build, ssh, signed, cargo) in [
             (false, false, false, false),
@@ -858,7 +907,7 @@ mod tests {
         ] {
             let dir = tempfile::tempdir()?;
             let path = dir.path().join("new");
-            let prepared = child_calls(None, Streams { build, ssh }, signed, cargo, false)?;
+            let prepared = child_calls(None, Streams { build, ssh }, signed, cargo, false, None)?;
             std::thread::spawn(move || {
                 assert!(prepared.install());
                 assert_eq!(
@@ -897,7 +946,14 @@ mod tests {
     #[test]
     fn git_needs_the_agent_and_display_and_cannot_open_another_channel() -> io::Result<()> {
         let prepare = |wayland, ssh, signed, push| {
-            child_calls(wayland, Streams { build: true, ssh }, signed, false, push)
+            child_calls(
+                wayland,
+                Streams { build: true, ssh },
+                signed,
+                false,
+                push,
+                None,
+            )
         };
         assert!(prepare(None, true, false, true).is_err());
         assert!(prepare(Some(77), false, false, true).is_err());
