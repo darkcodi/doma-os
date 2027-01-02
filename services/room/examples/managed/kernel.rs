@@ -1,7 +1,7 @@
 //! Two launches from the permission service to revocation on a private network.
 use super::*;
-use doma_launch_proof::launch::{Tool, Verified};
-use doma_launch_proof::{group::Group, picker};
+use doma_launch_proof::launch::Tool;
+use doma_launch_proof::picker;
 use doma_permissions::{Address, Change, From, Kind, Program};
 use doma_room::managed::Broker;
 use doma_room_net::{netlink, shared::Queue};
@@ -15,6 +15,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 pub const OWNER: u32 = 65534;
+pub const LAUNCHER: &str = "/opt/proof/doma-room";
 pub(super) use doma_room::managed::network::QUEUE;
 
 pub(super) fn install() -> Result<()> {
@@ -47,14 +48,30 @@ pub async fn prove(cargo: bool, push: bool) -> Result<()> {
     }
     install()?;
     unrelated_owner().await?;
-    launch(false, cargo, false).await?;
-    launch(true, cargo, push).await?;
+    // Just as in the service's private bus tests, the disposable launcher
+    // has the real role's executable name. Leave the driver in place.
+    fs::hard_link("/opt/proof/managed", LAUNCHER)?;
+    let mut launcher = tokio::process::Command::new(LAUNCHER);
+    launcher.arg("--isolated");
+    if cargo {
+        launcher.arg(if push { "--push" } else { "--cargo" });
+    }
+    let status = launcher.kill_on_drop(true).status().await?;
+    ensure!(
+        status.success(),
+        "The two managed launches failed: {status}"
+    );
     if !cargo {
         #[cfg(feature = "nested-proof")]
         nested::prove().await?;
         Box::pin(sign_in::both()).await?;
     }
     Ok(())
+}
+
+pub async fn workers(cargo: bool, push: bool) -> Result<()> {
+    launch(false, cargo, false).await?;
+    launch(true, cargo, push).await
 }
 
 // The queue is absent. An ordinary process of the same owner must still
@@ -84,7 +101,7 @@ async fn unrelated_owner() -> Result<()> {
     Ok(())
 }
 
-async fn start(fixture: &Fixture, app: &str) -> Result<doma_permissions::Started> {
+fn deny_site(fixture: &Fixture, app: &str) -> Result<()> {
     fixture.service.change(
         app,
         &[Change::Address {
@@ -96,14 +113,12 @@ async fn start(fixture: &Fixture, app: &str) -> Result<doma_permissions::Started
             },
         }],
     )?;
-    fixture.start(app, Level::Yes).await
+    Ok(())
 }
 
 async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     let digest = std::env::var("DOMA_PROOF_SHA256")?;
     let app = format!("proof.{digest}");
-    let image = Verified::open(&app, &std::env::current_exe()?, &digest)?;
-    ensure!(image.for_app("another").is_err());
     let grep = std::env::var("DOMA_PROOF_GREP")?;
     let denied = std::env::var("DOMA_PROOF_DENIED")?;
     let mut tools = vec![
@@ -117,7 +132,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     if xdg {
         profile::directory(root.path(), Path::new(&grep))?;
     }
-    let fixture = Fixture::new(root.path()).await?;
+    let fixture = Fixture::launcher(root.path()).await?;
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
     let home = root.path().join("home");
     for folder in ["work", "other"] {
@@ -148,7 +163,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         Box::pin(profile::first::prove(&fixture, &home, &digest)).await?;
     }
     let queue = Queue::bind(QUEUE).await?;
-    let start = start(&fixture, &app).await?;
+    deny_site(&fixture, &app)?;
     let allow = |name: &str| Change::Program {
         program: Program {
             program: name.into(),
@@ -172,10 +187,15 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
             fixture.service.change(&app, &[allow(name)])?;
         }
     }
-    let run = start.run.clone();
-    let group = Group::create(1, &start.app, OWNER)?;
+    let (opening, service) = Box::pin(fixture.open(&digest)).await?;
+    let doma_room::managed::Opening {
+        group,
+        live,
+        image,
+        run,
+    } = opening;
+    ensure!(image.for_app("another").is_err());
     let who = group.identity().clone();
-    let live = fixture.live(&who, start).await?;
     let runtime = root.path().join("display");
     let (mut compositor, pins, input) = display::private(&runtime, OWNER, !xdg).await?;
     let live = pins.attach(&group, live)?;
@@ -294,7 +314,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         ensure!(source.wait().await?.success());
         display::paste(&runtime, OWNER).await?;
         let picker = async {
-            fixture.choose(&run).await?;
+            Fixture::choose_on(&service, &run).await?;
             let project = home.join("work");
             tokio::task::spawn_blocking(move || {
                 picker::confirm(&who, vec![project], picker::Access::Change)
@@ -385,7 +405,10 @@ async fn denied_name_never_reaches_the_offline_resolver() -> Result<()> {
         app: "one".into(),
         group: 101,
     };
-    let live = fixture.live(&who, start(&fixture, &who.app).await?).await?;
+    deny_site(&fixture, &who.app)?;
+    let live = fixture
+        .live(&who, fixture.start(&who.app, Level::Yes).await?)
+        .await?;
     let ip = [203, 0, 113, 6].into();
     let network = live.network();
     ensure!(

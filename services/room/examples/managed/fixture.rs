@@ -1,24 +1,24 @@
-//! The real service on a private message bus. Only the fixture calls Start
-//! and changes the answers in-process. No installed program or session.
+//! The real service on a private message bus. The two main workers call
+//! Start over the bus. Smaller checks can still prepare runs in-process.
 #[path = "../../../../crates/fakes/tests/common/ends.rs"]
 mod ends;
 
-use anyhow::Result;
-use doma_bus::{PERMISSIONS, PermissionsProxy};
+use anyhow::{Context, Result, ensure};
+use doma_bus::{ASK, PERMISSIONS, PermissionsProxy};
 use doma_launch_proof::Identity;
 use doma_permission_service::{
     bus::Interface,
     places::Places,
     service::{Pace, Service},
 };
-use doma_permissions::{Change, FileRule, Kind, Level, May, Start, Started};
-use doma_room::managed::Live;
+use doma_permissions::{Change, FileRule, FirstStart, Kind, Level, May, Source, Start, Started};
+use doma_room::managed::{Launcher, Live, Opening};
 use std::{fs, path::Path, sync::Arc};
 
 pub struct Fixture {
     pub service: Arc<Service>,
     client: zbus::Connection,
-    _bus: ends::Bus,
+    bus: ends::Bus,
 }
 
 impl Fixture {
@@ -62,8 +62,50 @@ impl Fixture {
         Ok(Self {
             service,
             client,
-            _bus: bus,
+            bus,
         })
+    }
+
+    pub async fn launcher(root: &Path) -> Result<Self> {
+        fs::create_dir(root.join("bin"))?;
+        std::os::unix::fs::symlink(super::kernel::LAUNCHER, root.join("bin/doma-room"))?;
+        Self::new(root).await
+    }
+
+    pub async fn open(&self, digest: &str) -> Result<(Opening, PermissionsProxy<'static>)> {
+        let window = FirstWindow {
+            app: format!("proof.{digest}"),
+            second: false,
+        };
+        self.client.object_server().at(ASK.path, window).await?;
+        self.client.request_name(ASK.bus).await?;
+        let service = self.service.bus.unique_name().unwrap().to_owned();
+        let attempt = async || -> Result<_> {
+            let client = zbus::connection::Builder::address(self.bus.address.as_str())
+                .build()
+                .await?;
+            let proxy = PermissionsProxy::builder(&client)
+                .destination(service.clone())
+                .cache_properties(zbus::proxy::CacheProperties::No)
+                .build()
+                .await?;
+            let launcher = Launcher::new(client, service.clone(), super::kernel::OWNER, 1);
+            Ok((launcher.open_guest(digest).await?, proxy))
+        };
+        ensure!(attempt().await?.0.is_none());
+        let (opening, proxy) = attempt().await?;
+        self.client
+            .object_server()
+            .remove::<FirstWindow, _>(ASK.path)
+            .await?;
+        self.client.release_name(ASK.bus).await?;
+        let opening = opening.context("The second first-start answer was Start")?;
+        // Only the connection that called Start may act for this run.
+        ensure!(self.choose(&opening.run).await.is_err());
+        println!(
+            "Authenticated Start respected Cancel, then admitted the verified worker. A second connection could not act for it."
+        );
+        Ok((opening, proxy))
     }
 
     pub async fn start(&self, name: &str, internet: Level) -> Result<Started> {
@@ -116,6 +158,10 @@ impl Fixture {
     }
 
     pub async fn choose(&self, run: &str) -> Result<()> {
+        Self::choose_on(&self.proxy().await?, run).await
+    }
+
+    pub async fn choose_on(service: &PermissionsProxy<'_>, run: &str) -> Result<()> {
         let rules = [FileRule {
             path: "~/work".into(),
             may: May::ReadAndChange,
@@ -123,10 +169,7 @@ impl Fixture {
             last_used: None,
             until_closed: false,
         }];
-        self.proxy()
-            .await?
-            .chosen(run, &serde_json::to_string(&rules)?)
-            .await?;
+        service.chosen(run, &serde_json::to_string(&rules)?).await?;
         Ok(())
     }
 
@@ -139,6 +182,37 @@ impl Fixture {
             }],
         )?;
         Ok(())
+    }
+}
+
+// Cancel once. The next open of the same app still needs the window.
+struct FirstWindow {
+    app: String,
+    second: bool,
+}
+
+#[zbus::interface(name = "os.doma.Ask1")]
+impl FirstWindow {
+    fn first_start(&mut self, first: String) -> zbus::fdo::Result<String> {
+        let wrong = || zbus::fdo::Error::Failed("Unexpected first-start window.".into());
+        let mut answer: FirstStart = serde_json::from_str(&first).map_err(|_| wrong())?;
+        if answer.app != self.app
+            || answer.source != Source::Nixpkgs
+            || answer.start
+            || !Kind::ALL
+                .into_iter()
+                .all(|kind| answer.levels.get(&kind) == Some(&kind.at_first()))
+        {
+            return Err(wrong());
+        }
+        answer.start = self.second;
+        self.second = true;
+        answer
+            .levels
+            .values_mut()
+            .for_each(|level| *level = Level::No);
+        answer.levels.insert(Kind::Internet, Level::Yes);
+        serde_json::to_string(&answer).map_err(|_| wrong())
     }
 }
 
@@ -164,8 +238,6 @@ impl Fixture {
         line: &tokio::net::UnixDatagram,
         picker: impl Future<Output = Result<()>>,
     ) -> Result<()> {
-        use anyhow::{Context, ensure};
-        use doma_bus::ASK;
         use doma_permissions::{Answer, Request};
 
         let (send, mut questions) = tokio::sync::mpsc::channel(1);

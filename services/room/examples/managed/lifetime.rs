@@ -95,7 +95,7 @@ pub async fn prove(other: BorrowedFd<'_>, who: &Identity) -> Result<()> {
 }
 
 async fn crash() -> Result<()> {
-    let mut launcher = Command::new("/proc/self/exe")
+    let mut launcher = Command::new("/opt/proof/managed")
         .arg(MODE)
         .env_clear()
         .env("DOMA_TEST_VM", "yes")

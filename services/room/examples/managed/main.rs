@@ -113,11 +113,24 @@ fn main() -> Result<()> {
             && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
     );
-    // SAFETY: single threaded, before starting the runtime or changing any rules.
-    unsafe {
-        unshare_unsafe(UnshareFlags::NEWNET)?;
+    let workers = std::env::current_exe()? == std::path::Path::new(kernel::LAUNCHER);
+    if workers {
+        // Only the driver's two workers inherit its already isolated network.
+        let parent = rustix::process::getppid().unwrap();
+        ensure!(
+            !signed
+                && !capture
+                && !firefox
+                && std::fs::read_link(format!("/proc/{parent}/exe"))?
+                    == std::path::Path::new("/opt/proof/managed")
+        );
+    } else {
+        // SAFETY: single threaded, before starting the runtime or changing any rules.
+        unsafe {
+            unshare_unsafe(UnshareFlags::NEWNET)?;
+        }
     }
-    let _settings = (!signed && !capture && !firefox)
+    let _settings = (!workers && !signed && !capture && !firefox)
         .then(builds::settings)
         .transpose()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -126,6 +139,9 @@ fn main() -> Result<()> {
     // The dispatcher lives throughout the check. Keep its size independent
     // of the largest optional guest compiled into this binary.
     tokio::task::LocalSet::new().block_on(&runtime, async {
+        if workers {
+            return timeout(GUEST_LIMIT, Box::pin(kernel::workers(cargo, push))).await?;
+        }
         if firefox {
             kernel::install()?;
             return timeout(Duration::from_secs(40), Box::pin(firefox::prove())).await?;

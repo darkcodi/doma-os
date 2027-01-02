@@ -57,15 +57,54 @@ protected store file, verifies its digest and keeps that descriptor for
 the kernel grant and execution. An absent or older guard cannot supply
 the proof.
 
-This checks identity only. No installed session calls the broker, and no
-answer about an app's files, XDG support or first launch follows from the
-package. The named guard tests use a disposable store. The separate
+The package proves identity only. No answer about an app's files, XDG
+support or first launch follows from it. The named guard tests use a
+disposable store. The separate
 `files::store::tests::installed_desktop_in_a_read_only_store` check takes
 an immutable set, desktop ID and expected program in `DOMA_PROOF_SET`,
 `DOMA_PROOF_APP` and `DOMA_PROOF_PROGRAM`. It asks Nix offline about that
 one output, checks the desktop entry, and pins the program without
 executing it. It substitutes the selected set for the active profile
 and does not call the installed system service.
+
+## Asking before the first process
+
+The trusted session can give [`Launcher`](../services/room/src/managed/start.rs)
+a dedicated connection to its bus, the unique name of its permission
+service on that bus, the owner's user ID and a free group slot.
+`open_installed` takes only the desktop ID. It asks the guard through
+`Broker::installed`, checks the pinned executable against that ID and reads
+the browser hint from the same package's verified desktop entry. It
+passes no command, arguments or files to `Start`.
+
+Before asking, the launcher subscribes to changes of the service name.
+The bus must still give that name to the expected connection. The bus's
+original process handle and credentials must identify an unmanaged
+`doma-permission-service` of the owner from an installed system.
+The launcher addresses that unique connection throughout. It watches
+both the name and the process while the window waits for an answer and
+keeps those watches for the run. The five-second limit on checking the
+bus leaves the owner time to answer the window.
+
+Only a matching, decided answer with a run ID can create a group.
+**Cancel** returns without one. An old unrestricted profile or an
+**Empty folder** answer still needs a room. The same client connection
+stays with the live answers. No installed session selects this path.
+
+In the combined guest the two main workers use the same startup code
+after the fixture verifies its fixed image. The guest makes a hard link
+to its driver named `doma-room`. It runs the real permission service in
+that process on a private bus. The service checks the calling executable
+as usual. A stand-in for the window clicks **Cancel** and then **Start**
+on the next open. Another connection tries to use the resulting run
+before the original connection chooses the project. This exercises
+neither the installed launcher binary nor the installed services.
+
+```sh
+tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
+  managed::start::tests::only_an_explicit_answer_for_the_verified_app_can_start \
+  managed::start::tests::replacing_the_service_during_or_after_start_loses_the_run
+```
 
 ## An Electron app from a signed Debian repository
 
