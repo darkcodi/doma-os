@@ -123,6 +123,74 @@ fn callback_requires_the_exact_listener_and_expires() {
     assert!(!callback.accepts(from, to, false));
 }
 
+#[tokio::test]
+async fn one_group_can_leave_while_the_other_keeps_its_route() {
+    let app = |id| Rc::new(Network::new(id, Arc::new(Owner::default()), TTL).unwrap());
+    let (first, second) = (app(1), app(2));
+    let routes = Routes::new();
+    assert!(routes.register(0, first.clone()).is_err());
+    let one = routes.register(11, first.clone()).unwrap();
+    let _two = routes.register(22, second.clone()).unwrap();
+    assert!(routes.register(11, app(3)).is_err());
+    assert!(routes.register(33, app(2)).is_err());
+    let snapshot = routes.snapshot();
+    let address = "203.0.113.12".parse().unwrap();
+    let (answer, wait) = tokio::sync::oneshot::channel();
+    let query = snapshot[0]
+        .1
+        .resolve("one.example", |_| async { Ok(vec![wait.await.unwrap()]) });
+    tokio::pin!(query);
+    tokio::select! {
+        biased;
+        _ = &mut query => panic!("A lookup completed without a reply"),
+        _ = std::future::ready(()) => {}
+    }
+    drop(one);
+    let replacement = app(3);
+    assert!(routes.register(11, replacement.clone()).is_err());
+    assert!(routes.register(33, first.clone()).is_err());
+    let _three = routes.register(33, replacement.clone()).unwrap();
+    answer.send(address).unwrap();
+    assert!(query.await.is_err());
+    assert!(snapshot[0].1.revoked.get());
+    assert!(replacement.names.borrow().is_empty());
+    assert_eq!(routes.snapshot().len(), 2);
+    assert!(Rc::ptr_eq(&routes.snapshot()[0].1, &second));
+    second
+        .resolve("one.example", |_| async { Ok(vec![address]) })
+        .await
+        .unwrap();
+    assert!(second.remote(address, 443).await);
+    assert!(!replacement.remote(address, 443).await);
+}
+
+#[test]
+fn departing_target_closes_the_return_path_including_old_snapshots() {
+    let app = |id| Rc::new(Network::new(id, Arc::new(Owner::default()), TTL).unwrap());
+    let browser = app(1);
+    let routes = Routes::new();
+    let _web = routes.register(3, browser.clone()).unwrap();
+    let target = routes.register(5, app(2)).unwrap();
+    let old = routes.snapshot();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = listener.local_addr().unwrap();
+    let client = "127.0.0.1:7123".parse().unwrap();
+    browser.callback.replace(Some(Callback {
+        _listener: listener,
+        target_group: 2,
+        address: server,
+        until: Instant::now() + TTL,
+        client: None,
+        id: Rc::new(()),
+    }));
+    assert!(browser.loopback(&old, client, server, true));
+    drop(target);
+    let _replacement = routes.register(7, app(2)).unwrap();
+    assert!(!browser.loopback(&old, client, server, false));
+    assert!(!browser.loopback(&routes.snapshot(), client, server, true));
+    assert!(browser.callback.borrow().is_none());
+}
+
 #[test]
 fn only_the_live_callback_target_can_reply_to_the_browser() {
     let app = |id| Rc::new(Network::new(id, Arc::new(Owner::default()), TTL).unwrap());

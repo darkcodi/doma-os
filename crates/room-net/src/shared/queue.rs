@@ -2,7 +2,7 @@
 //! established-flow shortcut or nftables queue bypass. Even a malformed IP
 //! packet gets a DROP verdict. Losing the queue closes the path instead.
 
-use super::Network;
+use super::{Network, Routes};
 use crate::netlink::{Message, error_in};
 use crate::packet::{TCP, UDP, be16, be32};
 use rustix::fd::OwnedFd;
@@ -109,7 +109,41 @@ impl Queue {
         F: Fn(String) -> R + Clone + 'static,
         R: Future<Output = io::Result<Vec<IpAddr>>> + 'static,
     {
-        let apps: Rc<[_]> = apps.into();
+        let routes = Routes::new();
+        let _registrations = apps
+            .iter()
+            .map(|(mark, app)| routes.register(*mark, app.clone()))
+            .collect::<io::Result<Vec<_>>>()?;
+        self.dispatch(&routes, resolve).await
+    }
+
+    /// Bind once for the session. Launches may arrive, overlap and finish
+    /// within `work`. A queue error cancels their supervision before return.
+    pub async fn during<F, R, T, E>(
+        self,
+        resolve: F,
+        work: impl AsyncFnOnce(&Routes) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        F: Fn(String) -> R + Clone + 'static,
+        R: Future<Output = io::Result<Vec<IpAddr>>> + 'static,
+        E: From<io::Error>,
+    {
+        let routes = Routes::new();
+        tokio::select! {
+            result = Rc::new(self).dispatch(&routes, resolve) => {
+                result?;
+                Err(io::Error::from(io::ErrorKind::BrokenPipe).into())
+            }
+            result = work(&routes) => result,
+        }
+    }
+
+    async fn dispatch<F, R>(self: Rc<Self>, routes: &Routes, resolve: F) -> io::Result<()>
+    where
+        F: Fn(String) -> R + Clone + 'static,
+        R: Future<Output = io::Result<Vec<IpAddr>>> + 'static,
+    {
         let mut buffer = vec![0; 1 << 17];
         let mut pending = tokio::task::JoinSet::new();
         loop {
@@ -122,8 +156,9 @@ impl Queue {
                     let Ok(length) = ready.try_io(|fd| receive(fd.get_ref(), &mut buffer).map(|data| data.len())) else { continue };
                     let packet = &buffer[..length?];
                     let (id, mark, data) = parse(self.number, packet).ok_or(io::ErrorKind::InvalidData)?;
+                    let apps = routes.snapshot();
                     if let Some(index) = apps.iter().position(|(m, _)| *m == mark && mark != 0) {
-                        let (queue, apps, data, resolve) = (self.clone(), apps.clone(), data.to_vec(), resolve.clone());
+                        let (queue, data, resolve) = (self.clone(), data.to_vec(), resolve.clone());
                         pending.spawn_local(async move {
                             match Flow::read(&data) {
                                 Some(flow) => queue.handle(id, &apps[index].1, &apps, flow, resolve).await,
@@ -154,7 +189,17 @@ impl Queue {
                 && flow.from.ip().is_loopback()
                 && let Some(reply) = crate::dns::shared_answer(network, flow.body, resolve).await
             {
-                self.dns.send_to(&reply, flow.from).await?;
+                // No await between the final registration check and send.
+                // In particular a late answer cannot reach a replacement.
+                self.dns.writable().await?;
+                if !network.revoked.get() {
+                    match self.dns.try_send_to(&reply, flow.from) {
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                        result => {
+                            result?;
+                        }
+                    }
+                }
             }
             false // Drop the original. No direct DNS or DNS over TLS.
         } else if flow.to.ip().is_loopback() {

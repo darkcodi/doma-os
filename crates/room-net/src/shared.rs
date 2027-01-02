@@ -6,6 +6,8 @@ mod diag;
 pub mod mark;
 mod queue;
 pub use queue::Queue;
+mod routes;
+pub use routes::{Registration, Routes};
 
 use crate::places::{Place, name_at_home, place};
 use crate::right::{Right, request};
