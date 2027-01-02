@@ -143,9 +143,38 @@ fn display(bytes: &[u8]) -> Option<String> {
             ("xkb", "XKB"),
             ("wayland", "Wayland"),
             ("wl_display", "Wayland"),
+            ("wl_shm", "Wayland"),
+            ("wl_surface", "Wayland"),
+            ("xdg_wm_base", "Wayland"),
             ("glibc", "libc"),
         ]);
         let issue = find(&[
+            // A GDK error can carry the same errno at several stages.
+            // Never report the display name, object ID or protocol text.
+            ("flushing", "display flush"),
+            ("flush display", "display flush"),
+            ("wl_display_flush", "display flush"),
+            ("reading events", "event read"),
+            ("read events", "event read"),
+            ("wl_display_read_events", "event read"),
+            ("wl_display_prepare_read", "prepare read"),
+            ("dispatching", "dispatch"),
+            ("wl_display_dispatch", "dispatch"),
+            ("roundtrip", "round trip"),
+            ("shm_open", "shared memory open"),
+            ("shm_unlink", "shared memory unlink"),
+            ("ftruncate", "buffer size"),
+            ("wl_shm_pool", "buffer pool"),
+            ("shm pool", "buffer pool"),
+            ("wl_shm", "shared memory"),
+            ("shm file", "shared memory file"),
+            ("shm buffer", "shared memory buffer"),
+            ("wl_surface", "surface"),
+            ("xdg_wm_base", "window manager"),
+            ("sending request", "request send"),
+            ("sendmsg", "socket send"),
+            ("recvmsg", "socket receive"),
+            ("file descriptor", "descriptor"),
             ("futex", "futex"),
             ("rseq", "rseq"),
             ("pthread_", "thread setup"),
@@ -165,7 +194,6 @@ fn display(bytes: &[u8]) -> Option<String> {
             ("mmap", "memory mapping"),
             ("protocol error", "protocol error"),
             ("marshalling", "protocol arguments"),
-            ("dispatching", "dispatch"),
             ("socket", "socket"),
             ("pipe", "pipe"),
             ("theme", "theme"),
@@ -304,6 +332,35 @@ mod tests {
             Some("Pango, Cairo, GDK error, XKB, Fontconfig, GLib assertion")
         );
         Ok(())
+    }
+
+    #[test]
+    fn display_errors_distinguish_the_operation_without_display_names_or_ids() {
+        for (line, expected) in [
+            (
+                "Gdk-Message: Error 22 (Invalid argument) flushing display: private",
+                "GDK display flush (EINVAL)",
+            ),
+            (
+                "Gdk-Message: Error 22 (Invalid argument) reading events from display: private",
+                "GDK event read (EINVAL)",
+            ),
+            (
+                "Gdk-WARNING **: shm_open /private: Permission denied",
+                "GDK shared memory open (EACCES)",
+            ),
+            ("wl_shm_pool@77: error 1: private", "Wayland buffer pool"),
+            (
+                "wl_display@1: error marshalling arguments for private",
+                "Wayland protocol arguments",
+            ),
+            (
+                "Gdk-Message: wl_display_dispatch: Invalid argument",
+                "GDK dispatch (EINVAL)",
+            ),
+        ] {
+            assert_eq!(display(line.as_bytes()).as_deref(), Some(expected));
+        }
     }
 
     #[test]
