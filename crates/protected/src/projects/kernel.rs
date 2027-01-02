@@ -297,6 +297,7 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                     .jump("allow")
                     .here("not-keymap");
                 media::access(&mut c, t, m, check)?;
+                media::pixels(&mut c, t, m, check)?;
             }
             Execute => {
                 // Never walk parents here. Project access and loading a
@@ -321,6 +322,7 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
             Attributes => {
                 c.set(8, CHANGE).load(7, 6, 8);
                 media::resize(&mut c, t, m)?;
+                media::pixels(&mut c, t, m, check)?;
                 safe_kind(&mut c, t, "deny")?;
                 above(&mut c, t, m, 1)?;
                 c.jump_if_both(9, If::Has, 8, "allow").jump("deny");
@@ -351,6 +353,9 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 // including a path through another process's /proc/.../fd.
                 if matches!(check, Use | Map | ChangeFile) {
                     media::access(&mut c, t, m, check)?;
+                }
+                if matches!(check, Map | ChangeFile) {
+                    media::pixels(&mut c, t, m, check)?;
                 }
                 #[cfg(any(feature = "push-proof", feature = "nested-proof"))]
                 if matches!(check, Open | After | Use) {

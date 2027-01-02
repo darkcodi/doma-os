@@ -93,6 +93,17 @@ still decides whether to forward a paste through the app's Gate.
   may also set `O_NONBLOCK`. Packet and notification pipes stay blocked.
   The kernel compares the filesystem with a fresh pipe. A named FIFO,
   including one inside a writable project, cannot take its place.
+- An XDG client with only its verified display can draw through a
+  [shared memory buffer](../crates/protected/src/projects/kernel/media.rs).
+  Its memfd must close on exec and be sealed against execution from
+  creation. The kernel checks the private shmem mount, zero links, the
+  file's opening credentials, access mode and execution seal. The client
+  can size it with `ftruncate` and draw through a shared mapping. It
+  cannot map it for execution, make that change later or use the new
+  syscall to resize ordinary files. There is no new right to receive a
+  descriptor. The read-only keyboard map keeps its own checks.
+  Clients that require executable memfds or temporary files still need
+  their rooms.
 
 ## A private build listener
 

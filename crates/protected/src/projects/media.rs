@@ -8,6 +8,20 @@ use rustix::{
 };
 
 impl Projects {
+    /// Only for an XDG launch with the verified display as its sole service.
+    /// The trusted launcher has already pinned the client's socket cookie.
+    pub fn display_buffers(&self, group: u64, client: BorrowedFd<'_>) -> io::Result<()> {
+        if group != self.group
+            || self.maps.groups.get::<_, 1>(&group)? == [0]
+            || self.maps.channels.get::<_, 5>(&group)? != [0, stream(client, false)?, 0, 0, 0]
+        {
+            return Err(denied());
+        }
+        let mem = memfd_create("reference", MemfdFlags::CLOEXEC)?;
+        let shmem = self.maps.object(mem.as_fd())?[1];
+        self.maps.pixels.put(&group, &[shmem])
+    }
+
     /// The launcher supplies the PID from a live, supervised pidfd and
     /// checks that same handle again before releasing the child.
     /// The display's eventual child fd is distinct from the setup socket

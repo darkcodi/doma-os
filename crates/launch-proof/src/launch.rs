@@ -277,6 +277,7 @@ struct Streams {
     ssh: bool,
     capture: bool,
     native: Option<i32>,
+    pixels: bool,
 }
 
 fn base_calls() -> Vec<doma_limits::Call> {
@@ -511,12 +512,25 @@ fn child_calls(
         && !streams.ssh
         && !streams.capture
         && callback.is_none();
+    let pixels = streams.pixels;
+    if pixels && (!display_only || signed || native || cargo || push) {
+        return Err(refused());
+    }
     let mut calls = child_rules(wayland, streams, signed, cargo, push, callback)?;
     if signed || native {
         ChildCalls::threads_only(&calls)
     } else if push {
         ChildCalls::threads_and_fork(&calls)
     } else if display_only {
+        if pixels {
+            // No executable memfds, hugetlb or descriptors inherited on exec.
+            // BPF restricts ftruncate to this client's anonymous buffers.
+            let flags = libc::MFD_CLOEXEC | libc::MFD_NOEXEC_SEAL;
+            for value in [flags, flags | libc::MFD_ALLOW_SEALING] {
+                calls.push(With(libc::SYS_memfd_create, 1, value));
+            }
+            calls.push(Any(libc::SYS_ftruncate));
+        }
         // GLib's wakeup pipe is private and close-on-exec, like the
         // paste pipe. Both ends must be nonblocking from creation.
         calls.push(With(
@@ -705,7 +719,7 @@ pub fn start(
         return Err(refused());
     }
     #[cfg(feature = "build-proof")]
-    let (build, ssh, capture, native) = {
+    let (build, ssh, capture, native, pixels) = {
         if signed != channels.package.is_some() {
             return Err(refused());
         }
@@ -722,6 +736,15 @@ pub fn start(
             .map(|fd| service_setting(Service::Capture, fd))
             .transpose()?;
         let mut native = None;
+        let pixels = profile.is_some()
+            && setup.is_some()
+            && !signed
+            && !nested
+            && build.is_none()
+            && ssh.is_none()
+            && capture.is_none()
+            && channels.callback.is_none()
+            && channels.cargo.is_none();
         if channels.capture_daemon.is_some() && capture.is_none() {
             return Err(refused());
         }
@@ -753,6 +776,10 @@ pub fn start(
                     wayland,
                     channels.package,
                 )?;
+                if pixels {
+                    projects
+                        .display_buffers(group.identity().group, wayland.ok_or_else(refused)?)?;
+                }
                 if let Some(daemon) = channels.capture_daemon {
                     let pid = display::installed(daemon, "pipewire", uid)?;
                     native = Some(projects.capture_stream(
@@ -770,18 +797,19 @@ pub fn start(
                 projects.guest_ssh_files()?;
             }
         }
-        (build, ssh, capture, native)
+        (build, ssh, capture, native, pixels)
     };
     #[cfg(not(feature = "build-proof"))]
-    let (build, ssh, capture, native): (
+    let (build, ssh, capture, native, pixels): (
         Option<CString>,
         Option<CString>,
         Option<CString>,
         Option<OwnedFd>,
+        bool,
     ) = if signed {
         return Err(refused());
     } else {
-        (None, None, None, None)
+        (None, None, None, None, false)
     };
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
@@ -828,6 +856,7 @@ pub fn start(
         ssh: ssh.is_some(),
         capture: capture.is_some(),
         native: native_number,
+        pixels,
     };
     #[cfg(feature = "build-proof")]
     let slot = match channels.callback {
@@ -1290,6 +1319,74 @@ mod tests {
                     assert_eq!(
                         recvmsg(&two, &mut [], &mut Default::default(), RecvFlags::DONTWAIT)
                             .unwrap_err(),
+                        rustix::io::Errno::PERM
+                    );
+                }
+            })
+            .join()
+            .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_display_buffer_launch_gets_non_executable_close_on_exec_memfds() -> io::Result<()> {
+        use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
+        let buffers = || Streams {
+            pixels: true,
+            ..Streams::default()
+        };
+        for service in [
+            Streams {
+                ssh: true,
+                ..buffers()
+            },
+            Streams {
+                build: true,
+                ..buffers()
+            },
+            Streams {
+                capture: true,
+                ..buffers()
+            },
+        ] {
+            assert!(child_calls(Some(77), service, false, false, false, None).is_err());
+        }
+        assert!(child_calls(None, buffers(), false, false, false, None).is_err());
+        assert!(child_calls(Some(77), buffers(), true, false, false, None).is_err());
+        assert!(child_calls(Some(77), buffers(), false, false, false, Some(78)).is_err());
+        for pixels in [false, true] {
+            let prepared = child_calls(
+                Some(77),
+                Streams {
+                    pixels,
+                    ..Streams::default()
+                },
+                false,
+                false,
+                false,
+                None,
+            )?;
+            std::thread::spawn(move || {
+                assert!(prepared.install());
+                let flags = MemfdFlags::CLOEXEC | MemfdFlags::NOEXEC_SEAL;
+                for request in [flags, flags | MemfdFlags::ALLOW_SEALING] {
+                    let file = memfd_create("bitmap", request);
+                    if pixels {
+                        ftruncate(file.unwrap(), 4096).unwrap();
+                    } else {
+                        assert_eq!(file.unwrap_err(), rustix::io::Errno::PERM);
+                    }
+                }
+                for bad in [
+                    MemfdFlags::empty(),
+                    MemfdFlags::CLOEXEC,
+                    MemfdFlags::NOEXEC_SEAL,
+                    MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+                    flags | MemfdFlags::HUGETLB,
+                ] {
+                    assert_eq!(
+                        memfd_create("bitmap", bad).unwrap_err(),
                         rustix::io::Errno::PERM
                     );
                 }
