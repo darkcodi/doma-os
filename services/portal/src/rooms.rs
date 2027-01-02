@@ -65,7 +65,7 @@ fn unescape(name: &str) -> Option<String> {
 
 /// The connection that a request or a session came from: `:1.42` for `/org/freedesktop/portal/desktop/request/1_42/token`.
 /// xdg-desktop-portal makes these names, and apps choose only the last part.
-fn sender(handle: &str) -> Option<String> {
+pub(crate) fn sender(handle: &str) -> Option<String> {
     let rest = handle.strip_prefix("/org/freedesktop/portal/desktop/")?;
     let mut parts = rest.split('/');
     if !matches!(parts.next()?, "session" | "request") {
@@ -127,12 +127,14 @@ pub(crate) async fn verified(
     let credentials = bus.get_connection_credentials(name).await?;
     let pid = credentials.process_id().ok_or_else(denied)?;
     let held = OwnedFd::from(credentials.into_process_fd().ok_or_else(denied)?);
-    let verified = doma_launch_proof::registered(held.as_fd()).map_err(|_| denied())?;
+    let verified = doma_launch_proof::registered_peer(held.as_fd(), pid).map_err(|_| denied())?;
     Ok((pid, verified.map(|who| Caller::Managed(who, held))))
 }
 
 pub(crate) fn same_connection(request: &str, session: &str) -> bool {
-    sender(request).is_some_and(|who| sender(session).as_ref() == Some(&who))
+    request.starts_with("/org/freedesktop/portal/desktop/request/")
+        && session.starts_with("/org/freedesktop/portal/desktop/session/")
+        && sender(request).is_some_and(|who| sender(session).as_ref() == Some(&who))
 }
 
 pub(crate) async fn behind(
@@ -283,8 +285,20 @@ fn rule(path: &Path, home: &Path, is_folder: bool, access: Access) -> Option<Fil
 
 /// What the owner has decided about this kind for the app. Without the permission service, everything is a question.
 pub(crate) async fn level(bus: &zbus::Connection, app: &str, kind: Kind, managed: bool) -> Level {
+    match PermissionsProxy::new(bus).await {
+        Ok(service) => read_level(&service, app, kind, managed).await,
+        Err(_) if managed => Level::No,
+        Err(_) => Level::Ask,
+    }
+}
+
+pub(crate) async fn read_level(
+    service: &PermissionsProxy<'_>,
+    app: &str,
+    kind: Kind,
+    managed: bool,
+) -> Level {
     let read = async {
-        let service = PermissionsProxy::new(bus).await.ok()?;
         let text = tokio::time::timeout(PATIENCE, service.app(app))
             .await
             .ok()?;
@@ -299,15 +313,18 @@ pub(crate) async fn level(bus: &zbus::Connection, app: &str, kind: Kind, managed
 
 /// The owner has ticked **Always allow … to record the screen**. The permission service lets the portal write this one thing.
 pub(crate) async fn always_screen(bus: &zbus::Connection, app: &str) {
+    if let Ok(service) = PermissionsProxy::new(bus).await {
+        save_screen(&service, app).await;
+    }
+}
+
+pub(crate) async fn save_screen(service: &PermissionsProxy<'_>, app: &str) {
     let yes = [Change::Level {
         kind: Kind::Screen,
         level: Level::Yes,
     }];
     let written = async {
         let text = serde_json::to_string(&yes).map_err(|error| error.to_string())?;
-        let service = PermissionsProxy::new(bus)
-            .await
-            .map_err(|error| error.to_string())?;
         let changed = service.change(app, &text).await;
         changed.map(drop).map_err(|error| error.to_string())
     };
@@ -318,12 +335,14 @@ pub(crate) async fn always_screen(bus: &zbus::Connection, app: &str) {
 
 /// The app has recorded something, or couldn't because of an old no. The owner may hear of that.
 pub(crate) async fn used(bus: &zbus::Connection, app: &str, request: Request) {
-    let told = async {
-        let service = PermissionsProxy::new(bus).await?;
-        let text = serde_json::to_string(&[request]).unwrap_or_default();
-        service.used(app, &text).await
-    };
-    if let Err(error) = told.await {
+    if let Ok(service) = PermissionsProxy::new(bus).await {
+        note_use(&service, app, request).await;
+    }
+}
+
+pub(crate) async fn note_use(service: &PermissionsProxy<'_>, app: &str, request: Request) {
+    let text = serde_json::to_string(&[request]).unwrap_or_default();
+    if let Err(error) = service.used(app, &text).await {
         tracing::debug!(app, "What was used isn't noted: {error}");
     }
 }
@@ -426,6 +445,11 @@ mod tests {
         assert!(!same_connection(
             request,
             "/org/freedesktop/portal/desktop/session/1_43/b"
+        ));
+        assert!(!same_connection(request, request));
+        assert!(!same_connection(
+            "/org/freedesktop/portal/desktop/session/1_42/a",
+            "/org/freedesktop/portal/desktop/session/1_42/b"
         ));
         let home = Path::new("/home/ana");
         let file = Path::new("/home/ana/a");

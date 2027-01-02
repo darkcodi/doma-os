@@ -96,7 +96,18 @@ pub struct Started {
 
 /// A running stream. Dropping it ends it.
 pub struct Cast {
-    stop: channel::Sender<()>,
+    send: channel::Sender<Action>,
+}
+
+enum Action {
+    Allow,
+    Stop,
+}
+
+impl Cast {
+    pub(crate) fn allow(&self) {
+        let _ = self.send.send(Action::Allow);
+    }
 }
 
 impl std::fmt::Debug for Cast {
@@ -108,7 +119,7 @@ impl std::fmt::Debug for Cast {
 impl Drop for Cast {
     fn drop(&mut self) {
         // The thread may have ended already.
-        let _ = self.stop.send(());
+        let _ = self.send.send(Action::Stop);
     }
 }
 
@@ -120,13 +131,28 @@ pub async fn start(
     cursor: bool,
     over: impl FnOnce() + Send + 'static,
 ) -> Result<(Cast, Started), CastError> {
-    let (stop, stopped) = channel::channel();
+    let (cast, started) = prepare(places, source, cursor, over).await?;
+    cast.allow();
+    Ok((cast, started))
+}
+
+/// The node can negotiate with PipeWire, but no picture leaves until
+/// the portal allows the whole selection. Cancellation drops the handle
+/// even if the thread is still waiting for PipeWire to assign a node.
+pub(crate) async fn prepare(
+    places: Places,
+    source: String,
+    cursor: bool,
+    over: impl FnOnce() + Send + 'static,
+) -> Result<(Cast, Started), CastError> {
+    let (send, commands) = channel::channel();
+    let cast = Cast { send };
     let (tell, started) = oneshot::channel();
     std::thread::Builder::new()
         .name("cast".into())
         .spawn(move || {
             let tell = Rc::new(RefCell::new(Some(tell)));
-            match run(&places, &source, cursor, stopped, &tell) {
+            match run(&places, &source, cursor, commands, &tell) {
                 Ok(End::Asked) => {}
                 Ok(End::Over) => {
                     tracing::info!("{source} isn't shared any more, because it is gone");
@@ -146,7 +172,7 @@ pub async fn start(
     let started = started
         .await
         .unwrap_or_else(|_| Err(CastError::PipeWire("the stream ended at once".into())))?;
-    Ok((Cast { stop }, started))
+    Ok((cast, started))
 }
 
 type Tell = Rc<RefCell<Option<oneshot::Sender<Result<Started, CastError>>>>>;
@@ -172,6 +198,7 @@ struct Agreed {
 /// call.
 #[derive(Debug, Default)]
 struct News {
+    allowed: bool,
     watched: bool,
     agreed: Option<Agreed>,
     failed: Option<String>,
@@ -182,7 +209,7 @@ fn run(
     places: &Places,
     source: &str,
     cursor: bool,
-    stopped: channel::Receiver<()>,
+    commands: channel::Receiver<Action>,
     tell: &Tell,
 ) -> Result<End, CastError> {
     let mut screen = places.screen()?;
@@ -208,9 +235,12 @@ fn run(
     .map_err(pipewire)?;
 
     let news = Rc::new(RefCell::new(News::default()));
-    let _stop = stopped.attach(main.loop_(), {
+    let _commands = commands.attach(main.loop_(), {
         let news = news.clone();
-        move |()| news.borrow_mut().stop = true
+        move |command| match command {
+            Action::Allow => news.borrow_mut().allowed = true,
+            Action::Stop => news.borrow_mut().stop = true,
+        }
     });
     let _core = core
         .add_listener_local()
@@ -309,7 +339,7 @@ fn run(
         }
         let (watched, agreed) = {
             let news = news.borrow();
-            (news.watched, news.agreed)
+            (news.allowed && news.watched, news.agreed)
         };
         let again = work.go_on(&mut screen, &stream, watched, agreed)?;
         let timeout = match again {

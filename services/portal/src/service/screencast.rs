@@ -10,12 +10,14 @@
 //! For an app in a room, what counts is in the permission service. With **Ask**, each time is a question. After **Always allow**, the app
 //! gets the same again, or the whole screen, without one.
 
+mod managed;
+
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, PoisonError},
 };
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 use zbus::{
     OwnedObjectPath, OwnedVariant, Variant, fdo, message::Header, object_server::SignalEmitter,
 };
@@ -134,6 +136,10 @@ fn find(remembered: &[Known], there: &[Source], wish: &Wish) -> Option<Vec<Strin
 
 /// A session of an app.
 pub(super) struct Shared {
+    peer: Option<Arc<managed::Peer>>,
+    /// Removing the session also cancels an open picker or a stream
+    /// still waiting for PipeWire. Only one Start may be in flight.
+    starting: Option<oneshot::Sender<()>>,
     wish: Wish,
     casts: Vec<Cast>,
     indicator: Option<Indicator>,
@@ -144,6 +150,32 @@ pub(super) struct Shared {
     /// For as long as something is shared, this program goes on.
     _busy: Option<Busy>,
     pub(super) over: Arc<Notify>,
+}
+
+impl Shared {
+    fn check(
+        &self,
+        header: &Header<'_>,
+        request: &str,
+        session: &str,
+        app: &str,
+    ) -> fdo::Result<()> {
+        if (self.peer.is_some() || doma_launch_proof::active())
+            && !rooms::same_connection(request, session)
+        {
+            return Err(rooms::denied());
+        }
+        if let Some(peer) = &self.peer {
+            peer.check(header, app)?;
+        }
+        Ok(())
+    }
+
+    fn starting(&self) -> bool {
+        self.starting
+            .as_ref()
+            .is_some_and(|cancel| !cancel.is_closed())
+    }
 }
 
 pub(super) type Sessions = Arc<Mutex<HashMap<OwnedObjectPath, Shared>>>;
@@ -231,10 +263,14 @@ struct Session {
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Session")]
 impl Session {
-    fn close(&self) {
+    fn close(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
         if let Some(shared) = lock(&self.sessions).get(&self.path) {
+            if let Some(peer) = &shared.peer {
+                peer.check(&header, "")?;
+            }
             shared.over.notify_one();
         }
+        Ok(())
     }
 
     #[zbus(signal)]
@@ -314,16 +350,18 @@ impl ScreenCast {
         &self,
         bus: &zbus::Connection,
         caller: &rooms::Caller,
+        grant: Option<&managed::Grant>,
         app: &str,
         window: &str,
         wish: &Wish,
     ) -> Result<(Vec<String>, bool), Reply> {
         let room = caller.app();
-        let level = match room {
-            Some(room) => Some(
-                rooms::level(bus, room, doma_permissions::Kind::Screen, caller.managed()).await,
-            ),
-            None => None,
+        let level = match (grant, room) {
+            (Some(grant), _) => Some(grant.initial),
+            (None, Some(room)) => {
+                Some(rooms::level(bus, room, doma_permissions::Kind::Screen, false).await)
+            }
+            (None, None) => None,
         };
         match level {
             Some(Level::No) => return Err(declined()),
@@ -369,7 +407,14 @@ impl ScreenCast {
                 if let Some(room) = room
                     && remember
                 {
-                    rooms::always_screen(bus, room).await;
+                    if let Some(grant) = grant {
+                        if !grant.valid().await || !caller.live() {
+                            return Err(ended());
+                        }
+                        rooms::save_screen(&grant.service, room).await;
+                    } else {
+                        rooms::always_screen(bus, room).await;
+                    }
                 }
                 Ok((sources, remember && wish.persist > 0))
             }
@@ -382,23 +427,55 @@ impl ScreenCast {
         &self,
         bus: &zbus::Connection,
         session: &OwnedObjectPath,
+        peer: Option<Arc<managed::Peer>>,
+        over: Arc<Notify>,
         app: &str,
         window: &str,
     ) -> Reply {
-        let Some((wish, over)) = lock(&self.sessions)
+        let Some(wish) = lock(&self.sessions)
             .get(session)
-            .filter(|shared| shared.casts.is_empty())
-            .map(|shared| (shared.wish.clone(), shared.over.clone()))
+            .filter(|shared| Arc::ptr_eq(&shared.over, &over))
+            .map(|shared| shared.wish.clone())
         else {
             return ended();
         };
-        let Ok(caller) = self.portal.caller(bus, session.as_str(), app).await else {
-            return ended();
+        let legacy;
+        let caller = if let Some(peer) = &peer {
+            &peer.caller
+        } else {
+            let Ok(found) = self.portal.caller(bus, session.as_str(), app).await else {
+                return ended();
+            };
+            // A newly managed caller needs its own pinned session.
+            if found.managed() {
+                return ended();
+            }
+            legacy = found;
+            &legacy
         };
         let app = caller.app().unwrap_or(app);
-        let picked = self.pick(bus, &caller, app, window, &wish).await;
+        let (grant, watch) = if let Some(peer) = peer.clone() {
+            let Ok((grant, lost)) =
+                managed::Grant::watch(bus, app, move || peer.caller.live()).await
+            else {
+                return ended();
+            };
+            let stop = over.clone();
+            let watch = tokio::spawn(async move {
+                lost.await;
+                stop.notify_one();
+            });
+            (Some(grant), Some(Indicator(watch.abort_handle())))
+        } else {
+            (None, None)
+        };
+        let picked = self
+            .pick(bus, caller, grant.as_ref(), app, window, &wish)
+            .await;
         // Something was recorded, or an old no stands in the way. After a no in the window, everybody knows.
-        if let Some(room) = caller.app() {
+        if let Some(grant) = &grant {
+            rooms::note_use(&grant.service, app, doma_permissions::Request::Screen).await;
+        } else if let Some(room) = caller.app() {
             rooms::used(bus, room, doma_permissions::Request::Screen).await;
         }
         let (sources, remembers) = match picked {
@@ -431,7 +508,7 @@ impl ScreenCast {
         for source in sources {
             let places = self.portal.places.clone();
             let over = over.clone();
-            match cast::start(places, source, wish.cursor, move || over.notify_one()).await {
+            match cast::prepare(places, source, wish.cursor, move || over.notify_one()).await {
                 Ok((cast, started)) => {
                     casts.push(cast);
                     streams.push(describe(&started));
@@ -442,27 +519,34 @@ impl ScreenCast {
                 }
             }
         }
+        // No prepared source can deliver its first picture until every
+        // source is ready and the same grant is still in force.
+        if let Some(grant) = &grant
+            && !grant.valid().await
+        {
+            return ended();
+        }
         if !caller.live() {
             return ended();
         }
         match lock(&self.sessions).get_mut(session) {
-            Some(shared) => {
+            Some(shared) if Arc::ptr_eq(&shared.over, &over) => {
+                for cast in &casts {
+                    cast.allow();
+                }
                 shared.casts = casts;
                 shared.indicator = indicator;
-                shared._watch = caller.app().map(|room| {
-                    let ends = ends_with_the_right(
-                        bus.clone(),
-                        room.to_owned(),
-                        over.clone(),
-                        caller.managed(),
-                    );
-                    Indicator(tokio::spawn(ends).abort_handle())
+                shared._watch = watch.or_else(|| {
+                    caller.app().map(|room| {
+                        let ends = ends_with_the_right(bus.clone(), room.to_owned(), over.clone());
+                        Indicator(tokio::spawn(ends).abort_handle())
+                    })
                 });
                 shared.told = Some(told);
                 shared._busy = Some(self.portal.busy());
             }
             // The app has ended it meanwhile. Dropping the streams stops them.
-            None => return ended(),
+            _ => return ended(),
         }
         // The app gets nothing before the owner can see it.
         self.told.tell().await;
@@ -477,7 +561,7 @@ impl ScreenCast {
 }
 
 /// Ends a recording as soon as the owner doesn't want this app to see the screen any more.
-async fn ends_with_the_right(bus: zbus::Connection, app: String, over: Arc<Notify>, managed: bool) {
+async fn ends_with_the_right(bus: zbus::Connection, app: String, over: Arc<Notify>) {
     use futures_util::StreamExt;
     let watched = async {
         let service = doma_bus::PermissionsProxy::new(&bus).await?;
@@ -485,15 +569,11 @@ async fn ends_with_the_right(bus: zbus::Connection, app: String, over: Arc<Notif
     };
     let mut changes = match watched.await {
         Ok(changes) => changes,
-        Err(_) if managed => return over.notify_one(),
         Err(error) => return tracing::warn!("Only the taskbar can end this recording: {error}"),
     };
     let refused = || async {
-        rooms::level(&bus, &app, doma_permissions::Kind::Screen, managed).await == Level::No
+        rooms::level(&bus, &app, doma_permissions::Kind::Screen, false).await == Level::No
     };
-    if managed && refused().await {
-        return over.notify_one();
-    }
     while let Some(change) = changes.next().await {
         if change
             .args()
@@ -502,9 +582,6 @@ async fn ends_with_the_right(bus: zbus::Connection, app: String, over: Arc<Notif
         {
             return over.notify_one();
         }
-    }
-    if managed {
-        over.notify_one();
     }
 }
 
@@ -515,10 +592,11 @@ async fn watch_over(
     sessions: Sessions,
     over: Arc<Notify>,
     told: Told,
+    lost: managed::Lifetime,
 ) {
     tokio::select! {
         () = over.notified() => {}
-        () = frontend_goes(&bus) => {}
+        () = lost => {}
     }
     // Dropping them ends the streams.
     drop(lock(&sessions).remove(&path));
@@ -556,14 +634,23 @@ async fn frontend_goes(bus: &zbus::Connection) {
 impl ScreenCast {
     async fn create_session(
         &self,
-        _handle: OwnedObjectPath,
+        handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
-        _app_id: &str,
+        app_id: &str,
         _options: Options,
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
+        let (peer, lost) = managed::pin(
+            &self.portal,
+            bus,
+            &header,
+            handle.as_str(),
+            session_handle.as_str(),
+            app_id,
+        )
+        .await?;
         let session = Session {
             path: session_handle.clone(),
             sessions: self.sessions.clone(),
@@ -575,6 +662,8 @@ impl ScreenCast {
         }
         let over = Arc::new(Notify::new());
         let shared = Shared {
+            peer,
+            starting: None,
             wish: Wish::default(),
             casts: Vec::new(),
             indicator: None,
@@ -597,15 +686,16 @@ impl ScreenCast {
             self.sessions.clone(),
             over,
             self.told.clone(),
+            lost,
         ));
         Ok((0, results))
     }
 
     async fn select_sources(
         &self,
-        _handle: OwnedObjectPath,
+        handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
-        _app_id: &str,
+        app_id: &str,
         options: Options,
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] bus: &zbus::Connection,
@@ -624,7 +714,13 @@ impl ScreenCast {
             return Ok(ended());
         }
         match lock(&self.sessions).get_mut(&session_handle) {
-            Some(shared) => shared.wish = wish,
+            Some(shared) => {
+                shared.check(&header, handle.as_str(), session_handle.as_str(), app_id)?;
+                if shared.starting() || !shared.casts.is_empty() {
+                    return Ok(ended());
+                }
+                shared.wish = wish;
+            }
             None => return Ok(ended()),
         }
         Ok((0, HashMap::new()))
@@ -642,12 +738,26 @@ impl ScreenCast {
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
-        if doma_launch_proof::active()
-            && !rooms::same_connection(handle.as_str(), session_handle.as_str())
-        {
-            return Err(rooms::denied());
-        }
-        let work = self.begin(bus, &session_handle, app_id, parent_window);
+        let (cancel, cancelled) = oneshot::channel();
+        let (peer, over) = {
+            let mut sessions = lock(&self.sessions);
+            let Some(shared) = sessions.get_mut(&session_handle) else {
+                return Ok(ended());
+            };
+            shared.check(&header, handle.as_str(), session_handle.as_str(), app_id)?;
+            if shared.starting() || !shared.casts.is_empty() {
+                return Ok(ended());
+            }
+            shared.starting = Some(cancel);
+            (shared.peer.clone(), shared.over.clone())
+        };
+        let work = async {
+            tokio::select! {
+                biased;
+                _ = cancelled => ended(),
+                reply = self.begin(bus, &session_handle, peer, over, app_id, parent_window) => reply,
+            }
+        };
         Ok(self.portal.answer(bus, handle, work).await)
     }
 

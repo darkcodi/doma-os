@@ -159,6 +159,22 @@ The portal rejects missing handles while the managed hierarchy exists.
   camera grants and the lifetime of any PipeWire connection it hands out.
   A camera question alone cannot enforce those grants.
 
+## Sharing a screen
+
+The [portal](../services/portal/src/service/screencast/managed.rs) keeps the
+original caller's pidfd from session creation. The request and session
+must belong to the same bus connection. Losing that connection, the
+frontend, the process or its launch record ends the session, even with
+the picker open. Before the first picture goes out, every selected
+source must be ready and the original permission service must still
+allow sharing. A one-time choice works under **Ask**. Changing **Yes**
+to **Ask** ends a recording that relied on **Yes**.
+
+Named checks used a private bus, a child process and a temporary record.
+They covered service replacement, withdrawal, exit and record changes.
+Separate checks used a private compositor and PipeWire. The full path
+from a managed desktop app through the real frontend still needs a check.
+
 ## The capture listener
 
 After subscribing and checking the answers, the launcher starts

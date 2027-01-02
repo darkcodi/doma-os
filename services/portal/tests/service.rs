@@ -1550,6 +1550,31 @@ async fn the_owner_sees_who_watches_and_ends_it_by_hand_or_by_locking() {
 }
 
 #[tokio::test]
+async fn closing_a_session_cancels_its_only_pending_screen_picker() {
+    let desk = Desk::new(&["300x200"]).await;
+    desk.session("one", HashMap::new()).await;
+    let close = async {
+        in_time(desk.owner.came.notified()).await;
+        assert_eq!(
+            desk.start("one").await.0,
+            2,
+            "a second Start cannot replace it"
+        );
+        let session = Some("org.freedesktop.impl.portal.Session");
+        in_time(
+            desk.frontend
+                .call_method(Some(NAME), path("one"), session, "Close", &()),
+        )
+        .await
+        .unwrap();
+        in_time(desk.owner.dropped.notified()).await;
+    };
+    let (reply, ()) = tokio::join!(desk.start("one"), close);
+    assert_eq!(reply.0, 2);
+    assert_eq!(desk.owner.questions().len(), 1);
+}
+
+#[tokio::test]
 async fn nothing_is_shared_without_a_yes_and_nothing_goes_on_without_the_portal() {
     let mut desk = Desk::new(&["300x200"]).await;
     // Without PipeWire, the app hears that it didn't work.
