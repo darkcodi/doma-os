@@ -1873,6 +1873,7 @@ dependencies = [
  "doma-beside",
  "doma-bus",
  "doma-guard",
+ "doma-launch-proof",
  "doma-log",
  "doma-permissions",
  "doma-protected",

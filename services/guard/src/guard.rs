@@ -7,13 +7,13 @@ use crate::log::Log;
 use crate::proof::Proofs;
 use crate::window::Window;
 use doma_guard::files::Program as InPackage;
-use doma_guard::{Answer, By, Entry, Kind, Question, Said, Shown, Verdict, Who, clean};
+use doma_guard::{Answer, By, Entry, Kind, Launch, Question, Said, Shown, Verdict, Who, clean};
 use doma_permissions::Patience;
 use doma_starts::shells::{Change, Shells, can_be_theirs, sentence};
 use doma_who::{Chain, Program, Reader};
 use jiff::Timestamp;
 use std::ffi::OsStr;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -85,6 +85,18 @@ pub struct Guard {
 /// Counts a question for as long as somebody waits for its answer.
 struct Waiting<'a>(&'a AtomicUsize);
 
+/// The guard can see the owner's processes. Doma Keys cannot.
+pub(crate) fn launch(process: BorrowedFd<'_>, chain: &Chain) -> Option<Launch> {
+    Some(match doma_launch_proof::registered(process).ok()? {
+        None => Launch::Outside,
+        Some(identity) => Launch::Managed {
+            user: chain.first().user,
+            app: identity.app,
+            group: identity.group,
+        },
+    })
+}
+
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
@@ -153,10 +165,35 @@ impl Guard {
     /// For the bus: finds out who that process is, and asks for it.
     pub async fn ask_for(&self, question: &Question, who: OwnedFd) -> Verdict {
         // Nobody has asked if it is gone.
-        match self.reader.of_pidfd(who.as_fd()) {
-            Some(chain) => self.ask(question, &chain, who).await,
-            None => Verdict::default(),
+        let Some(chain) = self.reader.of_pidfd(who.as_fd()) else {
+            return Verdict::default();
+        };
+        if question.kind == Kind::Key || question.launch.is_some() {
+            match launch(who.as_fd(), &chain) {
+                Some(Launch::Outside) if question.launch.is_none() => {}
+                Some(found @ Launch::Managed { .. })
+                    if question.kind == Kind::Key && question.launch.as_ref() == Some(&found) =>
+                {
+                    // A grant for a parent or an installed tool doesn't belong
+                    // to this launch. Offer Once, even below a typed shell.
+                    let once = Question {
+                        minutes: 0,
+                        always: false,
+                        ..question.clone()
+                    };
+                    let Ok(held) = who.try_clone() else {
+                        return Verdict::default();
+                    };
+                    let verdict = self.ask_about(&once, &chain, who, Vec::new()).await;
+                    if launch(held.as_fd(), &chain) == Some(found) {
+                        return verdict;
+                    }
+                    return Verdict::default();
+                }
+                _ => return Verdict::default(),
+            }
         }
+        self.ask(question, &chain, who).await
     }
 
     /// Asks the owner, if nothing allows it yet, and writes the answer into the log. `who` is the first process of the chain. The window
@@ -282,6 +319,9 @@ impl Guard {
 
     /// `sudo` whose starter has ended says nothing about who wanted it.
     fn by_for(&self, question: &Question, chain: &Chain) -> By {
+        if let Some(by) = question.launch.as_ref().and_then(Launch::by) {
+            return by;
+        }
         let by = self.by(chain);
         if !question.changed.is_empty() {
             let is_shell = matches!(chain.asker().kind, doma_who::Kind::Shell { .. });

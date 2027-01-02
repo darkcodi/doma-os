@@ -30,6 +30,8 @@ pub enum Kind {
 #[serde(rename_all = "kebab-case", default)]
 pub struct Question {
     pub kind: Kind,
+    /// A launch already seen by Doma Keys. The guard checks the pidfd again.
+    pub launch: Option<Launch>,
     /// In the title of the window: `Root`, `Key for GitHub`.
     pub title: String,
     /// The name of an icon of Doma: `terminal`, `key`.
@@ -225,10 +227,33 @@ pub struct Entry {
     pub private: bool,
 }
 
+/// What the guard has verified for a live pidfd. A missing answer from an
+/// older guard is different from a process outside the managed groups.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Launch {
+    Outside,
+    Managed { user: u32, app: String, group: u64 },
+}
+
+impl Launch {
+    pub fn by(&self) -> Option<By> {
+        let Self::Managed { app, .. } = self else {
+            return None;
+        };
+        Some(By {
+            name: crate::clean(app, 60),
+            line: crate::clean(app, 300),
+            ..By::default()
+        })
+    }
+}
+
 /// Who is at the other end of a socket, for the vault of Doma Keys: its user may not look at the owner's programs.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default)]
 pub struct Who {
+    pub launch: Option<Launch>,
     pub by: By,
     /// The name of a real part of Doma's desktop, as [`Chain::part_of_doma`] has it, or empty.
     pub part: String,
@@ -310,6 +335,7 @@ impl Who {
             part: chain.part_of_doma_at(at).unwrap_or_default().into(),
         });
         Who {
+            launch: None,
             by: By::of(chain),
             part: chain.part_of_doma().unwrap_or_default().into(),
             from_session: chain.end == doma_who::End::Desktop,
@@ -320,6 +346,25 @@ impl Who {
             unit,
             changed: String::new(),
         }
+    }
+
+    /// Even an installed tool that outlives the app belongs to that launch.
+    /// Keep the tool facts, but no authority from a terminal or the desktop.
+    pub fn launched(&mut self, launch: Launch) {
+        if let Some(by) = launch.by() {
+            let mut programs = std::mem::take(&mut self.programs);
+            for program in &mut programs {
+                program.typed = false;
+                program.looked_typed = false;
+                program.part.clear();
+            }
+            *self = Self {
+                by,
+                programs,
+                ..Self::default()
+            };
+        }
+        self.launch = Some(launch);
     }
 
     /// What looks typed isn't, because of this.

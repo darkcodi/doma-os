@@ -178,6 +178,7 @@ impl Fake {
         let chain = reader.of_pidfd(who.as_fd());
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
         let mut who = Who::of(&chain, reader.unit(chain.first().pid));
+        who.launched(crate::Launch::Outside);
         let names = self.world().names.clone();
         for program in who.programs.iter_mut().filter(|one| one.file.is_empty()) {
             let mut fits = names.iter().filter(|name| name.starts_with(&program.name));

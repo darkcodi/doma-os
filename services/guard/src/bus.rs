@@ -1,12 +1,12 @@
 //! `os.doma.Guard1` on the system bus. Anybody can call it, so each method says who may.
 
-use crate::guard::{Guard, describe};
+use crate::guard::{Guard, describe, launch};
 
 use crate::look;
 use crate::people::Person;
 use doma_bus::{Error, GUARD};
 use doma_guard::proof::Connection;
-use doma_guard::{Entry, Kind, Question};
+use doma_guard::{Entry, Kind, Launch, Question};
 use doma_starts::shells::sentence;
 use std::os::fd::AsFd;
 use std::sync::Arc;
@@ -100,6 +100,13 @@ impl Interface {
     ) -> Result<String, Error> {
         self.is_asker(bus, &header).await?;
         let question: Question = read(question)?;
+        if let Some(Launch::Managed { user, .. }) = &question.launch
+            && *user != self.owner.user
+        {
+            return Err(Error::Denied(
+                "This computer belongs to somebody else.".into(),
+            ));
+        }
         json(&self.guard.ask_for(&question, who.into()).await)
     }
 
@@ -125,8 +132,19 @@ impl Interface {
         let reader = &self.guard.reader;
         let chain = reader.of_pidfd(who.as_fd());
         let chain = chain.ok_or_else(|| Error::NotFound("This program has ended.".into()))?;
+        let launch = launch(who.as_fd(), &chain)
+            .ok_or_else(|| Error::Denied("The launch couldn't be verified.".into()))?;
+        if matches!(&launch, Launch::Managed { user, .. } if *user != self.owner.user) {
+            return Err(Error::Denied(
+                "This computer belongs to somebody else.".into(),
+            ));
+        }
         let unit = reader.unit(chain.first().pid);
         let mut who = describe(&chain, unit);
+        who.launched(launch);
+        if matches!(who.launch, Some(Launch::Managed { .. })) {
+            return json(&who);
+        }
         let changes = self.guard.changes(&chain).await;
         if !changes.is_empty() {
             who.has_changed(sentence(&changes));
@@ -164,6 +182,11 @@ impl Interface {
         who: zbus::OwnedFd,
     ) -> Result<String, Error> {
         self.is_asker(bus, &header).await?;
+        // The helper runs outside the caller's restrictions and reads its
+        // Git and SSH settings. Never start it for a managed caller.
+        if !matches!(doma_launch_proof::registered(who.as_fd()), Ok(None)) {
+            return Err(Error::Denied("This program can't ask for a lookup.".into()));
+        }
         let program = doma_beside::program().map_err(|error| Error::Failed(format!("{error}.")))?;
         let program = program.with_file_name(look::PROGRAM);
         let owner = self.is_root.then_some(&self.owner);

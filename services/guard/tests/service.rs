@@ -4,7 +4,7 @@ mod common;
 
 use common::{Computer, soon};
 use doma_guard::root::{Request, ask};
-use doma_guard::{Answer, Kind, Question};
+use doma_guard::{Answer, Kind, Launch, Question};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::time::Duration;
@@ -115,6 +115,37 @@ async fn whoever_hears_no_three_times_isnt_asked_about_for_a_while() {
     }
     let answer = computer.wants_root(&["id"]).answer().await.unwrap();
     assert_eq!(answer.answer, Answer::NotAllowed);
+}
+
+#[tokio::test]
+async fn a_key_question_cannot_name_a_launch_for_an_unmanaged_process() {
+    let computer = Computer::new(&[]).await;
+    let me = doma_who::hold(std::process::id() as i32).unwrap();
+    assert_eq!(
+        computer.guard.who(&me).await.unwrap().launch,
+        Some(Launch::Outside)
+    );
+    let question = Question {
+        kind: Kind::Key,
+        launch: Some(Launch::Managed {
+            user: rustix::process::getuid().as_raw(),
+            app: "shop".into(),
+            group: 123,
+        }),
+        minutes: 240,
+        always: true,
+        ..Question::default()
+    };
+    assert!(
+        !computer
+            .guard
+            .ask(&question, &me)
+            .await
+            .unwrap()
+            .answer
+            .is_yes()
+    );
+    assert!(computer.log().await.is_empty());
 }
 
 #[tokio::test]

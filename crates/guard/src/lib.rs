@@ -35,7 +35,9 @@ mod types;
 
 #[cfg(feature = "bus")]
 pub use client::{Guard, agrees, caller, is_proven, prove, prove_at, proven, typed_part};
-pub use types::{Answer, By, Entry, Grant, Kind, Program, Question, Said, Shown, Verdict, Who};
+pub use types::{
+    Answer, By, Entry, Grant, Kind, Launch, Program, Question, Said, Shown, Verdict, Who,
+};
 
 /// The system user of the vault of Doma Keys. Beside root, only this one may ask and write into the log.
 pub const KEYS_USER: &str = "doma-keys";
