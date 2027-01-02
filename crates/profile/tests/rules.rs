@@ -1631,6 +1631,11 @@ mod differences_in_plain_words {
                 "security.new-projects" => with("[security]\nnew-projects = false"),
                 "security.default-apps" => with("[security]\ndefault-apps = false"),
                 "open-with" => with("[open-with]\n\"text/plain\" = \"kate\""),
+                "software.files" => with(&format!(
+                    "[software.files.\"a.{}\"]\ntitle = \"A\"\naddress = \"https://a.example/a\"\nsha256 = \"{}\"",
+                    "ab".repeat(16),
+                    "ab".repeat(32),
+                )),
                 "security.doma-keys" => with("[security]\ndoma-keys = false"),
                 "keys.close-with-screen" => with("[keys]\nclose-with-screen = false"),
                 key => match key.strip_prefix("services.") {

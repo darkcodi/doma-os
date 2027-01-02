@@ -573,6 +573,23 @@ pub struct Software {
     /// Apps from Flathub: their ID there, and the commit that pins the version, so that two computers get the same.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub flathub: BTreeMap<String, String>,
+    /// Apps from files that somebody has downloaded, by the ID of the app without `download.`. The digits in it are those of the
+    /// first file, so an update keeps the ID, and with it the files and the permissions of the app.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<String, FileApp>,
+}
+
+/// Where the file of an app is, and which one it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct FileApp {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// https only.
+    pub address: String,
+    /// Of the whole file. Whatever else comes from the address is never installed.
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

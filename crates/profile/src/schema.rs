@@ -198,6 +198,12 @@ pub enum Format {
     FileKind,
     /// Which version of an app from Flathub: the checksum that names it there.
     Commit,
+    /// An app from a file, by its ID without `download.`: a short name, a dot and 32 digits.
+    FileApp,
+    /// Where such a file is. https only, and without a name or password in it.
+    FileAddress,
+    /// The SHA-256 of a file.
+    Sha256,
     /// A version of a Rust package, as Cargo writes it: `zbus@6.10.0`.
     CrateVersion,
     /// An app by the ID of its desktop file, without `.desktop`, or one of Doma's own.
@@ -748,6 +754,21 @@ fn current() -> Schema {
                 of: Box::new(text(Format::Commit)),
             },
         ),
+        // The same. Whoever can change an address chooses what runs here, so a review has it first.
+        system(
+            "software.files",
+            Live,
+            Kind::Map {
+                keys: Format::FileApp,
+                of: Box::new(table(vec![
+                    needs("title", text(Format::Line)),
+                    may_have("version", text(Format::Line)),
+                    needs("address", text(Format::FileAddress)),
+                    needs("sha256", text(Format::Sha256)),
+                ])),
+            },
+        )
+        .sensitive(),
         system(
             "taskbar",
             Live,
@@ -1267,6 +1288,13 @@ impl Format {
                 "a folder of the Start menu such as \"Work\" or \"Work/Drawing\", or \"\" for none"
             }
             Format::Commit => "the commit of an app on Flathub, which has 64 digits",
+            Format::FileApp => {
+                "an app from a file, such as \"zcode.\" and the first 32 digits of its SHA-256"
+            }
+            Format::FileAddress => {
+                "an address that starts with https:// and has no name or password in it"
+            }
+            Format::Sha256 => "the SHA-256 of a file, which has 64 digits",
             Format::CrateVersion => "a Rust package and its version, such as \"zbus@6.10.0\"",
             Format::FileKind => "a kind of file such as \"text/plain\" or \"image/png\"",
             Format::Opener => "the name of an app such as \"gimp\" or \"org.inkscape.Inkscape\"",
@@ -1364,11 +1392,24 @@ impl Format {
                 addr.port() != 0 && !addr.ip().is_multicast() && !addr.ip().is_unspecified()
             }),
             Format::BuildProject => text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()),
-            Format::Commit => {
-                text.len() == 64
-                    && text
-                        .bytes()
-                        .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
+            Format::Commit | Format::Sha256 => text.len() == 64 && is_hex(text),
+            // It becomes the name of a folder.
+            Format::FileApp => text.split_once('.').is_some_and(|(name, digits)| {
+                name.len() <= 40
+                    && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+                    && !name.contains(|c: char| c.is_ascii_uppercase())
+                    && only(name, "-")
+                    && digits.len() == 32
+                    && is_hex(digits)
+            }),
+            Format::FileAddress => {
+                let host = text.strip_prefix("https://").unwrap_or_default();
+                let host = host.split(['/', '?', '#']).next().unwrap_or_default();
+                text.len() <= 4096
+                    && is_address(text, &["https"])
+                    && text.is_ascii()
+                    && !host.is_empty()
+                    && only(host, ".-:[]")
             }
             Format::FileKind => text.split_once('/').is_some_and(|(group, name)| {
                 let is_part = |part: &str| {
@@ -1485,6 +1526,12 @@ fn is_release(text: &str) -> bool {
 fn only(text: &str, also: &str) -> bool {
     text.chars()
         .all(|c| c.is_ascii_alphanumeric() || also.contains(c))
+}
+
+/// With small letters only.
+fn is_hex(text: &str) -> bool {
+    text.bytes()
+        .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_clock(text: &str) -> bool {
@@ -2331,6 +2378,7 @@ mod tests {
                 "power.lid",
                 "power-on-battery.lid",
                 "packages.minimum-days",
+                "software.files",
                 "open-with",
                 "mail",
                 "build-server",

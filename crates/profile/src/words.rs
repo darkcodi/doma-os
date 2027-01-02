@@ -419,6 +419,7 @@ fn compare(old: &Setup, new: &Setup, titles: Titles) -> Vec<Said> {
     let out = &mut said;
     build(old, new, out);
     apps(old, new, titles, out);
+    apps_from_files(old, new, out);
     services(old, new, out);
     service_start(old, new, out);
     packages(old, new, out);
@@ -558,6 +559,33 @@ fn apps(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
             format!("software.flathub.{app}"),
             rank::APP,
             what,
+        ));
+    }
+}
+
+fn apps_from_files(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
+    let (old, new) = (&old.software.files, &new.software.files);
+    let both: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+    for app in both {
+        let (before, after) = (old.get(app), new.get(app));
+        let what = match (before, after) {
+            (None, _) => "installed from a file",
+            (_, None) => "removed",
+            (Some(a), Some(b)) if a.sha256 != b.sha256 => "gets another version",
+            (Some(a), Some(b)) if a != b => "comes from another address",
+            _ => continue,
+        };
+        // Somebody else has written it.
+        let title = after.or(before).map_or("", |file| &*file.title);
+        // Whoever can change an address chooses what runs here. To take one out does no harm.
+        let rank = match after {
+            Some(_) => rank::COMMAND,
+            None => rank::APP,
+        };
+        out.push(Said::new(
+            format!("software.files.{app}"),
+            rank,
+            format!("{} {what}", plain(title)),
         ));
     }
 }

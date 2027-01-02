@@ -724,6 +724,56 @@
       }
     },
     {
+      "key": "software.files",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "value": {
+        "is": "map",
+        "keys": "file-app",
+        "of": {
+          "is": "table",
+          "fields": [
+            {
+              "key": "title",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "line"
+              }
+            },
+            {
+              "key": "version",
+              "required": false,
+              "value": {
+                "is": "text",
+                "format": "line"
+              }
+            },
+            {
+              "key": "address",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "file-address"
+              }
+            },
+            {
+              "key": "sha256",
+              "required": true,
+              "value": {
+                "is": "text",
+                "format": "sha256"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
       "key": "taskbar",
       "scope": "system",
       "storage": "profile",

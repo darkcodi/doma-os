@@ -185,6 +185,12 @@ close-with-screen = false
 [software.flathub]
 "org.gimp.GIMP" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
+[software.files."zcode.0123456789abcdef0123456789abcdef"]
+title = "ZCode"
+version = "4.2.4"
+address = "https://cdn.example.org/ZCode-4.2.4.deb"
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 [mail]
 accounts = ["amber@example.org"]
 selected = "amber@example.org"

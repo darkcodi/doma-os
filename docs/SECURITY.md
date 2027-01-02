@@ -87,6 +87,7 @@ A profile without a line of code can still do harm. When it comes back from your
 - Changing the build server, the access a project has, or the tools used to compile and link it
 - Taking [younger packages](#no-package-younger-than-7-days) than before
 - Running a command from a shortcut or at sign-in
+- Getting [an app from an address](PROFILES.md#what-you-see), or another file for it than before
 - Changing DNS, proxies or trusted certificates
 - Adding users or changing their rights
 - Letting programs become root [without a question](#becoming-root)
