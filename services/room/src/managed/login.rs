@@ -1,6 +1,6 @@
 //! Root accepts a login only from the original signed-in session manager.
 //! Neither the owner's account nor any process number travels in a request.
-use super::{Live, SessionDisplay};
+use super::{Launcher, Live, Outcome, SessionDisplay, XdgProfile, network::SessionRoutes};
 use anyhow::{Context, Result, bail, ensure};
 use doma_launch_proof::registered_peer;
 use doma_who::{Chain, Reader, other_end};
@@ -9,7 +9,7 @@ use rustix::net::{
     sockopt::{socket_peercred, socket_type},
 };
 use std::{
-    fs,
+    fs::{self, File},
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     path::PathBuf,
 };
@@ -21,6 +21,14 @@ use account::Account;
 pub struct Login {
     manager: OwnedFd,
     account: Account,
+}
+
+pub(super) struct Session {
+    pub owner: u32,
+    pub slot: usize,
+    pub home: PathBuf,
+    pub gid: u32,
+    pub display: SessionDisplay,
 }
 
 impl Login {
@@ -55,27 +63,48 @@ impl Login {
     }
 
     fn verify(&self) -> Result<()> {
-        ensure!(rustix::process::geteuid().is_root() && self.account == Account::installed()?);
-        verify(self.manager.as_fd(), &self.account)
+        ensure!(rustix::process::geteuid().is_root());
+        verify(self.manager.as_fd(), &self.account)?;
+        ensure!(self.account == Account::installed()?);
+        Ok(())
+    }
+
+    /// Call inside network::Installed::during on the session's network.
+    /// Only the desktop ID comes from the request. The trusted launcher
+    /// assigns the slot and checks XDG support against the pinned image.
+    pub async fn run_installed(
+        &self,
+        app: &str,
+        slot: usize,
+        routes: SessionRoutes<'_>,
+        eligible: impl FnOnce(&File) -> Result<XdgProfile>,
+    ) -> Result<Outcome> {
+        self.during(async {
+            let session = self.prepare(slot).await?;
+            Launcher::run_installed(app, session, routes, eligible).await
+        })
+        .await
     }
 
     /// Cover every wait, including the first-start question. Recheck even
     /// when the answer and loss of the manager arrive together.
-    pub async fn during<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
+    async fn during<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
         self.verify()?;
         let result = while_alive(self.manager.as_fd(), work).await?;
         self.verify()?;
         Ok(result)
     }
 
-    /// Call before changing networks. The broker retains the original
-    /// pidfd so it can watch the login while the owner is answering.
-    pub(crate) async fn prepare(&self) -> Result<(u32, u32, PathBuf, SessionDisplay)> {
+    async fn prepare(&self, slot: usize) -> Result<Session> {
         let Account { uid, gid, home } = &self.account;
-        let display = self
-            .during(Live::session_display(self.manager.try_clone()?, *uid))
-            .await?;
-        Ok((*uid, *gid, home.clone(), display))
+        let display = Live::session_display(self.manager.try_clone()?, *uid).await?;
+        Ok(Session {
+            owner: *uid,
+            gid: *gid,
+            home: home.clone(),
+            display,
+            slot,
+        })
     }
 }
 

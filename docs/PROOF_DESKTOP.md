@@ -20,10 +20,16 @@ with both the name and number in `/etc/doma/system.json`. The home and
 primary group come from `/etc/passwd`. The launcher checks the ownership
 of both files, the links to them and the home folder.
 
-The launcher keeps the original pidfd when collecting display handles.
-`Login::during` watches for exit even while a question is open. Named
-tests used a made-up sign-in and accounts, a private Unix connection
-and a child that exited during a wait. A real login remains untested.
+Inside `network::Installed::during`, call `Login::run_installed` on the
+session's network. The request names only the desktop ID. The launcher
+assigns a group slot and checks XDG support and installation history
+against the executable pinned by the guard. It collects the display
+handles and keeps the manager's original pidfd under watch through the
+first-start question and the [supervised run](../services/room/src/managed/start/session.rs).
+
+Named tests used a made-up sign-in and accounts, a private Unix
+connection and a child that exited during a wait. A real login remains
+untested.
 
 ## Direct Wayland
 

@@ -2,7 +2,7 @@
 //! executable the guard pinned. Neither absence of a profile nor the package
 //! name is evidence that an app understands XDG.
 use super::{Admitted, Broker, FirstXdg, Group, Launcher, Live, Service};
-use crate::managed::{End, SessionDisplay, network::SessionRoutes};
+use crate::managed::{End, login::Session, network::SessionRoutes};
 use anyhow::{Context, Result, bail, ensure};
 use doma_room_net::shared::Routes;
 use rustix::process::{PidfdFlags, WaitIdStatus, getpid, pidfd_open};
@@ -13,14 +13,6 @@ use std::{
     path::{Path, PathBuf},
 };
 use tokio::{io::unix::AsyncFd, net::UnixDatagram};
-
-pub struct Session {
-    pub owner: u32,
-    pub slot: usize,
-    pub home: PathBuf,
-    pub gid: u32,
-    pub display: SessionDisplay,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum XdgProfile {
@@ -36,10 +28,7 @@ pub enum Outcome {
 }
 
 impl Launcher {
-    /// Call inside network::Installed::during. Only the desktop ID can come
-    /// from the open request. The session supplies every handle and checks
-    /// XDG support and installation history against the pinned file.
-    pub async fn run_installed(
+    pub(in crate::managed) async fn run_installed(
         app: &str,
         session: Session,
         routes: SessionRoutes<'_>,

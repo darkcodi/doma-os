@@ -12,7 +12,7 @@ pub use launch::FirstXdg;
 mod login;
 pub use login::Login;
 mod start;
-pub use start::{Launcher, Opening, Outcome, Session, XdgProfile};
+pub use start::{Launcher, Opening, Outcome, XdgProfile};
 #[cfg(feature = "downloaded-proof")]
 mod package;
 #[cfg(feature = "downloaded-proof")]

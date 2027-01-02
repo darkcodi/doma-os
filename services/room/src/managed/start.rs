@@ -17,7 +17,7 @@ use tokio::{io::unix::AsyncFd, sync::Mutex, time::timeout};
 use zbus::{Connection, fdo::DBusProxy, names::OwnedUniqueName, proxy::CacheProperties};
 
 mod session;
-pub use session::{Outcome, Session, XdgProfile};
+pub use session::{Outcome, XdgProfile};
 
 pub struct Launcher {
     bus: Connection,

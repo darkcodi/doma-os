@@ -81,6 +81,22 @@ fn only_the_installed_manager_started_by_sign_in_counts() -> Result<()> {
 }
 
 #[tokio::test]
+async fn recheck_the_login_before_requesting_the_display_or_an_answer() -> Result<()> {
+    let (control, _other) = UnixStream::pair()?;
+    let login = Login {
+        manager: other_end(control.as_fd())?,
+        account: Account::read(SYSTEM, SAM)?,
+    };
+    let result: Result<()> = login
+        .during(async {
+            panic!("An unrelated manager reached the installed launch.");
+        })
+        .await;
+    assert!(result.is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_unrelated_peer_is_refused_and_exit_interrupts_a_pending_question() -> Result<()> {
     let (control, _other) = UnixStream::pair()?;
     let held = other_end(control.as_fd())?;
