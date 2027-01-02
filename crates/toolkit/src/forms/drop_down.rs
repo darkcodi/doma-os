@@ -1,15 +1,16 @@
 //! A field that shows what is chosen, and opens a list to choose something else.
 
 use accesskit::Role as Kit;
+use std::sync::Arc;
 
 use crate::{
     app::{Menu, MenuItem},
     control::{Control, Input, InputCx, MeasureCx, MenuPlace, Refusal, Space},
-    controls::signs,
+    controls::{signs, whole_in},
     draw::DrawCx,
     event::{Key, KeyPress, MouseButton, Value, What},
     geometry::{Point, Rect, Size},
-    look::{IconState, Look, Paint, Part, State},
+    look::{IconState, Look, Paint, Part, Picture, State},
     style::{Lay, Len},
     text::TextSpec,
     view::View,
@@ -23,6 +24,8 @@ pub struct Choice {
     pub id: Option<String>,
     /// The name of an icon of the look.
     pub icon: Option<String>,
+    /// Instead of `icon`: the icon of a program that isn't part of Doma.
+    pub picture: Option<Arc<Picture>>,
     pub disabled: bool,
 }
 
@@ -41,6 +44,12 @@ impl Choice {
 
     pub fn icon(mut self, name: impl Into<String>) -> Choice {
         self.icon = Some(name.into());
+        self
+    }
+
+    /// A picture as the icon, such as the one of a program that isn't part of Doma. It is made to fit.
+    pub fn picture(mut self, picture: Arc<Picture>) -> Choice {
+        self.picture = Some(picture);
         self
     }
 
@@ -95,6 +104,7 @@ pub fn drop_down<C: Into<Choice>>(
         let own = choice.id.clone().unwrap_or_else(|| format!("{id}.{at}"));
         let mut item = MenuItem::new(own, choice.text.as_str()).disabled(choice.disabled);
         item.icon = choice.icon.clone();
+        item.picture = choice.picture.clone();
         item.checked = Some(chosen == Some(at));
         item
     });
@@ -128,11 +138,12 @@ impl View {
 }
 
 impl DropDown {
-    fn shown(&self) -> (&str, Option<&str>) {
-        match self.chosen.and_then(|at| self.choices.get(at)) {
-            Some(choice) => (choice.text.as_str(), choice.icon.as_deref()),
-            None => (self.hint.as_str(), None),
-        }
+    fn shown(&self) -> Option<&Choice> {
+        self.choices.get(self.chosen?)
+    }
+
+    fn words(&self) -> &str {
+        self.shown().map_or(&self.hint, |choice| &choice.text)
     }
 
     fn open(&self, cx: &mut InputCx) {
@@ -188,7 +199,9 @@ impl Control for DropDown {
     }
 
     fn measure(&self, _: &View, _: Space, cx: &mut MeasureCx) -> Size {
-        let (words, icon) = self.shown();
+        let words = self.words();
+        let has_icon = |choice: &&Choice| choice.icon.is_some() || choice.picture.is_some();
+        let icon = self.shown().filter(has_icon);
         let words = cx.text(&TextSpec::new(words, cx.text_style())).size();
         let icon = icon.map_or(0, |_| {
             cx.px(cx.look.size.icon_small) + cx.px(cx.look.size.field.icon_gap)
@@ -199,7 +212,7 @@ impl Control for DropDown {
     fn draw(&self, cx: &mut DrawCx) {
         let look = cx.look;
         let sizes = &look.size.field;
-        let (words, icon) = self.shown();
+        let words = self.words();
         let (rect, line) = (cx.rect(), cx.px(1.0));
         let [width, height] = sizes.drop.map(|size| cx.px(size));
         let button = Rect::new(
@@ -209,10 +222,26 @@ impl Control for DropDown {
             height,
         );
         let mut place = cx.inner();
-        if let Some(name) = icon {
-            let size = cx.px(look.size.icon_small);
-            let at = Rect::new(place.x, rect.y, size, rect.height);
-            cx.icon(name, look.size.icon_small, IconState::default(), at);
+        let size = cx.px(look.size.icon_small);
+        let at = Rect::new(place.x, rect.y, size, rect.height);
+        let has_icon = match self.shown() {
+            Some(Choice {
+                picture: Some(picture),
+                ..
+            }) => {
+                let at = at.centered(Size::new(size, size));
+                cx.picture(picture.clone(), whole_in(picture, at));
+                true
+            }
+            Some(Choice {
+                icon: Some(name), ..
+            }) => {
+                cx.icon(name, look.size.icon_small, IconState::default(), at);
+                true
+            }
+            _ => false,
+        };
+        if has_icon {
             let used = size + cx.px(sizes.icon_gap);
             place = Rect::new(place.x + used, place.y, place.width - used, place.height);
         }
