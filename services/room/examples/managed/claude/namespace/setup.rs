@@ -3,7 +3,6 @@
 use super::{Held, OwnedFd, Result};
 use doma_protected::projects::MapProbe;
 use rustix::{
-    io::Errno,
     net::{SocketType, sockopt::socket_type},
     process::{PidfdGetfdFlags, pidfd_getfd},
 };
@@ -25,6 +24,15 @@ fn packet(fd: BorrowedFd<'_>) -> bool {
     socket_type(fd) == Ok(SocketType::SEQPACKET)
 }
 
+fn movable(number: u64) -> bool {
+    (3..=i32::MAX as u64).contains(&number)
+}
+
+fn refuse(why: &'static str) -> Result<bool> {
+    println!("The isolated child's descriptor setup was refused: {why}.");
+    Ok(false)
+}
+
 fn get(pin: &OwnedFd, number: i32) -> rustix::io::Result<OwnedFd> {
     pidfd_getfd(pin, number, PidfdGetfdFlags::empty())
 }
@@ -42,7 +50,7 @@ impl Remap {
 
     pub(super) fn allow(&mut self, req: &Held, pin: &OwnedFd, maps: &MapProbe<'_>) -> Result<bool> {
         if self.sealed {
-            return Ok(false);
+            return refuse("setup already ended");
         }
         if req.syscall == libc::SYS_prctl as u32 {
             self.sealed = no_new_privileges(req) && self.ready(pin, maps)?;
@@ -54,11 +62,11 @@ impl Remap {
             return Ok(self.sealed);
         }
         let [old, new, ..] = req.args;
-        if !(3..=i32::MAX as u64).contains(&old) {
-            return Ok(false);
+        if !movable(old) {
+            return refuse("reserved or invalid source");
         }
         let Ok(source) = get(pin, old as i32) else {
-            return Ok(false);
+            return refuse("unavailable source");
         };
         if req.syscall == libc::SYS_dup2 as u32 && new == 0 && !self.input {
             self.input = maps.is_null_input(source.as_fd())?;
@@ -67,23 +75,22 @@ impl Remap {
             }
             return Ok(self.input);
         }
-        // The private packet pairs are the only movable IPC endpoints.
-        // Never replace an existing stream (including Wayland), a pipe,
-        // or any of the standard descriptors in a shuffle.
-        if !self.ready(pin, maps)? || !packet(source.as_fd()) {
-            return Ok(false);
+        if !self.ready(pin, maps)? {
+            return refuse("standard input not installed");
+        }
+        if !packet(source.as_fd()) {
+            return refuse("source is not a packet socket");
         }
         if req.syscall == libc::SYS_dup as u32 {
-            return Ok(true);
+            return Ok(get(pin, 1).is_ok() && get(pin, 2).is_ok());
         }
-        if req.syscall != libc::SYS_dup2 as u32 || !(3..=i32::MAX as u64).contains(&new) {
-            return Ok(false);
+        if req.syscall != libc::SYS_dup2 as u32 || !movable(new) {
+            return refuse("reserved or invalid destination");
         }
-        Ok(match get(pin, new as i32) {
-            Ok(target) => packet(target.as_fd()),
-            Err(Errno::BADF) => true,
-            Err(_) => false,
-        })
+        // Replacing the destination closes only this child's copy. It
+        // may already close it. The kernel checks the actual socket cookie
+        // and packet pair on every message, even in Wayland's old slot.
+        Ok(true)
     }
 }
 
@@ -111,4 +118,9 @@ fn the_setup_cannot_move_streams_or_change_another_process_setting() {
     }
     let (reader, _writer) = std::io::pipe().unwrap();
     assert!(!packet(reader.as_fd()));
+    for number in [0, 1, 2, i32::MAX as u64 + 1, (1 << 32) | 3, u64::MAX] {
+        assert!(!movable(number));
+    }
+    assert!(movable(3));
+    assert!(movable(i32::MAX as u64));
 }
