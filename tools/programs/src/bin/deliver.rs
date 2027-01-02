@@ -267,7 +267,8 @@ fn chain(repo: &Path, mode: Mode, base: &str, stages: &[String], run: &mut Run<'
         Ok(file)
     };
     let base_pin = pin(base)?;
-    let published = Manifest::read(&base_pin)?;
+    // It can be from before a program came or went.
+    let published = Manifest::history(&base_pin)?;
     published.check_source(repo, base)?;
     ensure!(
         published.programs.values().all(|p| p.bucket == "programs"),
@@ -600,6 +601,44 @@ mod tests {
         refuse(&stages);
         commit(&repo)?;
         refuse(&stages);
+        Ok(())
+    }
+
+    // Otherwise the first new program after a push could never be delivered.
+    #[test]
+    fn a_chain_can_begin_before_a_program_was_there() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let mut m = stage(root)?;
+        let repo = root.join("repo");
+        fs::create_dir_all(repo.join("nix"))?;
+        let git = |args: &[&str]| output(Command::new("git").current_dir(&repo).args(args));
+        git(&["init", "-q"])?;
+        let pin = repo.join("nix/archives.json");
+        fs::write(repo.join("app.rs"), "first")?;
+        let mut old = m.clone();
+        old.source = commit(&repo)?;
+        old.format = 2;
+        (old.base, old.base_nar_hash) = Default::default();
+        let mut menu = old.programs["doma-calculator"].clone();
+        menu.archive = format!("{}-{}.tar.zst", doma_programs::EFI, menu.sha256);
+        old.programs = [(doma_programs::EFI.to_owned(), menu)].into();
+        fs::write(&pin, serde_json::to_vec(&old)?)?;
+        let base = commit(&repo)?;
+        git(&["update-ref", "refs/remotes/origin/main", &base])?;
+        m.source = base.clone();
+        for program in m.programs.values_mut() {
+            program.bucket = "programs".into();
+        }
+        fs::write(&pin, serde_json::to_vec(&m)?)?;
+        commit(&repo)?;
+        // The old list is fine, so what it stops at is the empty upload folder.
+        let empty = root.join("empty").display().to_string();
+        let stopped = chain(&repo, Mode::Plan, &base, &[empty], &mut |_| {
+            panic!("contacted GitHub")
+        });
+        let why = stopped.unwrap_err().to_string();
+        assert!(why.starts_with("checking "), "{why}");
         Ok(())
     }
 

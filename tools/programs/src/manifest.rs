@@ -146,7 +146,7 @@ impl Manifest {
 
     // An older system can have a different program list. Never ask an old
     // manifest which programs the current system should build or install.
-    pub(crate) fn history(path: &Path) -> Result<Self> {
+    pub fn history(path: &Path) -> Result<Self> {
         let old: Self = serde_json::from_slice(&bytes(path)?)?;
         old.check_records()?;
         Ok(old)
