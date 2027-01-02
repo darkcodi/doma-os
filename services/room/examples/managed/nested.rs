@@ -29,6 +29,7 @@ use std::{
 use tokio::io::unix::AsyncFd;
 use wayland_client::Connection;
 mod channel;
+mod mapping;
 
 // Distinct from Linux's unmapped IDs and the other fixtures.
 pub const OWNER: u32 = 65533;
@@ -146,6 +147,19 @@ pub async fn prove() -> Result<()> {
         // SAFETY: ownership and registration last until the group is killed.
         let pin = survivor.insert(unsafe { AsyncFd::register(child)? });
         inspect(pin.get_ref(), broker.group())?;
+        let mut probe = broker.map_probe(pin.get_ref().as_fd())?;
+        line.send(b"m").await?;
+        expect(&line, b'i')
+            .await
+            .context("Map only the caller and drop capabilities")?;
+        ensure!(registered(pin.get_ref().as_fd())?.as_ref() == Some(&who));
+        probe.after_drop()?;
+        line.send(b"u").await?;
+        expect(&line, b'n')
+            .await
+            .context("Enter one further user namespace")?;
+        inspect(pin.get_ref(), broker.group())?;
+        drop(probe);
         line.send(b"p").await?;
         expect(&line, b'f')
             .await
@@ -203,7 +217,7 @@ pub async fn prove() -> Result<()> {
     compositor.kill().await?;
     ensure!(result? == End::Revoked && held.is_some() && killed);
     println!(
-        "Surviving nested child passed identity, empty maps, one-use user namespace, syscall, file, service, DNS, Wayland keymap, denied and allowed paste, copy, packet pair, descriptor reuse and group revocation checks."
+        "Surviving child passed identity, own ID maps, capability drop, one further user namespace, syscall, file, service, DNS, Wayland keymap, denied and allowed paste, copy, packet pair, descriptor reuse and group revocation checks."
     );
     Ok(())
 }
@@ -233,7 +247,14 @@ pub fn worker() -> Result<()> {
             ensure!(refused_clone()? == libc::EACCES);
             return Ok(());
         }
+        restrictions(launcher.as_raw_nonzero().get())?;
         send(&line, b"c", SendFlags::empty())?;
+        wait(b'm')?;
+        let old_map = mapping::initialize(launcher.as_raw_nonzero().get())?;
+        send(&line, b"i", SendFlags::empty())?;
+        wait(b'u')?;
+        mapping::enter(old_map)?;
+        send(&line, b"n", SendFlags::empty())?;
         wait(b'p')?;
         ensure!(rustix::process::getppid() == Some(launcher));
         // An unmapped user may already fail before the LSM hook.

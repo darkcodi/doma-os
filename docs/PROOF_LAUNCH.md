@@ -380,6 +380,32 @@ pair and the status socket. After closing the window and reusing its
 descriptor number for the packet socket, BPF blocked both directions of
 descriptor transfer. No signed package was launched in this check.
 
+### Mapping the surviving child's own IDs
+
+The [synthetic worker](../services/room/examples/managed/nested/mapping.rs)
+passed the ID setup and second namespace check in 24.532 seconds on
+Linux 6.18.71, including the other combined checks. Before and after
+this step the child could not write any ID map. The launcher held the
+child's pidfd and its first user namespace across the exchange.
+
+The [temporary grant](../crates/protected/src/projects/mapping.rs)
+pins just that task's `setgroups`, `gid_map` and `uid_map` in procfs.
+Only its kernel thread ID can open them for writing. The child disabled
+supplementary groups, mapped 65533 to 65533 in both maps and dropped
+its capabilities. It could neither repeat the clone nor create another
+namespace at this point.
+
+The broker removed all three grants and checked both maps, the task,
+the namespace, the empty group list and the capability drop. Only then
+could that same thread use `unshare(CLONE_NEWUSER)` once. A held writer
+failed with `EACCES`. The launcher checked the new empty maps and the
+unchanged outer identity. The Wayland, file, DNS and revocation checks
+passed in the second namespace.
+
+The worker synchronizes with the broker at both steps. Chromium does
+not send these messages. Neither the signed image nor an ordinary
+launch gets these map permissions or the additional namespace.
+
 Build the managed example with this feature for the same
 [authorized combined check](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 
@@ -387,6 +413,7 @@ Build the managed example with this feature for the same
 tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --exact \
   projects::tests::only_live_private_pairs_of_the_signed_guest_exchange_messages \
   projects::tests::one_user_namespace_per_verified_group_preserves_prior_refusals \
+  projects::tests::only_the_mapping_task_can_write_and_consume_its_unshare \
   projects::tests::only_the_pinned_build_listener_and_wayland_control_socket \
   projects::tests::only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive \
   projects::tests::actual_programs_refuse_crossing_boundaries_and_unanswered_opens

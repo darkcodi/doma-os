@@ -247,6 +247,23 @@ impl Broker {
         &self.group
     }
 
+    /// Only the surviving child of the synthetic namespace check has a
+    /// mapping token. The guest holds its pidfd across both handshakes.
+    #[cfg(feature = "nested-proof")]
+    pub fn map_probe<'a>(
+        &self,
+        member: std::os::fd::BorrowedFd<'a>,
+    ) -> Result<doma_protected::projects::MapProbe<'a>> {
+        ensure!(doma_launch_proof::registered(member)?.as_ref() == Some(self.group.identity()));
+        let probe = self
+            .projects
+            .lock()
+            .unwrap()
+            .guest_maps(member, self.group.owner())?;
+        ensure!(doma_launch_proof::registered(member)?.as_ref() == Some(self.group.identity()));
+        Ok(probe)
+    }
+
     async fn picks(&self, live: &Live) -> Result<()> {
         loop {
             let (stream, _) = self.picker.accept().await?;
