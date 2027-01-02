@@ -141,6 +141,15 @@ The broker stopped the group and checked that it was empty. Reading
 `app.asar` from the running app, opening a window, signing in and
 restoring a session remain unverified.
 
+A separate run with the same made-up profile and permissions took
+43.523 seconds. The guest temporarily directed standard error to a
+private anonymous pipe. The launcher read at most 8 KiB, reported only
+the category **fatal sandbox check** and discarded the text. The
+`write` denials disappeared. The `shutdown` denial and `SIGTRAP`
+remained. This identifies neither the exact failing check nor a fix.
+Chromium's own sandbox must stay enabled. The temporary diagnostic was
+removed.
+
 Follow the [guest rules](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 Build the runner and the managed example with `downloaded-proof`. Only
 with permission to run this check alone, use the same guest function and
