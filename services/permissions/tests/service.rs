@@ -323,6 +323,69 @@ async fn one_question_at_a_time_and_none_twice() {
 }
 
 #[tokio::test]
+async fn expired_questions_cannot_save_a_late_answer_or_own_the_next_attempt() {
+    use rustix::time::{ClockId, clock_gettime};
+    use std::time::Duration;
+
+    let computer = Computer::started().await;
+    let mut owner = Owner::at(&computer).await;
+    computer.knows("krita").await;
+    let room = computer.room().await;
+    let run = room.run("krita").await.run;
+    let timed = |request: &Request, wait: Duration| {
+        let now = Duration::try_from(clock_gettime(ClockId::Monotonic)).unwrap();
+        let end = (now + wait).as_nanos().to_string();
+        room.ask("AskUntil", &[&run, &text(request), &end])
+    };
+    let file = read("~/Documents/a");
+    let site = Request::Internet {
+        name: Some("one.example".into()),
+        ip: None,
+        port: None,
+    };
+
+    // A short-lived duplicate must not close an ordinary question. A different
+    // question queued behind it expires without ever reaching the owner.
+    let ordinary = room.wants(&run, &file);
+    let (_, click) = owner.question().await;
+    let duplicate = timed(&file, Duration::from_millis(200));
+    let queued = timed(&site, Duration::from_millis(200));
+    for call in [duplicate, queued] {
+        assert_eq!(verdict(call).await, Verdict::No);
+    }
+    owner.sees_nothing();
+    click.send(yes()).unwrap();
+    assert_eq!(verdict(ordinary).await, Verdict::Yes);
+    // Even an existing grant can't make an expired request succeed.
+    assert_eq!(verdict(timed(&file, Duration::ZERO)).await, Verdict::No);
+
+    let first = timed(&site, Duration::from_secs(1));
+    let (shown, late) = owner.question().await;
+    assert_eq!(shown.request, site);
+    assert_eq!(verdict(first).await, Verdict::No);
+    owner.sees_go("krita").await;
+    let retry = timed(&site, DEADLINE);
+    let (shown, fresh) = owner.question().await;
+    assert_eq!(shown.request, site);
+    late.send(yes()).unwrap();
+    fresh
+        .send(Answer {
+            allow: true,
+            once: true,
+            ..Answer::default()
+        })
+        .unwrap();
+    assert_eq!(verdict(retry).await, Verdict::Yes);
+    let app = computer.app("krita").await;
+    assert_eq!(app.verdict(&Everywhere::default(), &site), Verdict::Ask);
+    assert!(app.addresses.is_empty() && app.noes.is_empty());
+    let saved: App =
+        serde_json::from_slice(&fs::read(computer.answers("krita.json")).unwrap()).unwrap();
+    assert!(saved.addresses.is_empty() && saved.noes.is_empty());
+    owner.sees_nothing();
+}
+
+#[tokio::test]
 async fn nobody_remembers_a_question_that_nobody_has_answered() {
     let mut computer = Computer::new().await;
     computer.start(&["--question", "1"]).await;

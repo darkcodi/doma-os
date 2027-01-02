@@ -115,12 +115,16 @@ impl Listener {
 }
 
 pub(super) async fn approved(gate: &dyn Gate, query: Request, deadline: Instant) -> bool {
-    Instant::now() < deadline
-        && matches!(
-            timeout_at(deadline, gate.may(query)).await,
-            Ok(Verdict::Yes)
-        )
-        && Instant::now() < deadline
+    if Instant::now() >= deadline {
+        return false;
+    }
+    let answer = match gate.look(&query) {
+        Verdict::Ask => timeout_at(deadline, gate.ask_until(query, deadline.into_std()))
+            .await
+            .unwrap_or(Verdict::No),
+        verdict => verdict,
+    };
+    answer == Verdict::Yes && Instant::now() < deadline
 }
 
 struct Event<'a> {

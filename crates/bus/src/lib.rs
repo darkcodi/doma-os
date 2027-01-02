@@ -157,6 +157,9 @@ pub trait Permissions {
     /// Takes `Request` for a run, and waits until the owner has answered. Returns `Verdict`. Only for whoever started that run, and for
     /// the portal, which names the app in place of the run.
     fn ask(&self, run: &str, request: &str) -> zbus::Result<String>;
+    /// Like `ask`, but expires at this CLOCK_MONOTONIC time in nanoseconds. Never
+    /// retry with `ask` if an older service doesn't understand this method.
+    fn ask_until(&self, run: &str, request: &str, deadline_ns: u64) -> zbus::Result<String>;
     /// The owner has chosen these files or folders for the app, in a file dialog or with **Open with**. Takes a list of `FileRule`.
     /// `run` as in `ask`.
     fn chosen(&self, run: &str, files: &str) -> zbus::Result<()>;

@@ -4,9 +4,12 @@ use crate::caller::{self, PORTAL, ROOM};
 use crate::service::{Service, Whose};
 use doma_bus::Error;
 use doma_permissions::{Change, Kind, Level};
+use rustix::time::{ClockId, clock_gettime};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
 use zbus::message::Header;
 use zbus::names::UniqueName;
 use zbus::object_server::SignalEmitter;
@@ -144,6 +147,30 @@ impl Interface {
         let _busy = self.service.busy().await;
         let whose = self.whose(&header, &run).await?;
         written(&self.service.ask(&whose, read(&request)?).await)
+    }
+
+    async fn ask_until(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        run: String,
+        request: String,
+        deadline_ns: u64,
+    ) -> Result<String, Error> {
+        let _busy = self.service.busy().await;
+        let whose = self.whose(&header, &run).await?;
+        // Include time already spent in transit. Read Instant first so a
+        // delay between the two clocks can only bring the deadline closer.
+        let now = Instant::now();
+        let clock = Duration::try_from(clock_gettime(ClockId::Monotonic))
+            .map_err(|e| Error::Failed(e.to_string()))?;
+        let left = Duration::from_nanos(deadline_ns).saturating_sub(clock);
+        let until = now + left.min(self.service.pace.question);
+        written(
+            &self
+                .service
+                .ask_until(&whose, read(&request)?, Some(until))
+                .await,
+        )
     }
 
     async fn chosen(

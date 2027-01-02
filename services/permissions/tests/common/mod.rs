@@ -387,6 +387,11 @@ pub fn act() {
                     [] => bus.call_method(to.0, to.1, to.2, method, &()).await,
                     [one] => bus.call_method(to.0, to.1, to.2, method, &(one,)).await,
                     [one, two] => bus.call_method(to.0, to.1, to.2, method, &(one, two)).await,
+                    [run, request, deadline] if method == "AskUntil" => {
+                        let deadline = deadline.parse::<u64>().unwrap();
+                        bus.call_method(to.0, to.1, to.2, method, &(run, request, deadline))
+                            .await
+                    }
                     _ => panic!("no method has so many"),
                 };
                 let answer = match answer {

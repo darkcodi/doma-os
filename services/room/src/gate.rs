@@ -4,9 +4,10 @@ use doma_bus::PermissionsProxy;
 use doma_permissions::{App, Asking, Everywhere, Gate, Request, Verdict};
 use futures_util::StreamExt;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
+use rustix::time::{ClockId, clock_gettime};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
@@ -191,5 +192,28 @@ impl Gate for Held {
             .shared();
         open.insert(request, asked.clone());
         Box::pin(asked)
+    }
+
+    fn ask_until(&self, request: Request, deadline: Instant) -> Asking {
+        // Only the service combines these. Each caller has its own deadline,
+        // even when an ordinary question for the same thing is already open.
+        let gate = self.0.clone();
+        Box::pin(async move {
+            let ask = async {
+                gate.tell_used().await;
+                let text = serde_json::to_string(&request).ok()?;
+                // Sample the shared clock first. Time spent converting the
+                // deadline can shorten the wait, never extend it.
+                let now = Duration::try_from(clock_gettime(ClockId::Monotonic)).ok()?;
+                let left = deadline.checked_duration_since(Instant::now())?;
+                let ns = now.checked_add(left)?.as_nanos().try_into().ok()?;
+                let answer = gate.service.ask_until(&gate.run, &text, ns).await.ok()?;
+                serde_json::from_str::<Verdict>(&answer).ok()
+            };
+            match tokio::time::timeout_at(deadline.into(), ask).await {
+                Ok(Some(answer)) if answer != Verdict::Ask && Instant::now() < deadline => answer,
+                _ => Verdict::No,
+            }
+        })
     }
 }

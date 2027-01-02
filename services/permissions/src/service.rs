@@ -584,7 +584,7 @@ impl Service {
         state.line.retain_mut(|open| {
             let goes =
                 |of: &Option<String>| of.as_deref() == Some(id) || is_last && open.app == run.app;
-            open.waiting.retain(|(of, _)| !goes(of));
+            open.waiting.retain(|wait| !goes(&wait.run));
             let stays = !open.waiting.is_empty();
             if !stays {
                 open.over.notify_one();

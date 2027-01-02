@@ -20,6 +20,9 @@ impl Gate for Answer {
         self.0
     }
     fn ask(&self, _: Request) -> Asking {
+        panic!("the listener must send the deadline")
+    }
+    fn ask_until(&self, _: Request, _: std::time::Instant) -> Asking {
         Box::pin(std::future::pending())
     }
     fn closed_inside(&self, _: &str) -> Option<bool> {

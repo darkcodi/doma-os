@@ -21,12 +21,32 @@ pub(crate) struct Open {
     pub app: String,
     pub request: Request,
     /// Who waits for the answer: the run, if it was one, and where the answer goes. Dropping that means no.
-    pub waiting: Vec<(Option<String>, oneshot::Sender<Verdict>)>,
+    pub waiting: Vec<Waiting>,
     /// Rings when it is decided or nobody waits any more.
     pub over: Arc<Notify>,
     /// Seconds since 1970.
     asked: i64,
     until: Instant,
+}
+
+pub(crate) struct Waiting {
+    pub run: Option<String>,
+    answer: oneshot::Sender<Verdict>,
+    deadline: Option<Instant>,
+}
+
+impl Open {
+    /// A duplicate can still be waiting after the first caller has given up.
+    /// Never let a fresh request revive a window whose last caller expired.
+    fn active(&mut self, now: Instant) -> bool {
+        self.waiting
+            .retain(|wait| wait.deadline.is_none_or(|end| end > now));
+        let stays = now < self.until && !self.waiting.is_empty();
+        if !stays {
+            self.over.notify_one();
+        }
+        stays
+    }
 }
 
 /// What to do next.
@@ -47,11 +67,25 @@ struct Shown {
 impl Service {
     /// Looks at the answers again, because the room may have old ones, and else waits for the owner.
     pub async fn ask(&self, whose: &Whose, request: Request) -> Verdict {
+        self.ask_until(whose, request, None).await
+    }
+
+    pub(crate) async fn ask_until(
+        &self,
+        whose: &Whose,
+        request: Request,
+        deadline: Option<Instant>,
+    ) -> Verdict {
         let Some(request) = self.request_in_short(request) else {
             return Verdict::No;
         };
         let answer = {
             let mut state = self.state();
+            let at = Instant::now();
+            if deadline.is_some_and(|end| end <= at) {
+                return Verdict::No;
+            }
+            state.line.retain_mut(|open| open.active(at));
             let mut app = state.store.app(&whose.app);
             match app.verdict(state.store.everywhere(), &request) {
                 // The portal asks about the screen itself, because its window also says which part of it.
@@ -68,7 +102,11 @@ impl Service {
                 }
             }
             let (answer, answered) = oneshot::channel();
-            let waits = (whose.run.clone(), answer);
+            let waits = Waiting {
+                run: whose.run.clone(),
+                answer,
+                deadline,
+            };
             let mut of_app = state.line.iter_mut().filter(|open| open.app == whose.app);
             match of_app.find(|open| open.request.is_same_question(&request)) {
                 Some(open) => open.waiting.push(waits),
@@ -90,7 +128,21 @@ impl Service {
             answered
         };
         self.matter.notify_one();
-        answer.await.unwrap_or(Verdict::No)
+        let Some(end) = deadline else {
+            return answer.await.unwrap_or(Verdict::No);
+        };
+        // The conductor may be waiting for a completely different window.
+        // Remove this caller on time even if its question is still queued.
+        match tokio::time::timeout_at(end, answer).await {
+            Ok(Ok(verdict)) if Instant::now() < end => verdict,
+            _ => {
+                let mut state = self.state();
+                let at = Instant::now();
+                state.line.retain_mut(|open| open.active(at));
+                self.matter.notify_one();
+                Verdict::No
+            }
+        }
     }
 
     /// Answers those in the line that nobody has to be asked about any more. `None`: of all apps.
@@ -98,6 +150,9 @@ impl Service {
         let State { store, line, .. } = state;
         let mut settled = Vec::new();
         line.retain_mut(|open| {
+            if !open.active(Instant::now()) {
+                return false;
+            }
             if app.is_some_and(|app| app != open.app) {
                 return true;
             }
@@ -107,8 +162,8 @@ impl Service {
             if verdict == Verdict::Ask {
                 return true;
             }
-            for (_, waits) in open.waiting.drain(..) {
-                let _ = waits.send(verdict);
+            for waits in open.waiting.drain(..) {
+                let _ = waits.answer.send(verdict);
             }
             if verdict != Verdict::No {
                 settled.push((open.app.clone(), open.request.clone()));
@@ -154,7 +209,7 @@ impl Service {
         } = &mut *state;
         // Whoever has waited too long gets a no that nobody remembers.
         let now = Instant::now();
-        line.retain(|open| open.until > now);
+        line.retain_mut(|open| open.active(now));
         // When something changes by itself: one gives up, or an app may ask again.
         let pause = |open: &Open| {
             patience
@@ -237,29 +292,34 @@ impl Service {
             .line
             .iter()
             .position(|open| Arc::ptr_eq(&open.over, over));
-        let Some(open) = place.map(|place| state.line.remove(place)) else {
+        let Some(mut open) = place.map(|place| state.line.remove(place)) else {
             return;
         };
         let mut app = state.store.app(&question.app);
         let mut verdict = app.verdict(state.store.everywhere(), &question.request);
         if verdict == Verdict::Ask {
             verdict = app.answered(&question.request, answer);
+            app.date_noes(now());
+            if verdict != Verdict::No {
+                app.used(&question.request, now());
+            }
+            // A click and expiry can be ready on the same turn. Check under
+            // the lock, before changing the stored answers or the ask rate.
+            if !open.active(Instant::now()) {
+                return;
+            }
             // Whoever lets it read what it wants to change has said yes, too.
             let is_yes = answer.allow;
             state
                 .patience
                 .answered(&question.app, is_yes, std::time::Instant::now());
-            app.date_noes(now());
-            if verdict != Verdict::No {
-                app.used(&question.request, now());
-            }
             if state.store.put(app) {
                 state.store.write();
                 self.tell(&question.app);
             }
         }
-        for (_, waits) in open.waiting {
-            let _ = waits.send(verdict);
+        for waits in open.waiting {
+            let _ = waits.answer.send(verdict);
         }
         self.settle(&mut state, Some(&question.app));
     }

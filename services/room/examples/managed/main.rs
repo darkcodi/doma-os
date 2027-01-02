@@ -33,6 +33,46 @@ mod tests {
     use doma_launch_proof::Identity;
     use doma_permissions::{FileRule, May, Request, Verdict};
 
+    struct OldService;
+
+    #[zbus::interface(name = "os.doma.Permissions1")]
+    impl OldService {
+        fn ask(&self, _run: &str, _request: &str) -> String {
+            serde_json::to_string(&Verdict::Yes).unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn timed_questions_require_a_service_that_understands_deadlines() -> Result<()> {
+        use doma_bus::PERMISSIONS;
+        use doma_permission_service::bus::Interface;
+        use std::time::Instant;
+
+        let root = tempfile::tempdir()?;
+        let fixture = Fixture::new(root.path()).await?;
+        let who = Identity {
+            app: "one".into(),
+            group: 101,
+        };
+        let start = fixture.start(&who.app, Level::Yes).await?;
+        let gate = fixture.live(&who, start).await?.gate();
+        let site = Request::Internet {
+            name: Some("site.example".into()),
+            ip: None,
+            port: None,
+        };
+        let timed = || gate.ask_until(site.clone(), Instant::now() + Duration::from_secs(5));
+        ensure!(timed().await == Verdict::Yes);
+        ensure!(gate.ask_until(site.clone(), Instant::now()).await == Verdict::No);
+
+        let server = fixture.service.bus.object_server();
+        server.remove::<Interface, _>(PERMISSIONS.path).await?;
+        server.at(PERMISSIONS.path, OldService).await?;
+        ensure!(timed().await == Verdict::No);
+        ensure!(gate.ask(site).await == Verdict::Yes);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn losing_the_service_stops_even_a_previous_yes() -> Result<()> {
         let root = tempfile::tempdir()?;

@@ -27,6 +27,10 @@ impl Gate for Owner {
     }
 
     fn ask(&self, _: Request) -> Asking {
+        panic!("the broker must send the deadline")
+    }
+
+    fn ask_until(&self, _: Request, _: Instant) -> Asking {
         self.questions.fetch_add(1, SeqCst);
         Box::pin(std::future::pending())
     }

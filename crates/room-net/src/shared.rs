@@ -33,9 +33,16 @@ impl Gate for Timed {
     }
 
     fn ask(&self, request: Request) -> Asking {
-        let wait = self.1;
-        let answer = self.0.ask(request);
-        Box::pin(async move { timeout(wait, answer).await.unwrap_or(Verdict::No) })
+        let Some(deadline) = Instant::now().checked_add(self.1) else {
+            return Box::pin(std::future::ready(Verdict::No));
+        };
+        let answer = self.0.ask_until(request, deadline);
+        Box::pin(async move {
+            match tokio::time::timeout_at(deadline.into(), answer).await {
+                Ok(verdict) if Instant::now() < deadline => verdict,
+                _ => Verdict::No,
+            }
+        })
     }
 }
 

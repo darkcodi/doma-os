@@ -3,6 +3,7 @@
 use crate::questions::{Request, Verdict};
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Instant;
 
 pub type Asking = Pin<Box<dyn Future<Output = Verdict> + Send>>;
 
@@ -20,6 +21,12 @@ pub trait Gate: Send + Sync + 'static {
 
     /// Waits until the owner has decided. Never returns [`Verdict::Ask`]. The same request asked twice at once is one question.
     fn ask(&self, request: Request) -> Asking;
+
+    /// A late answer must never be saved. A gate that can't pass the deadline
+    /// to whoever keeps answers must refuse instead of starting an ordinary ask.
+    fn ask_until(&self, _request: Request, _deadline: Instant) -> Asking {
+        Box::pin(std::future::ready(Verdict::No))
+    }
 
     /// [`Gate::look`], and [`Gate::ask`] if nobody has decided.
     fn may(&self, request: Request) -> Asking {
