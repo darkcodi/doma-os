@@ -107,7 +107,7 @@ fn finished(mut child: Running) -> io::Result<()> {
 
 fn client(role: &str) -> io::Result<()> {
     let fd = std::env::var("WAYLAND_SOCKET").unwrap().parse().unwrap();
-    assert!(calls(Some(fd))?.install());
+    assert!(calls(Some(fd), false)?.install());
     let status = io::stdin();
     assert_eq!(
         sendmsg(&status, &[], &mut Default::default(), SendFlags::empty()),

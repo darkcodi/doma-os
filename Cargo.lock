@@ -2303,6 +2303,7 @@ version = "0.3.0"
 dependencies = [
  "doma-limits",
  "doma-permissions",
+ "doma-protected",
  "doma-who",
  "landlock",
  "libc",

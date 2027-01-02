@@ -44,6 +44,7 @@ pub struct Live {
     gate: Arc<dyn Gate>,
     network: Rc<Network>,
     display: Option<doma_launch_proof::launch::Display>,
+    build: Option<Listener>,
     refresh_requested: Notify,
 }
 
@@ -91,6 +92,7 @@ impl Live {
             gate,
             network,
             display: None,
+            build: None,
             refresh_requested: Notify::new(),
         })
     }
@@ -155,6 +157,16 @@ impl Live {
                 done = &mut work => return done,
             }
         }
+    }
+
+    /// The trusted launcher keeps a duplicate of the private listener
+    /// served by the owner with builds::serve_managed. No app-supplied
+    /// path or process ID chooses which listener the kernel permits.
+    pub fn with_builds(mut self, group: &Group, listener: Listener) -> Result<Self> {
+        ensure!(self.who == *group.identity() && self.build.is_none());
+        ensure!(rustix::process::geteuid().is_root());
+        self.build = Some(listener);
+        Ok(self)
     }
 
     /// Optional, only on a separate test desktop with its own sockets.

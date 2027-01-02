@@ -64,11 +64,24 @@ still decides whether to forward a paste through the app's Gate.
 
 ## A private build listener
 
+The trusted launcher can call
+[`Live::with_builds`](../services/room/src/managed.rs) with a duplicate
+of the private listener it supplied to
+[`serve_managed`](../services/room/src/builds.rs) for that launch. The
+service must run as the owner, separately from the root launcher. It
+checks the peer's user and registered group before and after asking
+about Cargo. The proof does not start this service automatically.
+
 Before admission, `Projects::build_channel` can register one listening
 Unix stream for the group. The launcher supplies the listener itself.
 The kernel compares its `SO_COOKIE` with the actual listener in
 `unix_stream_connect`. A socket bound later at the same path cannot take
 its place. The broker keeps a copy of the listener until the group is empty.
+Only after registration succeeds does the launcher permit Unix socket
+creation in seccomp. It supplies the listener's absolute address in
+`DOMA_ROOM_BUILDS`. The client connects from inside the group. The
+application inherits no copy of the listener. Without registration even
+a display launch still cannot create a Unix socket.
 
 The group can create only stream sockets in the Unix family and cannot
 bind them. With a display, the launcher also registers its empty Wayland

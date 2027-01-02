@@ -140,7 +140,7 @@ impl Broker {
             machine: profile.machine.as_fd(),
             roots: &profile.roots,
         });
-        {
+        let (exit, line) = {
             let mut projects = self.projects.lock().unwrap();
             projects.runtime()?;
             #[cfg(feature = "downloaded-proof")]
@@ -163,16 +163,22 @@ impl Broker {
                 let [_, compositor] = display.processes();
                 projects.display(live.who.group, compositor)?;
             }
-        }
-        let (exit, line) = launch::start(
-            &self.group,
-            image,
-            gid,
-            &self.home,
-            args,
-            xdg,
-            live.display.as_ref(),
-        )?;
+            launch::start(
+                &self.group,
+                image,
+                gid,
+                &self.home,
+                args,
+                xdg,
+                launch::Channels {
+                    display: live.display.as_ref(),
+                    build: live
+                        .build
+                        .as_ref()
+                        .map(|listener| (&mut *projects, listener)),
+                },
+            )?
+        };
         line.set_nonblocking(true)?;
         Ok((exit, UnixDatagram::from_std(line)?))
     }

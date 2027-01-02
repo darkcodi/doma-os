@@ -10,9 +10,13 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+build-proof = ["dep:doma-protected"]
+
 [dependencies]
 doma-limits.workspace = true
 doma-permissions.workspace = true
+doma-protected = { workspace = true, optional = true, features = ["projects"] }
 doma-who.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -158,7 +158,7 @@ impl Display {
 /// correctly refuse to open a pidfd inside the group.
 pub(super) struct Setup<'a> {
     display: &'a Display,
-    socket: OwnedFd,
+    pub(super) socket: OwnedFd,
 }
 
 impl Setup<'_> {

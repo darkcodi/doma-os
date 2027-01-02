@@ -165,7 +165,7 @@ pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, 
     }
 }
 
-fn calls(wayland: Option<i32>) -> io::Result<ChildCalls> {
+fn calls(wayland: Option<i32>, build: bool) -> io::Result<ChildCalls> {
     // No cross-process access, namespace changes, group changes, io_uring
     // or connections to desktop services.
     let mut calls = [
@@ -213,6 +213,11 @@ fn calls(wayland: Option<i32>) -> io::Result<ChildCalls> {
         With(libc::SYS_socket, 0, libc::AF_INET as u32),
         With(libc::SYS_socket, 0, libc::AF_INET6 as u32),
     ]);
+    if build {
+        // Only after Projects has restricted creation to streams and
+        // connect to the actual listener for this group.
+        calls.push(With(libc::SYS_socket, 0, libc::AF_UNIX as u32));
+    }
     if let Some(fd) = wayland {
         calls.extend([
             Any(libc::SYS_ppoll),
@@ -238,6 +243,34 @@ fn channel() -> io::Result<(UnixDatagram, OwnedFd)> {
     Ok((server.into(), child))
 }
 
+/// Supplied by the trusted launcher. The listener is a duplicate of the
+/// one the owner's build service accepts on for this launch alone.
+#[derive(Default)]
+pub struct Channels<'a> {
+    pub display: Option<&'a Display>,
+    #[cfg(feature = "build-proof")]
+    pub build: Option<(
+        &'a mut doma_protected::projects::Projects,
+        &'a std::os::unix::net::UnixListener,
+    )>,
+}
+
+#[cfg(feature = "build-proof")]
+fn build_setting(listener: &std::os::unix::net::UnixListener) -> io::Result<CString> {
+    let address = listener.local_addr()?;
+    let path = address
+        .as_pathname()
+        .filter(|p| p.is_absolute())
+        .ok_or_else(refused)?;
+    Ok(CString::new(
+        [
+            b"DOMA_ROOM_BUILDS=".as_slice(),
+            path.as_os_str().as_encoded_bytes(),
+        ]
+        .concat(),
+    )?)
+}
+
 /// Only after installing the group's file, execution and network policies.
 /// FD 0 is a private status channel. No session, project or network
 /// descriptor from the launcher reaches the program.
@@ -248,8 +281,9 @@ pub fn start(
     home: &Path,
     args: &[OsString],
     profile: Option<Xdg<'_>>,
-    display: Option<&Display>,
+    channels: Channels<'_>,
 ) -> io::Result<(OwnedFd, UnixDatagram)> {
+    let display = channels.display;
     let uid = group.owner();
     let file = image.for_app(&group.identity().app)?;
     let directory = File::open(home)?;
@@ -267,6 +301,20 @@ pub fn start(
     let null = File::options().read(true).write(true).open("/dev/null")?;
     let (server, mut child) = channel()?;
     let setup = display.map(Display::prepare).transpose()?;
+    #[cfg(feature = "build-proof")]
+    let build = if let Some((projects, listener)) = channels.build {
+        let setting = build_setting(listener)?;
+        projects.build_channel(
+            group.identity().group,
+            listener.as_fd(),
+            setup.as_ref().map(|setup| setup.socket.as_fd()),
+        )?;
+        Some(setting)
+    } else {
+        None
+    };
+    #[cfg(not(feature = "build-proof"))]
+    let build: Option<CString> = None;
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
         .map(|s| CString::new(s.as_encoded_bytes()))
@@ -295,9 +343,10 @@ pub fn start(
         env.extend([socket.as_ptr(), c"XDG_SESSION_TYPE=wayland".as_ptr()]);
     }
     env.extend(settings.iter().map(|item| item.as_ptr()));
+    env.extend(build.iter().map(|item| item.as_ptr()));
     env.extend(image.runtime.iter().map(|r| r.setting.as_ptr()));
     env.push(std::ptr::null());
-    let calls = calls(wayland)?;
+    let calls = calls(wayland, build.is_some())?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
@@ -363,8 +412,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unix_clients_need_a_build_policy_and_cannot_create_socket_pairs() -> io::Result<()> {
+        use rustix::net::{AddressFamily, SocketType, socket};
+        use std::os::unix::net::UnixStream;
+        for (wayland, build) in [
+            (None, false),
+            (Some(77), false),
+            (None, true),
+            (Some(77), true),
+        ] {
+            let prepared = calls(wayland, build)?;
+            std::thread::spawn(move || {
+                assert!(prepared.install());
+                assert_eq!(
+                    socket(AddressFamily::UNIX, SocketType::STREAM, None).is_ok(),
+                    build
+                );
+                assert_eq!(
+                    UnixStream::pair().unwrap_err().raw_os_error(),
+                    Some(libc::EPERM)
+                );
+            })
+            .join()
+            .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(feature = "build-proof")]
+    fn cargo_gets_only_the_address_of_the_bound_listener() -> io::Result<()> {
+        use std::os::{
+            linux::net::SocketAddrExt,
+            unix::net::{SocketAddr, UnixListener},
+        };
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("build.sock");
+        let listener = UnixListener::bind(&path)?;
+        assert_eq!(
+            build_setting(&listener)?.to_bytes(),
+            format!("DOMA_ROOM_BUILDS={}", path.display()).as_bytes()
+        );
+        let unnamed = SocketAddr::from_abstract_name([])?;
+        assert!(build_setting(&UnixListener::bind_addr(&unnamed)?).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn child_filter_cannot_signal_the_launcher_or_change_groups() {
-        let prepared = calls(None).unwrap();
+        let prepared = calls(None, false).unwrap();
         std::thread::spawn(move || {
             assert!(prepared.install());
             // SAFETY: signal zero sends nothing. The group call uses
