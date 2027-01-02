@@ -50,7 +50,7 @@ impl Types {
             "user_namespace level",
             "mm_struct exe_file",
             "unix_sock path",
-            "socket sk",
+            "socket sk type",
             "sock __sk_common",
             "sock_common skc_cookie skc_family",
             "msghdr msg_controllen",

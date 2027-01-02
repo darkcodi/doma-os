@@ -39,6 +39,8 @@ struct Maps {
     inspect: Table,
     compositor: Table,
     channels: Table,
+    #[cfg(feature = "nested-proof")]
+    pairs: Table,
     #[cfg(feature = "push-proof")]
     sockfs: Table,
     rules: Table,
@@ -55,6 +57,8 @@ impl Maps {
             compositor: Table::hash(8, 8, 1)?,
             // Build listener, Wayland client, signed package, SSH agent.
             channels: Table::hash(8, 32, 1)?,
+            #[cfg(feature = "nested-proof")]
+            pairs: Table::hash(8, 8, 1024)?,
             #[cfg(feature = "push-proof")]
             sockfs: Table::hash(8, 8, 1)?,
             rules: Table::hash(8, 8, 4096)?,
@@ -310,8 +314,14 @@ impl Projects {
         let program = load::load("userns_create", &code, function)?;
         let link = load::attach(&program)?;
         load::pin(&link, &self.pins.join("userns_create"))?;
-        // Private packet pairs and the verified display only.
-        self.maps.channels.put(&group, &[0, cookie, 1, 0])
+        // Only the sealed image in this guest gets messages on its own
+        // packet pairs. The separate namespace worker keeps its old filter.
+        let pairs = if package.is_some() {
+            kernel::PRIVATE_MESSAGES as u64
+        } else {
+            1
+        };
+        self.maps.channels.put(&group, &[0, cookie, pairs, 0])
     }
 
     /// Each listener comes from its trusted creator. Never look one up by

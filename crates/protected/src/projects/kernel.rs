@@ -36,8 +36,16 @@ enum Channel {
     Create,
     Bind,
     Connect,
-    Control,
+    Send,
+    Receive,
+    #[cfg(feature = "nested-proof")]
+    Pair,
+    #[cfg(feature = "nested-proof")]
+    Free,
 }
+
+#[cfg(feature = "nested-proof")]
+pub(super) const PRIVATE_MESSAGES: i32 = 2;
 
 // The argument after the last one is the return from earlier BPF programs.
 // As in the guard, the verifier also checks the types of the arguments we follow.
@@ -55,8 +63,12 @@ const HOOKS: &[(&str, i16, Check)] = &[
     ("socket_create", 4, Channel(Channel::Create)),
     ("socket_bind", 3, Channel(Channel::Bind)),
     ("unix_stream_connect", 3, Channel(Channel::Connect)),
-    ("socket_sendmsg", 3, Channel(Channel::Control)),
-    ("socket_recvmsg", 4, Channel(Channel::Control)),
+    ("socket_sendmsg", 3, Channel(Channel::Send)),
+    ("socket_recvmsg", 4, Channel(Channel::Receive)),
+    #[cfg(feature = "nested-proof")]
+    ("socket_socketpair", 2, Channel(Channel::Pair)),
+    #[cfg(feature = "nested-proof")]
+    ("sk_free_security", 1, Channel(Channel::Free)),
     ("mmap_file", 4, Map),
     ("file_mprotect", 3, Protect),
     ("file_truncate", 1, ChangeFile),
@@ -127,6 +139,13 @@ pub(super) fn user_namespace(groups: &Table, permit: &Table) -> io::Result<Vec<u
 // -8 target inode, -16 group, -24 tid, -32 file, -40 timestamp, -48 inode of open.
 fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> {
     let mut c = Code::default();
+    #[cfg(feature = "nested-proof")]
+    if check == Channel(Channel::Free) {
+        c.load(1, 1, 0).store(10, -8, 1);
+        forget(&mut c, &m.pairs, -8);
+        c.end(0);
+        return c.bytes();
+    }
     let inode = t.field("dentry", "d_inode")?;
     let parent = t.field("dentry", "d_parent")?;
     let dentry = t.field("path", "dentry")?;
@@ -319,11 +338,50 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
 fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
     let common = t.field("sock", "__sk_common")?;
     let cookie = common + t.field("sock_common", "skc_cookie")?;
-    c.call(Call::CurrentCgroup)
-        .store(10, -16, 0)
-        .look_up(&m.channels, -16)
+    c.call(Call::CurrentCgroup).store(10, -16, 0);
+    #[cfg(feature = "nested-proof")]
+    if matches!(what, Channel::Send | Channel::Receive) {
+        // Check ownership even if an endpoint ever leaves the group.
+        // No sender can attach rights or claim credentials. SO_PASSCRED
+        // can supply the kernel's credentials alone on receipt.
+        c.load(1, 6, 0)
+            .load(1, 1, t.field("socket", "sk")?)
+            .store(10, -8, 1)
+            .look_up(&m.pairs, -8)
+            .jump_if(0, If::Equal, 0, "ordinary")
+            .load(1, 0, 0)
+            .load(2, 10, -16)
+            .jump_if_both(1, If::Not, 2, "deny");
+        if what == Channel::Send {
+            c.load(1, 6, 8)
+                .load(1, 1, t.field("msghdr", "msg_controllen")?)
+                .jump_if(1, If::Not, 0, "deny");
+        }
+        c.jump("allow").here("ordinary");
+    }
+    c.look_up(&m.channels, -16)
         .jump_if(0, If::Equal, 0, "allow");
     match what {
+        #[cfg(feature = "nested-proof")]
+        Channel::Free => unreachable!(),
+        #[cfg(feature = "nested-proof")]
+        Channel::Pair => {
+            c.load(1, 0, 16)
+                .jump_if(1, If::Not, PRIVATE_MESSAGES, "allow");
+            // Both endpoints must have been created together by this
+            // group. The inherited status channel never passes this hook.
+            for arg in [0, 8] {
+                c.load(1, 6, arg)
+                    .load_quarter(2, 1, t.field("socket", "type")?)
+                    .jump_if(2, If::Not, libc::SOCK_SEQPACKET, "deny")
+                    .load(1, 1, t.field("socket", "sk")?)
+                    .jump_if(1, If::Equal, 0, "deny")
+                    .load_quarter(2, 1, common + t.field("sock_common", "skc_family")?)
+                    .jump_if(2, If::Not, libc::AF_UNIX, "deny")
+                    .store(10, -8, 1);
+                update(c, &m.pairs, -8, -16);
+            }
+        }
         Channel::Create => {
             c.load(1, 6, 0)
                 .jump_if(1, If::Not, libc::AF_UNIX, "allow")
@@ -334,8 +392,10 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
                 .load(1, 6, 16)
                 .jump_if(1, If::Not, 0, "deny")
                 .load(1, 0, 16)
-                .jump_if(1, If::Equal, 1, "allow")
-                .jump("deny")
+                .jump_if(1, If::Equal, 1, "allow");
+            #[cfg(feature = "nested-proof")]
+            c.jump_if(1, If::Equal, PRIVATE_MESSAGES, "allow");
+            c.jump("deny")
                 .here("stream")
                 .load(1, 0, 0)
                 .jump_if(1, If::Not, 0, "allow")
@@ -349,7 +409,7 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
                 .load_quarter(1, 1, common + t.field("sock_common", "skc_family")?)
                 .jump_if(1, If::Equal, libc::AF_UNIX, "deny");
         }
-        Channel::Connect | Channel::Control => {
+        Channel::Connect | Channel::Send | Channel::Receive => {
             if what == Channel::Connect {
                 c.load(1, 6, 8)
                     .load(1, 1, cookie)
@@ -365,9 +425,31 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
             } else {
                 // Reusing WAYLAND_SOCKET's descriptor number must never
                 // enable SCM_RIGHTS on the status, build or SSH connection.
+                #[cfg(feature = "nested-proof")]
+                {
+                    // sendto, recvfrom, read and write still exchange ordinary
+                    // bytes. Outside the pair, even a control-free sendmsg
+                    // or recvmsg from this guest needs the Wayland cookie.
+                    let syscall = if what == Channel::Send {
+                        libc::SYS_sendmsg
+                    } else {
+                        libc::SYS_recvmsg
+                    };
+                    c.load(1, 0, 16)
+                        .jump_if(1, If::Not, PRIVATE_MESSAGES, "length")
+                        .copy(7, 0)
+                        .call(Call::ThisTask)
+                        .copy(1, 0)
+                        .call(Call::TaskRegisters)
+                        .load_half(1, 0, t.field("pt_regs", "orig_ax")?)
+                        .copy(0, 7)
+                        .jump_if(1, If::Equal, syscall as i32, "wayland")
+                        .here("length");
+                }
                 c.load(1, 6, 8)
                     .load(1, 1, t.field("msghdr", "msg_controllen")?)
                     .jump_if(1, If::Equal, 0, "allow")
+                    .here("wayland")
                     .load(1, 6, 0)
                     .load(1, 1, t.field("socket", "sk")?)
                     .jump_if(1, If::Equal, 0, "deny");

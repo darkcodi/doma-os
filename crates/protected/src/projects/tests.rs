@@ -95,6 +95,10 @@ fn all_project_checks_assemble_and_guard_both_rename_paths() {
                 "inode_free_security" => assert_eq!(uses(&maps.rules), 1),
                 "inode_getattr" | "task_getpgid" => assert_eq!(uses(&maps.inspect), 1),
                 "cred_free" => assert_eq!(uses(&maps.compositor), 1),
+                #[cfg(feature = "nested-proof")]
+                "sk_free_security" => assert_eq!(uses(&maps.pairs), 1),
+                #[cfg(feature = "nested-proof")]
+                "socket_socketpair" => assert_eq!(uses(&maps.pairs), 2),
                 "socket_create"
                 | "socket_bind"
                 | "unix_stream_connect"
@@ -131,6 +135,8 @@ fn example_maps() -> Maps {
         inspect: Table::example(),
         compositor: Table::example(),
         channels: Table::example(),
+        #[cfg(feature = "nested-proof")]
+        pairs: Table::example(),
         #[cfg(feature = "push-proof")]
         sockfs: Table::example(),
         rules: Table::example(),
@@ -227,6 +233,8 @@ impl Machine {
                         }
                         14 => (55 << 32) | 27,
                         80 => 123,
+                        #[cfg(feature = "nested-proof")]
+                        158 | 175 => 0x9000, // This task and its current pt_regs.
                         113 => {
                             assert_eq!(r[2], 4);
                             self.words.insert(r[1], self.read(r[3]) & 0xffff_ffff);
@@ -257,6 +265,63 @@ impl Machine {
             }
         }
     }
+}
+
+#[cfg(feature = "nested-proof")]
+#[test]
+fn only_live_private_pairs_of_the_signed_guest_exchange_messages() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
+    let mut m = Machine::default();
+    let (a, b, left, right, msg, status, inherited) =
+        (0x1000, 0x1100, 0x1200, 0x1300, 0x1400, 0x1500, 0x1600);
+    for (socket, sk) in [(a, left), (b, right), (status, inherited)] {
+        m.words.extend([
+            (socket, sk),
+            (socket + 8, libc::SOCK_SEQPACKET as u64),
+            (sk + 8, libc::AF_UNIX as u64),
+        ]);
+    }
+    let channels = maps.channels.number() as u64;
+    let pairs = maps.pairs.number() as u64;
+    m.put(channels, 123, &[0, 42, 1, 0]); // ordinary signed image
+    assert!(run(&mut m, "socket_socketpair", &[a, b]));
+    assert!(!m.entries.contains_key(&(pairs, left)));
+    m.put(channels, 123, &[0, 42, kernel::PRIVATE_MESSAGES as u64, 0]);
+    assert!(!run(&mut m, "socket_socketpair", &[a, b, 1]));
+    for (at, bad) in [(a + 8, libc::SOCK_STREAM), (left + 8, libc::AF_INET)] {
+        let previous = m.words.insert(at, bad as u64).unwrap();
+        assert!(!run(&mut m, "socket_socketpair", &[a, b]));
+        m.words.insert(at, previous);
+    }
+    assert!(run(&mut m, "socket_socketpair", &[a, b]));
+    for (hook, syscall) in [
+        ("socket_sendmsg", libc::SYS_sendmsg),
+        ("socket_recvmsg", libc::SYS_recvmsg),
+    ] {
+        m.words
+            .extend([(0x9000, syscall as u64), (msg, 0), (inherited, 0)]);
+        assert!(run(&mut m, hook, &[a, msg]));
+        assert!(run(&mut m, hook, &[b, msg]));
+        assert!(!run(&mut m, hook, &[status, msg]));
+        // No explicit rights or forged credentials. The kernel may put
+        // credentials in the receiving buffer.
+        m.words.insert(msg, 32);
+        assert_eq!(run(&mut m, hook, &[a, msg]), syscall == libc::SYS_recvmsg);
+        assert!(!run(&mut m, hook, &[status, msg]));
+        m.words.insert(inherited, 42);
+        assert!(run(&mut m, hook, &[status, msg]));
+    }
+    m.words.insert(msg, 0);
+    m.put(pairs, left, &[124]);
+    assert!(!run(&mut m, "socket_recvmsg", &[a, msg]));
+    assert!(run(&mut m, "sk_free_security", &[right]));
+    assert!(!run(&mut m, "socket_recvmsg", &[b, msg]));
+    m.words.insert(0x9000, libc::SYS_recvfrom as u64);
+    assert!(run(&mut m, "socket_recvmsg", &[b, msg]));
 }
 
 #[cfg(feature = "nested-proof")]
