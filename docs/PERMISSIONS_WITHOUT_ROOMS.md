@@ -8,9 +8,21 @@ Keep the first-start window, Properties and Control Panel. Reuse [the rules](../
 
 ## Prove these three things first
 
-**All three checks are open.** The Rust prototypes and a combined check are
-available. The privileged checks have not run. Rooms stay in place. No file,
-build feature or successful unit test selects a different launch path.
+**All three checks passed in separate guests on Linux 6.18.71.** The
+combined check also passed. These are tests of the kernel mechanisms.
+The [desktop and migration work](#before-removing-rooms) remains open.
+Rooms stay in place. No file or build feature selects another launch path.
+
+These runs on 2 January 2027 took turns. Times include starting the Nix
+development shell, booting the guest and shutting it down. The programs
+were built beforehand.
+
+| Guest check | Result | Elapsed |
+| --- | --- | ---: |
+| Electron identity and surviving tools | Passed | 5.611 s |
+| Real project files and unexpected opens | Passed | 4.432 s |
+| Two-way callback, shared DNS and revocation | Passed | 7.404 s |
+| Combined check with the original fixed worker | Passed | 4.424 s |
 
 ### 1. [Identify the caller before it runs](PROOF_IDENTITY.md)
 
@@ -18,17 +30,32 @@ Replace [grouping after launch](../services/session-manager/src/groups.rs) with 
 
 **Pass when** two Electron apps with opposite permissions stay distinct on first access, through a child that outlives its parent and through a shared service.
 
+The launcher rejected a wrong digest. It then started the same Electron
+runtime with Signal’s archive and Electron’s default app. The probes got
+opposite microphone answers before either app’s own code ran. Each approved
+tool got the same answer as its parent after that parent exited. No desktop,
+browser or microphone was needed.
+
 ### 2. [Control real files without FUSE](PROOF_FILES.md)
 
 Grant read or change access before the system picker returns a project path. Extend [the guard's BPF LSM checks](../crates/protected/src/) to enforce decisions. Try `fanotify` with `FAN_OPEN_PERM` for unexpected opens. It cannot mediate every change and can release pending opens if the listener dies. Require independent enforcement. Listing a parent may reveal sibling names. A refused listing must return an error, never an empty folder.
 
 **Pass when** an approved open resumes without retry, edits and atomic saves work, and links, creation, rename, deletion, timeouts and listener failure never grant unauthorized access.
 
+The guest exercised these operations on ordinary files with BPF LSM and
+fanotify. A denied listing returned an access error. Closing the listener
+denied the pending read and the next one.
+
 ### 3. [Keep network decisions separate](PROOF_NET.md)
 
 Reuse [the address rules](../crates/room-net/src/right.rs). Identify the caller before `nsncd` and ask before DNS leaves the computer. Track names and addresses per app. Test cgroup BPF and nftables with NFQUEUE for TCP and UDP over IPv4 and IPv6. Check direct IPs, home devices and local services. Shared IPs and encrypted DNS limit attribution. Show the IP when unsure. Deny timed-out requests without saving an answer.
 
 **Pass when** allowing one app leaves another blocked on the same address, even with cached DNS. Revocation ends active connections.
+
+Two groups under one user exchanged an approved loopback callback. Only
+one could reach the test site, including after the DNS cache was warm.
+Revocation ended all four connections, TCP and UDP over IPv4 and IPv6.
+The resolver and the internet were private test fixtures.
 
 ## Check one launch from start to revocation
 
@@ -47,19 +74,52 @@ tests/queue.sh cargo test -p doma-room --features managed-proof --example manage
   tests::chosen_is_live_only_for_its_app_and_revoking_stops_lookup \
   tests::losing_the_service_stops_even_a_previous_yes \
   tests::refuses_unrelated_legacy_empty_or_cancelled_answers
+```
+
+In the guest the launcher stood in for the picker and started the run
+directly in the service. A worker without privileges failed to open a file
+before selection, edited it afterwards, stayed locked out of another
+project and resolved a test name through NFQUEUE. The permission change
+ended the worker. The kernel reported an empty group before the file
+rules were removed.
+
+## Running one check in a guest
+
+Follow [the rules for VM tests](../AGENTS.md#rules-of-the-owner).
+Each command starting a guest needs permission and runs alone. Never run
+the privileged examples on the desktop. On Doma or NixOS with KVM, the
+[runner](../crates/small-vm/src/proof.rs) boots the running kernel with a
+read-only store, a temporary root and no network adapter. Each invocation
+runs one check, turns off the guest and fails if it misses its deadline.
+
+Check `command -v cargo` and `doma-build-server status` first. Build the
+runner and just the examples you need. Check `doma-build-server history`.
+
+```sh
+tests/queue.sh cargo build -p doma-small-vm
+tests/queue.sh cargo build -p doma-launch-proof --examples
+tests/queue.sh cargo build -p doma-protected --features projects --example project_files
+tests/queue.sh cargo build -p doma-room-net --features network-proof --example shared_net
 tests/queue.sh cargo build -p doma-room --features managed-proof --example managed
 ```
 
-**Pending privileged check.** Only on an authorized disposable machine
-with the facilities in the three checks above, run the built
-`managed --isolated` as root with a trusted `nft` and `dbus-daemon` in
-`PATH`. It uses a private network, a temporary home and a fixed Rust
-worker without privileges. The launcher stands in for the picker and
-starts the run directly in the service. The worker must fail to open a
-file before selection, edit it afterwards, remain locked out of another
-project and resolve a test name through NFQUEUE. Success requires the
-permission change to end the worker and the kernel to report an empty
-group before the file rules are removed.
+Set `electron` to the installed Electron ELF, `signal` to Signal's
+`app.asar` and `default_app` to Electron's `resources/default_app.asar`.
+These must be distinct installed files in the Nix store. The runner takes
+their expected digests on the host. Set `nft` to the trusted executable
+from nftables. The combined check also needs `dbus-daemon` in the system.
+
+```sh
+doma_permission_guest() {
+  debug=${CARGO_TARGET_DIR:-target}/debug
+  tests/queue.sh nix develop --command "$debug/doma-small-vm" proof "$debug/examples" "$@"
+}
+
+doma_permission_guest identity "$electron" "$signal" "$default_app"
+doma_permission_guest files
+doma_permission_guest network "$nft"
+doma_permission_guest managed "$nft"
+```
 
 ## Before removing rooms
 
