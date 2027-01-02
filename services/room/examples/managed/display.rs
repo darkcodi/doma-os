@@ -31,15 +31,15 @@ use wayland_client::Connection;
 const WAYLAND: &str = "wayland-direct";
 const DESKTOP: &str = "doma/desktop.sock";
 
-fn ordinary(program: &Path, runtime: &Path) -> Command {
+fn ordinary(program: &Path, runtime: &Path, owner: u32) -> Command {
     let mut command = Command::new(program);
     command
         .env_clear()
         .current_dir(runtime)
         .env("XDG_RUNTIME_DIR", runtime)
         .env("HOME", runtime)
-        .uid(OWNER)
-        .gid(OWNER)
+        .uid(owner)
+        .gid(owner)
         .stdin(Stdio::null())
         .kill_on_drop(true);
     command
@@ -50,14 +50,14 @@ pub async fn start(runtime: &Path, group: &Group, live: Live) -> Result<(Child, 
     ensure!(program.starts_with("/nix/store"));
     doma_launch_proof::protected(&program)?;
     fs::DirBuilder::new().mode(0o700).create(runtime)?;
-    chown(runtime, Some(OWNER), Some(OWNER))?;
+    chown(runtime, Some(group.owner()), Some(group.owner()))?;
 
     // Standalone headless mode binds its own direct and desktop sockets
     // when given a screen listener. Leave that listener unreachable.
     let screen = UnixListener::bind(runtime.join("screen"))?;
     fs::remove_file(runtime.join("screen"))?;
     let (mut ready, tells) = tokio::net::UnixStream::pair()?;
-    let mut command = ordinary(&program, runtime);
+    let mut command = ordinary(&program, runtime, group.owner());
     command
         .args([
             "--backend",
@@ -101,8 +101,8 @@ pub async fn start(runtime: &Path, group: &Group, live: Live) -> Result<(Child, 
     Ok((child, live))
 }
 
-pub async fn source(runtime: &Path) -> Result<Child> {
-    let mut child = ordinary(&std::env::current_exe()?, runtime)
+pub async fn source(runtime: &Path, owner: u32) -> Result<Child> {
+    let mut child = ordinary(&std::env::current_exe()?, runtime, owner)
         .arg("--copy")
         .stdout(Stdio::piped())
         .spawn()?;
@@ -110,8 +110,8 @@ pub async fn source(runtime: &Path) -> Result<Child> {
     Ok(child)
 }
 
-pub async fn paste(runtime: &Path) -> Result<()> {
-    let status = ordinary(&std::env::current_exe()?, runtime)
+pub async fn paste(runtime: &Path, owner: u32) -> Result<()> {
+    let status = ordinary(&std::env::current_exe()?, runtime, owner)
         .arg("--paste")
         .status()
         .await?;
@@ -120,8 +120,12 @@ pub async fn paste(runtime: &Path) -> Result<()> {
 }
 
 pub fn other(copy: bool) -> Result<()> {
-    ensure!(rustix::process::geteuid().as_raw() == OWNER);
-    ensure!(rustix::process::getegid().as_raw() == OWNER);
+    let uid = rustix::process::geteuid().as_raw();
+    #[cfg(feature = "nested-proof")]
+    ensure!(uid == OWNER || uid == super::nested::OWNER);
+    #[cfg(not(feature = "nested-proof"))]
+    ensure!(uid == OWNER);
+    ensure!(rustix::process::getegid().as_raw() == uid);
     ensure!(rustix::process::getgroups()?.is_empty());
     let connection = Connection::from_socket(UnixStream::connect(WAYLAND)?)?;
     let mut window = Window::open(connection, false)?;

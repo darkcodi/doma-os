@@ -1,12 +1,13 @@
 //! A verified fixture, never a downloaded app. The launcher is a subreaper
 //! so it can wait on the surviving child's own pidfd after revocation.
 use super::{
-    End, Fixture, Level,
+    End, Fixture, Level, display,
     kernel::{QUEUE, expect},
+    window::Window,
 };
 use anyhow::{Context, Result, ensure};
 use doma_launch_proof::{RECORDS, group::Group, launch::Verified, picker, registered};
-use doma_permissions::{Address, Change};
+use doma_permissions::{Address, Change, Kind};
 use doma_room::managed::Broker;
 use doma_room_net::shared::Queue;
 use rustix::{
@@ -26,6 +27,8 @@ use std::{
     path::Path,
 };
 use tokio::io::unix::AsyncFd;
+use wayland_client::Connection;
+mod channel;
 
 // Distinct from Linux's unmapped IDs and the other fixtures.
 pub const OWNER: u32 = 65533;
@@ -110,6 +113,9 @@ pub async fn prove() -> Result<()> {
     let group = Group::create(SLOT, &start.app, OWNER)?;
     let who = group.identity().clone();
     let live = fixture.live(&who, start).await?;
+    let runtime = root.path().join("display");
+    let (mut compositor, live) = display::start(&runtime, &group, live).await?;
+    let mut source = display::source(&runtime, OWNER).await?;
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
     let broker = Broker::install(group, portal, home.clone())?;
     let mut survivor = None;
@@ -143,7 +149,27 @@ pub async fn prove() -> Result<()> {
         line.send(b"p").await?;
         expect(&line, b'f')
             .await
-            .context("Check inherited restrictions")?;
+            .context("Check recursion, inherited restrictions, keymap and denied paste")?;
+        inspect(pin.get_ref(), broker.group())?;
+        fixture.service.change(
+            &app,
+            &[Change::Level {
+                kind: Kind::Clipboard,
+                level: Level::Yes,
+            }],
+        )?;
+        live.answers()
+            .wait_for(|(app, _)| app.level(Kind::Clipboard) == Level::Yes)
+            .await?;
+        line.send(b"a").await?;
+        expect(&line, b'o')
+            .await
+            .context("Paste and copy from the surviving child")?;
+        ensure!(source.wait().await?.success());
+        display::paste(&runtime, OWNER).await?;
+        expect(&line, b'd')
+            .await
+            .context("Restrict transfers on the reused display FD")?;
         fixture.choose(&run).await?;
         let project = home.join("work");
         tokio::task::spawn_blocking(move || {
@@ -174,9 +200,10 @@ pub async fn prove() -> Result<()> {
         killed = status.and_then(|s| s.terminating_signal()) == Some(libc::SIGKILL);
     }
     broker.finish()?;
+    compositor.kill().await?;
     ensure!(result? == End::Revoked && held.is_some() && killed);
     println!(
-        "Surviving nested child passed identity, empty ID maps, namespace, syscall, file, service, DNS and group revocation checks."
+        "Surviving nested child passed identity, empty maps, one-use user namespace, syscall, file, service, DNS, Wayland keymap, denied and allowed paste, copy, packet pair, descriptor reuse and group revocation checks."
     );
     Ok(())
 }
@@ -190,31 +217,40 @@ pub fn worker() -> Result<()> {
             Ok(())
         };
         let launcher = rustix::process::getppid().context("missing launcher")?;
+        let display = std::env::var("WAYLAND_SOCKET")?.parse()?;
+        let connection = Connection::connect_to_env()?;
+        // The opener must be alive when the compositor checks the peer.
+        connection.roundtrip()?;
         send(&line, b"r", SendFlags::empty())?;
         wait(b'g')?;
-        // SAFETY: single-threaded fixture, separate address space and FD
-        // table. The parent exits and only the child continues the check.
-        let pid = unsafe {
-            libc::syscall(
-                libc::SYS_clone,
-                libc::CLONE_NEWUSER | libc::SIGCHLD,
-                0,
-                0,
-                0,
-                0,
-            )
-        };
+        let pid = clone_user();
         if pid < 0 {
             return Err(io::Error::last_os_error().into());
         }
         if pid > 0 {
+            // A second request from the original, mapped namespace has
+            // no kernel mapping error to hide a missing one-use policy.
+            ensure!(refused_clone()? == libc::EACCES);
             return Ok(());
         }
         send(&line, b"c", SendFlags::empty())?;
         wait(b'p')?;
         ensure!(rustix::process::getppid() == Some(launcher));
+        // An unmapped user may already fail before the LSM hook.
+        ensure!(matches!(refused_clone()?, libc::EPERM | libc::EACCES));
         restrictions(launcher.as_raw_nonzero().get())?;
+        let mut window = Window::open(connection, true)?;
+        window.paste(false)?;
         send(&line, b"f", SendFlags::empty())?;
+        wait(b'a')?;
+        window.paste(true)?;
+        window.copy(|| {
+            send(&line, b"o", SendFlags::empty())
+                .map(|_| ())
+                .map_err(Into::into)
+        })?;
+        channel::check(window, display)?;
+        send(&line, b"d", SendFlags::empty())?;
         wait(b'e')?;
         ensure!(fs::read("work/note")? == b"original");
         fs::write("work/note", b"edited")?;
@@ -237,6 +273,32 @@ pub fn worker() -> Result<()> {
         );
     }
     result
+}
+
+fn clone_user() -> libc::c_long {
+    // SAFETY: single-threaded fixture. No shared memory or FD table.
+    unsafe {
+        libc::syscall(
+            libc::SYS_clone,
+            libc::CLONE_NEWUSER | libc::SIGCHLD,
+            0,
+            0,
+            0,
+            0,
+        )
+    }
+}
+
+fn refused_clone() -> Result<i32> {
+    let child = clone_user();
+    if child == 0 {
+        // SAFETY: an unexpected child must not use the inherited channel.
+        unsafe { libc::_exit(1) }
+    }
+    ensure!(child == -1, "user namespace grant could be reused");
+    io::Error::last_os_error()
+        .raw_os_error()
+        .context("No clone error")
 }
 
 fn restrictions(launcher: i32) -> Result<()> {

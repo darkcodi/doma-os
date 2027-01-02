@@ -147,7 +147,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     } else {
         (live, None)
     };
-    let mut source = display::source(&runtime).await?;
+    let mut source = display::source(&runtime, OWNER).await?;
     // This process is also the fixture's trusted picker. Pin it before
     // starting the worker. No PID from the wire is ever trusted.
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
@@ -204,7 +204,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         line.send(b"p").await?;
         expect(&line, b'c').await?;
         ensure!(source.wait().await?.success());
-        display::paste(&runtime).await?;
+        display::paste(&runtime, OWNER).await?;
         fixture.choose(&run).await?;
         let project = home.join("work");
         tokio::task::spawn_blocking(move || {

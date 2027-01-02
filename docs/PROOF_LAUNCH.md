@@ -256,16 +256,17 @@ On 2 January 2027 the combined guest with `nested-proof` passed on
 Linux 6.18.71 in 24.268 seconds, including the queue, shell, boot and
 shutdown. It also ran the two project checks and both paired returns.
 
-Only the [verified guest worker](../services/room/examples/managed/nested.rs)
-gets the base syscall filter with the thread flags and one extra value,
+The [verified guest worker](../services/room/examples/managed/nested.rs)
+gets the signed syscall filter with the thread flags and one extra value,
 `CLONE_NEWUSER | SIGCHLD`. The filter compares all 64 bits. The launcher
 checks its own executable at `/opt/proof/managed` against the host's
 digest. Neither a normal image nor a downloaded package selects this
-worker. The worker has no display, build or SSH channel.
+worker. It has no build or SSH channel.
 
 The original process exited. The launcher reaped it, opened a pidfd for
 the remaining member of its protected group and checked the app and owner
-twice. Both ID maps were empty. The child saw unmapped IDs. The launcher
+before and after selection. Both ID maps were empty. The child saw
+unmapped IDs. The launcher
 still saw user and group 65533, no supplementary groups and the original
 mount, network, PID and cgroup namespaces. Only the user namespace had
 changed. The child had effective capabilities there, an active syscall
@@ -281,15 +282,36 @@ got the expected address for `site.example` and NXDOMAIN for the refused
 `deny.example`. Taking back network access killed the surviving child
 with `SIGKILL`. Cleanup required an empty group.
 
-**The signed app still cannot make this call.** The inherited filter
-would let the child repeat the same request. This check did not prevent
-recursive creation or test an inherited Wayland connection, clipboard
-descriptors, signed package channels or Chromium itself.
+The extended guest passed in 25.345 seconds. Before admitting the worker,
+the launcher pinned a [BPF hook](../crates/protected/src/projects/kernel.rs)
+on `userns_create`. It atomically deletes one grant for this exact group.
+The parent repeated the same call and got `EACCES`. The child also failed
+to repeat it. Its empty ID maps could independently prevent creation.
+
+The compositor authenticated the live parent on the pinned display.
+After it exited, the child opened a window on the inherited connection,
+read the sealed keymap and received no clipboard bytes until the answer
+changed to **Yes**. It then pasted and copied back to an ordinary client.
+The launcher checked the child's live pidfd again before the new answer.
+The compositor did not authenticate a new connection from the child.
+
+In the first attempt the file hook denied ordinary socket I/O. The
+[packet check](../services/room/examples/managed/nested/channel.rs) now
+requires `EACCES` from both `read` and `write` and exchanges a byte with
+`send` and `recv`. Seccomp denied control messages on the private packet
+pair and the status socket. After closing the window and reusing its
+descriptor number for the packet socket, BPF blocked both directions of
+descriptor transfer. No signed package was launched in this check.
 
 Build the managed example with this feature for the same
 [authorized combined check](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 
 ```sh
+tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --exact \
+  projects::tests::one_user_namespace_per_verified_group_preserves_prior_refusals \
+  projects::tests::only_the_pinned_build_listener_and_wayland_control_socket \
+  projects::tests::only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive \
+  projects::tests::actual_programs_refuse_crossing_boundaries_and_unanswered_opens
 tests/queue.sh cargo test -p doma-launch-proof --features nested-proof,push-proof --lib -- --exact \
   launch::tests::the_nested_fixture_refuses_other_clone_flags_and_ordinary_images \
   launch::tests::signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups \

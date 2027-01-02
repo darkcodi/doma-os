@@ -14,6 +14,7 @@ workspace = true
 # A separate, opt-in kernel proof. No change to the guard on an installed system.
 projects = ["dep:doma-permissions", "dep:tokio", "rustix/pipe"]
 push-proof = ["projects"]
+nested-proof = ["projects"]
 
 [dependencies]
 doma-permissions = { workspace = true, optional = true }

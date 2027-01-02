@@ -219,8 +219,11 @@ impl Machine {
                             0
                         }
                         3 => {
-                            self.entries.remove(&(r[1], key));
-                            0
+                            if self.entries.remove(&(r[1], key)).is_some() {
+                                0
+                            } else {
+                                (-libc::ENOENT) as u64
+                            }
                         }
                         14 => (55 << 32) | 27,
                         80 => 123,
@@ -254,6 +257,21 @@ impl Machine {
             }
         }
     }
+}
+
+#[cfg(feature = "nested-proof")]
+#[test]
+fn one_user_namespace_per_verified_group_preserves_prior_refusals() {
+    let maps = example_maps();
+    let permit = Table::example();
+    let code = kernel::user_namespace(&maps.groups, &permit).unwrap();
+    let mut m = Machine::default();
+    m.put(permit.number() as u64, 123, &[1]);
+    assert!(m.run(&maps, &code, &[0, 0]));
+    m.put(maps.groups.number() as u64, 123, &[1]);
+    assert!(!m.run(&maps, &code, &[0, 1]));
+    assert!(m.run(&maps, &code, &[0, 0]));
+    assert!(!m.run(&maps, &code, &[0, 0]));
 }
 
 #[test]

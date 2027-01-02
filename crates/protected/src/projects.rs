@@ -282,6 +282,30 @@ impl Projects {
         self.channels(group, Some(listener), None, wayland, None)
     }
 
+    /// Only for the disposable nested worker. The pinned link owns its
+    /// private grant map. There is no descriptor left to refill it and a
+    /// second attachment cannot replace an existing pin.
+    #[cfg(feature = "nested-proof")]
+    pub fn nested_guest(&mut self, group: u64, wayland: BorrowedFd<'_>) -> io::Result<()> {
+        if group != self.group
+            || self.maps.groups.get::<_, 1>(&group)? == [0]
+            || !matches!(self.maps.channels.get::<_, 4>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
+        {
+            return Err(denied());
+        }
+        let cookie = stream(wayland, false)?;
+        let types = Types::read(Path::new("/sys/kernel/btf/vmlinux"))?;
+        let function = types.function("bpf_lsm_userns_create")?;
+        let permit = Table::hash(8, 8, 1)?;
+        permit.put(&group, &[1])?;
+        let code = kernel::user_namespace(&self.maps.groups, &permit)?;
+        let program = load::load("userns_create", &code, function)?;
+        let link = load::attach(&program)?;
+        load::pin(&link, &self.pins.join("userns_create"))?;
+        // Private packet pairs and the verified display only.
+        self.maps.channels.put(&group, &[0, cookie, 1, 0])
+    }
+
     /// Each listener comes from its trusted creator. Never look one up by
     /// name. Even a signed package without listeners needs the checks on
     /// control messages, since it can make connected packet pairs.

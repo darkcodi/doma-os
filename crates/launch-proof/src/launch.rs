@@ -299,14 +299,14 @@ fn base_calls() -> Vec<doma_limits::Call> {
     calls
 }
 
-fn child_calls(
+fn child_rules(
     wayland: Option<i32>,
     streams: Streams,
     signed: bool,
     cargo: bool,
     push: bool,
     callback: Option<i32>,
-) -> io::Result<ChildCalls> {
+) -> io::Result<Vec<doma_limits::Call>> {
     let mut calls = base_calls();
     if let Some(fd) = callback {
         if fd < 3 || wayland.is_some() || signed || streams.build || streams.ssh {
@@ -402,6 +402,18 @@ fn child_calls(
             With(libc::SYS_recvmsg, 0, fd as u32),
         ]);
     }
+    Ok(calls)
+}
+
+fn child_calls(
+    wayland: Option<i32>,
+    streams: Streams,
+    signed: bool,
+    cargo: bool,
+    push: bool,
+    callback: Option<i32>,
+) -> io::Result<ChildCalls> {
+    let mut calls = child_rules(wayland, streams, signed, cargo, push, callback)?;
     if signed {
         ChildCalls::threads_only(&calls)
     } else if push {
@@ -571,6 +583,15 @@ pub fn start(
             if push {
                 projects.guest_ssh_files()?;
             }
+        } else {
+            #[cfg(feature = "nested-proof")]
+            if image.nested {
+                let socket = setup.as_ref().ok_or_else(refused)?.socket.as_fd();
+                channels
+                    .projects
+                    .ok_or_else(refused)?
+                    .nested_guest(group.identity().group, socket)?;
+            }
         }
         (build, ssh)
     };
@@ -632,7 +653,7 @@ pub fn start(
     #[cfg(feature = "nested-proof")]
     let calls = if image.nested {
         if signed
-            || wayland.is_some()
+            || wayland.is_none()
             || build.is_some()
             || ssh.is_some()
             || slot.is_some()
@@ -642,7 +663,18 @@ pub fn start(
         {
             return Err(refused());
         }
-        ChildCalls::nested_guest(&base_calls())?
+        let rules = child_rules(
+            wayland,
+            Streams {
+                build: false,
+                ssh: false,
+            },
+            true,
+            false,
+            false,
+            None,
+        )?;
+        ChildCalls::nested_guest(&rules)?
     } else {
         normal_calls()?
     };

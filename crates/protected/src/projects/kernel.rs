@@ -103,6 +103,26 @@ fn forget(c: &mut Code, map: &Table, key: i32) {
     c.table(1, map).copy(2, 10).plus(2, key).call(Call::Remove);
 }
 
+/// userns_create(cred, previous_result). An atomic deletion lets at most
+/// one caller succeed, even if two threads reach the hook together.
+#[cfg(feature = "nested-proof")]
+pub(super) fn user_namespace(groups: &Table, permit: &Table) -> io::Result<Vec<u8>> {
+    let mut c = Code::default();
+    c.load(2, 1, 8)
+        .jump_if(2, If::Not, 0, "deny")
+        .call(Call::CurrentCgroup)
+        .store(10, -8, 0)
+        .look_up(groups, -8)
+        .jump_if(0, If::Equal, 0, "allow");
+    forget(&mut c, permit, -8);
+    c.jump_if(0, If::Not, 0, "deny")
+        .here("allow")
+        .end(0)
+        .here("deny")
+        .end(-libc::EACCES);
+    c.bytes()
+}
+
 // R6 holds the context, R7 the current dentry, R8 the required bit. Stack:
 // -8 target inode, -16 group, -24 tid, -32 file, -40 timestamp, -48 inode of open.
 fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> {
