@@ -8,9 +8,9 @@ pub const WEB: &str = "x-scheme-handler/https";
 /// The same for whatever writes mail.
 pub const MAIL: &str = "x-scheme-handler/mailto";
 
-/// Which app opens what, in the order in which it counts. Doma writes the first one, from `[open-with]` of the profile and from what it
-/// remembers (`takeover.rs` in the session manager), and other
-/// programs and people write the second. Every folder for settings can have both.
+/// Which app opens what, in the order in which it counts. Doma writes the first one, from `[open-with]` of the profile and from
+/// what it remembers (`takeover.rs` in the session manager). Other programs and people write the second. Every folder for
+/// settings can have both.
 pub const LISTS: [&str; 2] = ["doma-mimeapps.list", "mimeapps.list"];
 
 /// The file extension comes off once. The ID itself can end in `.desktop`, as in `org.telegram.desktop`.
