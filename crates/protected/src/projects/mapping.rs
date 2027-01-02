@@ -1,10 +1,12 @@
-//! Only the synthetic worker can ask for the second half of its namespace
-//! probe. The app writes its own maps without a privileged helper.
+//! The disposable guest's namespace probe writes its own maps without a
+//! privileged helper. Both the signed and synthetic probes must drop all
+//! capabilities before the kernel can admit the last step.
 use super::*;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::os::unix::fs::MetadataExt;
 
 pub(super) const MAP: i32 = 128;
+pub(super) const PROC: i32 = 256;
 const FILES: [&str; 3] = ["setgroups", "uid_map", "gid_map"];
 
 pub struct MapProbe<'a> {
@@ -31,8 +33,8 @@ fn pid(member: BorrowedFd<'_>) -> io::Result<u32> {
 }
 
 impl Projects {
-    /// The trusted launcher checks the child's live registration and reaps
-    /// the parent first. No process ID or path comes from the application.
+    /// The trusted launcher checks the child's live registration.
+    /// No process ID or path comes from the application.
     pub fn guest_maps<'a>(
         &mut self,
         member: BorrowedFd<'a>,
@@ -70,6 +72,19 @@ impl Projects {
                 .rules
                 .put(inode, &[(u64::from(task) << 32) | MAP as u64])?;
         }
+        // Chromium counts the links on self/task with fstatat relative to
+        // this directory. The kernel still refuses getdents and all reads.
+        if self.maps.channels.get::<_, 5>(&self.group)?[2] == kernel::PRIVATE_MESSAGES as u64 {
+            let fd = hold(Path::new("/proc"))?;
+            if fstatfs(&fd)?.f_type as u64 != libc::PROC_SUPER_MAGIC as u64 {
+                return Err(denied());
+            }
+            let inode = self.maps.inode(fd.as_fd())?;
+            probe.held.push((inode, fd));
+            probe
+                .rules
+                .put(&inode, &[(u64::from(task) << 32) | PROC as u64])?;
+        }
         probe.check_task()?;
         Ok(probe)
     }
@@ -89,7 +104,7 @@ impl MapProbe<'_> {
     /// Even an open map descriptor must lose its grant before the task
     /// can create its next namespace. Never replenish the clone grant.
     pub fn after_drop(&mut self) -> io::Result<()> {
-        if self.held.len() != FILES.len() {
+        if self.held.len() < FILES.len() {
             return Err(denied());
         }
         for (inode, _) in &self.held {

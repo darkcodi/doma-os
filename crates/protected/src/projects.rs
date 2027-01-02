@@ -318,12 +318,9 @@ impl Projects {
         let function = types.function("bpf_lsm_userns_create")?;
         let permit = Table::hash(8, 8, 1)?;
         permit.put(&group, &[1])?;
-        // Only the synthetic worker can receive a second, task-bound
-        // grant. Never refill the original clone token.
-        let next = package
-            .is_none()
-            .then(|| Table::hash(8, 8, 1))
-            .transpose()?;
+        // The second grant remains empty until the broker sees both maps
+        // and the capability drop. Never refill the original clone token.
+        let next = Some(Table::hash(8, 8, 1)?);
         let code = kernel::user_namespace(&self.maps.groups, &permit, next.as_ref(), &types)?;
         let program = load::load("userns_create", &code, function)?;
         let link = load::attach(&program)?;
@@ -332,6 +329,13 @@ impl Projects {
         // Only the sealed image in this guest gets messages on its own
         // packet pairs. The separate namespace worker keeps its old filter.
         let pairs = if package.is_some() {
+            let program = load::load(
+                "capget",
+                &kernel::own_capabilities(&self.maps.groups)?,
+                types.function("bpf_lsm_capget")?,
+            )?;
+            let link = load::attach(&program)?;
+            load::pin(&link, &self.pins.join("capget"))?;
             kernel::PRIVATE_MESSAGES as u64
         } else {
             1

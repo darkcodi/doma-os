@@ -383,6 +383,61 @@ fn only_the_mapping_task_can_write_and_consume_its_unshare() {
     assert!(!m.run(&maps, &programs["file_open"], &[file]));
 }
 
+#[cfg(feature = "nested-proof")]
+#[test]
+fn only_the_current_task_can_check_its_capability_drop() {
+    let maps = example_maps();
+    let code = kernel::own_capabilities(&maps.groups).unwrap();
+    let mut m = Machine::default();
+    assert!(m.run(&maps, &code, &[0x8000]));
+    m.put(maps.groups.number() as u64, 123, &[1]);
+    assert!(!m.run(&maps, &code, &[0x8000]));
+    assert!(!m.run(&maps, &code, &[0x9000, 0, 0, 0, 1]));
+    assert!(m.run(&maps, &code, &[0x9000]));
+}
+
+#[cfg(feature = "nested-proof")]
+#[test]
+fn proc_anchor_allows_neither_listing_nor_opening_another_directory() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let mut m = Machine::default();
+    let (file, root, child) = (0x1000, 0x1100, 0x1200);
+    m.put(maps.groups.number() as u64, 123, &[1]);
+    m.node(root, root, libc::S_IFDIR, 2);
+    m.node(child, root, libc::S_IFDIR, 2);
+    for tid in [26, 27] {
+        m.put(
+            maps.rules.number() as u64,
+            root + 32,
+            &[(tid << 32) | mapping::PROC as u64],
+        );
+        for node in [root, child] {
+            m.words.extend([
+                (file, node + 32),
+                (file + 8, node),
+                (file + 16, 1),
+                (file + 24, libc::O_DIRECTORY as u64),
+            ]);
+            for hook in ["file_open", "file_post_open"] {
+                assert_eq!(
+                    m.run(&maps, &programs[hook], &[file]),
+                    tid == 27 && node == root
+                );
+            }
+            assert!(!m.run(
+                &maps,
+                &programs["file_permission"],
+                &[file, libc::R_OK as u64]
+            ));
+            m.words.insert(file + 24, 0);
+            assert!(!m.run(&maps, &programs["file_open"], &[file]));
+        }
+    }
+}
+
 #[test]
 fn only_the_pinned_build_listener_and_wayland_control_socket() {
     use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};

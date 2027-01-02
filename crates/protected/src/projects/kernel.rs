@@ -115,6 +115,27 @@ fn forget(c: &mut Code, map: &Table, key: i32) {
     c.table(1, map).copy(2, 10).plus(2, key).call(Call::Remove);
 }
 
+/// capget(target, effective, inheritable, permitted, previous_result).
+/// Inspect the actual target after Linux has resolved the supplied PID.
+#[cfg(feature = "nested-proof")]
+pub(super) fn own_capabilities(groups: &Table) -> io::Result<Vec<u8>> {
+    let mut c = Code::default();
+    c.load(2, 1, 32)
+        .jump_if(2, If::Not, 0, "deny")
+        .load(6, 1, 0)
+        .call(Call::CurrentCgroup)
+        .store(10, -8, 0)
+        .look_up(groups, -8)
+        .jump_if(0, If::Equal, 0, "allow")
+        .call(Call::ThisTask)
+        .jump_if_both(0, If::Not, 6, "deny")
+        .here("allow")
+        .end(0)
+        .here("deny")
+        .end(-libc::EACCES);
+    c.bytes()
+}
+
 /// userns_create(cred, previous_result). An atomic deletion lets at most
 /// one caller succeed, even if two threads reach the hook together.
 #[cfg(feature = "nested-proof")]
@@ -305,6 +326,30 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 safe_kind(&mut c, t, "deny")?;
                 c.load(1, 10, -8).store(10, -48, 1);
                 above(&mut c, t, m, 0)?;
+                #[cfg(feature = "nested-proof")]
+                if matches!(check, Open | After) {
+                    // This bit never grants a directory walk. Check the
+                    // original inode against the matching ancestor and allow
+                    // an open only. file_permission still refuses getdents.
+                    c.jump_if(9, If::Has, super::mapping::PROC, "proc-open")
+                        .jump("not-proc")
+                        .here("proc-open")
+                        .load(1, 10, -48)
+                        .load(2, 10, -8)
+                        .jump_if_both(1, If::Not, 2, "deny")
+                        .jump_if(8, If::Not, READ, "deny")
+                        .load(1, 10, -32)
+                        .load_half(1, 1, t.field("file", "f_flags")?)
+                        .and(1, libc::O_DIRECTORY | libc::O_ACCMODE)
+                        .jump_if(1, If::Not, libc::O_DIRECTORY, "deny")
+                        .call(Call::ThreadAndProcess)
+                        .only_half(0)
+                        .upper_half(0)
+                        .plus(0, super::mapping::PROC)
+                        .jump_if_both(0, If::Equal, 9, "allow")
+                        .jump("deny")
+                        .here("not-proc");
+                }
                 #[cfg(feature = "nested-proof")]
                 if matches!(check, Open | After | Use) {
                     // The map grant carries the writer's TID and no other
