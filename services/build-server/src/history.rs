@@ -459,7 +459,9 @@ impl Recorder {
         let history = state.history_dir();
         private(&history)?;
         let mut bytes = [0; 16];
-        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        // The Cargo launcher can have a private state directory but no devices.
+        let count = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())?;
+        ensure!(count == bytes.len(), "Incomplete random build ID.");
         record.id = hex::encode(bytes);
         record.started_ms = millis();
         record.owner_pid = std::process::id();
