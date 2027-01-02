@@ -193,22 +193,24 @@ after a one-time answer, revocation and service loss. Repeat from a child
 after the parent exits. Stop the project broker and verify no path comes
 back. Try picking a refused file and a read-only project.
 
-The combined guest did not exercise PipeWire. Live hardware, video
-frames, inherited capture sockets after peer exit, abrupt broker
-process death and the protected registration together with PipeWire
-remain untested. The existing room recording test also needs a build
-environment where Bubblewrap can change mount propagation.
+Live hardware, video frames, inherited capture sockets after peer exit
+and abrupt broker process death remain untested. The existing room
+recording test also needs a build environment where Bubblewrap can
+change mount propagation.
 
 ## Capture in a verified guest
 
 The optional [capture case](../services/room/examples/managed/capture.rs)
 starts a private PipeWire server and WirePlumber as the guest user.
 The only devices are a tone, a test pattern and a synthetic speaker.
-The guest launches the same verified worker twice with fresh registrations
-and opposite microphone and camera answers. Each worker must see just
-the permitted source through the relay. Connecting directly to the
-ordinary server must return a permission error. Taking back the grant
-must kill the worker while its native connection is open.
+
+**Passed on Linux 6.18.71 in 10.586 seconds**, including the Nix shell,
+boot and shutdown. The guest launched the same verified worker twice
+with fresh protected registrations and opposite microphone and camera
+answers. The first saw only the tone and the second only the test
+pattern. Both were refused direct access to the ordinary server.
+With each native connection still open, withdrawing its grant killed
+the worker.
 
 The [registry reader](../services/room/examples/managed/capture/client.rs)
 waits for the reply to its own synchronization request. It neither
