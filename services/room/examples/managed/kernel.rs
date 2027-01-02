@@ -380,6 +380,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     broker.finish()?;
     compositor.kill().await?;
     eprintln!("Managed process status: {status:?}");
+    eprintln!("Names sent to the offline resolver: {:?}", names.borrow());
     ensure!(
         result? == End::Revoked
             && finished.is_some()

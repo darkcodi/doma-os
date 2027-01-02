@@ -476,6 +476,13 @@ fn child_rules(
                 calls.push(With(libc::SYS_pipe2, 1, flags as u32));
             }
         }
+    } else {
+        // glibc enables IPv4 error reporting before it connects a UDP
+        // resolver socket. This cannot change its mark or routing.
+        calls.push(SetSocketInt {
+            level: libc::IPPROTO_IP,
+            name: libc::IP_RECVERR,
+        });
     }
     if let Some(fd) = wayland {
         calls.extend([
@@ -1086,6 +1093,65 @@ mod tests {
             })
             .join()
             .unwrap();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_ordinary_clients_can_enable_ipv4_dns_errors_without_changing_the_mark() -> io::Result<()>
+    {
+        use libc::{IP_RECVERR, IPPROTO_IP, SOL_SOCKET};
+        use rustix::net::{AddressFamily, SocketType, socket};
+        let int = size_of::<libc::c_int>() as libc::socklen_t;
+        for signed in [false, true] {
+            let prepared = calls(Some(77), false, signed)?;
+            let udp = std::thread::spawn(move || -> io::Result<_> {
+                assert!(prepared.install());
+                let udp = socket(AddressFamily::INET, SocketType::DGRAM, None)?;
+                let set = |level, name, len| {
+                    let data = [1i32, 0];
+                    // SAFETY: Every tested length fits in data.
+                    let rc = unsafe {
+                        libc::setsockopt(udp.as_raw_fd(), level, name, data.as_ptr().cast(), len)
+                    };
+                    if rc == 0 {
+                        None
+                    } else {
+                        io::Error::last_os_error().raw_os_error()
+                    }
+                };
+                assert_eq!(
+                    set(IPPROTO_IP, IP_RECVERR, int),
+                    signed.then_some(libc::EPERM)
+                );
+                for (level, name, len) in [
+                    (SOL_SOCKET, libc::SO_MARK, int),
+                    (SOL_SOCKET, IP_RECVERR, int),
+                    (IPPROTO_IP, libc::IP_TTL, int),
+                    (libc::IPPROTO_IPV6, libc::IPV6_RECVERR, int),
+                    (IPPROTO_IP, IP_RECVERR, int - 1),
+                    (IPPROTO_IP, IP_RECVERR, int + 1),
+                ] {
+                    assert_eq!(set(level, name, len), Some(libc::EPERM));
+                }
+                Ok(udp)
+            })
+            .join()
+            .unwrap()?;
+            // Inspect the same, unconnected socket outside the filter. The
+            // worker itself needs no additional getsockopt permission.
+            let (mut enabled, mut len) = (0i32, int);
+            // SAFETY: enabled has room for the requested integer.
+            let rc = unsafe {
+                libc::getsockopt(
+                    udp.as_raw_fd(),
+                    IPPROTO_IP,
+                    IP_RECVERR,
+                    (&raw mut enabled).cast(),
+                    &mut len,
+                )
+            };
+            assert_eq!((rc, len, enabled), (0, int, i32::from(!signed)));
         }
         Ok(())
     }
