@@ -203,6 +203,19 @@ impl Projects {
         self.grant(store, (READ | STORE) as u64)
     }
 
+    /// The trusted launcher keeps this freshly verified, root-owned tree
+    /// private until every entry is read-only. No child gains execution.
+    pub fn package(&mut self, folder: &File) -> io::Result<()> {
+        let info = fstat(folder)?;
+        if info.st_uid != 0
+            || info.st_mode & libc::S_IFMT != libc::S_IFDIR
+            || info.st_mode & 0o6222 != 0
+        {
+            return Err(denied());
+        }
+        self.grant(folder.as_fd().try_clone_to_owned()?, READ as u64)
+    }
+
     /// Only the trusted launcher, after verifying the app or asking about
     /// this exact installed tool. Keep the inode alive for the whole run.
     pub fn executable(&mut self, image: &File, once: bool) -> io::Result<()> {

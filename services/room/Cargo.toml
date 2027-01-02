@@ -19,6 +19,7 @@ workspace = true
 
 [features]
 managed-proof = ["workflow-proof", "dep:doma-protected", "doma-protected/projects"]
+downloaded-proof = ["managed-proof", "dep:doma-debian", "dep:doma-downloads", "dep:doma-limits", "dep:tempfile"]
 workflow-proof = ["doma-room-net/network-proof", "dep:url"]
 
 [[example]]
@@ -30,9 +31,12 @@ anyhow.workspace = true
 doma-beside.workspace = true
 doma-bus.workspace = true
 doma-desktop.workspace = true
+doma-debian = { workspace = true, optional = true }
+doma-downloads = { workspace = true, optional = true }
 doma-keys.workspace = true
 doma-guard.workspace = true
 doma-launch-proof.workspace = true
+doma-limits = { workspace = true, optional = true }
 doma-log.workspace = true
 doma-permissions.workspace = true
 doma-protected = { workspace = true, optional = true }
@@ -46,6 +50,7 @@ rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tempfile = { workspace = true, optional = true }
 hex.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true

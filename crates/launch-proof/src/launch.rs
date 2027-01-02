@@ -24,7 +24,7 @@ use std::{
 };
 
 /// Hash the open file, never a second lookup of a package name.
-pub fn verify(mut file: impl Read, sha256: &str) -> io::Result<()> {
+pub fn digest(mut file: impl Read) -> io::Result<String> {
     let mut hash = Sha256::new();
     let mut block = [0u8; 65536];
     loop {
@@ -35,7 +35,11 @@ pub fn verify(mut file: impl Read, sha256: &str) -> io::Result<()> {
         hash.update(&block[..n]);
     }
     let bytes: [u8; 32] = hash.finalize().into();
-    if bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() != sha256 {
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+pub fn verify(file: impl Read, sha256: &str) -> io::Result<()> {
+    if digest(file)? != sha256 {
         return Err(io::Error::other("wrong package"));
     }
     Ok(())

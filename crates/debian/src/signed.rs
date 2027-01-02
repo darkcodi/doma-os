@@ -318,9 +318,86 @@ pub(crate) fn index(agent: &Agent, root: &Path, repo: &Repo, desktop: bool) -> R
     bail!("{} doesn't have a signed list of {name}.", repo.label)
 }
 
+/// Recheck a publisher's installed main archive, entirely offline. The
+/// launcher supplies the exact catalog identity and a new private folder.
+/// Every byte that `open` returns may be under another program's control.
+/// No saved search result or installer receipt can select a package.
+pub fn installed(
+    id: &str,
+    package: &str,
+    version: &str,
+    into: &Path,
+    mut open: impl FnMut(&Path) -> std::io::Result<File>,
+) -> Result<crate::Deb> {
+    ensure!(crate::part(package) && !package.starts_with('-'));
+    let cache = cache(Path::new(""));
+    let mut bytes = |path: &Path, max| limited(open(&cache.join(path))?, max);
+    let directory_list = bytes(Path::new("index.yaml"), NOTES)?;
+    let signature = bytes(Path::new("index.yaml.asc"), NOTES)?;
+    verify(
+        include_bytes!("../data/extrepo.gpg"),
+        &directory_list,
+        Some(&signature),
+    )?;
+    let repo = directory(std::str::from_utf8(&directory_list)?)
+        .into_iter()
+        .find(|repo| repo.app_id(package) == id)
+        .context("No signed publisher for this app.")?;
+    let Key::Publisher { hash, .. } = &repo.key else {
+        bail!("Missing publisher key.");
+    };
+    let folder = PathBuf::from(repo.identity());
+    let key = bytes(&folder.join("key"), NOTES)?;
+    ensure!(sha(&key) == *hash, "The publisher key has changed.");
+    // Only the detached, expiring lists used for this launch experiment.
+    let release = bytes(&folder.join("Release"), NOTES)?;
+    let signature = bytes(&folder.join("Release.gpg"), NOTES)?;
+    let plain = verify(&dearmor(&key)?, &release, Some(&signature))?;
+    let text = validate(&plain, &repo, SystemTime::now())?;
+    ensure!(text.lines().any(|line| line.starts_with("Valid-Until:")));
+    let name = format!("{}/binary-{ARCH}/Packages", repo.component);
+    let (suffix, (hash, size)) = [".gz", ".xz", ""]
+        .into_iter()
+        .find_map(|suffix| entry(&text, &format!("{name}{suffix}")).map(|item| (suffix, item)))
+        .context("Missing signed package list.")?;
+    let packed = bytes(&folder.join("packages"), size)?;
+    let mut list = crate::packages::Archive::new();
+    crate::packages::include(&mut list, &repo, &contents(&packed, suffix, hash, size)?);
+    let selected = list
+        .get(package)
+        .filter(|p| p.version == version)
+        .context("This version is no longer listed.")?;
+    let original = Path::new(".local/share/doma/downloads")
+        .join(
+            id.strip_prefix("download.")
+                .context("Missing download ID.")?,
+        )
+        .join("original/0.deb");
+    crate::fetch::stage(selected, into, open(&original)?, |_| Ok(()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_download_records_are_not_package_provenance() {
+        let root = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let cache = cache(root.path());
+        fs::create_dir_all(&cache).unwrap();
+        for name in ["apps.json", "index.yaml", "index.yaml.asc"] {
+            fs::write(cache.join(name), b"owner-supplied").unwrap();
+        }
+        let id = "download.debian.0123456789abcdef0123456789abcdef";
+        assert!(
+            installed(id, "example", "1", out.path(), |name| {
+                File::open(root.path().join(name))
+            })
+            .is_err()
+        );
+        assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn release_binds_the_suite_expiry_and_exact_index_hash() {

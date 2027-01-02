@@ -101,6 +101,22 @@ impl Broker {
                 && self.group.owner() != u32::MAX
         );
         let program = image.for_app(&live.who.app)?;
+        let downloaded = live.who.app.starts_with("download.debian.");
+        #[cfg(not(feature = "downloaded-proof"))]
+        ensure!(!downloaded, "This download still needs its room.");
+        #[cfg(feature = "downloaded-proof")]
+        let resources = if downloaded {
+            let package = self
+                .package
+                .get()
+                .ok_or_else(|| anyhow::anyhow!("Missing signed package."))?;
+            // Neither an independently selected ELF nor an argument can
+            // replace the app that came with the bundled runtime.
+            ensure!(std::ptr::eq(image, &package.image) && args.is_empty());
+            Some(&package.resources)
+        } else {
+            None
+        };
         if let Home::Fresh = home {
             fresh(&self.home)?;
         }
@@ -127,6 +143,10 @@ impl Broker {
         {
             let mut projects = self.projects.lock().unwrap();
             projects.runtime()?;
+            #[cfg(feature = "downloaded-proof")]
+            if let Some(folder) = resources {
+                projects.package(folder)?;
+            }
             projects.executable(program, false)?;
             for (file, once) in allowed {
                 projects.executable(file, once)?;

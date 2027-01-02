@@ -27,6 +27,7 @@ mod seven;
 pub mod stream;
 mod zipped;
 
+pub use limits::restrict_unpack;
 pub use names::shown;
 pub use pack::pack;
 pub use place::only_one;

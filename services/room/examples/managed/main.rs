@@ -12,6 +12,12 @@ use tokio::time::timeout;
 
 fn main() -> Result<()> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
+    #[cfg(feature = "downloaded-proof")]
+    if let [mode, uid, gid, name, version] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && mode == "--read-package"
+    {
+        return doma_room::managed::read_package(uid.parse()?, gid.parse()?, name, version);
+    }
     if let [mode, grep, denied, record] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--worker"
         && rustix::process::geteuid().as_raw() == kernel::OWNER

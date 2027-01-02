@@ -30,6 +30,48 @@ The child drops root, supplementary groups, the launcher's environment
 and all unrelated descriptors. It enters the real home supplied by the
 fixture and receives its path in `HOME`. Its children inherit these limits.
 
+## An Electron app from a signed Debian repository
+
+The optional `downloaded-proof` feature of `doma-room` adds
+[Broker::downloaded](../services/room/src/managed/package.rs). The trusted
+launcher supplies the app ID, package name and exact version. The
+[offline check](../crates/debian/src/signed.rs) verifies the cached extrepo
+directory with Doma's copy of Debian's key, checks the publisher's key,
+the detached signature and expiry of its Release, then the Packages index.
+It checks the size and SHA-256 of a private copy of `original/0.deb`.
+Missing evidence keeps the app in its room. The installed files, search
+results and local download records cannot authorize a launch.
+
+The managed example's reader drops root and uses Landlock and seccomp
+before unpacking. Only the fresh `usr/lib/<package>` tree is kept.
+Links and special files fail the check. The launcher takes ownership,
+removes write access and checks the executable and `resources/app.asar`
+again after moving them into place. The broker keeps the tree for the
+group, grants reads and permits execution of the checked image alone.
+The launcher accepts no extra arguments for this package.
+
+An offline test with a disposable copy of Claude Desktop 20.12914.0
+verified the publisher and package and unpacked both files as an ordinary
+user. The privileged handoff, the Debian runtime dependencies, starting
+Claude and signing in remain **untested**. No installed launch uses this
+path.
+
+```sh
+tests/queue.sh cargo test -p doma-debian --lib -- --exact \
+  signed::tests::local_download_records_are_not_package_provenance \
+  signed::tests::release_binds_the_suite_expiry_and_exact_index_hash \
+  fetch::tests::files_appear_only_after_their_size_and_checksum_match
+tests/queue.sh cargo test -p doma-room --features downloaded-proof --lib -- --exact \
+  managed::package::tests::a_package_cannot_borrow_another_apps_files
+```
+
+For `managed::package::tests::offline_publisher_and_bundled_runtime`, set
+`DOMA_DEB_FIXTURE` to a disposable home with only the copied public
+`.cache/doma/debian/<arch>` directory and the app's original archive at
+`.local/share/doma/downloads/debian.<id>/original/0.deb`. Supply the full
+`DOMA_DEB_ID`, `DOMA_DEB_NAME` and `DOMA_DEB_VERSION`. Run the named
+ignored test as an ordinary user with the [returned test program](TESTING.md#remote-rust-builds).
+
 ## What passed
 
 The [worker](../services/room/examples/managed/worker.rs) cannot signal

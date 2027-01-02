@@ -35,6 +35,16 @@ fn calls(makes: bool) -> Vec<Call> {
     [LOOK, if makes { MAKE } else { &[] }].concat()
 }
 
+/// The proof reader starts with an archive and an empty output directory.
+/// Both limits are mandatory. The Debian reader duplicates the open archive
+/// to read its control and data members.
+pub fn restrict_unpack(into: BorrowedFd<'_>) -> std::io::Result<()> {
+    doma_limits::folders([], Some(into)).map_err(std::io::Error::other)?;
+    let mut allowed = calls(true);
+    allowed.push(Call::With(libc::SYS_fcntl, 1, libc::F_DUPFD_CLOEXEC as u32));
+    doma_limits::only(&allowed)
+}
+
 /// Gives up everything but these files and folders to read, and this folder to write into. If the kernel can't do a part of it,
 /// that is a line in the log, and the work goes on without that part.
 pub fn close(read: impl IntoIterator<Item = PathBuf>, into: Option<BorrowedFd>) {

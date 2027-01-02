@@ -2,6 +2,10 @@
 //! See docs/PERMISSIONS_WITHOUT_ROOMS.md. Use on the network broker's LocalSet.
 
 mod launch;
+#[cfg(feature = "downloaded-proof")]
+mod package;
+#[cfg(feature = "downloaded-proof")]
+pub use package::read_package;
 
 use crate::gate::{Held, RoomGate};
 use crate::{builds, sound, wayland};
@@ -186,6 +190,8 @@ impl Live {
 /// its portal's pidfd separately, never through a picker connection.
 pub struct Broker {
     group: Group,
+    #[cfg(feature = "downloaded-proof")]
+    package: std::sync::OnceLock<package::Package>,
     mark: u32,
     _mark: OwnedFd,
     projects: Arc<Mutex<Projects>>,
@@ -226,6 +232,8 @@ impl Broker {
         let projects = Arc::new(Mutex::new(Projects::start(id)?));
         Ok(Self {
             group,
+            #[cfg(feature = "downloaded-proof")]
+            package: std::sync::OnceLock::new(),
             mark,
             _mark: link,
             projects,

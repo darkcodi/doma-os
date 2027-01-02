@@ -38,7 +38,7 @@ fn packages(agent: &Agent, home: &Path, settings: &Sources, id: &str) -> Result<
         .collect())
 }
 
-fn stage(
+pub(crate) fn stage(
     package: &Package,
     into: &Path,
     mut data: impl Read,

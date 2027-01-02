@@ -10,6 +10,7 @@ mod fetch;
 mod resolve;
 mod signed;
 pub use fetch::fetch;
+pub use signed::installed;
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};

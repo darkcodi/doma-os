@@ -27,6 +27,30 @@ pub use entry::{Shown, desktop_file, shown};
 pub use helper::{HELPER, help};
 pub use kind::{Kind, kind_of};
 
+/// Only in a disposable, unprivileged reader. Give up access to everything
+/// except the descriptors already open and the empty working directory.
+pub fn read_deb(file: File, package: &str, version: &str) -> Result<(), Error> {
+    use std::os::fd::AsFd;
+    if rustix::process::geteuid().is_root() {
+        return Err(Error::Damaged);
+    }
+    let here = Path::new(".");
+    let folder = File::open(here)?;
+    let mut tell = |_: &doma_archives::Progress| {};
+    let mut place = Place::new(here, Some(2 << 30), &mut tell)?.of_a_system();
+    doma_archives::restrict_unpack(folder.as_fd())?;
+    let found = deb::unpack(file, &mut place)?;
+    let result = place.finish()?;
+    if found.package != package
+        || found.version != version
+        || result.damaged
+        || result.left_count != 0
+    {
+        return Err(Error::Damaged);
+    }
+    Ok(())
+}
+
 use doma_archives::place::{Halt, Place};
 use rustix::fs::FlockOperation;
 use serde::{Deserialize, Serialize};
