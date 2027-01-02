@@ -549,6 +549,27 @@ async fn something_sensitive_asks_the_owner_when_another_program_wants_it() {
     assert_eq!(prompt.asked().len(), 2);
 }
 
+/// Every link goes to the browser, also one with a sign-in in it.
+#[tokio::test]
+async fn no_other_program_chooses_the_browser_without_a_question() {
+    let computer = Computer::with(PROFILE).await;
+    let (prompt, _bus) = Prompt::on(&computer, "no").await;
+    let browser = set("open-with.x-scheme-handler/https", json!("chatgpt"));
+    assert_eq!(error(computer.apply(&[browser]).await).0, "Denied");
+    let asked = prompt.asked();
+    assert_eq!(
+        asked[0].differences[0].text,
+        "Web addresses open with Chatgpt"
+    );
+    let off = set("security.default-apps", json!(false));
+    assert_eq!(error(computer.apply(&[off]).await).0, "Denied");
+    assert_eq!(computer.doma_toml(), PROFILE);
+    // Which app opens a text is nothing that somebody could lose.
+    let editor = set("open-with.text/plain", json!("kate"));
+    assert!(computer.apply(&[editor]).await.unwrap().changed);
+    assert_eq!(prompt.asked().len(), 2);
+}
+
 /// Whoever turns off the lock gets in when nobody is there.
 #[tokio::test]
 async fn no_other_program_turns_off_the_lock_without_a_question() {

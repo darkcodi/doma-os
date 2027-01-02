@@ -589,6 +589,7 @@ pub(crate) fn label(address: &Address) -> String {
         "security.ask-for-root" => "Ask before a program becomes root",
         "security.keys-in-pushes" => "Ask before a push with a key in it",
         "security.new-projects" => "Ask before a new project starts something",
+        "security.default-apps" => "Ask before an app takes over links or files",
         "security.doma-keys" => "Use Doma Keys in Firefox, SSH, Git and gh",
         "keys.firefox" => "Fill in passwords in Firefox from Doma Keys",
         "keys.close-with-screen" => "Close Doma Keys when the screen locks",

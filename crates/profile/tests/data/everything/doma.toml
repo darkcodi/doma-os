@@ -175,6 +175,7 @@ nothing-by-itself = false
 ask-for-root = false
 keys-in-pushes = false
 new-projects = false
+default-apps = false
 doma-keys = false
 
 [keys]

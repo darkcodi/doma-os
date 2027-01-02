@@ -333,6 +333,8 @@ mod rank {
     pub const LID: u8 = 7;
     /// Doma no longer asks about something that could do harm.
     pub const ASK: u8 = 8;
+    /// Another app gets what is behind a link, such as the address with a sign-in.
+    pub const OPENER: u8 = 9;
     /// From here on, nothing is sensitive.
     pub const APP: u8 = 10;
     pub const SERVICE: u8 = 11;
@@ -717,7 +719,11 @@ fn open_with(old: &Setup, new: &Setup, titles: Titles, out: &mut Vec<Said>) {
             Some(app) => format!("{files} open with {}", by_desktop_file(app, titles)),
             None => format!("{files} open with the usual app again"),
         };
-        out.push(Said::new(format!("open-with.{kind}"), rank::LOOK, what));
+        let rank = match crate::opens_the_web(kind) {
+            true => rank::OPENER,
+            false => rank::LOOK,
+        };
+        out.push(Said::new(format!("open-with.{kind}"), rank, what));
     }
 }
 
@@ -1774,6 +1780,13 @@ fn owner(old: &Setup, new: &Setup, out: &mut Vec<Said>) {
             "Ask before a new project starts something",
             was.new_projects,
             is.new_projects,
+        ),
+        (
+            "security.default-apps",
+            rank::ASK,
+            "Ask before an app takes over links or files",
+            was.default_apps,
+            is.default_apps,
         ),
         (
             "security.nothing-by-itself",

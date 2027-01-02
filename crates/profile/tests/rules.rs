@@ -1364,6 +1364,11 @@ mod differences_in_plain_words {
                 "Ask before a new project starts something: on",
             ),
             (
+                "[security]\ndefault-apps = false",
+                "",
+                "Ask before an app takes over links or files: on",
+            ),
+            (
                 "[security]\ndoma-keys = false",
                 "",
                 "Use Doma Keys in Firefox, SSH, Git and gh: on",
@@ -1537,6 +1542,8 @@ mod differences_in_plain_words {
             "[security]\nask-for-root = false",
             "[security]\nkeys-in-pushes = false",
             "[security]\nnew-projects = false",
+            "[security]\ndefault-apps = false",
+            "[open-with]\n\"text/plain\" = \"kate\"\n\"x-scheme-handler/https\" = \"chatgpt\"",
             "[security]\ndoma-keys = false",
             "[keys]\nfirefox = false",
             "[keys]\nclose-with-screen = false",
@@ -1622,6 +1629,8 @@ mod differences_in_plain_words {
                 "security.ask-for-root" => with("[security]\nask-for-root = false"),
                 "security.keys-in-pushes" => with("[security]\nkeys-in-pushes = false"),
                 "security.new-projects" => with("[security]\nnew-projects = false"),
+                "security.default-apps" => with("[security]\ndefault-apps = false"),
+                "open-with" => with("[open-with]\n\"x-scheme-handler/https\" = \"chatgpt\""),
                 "security.doma-keys" => with("[security]\ndoma-keys = false"),
                 "keys.close-with-screen" => with("[keys]\nclose-with-screen = false"),
                 key => match key.strip_prefix("services.") {
@@ -1664,6 +1673,7 @@ mod differences_in_plain_words {
             ("[security]\nask-for-root = false", Activation::Rebuild),
             ("[security]\nkeys-in-pushes = false", Activation::Live),
             ("[security]\nnew-projects = false", Activation::Rebuild),
+            ("[security]\ndefault-apps = false", Activation::Live),
             ("[security]\ndoma-keys = false", Activation::Rebuild),
             ("[keys]\nclose-with-screen = false", Activation::Rebuild),
             ("[[wifi]]\nname = \"Studio\"", Activation::Rebuild),

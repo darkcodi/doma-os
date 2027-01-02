@@ -792,7 +792,7 @@
       "scope": "system",
       "storage": "profile",
       "activation": "live",
-      "sensitive": false,
+      "sensitive": true,
       "required": false,
       "place": "anywhere",
       "value": {
@@ -3912,6 +3912,19 @@
       "scope": "system",
       "storage": "profile",
       "activation": "rebuild",
+      "sensitive": true,
+      "required": false,
+      "place": "anywhere",
+      "default": true,
+      "value": {
+        "is": "switch"
+      }
+    },
+    {
+      "key": "security.default-apps",
+      "scope": "system",
+      "storage": "profile",
+      "activation": "live",
       "sensitive": true,
       "required": false,
       "place": "anywhere",

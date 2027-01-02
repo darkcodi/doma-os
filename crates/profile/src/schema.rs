@@ -777,7 +777,9 @@ fn current() -> Schema {
                 keys: Format::FileKind,
                 of: Box::new(text(Format::Opener)),
             },
-        ),
+        )
+        // Only links and web pages are, see [`crate::opens_the_web`].
+        .sensitive(),
     ];
     profile.extend(pointing());
     let map = |of| Kind::Map {
@@ -1025,6 +1027,10 @@ fn current() -> Schema {
             .sensitive(),
         system("security.new-projects", Rebuild, Kind::Switch)
             .starts_as(crate::Security::default().new_projects)
+            .sensitive(),
+        // The session manager asks, and reads it from the profile.
+        system("security.default-apps", Live, Kind::Switch)
+            .starts_as(crate::Security::default().default_apps)
             .sensitive(),
         // `nix/modules/doma-keys.nix` puts these three into the system.
         system("security.doma-keys", Rebuild, Kind::Switch)
@@ -2326,6 +2332,7 @@ mod tests {
                 "power.lid",
                 "power-on-battery.lid",
                 "packages.minimum-days",
+                "open-with",
                 "mail",
                 "build-server",
                 "build-tools",
@@ -2343,6 +2350,7 @@ mod tests {
                 "security.ask-for-root",
                 "security.keys-in-pushes",
                 "security.new-projects",
+                "security.default-apps",
                 "security.doma-keys",
                 "keys.close-with-screen",
             ]

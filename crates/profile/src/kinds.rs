@@ -42,6 +42,7 @@ const KINDS: &[(&str, &str)] = &[
     ("application/x-shellscript", "Shell scripts"),
     ("application/x-subrip", "Subtitles"),
     ("application/x-tar", "TAR archives"),
+    ("application/xhtml+xml", "XHTML pages"),
     ("application/xml", "XML files"),
     ("application/yaml", "YAML files"),
     ("application/zip", "ZIP archives"),
@@ -61,10 +62,28 @@ const KINDS: &[(&str, &str)] = &[
     ("video/quicktime", "QuickTime videos"),
     ("video/vnd.avi", "AVI videos"),
     ("video/x-matroska", "MKV videos"),
+    ("x-scheme-handler/ftp", "FTP addresses"),
     ("x-scheme-handler/http", "Web addresses (http)"),
     ("x-scheme-handler/https", "Web addresses"),
     ("x-scheme-handler/mailto", "E-mail addresses"),
+    ("x-scheme-handler/msteams", "Teams links"),
+    ("x-scheme-handler/sgnl", "Signal links"),
+    ("x-scheme-handler/sms", "Text messages"),
+    ("x-scheme-handler/tel", "Phone numbers"),
+    ("x-scheme-handler/tg", "Telegram links"),
+    ("x-scheme-handler/vscode", "VS Code links"),
+    ("x-scheme-handler/zoommtg", "Zoom links"),
 ];
+
+/// What stands before the slash for an address, such as `x-scheme-handler/https`.
+const LINK: &str = "x-scheme-handler";
+
+/// Whether this is a kind of link, or a web page. Whoever opens those gets addresses with what is secret in them, so another app needs
+/// the yes of the owner.
+pub fn opens_the_web(kind: &str) -> bool {
+    let group = kind.split_once('/').map(|(group, _)| group);
+    group == Some(LINK) || ["text/html", "application/xhtml+xml"].contains(&kind)
+}
 
 /// `Text files` for `text/plain`, at the beginning of a sentence. What nobody has a name for is called by its type.
 pub fn files_called(kind: &str) -> String {
@@ -79,7 +98,12 @@ pub fn files_called(kind: &str) -> String {
         "font" => "fonts",
         "model" => "3D models",
         "text" => "files",
-        "x-scheme-handler" => return format!("Addresses with {name}:"),
+        LINK => {
+            let mut letters = name.chars();
+            let first = letters.next().map(|first| first.to_ascii_uppercase());
+            let name: String = first.into_iter().chain(letters).collect();
+            return format!("{name} links");
+        }
         _ => return format!("Files of the type {kind}"),
     };
     // `image/svg+xml` is SVG, and `image/x-xcf` is XCF.
@@ -103,6 +127,8 @@ mod tests {
             ("audio/vnd.wave", "WAVE sounds"),
             ("text/rust", "RUST files"),
             ("application/x-odd", "Files of the type application/x-odd"),
+            ("x-scheme-handler/claude", "Claude links"),
+            ("x-scheme-handler/tg", "Telegram links"),
         ] {
             assert_eq!(files_called(kind), name);
         }

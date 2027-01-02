@@ -2789,6 +2789,32 @@ mod opening_files {
         );
     }
 
+    /// A browser gets addresses with a sign-in in them. An editor gets what somebody opens.
+    #[test]
+    fn another_app_for_links_is_sensitive_and_one_for_files_is_not() {
+        let mut fixture = Fixture::new(&[("doma.toml", "")]);
+        let before = fixture.profile.setup(None).unwrap();
+        for kind in ["text/plain", "x-scheme-handler/claude", "text/html"] {
+            fixture.click(opens(kind, "chatgpt"));
+        }
+        let after = fixture.profile.setup(None).unwrap();
+        let says = |old, new| -> Vec<(bool, String)> {
+            let all = differences(old, new).into_iter();
+            all.map(|one| (one.sensitive, one.text)).collect()
+        };
+        let with = |sensitive, text: &str| (sensitive, text.to_owned());
+        assert_eq!(
+            says(&before, &after),
+            [
+                with(true, "Web pages open with Chatgpt"),
+                with(true, "Claude links open with Chatgpt"),
+                with(false, "Text files open with Chatgpt"),
+            ]
+        );
+        // Without the line, somebody else may get them, too.
+        assert!(says(&after, &before)[0].0);
+    }
+
     #[test]
     fn what_could_say_more_in_the_list_of_other_programs_is_refused() {
         let mut fixture = Fixture::new(&[("doma.toml", "")]);

@@ -742,6 +742,8 @@ pub struct Security {
     pub keys_in_pushes: bool,
     /// Asks before a project of somebody else starts something by itself.
     pub new_projects: bool,
+    /// Asks before an app takes over a kind of link or file.
+    pub default_apps: bool,
     /// Firefox, `ssh`, Git and `gh` get their passwords and keys from Doma Keys.
     pub doma_keys: bool,
 }
@@ -755,6 +757,7 @@ impl Default for Security {
             ask_for_root: true,
             keys_in_pushes: true,
             new_projects: true,
+            default_apps: true,
             doma_keys: true,
         }
     }
