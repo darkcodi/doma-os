@@ -3,7 +3,8 @@
 The [combined check](PERMISSIONS_WITHOUT_ROOMS.md#check-one-launch-from-start-to-revocation)
 passed in a disposable guest on Linux 6.18.71. It uses the real permission
 service on a private bus, a private network and a headless Doma display.
-It runs once with a fresh home and again with an existing test profile.
+It covers a fresh Home, a [first XDG launch and reopen](PROOF_WORKFLOWS.md#first-launch-in-a-populated-home)
+in a populated Home and an existing test profile.
 No installed session starts this launcher.
 
 ## What the launcher trusts
@@ -553,8 +554,13 @@ The next guest reached the map checks in 42.456 seconds but lost the
 listener report during shutdown. The broker now remembers normal
 end-of-stream across a cancelled wait for the child. Named checks cover
 both that race and a broken listener, and the file policy before, during
-and after the grant. **The child's use of the directory and successful
-startup remain unverified.**
+and after the grant.
+
+A 42.396-second diagnostic at `5432e05d3` matched 267 file-open requests
+from the verified child to their results. The child opened the V8 snapshot.
+Its last open request, for `/dev/urandom`, was denied. This does not establish
+what caused the trap. The child's use of the `/proc` directory and successful
+startup remain unverified. The diagnostic changed no policy.
 
 ## The private display
 
@@ -606,13 +612,16 @@ The guest runner passes the canonical paths in `DOMA_PROOF_GREP` and
 `DOMA_PROOF_DENIED`, and the expected digest in `DOMA_PROOF_SHA256`.
 Only the authorized disposable guest runs `managed --isolated`. Named
 checks outside the guest also cover tool revocation, a one-use grant
-in the generated kernel instructions and refusal of existing profiles.
+in the generated kernel instructions and refusal to initialize over an
+existing profile.
 
 ## What remains
 
-The fresh launch refuses any home with hidden entries. The separate
-[XDG check](PROOF_WORKFLOWS.md#a-checked-xdg-launch) uses a made-up
-profile. Real sign-ins, private files outside the four XDG directories
+The fresh launch still refuses any Home with hidden entries. The
+[XDG cases](PROOF_WORKFLOWS.md#first-launch-in-a-populated-home) work in
+a populated Home with fixture data. A real app still needs verification
+that it observes the XDG paths. Real sign-ins, private files outside the
+four XDG directories
 and empty-folder views still need their rooms. The fixture supplies a
 fixed list of tools before launch. It does not handle a new tool discovered
 later, a full desktop, a browser login

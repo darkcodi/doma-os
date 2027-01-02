@@ -47,18 +47,20 @@ owner file, login or answer is copied or replaced. An interruption can leave
 a hidden staging folder, which no launch adopts. Subsequent starts use
 the ordinary existing-profile checks above.
 
-The [combined guest case](../services/room/examples/managed/profile/first.rs)
-starts the new worker in a Home with settings and two other profiles. It
-checks that the worker can save and reopen a file in each private folder,
-keeps its private machine ID and cannot read or write the owner's settings
-or another app's data. It also checks the service's answers after each run.
-No installed app selects this path.
+The [combined guest](../services/room/examples/managed/profile/first.rs)
+at `23275b2f0` passed on Linux 6.18.71 in 33.852 seconds. In a Home with
+settings and two other profiles, a new worker saved a file in each private
+folder. On reopening, it read those edits and saw the same private machine
+ID. It could neither read nor change the owner's settings or the other
+app's data. The service's answers stayed unchanged during each run. The
+existing profiles and both [sign-in returns](#two-verified-workers-on-one-queue)
+also passed. No installed app selects this path.
 
 ## A checked XDG launch
 
-The [broker](../services/room/src/managed/launch.rs) launches the verified
-worker with a fresh home. The combined guest also tries an old profile
-through `launch_xdg`. Only a trusted launcher can select that entry.
+The [broker](../services/room/src/managed/launch.rs) uses `launch_xdg` both
+to reopen the new profile and to start a worker with an older profile.
+Only a trusted launcher can select that entry.
 For a real app it must first verify the exact package, its XDG support and
 its ability to use the old session at the new paths. Nothing in the
 installed session selects this entry. An app cannot request it through its
