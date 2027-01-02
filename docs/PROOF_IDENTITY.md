@@ -55,6 +55,22 @@ approved tool and exits. The launcher reaps precisely that parent by pidfd
 before letting the surviving tool repeat the checks through the same service.
 Timeouts, missing checks and wrong answers fail the experiment.
 
+## When the app exits before a tool
+
+The trusted launcher calls [`Broker::wait_for_exit`](../services/room/src/managed/exit.rs)
+inside the supervised run. It collects the original process by pidfd and
+keeps its exit status. While another member remains, the launcher waits
+for changes on the same open `cgroup.events` file that it reads. The file
+rules, network, permission checks and profile lock stay in place until
+the kernel reports `populated 0`. Revocation or loss of the service can
+still end the group during either wait.
+
+In the [combined guest](../services/room/examples/managed/profile/first.rs),
+the first worker forks and exits. Its child waits for the launcher to
+collect the parent and check the lock. Only then can the child save the
+private XDG settings. The guest adopts the child to check its exit status,
+then reopens the profile with a worker that starts no children.
+
 ## When the launcher dies
 
 Before admitting any process, the launcher starts a separate

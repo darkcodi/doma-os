@@ -5,9 +5,67 @@ use anyhow::{Result, ensure};
 use doma_launch_proof::{group::Group, launch::Verified};
 use doma_room::managed::{Broker, FirstXdg};
 use doma_room_net::shared::Queue;
-use rustix::process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid};
-use std::{fs, io, os::fd::AsFd, path::Path};
+use rustix::process::{
+    Pid, PidfdFlags, WaitId, WaitIdOptions, child_subreaper, getpid, getppid, pidfd_open,
+    set_child_subreaper, waitid,
+};
+use std::{
+    fs, io,
+    os::fd::{AsFd, OwnedFd},
+    path::Path,
+};
 use tokio::io::unix::AsyncFd;
+
+fn locked(home: &Path, app: &str) -> Result<()> {
+    let room = fs::File::open(home.join(ROOMS).join(app))?;
+    ensure!(matches!(
+        room.try_lock_shared(),
+        Err(fs::TryLockError::WouldBlock)
+    ));
+    Ok(())
+}
+
+// The guest adopts just this worker's child so it can check how it ended.
+async fn save(
+    broker: &Broker,
+    pid: OwnedFd,
+    line: &tokio::net::UnixDatagram,
+    home: &Path,
+    app: &str,
+) -> Result<()> {
+    // SAFETY: each registration owns its pidfd until deregistration.
+    let original = unsafe { AsyncFd::register(pid.try_clone()?)? };
+    let mut waiting = Box::pin(broker.wait_for_exit(pid));
+    original.readable().await?.retain_ready();
+    // The original has exited. The wait must collect it now and stay
+    // pending, even though the only remaining member is blocked on us.
+    if let std::task::Poll::Ready(result) = futures_util::poll!(&mut waiting) {
+        anyhow::bail!(
+            "The profile launch ended before the child saved: {:?}",
+            result?
+        );
+    }
+    ensure!(matches!(
+        waitid(
+            WaitId::PidFd(original.get_ref().as_fd()),
+            WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+        ),
+        Err(rustix::io::Errno::CHILD)
+    ));
+    locked(home, app)?;
+    // SAFETY: the group supplies a fresh, owned pidfd for a verified member.
+    let child = unsafe { AsyncFd::register(broker.group().member()?)? };
+    ensure!(line.send(b"s").await? == 1);
+    ensure!(waiting.await?.exit_status() == Some(0));
+    ensure!(broker.group().events()?.empty()?);
+    child.readable().await?.retain_ready();
+    let status = waitid(
+        WaitId::PidFd(child.get_ref().as_fd()),
+        WaitIdOptions::EXITED,
+    )?;
+    ensure!(status.and_then(|s| s.exit_status()) == Some(0));
+    Ok(())
+}
 
 pub async fn prove(fixture: &Fixture, home: &Path, digest: &str) -> Result<()> {
     let app = format!("proof.new.{digest}");
@@ -35,29 +93,20 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str) -> Result<()> {
         let work = async {
             let visit = if launch.is_some() { "save" } else { "read" };
             let args = ["--profile-worker".into(), app.as_str().into(), visit.into()];
-            let (pid, _line) = match launch {
-                Some(first) => first.launch(&broker, &live, OWNER, &args, &[]).await?,
-                None => broker.launch_xdg(&live, &image, OWNER, &args, &[]).await?,
-            };
-            // SAFETY: AsyncFd owns the stable pidfd until waitid returns.
-            let exit = unsafe { AsyncFd::register(pid)? };
-            exit.readable().await?.retain_ready();
-            let status = waitid(WaitId::PidFd(exit.get_ref().as_fd()), WaitIdOptions::EXITED)?;
-            ensure!(
-                status.and_then(|s| s.exit_status()) == Some(0),
-                "Profile worker failed to {visit}: {status:?}"
-            );
-            // The worker has exited. The trusted broker still holds the
-            // profile for the whole group, on first use and on reopen.
-            let room = fs::File::open(home.join(ROOMS).join(&app))?;
-            ensure!(matches!(
-                room.try_lock_shared(),
-                Err(fs::TryLockError::WouldBlock)
-            ));
-            Ok(())
+            if let Some(first) = launch {
+                let (pid, line) = first.launch(&broker, &live, OWNER, &args, &[]).await?;
+                save(&broker, pid, &line, home, &app).await?;
+            } else {
+                let (pid, _line) = broker.launch_xdg(&live, &image, OWNER, &args, &[]).await?;
+                ensure!(broker.wait_for_exit(pid).await?.exit_status() == Some(0));
+            }
+            locked(home, &app)
         };
         let offline = |_| async { Err(io::ErrorKind::PermissionDenied.into()) };
+        let previous = child_subreaper()?;
+        set_child_subreaper(Pid::from_raw(1))?;
         let result = broker.run(&live, queue, offline, Box::pin(work)).await;
+        set_child_subreaper(previous)?;
         broker.finish()?;
         ensure!(result? == End::Finished);
         fs::File::open(home.join(ROOMS).join(&app))?.try_lock_shared()?;
@@ -69,12 +118,25 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str) -> Result<()> {
         }
     }
     println!(
-        "A new private XDG profile kept the worker's edit and machine ID on reopen. Owner data stayed hidden."
+        "After the worker exited, its child saved the locked XDG profile and exited normally. Reopening kept the edit and machine ID. Owner data stayed hidden."
     );
     Ok(())
 }
 
 pub fn worker(app: &str, visit: &str) -> Result<()> {
+    if visit == "save" {
+        let launcher = getppid();
+        // SAFETY: single-threaded worker, fork-like clone with no shared
+        // memory or files. Only the already permitted SIGCHLD flags.
+        match unsafe { libc::syscall(libc::SYS_clone, libc::SIGCHLD, 0, 0, 0, 0) } {
+            -1 => return Err(io::Error::last_os_error().into()),
+            0 => {}
+            _ => return Ok(()),
+        }
+        let mut byte = [0];
+        ensure!(rustix::io::read(io::stdin(), &mut byte)? == 1 && byte == *b"s");
+        ensure!(launcher.is_some() && getppid() == launcher);
+    }
     let home = std::env::current_dir()?;
     ensure!(home == Path::new(&std::env::var_os("HOME").unwrap_or_default()));
     outside(&home)?;

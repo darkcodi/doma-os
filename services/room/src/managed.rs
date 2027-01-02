@@ -3,6 +3,7 @@
 
 mod capture;
 mod desktop;
+mod exit;
 mod launch;
 pub use launch::FirstXdg;
 #[cfg(feature = "downloaded-proof")]
@@ -120,11 +121,7 @@ impl Live {
         ensure!(
             group.identity() == &self.who && crate::keys::BROWSERS.contains(&self.who.app.as_str())
         );
-        ensure!(
-            fs::read_to_string(group.folder().join("cgroup.events"))?
-                .lines()
-                .any(|line| line == "populated 0")
-        );
+        ensure!(group.events()?.empty()?);
         let mark = marks::allocate()?;
         let link = mark::attach(&File::open(group.folder())?, mark)?;
         Ok((link, routes.register(mark, self.network.clone())?))
@@ -245,11 +242,7 @@ impl Broker {
     fn marked(group: Group, portal: OwnedFd, home: PathBuf, browser: bool) -> Result<Self> {
         picker::verify_portal(portal.as_fd(), group.owner())?;
         ensure!(home.is_absolute());
-        ensure!(
-            fs::read_to_string(group.folder().join("cgroup.events"))?
-                .lines()
-                .any(|line| line == "populated 0")
-        );
+        ensure!(group.events()?.empty()?);
         let mark = marks::allocate()?;
         let link = mark::attach(&File::open(group.folder())?, mark)?;
         let id = group.identity().group;
