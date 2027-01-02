@@ -127,7 +127,8 @@ or expiry. Taking back network access from either app killed both groups.
 Named checks without a VM also covered conflicting marks and another
 launch of the same app. In a separate offline guest,
 [Firefox 162.0.2 on the managed network](PROOF_WORKFLOWS.md#firefox-on-the-managed-network)
-passed both returns in 12.257 seconds. Only the fixture caller used the
+passed both returns with the same disposable profile at `2bcc592b5`.
+Only the fixture caller used the
 managed file rules. Firefox under those rules, Claude Desktop and a real
 account remain untested.
 
@@ -182,7 +183,11 @@ doma_permission_guest managed "$nft"
 ## Before removing rooms
 
 Rooms stay in place. Separate guests passed the [owner bus check](PROOF_WORKFLOWS.md#the-launchers-connection-to-the-owners-bus)
-and both offline returns through Firefox. In the [build and push guest](PROOF_WORKFLOWS.md#push-the-same-edit-from-the-verified-group)
+and [both offline returns through Firefox](PROOF_WORKFLOWS.md#firefox-on-the-managed-network).
+The second caller reopened its private data and kept its answers. The
+combined guest checked a private `XDG_RUNTIME_DIR`, and the compositor
+acknowledged a shared bitmap frame and released its buffer.
+In the [build and push guest](PROOF_WORKFLOWS.md#push-the-same-edit-from-the-verified-group)
 a verified worker built and pushed an outside edit. After it exited, its
 child still could not open the other project, resolve a refused cached
 name or see the synthetic microphone. The [installed desktop](PROOF_DESKTOP.md),

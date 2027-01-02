@@ -328,10 +328,13 @@ tests/queue.sh "$test_program" --ignored --exact \
 
 ### Firefox on the managed network
 
-The [separate guest check](../services/room/examples/managed/firefox.rs)
-passed both returns with separate profiles using Firefox 162.0.2 on
-Linux 6.18.71 in 12.257 seconds.
-It uses the same temporary certificate, handler settings and made-up codes.
+At `2bcc592b5` the [separate guest check](../services/room/examples/managed/firefox.rs)
+passed both the app link and loopback with Firefox 162.0.2 on Linux 6.18.71.
+Each new Firefox started in its registered group with a pidfd from birth.
+Both used the same disposable profile. The new caller read the marker
+saved after the first return and kept its previous permission answers.
+No `FILE:` request path, state or code appeared in the output.
+The check uses a temporary certificate, handler settings and made-up codes.
 The issuer is on the [virtual internet](../crates/room-net/tests/common/mod.rs)
 inside the guest. There is no outside network adapter or owner profile.
 
@@ -345,8 +348,6 @@ both pidfds, their groups and the permission to open the link before it
 puts the HTTPS redirect there. Both launches share the real kernel packet
 queue with the caller.
 
-At `f33aaa196` both returns passed on Linux 6.18.71 with a new Firefox
-in the same disposable profile, before the change to `clone_in`.
 The launcher holds the directory open and checks its identity before each
 launch and after both. Both old groups must empty first. The new groups
 get fresh run IDs and the same answers from the original service. Only
