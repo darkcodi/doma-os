@@ -10,12 +10,11 @@ use common::{Owner, PRINTER, SITE, SITE6, World, at, ip};
 use doma_permissions::Verdict::{No, Yes};
 use doma_room_net::shared::{Network, Queue};
 use kernel::App;
-use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_change};
+use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_change};
 use rustix::thread::{UnshareFlags, unshare_unsafe};
 use std::cell::OnceCell;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -55,20 +54,14 @@ fn main() -> io::Result<()> {
             mount("none", path, "tmpfs", MountFlags::RDONLY, None)?;
         }
     }
-    for (path, setting) in [
-        ("/etc/nsswitch.conf", "hosts: dns\n"),
-        (
-            "/etc/resolv.conf",
-            "nameserver 127.0.0.1\noptions timeout:2 attempts:1\n",
-        ),
-    ] {
-        let mut file = std::fs::File::from(rustix::fs::memfd_create(
-            "dns",
-            rustix::fs::MemfdFlags::CLOEXEC,
-        )?);
-        file.write_all(setting.as_bytes())?;
-        mount_bind(format!("/proc/self/fd/{}", file.as_raw_fd()), path)?;
-    }
+    // Anonymous memfds cannot be bind mounted. Give libc its own /etc so
+    // neither a symlink nor a missing resolver file depends on the host.
+    mount("none", "/etc", "tmpfs", MountFlags::empty(), None)?;
+    std::fs::write("/etc/nsswitch.conf", "hosts: dns\n")?;
+    std::fs::write(
+        "/etc/resolv.conf",
+        "nameserver 127.0.0.1\noptions timeout:2 attempts:1\n",
+    )?;
     let world = World::new()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

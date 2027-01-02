@@ -9,9 +9,18 @@ use std::io;
 
 const BY_FAMILY: u16 = 20;
 const DESTROY: u16 = 21;
-const CGROUP_ID: u16 = 19;
+const CGROUP_ID: u16 = 21; // INET_DIAG_CGROUP_ID in linux/inet_diag.h
 const LISTEN: u8 = 10;
 const ESTABLISHED: u8 = 1;
+
+fn cgroup(data: &[u8]) -> io::Result<u64> {
+    let (_, id) = attributes(data)
+        .find(|(kind, _)| *kind == CGROUP_ID)
+        .ok_or(io::ErrorKind::Unsupported)?;
+    Ok(u64::from_ne_bytes(
+        id.try_into().map_err(|_| io::ErrorKind::InvalidData)?,
+    ))
+}
 
 fn sockets(group: u64, v6: bool, protocol: u8, states: u32) -> io::Result<Vec<[u8; 48]>> {
     let fd = socket(SOCK_DIAG)?;
@@ -44,11 +53,7 @@ fn sockets(group: u64, v6: bool, protocol: u8, states: u32) -> io::Result<Vec<[u
             if kind != BY_FAMILY || entry.len() < 72 || entry[0] != family {
                 return Err(io::ErrorKind::InvalidData.into());
             }
-            let id = attributes(&entry[72..])
-                .find(|(kind, _)| *kind == CGROUP_ID)
-                .ok_or(io::ErrorKind::Unsupported)?
-                .1;
-            if id == group.to_ne_bytes() {
+            if cgroup(&entry[72..])? == group {
                 found.push(entry[4..52].try_into().unwrap());
             }
             data = data.get(length.next_multiple_of(4)..).unwrap_or_default();
@@ -84,4 +89,21 @@ pub fn destroy(group: u64) -> io::Result<usize> {
         }
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_socket_group_and_never_ulp_info() {
+        // INET_DIAG_ULP_INFO (19) can also carry eight bytes.
+        let entry = Message::new(BY_FAMILY)
+            .with(19, &17u64.to_ne_bytes())
+            .with(21, &0x1_0000_0008u64.to_ne_bytes())
+            .finish(0);
+        assert_eq!(cgroup(&entry[16..]).unwrap(), 0x1_0000_0008);
+        assert!(cgroup(&entry[16..28]).is_err());
+        assert!(cgroup(&entry[16..entry.len() - 1]).is_err());
+    }
 }
