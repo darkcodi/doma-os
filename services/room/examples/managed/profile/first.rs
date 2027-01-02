@@ -6,7 +6,7 @@ use crate::{
     kernel::{QUEUE, expect},
 };
 use anyhow::{Context, Result, ensure};
-use doma_room::managed::{Broker, Outcome, XdgProfile};
+use doma_room::managed::{Broker, Outcome, ProfileGuest, XdgProfile};
 use doma_room_net::shared::Queue;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 use rustix::process::{
@@ -131,8 +131,7 @@ pub async fn prove(fixture: &Fixture, home: &Path, digest: &str, pins: &Pins) ->
             .during(offline, async |routes| {
                 launcher
                     .run_profile_guest(
-                        digest,
-                        profile,
+                        &ProfileGuest::worker(digest, profile)?,
                         home,
                         routes,
                         |group, live| {

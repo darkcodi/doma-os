@@ -1,15 +1,15 @@
 //! A real GTK application on the disposable guest's private screen.
 use super::{
-    End, Fixture, Level, display,
+    Fixture, Level, display,
     kernel::{OWNER, QUEUE},
     profile,
 };
 use anyhow::{Context, Result, bail, ensure};
-use doma_launch_proof::{Identity, group::Group, launch::Verified, registered_peer};
+use doma_launch_proof::{Identity, registered_peer};
 use doma_permissions::Kind;
-use doma_room::managed::Broker;
+use doma_room::managed::{Outcome, ProfileGuest};
 use doma_room_net::shared::Queue;
-use rustix::process::{Pid, PidfdFlags, getpid, pidfd_open};
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use serde_json::{Value, json};
 use std::{
     fs, io,
@@ -160,73 +160,74 @@ async fn control(path: &Path) -> Result<()> {
 }
 
 pub async fn prove() -> Result<()> {
-    let package = fs::read_to_string("/work/galculator")?;
-    let (path, digest) = package
-        .split_once('\n')
-        .context("Missing galculator digest")?;
-    let path = Path::new(path);
-    ensure!(path.starts_with("/nix/store") && path.ends_with("bin/galculator"));
-    let image = Verified::open(APP, path, digest)?;
-    control(path).await.context("Ordinary galculator control")?;
+    let (guest, path) = ProfileGuest::calculator()?;
+    control(&path)
+        .await
+        .context("Ordinary galculator control")?;
     let root = tempfile::tempdir()?;
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
     let home = root.path().join("home");
     fs::create_dir(&home)?;
     chown(&home, Some(OWNER), Some(OWNER))?;
-    let fixture = Fixture::new(root.path()).await?;
+    let fixture = Fixture::launcher(root.path()).await?;
+    fixture.first_window(APP, true, Level::No).await?;
     let original = profile::Original::prepare(&home, APP)?;
     let (mut compositor, pins, input) =
         display::private(&root.path().join("display"), OWNER, true).await?;
     let input = input.context("Missing private screen")?;
     input.set_nonblocking(true)?;
     let mut input = BufReader::new(UnixStream::from_std(input)?);
-    let mut first = None;
-    for visit in 0..2 {
-        let start = if visit == 0 {
-            fixture.start(APP, Level::No).await?
-        } else {
-            fixture.reopen(APP).await?
-        };
-        ensure!(
-            Kind::ALL
-                .into_iter()
-                .all(|k| start.app.level(k) == Level::No)
-        );
-        let group = Group::create(1, &start.app, OWNER)?;
-        let live = pins.attach(&group, fixture.live(group.identity(), start).await?)?;
-        let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
-        let broker = Broker::install(group, portal, home.clone())?;
-        let work = async {
-            let (pid, _line, sample) = broker.launch_calculator_check(&live, &image, OWNER).await?;
-            let mut wait = Box::pin(broker.wait_for_exit(pid.try_clone()?));
-            tokio::select! {
-                result = &mut wait => bail!("galculator exited before showing a window: {:?}, startup categories: {:?}", result?, sample.display_diagnostic()?),
-                result = focused(&mut input, visit, &pid, Some(broker.group().identity())) => result?,
+    let config = home.join(".local/share/doma/rooms/galculator/home/.config");
+    let offline = |_| async { Err(io::ErrorKind::PermissionDenied.into()) };
+    let queue = Queue::bind(QUEUE).await?;
+    queue.during(offline, async |routes| {
+        let mut first = None;
+        let mut saved = None;
+        for attempt in 0..3 {
+            let (launcher, _) = fixture.connection(1).await?;
+            let result = launcher.run_profile_guest(
+                &guest,
+                &home,
+                routes,
+                |group, live| {
+                    ensure!(attempt != 0, "Cancel unexpectedly admitted galculator");
+                    let app = live.answers().borrow().0.clone();
+                    ensure!(app.decided && !app.everything &&
+                        Kind::ALL.into_iter().all(|k| app.level(k) == Level::No));
+                    if let Some(previous) = saved.replace(app.levels.clone()) {
+                        ensure!(previous == app.levels);
+                    }
+                    pins.attach(group, live)
+                },
+                async |broker, _, pid, _line| {
+                    let visit = attempt - 1;
+                    let mut wait = Box::pin(broker.wait_for_exit(pid.try_clone()?));
+                    tokio::select! {
+                        result = &mut wait => bail!("galculator exited before showing a window: {:?}", result?),
+                        result = focused(&mut input, visit, &pid, Some(broker.group().identity())) => result?,
+                    }
+                    println!("galculator showed a verified window on visit {attempt}.");
+                    toggle_and_quit(&mut input, visit).await?;
+                    wait.await
+                },
+            ).await?;
+            original.unchanged(&home, APP)?;
+            if attempt == 0 {
+                ensure!(matches!(result, Outcome::Cancelled));
+                ensure!(!fixture.service.app(APP)?.decided);
+                ensure!(!config.join("galculator").try_exists()?);
+                println!("Cancel left galculator unopened and its permissions undecided.");
+                continue;
             }
-            println!(
-                "galculator showed a verified window on visit {}.",
-                visit + 1
-            );
-            toggle_and_quit(&mut input, visit).await?;
-            let status = wait.await?;
-            ensure!(
-                status.exit_status() == Some(0),
-                "galculator failed: {status:?}"
-            );
-            Ok(())
-        };
-        let offline = |_| async { Err(io::ErrorKind::PermissionDenied.into()) };
-        let result = broker
-            .run(&live, Queue::bind(QUEUE).await?, offline, work)
-            .await;
-        broker.finish()?;
-        ensure!(result? == End::Finished);
-        original.unchanged(&home, APP)?;
-        check_menu(
-            &home.join(".local/share/doma/rooms/galculator/home/.config"),
-            &mut first,
-        )?;
-    }
+            ensure!(matches!(result, Outcome::Exited(status) if status.exit_status() == Some(0)));
+            if attempt == 1 {
+                fixture.close_first_window().await?;
+            }
+            ensure!(saved.as_ref() == Some(&fixture.service.app(APP)?.levels));
+            check_menu(&config, &mut first)?;
+        }
+        Ok::<_, anyhow::Error>(())
+    }).await?;
     compositor.kill().await?;
     println!(
         "galculator reopened its private XDG settings in a populated Home with all permissions refused."

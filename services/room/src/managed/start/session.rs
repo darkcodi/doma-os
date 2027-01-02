@@ -1,7 +1,7 @@
 //! One supervised XDG open. A trusted catalog must recognize the exact
 //! executable the guard pinned. Neither absence of a profile nor the package
 //! name is evidence that an app understands XDG.
-use super::{Admitted, Broker, FirstXdg, Group, Launcher, Live, Service};
+use super::{Admitted, Broker, FirstXdg, Group, Launcher, Live, Service, Verified};
 use crate::managed::{End, login::Session, network::SessionRoutes};
 use anyhow::{Context, Result, bail, ensure};
 use doma_room_net::shared::Routes;
@@ -25,6 +25,62 @@ pub enum Outcome {
     Cancelled,
     Revoked,
     Exited(WaitIdStatus),
+}
+
+/// Only the disposable launcher can construct these two fixed fixtures.
+/// No caller supplies a path, app ID or argument list.
+pub struct ProfileGuest {
+    app: String,
+    image: Verified,
+    first: bool,
+    args: Vec<OsString>,
+}
+
+impl ProfileGuest {
+    pub fn worker(digest: &str, profile: XdgProfile) -> Result<Self> {
+        let app = format!("proof.new.{digest}");
+        let image = Launcher::guest_image(&app, digest)?;
+        let first = profile == XdgProfile::NewInstallation;
+        let args = vec![
+            "--profile-worker".into(),
+            app.clone().into(),
+            if first { "save" } else { "read" }.into(),
+        ];
+        Ok(Self {
+            app,
+            image,
+            first,
+            args,
+        })
+    }
+
+    pub fn calculator() -> Result<(Self, PathBuf)> {
+        Launcher::check_guest_driver()?;
+        ensure!(std::env::args().skip(1).eq(["--isolated", "--galculator"]));
+        let package = std::fs::read_to_string("/work/galculator")?;
+        let (path, digest) = package
+            .split_once('\n')
+            .context("Missing galculator digest")?;
+        let path = Path::new(path);
+        let output = crate::store::item(path).context("Missing galculator output")?;
+        ensure!(
+            path == output.join("bin/galculator")
+                && output
+                    .file_name()
+                    .and_then(|s| s.to_str()?.get(32..))
+                    .is_some_and(|s| s.starts_with("-galculator-"))
+        );
+        let image = Verified::open("galculator", path, digest)?;
+        Ok((
+            Self {
+                app: "galculator".into(),
+                image,
+                first: false,
+                args: Vec::new(),
+            },
+            path.into(),
+        ))
+    }
 }
 
 impl Launcher {
@@ -58,34 +114,28 @@ impl Launcher {
         .await
     }
 
-    /// Only the fixed worker of the disposable driver. Its compositor owns
+    /// Only the fixed fixtures of the disposable driver. Its compositor owns
     /// both listeners and the driver stands in for the portal.
     pub async fn run_profile_guest(
         self,
-        digest: &str,
-        profile: XdgProfile,
+        guest: &ProfileGuest,
         home: &Path,
         routes: &Routes,
         attach: impl FnOnce(&Group, Live) -> Result<Live>,
         wait: impl AsyncFnOnce(&Broker, &Live, OwnedFd, UnixDatagram) -> Result<WaitIdStatus>,
     ) -> Result<Outcome> {
-        let app = format!("proof.new.{digest}");
-        let image = Self::guest_image(&app, digest)?;
-        let first = profile == XdgProfile::NewInstallation;
         let gid = self.owner;
-        let Some(open) = self.admit(&app, &image, Service::Fixture, first).await? else {
+        let Some(open) = self
+            .admit(&guest.app, &guest.image, Service::Fixture, guest.first)
+            .await?
+        else {
             return Ok(Outcome::Cancelled);
         };
         ensure!(
-            FirstXdg::before_start(&open.live.service, &app, &image)
+            FirstXdg::before_start(&open.live.service, &guest.app, &guest.image)
                 .await
                 .is_err()
         );
-        let args = [
-            "--profile-worker".into(),
-            app.into(),
-            if first { "save" } else { "read" }.into(),
-        ];
         let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
         open.run(
             Target {
@@ -94,7 +144,7 @@ impl Launcher {
                 portal,
             },
             routes,
-            &args,
+            &guest.args,
             attach,
             wait,
         )

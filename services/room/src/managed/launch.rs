@@ -206,22 +206,6 @@ impl Broker {
             .await
     }
 
-    /// Only for the disposable GTK guest. The low-level launcher checks
-    /// the driver path and permits its private pipe only with the display.
-    pub async fn launch_calculator_check(
-        &self,
-        live: &Live,
-        image: &Verified,
-        gid: u32,
-    ) -> Result<(OwnedFd, UnixDatagram, launch::Startup)> {
-        ensure!(live.who.app == "galculator");
-        let sample = launch::Startup::new()?;
-        let (exit, line) = self
-            .start(live, image, gid, &[], &[], Home::Xdg(Some(&sample)))
-            .await?;
-        Ok((exit, line, sample))
-    }
-
     /// Only for the disposable signed guest, without arguments or tools.
     #[cfg(feature = "downloaded-proof")]
     pub async fn launch_signed_check(

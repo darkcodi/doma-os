@@ -17,7 +17,7 @@ use tokio::{io::unix::AsyncFd, sync::Mutex, time::timeout};
 use zbus::{Connection, fdo::DBusProxy, names::OwnedUniqueName, proxy::CacheProperties};
 
 mod session;
-pub use session::{Outcome, XdgProfile};
+pub use session::{Outcome, ProfileGuest, XdgProfile};
 
 pub struct Launcher {
     bus: Connection,
@@ -123,12 +123,17 @@ impl Launcher {
         self.open(&app, image, Service::Fixture).await
     }
 
-    fn guest_image(app: &str, digest: &str) -> Result<Verified> {
+    fn check_guest_driver() -> Result<()> {
         ensure!(
             rustix::process::geteuid().is_root()
                 && std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
                 && std::env::current_exe()? == Path::new("/opt/proof/doma-room")
         );
+        Ok(())
+    }
+
+    fn guest_image(app: &str, digest: &str) -> Result<Verified> {
+        Self::check_guest_driver()?;
         Ok(Verified::open(
             app,
             Path::new("/opt/proof/managed"),
@@ -329,6 +334,12 @@ mod tests {
             },
             ..Started::default()
         }
+    }
+
+    #[test]
+    fn ordinary_callers_cannot_select_either_profile_guest() {
+        assert!(ProfileGuest::calculator().is_err());
+        assert!(ProfileGuest::worker(&"a".repeat(64), XdgProfile::Existing).is_err());
     }
 
     #[test]

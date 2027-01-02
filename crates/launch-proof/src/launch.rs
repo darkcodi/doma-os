@@ -94,7 +94,7 @@ pub struct Verified {
     file: File,
 }
 
-#[cfg(feature = "build-proof")]
+#[cfg(feature = "nested-proof")]
 fn managed_guest() -> bool {
     std::env::current_exe().is_ok_and(|path| path == Path::new("/opt/proof/managed"))
         && std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
@@ -686,16 +686,7 @@ pub fn start(
     let errors = null.as_raw_fd();
     #[cfg(feature = "build-proof")]
     let errors = match channels.startup {
-        Some(check)
-            if display.is_some()
-                && profile.is_some()
-                && (image.runtime.is_some()
-                    || (image.app == "galculator"
-                        && image.path.starts_with("/nix/store")
-                        && image.path.ends_with("bin/galculator")
-                        && args.is_empty()
-                        && managed_guest())) =>
-        {
+        Some(check) if display.is_some() && profile.is_some() && image.runtime.is_some() => {
             check.writer.as_raw_fd()
         }
         Some(_) => return Err(refused()),

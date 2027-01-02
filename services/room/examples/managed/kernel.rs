@@ -48,24 +48,23 @@ pub async fn prove(cargo: bool, push: bool) -> Result<()> {
     }
     install()?;
     unrelated_owner().await?;
-    // Just as in the service's private bus tests, the disposable launcher
-    // has the real role's executable name. Leave the driver in place.
-    fs::hard_link("/opt/proof/managed", LAUNCHER)?;
-    let mut launcher = tokio::process::Command::new(LAUNCHER);
-    launcher.arg("--isolated");
-    if cargo {
-        launcher.arg(if push { "--push" } else { "--cargo" });
-    }
-    let status = launcher.kill_on_drop(true).status().await?;
-    ensure!(
-        status.success(),
-        "The two managed launches failed: {status}"
-    );
+    run_launcher(cargo.then_some(if push { "--push" } else { "--cargo" })).await?;
     if !cargo {
         #[cfg(feature = "nested-proof")]
         nested::prove().await?;
         Box::pin(sign_in::both()).await?;
     }
+    Ok(())
+}
+
+pub(super) async fn run_launcher(mode: Option<&str>) -> Result<()> {
+    // Just as in the service's private bus tests, the disposable launcher
+    // has the real role's executable name. Leave the driver in place.
+    fs::hard_link("/opt/proof/managed", LAUNCHER)?;
+    let mut launcher = tokio::process::Command::new(LAUNCHER);
+    launcher.arg("--isolated").args(mode);
+    let status = launcher.kill_on_drop(true).status().await?;
+    ensure!(status.success(), "The managed launcher failed: {status}");
     Ok(())
 }
 

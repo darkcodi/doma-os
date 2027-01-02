@@ -127,12 +127,11 @@ fn main() -> Result<()> {
     );
     let workers = std::env::current_exe()? == std::path::Path::new(kernel::LAUNCHER);
     if workers && !owner_bus {
-        // Only the driver's two workers inherit its already isolated network.
+        // Only the driver's launcher inherits its already isolated network.
         let parent = rustix::process::getppid().unwrap();
         ensure!(
             !signed
                 && !capture
-                && !galculator
                 && !firefox
                 && std::fs::read_link(format!("/proc/{parent}/exe"))?
                     == std::path::Path::new("/opt/proof/managed")
@@ -156,12 +155,15 @@ fn main() -> Result<()> {
             ensure!(workers);
             return timeout(Duration::from_secs(20), Box::pin(owner_bus::prove())).await?;
         }
+        if galculator {
+            if workers {
+                return timeout(Duration::from_secs(20), Box::pin(galculator::prove())).await?;
+            }
+            kernel::install()?;
+            return kernel::run_launcher(Some("--galculator")).await;
+        }
         if workers {
             return timeout(GUEST_LIMIT, Box::pin(kernel::workers(cargo, push))).await?;
-        }
-        if galculator {
-            kernel::install()?;
-            return timeout(Duration::from_secs(20), Box::pin(galculator::prove())).await?;
         }
         if firefox {
             kernel::install()?;
