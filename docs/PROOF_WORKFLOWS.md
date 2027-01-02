@@ -85,7 +85,8 @@ Only a trusted launcher that knows the exact image is newly installed and
 uses XDG may request [FirstXdg](../services/room/src/managed/launch.rs).
 Before Start it checks the permission service for **any** earlier record,
 including old answers and apps from before isolation. This one-use check
-binds the image and the launcher's bus connection. The ordinary first-start
+binds the image, the launcher's bus connection and the service's unique
+name. An earlier record stops a request for a new profile. The ordinary first-start
 decision and live checks still apply. A missing file never proves an app
 is new.
 
@@ -96,6 +97,12 @@ name is still free. Even an empty or broken profile blocks creation. No
 owner file, login or answer is copied or replaced. An interruption can leave
 a hidden staging folder, which no launch adopts. Subsequent starts use
 the ordinary existing-profile checks above.
+
+The [profile worker](../services/room/examples/managed/profile/first.rs)
+now uses the same supervised launch as the installed entry after the
+driver verifies its fixed image. Each visit calls `Start` on a dedicated
+connection. Its first window answers **No** in every row and closes before
+the second visit. Only the disposable driver acts as its own portal.
 
 The [combined guest](../services/room/examples/managed/profile/first.rs)
 at `23275b2f0` passed on Linux 6.18.71 in 33.852 seconds. In a Home with

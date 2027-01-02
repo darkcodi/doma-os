@@ -1,17 +1,16 @@
 //! The guest's Home already has owner settings and two other profiles.
-use super::{MACHINE, OWNER, PRIVATE_ID, ROOMS, ROOTS, outside, session};
+use super::{MACHINE, PRIVATE_ID, ROOMS, ROOTS, outside, session};
 use crate::{
-    End, Fixture, Level,
+    Fixture, Level,
+    display::Pins,
     kernel::{QUEUE, expect},
 };
 use anyhow::{Context, Result, ensure};
-use doma_launch_proof::{group::Group, launch::Verified};
-use doma_room::managed::{Broker, FirstXdg};
+use doma_room::managed::{Broker, Outcome, XdgProfile};
 use doma_room_net::shared::Queue;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 use rustix::process::{
-    Pid, PidfdFlags, WaitId, WaitIdOptions, child_subreaper, getpid, getppid, pidfd_open,
-    set_child_subreaper, waitid,
+    Pid, WaitId, WaitIdOptions, WaitIdStatus, child_subreaper, getppid, set_child_subreaper, waitid,
 };
 use std::{
     fs, io,
@@ -36,7 +35,7 @@ async fn save(
     line: &tokio::net::UnixDatagram,
     home: &Path,
     app: &str,
-) -> Result<()> {
+) -> Result<WaitIdStatus> {
     // SAFETY: each registration owns its pidfd until deregistration.
     let original = unsafe { AsyncFd::register(pid.try_clone()?)? };
     let mut waiting = Box::pin(broker.wait_for_exit(pid));
@@ -63,7 +62,8 @@ async fn save(
     // SAFETY: the group supplies a fresh, owned pidfd for a verified member.
     let child = unsafe { AsyncFd::register(broker.group().member()?)? };
     ensure!(line.send(b"s").await? == 1);
-    ensure!(waiting.await?.exit_status() == Some(0));
+    let leader = waiting.await?;
+    ensure!(leader.exit_status() == Some(0));
     ensure!(broker.group().events()?.empty()?);
     child.readable().await?.retain_ready();
     let status = waitid(
@@ -77,53 +77,53 @@ async fn save(
         status.and_then(|s| s.exit_status()) == Some(0),
         "Profile child failed: {status:?}"
     );
-    Ok(())
+    Ok(leader)
 }
 
-pub async fn prove(fixture: &Fixture, home: &Path, digest: &str) -> Result<()> {
+pub async fn prove(fixture: &Fixture, home: &Path, digest: &str, pins: &Pins) -> Result<()> {
     let app = format!("proof.new.{digest}");
-    let image = Verified::open(&app, &std::env::current_exe()?, digest)?;
-    let service = fixture.proxy().await?;
-    let first = FirstXdg::before_start(&service, &app, &image).await?;
+    fixture.first_window(&app, false, Level::No).await?;
     let mut saved = None;
-    for launch in [Some(first), None] {
-        let start = if launch.is_some() {
-            fixture.start(&app, Level::No).await?
-        } else {
-            fixture.reopen(&app).await?
-        };
-        ensure!(
-            FirstXdg::before_start(&service, &app, &image)
-                .await
-                .is_err()
-        );
-        let answers = start.app.clone();
-        let group = Group::create(3, &start.app, OWNER)?;
-        let live = fixture.live(group.identity(), start).await?;
-        let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
-        let broker = Broker::install(group, portal, home.to_owned())?;
+    for profile in [XdgProfile::NewInstallation, XdgProfile::Existing] {
+        let (launcher, _) = fixture.connection(3).await?;
+        let mut answers = None;
         let queue = Queue::bind(QUEUE).await?;
-        let work = async {
-            let visit = if launch.is_some() { "save" } else { "read" };
-            let args = ["--profile-worker".into(), app.as_str().into(), visit.into()];
-            if let Some(first) = launch {
-                let (pid, line) = first.launch(&broker, &live, OWNER, &args, &[]).await?;
-                save(&broker, pid, &line, home, &app).await?;
-            } else {
-                let (pid, _line) = broker.launch_xdg(&live, &image, OWNER, &args, &[]).await?;
-                ensure!(broker.wait_for_exit(pid).await?.exit_status() == Some(0));
-            }
-            locked(home, &app)
-        };
         let offline = |_| async { Err(io::ErrorKind::PermissionDenied.into()) };
         let previous = child_subreaper()?;
         set_child_subreaper(Pid::from_raw(1))?;
-        let result = broker.run(&live, queue, offline, Box::pin(work)).await;
+        let result = queue
+            .during(offline, async |routes| {
+                launcher
+                    .run_profile_guest(
+                        digest,
+                        profile,
+                        home,
+                        routes,
+                        |group, live| {
+                            answers = Some(live.answers().borrow().0.clone());
+                            pins.attach(group, live)
+                        },
+                        async |broker, _, pid, line| {
+                            let status = match profile {
+                                XdgProfile::NewInstallation => {
+                                    save(broker, pid, &line, home, &app).await?
+                                }
+                                XdgProfile::Existing => broker.wait_for_exit(pid).await?,
+                            };
+                            locked(home, &app)?;
+                            Ok(status)
+                        },
+                    )
+                    .await
+            })
+            .await;
         set_child_subreaper(previous)?;
-        broker.finish()?;
-        ensure!(result? == End::Finished);
+        ensure!(matches!(result?, Outcome::Exited(status) if status.exit_status() == Some(0)));
+        if profile == XdgProfile::NewInstallation {
+            fixture.close_first_window().await?;
+        }
         fs::File::open(home.join(ROOMS).join(&app))?.try_lock_shared()?;
-        ensure!(answers == fixture.service.app(&app)?);
+        ensure!(answers == Some(fixture.service.app(&app)?));
         let id = fs::read(session(home, &app))?;
         ensure!(id != PRIVATE_ID.trim_ascii() && id != fs::read(MACHINE)?.trim_ascii());
         if let Some(old) = saved.replace(id.clone()) {

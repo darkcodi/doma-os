@@ -159,8 +159,10 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     let original = xdg
         .then(|| profile::Original::prepare(&home, &app))
         .transpose()?;
+    let runtime = root.path().join("display");
+    let (mut compositor, pins, input) = display::private(&runtime, OWNER, !xdg).await?;
     if xdg && !cargo {
-        Box::pin(profile::first::prove(&fixture, &home, &digest)).await?;
+        Box::pin(profile::first::prove(&fixture, &home, &digest, &pins)).await?;
     }
     let queue = Queue::bind(QUEUE).await?;
     deny_site(&fixture, &app)?;
@@ -196,8 +198,6 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     } = opening;
     ensure!(image.for_app("another").is_err());
     let who = group.identity().clone();
-    let runtime = root.path().join("display");
-    let (mut compositor, pins, input) = display::private(&runtime, OWNER, !xdg).await?;
     let live = pins.attach(&group, live)?;
     drop(pins);
     let (live, builds) = builds::start(root.path(), &group, live).await?;

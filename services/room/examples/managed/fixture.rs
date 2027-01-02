@@ -1,5 +1,5 @@
-//! The real service on a private message bus. The two main workers call
-//! Start over the bus. Smaller checks can still prepare runs in-process.
+//! The real service on a private message bus. The main workers and the
+//! first profile call Start over the bus on dedicated connections.
 #[path = "../../../../crates/fakes/tests/common/ends.rs"]
 mod ends;
 
@@ -72,33 +72,58 @@ impl Fixture {
         Self::new(root).await
     }
 
-    pub async fn open(&self, digest: &str) -> Result<(Opening, PermissionsProxy<'static>)> {
+    pub async fn first_window(&self, app: &str, cancel_once: bool, internet: Level) -> Result<()> {
         let window = FirstWindow {
-            app: format!("proof.{digest}"),
-            second: false,
+            app: app.into(),
+            start: !cancel_once,
+            internet,
         };
-        self.client.object_server().at(ASK.path, window).await?;
+        ensure!(
+            self.client
+                .object_server()
+                .at(ASK.path, window)
+                .await?
+                .is_none()
+        );
         self.client.request_name(ASK.bus).await?;
-        let service = self.service.bus.unique_name().unwrap().to_owned();
-        let attempt = async || -> Result<_> {
-            let client = zbus::connection::Builder::address(self.bus.address.as_str())
-                .build()
-                .await?;
-            let proxy = PermissionsProxy::builder(&client)
-                .destination(service.clone())
-                .cache_properties(zbus::proxy::CacheProperties::No)
-                .build()
-                .await?;
-            let launcher = Launcher::new(client, service.clone(), super::kernel::OWNER, 1);
-            Ok((launcher.open_guest(digest).await?, proxy))
-        };
-        ensure!(attempt().await?.0.is_none());
-        let (opening, proxy) = attempt().await?;
+        Ok(())
+    }
+
+    pub async fn close_first_window(&self) -> Result<()> {
         self.client
             .object_server()
             .remove::<FirstWindow, _>(ASK.path)
             .await?;
         self.client.release_name(ASK.bus).await?;
+        Ok(())
+    }
+
+    pub async fn connection(&self, slot: usize) -> Result<(Launcher, PermissionsProxy<'static>)> {
+        let service = self.service.bus.unique_name().unwrap().to_owned();
+        let client = zbus::connection::Builder::address(self.bus.address.as_str())
+            .build()
+            .await?;
+        let proxy = PermissionsProxy::builder(&client)
+            .destination(service.clone())
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await?;
+        Ok((
+            Launcher::new(client, service, super::kernel::OWNER, slot),
+            proxy,
+        ))
+    }
+
+    pub async fn open(&self, digest: &str) -> Result<(Opening, PermissionsProxy<'static>)> {
+        self.first_window(&format!("proof.{digest}"), true, Level::Yes)
+            .await?;
+        let attempt = async || -> Result<_> {
+            let (launcher, proxy) = self.connection(1).await?;
+            Ok((launcher.open_guest(digest).await?, proxy))
+        };
+        ensure!(attempt().await?.0.is_none());
+        let (opening, proxy) = attempt().await?;
+        self.close_first_window().await?;
         let opening = opening.context("The second first-start answer was Start")?;
         // Only the connection that called Start may act for this run.
         ensure!(self.choose(&opening.run).await.is_err());
@@ -185,10 +210,11 @@ impl Fixture {
     }
 }
 
-// Cancel once. The next open of the same app still needs the window.
+// After a Cancel, the next open of the same app still needs the window.
 struct FirstWindow {
     app: String,
-    second: bool,
+    start: bool,
+    internet: Level,
 }
 
 #[zbus::interface(name = "os.doma.Ask1")]
@@ -205,13 +231,13 @@ impl FirstWindow {
         {
             return Err(wrong());
         }
-        answer.start = self.second;
-        self.second = true;
+        answer.start = self.start;
+        self.start = true;
         answer
             .levels
             .values_mut()
             .for_each(|level| *level = Level::No);
-        answer.levels.insert(Kind::Internet, Level::Yes);
+        answer.levels.insert(Kind::Internet, self.internet);
         serde_json::to_string(&answer).map_err(|_| wrong())
     }
 }
