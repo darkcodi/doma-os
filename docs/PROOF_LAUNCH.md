@@ -453,6 +453,7 @@ tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --e
   projects::tests::one_user_namespace_per_verified_group_preserves_prior_refusals \
   projects::tests::only_the_mapping_task_can_write_and_consume_its_unshare \
   projects::tests::only_the_selected_parent_gets_one_isolated_zygote \
+  projects::tests::isolated_child_can_only_read_its_pinned_null_input_during_setup \
   projects::mapping::only_namespace_init_with_the_original_owner_and_filters_can_set_maps \
   projects::tests::only_the_pinned_build_listener_and_wayland_control_socket \
   projects::tests::only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive \
@@ -495,6 +496,41 @@ At `3d73dc14c` the identity check passed in 43.448 seconds on Linux
 The main thread's `recvmsg` returned `ECONNRESET`, and the app reported
 `zygote_host_impl_linux.cc:228` and exited with `SIGTRAP` before opening
 a window. The trace did not identify why the connection closed.
+
+### Standard input for the isolated child
+
+[Chromium's child setup](https://github.com/chromium/chromium/blob/156.0.8078.159/base/process/launch_posix.cc#L368-L490)
+opens `/dev/null` for input before arranging its other descriptors and
+setting its ID maps. A temporary kernel rule allows only that thread to
+open the pinned null device for reading. The rule ends with the map grants.
+The [broker](../services/room/examples/managed/claude/namespace/setup.rs)
+checks the actual source through the child's pidfd before allowing
+`dup2` onto standard input. Further duplicates require packet sockets
+and leave the standard descriptors alone. Replacing another slot closes
+only the child's copy. The kernel still checks the actual socket on
+every message, including after reuse of Wayland's descriptor number.
+The only permitted `prctl` reasserts `PR_SET_NO_NEW_PRIVS` with exactly
+`1, 0, 0, 0`.
+
+The signed identity check at `f75d7770b` passed in 42.026 seconds on
+Linux 6.18.71. The broker confirmed PID 1 in a new PID namespace,
+separate user and network namespaces, the original outer IDs, group
+and filters, and the read-only source for standard input. A helper's
+`dup2` returned `EPERM`.
+
+After dropping the restriction on what previously occupied a destination
+slot, the check at `b5357ea83` passed in 42.090 seconds. The broker
+confirmed the installed standard input, the exact no-new-privileges
+request and both ID maps. It withdrew the temporary grants before exec.
+The last 20 syscall results did not include the exec result. The main
+thread's `recvmsg` returned `ECONNRESET`. **Startup still failed.**
+Claude reported `zygote_host_impl_linux.cc:228` and exited with `SIGTRAP`
+before opening a window. The cause of the disconnect remains unknown.
+
+```sh
+tests/queue.sh cargo test -p doma-room --features downloaded-proof,nested-proof --example managed -- --exact \
+  claude::namespace::setup::the_setup_cannot_move_streams_or_change_another_process_setting
+```
 
 ## The private display
 
