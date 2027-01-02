@@ -6,6 +6,8 @@ mod runtime;
 pub use runtime::check_runtime;
 mod xdg;
 pub use xdg::Xdg;
+#[cfg(feature = "build-proof")]
+pub use xdg::display_graphics;
 mod display;
 pub use display::Display;
 #[cfg(feature = "build-proof")]
@@ -858,6 +860,19 @@ pub fn start(
     if runtime_dir.is_some() {
         env.push(c"XDG_RUNTIME_DIR=/run/doma-launch/runtime".as_ptr());
     }
+    // Only display-only XDG launches have this private runtime mount.
+    #[cfg(feature = "build-proof")]
+    let graphics = if runtime_dir.is_some() {
+        env.push(c"TMPDIR=/run/doma-launch/runtime".as_ptr());
+        display_graphics()?
+            .into_iter()
+            .map(|(name, path)| CString::new(format!("{name}={}", path.display())))
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
+    #[cfg(feature = "build-proof")]
+    env.extend(graphics.iter().map(|item| item.as_ptr()));
     env.extend(settings.iter().map(|item| item.as_ptr()));
     env.extend(build.iter().map(|item| item.as_ptr()));
     env.extend(ssh.iter().map(|item| item.as_ptr()));

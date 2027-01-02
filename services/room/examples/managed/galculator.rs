@@ -112,8 +112,9 @@ async fn control(path: &Path) -> Result<()> {
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
     let home = root.path().join("home");
     let config = home.join("settings");
+    let cache = home.join(".cache");
     let runtime = root.path().join("display");
-    for dir in [&home, &config] {
+    for dir in [&home, &config, &cache] {
         fs::create_dir(dir)?;
         chown(dir, Some(OWNER), Some(OWNER))?;
     }
@@ -125,10 +126,13 @@ async fn control(path: &Path) -> Result<()> {
     for visit in 0..2 {
         let mut child = Command::new(path)
             .env_clear()
+            .envs(doma_launch_proof::launch::display_graphics()?)
             .current_dir(&home)
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_CACHE_HOME", &cache)
             .env("XDG_RUNTIME_DIR", &runtime)
+            .env("TMPDIR", &runtime)
             .env("WAYLAND_DISPLAY", "wayland-direct")
             .env("XDG_SESSION_TYPE", "wayland")
             .env("LC_ALL", "C")

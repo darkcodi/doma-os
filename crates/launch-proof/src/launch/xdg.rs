@@ -26,6 +26,44 @@ const PATHS: [(&str, &str); 4] = [
 
 pub(super) const RUNTIME: &std::ffi::CStr = c"/run/doma-launch/runtime";
 
+/// Display-only XDG launches use the installed system's read-only fonts,
+/// precomputed caches and pointers. No search through the owner's home.
+#[cfg(feature = "build-proof")]
+pub fn display_graphics() -> io::Result<[(&'static str, std::path::PathBuf); 3]> {
+    let asset = |name: &str| -> io::Result<std::path::PathBuf> {
+        let path = Path::new(name).canonicalize()?;
+        if !path.starts_with("/nix/store") || !crate::protected(&path)?.is_file() {
+            return Err(refused());
+        }
+        Ok(path)
+    };
+    let fonts = asset("/run/current-system/etc/fonts/fonts.conf")?;
+    asset("/run/current-system/etc/fonts/conf.d/00-nixos-cache.conf")?;
+    let cursor = asset("/run/current-system/sw/share/icons/doma/cursors/left_ptr")?;
+    graphics_paths(&fonts, &cursor)
+}
+
+#[cfg(feature = "build-proof")]
+fn graphics_paths(
+    fonts: &Path,
+    cursor: &Path,
+) -> io::Result<[(&'static str, std::path::PathBuf); 3]> {
+    let icons = cursor.ancestors().nth(3).ok_or_else(refused)?;
+    if !fonts.ends_with("etc/fonts/fonts.conf")
+        || !cursor.ends_with("share/icons/doma/cursors/default")
+        || !icons.starts_with("/nix/store")
+        || !fonts.starts_with("/nix/store")
+        || icons.as_os_str().as_encoded_bytes().contains(&b':')
+    {
+        return Err(refused());
+    }
+    Ok([
+        ("FONTCONFIG_FILE", fonts.to_owned()),
+        ("XCURSOR_PATH", icons.to_owned()),
+        ("XCURSOR_THEME", "doma".into()),
+    ])
+}
+
 /// Only an empty root-owned mount point is shared. All ancestors are
 /// protected before creating it and no app can rename or fill it.
 #[cfg(feature = "build-proof")]
@@ -135,6 +173,30 @@ pub(super) fn bind_machine(source: &super::mounts::Detached) -> bool {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(feature = "build-proof")]
+    #[test]
+    fn display_graphics_use_only_the_installed_font_and_cursor_outputs() -> io::Result<()> {
+        let fonts = Path::new("/nix/store/fc/etc/fonts/fonts.conf");
+        let cursor = Path::new("/nix/store/dress/share/icons/doma/cursors/default");
+        assert_eq!(
+            graphics_paths(fonts, cursor)?,
+            [
+                ("FONTCONFIG_FILE", fonts.to_owned()),
+                ("XCURSOR_PATH", "/nix/store/dress/share/icons".into()),
+                ("XCURSOR_THEME", "doma".into()),
+            ]
+        );
+        assert!(graphics_paths(Path::new("/etc/fonts/fonts.conf"), cursor).is_err());
+        for path in [
+            "/home/owner/share/icons/doma/cursors/default",
+            "/nix/store/other:/tmp/share/icons/doma/cursors/default",
+            "/nix/store/dress/share/icons/other/cursors/default",
+        ] {
+            assert!(graphics_paths(fonts, Path::new(path)).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_different_app_directory_or_machine_id_cannot_replace_a_pin() -> io::Result<()> {

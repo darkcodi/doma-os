@@ -76,6 +76,10 @@ case "$proof" in
       mount -t tracefs none /sys/kernel/tracing
       args+=(--claude)
     elif [ "$proof" = managed ] && [ -f /work/galculator ]; then
+      # NixOS fonts.conf includes /etc/fonts/conf.d by absolute name.
+      # Only the managed child mounts its fresh tmpfs at this target.
+      ln -sT /run/current-system/etc/fonts /etc/fonts
+      ln -sT /run/doma-launch/runtime /dev/shm
       args+=(--galculator)
     elif [ "$proof" = managed ] && [ -f /work/capture ]; then
       args+=(--capture)

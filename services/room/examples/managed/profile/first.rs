@@ -177,6 +177,10 @@ pub fn worker(app: &str, visit: &str) -> Result<()> {
 
     let runtime = Path::new(RUNTIME);
     ensure!(std::env::var("XDG_RUNTIME_DIR")? == RUNTIME);
+    ensure!(std::env::var("TMPDIR")? == RUNTIME);
+    ensure!(std::env::var("XCURSOR_THEME")? == "doma");
+    fs::File::open(std::env::var("FONTCONFIG_FILE")?)?;
+    fs::File::open(Path::new(&std::env::var("XCURSOR_PATH")?).join("doma/cursors/left_ptr"))?;
     let info = fs::symlink_metadata(runtime)?;
     ensure!(info.is_dir() && info.mode() & 0o7777 == 0o700);
     ensure!(info.uid() == rustix::process::geteuid().as_raw());

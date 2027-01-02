@@ -231,7 +231,10 @@ belongs to no managed group. Both visits must save the menu setting in
 stops the check before the managed profile exists.
 
 Then the verified launch uses its own populated Home and display.
-It supplies no tools or extra settings. All listed permissions are **No**.
+Both launches use the installed system's Fontconfig settings, font cache
+and Doma pointers. The managed launch uses its private XDG cache and
+runtime folder for writes, including temporary files and `/dev/shm`.
+It supplies no tools. All listed permissions are **No**.
 
 For each visit the private compositor must show a focused window whose
 process matches the launcher's original pidfd and protected group. The
