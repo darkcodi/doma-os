@@ -1897,6 +1897,14 @@ impl Machine {
             .find(|slot| slot.part.role == Role::Compositor)
     }
 
+    /// Never offer the app a compositor that is starting or going away.
+    pub(crate) fn running_compositor(&self) -> Option<Instance> {
+        match (&self.phase, &self.compositor()?.state) {
+            (Phase::Running, State::Up { run, .. }) => Some(run.instance),
+            _ => None,
+        }
+    }
+
     fn answer(&mut self, ticket: Ticket, answer: Result<Answer, Refusal>) {
         self.effects.push(Effect::Answer { ticket, answer });
     }

@@ -395,6 +395,7 @@ fn parts_start_in_order_and_only_what_is_needed() {
 #[test]
 fn nothing_starts_before_the_compositor_is_ready() {
     let mut world = World::with(desktop("a"), &[("a", "compositor", Does::Hangs)]);
+    assert_eq!(world.machine.running_compositor(), None);
     assert!(!world.runs("taskbar"));
     assert_eq!(world.count(&Effect::Startup), 0);
     world.open("explorer");
@@ -405,6 +406,7 @@ fn nothing_starts_before_the_compositor_is_ready() {
         x11: Some(":1".into()),
     });
     assert!(world.runs("taskbar") && world.runs("explorer"));
+    assert_eq!(world.machine.running_compositor(), Some(instance));
     assert!(world.log.contains(&Effect::CompositorUp {
         x11: Some(":1".into())
     }));

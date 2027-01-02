@@ -5,10 +5,11 @@ use crate::process;
 use crate::successor::Luggage;
 use anyhow::{Context, Result, bail};
 use rustix::event::{PollFd, PollFlags};
-use rustix::fs::{FlockOperation, flock};
+use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
+use rustix::net::sockopt::socket_cookie;
 use serde::{Deserialize, Serialize};
 use std::fs::{DirBuilder, File, OpenOptions};
-use std::os::fd::{AsFd, BorrowedFd, RawFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd, RawFd};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -26,6 +27,9 @@ pub struct Listening {
     listener: UnixListener,
     /// Device and inode of the file, to notice when somebody else has put another one there.
     file: (u64, u64),
+    /// Never reopen a carried path. Without the original handle only
+    /// ordinary rooms can use this session.
+    pin: Option<OwnedFd>,
 }
 
 impl Listening {
@@ -42,11 +46,21 @@ impl Listening {
         }
         let problem = || format!("The socket {} can't be opened.", path.display());
         let listener = UnixListener::bind(&path).with_context(problem)?;
+        let pin = match path.file_name().and_then(|s| s.to_str()) {
+            Some("wayland-direct" | "desktop.sock") => open(
+                &path,
+                OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .ok(),
+            _ => None,
+        };
         rustix::net::listen(&listener, WAITING).with_context(problem)?;
         listener.set_nonblocking(true).with_context(problem)?;
         let file = std::fs::symlink_metadata(&path).with_context(problem)?;
         Ok(Listening {
             file: (file.dev(), file.ino()),
+            pin,
             path,
             listener,
         })
@@ -60,6 +74,7 @@ impl Listening {
             listener: listener.into(),
             path: notes.path,
             file: notes.file,
+            pin: None,
         })
     }
 
@@ -73,6 +88,15 @@ impl Listening {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    fn proven(&self) -> Option<BorrowedFd<'_>> {
+        let pin = self.pin.as_ref()?;
+        let info = rustix::fs::fstat(pin).ok()?;
+        (info.st_mode & libc::S_IFMT == libc::S_IFSOCK
+            && (info.st_dev, info.st_ino) == self.file
+            && self.works())
+        .then(|| pin.as_fd())
     }
 
     /// Whether apps can still reach it. A compositor could have removed the file or shut the socket down for everyone.
@@ -131,6 +155,43 @@ pub struct Sockets {
     _lock: File,
     /// Nothing is left of them when the session ends.
     clears_away: bool,
+}
+
+/// Which listeners the compositor inherited. Even a repair by this same
+/// session manager makes a different listener.
+pub(crate) struct Display {
+    compositor: OwnedFd,
+    direct: u64,
+    desktop: u64,
+}
+
+impl Display {
+    pub(crate) fn started(sockets: &Sockets, compositor: &OwnedFd) -> Option<Self> {
+        Some(Self {
+            compositor: compositor.try_clone().ok()?,
+            direct: socket_cookie(sockets.direct.as_ref()?).ok()?,
+            desktop: socket_cookie(&sockets.desktop).ok()?,
+        })
+    }
+
+    pub(crate) fn pins<'a>(&'a self, sockets: &'a Sockets) -> Option<[BorrowedFd<'a>; 5]> {
+        let direct = sockets.direct.as_ref()?;
+        let desktop = &sockets.desktop;
+        let mut end = [PollFd::new(&self.compositor, PollFlags::IN)];
+        if rustix::event::poll(&mut end, Some(&rustix::event::Timespec::default())).ok()? != 0
+            || socket_cookie(direct).ok()? != self.direct
+            || socket_cookie(desktop).ok()? != self.desktop
+        {
+            return None;
+        }
+        Some([
+            self.compositor.as_fd(),
+            direct.proven()?,
+            desktop.proven()?,
+            direct.as_fd(),
+            desktop.as_fd(),
+        ])
+    }
 }
 
 /// The sockets of a session as they go to another session manager.
@@ -317,6 +378,49 @@ mod tests {
         app: true,
         screen: true,
     };
+
+    #[test]
+    fn only_the_live_compositors_original_direct_and_desktop_listeners_count() {
+        use std::os::fd::IntoRawFd;
+        use std::process::{Command, Stdio};
+
+        let folder = tempfile::tempdir().unwrap();
+        let mut sockets = Sockets::open(folder.path(), ALL).unwrap();
+        let own = process::watch(std::process::id()).unwrap();
+        assert!(Display::started(&sockets, &own).is_none());
+        sockets.prepare(true).unwrap();
+        let display = Display::started(&sockets, &own).unwrap();
+        let pins = display.pins(&sockets).unwrap();
+        for pin in &pins[1..3] {
+            assert!(rustix::fs::fcntl_getfl(pin).unwrap().contains(OFlags::PATH));
+        }
+        let direct = sockets.direct.as_ref().unwrap();
+        let carried = Listening::carried(Carried {
+            path: direct.path.clone(),
+            file: direct.file,
+            fd: direct.listener.try_clone().unwrap().into_raw_fd(),
+        })
+        .unwrap();
+        assert!(carried.works());
+        assert!(carried.proven().is_none());
+
+        let mut child = Command::new("cat").stdin(Stdio::piped()).spawn().unwrap();
+        let end = process::watch(child.id()).unwrap();
+        let stopped = Display::started(&sockets, &end).unwrap();
+        child.wait().unwrap();
+        assert!(stopped.pins(&sockets).is_none());
+
+        let path = direct.path.clone();
+        std::fs::remove_file(&path).unwrap();
+        let _other = UnixListener::bind(path).unwrap();
+        assert!(display.pins(&sockets).is_none());
+        sockets.prepare(true).unwrap();
+        assert!(display.pins(&sockets).is_none());
+        let next = Display::started(&sockets, &own).unwrap();
+        assert!(next.pins(&sockets).is_some());
+        std::fs::remove_file(sockets.desktop.path()).unwrap();
+        assert!(next.pins(&sockets).is_none());
+    }
 
     #[test]
     fn apps_can_connect_before_anyone_accepts() {

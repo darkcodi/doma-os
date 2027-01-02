@@ -16,6 +16,44 @@ The [launcher](../crates/launch-proof/src/launch/display.rs) checks the
 installed programs and owner. It checks both connections against the
 live listener creator, which can differ from the process accepting them.
 
+For a fresh local login the root broker can call
+[`Live::with_session_display`](../services/room/src/managed/desktop.rs)
+with the login manager's independently obtained pidfd. The
+[session manager](../services/session-manager/src/sockets.rs) pins both
+nodes when binding them. It keeps the compositor's original pidfd and
+the kernel cookies of the listeners it inherited. It answers only while
+that compositor is ready, with the proxy in the installed plan and the
+direct app socket still in place. A replacement, a broken listener or
+handover to another session manager leaves the app in its room.
+
+The [exchange](../crates/who/src/display.rs) uses one packet on an abstract
+Unix socket. The session sends only to a live root peer. The broker checks
+the peer pidfd, credentials, login chain and installed programs. It checks
+each pin against `SIOCUNIXFILE` on the corresponding listener and closes
+both listener copies immediately. This needs `CAP_NET_ADMIN` in the
+listener's network namespace. No service gets new privileges.
+
+**Collect the pins in the session's network namespace.** A broker that
+will change networks can call `Live::session_display(manager, owner)`
+there first. In the new namespace use `pins.attach(live, group)` once.
+Only the two pidfds and two socket nodes travel with it. No app controls
+the address or can request a launch here.
+
+Named tests covered a denied peer, wrong credentials and pidfd, a short
+reply, a dead compositor, carried and repaired sockets, swapped listeners
+and close-on-exec. With root only inside private user and network
+namespaces, a fixture transferred real descriptors, checked the kernel's
+socket files, changed network namespace and connected to both pinned
+nodes. It did not exercise a signed-in session or the full broker launch.
+To repeat that check, use the [returned test program](TESTING.md#remote-rust-builds)
+for `doma_room` as `test_program`.
+
+```sh
+tests/queue.sh cargo test -p doma-room --features managed-proof --lib --no-run --message-format=json
+tests/queue.sh timeout 20 unshare --user --map-root-user --net "$test_program" --ignored --exact \
+  managed::desktop::tests::the_verified_nodes_work_in_another_network_namespace
+```
+
 The launcher registers the clipboard guard with that launch's Gate and
 waits for a reply on the same control connection before starting work.
 Losing the control connection, compositor or listener creator ends the

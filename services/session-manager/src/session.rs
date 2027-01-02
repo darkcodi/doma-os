@@ -47,6 +47,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::io::{Interest, unix::AsyncFd};
 use tokio::signal::unix::{Signal as SignalStream, SignalKind, signal};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{AbortHandle, JoinHandle};
@@ -204,6 +205,7 @@ enum Tell {
 
 struct Child {
     start: Start,
+    display: Option<sockets::Display>,
     pid: Option<u32>,
     ready: Option<Lines>,
     /// The bus started it, so it isn't a child of this process.
@@ -671,6 +673,16 @@ async fn session(
     // Everything that can go wrong on the way here has gone well.
     successor::has_arrived();
     sockets.have_arrived();
+    // Only a fresh local login can prove where its listeners came from.
+    // A missing broker endpoint must never keep a desktop from starting.
+    let mut broker = if real && !goes_on && options.compositor_arguments.is_empty() {
+        // SAFETY: the registration exclusively owns the nonblocking listener.
+        doma_who::display::listener()
+            .ok()
+            .and_then(|fd| unsafe { AsyncFd::register(fd) }.ok())
+    } else {
+        None
+    };
     let mut session = Session {
         machine,
         mode: options.mode,
@@ -761,6 +773,10 @@ async fn session(
             }
         };
         tokio::select! {
+            request = accept_broker(&broker) => match request {
+                Ok(peer) => session.offer_display(peer),
+                Err(_) => broker = None,
+            },
             Some(news) = heard.recv() => session.hear(news),
             Some(Asked { request, caller, answer }) = asked.recv() => match request {
                 Wish::Session(request) => session.ask(request, Waiting::Caller(caller, answer)),
@@ -783,6 +799,17 @@ async fn session(
             () = alarm => session.queue.push_back(Event::Tick),
         }
     }
+}
+
+async fn accept_broker(listener: &Option<AsyncFd<OwnedFd>>) -> std::io::Result<OwnedFd> {
+    let Some(listener) = listener else {
+        return std::future::pending().await;
+    };
+    listener
+        .async_io(Interest::READABLE, |fd| {
+            Ok(rustix::net::accept_with(fd, doma_who::display::FLAGS)?)
+        })
+        .await
 }
 
 /// The signals that ask this process to end.
@@ -1493,6 +1520,7 @@ impl Session {
                 instance,
                 Child {
                     start,
+                    display: None,
                     pid: Some(pid),
                     ready: None,
                     by_bus: false,
@@ -1771,6 +1799,7 @@ impl Session {
             instance,
             Child {
                 start,
+                display: None,
                 pid: None,
                 ready: None,
                 by_bus: false,
@@ -1929,6 +1958,24 @@ impl Session {
         })
         .with_context(|| format!("{} can't be started.", part.program.display()))?;
         let pid = started.pid;
+        let display = if role == Role::Compositor
+            && self.mode == Mode::Real
+            && has_proxy
+            && part.ready == ReadyWhen::Line
+            && part
+                .arguments
+                .windows(2)
+                .any(|pair| pair == ["--wayland-fd", "{wayland-fd}"])
+            && part
+                .arguments
+                .windows(2)
+                .any(|pair| pair == ["--desktop-fd", "{desktop-fd}"])
+            && doma_who::is_installed(&start.plan.build)
+        {
+            sockets::Display::started(&self.sockets, &started.end)
+        } else {
+            None
+        };
         tracing::info!(part = part.name, pid, "started");
         self.watch(started);
         drop(write_end);
@@ -1961,6 +2008,7 @@ impl Session {
         }
         if let Some(child) = self.children.get_mut(&instance) {
             child.pid = Some(pid);
+            child.display = display;
             child.ready = ready;
             child.watcher = watcher;
         }
@@ -2008,6 +2056,21 @@ impl Session {
             }
         }
         Ok(pid)
+    }
+
+    fn offer_display(&self, peer: OwnedFd) {
+        if let Some(instance) = self.machine.running_compositor()
+            && self.link.as_ref().is_some_and(|(of, _)| *of == instance)
+            && let Some(display) = self
+                .children
+                .get(&instance)
+                .and_then(|child| child.display.as_ref())
+            && let Some(pins) = display.pins(&self.sockets)
+        {
+            // One nonblocking reply. There is no command or launch request
+            // to parse, and losing the peer only cancels this handoff.
+            let _ = doma_who::display::to_root(peer.as_fd(), pins);
+        }
     }
 
     fn signal(&mut self, instance: Instance, signal: Signal) {

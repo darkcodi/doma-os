@@ -13,6 +13,7 @@
 //! **What it can't see:** a program that turns into another one (`exec`) leaves no trace. So `./program`, typed in Terminal, can
 //! turn into `sudo rm`, and that looks as if somebody had typed it. What such a program starts is seen.
 
+pub mod display;
 pub mod electron;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
