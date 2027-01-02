@@ -127,6 +127,12 @@ impl ChildCalls {
         Self::threads(more, &[])
     }
 
+    /// A display client can use pthreads and the launcher's bare fork.
+    /// Only Git also needs glibc's child TID flags.
+    pub fn threads_and_bare_fork(more: &[Call]) -> io::Result<Self> {
+        Self::threads(more, &[libc::SIGCHLD])
+    }
+
     /// Git starts SSH and a thread to read the server's progress messages.
     /// Allow only a fork with SIGCHLD, with or without glibc's child TID.
     pub fn threads_and_fork(more: &[Call]) -> io::Result<Self> {

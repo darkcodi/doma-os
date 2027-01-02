@@ -506,11 +506,18 @@ fn child_calls(
     callback: Option<i32>,
 ) -> io::Result<ChildCalls> {
     let native = streams.native.is_some();
+    let display_only = wayland.is_some()
+        && !streams.build
+        && !streams.ssh
+        && !streams.capture
+        && callback.is_none();
     let mut calls = child_rules(wayland, streams, signed, cargo, push, callback)?;
     if signed || native {
         ChildCalls::threads_only(&calls)
     } else if push {
         ChildCalls::threads_and_fork(&calls)
+    } else if display_only {
+        ChildCalls::threads_and_bare_fork(&calls)
     } else {
         calls.push(With(libc::SYS_clone, 0, libc::SIGCHLD as u32));
         ChildCalls::prepare(&calls)
@@ -1688,7 +1695,16 @@ mod tests {
 
     #[test]
     fn signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups() -> io::Result<()> {
-        let prepared = calls(Some(77), false, true)?;
+        check_threads(true)
+    }
+
+    #[test]
+    fn display_threads_inherit_the_filter_and_keep_only_the_bare_fork() -> io::Result<()> {
+        check_threads(false)
+    }
+
+    fn check_threads(signed: bool) -> io::Result<()> {
+        let prepared = calls(Some(77), false, signed)?;
         std::thread::spawn(move || -> io::Result<()> {
             assert!(prepared.install());
             let parent = rustix::thread::gettid();
@@ -1740,16 +1756,28 @@ mod tests {
                                 libc::EPERM,
                             );
                         }
-                        // Neither an ordinary fork nor Chromium's user namespace
-                        // probe. Reap any unexpected child outside the test harness.
-                        for flags in [libc::SIGCHLD, libc::CLONE_NEWUSER | libc::SIGCHLD] {
+                        // The ordinary display client kept just the bare fork.
+                        // Never share memory. Collect even an unexpected child.
+                        let fork = libc::SIGCHLD as u64;
+                        for flags in [
+                            fork,
+                            fork | (libc::CLONE_CHILD_SETTID | libc::CLONE_CHILD_CLEARTID) as u64,
+                            fork | libc::CLONE_NEWUSER as u64,
+                            fork | libc::CLONE_NEWNS as u64,
+                            fork | libc::CLONE_NEWCGROUP as u64,
+                            fork | (1 << 40),
+                        ] {
                             let pid = libc::syscall(libc::SYS_clone, flags, 0, 0, 0, 0);
                             if pid == 0 {
-                                libc::_exit(1);
+                                libc::_exit(0);
                             } else if pid > 0 {
-                                libc::waitpid(pid as i32, std::ptr::null_mut(), 0);
+                                let mut status = 0;
+                                assert_eq!(libc::waitpid(pid as i32, &mut status, 0), pid as i32);
+                                assert_eq!(status, 0);
+                            } else {
+                                refused(pid, libc::EPERM);
                             }
-                            refused(pid, libc::EPERM);
+                            assert_eq!(pid > 0, !signed && flags == fork);
                         }
                     }
                 })?
