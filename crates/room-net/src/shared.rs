@@ -49,6 +49,7 @@ impl Gate for Timed {
 struct Callback {
     // Keep the port occupied even if the app exits while Firefox is opening it.
     _listener: TcpListener,
+    target_group: u64,
     address: SocketAddr,
     until: Instant,
     client: Option<SocketAddr>,
@@ -168,6 +169,7 @@ impl Network {
         let id = Rc::new(());
         self.callback.replace(Some(Callback {
             _listener: listener.try_clone()?,
+            target_group,
             address,
             until,
             client: None,
@@ -183,6 +185,37 @@ impl Network {
             drop(deadline);
         });
         Ok(lease())
+    }
+
+    /// Both ends of a callback are marked. Only the verified listener's group
+    /// can reply, and only to the browser socket that sent the first SYN.
+    fn loopback(
+        &self,
+        apps: &[(u32, Rc<Network>)],
+        from: SocketAddr,
+        to: SocketAddr,
+        syn: bool,
+    ) -> bool {
+        if self.revoked.get() || !from.ip().is_loopback() {
+            return false;
+        }
+        if let Some(cb) = self.callback.borrow_mut().as_mut()
+            && apps
+                .iter()
+                .any(|(_, app)| app.group == cb.target_group && !app.revoked.get())
+            && cb.accepts(from, to, syn)
+        {
+            return true;
+        }
+        !syn && apps.iter().any(|(_, app)| {
+            !app.revoked.get()
+                && app.callback.borrow().as_ref().is_some_and(|cb| {
+                    cb.target_group == self.group
+                        && cb.address == from
+                        && cb.client == Some(to)
+                        && Instant::now() < cb.until
+                })
+        })
     }
 
     /// Check *before* entering a resolver, even if nsncd can answer from cache.

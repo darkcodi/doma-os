@@ -108,6 +108,7 @@ fn callback_requires_the_exact_listener_and_expires() {
     let from = "127.0.0.1:4691".parse().unwrap();
     let mut callback = Callback {
         _listener: listener,
+        target_group: 2,
         address: to,
         until: Instant::now() + TTL,
         client: None,
@@ -120,6 +121,46 @@ fn callback_requires_the_exact_listener_and_expires() {
     assert!(!callback.accepts("127.0.0.1:4692".parse().unwrap(), to, true));
     callback.until = Instant::now();
     assert!(!callback.accepts(from, to, false));
+}
+
+#[test]
+fn only_the_live_callback_target_can_reply_to_the_browser() {
+    let app = |id| Rc::new(Network::new(id, Arc::new(Owner::default()), TTL).unwrap());
+    let (browser, target, other) = (app(1), app(2), app(3));
+    let apps = [
+        (10, browser.clone()),
+        (20, target.clone()),
+        (30, other.clone()),
+    ];
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = listener.local_addr().unwrap();
+    let client = "127.0.0.1:7123".parse().unwrap();
+    let wrong = "127.0.0.1:7124".parse().unwrap();
+    browser.callback.replace(Some(Callback {
+        _listener: listener,
+        target_group: target.group,
+        address: server,
+        until: Instant::now() + TTL,
+        client: None,
+        id: Rc::new(()),
+    }));
+    assert!(!target.loopback(&apps, server, client, false));
+    assert!(!browser.loopback(&apps[..1], client, server, true));
+    assert!(browser.loopback(&apps, client, server, true));
+    assert!(target.loopback(&apps, server, client, false));
+    assert!(!target.loopback(&apps, server, client, true));
+    assert!(!target.loopback(&apps, server, wrong, false));
+    assert!(!target.loopback(&apps, wrong, client, false));
+    assert!(!other.loopback(&apps, server, client, false));
+    assert!(!other.loopback(&apps, client, server, true));
+    browser.callback.borrow_mut().as_mut().unwrap().until = Instant::now();
+    assert!(!target.loopback(&apps, server, client, false));
+    browser.callback.borrow_mut().as_mut().unwrap().until = Instant::now() + TTL;
+    target.stop();
+    assert!(!browser.loopback(&apps, client, server, false));
+    assert!(!target.loopback(&apps, server, client, false));
+    browser.stop();
+    assert!(browser.callback.borrow().is_none());
 }
 
 #[tokio::test]
@@ -150,6 +191,7 @@ fn cancelled_sign_in_closes_only_its_own_callback() {
         slot.replace(Some(Callback {
             address: listener.local_addr().unwrap(),
             _listener: listener.try_clone().unwrap(),
+            target_group: 2,
             client: None,
             until: Instant::now() + TTL,
             id: id.clone(),

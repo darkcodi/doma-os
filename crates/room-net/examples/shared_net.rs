@@ -11,11 +11,12 @@ use doma_permissions::Verdict::{No, Yes};
 use doma_room_net::shared::{Network, Queue};
 use kernel::App;
 use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_change};
+use rustix::process::{Pid, PidfdFlags, PidfdGetfdFlags, pidfd_getfd, pidfd_open};
 use rustix::thread::{UnshareFlags, unshare_unsafe};
 use std::cell::OnceCell;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
-use std::os::unix::fs::MetadataExt;
+use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
@@ -33,9 +34,10 @@ fn main() -> io::Result<()> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
         Some("--isolated") if rustix::process::geteuid().is_root() => (),
-        Some(mode @ ("allow" | "deny")) if rustix::process::geteuid().as_raw() == 65534 => {
-            return client(mode == "allow", args.next().unwrap().parse().unwrap());
+        Some("allow") if rustix::process::geteuid().as_raw() == 65534 => {
+            return client(true, args.next().unwrap().parse().unwrap());
         }
+        Some("deny") if rustix::process::geteuid().as_raw() == 65534 => return target(),
         _ => {
             return Err(io::Error::other(
                 "This needs --isolated and a privileged test host.",
@@ -135,18 +137,21 @@ async fn prove(world: World) -> io::Result<()> {
     let exercise = async {
         let counters = [SITE, SITE6, PRINTER]
             .map(|host| (world.echo(at(host, 8080)), world.echo_udp(at(host, 8080))));
-        let callback = TcpListener::bind("127.0.0.1:0")?;
+        // The second app owns the listener. Get its duplicate from the
+        // live worker, then check the kernel's cgroup and cookie as usual.
+        let mut b = two.worker(None)?;
+        let pid = Pid::from_raw(b.id().unwrap().cast_signed()).unwrap();
+        let pidfd = pidfd_open(pid, PidfdFlags::empty())?;
+        let fd = b.stdout.take().unwrap().read_i32().await?;
+        let callback = TcpListener::from(pidfd_getfd(pidfd, fd, PidfdGetfdFlags::empty())?);
         let port = callback.local_addr()?.port();
-        let cgroup = std::fs::read_to_string("/proc/self/cgroup")?;
-        let ours = cgroup.trim().strip_prefix("0::/").unwrap();
-        let group = std::fs::metadata(Path::new("/sys/fs/cgroup").join(ours))?.ino();
-        assert!(allowed.callback(two.id, &callback, DEADLINE).is_err());
-        allowed.callback(group, &callback, DEADLINE)?;
-        let mut a = one.worker(true, port)?;
+        assert!(allowed.callback(one.id, &callback, DEADLINE).is_err());
+        allowed.callback(two.id, &callback, DEADLINE)?;
+        let mut a = one.worker(Some(port))?;
         assert_eq!(a.stdout.take().unwrap().read_u8().await?, 1);
         assert!(cache.get().is_some());
         // The second client knows both numbers already and has the same UID.
-        let mut b = two.worker(false, port)?;
+        b.stdin.take().unwrap().write_all(&[1]).await?;
         assert!(b.wait().await?.success());
         assert!(no.looked() >= 5);
         for (i, (tcp, udp)) in counters.iter().enumerate() {
@@ -156,13 +161,30 @@ async fn prove(world: World) -> io::Result<()> {
         assert!(allowed.revoke()? >= 4);
         a.stdin.take().unwrap().write_all(&[1]).await?;
         assert!(a.wait().await?.success());
-        println!("The two cgroups stayed separate and revocation ended the four connections.");
+        println!(
+            "The two cgroups exchanged one callback, stayed separate on the internet and lost all four connections on revocation."
+        );
         Ok(())
     };
     tokio::select! {
         result = queue.serve(&apps, resolver) => result,
         result = exercise => result,
     }
+}
+
+fn target() -> io::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    std::io::stdout().write_all(&listener.as_raw_fd().to_be_bytes())?;
+    std::io::stdout().flush()?;
+    let (mut stream, _) = listener.accept()?;
+    let mut request = [0; 4];
+    stream.read_exact(&mut request)?;
+    assert_eq!(&request, b"GET!");
+    stream.write_all(b"OK")?;
+    drop(stream);
+    // Wait until the first app's lookups and connections have succeeded.
+    std::io::stdin().read_exact(&mut [0])?;
+    client(false, listener.local_addr()?.port())
 }
 
 fn client(allowed: bool, port: u16) -> io::Result<()> {
@@ -174,10 +196,18 @@ fn client(allowed: bool, port: u16) -> io::Result<()> {
     } else {
         assert!(addresses.is_err());
     }
-    assert_eq!(
-        TcpStream::connect_timeout(&at("127.0.0.1", port), wait).is_ok(),
-        allowed
-    );
+    let callback = at("127.0.0.1", port);
+    if allowed {
+        let mut stream = TcpStream::connect_timeout(&callback, wait)?;
+        stream.set_read_timeout(Some(wait))?;
+        stream.write_all(b"GET!")?;
+        let mut reply = [0; 2];
+        stream.read_exact(&mut reply)?;
+        assert_eq!(&reply, b"OK");
+    }
+    // Neither the browser with a different source port nor the second app
+    // may start another connection to the listener.
+    assert!(TcpStream::connect_timeout(&callback, wait).is_err());
     let mut active = Vec::new();
     for host in [SITE, SITE6, PRINTER] {
         let to = at(host, 8080);

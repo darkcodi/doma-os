@@ -109,6 +109,7 @@ impl Queue {
         F: Fn(String) -> R + Clone + 'static,
         R: Future<Output = io::Result<Vec<IpAddr>>> + 'static,
     {
+        let apps: Rc<[_]> = apps.into();
         let mut buffer = vec![0; 1 << 17];
         let mut pending = tokio::task::JoinSet::new();
         loop {
@@ -121,12 +122,11 @@ impl Queue {
                     let Ok(length) = ready.try_io(|fd| receive(fd.get_ref(), &mut buffer).map(|data| data.len())) else { continue };
                     let packet = &buffer[..length?];
                     let (id, mark, data) = parse(self.number, packet).ok_or(io::ErrorKind::InvalidData)?;
-                    let network = apps.iter().find(|(m, _)| *m == mark && mark != 0);
-                    if let Some((_, network)) = network {
-                        let (queue, network, data, resolve) = (self.clone(), network.clone(), data.to_vec(), resolve.clone());
+                    if let Some(index) = apps.iter().position(|(m, _)| *m == mark && mark != 0) {
+                        let (queue, apps, data, resolve) = (self.clone(), apps.clone(), data.to_vec(), resolve.clone());
                         pending.spawn_local(async move {
                             match Flow::read(&data) {
-                                Some(flow) => queue.handle(id, &network, flow, resolve).await,
+                                Some(flow) => queue.handle(id, &apps[index].1, &apps, flow, resolve).await,
                                 None => queue.verdict(id, false),
                             }
                         });
@@ -142,6 +142,7 @@ impl Queue {
         &self,
         id: u32,
         network: &Network,
+        apps: &[(u32, Rc<Network>)],
         flow: Flow<'_>,
         resolve: impl FnOnce(String) -> R,
     ) -> io::Result<()> {
@@ -157,12 +158,7 @@ impl Queue {
             }
             false // Drop the original. No direct DNS or DNS over TLS.
         } else if flow.to.ip().is_loopback() {
-            flow.protocol == TCP
-                && network
-                    .callback
-                    .borrow_mut()
-                    .as_mut()
-                    .is_some_and(|cb| cb.accepts(flow.from, flow.to, flow.syn))
+            flow.protocol == TCP && network.loopback(apps, flow.from, flow.to, flow.syn)
         } else if flow.protocol == TCP {
             network.tcp(flow.from, flow.to, flow.syn, flow.end).await
         } else {

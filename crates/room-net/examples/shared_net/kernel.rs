@@ -46,16 +46,18 @@ impl App {
 
     /// This fixed Rust fixture is the only program the probe can start. Join the
     /// cgroup before exec and drop root, including CAP_NET_RAW and CAP_NET_ADMIN.
-    pub fn worker(&self, allowed: bool, port: u16) -> io::Result<Child> {
+    pub fn worker(&self, callback_port: Option<u16>) -> io::Result<Child> {
         let procs = OpenOptions::new()
             .write(true)
             .open(self.group.0.join("cgroup.procs"))?;
         let program = File::open(std::env::current_exe()?)?;
         let mut command = Command::new(format!("/proc/self/fd/{}", program.as_raw_fd()));
+        match callback_port {
+            Some(port) => command.arg("allow").arg(port.to_string()),
+            None => command.arg("deny"),
+        };
         command
             .env_clear()
-            .arg(if allowed { "allow" } else { "deny" })
-            .arg(port.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true);
