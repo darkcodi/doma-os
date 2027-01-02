@@ -1265,6 +1265,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-app-wizard"
+version = "0.3.0"
+dependencies = [
+ "doma-ask",
+ "doma-bus",
+ "doma-downloads",
+ "doma-toolkit",
+ "futures-util",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "doma-archives"
 version = "0.3.0"
 dependencies = [
@@ -1653,15 +1668,8 @@ name = "doma-downloads-app"
 version = "0.3.0"
 dependencies = [
  "doma-beside",
- "doma-bus",
  "doma-downloads",
  "doma-log",
- "futures-util",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "zbus",
 ]
 
 [[package]]

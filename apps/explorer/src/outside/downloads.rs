@@ -1,4 +1,4 @@
-//! Apps that came as a file: an AppImage, a `.deb` or a `.rpm`. `doma-downloads` asks whether to open one in a VM, unpacks it and
+//! Apps that came as a file: an AppImage, a `.deb` or a `.rpm`. `doma-downloads` has the wizard install one, which
 //! says how it goes.
 
 use std::path::Path;

@@ -1282,6 +1282,7 @@ known-holes = [600, 440]   # Known holes
 queue = [632, 190]         # what waits for a printer
 printer = [320, 345]       # the properties of a printer
 add-printer = [388, 345]
+app-wizard = [472, 330]    # Install an App
 notepad = [560, 430]
 device = [404, 417]       # properties, as large as those of a file
 tasks = [542, 500]        # Task Manager

@@ -8,6 +8,7 @@ pub const PROGRAMS: &[&str] = &[
     "doma-about",
     "doma-activation-helper",
     "doma-app-proxy",
+    "doma-app-wizard",
     "doma-ask",
     "doma-aws-key",
     "doma-build-server",

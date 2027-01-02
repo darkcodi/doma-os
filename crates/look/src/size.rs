@@ -308,6 +308,6 @@ sizes! {
         source: [f32; 2], include: [f32; 2],
         rename: [f32; 2],
         notepad: [f32; 2],
-        devices: [f32; 2], printers: [f32; 2], services: [f32; 2], service: [f32; 2], known_holes: [f32; 2], queue: [f32; 2], printer: [f32; 2], add_printer: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
+        devices: [f32; 2], printers: [f32; 2], services: [f32; 2], service: [f32; 2], known_holes: [f32; 2], queue: [f32; 2], printer: [f32; 2], add_printer: [f32; 2], app_wizard: [f32; 2], events: [f32; 2], device: [f32; 2], tasks: [f32; 2], process: [f32; 2],
     }
 }

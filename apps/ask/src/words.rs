@@ -104,6 +104,10 @@ pub fn name(text: &str) -> String {
 
 /// The same for a button.
 pub fn short_name(text: &str) -> String {
+    quoted(narrow(text), is_one_word)
+}
+
+fn narrow(text: &str) -> String {
     let name = clean(text);
     let width = |name: &str| -> usize {
         let wide = |c: char| matches!(c, 'W' | 'M' | 'm' | 'w' | '@' | '%' | '…');
@@ -118,7 +122,12 @@ pub fn short_name(text: &str) -> String {
         most -= 1;
         short = cut(&name, most, most * 2 / 5);
     }
-    quoted(short, is_one_word)
+    short
+}
+
+/// The name of an app where there is only one line for it, such as beside a box.
+pub fn short_app(text: &str) -> String {
+    called(&narrow(text), APP)
 }
 
 /// The same for whoever the guard has found out, such as *A build script of the project shop*. It stands in a question only once or twice.
@@ -232,6 +241,8 @@ mod tests {
         assert_eq!(short_name("Holiday"), "Holiday");
         assert_eq!(short_name("Holiday in Norway"), "“Holiday in Norway”");
         assert_eq!(short_name(&"Wm".repeat(100)).chars().count(), 13);
+        assert_eq!(short_app("Visual Studio Code"), "Visual Studio Code");
+        assert_eq!(short_app(&"Wm".repeat(100)).chars().count(), 11);
         let trick = format!("www.blender.org.{}evil.example", "a.".repeat(100));
         assert!(host(&trick).ends_with(".evil.example"));
         assert_eq!(host("XN--BLNDER-7OF.org."), "xn--blnder-7of.org");
