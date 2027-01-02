@@ -286,16 +286,17 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 c.load(1, 6, 0)
                     .load(1, 1, t.field("vm_area_struct", "vm_file")?)
                     .jump_if(1, If::Equal, 0, "allow")
-                    .copy(9, 1);
-                media::access(&mut c, t, m, check)?;
-                c.copy(1, 9)
+                    .copy(9, 1)
                     .store(10, -32, 1)
                     .look_up(&m.once, -32)
-                    .jump_if(0, If::Equal, 0, "allow")
+                    .jump_if(0, If::Equal, 0, "not-keymap")
                     .load(1, 0, 0)
                     .jump_if(1, If::Not, 0, "allow")
                     .load(1, 6, 16)
-                    .jump_if(1, If::Has, libc::PROT_WRITE | libc::PROT_EXEC, "deny");
+                    .jump_if(1, If::Has, libc::PROT_WRITE | libc::PROT_EXEC, "deny")
+                    .jump("allow")
+                    .here("not-keymap");
+                media::access(&mut c, t, m, check)?;
             }
             Execute => {
                 // Never walk parents here. Project access and loading a
@@ -621,17 +622,20 @@ fn channel(c: &mut Code, t: &Types, m: &Maps, what: Channel) -> io::Result<()> {
                     .jump_if(1, If::Equal, 0, "deny");
             }
             c.load(1, 1, cookie);
-            if what == Channel::Receive {
-                c.copy(7, 1)
-                    .copy(8, 0)
-                    .look_up(&m.media, -16)
-                    .jump_if(0, If::Equal, 0, "other-receive")
-                    .load(2, 0, 0)
-                    .jump_if(2, If::Equal, 0, "deny")
-                    .jump_if_both(7, If::Equal, 2, "allow")
-                    .here("other-receive")
-                    .copy(1, 7)
-                    .copy(0, 8);
+            if what != Channel::Connect {
+                c.copy(7, 1).copy(8, 0).look_up(&m.media, -16).jump_if(
+                    0,
+                    If::Equal,
+                    0,
+                    "display-control",
+                );
+                media::route(c, t, what == Channel::Send, "display-control")?;
+                if what == Channel::Receive {
+                    c.load(2, 0, 0)
+                        .jump_if(2, If::Equal, 0, "deny")
+                        .jump_if_both(7, If::Equal, 2, "allow");
+                }
+                c.jump("deny").here("display-control").copy(1, 7).copy(0, 8);
             }
             c.load(2, 0, 8)
                 .jump_if(2, If::Equal, 0, "deny")

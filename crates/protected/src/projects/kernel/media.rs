@@ -2,6 +2,32 @@
 //! claims about descriptor numbers, filenames and kinds count for nothing.
 use super::*;
 
+// Use the actual recvmsg argument in both socket_recvmsg and file_receive.
+// A number alone grants nothing. The socket hook must match that slot to
+// the pinned cookie before the file hook accepts anything for that service.
+// No last-receiver state can survive an interrupted call or cross threads.
+pub(super) fn route(c: &mut Code, t: &Types, send: bool, display: &str) -> io::Result<()> {
+    let call = if send {
+        libc::SYS_sendmsg
+    } else {
+        libc::SYS_recvmsg
+    };
+    c.store(10, -64, 0)
+        .call(Call::ThisTask)
+        .copy(1, 0)
+        .call(Call::TaskRegisters)
+        .load_half(1, 0, t.field("pt_regs", "orig_ax")?)
+        .jump_if(1, If::Not, call as i32, "deny")
+        .load_half(1, 0, t.field("pt_regs", "di")?)
+        .jump_if(1, If::Equal, 0, "deny")
+        .load(0, 10, -64)
+        .load(2, 0, 32)
+        .jump_if_both(1, If::Equal, 2, display)
+        .load(2, 0, 24)
+        .jump_if_both(1, If::Not, 2, "deny");
+    Ok(())
+}
+
 // r0 holds the group's media entry, r3 the inode. The in-kernel shmem
 // mount is distinct from every tmpfs mount available by pathname.
 fn anonymous(c: &mut Code, t: &Types, other: &str) -> io::Result<()> {
@@ -37,6 +63,7 @@ pub(super) fn access(c: &mut Code, t: &Types, m: &Maps, check: Check) -> io::Res
     c.look_up(&m.media, -16)
         .jump_if(0, If::Equal, 0, "ordinary-media");
     if check == Receive {
+        route(c, t, false, "ordinary-media")?;
         // The exact open-time credentials of the daemon. Even another
         // process running as the same owner cannot supply its own event.
         c.copy(7, 0)
@@ -73,6 +100,12 @@ pub(super) fn access(c: &mut Code, t: &Types, m: &Maps, check: Check) -> io::Res
     if check == Use {
         c.jump("deny");
     } else {
+        if check == ChangeFile {
+            // A keymap shares the shmem mount, never the resize grant.
+            c.store(10, -32, 9)
+                .look_up(&m.once, -32)
+                .jump_if(0, If::Not, 0, "deny");
+        }
         c.load_half(1, 9, t.field("file", "f_mode")?)
             .and(1, 3)
             .jump_if(1, If::Not, 3, "deny");

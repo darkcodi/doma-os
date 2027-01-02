@@ -10,11 +10,21 @@ use rustix::{
 impl Projects {
     /// The launcher supplies the PID from a live, supervised pidfd and
     /// checks that same handle again before releasing the child.
-    pub fn capture_stream(&self, group: u64, pid: i32) -> io::Result<OwnedFd> {
+    /// The display's eventual child fd is distinct from the setup socket
+    /// whose cookie was pinned by channels(). Neither comes from the app.
+    pub fn capture_stream(
+        &self,
+        group: u64,
+        pid: i32,
+        display: Option<BorrowedFd<'_>>,
+    ) -> io::Result<OwnedFd> {
+        let number = display.map_or(0, |fd| fd.as_raw_fd());
         if pid <= 1
             || group != self.group
-            || !matches!(self.maps.channels.get(&group)?, [0, 0, 0, 0, cookie] if cookie != 0)
-            || !matches!(self.maps.media.get::<_, 3>(&group), Err(e) if e.kind()==io::ErrorKind::NotFound)
+            || display.is_some() && number < 3
+            || !matches!(self.maps.channels.get(&group)?, [0, wayland, 0, 0, cookie]
+                if cookie != 0 && (wayland != 0) == display.is_some())
+            || !matches!(self.maps.media.get::<_, 5>(&group), Err(e) if e.kind()==io::ErrorKind::NotFound)
         {
             return Err(denied());
         }
@@ -42,7 +52,10 @@ impl Projects {
             }
             Ok(())
         })?;
-        self.maps.media.put(&group, &[cookie, shmem, ops])?;
+        self.maps.media.put(
+            &group,
+            &[cookie, shmem, ops, socket.as_raw_fd() as u64, number as u64],
+        )?;
         Ok(socket)
     }
 }

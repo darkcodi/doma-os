@@ -236,7 +236,6 @@ impl Machine {
                         }
                         14 => (55 << 32) | 27,
                         80 => 123,
-                        #[cfg(feature = "nested-proof")]
                         158 | 175 => 0x9000, // This task and its current pt_regs.
                         113 => {
                             assert_eq!(r[2], 4);
@@ -280,7 +279,9 @@ fn native_capture_admits_only_daemon_events_and_fixed_buffers_on_the_pinned_sock
     let mut m = Machine::default();
     m.put(maps.groups.number() as u64, 123, &[0]);
     m.put(maps.channels.number() as u64, 123, &[0, 0, 0, 0, 42]);
-    m.put(maps.media.number() as u64, 123, &[111, 222, 333]);
+    m.put(maps.media.number() as u64, 123, &[111, 222, 333, 7, 0]);
+    m.words
+        .extend([(0x9000, libc::SYS_recvmsg as u64), (0x9008, 7)]);
     m.put(maps.daemon.number() as u64, 444, &[123]);
     let (socket, sk, msg, file, inode, area) = (0x1000, 0x2000, 0x3000, 0x4000, 0x5000, 0x6000);
     m.words.extend([
@@ -907,6 +908,82 @@ fn actual_programs_refuse_crossing_boundaries_and_unanswered_opens() {
     assert!(run(&mut machine, "file_permission", &[file, 4]));
     assert!(run(&mut machine, "file_free_security", &[file]));
     assert!(!run(&mut machine, "file_permission", &[file, 4]));
+}
+
+#[test]
+fn a_graphical_capture_client_cannot_swap_services_or_write_the_keymap() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
+    let mut m = Machine::default();
+    let (sound, display, shmem, pipefs, event) = (111, 112, 222, 223, 333);
+    let (daemon, compositor) = (444, 445);
+    let (native_fd, display_fd) = (7, 9);
+    m.put(maps.groups.number() as u64, 123, &[pipefs]);
+    m.put(maps.channels.number() as u64, 123, &[0, display, 0, 0, 42]);
+    m.put(
+        maps.media.number() as u64,
+        123,
+        &[sound, shmem, event, native_fd, display_fd],
+    );
+    m.put(maps.daemon.number() as u64, daemon, &[123]);
+    m.put(maps.compositor.number() as u64, compositor, &[shmem]);
+    let (socket, sk, msg, area) = (0x1000, 0x2000, 0x3000, 0x4000);
+    let (keymap, buffer, wake, writer) = (0x5000, 0x6000, 0x7000, 0x8000);
+    m.words.extend([
+        (socket, sk),
+        (msg, 16),
+        (area, keymap),
+        (wake + 32, daemon),
+        (wake + 40, event),
+    ]);
+    for (file, cred, seals) in [(keymap, compositor, 15), (buffer, daemon, 7)] {
+        let inode = file + 128;
+        m.words.extend([
+            (file, inode),
+            (file + 16, 3),
+            (file + 32, cred),
+            (inode - 8, seals),
+            (inode, libc::S_IFREG as u64),
+            (inode + 16, shmem),
+        ]);
+    }
+    m.words.extend([
+        (writer, writer + 128),
+        (writer + 16, 2),
+        (writer + 128, libc::S_IFIFO as u64),
+        (writer + 144, pipefs),
+    ]);
+    for fd in [native_fd, display_fd, 0, 8] {
+        m.words.insert(0x9008, fd);
+        for cookie in [sound, display, 0, 42] {
+            m.words.insert(sk, cookie);
+            m.words.insert(0x9000, libc::SYS_sendmsg as u64);
+            assert_eq!(
+                run(&mut m, "socket_sendmsg", &[socket, msg]),
+                fd == display_fd && cookie == display
+            );
+            assert!(!run(&mut m, "file_receive", &[wake]));
+            m.words.insert(0x9000, libc::SYS_recvmsg as u64);
+            assert_eq!(
+                run(&mut m, "socket_recvmsg", &[socket, msg]),
+                fd == native_fd && cookie == sound || fd == display_fd && cookie == display
+            );
+        }
+        for file in [keymap, writer] {
+            assert_eq!(run(&mut m, "file_receive", &[file]), fd == display_fd);
+        }
+        for file in [buffer, wake] {
+            assert_eq!(run(&mut m, "file_receive", &[file]), fd == native_fd);
+        }
+    }
+    assert!(run(&mut m, "mmap_file", &[keymap, 1, 1, 2]));
+    assert!(!run(&mut m, "mmap_file", &[keymap, 3, 3, 1]));
+    assert!(!run(&mut m, "file_mprotect", &[area, 3, 3]));
+    assert!(!run(&mut m, "file_truncate", &[keymap]));
+    assert!(run(&mut m, "mmap_file", &[buffer, 3, 3, 1]));
 }
 
 #[test]

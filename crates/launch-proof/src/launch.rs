@@ -361,7 +361,7 @@ fn child_rules(
             || !streams.capture
             || streams.build
             || streams.ssh
-            || wayland.is_some()
+            || wayland.is_some_and(|display| display < 3 || display == fd)
             || signed
             || cargo
             || push
@@ -369,8 +369,8 @@ fn child_rules(
         {
             return Err(refused());
         }
-        // Only the inherited client can receive control data. The kernel
-        // checks its socket cookie and every file, even after FD reuse.
+        // Only inherited clients can receive control data. Each needs
+        // its own socket cookie and file checks, even after FD reuse.
         calls.extend([
             With(libc::SYS_sendmsg, 0, fd as u32),
             With(libc::SYS_recvmsg, 0, fd as u32),
@@ -716,7 +716,11 @@ pub fn start(
                 )?;
                 if let Some(daemon) = channels.capture_daemon {
                     let pid = display::installed(daemon, "pipewire", uid)?;
-                    native = Some(projects.capture_stream(group.identity().group, pid)?);
+                    native = Some(projects.capture_stream(
+                        group.identity().group,
+                        pid,
+                        setup.as_ref().map(|_| child.as_fd()),
+                    )?);
                     if display::installed(daemon, "pipewire", uid)? != pid {
                         return Err(refused());
                     }
@@ -1283,8 +1287,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "build-proof")]
-    fn native_capture_needs_an_exclusive_stream_and_only_that_descriptor_gets_messages()
-    -> io::Result<()> {
+    fn native_capture_allows_only_separate_media_and_display_descriptors() -> io::Result<()> {
         use rustix::net::{RecvFlags, SendFlags, recvmsg, sendmsg};
         use std::os::unix::net::UnixStream;
         let (pinned, other) = UnixStream::pair()?;
@@ -1314,12 +1317,17 @@ mod tests {
         ] {
             assert!(child_calls(None, invalid, false, false, false, None).is_err());
         }
-        assert!(child_calls(Some(79), native(), false, false, false, None).is_err());
+        assert!(child_calls(Some(fd), native(), false, false, false, None).is_err());
+        assert!(child_calls(Some(1), native(), false, false, false, None).is_err());
+        let (display, _server) = UnixStream::pair()?;
+        let wayland = Some(display.as_raw_fd());
+        assert!(child_calls(wayland, native(), false, false, false, Some(77)).is_err());
         assert!(child_calls(None, native(), true, false, false, None).is_err());
         assert!(child_calls(None, native(), false, false, false, Some(77)).is_err());
-        let prepared = child_calls(None, native(), false, false, false, None)?;
+        let prepared = child_calls(wayland, native(), false, false, false, None)?;
         std::thread::spawn(move || {
             assert!(prepared.install());
+            assert!(sendmsg(&display, &[], &mut Default::default(), SendFlags::NOSIGNAL).is_ok());
             assert!(sendmsg(&pinned, &[], &mut Default::default(), SendFlags::NOSIGNAL).is_ok());
             assert_eq!(
                 sendmsg(&other, &[], &mut Default::default(), SendFlags::NOSIGNAL).unwrap_err(),

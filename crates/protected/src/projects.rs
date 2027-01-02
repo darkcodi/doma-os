@@ -62,7 +62,8 @@ impl Maps {
             groups: Table::hash(8, 8, 1)?,
             inspect: Table::hash(8, 16, 64)?,
             compositor: Table::hash(8, 8, 1)?,
-            media: Table::hash(8, 24, 1)?,
+            // Native cookie, shmem mount, event operations and both child fd numbers.
+            media: Table::hash(8, 40, 1)?,
             daemon: Table::hash(8, 8, 1)?,
             // Build listener, Wayland client, signed package, SSH agent, capture relay.
             channels: Table::hash(8, 40, 1)?,
@@ -258,7 +259,7 @@ impl Projects {
     }
 
     /// Only before launch with a verified Display, whose supervised Wayland
-    /// stream is the child's sole route for incoming descriptors. Supply the
+    /// stream is the sole route for clipboard pipes and keymaps. Supply the
     /// compositor's pidfd, even when a session manager owns the listener.
     pub fn display(&mut self, group: u64, compositor: BorrowedFd<'_>) -> io::Result<()> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
