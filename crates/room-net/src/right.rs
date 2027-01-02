@@ -114,7 +114,7 @@ impl Right {
     }
 
     /// Asks about the first one that nobody has decided, which is the latest name.
-    async fn ask(&self, requests: &[Request]) -> Option<bool> {
+    pub(crate) async fn ask(&self, requests: &[Request]) -> Option<bool> {
         let request = requests
             .iter()
             .find(|r| self.gate.look(r) == Verdict::Ask)?
@@ -150,7 +150,12 @@ impl Right {
     }
 }
 
-fn request(at_home: bool, name: Option<&str>, ip: Option<IpAddr>, port: Option<u16>) -> Request {
+pub(crate) fn request(
+    at_home: bool,
+    name: Option<&str>,
+    ip: Option<IpAddr>,
+    port: Option<u16>,
+) -> Request {
     let name = name.map(String::from);
     if at_home {
         Request::Home { name, ip, port }

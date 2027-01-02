@@ -136,7 +136,7 @@ pub fn at(ip: &str, port: u16) -> SocketAddr {
 
 impl World {
     /// Fails if the kernel has no pair of network cards for us. Everything after that has to work.
-    fn new() -> rustix::io::Result<World> {
+    pub fn new() -> rustix::io::Result<World> {
         let (internet, room) = (Net::new(), Net::new());
         let kernel = Netlink::open()?;
         let there = internet.0.as_fd();

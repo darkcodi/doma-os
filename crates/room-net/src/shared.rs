@@ -1,0 +1,240 @@
+//! An opt-in experiment. One broker serves many app cgroups on the same network.
+//! The launcher supplies the cgroup and Gate. Only the kernel supplies a packet's
+//! identity. Nothing in the ordinary room path installs hooks or uses this code.
+
+mod diag;
+mod queue;
+pub use queue::Queue;
+
+use crate::places::{Place, name_at_home, place};
+use crate::right::{Right, request};
+use doma_permissions::{Asking, Gate, Pattern, Request, Verdict, canonical};
+use rustix::net::sockopt::{socket_acceptconn, socket_cookie, socket_reuseport};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::io;
+use std::net::{IpAddr, SocketAddr, TcpListener};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::time::timeout;
+
+const TTL: Duration = Duration::from_secs(10);
+const LOOKUPS: usize = 4096;
+
+/// Time out *inside* the shared question, so a later attempt can ask again.
+/// A timeout is never turned into an answer for the permission service to save.
+struct Timed(Arc<dyn Gate>, Duration);
+
+impl Gate for Timed {
+    fn look(&self, request: &Request) -> Verdict {
+        self.0.look(request)
+    }
+
+    fn ask(&self, request: Request) -> Asking {
+        let wait = self.1;
+        let answer = self.0.ask(request);
+        Box::pin(async move { timeout(wait, answer).await.unwrap_or(Verdict::No) })
+    }
+}
+
+struct Callback {
+    // Keep the port occupied even if the app exits while Firefox is opening it.
+    _listener: TcpListener,
+    address: SocketAddr,
+    until: Instant,
+    client: Option<SocketAddr>,
+}
+
+impl Callback {
+    fn accepts(&mut self, from: SocketAddr, to: SocketAddr, syn: bool) -> bool {
+        if self.address != to || Instant::now() >= self.until {
+            return false;
+        }
+        if syn && self.client.is_none() {
+            self.client = Some(from);
+        }
+        self.client == Some(from)
+    }
+}
+
+/// One launch, including all its descendants. Use on a Tokio LocalSet.
+/// Never reuse an instance (or a socket mark) for a different launch.
+pub struct Network {
+    group: u64,
+    right: Right,
+    // A second name for the same IP makes the attribution uncertain.
+    names: RefCell<HashMap<IpAddr, (Option<String>, Instant)>>,
+    callback: Rc<RefCell<Option<Callback>>>,
+    streams: RefCell<HashMap<(SocketAddr, SocketAddr), (Place, Instant)>>,
+    revoked: Cell<bool>,
+}
+
+impl Network {
+    /// The trusted launcher keeps the corresponding cgroup alive until teardown.
+    pub fn new(group: u64, gate: Arc<dyn Gate>, patience: Duration) -> io::Result<Self> {
+        if group == 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Self {
+            group,
+            right: Right::new(Arc::new(Timed(gate, patience)))?,
+            names: RefCell::default(),
+            callback: Rc::default(),
+            streams: RefCell::default(),
+            revoked: Cell::new(false),
+        })
+    }
+
+    /// The trusted portal supplies the verified destination cgroup and the
+    /// actual listener passed over the authenticated portal connection.
+    pub fn callback(
+        &self,
+        target_group: u64,
+        listener: &TcpListener,
+        lifetime: Duration,
+    ) -> io::Result<()> {
+        let address = listener.local_addr()?;
+        if self.revoked.get()
+            || !address.ip().is_loopback()
+            || lifetime.is_zero()
+            || lifetime > Duration::from_secs(120)
+            || !socket_acceptconn(listener)?
+            || socket_reuseport(listener)?
+            || !diag::owns(target_group, address.is_ipv6(), socket_cookie(listener)?)?
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let until = Instant::now() + lifetime;
+        self.callback.replace(Some(Callback {
+            _listener: listener.try_clone()?,
+            address,
+            until,
+            client: None,
+        }));
+        let pending = Rc::downgrade(&self.callback);
+        tokio::task::spawn_local(async move {
+            tokio::time::sleep_until(until.into()).await;
+            if let Some(slot) = pending.upgrade()
+                && slot.borrow().as_ref().is_some_and(|cb| cb.until == until)
+            {
+                slot.take();
+            }
+        });
+        Ok(())
+    }
+
+    /// Check *before* entering a resolver, even if nsncd can answer from cache.
+    /// Only the normalized name ever crosses that boundary. The resolver is trusted.
+    pub async fn resolve<F: Future<Output = io::Result<Vec<IpAddr>>>>(
+        &self,
+        name: &str,
+        resolver: impl FnOnce(String) -> F,
+    ) -> io::Result<Vec<IpAddr>> {
+        let Ok(Pattern::Name(name)) = Pattern::read(name) else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        if self.revoked.get()
+            || name.ends_with(".arpa")
+            || self.right.look_up(&name, name_at_home(&name, &[])).await != Some(true)
+            || self.revoked.get()
+        {
+            return Err(denied());
+        }
+        let addresses = timeout(Duration::from_secs(4), resolver(name.clone())).await??;
+        if self.revoked.get() {
+            return Err(denied());
+        }
+        let now = Instant::now();
+        let mut names = self.names.borrow_mut();
+        names.retain(|_, (_, until)| *until > now);
+        for &ip in addresses.iter().take(20) {
+            let ip = canonical(ip);
+            if let Some((known, until)) = names.get_mut(&ip) {
+                if known.as_ref() != Some(&name) {
+                    *known = None;
+                }
+                *until = now + TTL;
+            } else if names.len() < LOOKUPS {
+                names.insert(ip, (Some(name.clone()), now + TTL));
+            }
+        }
+        Ok(addresses)
+    }
+
+    async fn remote(&self, ip: IpAddr, port: u16) -> bool {
+        let ip = canonical(ip);
+        let here = place(self.right.kernel(), ip);
+        if !matches!(here, Place::Home | Place::Internet) || self.revoked.get() {
+            return false;
+        }
+        let about = || {
+            let names = self.names.borrow();
+            let name = names
+                .get(&ip)
+                .filter(|(_, until)| *until > Instant::now())
+                .and_then(|(name, _)| name.as_deref());
+            request(here == Place::Home, name, Some(ip), Some(port))
+        };
+        let requests = [about()];
+        let yes = match self.right.look(&requests) {
+            Verdict::Yes => true,
+            Verdict::Ask => self.right.ask(&requests).await == Some(true),
+            _ => false,
+        };
+        // A route or name might have changed while the owner was deciding.
+        yes && !self.revoked.get()
+            && place(self.right.kernel(), ip) == here
+            && about() == requests[0]
+    }
+
+    /// A one-time answer belongs to a connection, not to just its SYN.
+    /// Every fresh SYN needs permission, even when the ports have been reused.
+    async fn tcp(&self, from: SocketAddr, to: SocketAddr, syn: bool, end: bool) -> bool {
+        let key = (from, to);
+        if self.revoked.get() {
+            return false;
+        }
+        if !syn {
+            let mut streams = self.streams.borrow_mut();
+            let Some((here, last)) = streams.get_mut(&key) else {
+                return false;
+            };
+            let same = *here == place(self.right.kernel(), to.ip());
+            *last = Instant::now();
+            if end || !same {
+                streams.remove(&key);
+            }
+            return same;
+        }
+        self.streams.borrow_mut().remove(&key);
+        let here = place(self.right.kernel(), to.ip());
+        if !self.remote(to.ip(), to.port()).await || place(self.right.kernel(), to.ip()) != here {
+            return false;
+        }
+        let mut streams = self.streams.borrow_mut();
+        if streams.len() >= LOOKUPS {
+            streams.retain(|_, (_, last)| last.elapsed() < Duration::from_secs(3600));
+            if streams.len() >= LOOKUPS {
+                return false;
+            }
+        }
+        streams.insert(key, (here, Instant::now()));
+        true
+    }
+
+    /// Stop admitting packets first, including replies to open questions. Then
+    /// close already-connected sockets by their kernel cookies in this namespace.
+    /// An error means the launcher must keep this group stopped.
+    pub fn revoke(&self) -> io::Result<usize> {
+        self.revoked.set(true);
+        self.callback.take();
+        self.streams.borrow_mut().clear();
+        self.names.borrow_mut().clear();
+        diag::destroy(self.group)
+    }
+}
+
+#[cfg(test)]
+mod tests;

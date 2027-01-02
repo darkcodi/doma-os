@@ -76,7 +76,7 @@ impl Message {
         self
     }
 
-    fn finish(mut self, flags: u16) -> Vec<u8> {
+    pub(crate) fn finish(mut self, flags: u16) -> Vec<u8> {
         let length = self.0.len() as u32;
         self.0[..4].copy_from_slice(&length.to_ne_bytes());
         self.0[6..8].copy_from_slice(&flags.to_ne_bytes());
@@ -167,7 +167,7 @@ fn kind_of(answer: &[u8]) -> Option<u16> {
 }
 
 /// The number of the error, or 0 for "done". `None`: it is an answer.
-fn error_in(answer: &[u8]) -> Option<i32> {
+pub(crate) fn error_in(answer: &[u8]) -> Option<i32> {
     if kind_of(answer)? != ERROR {
         return None;
     }

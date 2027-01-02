@@ -15,6 +15,8 @@ pub mod netlink;
 mod packet;
 mod places;
 mod right;
+#[cfg(feature = "network-proof")]
+pub mod shared;
 mod ring;
 mod tcp;
 mod udp;
