@@ -107,6 +107,7 @@ fn callback_requires_the_exact_listener_and_expires() {
         address: to,
         until: Instant::now() + TTL,
         client: None,
+        id: Rc::new(()),
     };
     assert!(!callback.accepts(from, "127.0.0.1:1".parse().unwrap(), true));
     assert!(!callback.accepts(from, to, false));
@@ -134,4 +135,30 @@ async fn the_answer_covers_one_stream_until_it_ends() {
     assert!(network.tcp(from, to, false, true).await);
     assert!(!network.tcp(from, to, true, false).await);
     assert!(!network.tcp(from, to, false, false).await);
+}
+
+#[test]
+fn cancelled_sign_in_closes_only_its_own_callback() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let slot = Rc::new(RefCell::new(None));
+    let install = || {
+        let id = Rc::new(());
+        slot.replace(Some(Callback {
+            address: listener.local_addr().unwrap(),
+            _listener: listener.try_clone().unwrap(),
+            client: None,
+            until: Instant::now() + TTL,
+            id: id.clone(),
+        }));
+        PendingCallback {
+            slot: Rc::downgrade(&slot),
+            id,
+        }
+    };
+    drop(install());
+    assert!(slot.borrow().is_none());
+    let stale = install();
+    install().opened();
+    drop(stale);
+    assert!(slot.borrow().is_some());
 }

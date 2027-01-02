@@ -14,7 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr, TcpListener};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::time::timeout;
@@ -44,6 +44,33 @@ struct Callback {
     address: SocketAddr,
     until: Instant,
     client: Option<SocketAddr>,
+    id: Rc<()>,
+}
+
+/// Until the browser accepts the link, an error or a cancelled request must
+/// immediately close the exception. Its deadline still applies after that.
+pub struct PendingCallback {
+    slot: Weak<RefCell<Option<Callback>>>,
+    id: Rc<()>,
+}
+
+impl PendingCallback {
+    pub fn opened(mut self) {
+        self.slot = Weak::new();
+    }
+}
+
+impl Drop for PendingCallback {
+    fn drop(&mut self) {
+        if let Some(slot) = self.slot.upgrade()
+            && slot
+                .borrow()
+                .as_ref()
+                .is_some_and(|cb| Rc::ptr_eq(&cb.id, &self.id))
+        {
+            slot.take();
+        }
+    }
 }
 
 impl Callback {
@@ -71,6 +98,10 @@ pub struct Network {
 }
 
 impl Network {
+    pub fn group(&self) -> u64 {
+        self.group
+    }
+
     /// The trusted launcher keeps the corresponding cgroup alive until teardown.
     pub fn new(group: u64, gate: Arc<dyn Gate>, patience: Duration) -> io::Result<Self> {
         if group == 0 {
@@ -94,6 +125,18 @@ impl Network {
         listener: &TcpListener,
         lifetime: Duration,
     ) -> io::Result<()> {
+        self.pending_callback(target_group, listener, lifetime)?
+            .opened();
+        Ok(())
+    }
+
+    /// For a browser that still has to accept the link.
+    pub fn pending_callback(
+        &self,
+        target_group: u64,
+        listener: &TcpListener,
+        lifetime: Duration,
+    ) -> io::Result<PendingCallback> {
         let address = listener.local_addr()?;
         if self.revoked.get()
             || !address.ip().is_loopback()
@@ -105,23 +148,33 @@ impl Network {
         {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
+        if self
+            .callback
+            .borrow()
+            .as_ref()
+            .is_some_and(|cb| Instant::now() < cb.until)
+        {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
         let until = Instant::now() + lifetime;
+        let id = Rc::new(());
         self.callback.replace(Some(Callback {
             _listener: listener.try_clone()?,
             address,
             until,
             client: None,
+            id: id.clone(),
         }));
-        let pending = Rc::downgrade(&self.callback);
+        let lease = || PendingCallback {
+            slot: Rc::downgrade(&self.callback),
+            id: id.clone(),
+        };
+        let deadline = lease();
         tokio::task::spawn_local(async move {
             tokio::time::sleep_until(until.into()).await;
-            if let Some(slot) = pending.upgrade()
-                && slot.borrow().as_ref().is_some_and(|cb| cb.until == until)
-            {
-                slot.take();
-            }
+            drop(deadline);
         });
-        Ok(())
+        Ok(lease())
     }
 
     /// Check *before* entering a resolver, even if nsncd can answer from cache.

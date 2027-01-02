@@ -496,6 +496,33 @@ pub fn found_something(answer: &[u8]) -> bool {
     be16(answer, 6).is_some_and(|count| count > 0)
 }
 
+/// The shared-network proof accepts just A and AAAA questions on its local
+/// socket. Never relay a query's other records, flags or original spelling.
+#[cfg(feature = "network-proof")]
+pub(crate) async fn shared_answer<F: Future<Output = std::io::Result<Vec<IpAddr>>>>(
+    network: &crate::shared::Network,
+    query: &[u8],
+    resolve: impl FnOnce(String) -> F,
+) -> Option<Vec<u8>> {
+    if query.len() < 12 || query[2] & 0x80 != 0 {
+        return None;
+    }
+    let question = read(query).ok()?;
+    let name = question.name?;
+    if !matches!(question.kind, A | AAAA) || question.class != 1 || &*name == FIREFOX {
+        return Some(reply(query, question.bytes, NO_SUCH_NAME, &[]));
+    }
+    let Ok(numbers) = network.resolve(&name, resolve).await else {
+        return Some(reply(query, question.bytes, NO_SUCH_NAME, &[]));
+    };
+    let matching: Vec<_> = numbers
+        .into_iter()
+        .filter(|ip| ip.is_ipv4() == (question.kind == A))
+        .take(12)
+        .collect();
+    Some(reply(query, question.bytes, 0, &matching))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -530,31 +557,4 @@ mod tests {
         let servers: Vec<String> = settings.servers.iter().map(|s| s.to_string()).collect();
         assert_eq!(servers, ["100.100.100.100:53", "[fd7a::53]:53"]);
     }
-}
-
-/// The shared-network proof accepts just A and AAAA questions on its local
-/// socket. Never relay a query's other records, flags or original spelling.
-#[cfg(feature = "network-proof")]
-pub(crate) async fn shared_answer<F: Future<Output = std::io::Result<Vec<IpAddr>>>>(
-    network: &crate::shared::Network,
-    query: &[u8],
-    resolve: impl FnOnce(String) -> F,
-) -> Option<Vec<u8>> {
-    if query.len() < 12 || query[2] & 0x80 != 0 {
-        return None;
-    }
-    let question = read(query).ok()?;
-    let name = question.name?;
-    if !matches!(question.kind, A | AAAA) || question.class != 1 || &*name == FIREFOX {
-        return Some(reply(query, question.bytes, NO_SUCH_NAME, &[]));
-    }
-    let Ok(numbers) = network.resolve(&name, resolve).await else {
-        return Some(reply(query, question.bytes, NO_SUCH_NAME, &[]));
-    };
-    let matching: Vec<_> = numbers
-        .into_iter()
-        .filter(|ip| ip.is_ipv4() == (question.kind == A))
-        .take(12)
-        .collect();
-    Some(reply(query, question.bytes, 0, &matching))
 }
