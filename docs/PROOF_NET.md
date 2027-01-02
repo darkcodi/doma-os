@@ -60,10 +60,13 @@ answer still refers to the old launch. Other launches retain their own
 answers. Named tests checked a late reply, a replacement group, an
 unaffected peer, repeated marks, broker restart and exhaustion.
 
-The default `managed` case sends an unrelated same-user datagram on
-loopback with no broker listening, then exercises the two successive
+The default `managed` case passed at `cd16807fe` in 25.528 seconds,
+including the Nix shell, boot and shutdown. With the queue unbound,
+a socket outside the managed groups delivered a loopback datagram for
+the same user. Both successive
 [sign-in pairs](PROOF_WORKFLOWS.md#two-verified-workers-on-one-queue)
-on one queue. Run this check alone with the owner's permission.
+then used one queue, one resolver socket and the same network namespace.
+Run this check alone with the owner's permission.
 
 ## Limits
 
