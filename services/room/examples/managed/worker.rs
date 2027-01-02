@@ -5,7 +5,8 @@ use anyhow::Context;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 use std::{
     ffi::CString,
-    fs, io,
+    fs,
+    io::{self, Read},
     net::UdpSocket,
     os::{fd::FromRawFd, unix::net::UnixDatagram},
     path::Path,
@@ -88,9 +89,14 @@ fn exercise(
     let mut byte = [0];
     let mut window = display::restricted(&home.parent().unwrap().join("display"))
         .context("private Wayland connection")?;
+    builds::request(false)?;
     window.paste(false)?;
     send(line, b"r", SendFlags::empty())?;
     ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"p");
+    let mut build = builds::request(true)?;
+    send(line, b"b", SendFlags::empty())?;
+    // Stopping the service must end the backend and its open connection.
+    ensure!(build.read(&mut byte)? == 0);
     window.paste(true)?;
     window.copy(|| {
         send(line, b"c", SendFlags::empty())

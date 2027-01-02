@@ -117,6 +117,23 @@ private and prevent descriptor transfer between apps. A project reaches the
 app only after the [picker and kernel checks](PROOF_FILES.md). Doma Keys
 remains responsible for signing and for refusing a push.
 
+The [combined guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
+passed this [build connection check](../services/room/examples/managed/builds.rs)
+with both a fresh home and an existing XDG profile on Linux 6.18.71. The
+launcher pinned one listener per launch. A dedicated thread dropped root
+and served that listener outside the app's group with the launch's own
+permission gate. The worker could not connect to the desktop control socket.
+
+The first Cargo request got a refusal. After the permission service allowed
+Cargo, the same worker connected again. The installed `doma-build-server
+for-room` answered that the build must stay offline. While that connection
+was open, the same user outside the group tried the same listener and got
+a refusal. Stopping the service closed the worker's open connection.
+
+The guest used temporary local build settings. It stopped at the handshake,
+before sending a project or starting a compiler. The host's server selection
+and build history were outside the guest.
+
 ## Repeat the narrow checks
 
 Use the selected Doma Build server. These checks have private fixtures.

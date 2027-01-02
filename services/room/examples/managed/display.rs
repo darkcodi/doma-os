@@ -155,11 +155,13 @@ pub fn restricted(runtime: &Path) -> Result<Window> {
             == rustix::io::Errno::PERM
     );
     ensure!(UnixStream::pair().unwrap_err().raw_os_error() == Some(libc::EPERM));
+    // A stream client is now allowed, but only to the build listener.
+    // The kernel denies the compositor's control socket at connect time.
     ensure!(
         UnixStream::connect(runtime.join(DESKTOP))
             .unwrap_err()
             .raw_os_error()
-            == Some(libc::EPERM)
+            == Some(libc::EACCES)
     );
     let connection = Connection::connect_to_env()?;
     connection.roundtrip()?;

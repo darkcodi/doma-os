@@ -1,4 +1,5 @@
 //! Only a disposable test environment. See docs/PERMISSIONS_WITHOUT_ROOMS.md.
+mod builds;
 #[cfg(feature = "downloaded-proof")]
 mod claude;
 mod display;
@@ -50,6 +51,7 @@ fn main() -> Result<()> {
     unsafe {
         unshare_unsafe(UnshareFlags::NEWNET)?;
     }
+    let _settings = (!signed).then(builds::settings).transpose()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
