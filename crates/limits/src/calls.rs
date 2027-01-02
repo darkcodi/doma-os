@@ -116,7 +116,7 @@ impl ChildCalls {
         )
     }
 
-    /// Only the synthetic user namespace worker in the disposable guest.
+    /// Only the checks with a pinned, one-use BPF grant in the disposable guest.
     #[cfg(feature = "nested-proof")]
     pub fn nested_guest(more: &[Call]) -> io::Result<Self> {
         Self::threads(more, &[libc::CLONE_NEWUSER | libc::SIGCHLD])

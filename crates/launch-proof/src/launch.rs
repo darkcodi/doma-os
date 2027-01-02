@@ -81,6 +81,22 @@ pub struct Verified {
     file: File,
 }
 
+#[cfg(feature = "nested-proof")]
+fn managed_guest() -> bool {
+    std::env::current_exe().is_ok_and(|path| path == Path::new("/opt/proof/managed"))
+        && std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
+        && rustix::process::geteuid().is_root()
+}
+
+/// The signed guest independently checks the version, publisher and digest.
+#[cfg(feature = "build-proof")]
+pub const SIGNED_GUEST_APP: &str = "download.debian.6350c927f86aad234addda4d1e631c02";
+
+#[cfg(feature = "nested-proof")]
+fn signed_probe(app: &str, signed: bool, sample: bool, guest: bool) -> bool {
+    signed && sample && app == SIGNED_GUEST_APP && guest
+}
+
 impl Verified {
     pub fn open(app: &str, path: &Path, sha256: &str) -> io::Result<Self> {
         if !doma_permissions::is_app(app) {
@@ -103,10 +119,7 @@ impl Verified {
     #[cfg(feature = "nested-proof")]
     pub fn nested_guest(sha256: &str) -> io::Result<Self> {
         let path = Path::new("/opt/proof/managed");
-        if std::env::current_exe()? != path
-            || std::env::var("DOMA_TEST_VM").as_deref() != Ok("yes")
-            || !rustix::process::geteuid().is_root()
-        {
+        if !managed_guest() {
             return Err(refused());
         }
         let mut image = Self::open(&format!("proof.{sha256}"), path, sha256)?;
@@ -536,6 +549,16 @@ pub fn start(
     let (server, mut child) = channel()?;
     let setup = display.map(Display::prepare).transpose()?;
     let signed = image.runtime.is_some();
+    #[cfg(feature = "nested-proof")]
+    let nested = image.nested
+        || signed_probe(
+            &image.app,
+            signed,
+            channels.startup.is_some(),
+            managed_guest(),
+        );
+    #[cfg(all(feature = "build-proof", not(feature = "nested-proof")))]
+    let nested = false;
     if signed && (!image.app.starts_with("download.debian.") || !args.is_empty()) {
         return Err(refused());
     }
@@ -570,27 +593,28 @@ pub fn start(
             .ssh
             .map(|fd| service_setting(Service::Ssh, fd))
             .transpose()?;
-        if signed || build.is_some() || ssh.is_some() {
+        if signed || build.is_some() || ssh.is_some() || nested {
             let projects = channels.projects.ok_or_else(refused)?;
-            projects.channels(
-                group.identity().group,
-                channels.build.map(AsFd::as_fd),
-                channels.ssh.map(AsFd::as_fd),
-                setup.as_ref().map(|setup| setup.socket.as_fd()),
-                channels.package,
-            )?;
+            let wayland = setup.as_ref().map(|setup| setup.socket.as_fd());
+            if nested {
+                #[cfg(feature = "nested-proof")]
+                projects.nested_guest(
+                    group.identity().group,
+                    wayland.ok_or_else(refused)?,
+                    channels.package,
+                )?;
+            } else {
+                projects.channels(
+                    group.identity().group,
+                    channels.build.map(AsFd::as_fd),
+                    channels.ssh.map(AsFd::as_fd),
+                    wayland,
+                    channels.package,
+                )?;
+            }
             #[cfg(feature = "push-proof")]
             if push {
                 projects.guest_ssh_files()?;
-            }
-        } else {
-            #[cfg(feature = "nested-proof")]
-            if image.nested {
-                let socket = setup.as_ref().ok_or_else(refused)?.socket.as_fd();
-                channels
-                    .projects
-                    .ok_or_else(refused)?
-                    .nested_guest(group.identity().group, socket)?;
             }
         }
         (build, ssh)
@@ -651,15 +675,14 @@ pub fn start(
     let slot = None;
     let normal_calls = || child_calls(wayland, streams, signed, cargo, push, slot);
     #[cfg(feature = "nested-proof")]
-    let calls = if image.nested {
-        if signed
-            || wayland.is_none()
+    let calls = if nested {
+        if wayland.is_none()
             || build.is_some()
             || ssh.is_some()
             || slot.is_some()
             || cargo
             || push
-            || args != [OsString::from("--nested-worker")]
+            || (!signed && args != [OsString::from("--nested-worker")])
         {
             return Err(refused());
         }
@@ -744,6 +767,17 @@ pub fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "nested-proof")]
+    #[test]
+    fn only_the_selected_signed_guest_can_request_the_probe() {
+        let app = SIGNED_GUEST_APP;
+        assert!(signed_probe(app, true, true, true));
+        assert!(!signed_probe("download.debian.other", true, true, true));
+        assert!(!signed_probe(app, false, true, true));
+        assert!(!signed_probe(app, true, false, true));
+        assert!(!signed_probe(app, true, true, false));
+    }
 
     #[cfg(feature = "nested-proof")]
     #[test]

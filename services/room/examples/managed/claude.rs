@@ -24,7 +24,7 @@ use std::{
 };
 use tokio::{io::unix::AsyncFd, time::timeout};
 
-const APP: &str = "download.debian.6350c927f86aad234addda4d1e631c02";
+use doma_launch_proof::launch::SIGNED_GUEST_APP as APP;
 const NAME: &str = "claude-desktop";
 const VERSION: &str = "20.12914.0";
 
@@ -125,7 +125,7 @@ pub async fn prove() -> Result<()> {
             } else if number == libc::SYS_clone3 && result == -libc::ENOSYS {
                 println!("The signed process saw clone3 as unavailable.");
             } else if number == libc::SYS_clone && result > 0 {
-                println!("The signed process created a thread.");
+                println!("The signed process created a thread or child.");
             } else if result == -libc::EPERM || result == -libc::EACCES {
                 println!("Denied syscall: NR {number} = {result}");
             }

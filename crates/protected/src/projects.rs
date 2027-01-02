@@ -282,11 +282,16 @@ impl Projects {
         self.channels(group, Some(listener), None, wayland, None)
     }
 
-    /// Only for the disposable nested worker. The pinned link owns its
+    /// Only for the disposable nested checks. The pinned link owns its
     /// private grant map. There is no descriptor left to refill it and a
     /// second attachment cannot replace an existing pin.
     #[cfg(feature = "nested-proof")]
-    pub fn nested_guest(&mut self, group: u64, wayland: BorrowedFd<'_>) -> io::Result<()> {
+    pub fn nested_guest(
+        &mut self,
+        group: u64,
+        wayland: BorrowedFd<'_>,
+        package: Option<&File>,
+    ) -> io::Result<()> {
         if group != self.group
             || self.maps.groups.get::<_, 1>(&group)? == [0]
             || !matches!(self.maps.channels.get::<_, 4>(&group), Err(e) if e.kind() == io::ErrorKind::NotFound)
@@ -294,6 +299,9 @@ impl Projects {
             return Err(denied());
         }
         let cookie = stream(wayland, false)?;
+        if let Some(folder) = package {
+            self.package(folder)?;
+        }
         let types = Types::read(Path::new("/sys/kernel/btf/vmlinux"))?;
         let function = types.function("bpf_lsm_userns_create")?;
         let permit = Table::hash(8, 8, 1)?;

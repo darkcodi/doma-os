@@ -211,17 +211,31 @@ private packet pair. A named check verified the flag on both ends,
 exchanged a byte and checked that other flags, nonzero protocols and
 descriptor transfers still fail.
 
-The launcher still refuses `clone(CLONE_NEWUSER | SIGCHLD)`. A rule for
+Ordinary launches still refuse `clone(CLONE_NEWUSER | SIGCHLD)`. A rule for
 those flags would let any thread start a separate process with capabilities
 in a new user namespace. The filter cannot require that process to perform
 only a sandbox check and exit. The [separate worker](#a-child-in-a-new-user-namespace)
-checks inherited restrictions without giving that call to a signed app.
+checks inherited restrictions and the one-use rule.
 
 The next identity check passed in 40.563 seconds. The signed process
 created two packet pairs, one before the denied `clone` and one after.
 The last denial before `SIGTRAP` was `setsockopt` with `EPERM` (x86-64
 syscall 54). The trace recorded neither the socket nor the option.
 The cause of the exit remains unknown.
+
+With both `downloaded-proof` and `nested-proof`, only the signed guest's
+startup check for this verified app can also request the one-use grant.
+The launcher requires the sealed package, an XDG profile and the pinned
+display. It stops if the kernel cannot install and pin the
+`userns_create` hook for this group. The signed image receives no
+additional arguments, tools, build listener or SSH channel.
+
+This identity check passed in 44.400 seconds on Linux 6.18.71. The
+verified thread made two successful `clone` calls and created both packet
+pairs. There was no `clone` denial. The last denial before `SIGTRAP`
+remained `setsockopt` with `EPERM`. A temporary diagnostic returned no
+data and was removed. The successful clone flags and socket option remain
+unknown. No socket option was allowed. **Startup still failed.**
 
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --features build-proof --lib -- --exact \
@@ -239,14 +253,15 @@ tests/queue.sh cargo test -p doma-protected --features projects --lib -- --exact
 ```
 
 Follow the [guest rules](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
-Build the runner and the managed example with `downloaded-proof`. Only
+Build the runner and the managed example with both features for the
+one-use check. Omit `nested-proof` to keep namespace creation denied. Only
 with permission to run this check alone, use the same guest function and
 the canonical Doma runtime for `usual_linux`. The option runs the signed
 identity check in place of the two worker launches.
 
 ```sh
 tests/queue.sh cargo build -p doma-small-vm
-tests/queue.sh cargo build -p doma-room --features downloaded-proof --example managed
+tests/queue.sh cargo build -p doma-room --features downloaded-proof,nested-proof --example managed
 doma_permission_guest managed "$nft" --claude "$usual_linux"
 ```
 
@@ -266,8 +281,8 @@ worker. It has no build or SSH channel.
 The original process exited. The launcher reaped it, opened a pidfd for
 the remaining member of its protected group and checked the app and owner
 before and after selection. Both ID maps were empty. The child saw
-unmapped IDs. The launcher
-still saw user and group 65533, no supplementary groups and the original
+unmapped IDs. The launcher still saw user and group 65533, no
+supplementary groups and the original
 mount, network, PID and cgroup namespaces. Only the user namespace had
 changed. The child had effective capabilities there, an active syscall
 filter and no new privileges.
@@ -313,6 +328,7 @@ tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --e
   projects::tests::only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive \
   projects::tests::actual_programs_refuse_crossing_boundaries_and_unanswered_opens
 tests/queue.sh cargo test -p doma-launch-proof --features nested-proof,push-proof --lib -- --exact \
+  launch::tests::only_the_selected_signed_guest_can_request_the_probe \
   launch::tests::the_nested_fixture_refuses_other_clone_flags_and_ordinary_images \
   launch::tests::signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups \
   launch::tests::git_needs_the_agent_and_display_and_cannot_open_another_channel \
