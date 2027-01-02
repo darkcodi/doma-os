@@ -214,20 +214,8 @@ descriptor transfers still fail.
 The launcher still refuses `clone(CLONE_NEWUSER | SIGCHLD)`. A rule for
 those flags would let any thread start a separate process with capabilities
 in a new user namespace. The filter cannot require that process to perform
-only a sandbox check and exit. The identity guest checks the original
-process. It has not verified the syscall filter, BPF file restrictions or
-group membership inside such a child.
-
-Before allowing that call, a guest would have to match the child's
-kernel pidfd, app and owner to the same protected group from the launcher's
-namespace. A user or group ID without a mapping in the child must never
-be used to identify the owner. Capabilities inside the new namespace
-must grant no authority over the launcher's files, credentials or
-namespaces. The child would have to fail the same forbidden opens and
-syscalls, including attempts to change ID maps, join another namespace,
-reach unrelated services or move to another group. Revocation must stop
-the whole group, even if the original process has exited. None of these
-checks has run inside a nested user namespace.
+only a sandbox check and exit. The [separate worker](#a-child-in-a-new-user-namespace)
+checks inherited restrictions without giving that call to a signed app.
 
 The next identity check passed in 40.563 seconds. The signed process
 created two packet pairs, one before the denied `clone` and one after.
@@ -260,6 +248,55 @@ identity check in place of the two worker launches.
 tests/queue.sh cargo build -p doma-small-vm
 tests/queue.sh cargo build -p doma-room --features downloaded-proof --example managed
 doma_permission_guest managed "$nft" --claude "$usual_linux"
+```
+
+### A child in a new user namespace
+
+On 2 January 2027 the combined guest with `nested-proof` passed on
+Linux 6.18.71 in 24.268 seconds, including the queue, shell, boot and
+shutdown. It also ran the two project checks and both paired returns.
+
+Only the [verified guest worker](../services/room/examples/managed/nested.rs)
+gets the base syscall filter with the thread flags and one extra value,
+`CLONE_NEWUSER | SIGCHLD`. The filter compares all 64 bits. The launcher
+checks its own executable at `/opt/proof/managed` against the host's
+digest. Neither a normal image nor a downloaded package selects this
+worker. The worker has no display, build or SSH channel.
+
+The original process exited. The launcher reaped it, opened a pidfd for
+the remaining member of its protected group and checked the app and owner
+twice. Both ID maps were empty. The child saw unmapped IDs. The launcher
+still saw user and group 65533, no supplementary groups and the original
+mount, network, PID and cgroup namespaces. Only the user namespace had
+changed. The child had effective capabilities there, an active syscall
+filter and no new privileges.
+
+The child could not open the ID maps, group controls, registration or
+launcher's memory for writing. It could not signal the launcher, change
+credentials, mount, join a namespace, use `clone3` or connect to the
+private bus. The BPF rules denied both projects before selection. After
+selection the child edited one while the other stayed unreadable and
+unchanged. The test resolver answered every name it received. The child
+got the expected address for `site.example` and NXDOMAIN for the refused
+`deny.example`. Taking back network access killed the surviving child
+with `SIGKILL`. Cleanup required an empty group.
+
+**The signed app still cannot make this call.** The inherited filter
+would let the child repeat the same request. This check did not prevent
+recursive creation or test an inherited Wayland connection, clipboard
+descriptors, signed package channels or Chromium itself.
+
+Build the managed example with this feature for the same
+[authorized combined check](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
+
+```sh
+tests/queue.sh cargo test -p doma-launch-proof --features nested-proof,push-proof --lib -- --exact \
+  launch::tests::the_nested_fixture_refuses_other_clone_flags_and_ordinary_images \
+  launch::tests::signed_threads_inherit_the_filter_and_cannot_fork_or_change_groups \
+  launch::tests::git_needs_the_agent_and_display_and_cannot_open_another_channel \
+  launch::tests::child_filter_cannot_signal_the_launcher_or_change_groups
+tests/queue.sh cargo build -p doma-room --features nested-proof --example managed
+doma_permission_guest managed "$nft"
 ```
 
 ## The private display

@@ -20,6 +20,7 @@ workspace = true
 [features]
 managed-proof = ["workflow-proof", "dep:doma-protected", "doma-protected/projects", "doma-launch-proof/build-proof"]
 cargo-proof = ["managed-proof", "dep:doma-build-server"]
+nested-proof = ["managed-proof", "doma-launch-proof/nested-proof"]
 push-proof = ["cargo-proof", "dep:doma-keys-service", "dep:doma-key-programs", "doma-keys/fake", "doma-launch-proof/push-proof"]
 downloaded-proof = ["managed-proof", "dep:doma-debian", "dep:doma-downloads", "dep:doma-limits", "dep:tempfile"]
 workflow-proof = ["doma-room-net/network-proof", "dep:url"]

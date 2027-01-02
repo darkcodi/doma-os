@@ -73,6 +73,8 @@ fn image(path: &Path) -> io::Result<File> {
 }
 
 pub struct Verified {
+    #[cfg(feature = "nested-proof")]
+    nested: bool,
     runtime: Option<runtime::Runtime>,
     app: String,
     path: PathBuf,
@@ -87,11 +89,29 @@ impl Verified {
         let file = image(path)?;
         verify(&file, sha256)?;
         Ok(Self {
+            #[cfg(feature = "nested-proof")]
+            nested: false,
             app: app.to_owned(),
             runtime: None,
             path: path.into(),
             file,
         })
+    }
+
+    /// No caller-selected executable, argument or package can opt into this
+    /// check. The guest has installed its own copy of the managed example.
+    #[cfg(feature = "nested-proof")]
+    pub fn nested_guest(sha256: &str) -> io::Result<Self> {
+        let path = Path::new("/opt/proof/managed");
+        if std::env::current_exe()? != path
+            || std::env::var("DOMA_TEST_VM").as_deref() != Ok("yes")
+            || !rustix::process::geteuid().is_root()
+        {
+            return Err(refused());
+        }
+        let mut image = Self::open(&format!("proof.{sha256}"), path, sha256)?;
+        image.nested = true;
+        Ok(image)
     }
 
     pub fn for_app(&self, app: &str) -> io::Result<&File> {
@@ -229,14 +249,7 @@ struct Streams {
     ssh: bool,
 }
 
-fn child_calls(
-    wayland: Option<i32>,
-    streams: Streams,
-    signed: bool,
-    cargo: bool,
-    push: bool,
-    callback: Option<i32>,
-) -> io::Result<ChildCalls> {
+fn base_calls() -> Vec<doma_limits::Call> {
     // No cross-process access, namespace changes, group changes, io_uring
     // or connections to desktop services.
     let mut calls = [
@@ -283,6 +296,18 @@ fn child_calls(
         With(libc::SYS_socket, 0, libc::AF_INET as u32),
         With(libc::SYS_socket, 0, libc::AF_INET6 as u32),
     ]);
+    calls
+}
+
+fn child_calls(
+    wayland: Option<i32>,
+    streams: Streams,
+    signed: bool,
+    cargo: bool,
+    push: bool,
+    callback: Option<i32>,
+) -> io::Result<ChildCalls> {
+    let mut calls = base_calls();
     if let Some(fd) = callback {
         if fd < 3 || wayland.is_some() || signed || streams.build || streams.ssh {
             return Err(refused());
@@ -603,7 +628,26 @@ pub fn start(
     };
     #[cfg(not(feature = "build-proof"))]
     let slot = None;
-    let calls = child_calls(wayland, streams, signed, cargo, push, slot)?;
+    let normal_calls = || child_calls(wayland, streams, signed, cargo, push, slot);
+    #[cfg(feature = "nested-proof")]
+    let calls = if image.nested {
+        if signed
+            || wayland.is_some()
+            || build.is_some()
+            || ssh.is_some()
+            || slot.is_some()
+            || cargo
+            || push
+            || args != [OsString::from("--nested-worker")]
+        {
+            return Err(refused());
+        }
+        ChildCalls::nested_guest(&base_calls())?
+    } else {
+        normal_calls()?
+    };
+    #[cfg(not(feature = "nested-proof"))]
+    let calls = normal_calls()?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
@@ -668,6 +712,39 @@ pub fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "nested-proof")]
+    #[test]
+    fn the_nested_fixture_refuses_other_clone_flags_and_ordinary_images() -> io::Result<()> {
+        assert!(Verified::nested_guest("fake").is_err());
+        let prepared = ChildCalls::nested_guest(&base_calls())?;
+        std::thread::spawn(move || {
+            assert!(prepared.install());
+            let probe = (libc::CLONE_NEWUSER | libc::SIGCHLD) as u64;
+            for flags in [
+                libc::SIGCHLD as u64,
+                probe | libc::CLONE_NEWNS as u64,
+                probe | libc::CLONE_NEWCGROUP as u64,
+                probe | (1 << 40),
+            ] {
+                // SAFETY: independent address space. Never let an unexpected
+                // child return to the test harness.
+                unsafe {
+                    let pid = libc::syscall(libc::SYS_clone, flags, 0, 0, 0, 0);
+                    if pid == 0 {
+                        libc::_exit(1);
+                    } else if pid > 0 {
+                        libc::waitpid(pid as i32, std::ptr::null_mut(), 0);
+                    }
+                    assert_eq!(pid, -1);
+                    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::EPERM));
+                }
+            }
+        })
+        .join()
+        .unwrap();
+        Ok(())
+    }
 
     #[test]
     fn unix_clients_need_a_build_policy_and_cannot_create_socket_pairs() -> io::Result<()> {

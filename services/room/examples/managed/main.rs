@@ -9,6 +9,8 @@ mod fixture;
 mod kernel;
 #[path = "../../../../crates/launch-proof/src/launch/mounts.rs"]
 mod mounts;
+#[cfg(feature = "nested-proof")]
+mod nested;
 mod profile;
 #[cfg(feature = "push-proof")]
 mod push;
@@ -26,6 +28,12 @@ use tokio::time::timeout;
 
 fn main() -> Result<()> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
+    #[cfg(feature = "nested-proof")]
+    if std::env::args().skip(1).eq(["--nested-worker"])
+        && rustix::process::geteuid().as_raw() == nested::OWNER
+    {
+        return nested::worker();
+    }
     if let [mode] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && matches!(mode.as_str(), "--copy" | "--paste")
     {

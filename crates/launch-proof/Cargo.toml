@@ -12,6 +12,7 @@ workspace = true
 
 [features]
 build-proof = ["dep:doma-protected"]
+nested-proof = ["build-proof", "doma-limits/nested-proof"]
 push-proof = ["build-proof", "doma-protected/push-proof"]
 
 [dependencies]

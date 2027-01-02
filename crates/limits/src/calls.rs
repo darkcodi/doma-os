@@ -101,16 +101,28 @@ impl ChildCalls {
     /// The glibc pthread flags, with no exit signal or namespace changes.
     /// Replace any other clone rules. Check the entire flags word.
     pub fn threads_only(more: &[Call]) -> io::Result<Self> {
-        Self::threads(more, false)
+        Self::threads(more, &[])
     }
 
     /// Git starts SSH and a thread to read the server's progress messages.
     /// Allow only a fork with SIGCHLD, with or without glibc's child TID.
     pub fn threads_and_fork(more: &[Call]) -> io::Result<Self> {
-        Self::threads(more, true)
+        Self::threads(
+            more,
+            &[
+                libc::SIGCHLD,
+                libc::CLONE_CHILD_SETTID | libc::CLONE_CHILD_CLEARTID | libc::SIGCHLD,
+            ],
+        )
     }
 
-    fn threads(more: &[Call], fork: bool) -> io::Result<Self> {
+    /// Only the synthetic user namespace worker in the disposable guest.
+    #[cfg(feature = "nested-proof")]
+    pub fn nested_guest(more: &[Call]) -> io::Result<Self> {
+        Self::threads(more, &[libc::CLONE_NEWUSER | libc::SIGCHLD])
+    }
+
+    fn threads(more: &[Call], extra: &[i32]) -> io::Result<Self> {
         let mut rules = allowed(more, true)?;
         let flags = libc::CLONE_VM
             | libc::CLONE_FS
@@ -123,11 +135,8 @@ impl ChildCalls {
             | libc::CLONE_CHILD_CLEARTID;
         let exact = |flags| rule(0, SeccompCmpArgLen::Qword, SeccompCmpOp::Eq, flags as u64);
         let mut clones = vec![exact(flags)?];
-        if fork {
-            clones.push(exact(libc::SIGCHLD)?);
-            clones.push(exact(
-                libc::CLONE_CHILD_SETTID | libc::CLONE_CHILD_CLEARTID | libc::SIGCHLD,
-            )?);
+        for &other in extra {
+            clones.push(exact(other)?);
         }
         rules.insert(libc::SYS_clone, clones);
         // The first filter always refuses clone3. Let its ENOSYS reach

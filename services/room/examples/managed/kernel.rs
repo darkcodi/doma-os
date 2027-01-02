@@ -18,6 +18,10 @@ pub(super) const QUEUE: u16 = 1043;
 
 pub(super) fn install() -> Result<()> {
     netlink::Netlink::open()?.change(netlink::turn_on(1, 0))?;
+    #[cfg(feature = "nested-proof")]
+    let owners = format!("{{ {OWNER}, {} }}", nested::OWNER);
+    #[cfg(not(feature = "nested-proof"))]
+    let owners = OWNER;
     let mut nft = Command::new("nft")
         .args(["-f", "-"])
         .stdin(Stdio::piped())
@@ -27,8 +31,8 @@ pub(super) fn install() -> Result<()> {
         "table inet managed {{
         chain check {{
             type filter hook output priority filter; policy accept;
-            meta skuid {OWNER} meta l4proto {{ tcp, udp }} queue num {QUEUE}
-            meta skuid {OWNER} drop
+            meta skuid {owners} meta l4proto {{ tcp, udp }} queue num {QUEUE}
+            meta skuid {owners} drop
         }}
     }}"
     )?;
@@ -52,6 +56,8 @@ pub async fn prove(cargo: bool, push: bool) -> Result<()> {
     launch(false, cargo, false).await?;
     launch(true, cargo, push).await?;
     if !cargo {
+        #[cfg(feature = "nested-proof")]
+        nested::prove().await?;
         // Each pair owns a new network namespace, including its queue and marks.
         for side in ["app", "browser"] {
             let status = tokio::process::Command::new(std::env::current_exe()?)

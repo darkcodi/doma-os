@@ -10,6 +10,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+nested-proof = []
+
 [dependencies]
 doma-beside.workspace = true
 doma-log.workspace = true
