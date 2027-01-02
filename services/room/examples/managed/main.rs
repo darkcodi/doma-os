@@ -35,6 +35,7 @@ const PAIR_LIMIT: Duration = Duration::from_secs(10);
 const GUEST_LIMIT: Duration = Duration::from_secs(40);
 
 fn main() -> Result<()> {
+    doma_launch_proof::group::watch_group();
     use rustix::thread::{UnshareFlags, unshare_unsafe};
     if let [mode, source, app] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--capture-worker"

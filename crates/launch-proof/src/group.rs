@@ -1,5 +1,8 @@
 //! Fresh, nondelegated cgroup and its root-owned registration. The launcher
 //! keeps this handle until the last descendant has ended.
+mod watch;
+pub use watch::watch_group;
+
 use super::{GROUPS, Identity, RECORDS, protected, registered};
 use doma_permissions::App;
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
@@ -18,6 +21,7 @@ pub struct Group {
     registration: PathBuf,
     owner: u32,
     identity: Identity,
+    watch: Option<watch::Watch>,
 }
 
 impl Group {
@@ -45,6 +49,11 @@ impl Group {
         let folder = Path::new(GROUPS).join(&name);
         let registration = Path::new(RECORDS).join(&name);
         fs::create_dir(&folder)?;
+        let id = protected(&folder)
+            .inspect_err(|_| {
+                let _ = fs::remove_dir(&folder);
+            })?
+            .ino();
         let mut file = File::options()
             .write(true)
             .create_new(true)
@@ -53,8 +62,8 @@ impl Group {
             .inspect_err(|_| {
                 let _ = fs::remove_dir(&folder);
             })?;
-        let id = protected(&folder)?.ino();
-        let group = Group {
+        let mut group = Group {
+            watch: None,
             folder,
             registration,
             owner,
@@ -65,16 +74,19 @@ impl Group {
         };
         write!(file, "{id} {owner} {}", app.app)?;
         file.set_permissions(fs::Permissions::from_mode(0o644))?;
+        group.watch = Some(watch::Watch::start(&group.folder, &group.registration)?);
         Ok(group)
     }
 }
 
 impl Drop for Group {
     fn drop(&mut self) {
-        // Only the newly created, non-delegated group of this one run.
-        let _ = fs::write(self.folder.join("cgroup.kill"), "1");
-        let _ = fs::remove_file(&self.registration);
-        let _ = fs::remove_dir(&self.folder);
+        // Before the watch is ready no launch is ever admitted. Afterwards
+        // the watch owns teardown, including on launcher failure.
+        if self.watch.is_none() {
+            let _ = fs::remove_file(&self.registration);
+            let _ = fs::remove_dir(&self.folder);
+        }
     }
 }
 
