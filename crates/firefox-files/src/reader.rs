@@ -12,6 +12,7 @@
 //!
 //! **What this program may do is in [`run`].** A module that needs another call of the kernel gets an error, and has to do without.
 
+use crate::downloads::{self, Downloaded};
 use crate::extensions::{self, Manifest, Offer};
 use crate::prefs;
 use crate::profiles_ini::{self, Profile};
@@ -56,6 +57,7 @@ enum Request {
     Prepare(Box<Wish>),
     NewProfile(Box<Wish>),
     Bookmarks,
+    Address(Downloaded),
     Profiles,
     EndedInOrder,
     Offer,
@@ -81,6 +83,7 @@ enum Answer {
         left: BTreeSet<Key>,
     },
     Bookmarks(Box<BookmarksNow>),
+    Address(Option<String>),
     Profiles(Vec<Profile>),
     EndedInOrder(bool),
     Offer(Offer),
@@ -133,6 +136,14 @@ pub fn bookmarks(files: &Open<'_>) -> Result<BookmarksNow, Trouble> {
                 false => Ok(*now),
             }
         }
+        other => Err(trouble(&other.0)),
+    }
+}
+
+/// Where Firefox got a file from, by [`File::Bookmarks`] and [`File::BookmarksLog`], also while it runs. `None`: it doesn't know it.
+pub fn address(files: &Open<'_>, asked: &Downloaded) -> Result<Option<String>, Trouble> {
+    match ask(Request::Address(asked.clone()), files)? {
+        (Answer::Address(address), _) => Ok(address),
         other => Err(trouble(&other.0)),
     }
 }
@@ -321,6 +332,11 @@ fn answer(
             let file = open.get(&File::Bookmarks).ok_or(Trouble::Damaged)?;
             let now = places::read(file, open.get(&File::BookmarksLog), &lines)?;
             nothing(Answer::Bookmarks(Box::new(now)))
+        }
+        Request::Address(asked) => {
+            let file = open.get(&File::Bookmarks).ok_or(Trouble::Damaged)?;
+            let log = open.get(&File::BookmarksLog);
+            nothing(Answer::Address(downloads::address(file, log, &asked)?))
         }
         Request::Profiles => {
             let file = one(open, File::Profiles)?;

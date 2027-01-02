@@ -1634,6 +1634,7 @@ version = "0.3.0"
 dependencies = [
  "backhand",
  "doma-archives",
+ "doma-firefox-files",
  "flate2",
  "hex",
  "lzma-rust2 0.27.0",

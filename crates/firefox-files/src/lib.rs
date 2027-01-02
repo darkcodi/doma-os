@@ -25,6 +25,7 @@
 //! | [`sites`] | `permissions.sqlite` | what websites may do |
 //! | [`zoom`] | `content-prefs.sqlite` | the default zoom |
 //! | [`places`] | `places.sqlite` | bookmarks, only reading |
+//! | [`downloads`] | `places.sqlite` | where a downloaded file came from, only reading |
 //! | [`bookmarks_html`] | the file for Firefox's own import | bookmarks, writing |
 //! | [`new_profile`] | everything, for a Firefox that was never open | |
 //! | [`profiles_ini`] | `profiles.ini` | which profile it is |
@@ -33,6 +34,7 @@
 pub mod bookmarks_html;
 pub mod containers;
 mod controls;
+pub mod downloads;
 pub mod extensions;
 pub mod handlers;
 mod json;

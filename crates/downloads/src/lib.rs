@@ -19,6 +19,7 @@ mod debian;
 mod entry;
 mod helper;
 mod kind;
+pub mod origin;
 mod rpm;
 mod squash;
 
