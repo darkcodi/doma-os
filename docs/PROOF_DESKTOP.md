@@ -69,28 +69,36 @@ compositor, the worker's messages on standard input and the clipboard
 guard on a private connection. Two further checks passed with Doma's
 installed compositor running headlessly on private listeners. The first
 got a sync reply over the direct socket. In the [second check](../crates/launch-proof/src/launch/display/tests/transfer.rs),
-three child processes opened one-pixel windows under the launcher's syscall
+four child processes opened one-pixel windows under the launcher's syscall
 filter. Each read the XKB keyboard map and mapped it privately for reading.
 It was an unlinked `O_RDWR` memfd sealed against writing, growing, shrinking
 and further changes to its seals. This needs `wl_keyboard` version 7 or
 newer. An older client's unsealed temporary file is outside this check.
 
-One app copied text. A second app without permission received no bytes.
-Another connection of the first app pasted the text through an anonymous
-pipe. The source received only its write end. None of the clients could
+One app put different texts on the clipboard and in the primary selection.
+A second app received no bytes from either offer. The private screen
+sent **Ctrl+V** to its focused window. The same app could then paste both
+texts from the original offers. A third app still got no bytes. Another
+connection of the first app could read both of its own texts. Each transfer
+used a separate anonymous pipe. The source received only its write end.
+None of the clients could
 connect to `desktop.sock`, create a Unix socket pair, pass descriptors on
 the status channel or create another Wayland security context.
 
 The unprivileged transfer test uses private Wayland security contexts
-for the two app IDs. It starts the filter before Wayland dispatch.
+for the three app IDs. It starts the filter before Wayland dispatch.
+Only the test driver holds a connection to the screen's input socket.
+It removes the socket name before starting the compositor and clients.
 
 The [combined guest](PROOF_LAUNCH.md#the-private-display) also passed
 with the real compositor identifying a [verified group](PROOF_IDENTITY.md),
 the launch’s clipboard Gate and the [kernel file rules](PROOF_FILES.md)
 together. On both a fresh home and a made-up XDG profile the worker
 read the sealed keymap, got no clipboard bytes under **No**, pasted
-the same offer under **Yes** and copied text back. A full graphical app,
-primary selection and pasting after a gesture still need a check.
+the same offer under **Yes** and copied text back. The shared window
+helper now checks the primary selection as well. The **Ctrl+V** check
+above ran separately from the protected group. A full graphical app
+and a paste gesture in the group still need a check.
 
 To run just the transfer, use the [returned test program](TESTING.md#remote-rust-builds).
 Set `test_program` to the executable reported for `doma_launch_proof`.

@@ -5,7 +5,7 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     os::{
-        fd::{AsFd, AsRawFd},
+        fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
         unix::fs::FileExt,
     },
 };
@@ -19,6 +19,12 @@ use wayland_client::{
 };
 use wayland_protocols::{
     wp::{
+        primary_selection::zv1::client::{
+            zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1 as PrimaryManager,
+            zwp_primary_selection_device_v1 as primary_device,
+            zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1 as PrimaryOffer,
+            zwp_primary_selection_source_v1 as primary_source,
+        },
         security_context::v1::client::{
             wp_security_context_manager_v1::WpSecurityContextManagerV1,
             wp_security_context_v1::WpSecurityContextV1,
@@ -29,12 +35,15 @@ use wayland_protocols::{
 };
 
 const TEXT: &[u8] = b"private clipboard";
+const PRIMARY: &[u8] = b"private primary selection";
 
 pub struct Window {
     queue: wayland_client::EventQueue<Events>,
     events: Events,
     manager: wl_data_device_manager::WlDataDeviceManager,
     device: wl_data_device::WlDataDevice,
+    primary: PrimaryManager,
+    selection: primary_device::ZwpPrimarySelectionDeviceV1,
 }
 
 impl Window {
@@ -54,6 +63,8 @@ impl Window {
         let manager: wl_data_device_manager::WlDataDeviceManager =
             globals.bind(&h, 1..=3, ()).map_err(io::Error::other)?;
         let device = manager.get_data_device(&seat, &h, ());
+        let primary: PrimaryManager = globals.bind(&h, 1..=1, ()).map_err(io::Error::other)?;
+        let selection = primary.get_device(&seat, &h, ());
         let compositor: wl_compositor::WlCompositor =
             globals.bind(&h, 4..=6, ()).map_err(io::Error::other)?;
         let wm: xdg_wm_base::XdgWmBase = globals.bind(&h, 1..=6, ()).map_err(io::Error::other)?;
@@ -85,6 +96,8 @@ impl Window {
             events,
             manager,
             device,
+            primary,
+            selection,
         })
     }
 
@@ -93,37 +106,49 @@ impl Window {
         source.offer("text/plain".into());
         self.device
             .set_selection(Some(&source), self.events.focus.unwrap());
+        let selection = self.primary.create_source(&self.queue.handle(), ());
+        selection.offer("text/plain".into());
+        self.selection
+            .set_selection(Some(&selection), self.events.focus.unwrap());
         self.queue
             .roundtrip(&mut self.events)
             .map_err(io::Error::other)?;
         ready()?;
-        while !self.events.sent {
+        self.serve()
+    }
+
+    pub fn serve(&mut self) -> io::Result<()> {
+        while self.events.sent != [true; 2] {
             self.queue
                 .blocking_dispatch(&mut self.events)
                 .map_err(io::Error::other)?;
         }
+        self.events.sent = [false; 2];
         Ok(())
     }
 
     pub fn paste(&mut self, allowed: bool) -> io::Result<()> {
-        while self.events.offer.is_none() {
+        while self.events.offer.is_none() || self.events.selection.is_none() {
             self.queue
                 .blocking_dispatch(&mut self.events)
                 .map_err(io::Error::other)?;
         }
-        let (mut read, write) = io::pipe()?;
-        self.events
-            .offer
-            .as_ref()
-            .unwrap()
-            .receive("text/plain".into(), write.as_fd());
-        drop(write);
-        self.queue.flush().map_err(io::Error::other)?;
-        let mut received = Vec::new();
-        read.read_to_end(&mut received)?;
-        if received != if allowed { TEXT } else { b"" } {
-            return Err(io::Error::other("Unexpected clipboard contents"));
-        }
+        let read = |expected: &[u8], receive: &dyn Fn(BorrowedFd<'_>)| -> io::Result<()> {
+            let (mut read, write) = io::pipe()?;
+            receive(write.as_fd());
+            drop(write);
+            self.queue.flush().map_err(io::Error::other)?;
+            let mut received = Vec::new();
+            read.read_to_end(&mut received)?;
+            if received != if allowed { expected } else { b"" } {
+                return Err(io::Error::other("Unexpected selection contents"));
+            }
+            Ok(())
+        };
+        let offer = self.events.offer.as_ref().unwrap();
+        read(TEXT, &|fd| offer.receive("text/plain".into(), fd))?;
+        let selection = self.events.selection.as_ref().unwrap();
+        read(PRIMARY, &|fd| selection.receive("text/plain".into(), fd))?;
         Ok(())
     }
 }
@@ -134,7 +159,8 @@ pub(super) struct Events {
     configured: bool,
     focus: Option<u32>,
     offer: Option<wl_data_offer::WlDataOffer>,
-    sent: bool,
+    selection: Option<PrimaryOffer>,
+    sent: [bool; 2],
 }
 
 macro_rules! hear {
@@ -203,17 +229,30 @@ hear!(wl_keyboard::WlKeyboard, (), |s, _keyboard, event| {
         _ => {}
     }
 });
+fn send(mime_type: String, fd: OwnedFd, bytes: &[u8]) {
+    assert_eq!(mime_type, "text/plain");
+    let info = fstat(&fd).unwrap();
+    assert_eq!(info.st_mode & libc::S_IFMT, libc::S_IFIFO);
+    assert_eq!(fcntl_getfl(&fd).unwrap() & OFlags::RWMODE, OFlags::WRONLY);
+    assert_eq!(info.st_nlink, 1);
+    File::from(fd).write_all(bytes).unwrap();
+}
 hear!(wl_data_source::WlDataSource, (), |s, _source, event| {
     if let wl_data_source::Event::Send { mime_type, fd } = event {
-        assert_eq!(mime_type, "text/plain");
-        let info = fstat(&fd).unwrap();
-        assert_eq!(info.st_mode & libc::S_IFMT, libc::S_IFIFO);
-        assert_eq!(fcntl_getfl(&fd).unwrap() & OFlags::RWMODE, OFlags::WRONLY);
-        assert_eq!(info.st_nlink, 1);
-        File::from(fd).write_all(TEXT).unwrap();
-        s.sent = true;
+        send(mime_type, fd, TEXT);
+        s.sent[0] = true;
     }
 });
+hear!(
+    primary_source::ZwpPrimarySelectionSourceV1,
+    (),
+    |s, _source, event| {
+        if let primary_source::Event::Send { mime_type, fd } = event {
+            send(mime_type, fd, PRIMARY);
+            s.sent[1] = true;
+        }
+    }
+);
 
 impl Dispatch<wl_data_device::WlDataDevice, ()> for Events {
     fn event(
@@ -234,6 +273,26 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Events {
     ]);
 }
 
+impl Dispatch<primary_device::ZwpPrimarySelectionDeviceV1, ()> for Events {
+    fn event(
+        s: &mut Self,
+        _: &primary_device::ZwpPrimarySelectionDeviceV1,
+        event: primary_device::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let primary_device::Event::Selection { id } = event {
+            s.selection = id;
+        }
+    }
+    event_created_child!(Events, primary_device::ZwpPrimarySelectionDeviceV1, [
+        primary_device::EVT_DATA_OFFER_OPCODE => (PrimaryOffer, ()),
+    ]);
+}
+
+delegate_noop!(Events: PrimaryManager);
+delegate_noop!(Events: ignore PrimaryOffer);
 delegate_noop!(Events: WpSecurityContextManagerV1);
 delegate_noop!(Events: WpSecurityContextV1);
 delegate_noop!(Events: WpSinglePixelBufferManagerV1);

@@ -183,9 +183,14 @@ impl Drop for Running {
     }
 }
 
-fn headless(folder: &Path) -> io::Result<(Running, Display)> {
+fn headless(folder: &Path) -> io::Result<(Running, Display, UnixStream)> {
     let (apps, direct) = listen(folder, "wayland-direct")?;
     let (control, desktop) = listen(folder, "desktop.sock")?;
+    // Only the test driver can inject input. Unlink the private endpoint
+    // before starting the compositor or any of the Wayland clients.
+    let (screen, _) = listen(folder, "screen.sock")?;
+    let input = UnixStream::connect(folder.join("screen.sock"))?;
+    fs::remove_file(folder.join("screen.sock"))?;
     let mut display = fixture(direct, desktop)?;
     let mut command = Command::new("/run/current-system/sw/bin/doma-compositor");
     command
@@ -202,9 +207,10 @@ fn headless(folder: &Path) -> io::Result<(Running, Display)> {
         ])
         .args(["--wayland-fd", &apps.as_raw_fd().to_string()])
         .args(["--desktop-fd", &control.as_raw_fd().to_string()])
+        .args(["--screen-fd", &screen.as_raw_fd().to_string()])
         .stdin(Stdio::null());
     let parent = getpid().as_raw_pid();
-    // SAFETY: set a death signal and preserve only our two private listeners.
+    // SAFETY: set a death signal and preserve only our private listeners.
     unsafe {
         command.pre_exec(move || {
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0
@@ -214,6 +220,7 @@ fn headless(folder: &Path) -> io::Result<(Running, Display)> {
             }
             fcntl_setfd(&apps, FdFlags::empty())?;
             fcntl_setfd(&control, FdFlags::empty())?;
+            fcntl_setfd(&screen, FdFlags::empty())?;
             Ok(())
         });
     }
@@ -222,14 +229,14 @@ fn headless(folder: &Path) -> io::Result<(Running, Display)> {
     let pid = Pid::from_raw(child.0.id() as i32).unwrap();
     display.compositor = pidfd_open(pid, PidfdFlags::empty())?;
     installed(&display.compositor, "doma-compositor", display.owner)?;
-    Ok((child, display))
+    Ok((child, display, input))
 }
 
 #[test]
 #[ignore = "needs the installed Doma compositor on a private headless display"]
 fn a_wayland_sync_reaches_the_private_compositor_under_the_child_filter() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
-    let (child, display) = headless(folder.path())?;
+    let (child, display, _input) = headless(folder.path())?;
     let (finished, wait) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || -> io::Result<()> {
         let (_, mut slot) = channel()?;
