@@ -18,7 +18,7 @@ use std::{
     fs::File,
     io::{self, Read},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
         unix::{
             fs::{FileExt, MetadataExt},
             net::UnixDatagram,
@@ -265,6 +265,7 @@ pub fn start(
     }
     let null = File::options().read(true).write(true).open("/dev/null")?;
     let (server, mut child) = channel()?;
+    let setup = display.map(Display::prepare).transpose()?;
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
         .map(|s| CString::new(s.as_encoded_bytes()))
@@ -318,7 +319,9 @@ pub fn start(
                 || libc::dup2(status, 0) != 0
                 || libc::dup2(normal, 1) != 1
                 || libc::dup2(normal, 2) != 2
-                || display.is_some_and(|display| display.install(&mut child).is_err())
+                || setup.as_ref().is_some_and(|setup| {
+                    libc::close(server.as_raw_fd()) != 0 || setup.install(&mut child).is_err()
+                })
                 || !calls.install()
             {
                 libc::_exit(120);
@@ -332,6 +335,15 @@ pub fn start(
             );
         })?
     };
+    drop(child);
+    if let Some(setup) = setup
+        && let Err(error) = setup.verify(server.as_fd())
+    {
+        use rustix::process::{Signal, WaitId, WaitIdOptions, pidfd_send_signal, waitid};
+        let _ = pidfd_send_signal(&exit, Signal::KILL);
+        let _ = waitid(WaitId::PidFd(exit.as_fd()), WaitIdOptions::EXITED);
+        return Err(error.into());
+    }
     Ok((exit, server))
 }
 

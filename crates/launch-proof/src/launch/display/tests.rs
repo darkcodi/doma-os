@@ -14,6 +14,16 @@ use std::{
 };
 
 mod transfer;
+mod window;
+
+// Private displays without the kernel file hooks can verify in the child.
+impl Display {
+    fn install(&self, target: &mut OwnedFd) -> rustix::io::Result<()> {
+        let socket = self.connect(&self.wayland)?;
+        fcntl_setfl(&socket, OFlags::empty())?;
+        dup2(socket, target)
+    }
+}
 
 fn listen(folder: &Path, name: &str) -> io::Result<(UnixListener, Node)> {
     let path = folder.join(name);
@@ -241,4 +251,43 @@ fn a_wayland_sync_reaches_the_private_compositor_under_the_child_filter() -> io:
     drop(child);
     worker.join().unwrap()?;
     result.map_err(io::Error::other)
+}
+
+#[test]
+fn the_launcher_releases_only_the_verified_wayland_connection() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let (apps, direct) = listen(folder.path(), "wayland-direct")?;
+    let (_control, desktop) = listen(folder.path(), "desktop.sock")?;
+    let mut display = fixture(direct, desktop)?;
+    for trusted in [true, false] {
+        if !trusted {
+            display.pid = -1;
+        }
+        let parent = display.prepare()?;
+        let child = Setup {
+            display: &display,
+            socket: parent.socket.try_clone()?,
+        };
+        let (server, mut target) = channel()?;
+        let released = std::thread::scope(|scope| {
+            let worker = scope.spawn(move || {
+                child.install(&mut target)?;
+                Ok::<_, Errno>(target)
+            });
+            let result = parent.verify(server.as_fd());
+            drop(server);
+            assert_eq!(result.is_ok(), trusted);
+            worker.join().unwrap()
+        });
+        let (peer, _) = apps.accept()?;
+        if trusted {
+            let fd = released?;
+            assert!(!fcntl_getfd(&fd)?.contains(FdFlags::CLOEXEC));
+            tell(fd.as_fd(), b'w')?;
+            expect(peer.as_fd(), b'w')?;
+        } else {
+            assert!(released.is_err());
+        }
+    }
+    Ok(())
 }

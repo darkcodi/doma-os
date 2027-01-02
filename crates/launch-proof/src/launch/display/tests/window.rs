@@ -1,0 +1,246 @@
+//! One real Wayland window for both the filtered client test and the
+//! verified launch in the managed guest.
+use rustix::fs::{OFlags, SealFlags, fcntl_get_seals, fcntl_getfl, fstat};
+use std::{
+    fs::File,
+    io::{self, Read, Write},
+    os::{
+        fd::{AsFd, AsRawFd},
+        unix::fs::FileExt,
+    },
+};
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::{
+        wl_buffer, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
+        wl_data_source, wl_keyboard, wl_registry, wl_seat, wl_surface,
+    },
+};
+use wayland_protocols::{
+    wp::{
+        security_context::v1::client::{
+            wp_security_context_manager_v1::WpSecurityContextManagerV1,
+            wp_security_context_v1::WpSecurityContextV1,
+        },
+        single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1,
+    },
+    xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+};
+
+const TEXT: &[u8] = b"private clipboard";
+
+pub struct Window {
+    queue: wayland_client::EventQueue<Events>,
+    events: Events,
+    manager: wl_data_device_manager::WlDataDeviceManager,
+    device: wl_data_device::WlDataDevice,
+}
+
+impl Window {
+    pub fn open(connection: Connection, restricted: bool) -> io::Result<Self> {
+        let (globals, mut queue) =
+            registry_queue_init::<Events>(&connection).map_err(io::Error::other)?;
+        let h = queue.handle();
+        if restricted {
+            assert!(
+                globals
+                    .bind::<WpSecurityContextManagerV1, _, _>(&h, 1..=1, ())
+                    .is_err()
+            );
+        }
+        let seat: wl_seat::WlSeat = globals.bind(&h, 7..=9, ()).map_err(io::Error::other)?;
+        seat.get_keyboard(&h, ());
+        let manager: wl_data_device_manager::WlDataDeviceManager =
+            globals.bind(&h, 1..=3, ()).map_err(io::Error::other)?;
+        let device = manager.get_data_device(&seat, &h, ());
+        let compositor: wl_compositor::WlCompositor =
+            globals.bind(&h, 4..=6, ()).map_err(io::Error::other)?;
+        let wm: xdg_wm_base::XdgWmBase = globals.bind(&h, 1..=6, ()).map_err(io::Error::other)?;
+        let pixels: WpSinglePixelBufferManagerV1 =
+            globals.bind(&h, 1..=1, ()).map_err(io::Error::other)?;
+        let surface = compositor.create_surface(&h, ());
+        let xdg = wm.get_xdg_surface(&surface, &h, ());
+        let window = xdg.get_toplevel(&h, ());
+        window.set_title("Clipboard check".into());
+        surface.commit();
+        let mut events = Events::default();
+        while !events.configured {
+            queue
+                .blocking_dispatch(&mut events)
+                .map_err(io::Error::other)?;
+        }
+        let pixel = pixels.create_u32_rgba_buffer(0, 0, 0, u32::MAX, &h, ());
+        surface.attach(Some(&pixel), 0, 0);
+        surface.damage_buffer(0, 0, 1, 1);
+        surface.commit();
+        while events.focus.is_none() {
+            queue
+                .blocking_dispatch(&mut events)
+                .map_err(io::Error::other)?;
+        }
+        assert!(events.keymap);
+        Ok(Self {
+            queue,
+            events,
+            manager,
+            device,
+        })
+    }
+
+    pub fn copy(&mut self, ready: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+        let source = self.manager.create_data_source(&self.queue.handle(), ());
+        source.offer("text/plain".into());
+        self.device
+            .set_selection(Some(&source), self.events.focus.unwrap());
+        self.queue
+            .roundtrip(&mut self.events)
+            .map_err(io::Error::other)?;
+        ready()?;
+        while !self.events.sent {
+            self.queue
+                .blocking_dispatch(&mut self.events)
+                .map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
+
+    pub fn paste(&mut self, allowed: bool) -> io::Result<()> {
+        while self.events.offer.is_none() {
+            self.queue
+                .blocking_dispatch(&mut self.events)
+                .map_err(io::Error::other)?;
+        }
+        let (mut read, write) = io::pipe()?;
+        self.events
+            .offer
+            .as_ref()
+            .unwrap()
+            .receive("text/plain".into(), write.as_fd());
+        drop(write);
+        self.queue.flush().map_err(io::Error::other)?;
+        let mut received = Vec::new();
+        read.read_to_end(&mut received)?;
+        if received != if allowed { TEXT } else { b"" } {
+            return Err(io::Error::other("Unexpected clipboard contents"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Events {
+    keymap: bool,
+    configured: bool,
+    focus: Option<u32>,
+    offer: Option<wl_data_offer::WlDataOffer>,
+    sent: bool,
+}
+
+macro_rules! hear {
+    ($interface:ty, $data:ty, |$state:ident, $proxy:ident, $event:ident| $body:block) => {
+        impl Dispatch<$interface, $data> for Events {
+            fn event(
+                $state: &mut Self, $proxy: &$interface, $event: <$interface as Proxy>::Event,
+                _: &$data, _: &Connection, _: &QueueHandle<Self>,
+            ) $body
+        }
+    };
+}
+
+hear!(wl_registry::WlRegistry, GlobalListContents, |_s, _p, _e| {});
+hear!(xdg_wm_base::XdgWmBase, (), |_s, wm, event| {
+    if let xdg_wm_base::Event::Ping { serial } = event {
+        wm.pong(serial);
+    }
+});
+hear!(xdg_surface::XdgSurface, (), |s, xdg, event| {
+    if let xdg_surface::Event::Configure { serial } = event {
+        xdg.ack_configure(serial);
+        s.configured = true;
+    }
+});
+hear!(wl_keyboard::WlKeyboard, (), |s, _keyboard, event| {
+    match event {
+        wl_keyboard::Event::Enter { serial, .. } => s.focus = Some(serial),
+        wl_keyboard::Event::Keymap { format, fd, size } => {
+            assert_eq!(format, WEnum::Value(wl_keyboard::KeymapFormat::XkbV1));
+            let info = fstat(&fd).unwrap();
+            assert_eq!(info.st_mode & libc::S_IFMT, libc::S_IFREG);
+            assert_eq!(info.st_nlink, 0);
+            assert_eq!(info.st_size, i64::from(size));
+            let seals = fcntl_get_seals(&fd).unwrap();
+            assert!(seals.contains(
+                SealFlags::SEAL | SealFlags::WRITE | SealFlags::SHRINK | SealFlags::GROW
+            ));
+            assert_eq!(fcntl_getfl(&fd).unwrap() & OFlags::RWMODE, OFlags::RDWR);
+            let file = File::from(fd);
+            let mut bytes = vec![0; size as usize];
+            file.read_exact_at(&mut bytes, 0).unwrap();
+            assert!(bytes.starts_with(b"xkb_keymap"));
+            assert_eq!(bytes.last(), Some(&0));
+            assert!(rustix::io::write(&file, b"x").is_err());
+            // SAFETY: the verified seals keep this exact range immutable,
+            // including its size. Drop the slice before unmapping it.
+            unsafe {
+                let address = libc::mmap(
+                    std::ptr::null_mut(),
+                    bytes.len(),
+                    libc::PROT_READ,
+                    libc::MAP_PRIVATE,
+                    file.as_raw_fd(),
+                    0,
+                );
+                assert_ne!(address, libc::MAP_FAILED);
+                assert_eq!(
+                    std::slice::from_raw_parts(address.cast::<u8>(), bytes.len()),
+                    bytes
+                );
+                assert_eq!(libc::munmap(address, bytes.len()), 0);
+            }
+            s.keymap = true;
+        }
+        _ => {}
+    }
+});
+hear!(wl_data_source::WlDataSource, (), |s, _source, event| {
+    if let wl_data_source::Event::Send { mime_type, fd } = event {
+        assert_eq!(mime_type, "text/plain");
+        let info = fstat(&fd).unwrap();
+        assert_eq!(info.st_mode & libc::S_IFMT, libc::S_IFIFO);
+        assert_eq!(fcntl_getfl(&fd).unwrap() & OFlags::RWMODE, OFlags::WRONLY);
+        assert_eq!(info.st_nlink, 1);
+        File::from(fd).write_all(TEXT).unwrap();
+        s.sent = true;
+    }
+});
+
+impl Dispatch<wl_data_device::WlDataDevice, ()> for Events {
+    fn event(
+        s: &mut Self,
+        _: &wl_data_device::WlDataDevice,
+        event: wl_data_device::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_data_device::Event::Selection { id } = event {
+            s.offer = id;
+        }
+    }
+
+    event_created_child!(Events, wl_data_device::WlDataDevice, [
+        wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ()),
+    ]);
+}
+
+delegate_noop!(Events: WpSecurityContextManagerV1);
+delegate_noop!(Events: WpSecurityContextV1);
+delegate_noop!(Events: WpSinglePixelBufferManagerV1);
+delegate_noop!(Events: wl_compositor::WlCompositor);
+delegate_noop!(Events: ignore wl_seat::WlSeat);
+delegate_noop!(Events: ignore wl_surface::WlSurface);
+delegate_noop!(Events: ignore wl_buffer::WlBuffer);
+delegate_noop!(Events: ignore wl_data_offer::WlDataOffer);
+delegate_noop!(Events: wl_data_device_manager::WlDataDeviceManager);
+delegate_noop!(Events: ignore xdg_toplevel::XdgToplevel);

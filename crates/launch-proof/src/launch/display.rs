@@ -7,8 +7,8 @@ use rustix::{
     fs::{OFlags, fcntl_getfl, fcntl_setfl, fstat},
     io::{Errno, dup2},
     net::{
-        AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with,
-        sockopt::socket_peercred,
+        AddressFamily, RecvFlags, SendFlags, SocketAddrUnix, SocketFlags, SocketType, connect,
+        recv, send, socket_with, sockopt::socket_peercred,
     },
     time::Timespec,
 };
@@ -116,17 +116,28 @@ impl Display {
         Ok(self.connect(&self.desktop)?.into())
     }
 
-    // Also called between clone and exec. Only stack data and syscalls here.
+    pub(super) fn prepare(&self) -> rustix::io::Result<Setup<'_>> {
+        Ok(Setup {
+            display: self,
+            socket: socket_with(
+                AddressFamily::UNIX,
+                SocketType::STREAM,
+                SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
+                None,
+            )?,
+        })
+    }
+
     fn connect(&self, node: &Node) -> rustix::io::Result<OwnedFd> {
-        let socket = socket_with(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
-            None,
-        )?;
+        let socket = self.prepare()?.socket;
         connect(&socket, &node.address)?;
-        let peer = socket_peercred(&socket)?;
-        let held = doma_who::other_end(socket.as_fd()).map_err(|_| Errno::ACCESS)?;
+        self.verify(socket.as_fd())?;
+        Ok(socket)
+    }
+
+    fn verify(&self, socket: BorrowedFd<'_>) -> rustix::io::Result<()> {
+        let peer = socket_peercred(socket)?;
+        let held = doma_who::other_end(socket).map_err(|_| Errno::ACCESS)?;
         // The two live processes with this PID must be one and the same,
         // even if an old listener survived the death of its creator.
         let mut exits = [self.listener.as_fd(), self.compositor.as_fd(), held.as_fd()]
@@ -137,16 +148,59 @@ impl Display {
         {
             return Err(Errno::ACCESS);
         }
-        Ok(socket)
+        Ok(())
+    }
+}
+
+/// The launcher and its child share an unconnected socket across clone.
+/// Only the child connects, after dropping root and entering its group.
+/// The launcher needs its copy to check SO_PEERPIDFD: the file hooks
+/// correctly refuse to open a pidfd inside the group.
+pub(super) struct Setup<'a> {
+    display: &'a Display,
+    socket: OwnedFd,
+}
+
+impl Setup<'_> {
+    // Between clone and exec. Only stack data and syscalls here. The
+    // status channel is still private to the two halves of the launcher.
+    pub(super) fn install(&self, target: &mut OwnedFd) -> rustix::io::Result<()> {
+        connect(&self.socket, &self.display.wayland.address)?;
+        tell(target.as_fd(), b'c')?;
+        expect(target.as_fd(), b'v')?;
+        fcntl_setfl(&self.socket, OFlags::empty())?;
+        dup2(&self.socket, target)
     }
 
-    /// Only in the unprivileged child. Reuse the spare status descriptor
-    /// after copying it to stdin. dup2 clears CLOEXEC only on this copy.
-    pub(super) fn install(&self, target: &mut OwnedFd) -> rustix::io::Result<()> {
-        let socket = self.connect(&self.wayland)?;
-        fcntl_setfl(&socket, OFlags::empty())?;
-        dup2(socket, target)
+    pub(super) fn verify(self, status: BorrowedFd<'_>) -> rustix::io::Result<()> {
+        expect(status, b'c')?;
+        self.display.verify(self.socket.as_fd())?;
+        drop(self.socket);
+        tell(status, b'v')
     }
+}
+
+fn tell(status: BorrowedFd<'_>, byte: u8) -> rustix::io::Result<()> {
+    if send(status, &[byte], SendFlags::DONTWAIT | SendFlags::NOSIGNAL)? != 1 {
+        return Err(Errno::IO);
+    }
+    Ok(())
+}
+
+fn expect(status: BorrowedFd<'_>, wanted: u8) -> rustix::io::Result<()> {
+    let mut ready = [PollFd::from_borrowed_fd(status, PollFlags::IN)];
+    let deadline = Timespec {
+        tv_sec: 5,
+        tv_nsec: 0,
+    };
+    let mut data = [0; 2];
+    if poll(&mut ready, Some(&deadline))? != 1
+        || recv(status, &mut data, RecvFlags::DONTWAIT)?.0 != 1
+        || data[0] != wanted
+    {
+        return Err(Errno::ACCESS);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
