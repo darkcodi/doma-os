@@ -112,7 +112,35 @@ fn nobody_has_answered_for_an_app_from_before() {
     let mut app = old.known_as("firefox", true);
     app.apply(&[Change::Everything { on: false }]).unwrap();
     app.apply(&[Change::Everything { on: true }]).unwrap();
-    assert_eq!(app.kept(), chosen);
+    assert!(!app.everything && !app.kept().contains_key("everything"));
+    assert_eq!(app.levels, Kind::ALL.map(|kind| (kind, Level::Yes)).into());
+}
+
+#[test]
+fn an_old_profile_can_bring_answers_but_never_the_owners_home() {
+    let old = lines(&[
+        ("everything", "yes"),
+        ("first-start", "answered"),
+        ("microphone", "no"),
+        ("folder ~/Private", "empty-folder"),
+        ("address blocked.org", "no"),
+    ]);
+    let new = App::new("firefox");
+    let imported = App::agreed("firefox", &old);
+    assert!(imported.decided && !imported.everything);
+    assert_eq!(imported.level(Kind::Internet), Level::Yes);
+    assert_eq!(imported.level(Kind::Microphone), Level::No);
+    let kept = imported.kept();
+    assert!(!kept.contains_key("everything"));
+    assert_eq!(kept["folder ~/Private"], "empty-folder");
+    assert_eq!(kept["address blocked.org"], "no");
+    let interrupted = new.take(&Lines::new(), &old, false);
+    assert!(!interrupted.everything);
+    assert_eq!(interrupted.level(Kind::Internet), Level::Ask);
+    assert_eq!(interrupted.kept()["address blocked.org"], "no");
+    let local = new.with_lines(&lines(&[("internet", "no")])).unwrap();
+    let merged = local.take(&Lines::new(), &old, true);
+    assert_eq!(merged.level(Kind::Internet), Level::No);
 }
 
 #[test]
@@ -400,6 +428,11 @@ fn every_request() -> Vec<Request> {
         port: None,
     });
     for program in PROGRAMS.iter().chain(&["new"]) {
+        all.push(Request::Open {
+            with: program.to_string(),
+            name: String::new(),
+            target: String::new(),
+        });
         all.extend([From::App, From::YourApps].map(|from| Request::Program {
             program: program.to_string(),
             from,

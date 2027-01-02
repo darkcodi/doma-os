@@ -395,7 +395,11 @@ fn programs_go_by_their_line_and_else_by_where_they_are_from() {
         verdict(&app, &program("ffmpeg", From::YourApps)),
         Verdict::No
     );
-    assert_eq!(verdict(&app, &link("firefox")), Verdict::Yes);
+    assert_eq!(
+        verdict(&app, &program("firefox", From::YourApps)),
+        Verdict::Yes
+    );
+    assert_eq!(verdict(&app, &link("firefox")), Verdict::Ask);
     assert_eq!(verdict(&app, &link("thunderbird")), Verdict::Ask);
     app.own_programs = Some(Level::No);
     app.levels.insert(Kind::Programs, Level::Yes);

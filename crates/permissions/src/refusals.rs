@@ -53,7 +53,13 @@ impl App {
         let programs = self.programs.iter();
         let programs = programs.filter(|line| line.answer == Some(Level::No));
         let all = levels.chain(addresses).chain(files);
-        all.chain(programs.map(program)).collect()
+        let opens = self
+            .open_with
+            .iter()
+            .filter(|line| line.answer == Some(Level::No));
+        all.chain(programs.map(program))
+            .chain(opens.map(|line| format!("open-with {}", line.program)))
+            .collect()
     }
 
     /// Notes when each no was said. Whoever changes answers calls this afterwards.
@@ -128,7 +134,22 @@ impl App {
             } => self.refused_program(name, *from, &format!("start {name}"))?,
             Request::Open { with, name, .. } => {
                 let name = if name.is_empty() { with } else { name };
-                self.refused_program(with, From::YourApps, &format!("open {name}"))?
+                let what = format!("open {name}");
+                if self
+                    .open_with
+                    .iter()
+                    .any(|line| line.program == *with && line.answer == Some(Level::No))
+                {
+                    (format!("open-with {with}"), what)
+                } else if self.programs.iter().any(|line| {
+                    line.from == From::YourApps
+                        && line.program == *with
+                        && line.answer == Some(Level::No)
+                }) {
+                    self.refused_program(with, From::YourApps, &what)?
+                } else {
+                    by_level(&what)?
+                }
             }
             Request::Screen => by_level("record the screen")?,
             Request::Camera => by_level("use the camera")?,

@@ -108,7 +108,7 @@ impl App {
                 }
             }
             Request::Program { program, from, .. } => self.program(program, *from),
-            Request::Open { with, .. } => self.program(with, From::YourApps),
+            Request::Open { with, .. } => self.open_level(with).into(),
             Request::Screen | Request::Camera | Request::Microphone | Request::Clipboard => {
                 self.level(request.kind()).into()
             }
@@ -173,6 +173,23 @@ impl App {
         level.into()
     }
 
+    /// Older Doma kept both actions together. A previous restriction still applies until the owner answers
+    /// separately. A command grant by itself never opens anything in another app.
+    pub fn open_level(&self, with: &str) -> Level {
+        self.open_with
+            .iter()
+            .find(|line| line.program == with)
+            .and_then(|line| line.answer)
+            .or_else(|| {
+                self.programs
+                    .iter()
+                    .find(|line| line.from == From::YourApps && line.program == with)
+                    .and_then(|line| line.answer)
+                    .filter(|level| *level != Level::Yes)
+            })
+            .unwrap_or_else(|| self.level(Kind::Programs))
+    }
+
     /// Notes that something was used, for **Last used**, and lists the programs that were started. Returns whether that is news.
     pub fn used(&mut self, request: &Request, now: i64) -> bool {
         let Some(request) = request.tidy() else {
@@ -186,37 +203,41 @@ impl App {
                 let lines = self.lines_mut(request.kind());
                 best_address(lines, name.as_deref(), *ip).map(|line| &mut lines[line].last_used)
             }
-            Request::Program { program, from, .. } => Some(self.started(program, *from)),
-            Request::Open { with, .. } => Some(self.started(with, From::YourApps)),
+            Request::Program { program, from, .. } => {
+                Some(Self::started(&mut self.programs, program, *from))
+            }
+            Request::Open { with, .. } => {
+                Some(Self::started(&mut self.open_with, with, From::YourApps))
+            }
             _ => None,
         };
         last.is_some_and(|last| last.replace(now) != Some(now))
     }
 
-    fn started(&mut self, program: &str, from: From) -> &mut Option<i64> {
+    fn started<'a>(lines: &'a mut Vec<Program>, program: &str, from: From) -> &'a mut Option<i64> {
         let is_it = |line: &Program| line.from == from && line.program == program;
-        let found = self.programs.iter().position(is_it);
+        let found = lines.iter().position(is_it);
         let line = found.unwrap_or_else(|| {
-            let undecided = self.programs.iter().filter(|line| line.answer.is_none());
+            let undecided = lines.iter().filter(|line| line.answer.is_none());
             if undecided.count() >= MOST_PROGRAMS {
-                let oldest = self.programs.iter().enumerate();
+                let oldest = lines.iter().enumerate();
                 let oldest = oldest
                     .filter(|(_, line)| line.answer.is_none())
                     .min_by_key(|(_, line)| line.last_started);
                 if let Some((oldest, _)) = oldest {
-                    self.programs.remove(oldest);
+                    lines.remove(oldest);
                 }
             }
-            self.programs.push(Program {
+            lines.push(Program {
                 program: program.into(),
                 from,
                 answer: None,
                 last_started: None,
                 until_closed: false,
             });
-            self.programs.len() - 1
+            lines.len() - 1
         });
-        &mut self.programs[line].last_started
+        &mut lines[line].last_started
     }
 
     /// The app is closed: what was allowed or refused only until then is over. Returns whether there was any.
@@ -228,7 +249,12 @@ impl App {
         self.files.retain(|line| !line.until_closed);
         self.only_read.retain(|line| !line.until_closed);
         // That it was started stays in the list.
-        for line in self.programs.iter_mut().filter(|line| line.until_closed) {
+        for line in self
+            .programs
+            .iter_mut()
+            .chain(&mut self.open_with)
+            .filter(|line| line.until_closed)
+        {
             (line.answer, line.until_closed) = (None, false);
         }
         *self != before

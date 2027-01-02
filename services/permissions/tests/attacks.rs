@@ -76,6 +76,38 @@ async fn a_yes_counts_only_for_the_link_that_was_shown() {
 }
 
 #[tokio::test]
+async fn remembering_open_with_firefox_never_answers_a_command() {
+    let computer = Computer::started().await;
+    let mut owner = Owner::at(&computer).await;
+    computer.knows("telegram").await;
+    let room = computer.room().await;
+    let run = room.run("telegram").await.run;
+    let open = link("https://doma.example/");
+    let asked = room.wants(&run, &open);
+    let (question, click) = owner.question().await;
+    assert_eq!(question.request, open);
+    click
+        .send(Answer {
+            allow: true,
+            ..Answer::default()
+        })
+        .unwrap();
+    assert_eq!(verdict(asked).await, Verdict::Yes);
+    let start = Request::Program {
+        program: "firefox".into(),
+        from: doma_permissions::From::YourApps,
+        command: "firefox --profile test".into(),
+    };
+    let asked = room.wants(&run, &start);
+    let (question, click) = owner.question().await;
+    assert_eq!(question.request, start);
+    click.send(Answer::default()).unwrap();
+    assert_eq!(verdict(asked).await, Verdict::No);
+    assert_eq!(verdict(room.wants(&run, &open)).await, Verdict::Yes);
+    owner.sees_nothing();
+}
+
+#[tokio::test]
 async fn after_three_noes_an_app_has_to_wait_and_the_others_dont() {
     let computer = Computer::started().await;
     let mut owner = Owner::at(&computer).await;

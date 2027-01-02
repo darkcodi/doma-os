@@ -156,7 +156,8 @@ pub struct App {
     pub source: Source,
     /// The owner has answered the window of the first start.
     pub decided: bool,
-    /// **Allow everything**: it runs without a room, as every app did before.
+    /// An older Doma started this app with the owner's home. Only a local record can say so.
+    /// Keep it separate from the answers until that data can move safely.
     pub everything: bool,
     /// What isn't in here is [`Kind::at_first`].
     pub levels: BTreeMap<Kind, Level>,
@@ -167,6 +168,9 @@ pub struct App {
     pub at_home: Vec<Address>,
     pub files: Vec<FileRule>,
     pub programs: Vec<Program>,
+    /// Opening a link or file in another app never authorizes starting a command with that name.
+    /// Separate from `programs` so older readers ignore these grants.
+    pub open_with: Vec<Program>,
     /// Answers for a whole kind that end with the app. They go before `levels`, which the windows show.
     pub for_now: BTreeMap<Kind, Level>,
     /// What the app may read, and the owner has said no to changing it. Nobody is asked about that again.
@@ -247,8 +251,14 @@ pub enum Change {
         program: String,
         from: From,
     },
-    /// **Allow everything**, or not any more. Then the answers from before count again, and an app that has none is asked about at its
-    /// next start.
+    /// Opening a link or file in this app. None removes the exception.
+    OpenWith {
+        with: String,
+        level: Option<Level>,
+    },
+    /// **Allow everything** in Properties. A separate message so an older service can't mistake it for leaving the room.
+    AllowListed,
+    /// Older windows send `on: true` for **Allow everything**. False ends the old use of the owner's home.
     Everything {
         on: bool,
     },

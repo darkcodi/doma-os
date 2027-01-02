@@ -69,6 +69,7 @@ pub fn is_known(line: &str) -> bool {
         "change-folder",
         "program",
         "own-program",
+        "open-with",
     ];
     if thing.is_empty() {
         alone
@@ -188,6 +189,16 @@ impl Kept for App {
         let can_be_read =
             |line: &&Program| checked_program(&line.program).as_ref() == Ok(&line.program);
         for line in self
+            .open_with
+            .iter()
+            .filter(can_be_read)
+            .filter(|line| !line.until_closed)
+        {
+            if let Some(answer) = line.answer {
+                put("open-with", &line.program, level_name(answer));
+            }
+        }
+        for line in self
             .programs
             .iter()
             .filter(can_be_read)
@@ -208,6 +219,22 @@ impl Kept for App {
         let old = self.kept();
         if old == *lines {
             return Ok(self.clone());
+        }
+        // The old flag selected a different home on the computer where it was set. Another computer can take the
+        // answers only. Keep every explicit restriction, including a No or Ask for a whole kind. Doing this here
+        // lets take() check the resulting grants against local answers even for an interrupted arrival.
+        if !old.contains_key("everything") && lines.get("everything").is_some_and(|v| v == "yes") {
+            let mut listed = lines.clone();
+            listed.remove("everything");
+            for kind in Kind::ALL {
+                listed
+                    .entry(kind_name(kind).into())
+                    .or_insert_with(|| "yes".into());
+            }
+            listed
+                .entry("first-start".into())
+                .or_insert_with(|| ANSWERED.into());
+            return self.with_lines(&listed);
         }
         let mut new = self.clone();
         if self.from_before == Some(true) {
@@ -280,6 +307,7 @@ fn can_decide(line: &str, request: &Request) -> bool {
             read.is_ok_and(|read| read.fits(name.as_deref(), *ip).is_some())
         }
         Request::Program { program, .. } => program == thing,
+        Request::Open { with, .. } => with == thing,
         _ => false,
     }
 }
@@ -320,6 +348,13 @@ impl App {
             "change-file" | "change-folder" => {
                 self.only_read.retain(|l| l.until_closed || l.path != thing);
             }
+            "open-with" => {
+                for line in &mut self.open_with {
+                    if line.program == thing && !line.until_closed {
+                        line.answer = None;
+                    }
+                }
+            }
             "program" | "own-program" => {
                 let from = if what == "program" {
                     From::YourApps
@@ -355,10 +390,8 @@ impl App {
         };
         let change = match what {
             _ if !is_known(name) => return None,
-            "everything" => {
-                (self.everything, self.from_before) = (true, Some(false));
-                return (value == "yes").then_some(Ok(()));
-            }
+            // No line in a profile can give an app the owner's home.
+            "everything" => return None,
             "first-start" => {
                 self.decided = true;
                 return (value == ANSWERED).then_some(Ok(()));
@@ -367,6 +400,10 @@ impl App {
             "change-file" | "change-folder" => return (value == "no").then_some(Ok(())),
             "own-programs" => Change::OwnPrograms {
                 level: level(value)?,
+            },
+            "open-with" => Change::OpenWith {
+                with: thing.into(),
+                level: Some(level(value)?),
             },
             "address" => Change::Address {
                 address: address()?,

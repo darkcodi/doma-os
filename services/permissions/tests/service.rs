@@ -128,7 +128,7 @@ async fn the_window_goes_with_the_last_room_that_waits_for_it() {
 }
 
 #[tokio::test]
-async fn yes_everywhere_means_no_room() {
+async fn yes_everywhere_keeps_the_room_and_its_restrictions() {
     let computer = Computer::started().await;
     let mut owner = Owner::at(&computer).await;
     let room = computer.room().await;
@@ -146,7 +146,18 @@ async fn yes_everywhere_means_no_room() {
             ..first
         })
         .unwrap();
-    assert!(started(starts).await.app.everything);
+    let begun = started(starts).await;
+    assert!(begun.start && begun.app.decided && !begun.app.everything);
+    assert_eq!(
+        begun.app.levels,
+        Kind::ALL.map(|kind| (kind, Level::Yes)).into()
+    );
+    assert_eq!(
+        verdict(room.wants(&begun.run, &read("~/.config/doma"))).await,
+        Verdict::No
+    );
+    assert!(!room.run("krita").await.app.everything);
+    owner.sees_nothing();
 }
 
 #[tokio::test]
@@ -496,10 +507,12 @@ async fn an_app_from_before_is_asked_about_once_it_may_not_do_everything() {
     };
     click.send(first).unwrap();
     assert!(!started(starts).await.app.everything);
-    // There and back again, the answers from before count, and nobody asks a second time.
+    // Even an old window cannot switch it back to running outside.
     for on in [true, false] {
         computer.change("firefox", &everything(on)).await.unwrap();
-        assert_eq!(room.run("firefox").await.app.everything, on);
+        let app = room.run("firefox").await.app;
+        assert!(!app.everything && app.decided);
+        assert_eq!(app.level(Kind::Folders), Level::Yes);
     }
     owner.sees_nothing();
 }

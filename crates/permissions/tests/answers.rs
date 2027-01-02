@@ -514,15 +514,23 @@ fn forgetting_leaves_a_new_app_with_its_name() {
 }
 
 #[test]
-fn yes_in_all_rows_of_the_first_start_is_everything() {
+fn yes_in_all_rows_of_the_first_start_keeps_the_rules() {
     let rows = Kind::ALL
         .into_iter()
         .filter(|kind| *kind != Kind::Clipboard);
     let mut levels: std::collections::BTreeMap<_, _> =
         rows.map(|kind| (kind, Level::Yes)).collect();
-    let mut app = App::default();
+    let mut app = with(
+        &[("blocked.org", false)],
+        &[("~/Private", May::EmptyFolder)],
+    );
+    app.levels.insert(Kind::Clipboard, Level::No);
     app.first_start(&levels);
-    assert!(app.everything && app.decided);
+    assert!(!app.everything && app.decided);
+    assert_eq!(app.level(Kind::Clipboard), Level::No);
+    assert_eq!(verdict(&app, &net("blocked.org")), Verdict::No);
+    assert_eq!(verdict(&app, &read("~/Private")), Verdict::EmptyFolder);
+    assert_eq!(verdict(&app, &read("~/.config/doma")), Verdict::No);
     levels.insert(Kind::Camera, Level::Ask);
     app.first_start(&levels);
     assert!(!app.everything);
@@ -530,28 +538,93 @@ fn yes_in_all_rows_of_the_first_start_is_everything() {
 }
 
 #[test]
-fn an_app_without_answers_is_asked_about_after_everything() {
-    let everything = |on| Change::Everything { on };
-    let mut rows: std::collections::BTreeMap<_, _> =
-        Kind::ALL.map(|kind| (kind, Level::Yes)).into();
-    let mut all_yes = App::default();
-    all_yes.first_start(&rows);
-    let from_before = App {
+fn allow_everything_changes_only_the_listed_levels() {
+    let all = Everywhere {
+        camera_off: true,
+        microphone_off: true,
+        closed_folders: vec!["~/Secret".into()],
+    };
+    for change in [Change::AllowListed, Change::Everything { on: true }] {
+        let mut app = with(
+            &[("blocked.org", false)],
+            &[("~/Read", May::Read), ("~/Hidden", May::EmptyFolder)],
+        );
+        app.decided = false;
+        app.own_programs = Some(Level::No);
+        app.programs
+            .push(started("helper", From::YourApps, Some(Level::No)));
+        app.apply(&[change]).unwrap();
+        assert!(app.decided && !app.everything);
+        assert_eq!(app.levels, Kind::ALL.map(|kind| (kind, Level::Yes)).into());
+        assert!(!app.kept().contains_key("everything"));
+        for request in [
+            Request::Camera,
+            Request::Microphone,
+            read("~/Secret/a"),
+            read("~/.config/doma"),
+            read("~/.ssh/id_ed25519"),
+            net("blocked.org"),
+            program("helper", From::YourApps),
+            program("other", From::App),
+        ] {
+            assert_eq!(app.verdict(&all, &request), Verdict::No, "{request:?}");
+        }
+        assert_eq!(verdict(&app, &write("~/Read/file")), Verdict::Ask);
+        assert_eq!(verdict(&app, &read("~/Hidden")), Verdict::EmptyFolder);
+        assert_eq!(verdict(&app, &net("ok.org")), Verdict::Yes);
+        app.apply(&[Change::Level {
+            kind: Kind::Internet,
+            level: Level::No,
+        }])
+        .unwrap();
+        assert_eq!(verdict(&app, &net("ok.org")), Verdict::No);
+    }
+}
+
+#[test]
+fn only_a_local_legacy_record_can_use_the_owners_home() {
+    let mut app = App {
         decided: true,
         everything: true,
         ..App::default()
     };
-    for mut app in [from_before, all_yes] {
-        app.apply(&[everything(false)]).unwrap();
-        assert_eq!(app, App::default());
-    }
+    app.apply(&[Change::Everything { on: false }]).unwrap();
+    assert_eq!(app, App::default());
     // One with answers of its own goes back to them.
-    rows.insert(Kind::Folders, Level::No);
-    let mut app = App::default();
-    app.first_start(&rows);
+    app.first_start(&[(Kind::Folders, Level::No)].into());
     let before = app.clone();
-    app.apply(&[everything(true), everything(false)]).unwrap();
+    app.everything = true;
+    app.apply(&[Change::Everything { on: false }]).unwrap();
     assert_eq!(app, before);
+}
+
+#[test]
+fn opening_a_link_never_grants_a_command() {
+    let mut app = App::new("telegram");
+    let open = link("firefox");
+    let run = program("firefox", From::YourApps);
+    assert_eq!(app.answered(&open, &once(yes())), Verdict::Yes);
+    assert_eq!(verdict(&app, &open), Verdict::Ask);
+    assert_eq!(app.answered(&open, &until_closed(yes())), Verdict::Yes);
+    assert_eq!(verdict(&app, &run), Verdict::Ask);
+    assert!(app.kept().is_empty());
+    app.close();
+    assert_eq!(verdict(&app, &open), Verdict::Ask);
+    assert_eq!(app.answered(&open, &wider(yes(), "*")), Verdict::Yes);
+    assert_eq!(verdict(&app, &link("another")), Verdict::Ask);
+    let saved = app.kept();
+    assert_eq!(saved["open-with firefox"], "yes");
+    let fresh = App::new("telegram");
+    assert_eq!(
+        fresh.take(&Lines::new(), &saved, false).kept(),
+        Lines::new()
+    );
+    let mut restored = App::agreed("telegram", &saved);
+    assert_eq!(verdict(&restored, &open), Verdict::Yes);
+    assert_eq!(verdict(&restored, &run), Verdict::Ask);
+    assert_eq!(restored.answered(&run, &Answer::default()), Verdict::No);
+    assert_eq!(verdict(&restored, &open), Verdict::Yes);
+    assert_eq!(verdict(&restored, &run), Verdict::No);
 }
 
 #[test]

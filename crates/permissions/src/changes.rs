@@ -77,16 +77,33 @@ impl App {
                     .retain(|line| (line.from, &line.program) != (*from, program));
                 self.forget_noes(Kind::Programs);
             }
-            Change::Everything { on } => {
-                // An app from before has no answers to go back to, and one with a yes in every row only the same ones. So its next
-                // start asks.
-                if self.everything && !on && (self.levels.is_empty() || all_yes(&self.levels)) {
-                    self.levels.clear();
-                    self.decided = false;
+            Change::OpenWith { with, level } => {
+                if let Some(level) = level {
+                    let name = checked_program(with)?;
+                    Self::put_program(&mut self.open_with, &name, From::YourApps, *level, false);
+                } else {
+                    self.open_with.retain(|line| line.program != *with);
                 }
-                self.everything = *on;
-                self.from_before = on.then_some(false);
-                self.decided |= on;
+                self.forget_noes(Kind::Programs);
+            }
+            Change::AllowListed | Change::Everything { on: true } => {
+                self.everything = false;
+                self.from_before = None;
+                self.decided = true;
+                for kind in Kind::ALL {
+                    self.apply_one(&Change::Level {
+                        kind,
+                        level: Level::Yes,
+                    })?;
+                }
+            }
+            Change::Everything { on: false } => {
+                if self.everything {
+                    // An app from before isolation has no first-start answers to return to.
+                    self.decided &= !self.levels.is_empty();
+                    self.everything = false;
+                    self.from_before = None;
+                }
             }
             Change::Forget => {
                 *self = App {
@@ -149,7 +166,7 @@ impl App {
             Kind::Internet => &["internet"],
             Kind::Home => &["home"],
             Kind::Folders => &["folders", "changes"],
-            Kind::Programs => &["programs", "own-programs"],
+            Kind::Programs => &["programs", "own-programs", "open-with"],
             Kind::Screen => &["screen"],
             Kind::Camera => &["camera"],
             Kind::Microphone => &["microphone"],
@@ -166,7 +183,7 @@ impl App {
     /// how it was.
     pub fn needs_restart(&self, new: &App) -> bool {
         let cameras = [self, new].map(|app| app.level(Kind::Camera) == Level::Yes);
-        // With everything, it runs without a room, and nothing can put one around it later.
+        // An app that still uses the owner's home can't move into a room while it runs.
         self.everything != new.everything
             || cameras == [false, true]
             || self.samples().chain(new.samples()).any(|request| {
@@ -235,25 +252,22 @@ impl App {
         samples.extend([From::App, From::YourApps].map(|from| program("\n".into(), from)));
         let programs = self.programs.iter();
         samples.extend(programs.map(|line| program(line.program.clone(), line.from)));
+        let opens = self.open_with.iter().chain(&self.programs);
+        samples.extend(opens.map(|line| Request::Open {
+            with: line.program.clone(),
+            name: String::new(),
+            target: String::new(),
+        }));
         samples.into_iter()
     }
 
-    /// Fills in what the owner has chosen in the window of the first start. **Yes** in all of its rows means [`App::everything`].
+    /// Only the answers in the window count. Even seven yeses say nothing about the clipboard or the home folder.
     pub fn first_start(&mut self, levels: &std::collections::BTreeMap<Kind, Level>) {
         self.decided = true;
         self.levels.extend(levels);
-        self.everything = all_yes(levels);
-        self.from_before = self.everything.then_some(false);
+        self.everything = false;
+        self.from_before = None;
     }
-}
-
-/// **Yes** in every row of the window of the first start.
-fn all_yes(levels: &std::collections::BTreeMap<Kind, Level>) -> bool {
-    // The clipboard has no row of its own there.
-    Kind::ALL
-        .iter()
-        .filter(|kind| **kind != Kind::Clipboard)
-        .all(|kind| levels.get(kind) == Some(&Level::Yes))
 }
 
 pub(crate) fn checked_program(name: &str) -> Result<String, String> {

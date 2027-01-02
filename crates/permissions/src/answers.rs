@@ -63,7 +63,8 @@ impl Request {
             Request::Program {
                 from: From::App, ..
             } => ("own-programs", thing),
-            Request::Program { .. } | Request::Open { .. } => ("programs", thing),
+            Request::Program { .. } => ("programs", thing),
+            Request::Open { .. } => ("open-with", thing),
             Request::Screen => ("screen", thing),
             Request::Camera => ("camera", thing),
             Request::Microphone => ("microphone", thing),
@@ -143,8 +144,19 @@ impl App {
             } => match whole == "*" && !until_closed {
                 true => self.own_programs = Some(level),
                 // All of them until it is closed has no place of its own, so it is this one.
-                false => self.put_program(program, From::App, level, until_closed),
+                false => {
+                    Self::put_program(&mut self.programs, program, From::App, level, until_closed)
+                }
             },
+            Request::Open { with, .. } => {
+                Self::put_program(
+                    &mut self.open_with,
+                    with,
+                    From::YourApps,
+                    level,
+                    until_closed,
+                );
+            }
             _ if whole == "*" => self.put_level(kind, level, until_closed),
             Request::Internet { .. } | Request::Home { .. } => {
                 let lines = self.lines_mut(kind);
@@ -156,9 +168,8 @@ impl App {
                     until_closed,
                 });
             }
-            Request::Program { from, .. } => self.put_program(whole, *from, level, until_closed),
-            Request::Open { .. } => {
-                self.put_program(whole, From::YourApps, level, until_closed);
+            Request::Program { from, .. } => {
+                Self::put_program(&mut self.programs, whole, *from, level, until_closed)
             }
             _ => self.put_level(kind, level, until_closed),
         }
@@ -173,11 +184,17 @@ impl App {
         }
     }
 
-    fn put_program(&mut self, program: &str, from: From, level: Level, until_closed: bool) {
+    pub(crate) fn put_program(
+        lines: &mut Vec<Program>,
+        program: &str,
+        from: From,
+        level: Level,
+        until_closed: bool,
+    ) {
         let is_it = |line: &&mut Program| line.from == from && line.program == program;
-        match self.programs.iter_mut().find(is_it) {
+        match lines.iter_mut().find(is_it) {
             Some(line) => (line.answer, line.until_closed) = (Some(level), until_closed),
-            None => self.programs.push(Program {
+            None => lines.push(Program {
                 program: program.into(),
                 from,
                 answer: Some(level),

@@ -236,9 +236,7 @@ impl Computer {
             kind,
             level: Level::Ask,
         });
-        // Whoever takes everything away again has decided.
-        let decides = [true, false].map(|on| Change::Everything { on });
-        let changes = [&levels[..], &decides].concat();
+        let changes = [&[Change::AllowListed][..], &levels].concat();
         self.change(app, &changes).await.unwrap();
         let path = self.answers(&format!("{app}.json"));
         assert!(path.exists());
