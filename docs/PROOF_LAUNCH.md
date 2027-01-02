@@ -402,15 +402,44 @@ failed with `EACCES`. The launcher checked the new empty maps and the
 unchanged outer identity. The Wayland, file, DNS and revocation checks
 passed in the second namespace.
 
-The worker synchronizes with the broker at both steps. Chromium does
-not send these messages. Neither the signed image nor an ordinary
-launch gets these map permissions or the additional namespace.
+The worker synchronizes with the broker at both steps. On the merged
+commit `5a2db689d` the combined guest passed in 25.454 seconds, including
+both Wayland selections, the ID maps, both sign-in returns and revocation
+from either side. Chromium does not send the worker's messages.
+
+### The signed child's own map writes
+
+Only the sealed guest with the signed package and `nested-proof` uses
+[kernel notifications](../crates/launch-proof/src/launch/notification.rs)
+for the handshake. The launcher takes the listener by pidfd before exec.
+The [broker](../services/room/examples/managed/claude/namespace.rs)
+checks the live notification, child, parent, protected group and user
+namespace at the first write-only open. It never takes a path from the
+notification. The same three map inodes and thread checks apply.
+
+Chromium also opens `/proc` as a directory to check the link count of
+`self/task`. Only this thread gets that exact directory open. The rule
+does not permit listing the directory or opening its children. The broker
+removes all four grants before authorizing a second namespace. No normal
+launch gets this listener or these permissions.
+
+The signed identity check passed in 41.646 seconds on Linux 6.18.71.
+The helper reached the write-only open and successfully called `capset`.
+The next `capget` failed with `EPERM`. The app reported a fatal check
+in `credentials.cc:239` and exited before a window opened. The broker
+did not grant a second namespace. Chromium [checks its capabilities
+after dropping them](https://github.com/chromium/chromium/blob/156.0.8078.159/sandbox/linux/services/credentials.cc#L165-L177).
+The signed guest now requires a pinned `capget` hook that compares the
+kernel's target task directly to the current task. The broker permits
+that check only for the identified helper during the drop.
 
 Build the managed example with this feature for the same
 [authorized combined check](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
 
 ```sh
 tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --exact \
+  projects::tests::only_the_current_task_can_check_its_capability_drop \
+  projects::tests::proc_anchor_allows_neither_listing_nor_opening_another_directory \
   projects::tests::only_live_private_pairs_of_the_signed_guest_exchange_messages \
   projects::tests::one_user_namespace_per_verified_group_preserves_prior_refusals \
   projects::tests::only_the_mapping_task_can_write_and_consume_its_unshare \
@@ -418,6 +447,7 @@ tests/queue.sh cargo test -p doma-protected --features nested-proof --lib -- --e
   projects::tests::only_the_verified_displays_sealed_maps_and_clipboard_writers_arrive \
   projects::tests::actual_programs_refuse_crossing_boundaries_and_unanswered_opens
 tests/queue.sh cargo test -p doma-launch-proof --features nested-proof,push-proof --lib -- --exact \
+  launch::notification::tests::only_map_candidate_opens_capset_and_unshare_wait_for_the_broker \
   launch::tests::private_packet_messages_can_use_kernel_credentials_but_not_peek \
   launch::tests::only_the_selected_signed_guest_can_request_the_probe \
   launch::tests::only_the_signed_guest_can_fork_with_glibc_and_its_child_stays_filtered \

@@ -247,8 +247,8 @@ impl Broker {
         &self.group
     }
 
-    /// Only the surviving child of the synthetic namespace check has a
-    /// mapping token. The guest holds its pidfd across both handshakes.
+    /// The isolated guest holds the synthetic or signed probe's pidfd
+    /// across both handshakes.
     #[cfg(feature = "nested-proof")]
     pub fn map_probe<'a>(
         &self,

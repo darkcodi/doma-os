@@ -16,6 +16,8 @@ const X32: u32 = 0x4000_0000;
 #[derive(Debug, Clone, Copy)]
 pub struct Held {
     pub id: u64,
+    #[cfg(feature = "nested-proof")]
+    pub syscall: u32,
     /// The thread, as this process sees it.
     pub pid: u32,
     /// `execveat`, which can take an open file in place of a path.
@@ -152,6 +154,8 @@ impl Listener {
             };
             return Ok(Some(Held {
                 id: notif.id,
+                #[cfg(feature = "nested-proof")]
+                syscall: nr,
                 pid: notif.pid,
                 at,
                 short,

@@ -149,6 +149,20 @@ impl ChildCalls {
         }
     }
 
+    /// Only for the sealed image under an additional seccomp listener.
+    /// The listener authenticates the caller of each extra syscall.
+    #[cfg(feature = "nested-proof")]
+    pub fn signed_map_probe(more: &[Call]) -> io::Result<Self> {
+        let mut rules = more.to_vec();
+        rules.push(Call::Any(libc::SYS_capset));
+        rules.push(Call::Any(libc::SYS_capget));
+        Self::thread_rules(
+            &rules,
+            &[libc::CLONE_NEWUSER | libc::SIGCHLD, Self::GLIBC_FORK],
+            true,
+        )
+    }
+
     fn threads(more: &[Call], extra: &[i32]) -> io::Result<Self> {
         Self::thread_rules(more, extra, false)
     }

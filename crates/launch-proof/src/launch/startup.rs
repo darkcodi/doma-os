@@ -7,6 +7,8 @@ use std::io::{self, PipeReader, PipeWriter, Read};
 pub struct Startup {
     reader: PipeReader,
     pub(super) writer: PipeWriter,
+    #[cfg(feature = "nested-proof")]
+    pub(super) listener: std::sync::OnceLock<std::os::fd::OwnedFd>,
 }
 
 impl Startup {
@@ -14,7 +16,17 @@ impl Startup {
         let (reader, writer) = io::pipe()?;
         fcntl_setfl(&reader, OFlags::NONBLOCK)?;
         fcntl_setfl(&writer, OFlags::NONBLOCK)?;
-        Ok(Self { reader, writer })
+        Ok(Self {
+            reader,
+            writer,
+            #[cfg(feature = "nested-proof")]
+            listener: std::sync::OnceLock::new(),
+        })
+    }
+
+    #[cfg(feature = "nested-proof")]
+    pub fn listener(&self) -> io::Result<&std::os::fd::OwnedFd> {
+        self.listener.get().ok_or_else(super::refused)
     }
 
     /// Sample once even if the app lives on or a descendant holds the pipe.

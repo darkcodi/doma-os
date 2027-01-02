@@ -2,6 +2,8 @@
 //! Hold the loader's first access to the bundled codec before Electron's main.
 #[cfg(target_arch = "x86_64")]
 mod denied_clone;
+#[cfg(feature = "nested-proof")]
+mod namespace;
 
 use super::{
     Fixture, display,
@@ -99,10 +101,12 @@ pub async fn prove() -> Result<()> {
         fs::write(
             trace.join("filter"),
             format!(
-                "ret == -1 || ret == -13 || ((id == {} || id == {} || id == {}) && ret == 0) || (id == {} && ret == -{}) || ((id == {} || id == {}) && ret > 0) || id == {} || id == {} || id == {}",
+                "ret == -1 || ret == -13 || ((id == {} || id == {} || id == {} || id == {} || id == {}) && ret == 0) || (id == {} && ret == -{}) || ((id == {} || id == {}) && ret > 0) || id == {} || id == {} || id == {}",
                 libc::SYS_pipe2,
                 libc::SYS_socketpair,
                 libc::SYS_setsockopt,
+                libc::SYS_capset,
+                libc::SYS_unshare,
                 libc::SYS_clone3,
                 libc::ENOSYS,
                 libc::SYS_clone,
@@ -116,6 +120,15 @@ pub async fn prove() -> Result<()> {
         // Closing the last listener releases the loader. The BPF file rules
         // still decide whether the access succeeds.
         drop(watch);
+        #[cfg(feature = "nested-proof")]
+        let exited = tokio::select! {
+            result = timeout(Duration::from_secs(3), exit.readable()) => result,
+            result = namespace::serve(&broker, startup.listener()?.try_clone()?, pid) => {
+                result?;
+                anyhow::bail!("The namespace broker ended before its launch.");
+            }
+        };
+        #[cfg(not(feature = "nested-proof"))]
         let exited = timeout(Duration::from_secs(3), exit.readable()).await;
         fs::write(trace.join("enable"), "0")?;
         #[cfg(target_arch = "x86_64")]

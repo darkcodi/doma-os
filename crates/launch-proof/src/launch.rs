@@ -1,5 +1,7 @@
 //! The trusted catalog supplies the app ID, path and digest together.
 mod mounts;
+#[cfg(feature = "nested-proof")]
+mod notification;
 mod runtime;
 pub use runtime::check_runtime;
 mod xdg;
@@ -716,6 +718,15 @@ pub fn start(
     let slot = None;
     let normal_calls = || child_calls(wayland, streams, signed, cargo, push, slot);
     #[cfg(feature = "nested-proof")]
+    let notify = channels.startup.filter(|_| signed && nested);
+    let install_listener = || {
+        #[cfg(feature = "nested-proof")]
+        if notify.is_some() {
+            return notification::install();
+        }
+        true
+    };
+    #[cfg(feature = "nested-proof")]
     let calls = if nested {
         if wayland.is_none()
             || build.is_some()
@@ -728,10 +739,12 @@ pub fn start(
             return Err(refused());
         }
         let mut rules = child_rules(wayland, Streams::default(), true, false, false, None)?;
-        if signed {
+        if notify.is_some() {
             private_messages(&mut rules);
+            ChildCalls::signed_map_probe(&rules)?
+        } else {
+            ChildCalls::nested_guest(&rules, false)?
         }
-        ChildCalls::nested_guest(&rules, signed)?
     } else {
         normal_calls()?
     };
@@ -773,6 +786,7 @@ pub fn start(
                     libc::close(server.as_raw_fd()) != 0 || setup.install(&mut child).is_err()
                 })
                 || !install_callback(slot)
+                || !install_listener()
                 || !calls.install()
             {
                 libc::_exit(120);
@@ -787,9 +801,13 @@ pub fn start(
         })?
     };
     drop(child);
-    if let Some(setup) = setup
-        && let Err(error) = setup.verify(server.as_fd())
-    {
+    let verified = setup.map_or(Ok(()), |setup| setup.verify(server.as_fd()));
+    #[cfg(feature = "nested-proof")]
+    let verified = verified.and_then(|()| match notify {
+        Some(startup) => notification::receive(startup, &server, &exit),
+        None => Ok(()),
+    });
+    if let Err(error) = verified {
         use rustix::process::{Signal, WaitId, WaitIdOptions, pidfd_send_signal, waitid};
         let _ = pidfd_send_signal(&exit, Signal::KILL);
         let _ = waitid(WaitId::PidFd(exit.as_fd()), WaitIdOptions::EXITED);
