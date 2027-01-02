@@ -50,6 +50,9 @@ enum Check {
         /// Only check the privileged launcher's client on an unprivileged private bus.
         #[arg(long, conflicts_with_all = ["capture", "claude", "build_env", "push", "firefox"])]
         owner_bus: bool,
+        /// Only the private display and XDG profile of an installed galculator.
+        #[arg(long, conflicts_with_all = ["capture", "claude", "build_env", "push", "firefox", "owner_bus"])]
+        galculator: Option<PathBuf>,
     },
 }
 
@@ -119,7 +122,15 @@ impl Proof {
                 capture,
                 firefox,
                 owner_bus,
+                galculator,
             } => {
+                if let Some(path) = galculator {
+                    let image = installed(&path, "-galculator-", "bin/galculator")?;
+                    shared.write(
+                        "galculator",
+                        &format!("{}\n{}", image.display(), digest(&image)?),
+                    )?;
+                }
                 if let Some(programs) = firefox {
                     let image =
                         installed(&programs[0], "-firefox-unwrapped-", "lib/firefox/firefox")?;
@@ -231,6 +242,7 @@ mod tests {
             &["--claude", "runtime"],
             &["--build-env", "tools"],
             &["--firefox", "browser", "openssl"],
+            &["--galculator", "calculator"],
         ] {
             let mut flags = vec!["--owner-bus"];
             flags.extend_from_slice(other);

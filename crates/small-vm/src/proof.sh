@@ -75,6 +75,8 @@ case "$proof" in
       chown -R 65534:65534 /opt/proof/home
       mount -t tracefs none /sys/kernel/tracing
       args+=(--claude)
+    elif [ "$proof" = managed ] && [ -f /work/galculator ]; then
+      args+=(--galculator)
     elif [ "$proof" = managed ] && [ -f /work/capture ]; then
       args+=(--capture)
     elif [ "$proof" = managed ] && [ -f /work/firefox ]; then

@@ -8,6 +8,7 @@ mod claude;
 mod display;
 mod firefox;
 mod fixture;
+mod galculator;
 mod kernel;
 mod lifetime;
 #[path = "../../../../crates/launch-proof/src/launch/mounts.rs"]
@@ -102,6 +103,7 @@ fn main() -> Result<()> {
     {
         return firefox::handler(link);
     }
+    let galculator = std::env::args().skip(1).eq(["--isolated", "--galculator"]);
     let firefox = std::env::args().skip(1).eq(["--isolated", "--firefox"]);
     let owner_bus = std::env::args().skip(1).eq(["--isolated", "--owner-bus"]);
     let capture = std::env::args().skip(1).eq(["--isolated", "--capture"]);
@@ -115,6 +117,7 @@ fn main() -> Result<()> {
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
             && (signed
                 || owner_bus
+                || galculator
                 || capture
                 || firefox
                 || cargo
@@ -129,6 +132,7 @@ fn main() -> Result<()> {
         ensure!(
             !signed
                 && !capture
+                && !galculator
                 && !firefox
                 && std::fs::read_link(format!("/proc/{parent}/exe"))?
                     == std::path::Path::new("/opt/proof/managed")
@@ -139,7 +143,7 @@ fn main() -> Result<()> {
             unshare_unsafe(UnshareFlags::NEWNET)?;
         }
     }
-    let _settings = (!workers && !signed && !capture && !firefox)
+    let _settings = (!workers && !signed && !capture && !firefox && !galculator)
         .then(builds::settings)
         .transpose()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -154,6 +158,10 @@ fn main() -> Result<()> {
         }
         if workers {
             return timeout(GUEST_LIMIT, Box::pin(kernel::workers(cargo, push))).await?;
+        }
+        if galculator {
+            kernel::install()?;
+            return timeout(Duration::from_secs(20), Box::pin(galculator::prove())).await?;
         }
         if firefox {
             kernel::install()?;
