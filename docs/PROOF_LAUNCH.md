@@ -69,34 +69,46 @@ and does not call the installed system service.
 
 ## Asking before the first process
 
-The trusted session can give [`Launcher`](../services/room/src/managed/start.rs)
-a dedicated connection to its bus, the unique name of its permission
-service on that bus, the owner's user ID and a free group slot.
-`open_installed` takes only the desktop ID. It asks the guard through
-`Broker::installed`, checks the pinned executable against that ID and reads
+The only part of an ordinary open that can come from the request is the
+desktop ID. [`Login::run_installed`](../services/room/src/managed/login.rs)
+uses the [launcher](../services/room/src/managed/start/session.rs) for the
+verified login. It asks the guard through `Broker::installed`, checks the
+pinned executable against that ID and reads
 the browser hint from the same package's verified desktop entry. It
 passes no command, arguments or files to `Start`.
 
-Before asking, the launcher subscribes to changes of the service name.
-The bus must still give that name to the expected connection. The bus's
-original process handle and credentials must identify an unmanaged
-`doma-permission-service` of the owner from an installed system.
-The launcher addresses that unique connection throughout. It watches
-both the name and the process while the window waits for an answer and
-keeps those watches for the run. The five-second limit on checking the
-bus leaves the owner time to answer the window.
+The [root launcher](../services/room/src/managed/client.rs) runs a second
+copy of its own installed `doma-room` as the owner. It drops all extra
+groups, root privileges, the environment and unrelated file descriptors
+before executing that copy. The pair shares one private socket. The child
+checks the original root parent's credentials and process handle. The
+parent checks the child's identity and that both run the same installed
+file. Closing the run ends the child, even when the owner cancels.
+
+Only the [child](../services/room/src/managed/client/owner.rs) connects to
+`/run/user/<uid>/bus`. It subscribes before looking up the permission
+service and portal. It checks both unique names and the bus's process
+handles and user IDs against the installed programs. Neither process can
+belong to a managed app. Root checks the same handles independently.
+The child asks the portal to stay open until that connection ends. Loss
+of either name, either process or the connection ends the run, including
+while a window waits for an answer. The five-second limit on setup leaves
+the owner time to answer the window.
+
+The private socket accepts one verified start request. Only this app's
+record can come back from `Apps`. Only the run returned by `Start` can ask
+questions or report use. Changes to permissions still go through Doma's
+windows, and the authenticated portal reports a selection directly.
 
 Only a matching, decided answer with a run ID can create a group.
 **Cancel** returns without one. An old unrestricted profile or an
 **Empty folder** answer still needs a room. The same client connection
 stays with the live answers. No installed session selects this path.
 
-For a direct ELF with known XDG support,
-[`run_installed`](../services/room/src/managed/start/session.rs) takes the
-desktop ID and requires the trusted session to check the exact pinned file
-and its installation history. There is no default list of eligible apps.
-The session supplies Home, the group ID of the user, a verified display and
-the installed portal's process handle. Only [the installed network
+For a direct ELF with known XDG support the trusted session must check
+the exact pinned file and its installation history. There is no default
+list of eligible apps. The session supplies Home, the owner's user and
+group IDs, a verified display and a free group slot. Only [the installed network
 queue](PROOF_NET.md#successive-launches-on-one-queue) supplies the routes.
 The app gets no extra arguments or tools. The broker supervises the group
 until its last member leaves and returns the original child's exit status.
@@ -113,8 +125,20 @@ on the next open. Another connection tries to use the resulting run
 before the original connection chooses the project. This exercises
 neither the installed launcher binary nor the installed services.
 
+The separate [owner bus check](PROOF_WORKFLOWS.md#the-launchers-connection-to-the-owners-bus)
+passed at `a0b3c3bd7` in 6.901 seconds on Linux 6.18.71. In this guest the
+permission service and portal ran as separate programs under a temporary
+account. The root driver used the owner client for **Start**. It got
+**Yes** for Internet and **No** for Microphone. Stopping the permission
+service ended supervision and the earlier **Yes** stopped working while
+the original portal was still alive. This checked saved answers without
+starting an app or signing in to a desktop.
+
 ```sh
 tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
+  managed::client::owner::tests::a_socket_of_our_own_cannot_stand_in_for_a_root_parent_or_service \
+  managed::client::owner::tests::only_one_app_and_one_run_can_cross_the_private_pair \
+  managed::client::owner::tests::files_and_a_substituted_start_are_never_forwarded \
   managed::an_unfinished_picker_cannot_keep_or_change_the_retired_policy \
   managed::start::tests::earlier_or_broken_records_stop_the_open_before_start_on_the_same_connection \
   managed::start::tests::only_an_explicit_answer_for_the_verified_app_can_start \

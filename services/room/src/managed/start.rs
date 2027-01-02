@@ -51,7 +51,7 @@ struct Admitted<'a> {
 pub(super) enum Origin {
     Owner(Box<Client>),
     Direct {
-        names: Mutex<Option<zbus::proxy::OwnerChangedStream<'static>>>,
+        names: Mutex<Option<Box<zbus::proxy::OwnerChangedStream<'static>>>>,
         process: AsyncFd<OwnedFd>,
     },
 }
@@ -222,7 +222,7 @@ impl Launcher {
         Ok((
             proxy,
             Origin::Direct {
-                names: Mutex::new(Some(names)),
+                names: Mutex::new(Some(Box::new(names))),
                 process,
             },
         ))

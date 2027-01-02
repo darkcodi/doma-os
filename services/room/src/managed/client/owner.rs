@@ -14,7 +14,7 @@ use rustix::{
 };
 use std::{
     io,
-    os::fd::AsFd,
+    os::fd::{AsFd, BorrowedFd},
     path::Path,
     sync::{Arc, OnceLock},
 };
@@ -23,6 +23,17 @@ use zbus::{Guid, fdo, proxy::CacheProperties};
 
 pub fn owner_client() -> i32 {
     i32::from(run().is_err())
+}
+
+fn parent(socket: BorrowedFd<'_>) -> Result<OwnedFd> {
+    let peer = socket_peercred(socket)?;
+    let parent = doma_who::other_end(socket)?;
+    ensure!(
+        peer.uid.is_root()
+            && getppid() == Some(peer.pid)
+            && registered_peer(parent.as_fd(), peer.pid.as_raw_pid().cast_unsigned())?.is_none()
+    );
+    Ok(parent)
 }
 
 fn run() -> Result<()> {
@@ -38,13 +49,7 @@ fn run() -> Result<()> {
             && doma_who::is_in_a_system(Path::new("/proc/self/exe"), ROOM)
     );
     let socket = io::stdin().as_fd().try_clone_to_owned()?;
-    let peer = socket_peercred(&socket)?;
-    let parent = doma_who::other_end(socket.as_fd())?;
-    ensure!(
-        peer.uid.is_root()
-            && getppid() == Some(peer.pid)
-            && registered_peer(parent.as_fd(), peer.pid.as_raw_pid().cast_unsigned())?.is_none()
-    );
+    let parent = parent(socket.as_fd())?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -102,6 +107,7 @@ async fn serve(line: UnixStream, owner: u32) -> Result<()> {
         .await?;
     let (name, pid, service_fd) = pin(&daemon, owner, PERMISSIONS.bus, SERVICE).await?;
     let (portal, portal_pid, portal_fd) = pin(&daemon, owner, POINTERS.bus, "doma-portal").await?;
+    ensure!(pid != portal_pid && ![pid, portal_pid].contains(&std::process::id()));
     let service = PermissionsProxy::builder(&bus)
         .destination(name.clone())
         .cache_properties(CacheProperties::No)
@@ -262,3 +268,6 @@ impl Bridge {
         Ok(self.service.used(run, requests).await?)
     }
 }
+
+#[cfg(test)]
+mod tests;
