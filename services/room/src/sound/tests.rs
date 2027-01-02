@@ -368,6 +368,32 @@ async fn on_the_side<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'stati
         .unwrap()
 }
 
+#[tokio::test]
+async fn a_managed_capture_listener_opens_and_closes_on_a_private_pipewire() {
+    let Some(computer) = Computer::start() else {
+        return;
+    };
+    let door = UnixListener::bind(computer.path("capture")).unwrap();
+    door.set_nonblocking(true).unwrap();
+    let (closes, _open) = std::io::pipe().unwrap();
+    let who = doma_launch_proof::Identity {
+        app: "org.example.Call".into(),
+        group: 7,
+    };
+    let (guard, mut news) = tokio::time::timeout(
+        PATIENCE,
+        Guard::managed(Some(computer.path("pipewire-0")), door, closes.into(), who),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    drop(guard);
+    assert_eq!(
+        tokio::time::timeout(PATIENCE, news.recv()).await.unwrap(),
+        Some(News::Lost)
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_recording_is_silent_until_the_owner_says_yes_and_after_a_no() {
     let Some(computer) = Computer::start() else {

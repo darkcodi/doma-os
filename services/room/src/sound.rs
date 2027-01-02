@@ -10,6 +10,8 @@
 pub mod boxed;
 mod camera;
 pub mod guard;
+mod managed;
+pub use managed::managed;
 pub mod server;
 
 use crate::{Extras, Room};
@@ -192,6 +194,7 @@ async fn run(needs: &Needs, listener: &UnixListener) -> Result<()> {
                     allowed = is_allowed(&now);
                     guard.allow(allowed);
                 }
+                Some(News::Video(_)) => {}
                 Some(News::Lost) | None => anyhow::bail!("PipeWire has gone"),
             },
             Some(verdict) = asked.next() => {

@@ -8,6 +8,7 @@
 //! link away as soon as the right goes. Meanwhile the app has a microphone that hears nothing, so it neither fails nor finds out.
 
 use anyhow::{Context as _, Result, anyhow};
+use doma_launch_proof::Identity;
 use pipewire::{
     channel,
     client::Client,
@@ -49,6 +50,11 @@ enum Order {
     },
     /// The app may hear the microphones, or not any more.
     Allow(bool),
+    /// Native capture socket. No PulseAudio server and no simulated device.
+    Devices {
+        microphone: bool,
+        camera: bool,
+    },
     /// The recordings have moved, so the microphones disappear.
     Hide,
     End,
@@ -60,6 +66,7 @@ pub enum News {
     Connected,
     /// The app records something, or has stopped.
     Records(bool),
+    Video(bool),
     /// PipeWire has gone.
     Lost,
 }
@@ -86,6 +93,42 @@ impl Guard {
         app: String,
         run: String,
     ) -> Result<(Guard, mpsc::UnboundedReceiver<News>)> {
+        Self::start(
+            remote,
+            Door {
+                listener,
+                closes,
+                app,
+                run,
+                managed: None,
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn managed(
+        remote: Option<PathBuf>,
+        listener: UnixListener,
+        closes: OwnedFd,
+        who: Identity,
+    ) -> Result<(Guard, mpsc::UnboundedReceiver<News>)> {
+        Self::start(
+            remote,
+            Door {
+                listener,
+                closes,
+                app: who.app.clone(),
+                run: who.group.to_string(),
+                managed: Some(who),
+            },
+        )
+        .await
+    }
+
+    async fn start(
+        remote: Option<PathBuf>,
+        door: Door,
+    ) -> Result<(Guard, mpsc::UnboundedReceiver<News>)> {
         let (orders, ordered) = channel::channel();
         let (ready, is_ready) = oneshot::channel();
         let (tell, news) = mpsc::unbounded_channel();
@@ -93,12 +136,6 @@ impl Guard {
             .name("sound".into())
             .spawn(move || {
                 let ready = Rc::new(RefCell::new(Some(ready)));
-                let door = Door {
-                    listener,
-                    closes,
-                    app,
-                    run,
-                };
                 let ended = guard(remote, door, ordered, &ready, &tell);
                 if let Some(ready) = ready.take() {
                     let _ = ready.send(ended.and(Err(anyhow!("PipeWire has gone."))));
@@ -113,6 +150,10 @@ impl Guard {
 
     pub fn serves(&self, pid: u32, ruled: bool) {
         let _ = self.orders.send(Order::Serves { pid, ruled });
+    }
+
+    pub(super) fn devices(&self, microphone: bool, camera: bool) {
+        let _ = self.orders.send(Order::Devices { microphone, camera });
     }
 
     pub fn allow(&self, yes: bool) {
@@ -132,6 +173,7 @@ struct Door {
     closes: OwnedFd,
     app: String,
     run: String,
+    managed: Option<Identity>,
 }
 
 type Ready = Rc<RefCell<Option<oneshot::Sender<Result<()>>>>>;
@@ -141,12 +183,14 @@ type Ready = Rc<RefCell<Option<oneshot::Sender<Result<()>>>>>;
 enum Thing {
     Loudspeaker,
     Microphone,
+    Camera,
     /// Of this room.
     Silence,
     /// A stream of a client.
     Stream {
         client: u32,
         records: bool,
+        video: bool,
     },
     /// Between these two streams or devices.
     Link(u32, u32),
@@ -160,6 +204,9 @@ enum Thing {
 
 struct Known {
     app: String,
+    managed: Option<Identity>,
+    camera: bool,
+    videos: HashSet<u32>,
     registry: RegistryRc,
     core: CoreRc,
     things: HashMap<u32, Thing>,
@@ -184,7 +231,13 @@ impl Known {
     fn may(&self, id: u32, thing: &Thing) -> PermissionFlags {
         let seen = PermissionFlags::R | PermissionFlags::X;
         match thing {
+            // A native capture client must not record the speaker monitor.
+            Thing::Loudspeaker | Thing::Silence if self.managed.is_some() => {
+                PermissionFlags::empty()
+            }
             Thing::Loudspeaker | Thing::Silence => seen,
+            Thing::Camera if self.camera => seen,
+            Thing::Camera => PermissionFlags::empty(),
             Thing::Microphone if self.allowed || self.hides => seen,
             Thing::Microphone => PermissionFlags::empty(),
             Thing::Stream { client, .. } if self.clients.contains_key(client) => {
@@ -213,9 +266,17 @@ impl Known {
         if let Thing::Stream {
             client,
             records: true,
+            video,
         } = thing
             && self.clients.contains_key(&client)
         {
+            if video && self.managed.is_some() {
+                self.videos.insert(id);
+                if self.videos.len() == 1 {
+                    let _ = self.news.send(News::Video(true));
+                }
+                return;
+            }
             self.recordings.insert(id);
             self.move_recording(id);
             if self.recordings.len() == 1 {
@@ -230,6 +291,9 @@ impl Known {
         self.others.remove(&id);
         if self.recordings.remove(&id) && self.recordings.is_empty() {
             let _ = self.news.send(News::Records(false));
+        }
+        if self.videos.remove(&id) && self.videos.is_empty() {
+            let _ = self.news.send(News::Video(false));
         }
     }
 
@@ -313,6 +377,24 @@ impl Known {
         }
     }
 
+    /// Apply revocations immediately, including to clients recording already.
+    fn devices(&mut self, microphone: bool, camera: bool) {
+        if self.managed.is_none() {
+            return;
+        }
+        self.allowed = microphone;
+        self.camera = camera;
+        let rights: Vec<_> = self
+            .things
+            .iter()
+            .filter(|(_, thing)| matches!(thing, Thing::Camera | Thing::Microphone))
+            .map(|(id, thing)| Permission::new(*id, self.may(*id, thing)))
+            .collect();
+        for client in self.clients.values() {
+            client.update_permissions(&rights);
+        }
+    }
+
     /// A microphone that hears nothing. It costs nothing while nobody records.
     fn make_silence(&mut self) {
         let made = self.core.create_object::<Node>(
@@ -346,10 +428,17 @@ fn sort(object: &GlobalObject<&DictRef>, silence: &str) -> Option<Thing> {
             match class {
                 "Audio/Sink" | "Audio/Sink/Virtual" => Some(Thing::Loudspeaker),
                 "Audio/Source" | "Audio/Source/Virtual" | "Audio/Duplex" => Some(Thing::Microphone),
+                // A desktop stream must never count as a camera.
+                "Video/Source" if number("device.id").is_some() => Some(Thing::Camera),
                 _ => {
                     let client = number(&keys::CLIENT_ID)?;
                     let records = class.starts_with("Stream/Input/");
-                    Some(Thing::Stream { client, records })
+                    let video = class == "Stream/Input/Video";
+                    Some(Thing::Stream {
+                        client,
+                        records,
+                        video,
+                    })
                 }
             }
         }
@@ -385,6 +474,9 @@ fn guard(
     let silence = format!("{SILENCE}{}", door.app);
     let known = Rc::new(RefCell::new(Known {
         app: door.app.clone(),
+        managed: door.managed.clone(),
+        camera: false,
+        videos: HashSet::new(),
         registry: registry.clone(),
         core: core.clone(),
         things: HashMap::new(),
@@ -400,12 +492,14 @@ fn guard(
         news: news.clone(),
     }));
     let failed = Rc::new(RefCell::new(None));
+    let needs_context = door.managed.is_some();
+    let pending = Rc::new(RefCell::new(Some(door)));
 
     let _registry = registry
         .add_listener_local()
         .global({
             let known = known.clone();
-            let door = RefCell::new(Some(door));
+            let door = pending.clone();
             let failed = failed.clone();
             let main = main.clone();
             move |object| {
@@ -432,7 +526,17 @@ fn guard(
                             .and_then(|props| props.get("object.serial"))
                             .map(str::to_owned);
                     }
-                    Thing::Client(_) => {
+                    Thing::Client(pid) => {
+                        if let Some(who) = &known.managed {
+                            let Some(props) = object.props else { return };
+                            if accepts(who, props, *pid, doma_launch_proof::registered_pid)
+                                && let Ok(client) = known.registry.bind(object)
+                            {
+                                known.things.insert(object.id, thing);
+                                known.let_in(object.id, client);
+                            }
+                            return;
+                        }
                         known.things.insert(object.id, thing);
                         known.others.insert(object.id, object.to_owned());
                         return known.let_in_server();
@@ -462,13 +566,19 @@ fn guard(
         .done({
             let ready = ready.clone();
             let failed = failed.clone();
+            let main = main.clone();
             move |id, seq| {
                 if id == PW_ID_CORE
                     && seq == named
                     && failed.borrow().is_none()
                     && let Some(ready) = ready.take()
                 {
-                    let _ = ready.send(Ok(()));
+                    if needs_context && pending.borrow().is_some() {
+                        let _ = ready.send(Err(anyhow!("PipeWire has no security context.")));
+                        main.quit();
+                    } else {
+                        let _ = ready.send(Ok(()));
+                    }
                 }
             }
         })
@@ -487,7 +597,11 @@ fn guard(
     let _orders = ordered.attach(main.loop_(), {
         let main = main.clone();
         move |order| match order {
-            Order::End => main.quit(),
+            Order::End => {
+                known.borrow_mut().devices(false, false);
+                main.quit();
+            }
+            Order::Devices { microphone, camera } => known.borrow_mut().devices(microphone, camera),
             Order::Allow(yes) => known.borrow_mut().allow(yes),
             Order::Hide => {
                 let mut known = known.borrow_mut();
@@ -510,6 +624,21 @@ fn guard(
         Some(error) => Err(error),
         None => Ok(()),
     }
+}
+
+/// All three security properties come from the security context installed
+/// on the listener by PipeWire. Never use application.process.id or a client
+/// name. Check the server's kernel peer PID against the live registration.
+fn accepts(
+    who: &Identity,
+    props: &DictRef,
+    pid: u32,
+    lookup: impl FnOnce(i32) -> std::io::Result<Option<Identity>>,
+) -> bool {
+    props.get("pipewire.sec.engine") == Some(ENGINE)
+        && props.get("pipewire.sec.app-id") == Some(who.app.as_str())
+        && props.get("pipewire.sec.instance-id") == Some(who.group.to_string().as_str())
+        && matches!(lookup(pid.cast_signed()), Ok(Some(now)) if &now == who)
 }
 
 fn is_default(object: &GlobalObject<&DictRef>) -> bool {
@@ -575,5 +704,40 @@ fn open_door(registry: &RegistryRc, id: u32, door: &Door) -> Result<()> {
     match made {
         failed if failed < 0 => Err(std::io::Error::from_raw_os_error(-failed).into()),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pipewire_client_needs_the_right_socket_and_the_live_launch() {
+        let who = Identity {
+            app: "one".into(),
+            group: 7,
+        };
+        let props = properties! {
+            "pipewire.sec.engine" => ENGINE,
+            "pipewire.sec.app-id" => "one",
+            "pipewire.sec.instance-id" => "7",
+            "application.process.id" => "42",
+        };
+        let yes = |pid| Ok((pid == 42).then_some(who.clone()));
+        assert!(accepts(&who, props.dict(), 42, yes));
+        assert!(!accepts(&who, props.dict(), 43, yes));
+        assert!(!accepts(&who, props.dict(), 42, |_| Err(
+            std::io::Error::other("gone")
+        )));
+        let different = Identity {
+            group: 8,
+            ..who.clone()
+        };
+        assert!(!accepts(&who, props.dict(), 42, |_| Ok(Some(
+            different.clone()
+        ))));
+        assert!(!accepts(&different, props.dict(), 42, |_| Ok(Some(
+            different.clone()
+        ))));
     }
 }
