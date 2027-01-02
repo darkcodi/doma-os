@@ -1,3 +1,4 @@
+| Default Programs | [Which app opens](#default-programs) web addresses, e-mail, pictures and every other kind of file and link |
 # Design
 
 How Doma looks and handles, what its apps do and what they say. [Architecture](ARCHITECTURE.md) covers what happens underneath.
@@ -424,7 +425,7 @@ You have the last word, even about your SSH keys.
 
 A 3MF file shows the full icon of the app that opens it, or the 3D model icon if the app has no icon or is missing. **Always** for a 3MF file leaves ZIP archives alone.
 
-A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), and other programs, such as Firefox, do the same. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer says so and names no app.
+A choice for always is part of your [profile](PROFILES.md#which-app-opens-a-file), and other programs, such as Firefox, do the same. [Default Programs](#default-programs) in Control Panel has all of them. Without a choice, texts open with Notepad and pictures with the Picture Viewer, and everything else with the first app that says it can. If there is none, Explorer says so and names no app.
 
 **Archives.** **Extract here** makes a folder beside the archive, with its name. If there is just one folder or file in the archive, that is all you get, without a second folder around it. **Extract to…** asks for another place. **Compress** makes a ZIP of what is selected, and its name can be typed at once. All three show how far they are, can be stopped, and Undo takes them back. Explorer extracts ZIP, 7z, tar, and what gzip, xz, zstd and bzip2 have packed, and asks for a password where there is one. RAR is the format of one company. Explorer doesn't know it, says so and leads to Software.
 
@@ -467,7 +468,7 @@ Files from your other devices land in Downloads. A balloon says so, and a click 
 - **Display, sound and input** has Display Properties, Keyboard Properties, Mouse Properties, Shortcuts, Sounds and Multimedia, and [Tray Icons](#tray-icons).
 - **Devices and connections** has Bluetooth, Device Manager, Printers, Tailscale and Wi-Fi.
 - **Date, region and accounts** has Date and time, Regional Options and Users and Passwords.
-- **Software and changes** has App Permissions, Doma Update, Git, History, Software and Your changes.
+- **Software and changes** has App Permissions, Default Programs, Doma Update, Git, History, Software and Your changes.
 - **System and maintenance** has Build server, Event Viewer, Power Options, Services, Storage and System Properties.
 - **Security** has Security Settings, Protected files, Doma Keys, Keys in your files, Known holes and Starts by Itself.
 
@@ -498,7 +499,7 @@ A click describes an item at the left. A double-click opens it. The headings sta
 | Git | The address of your repository, the SSH key that opens it and the author of new commits. **Change…** saves a new name and email for future commits in this profile repository on this computer. The page says that the repository has to be private, because everything is in it. Doma creates a key, and you can choose another. If strangers can read the repository, Doma warns you before the first push |
 | Users and Passwords | [Your name, your picture and your password](#users-and-passwords), and the [recovery key](SECURITY.md#secrets) for your saved passwords and encrypted files |
 
-Moving a display applies the new layout at once and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
+@ and starts a countdown. Without a confirmation, the previous layout returns, so a layout you can't see is never a trap.
 
 #### Several displays
 
@@ -707,17 +708,32 @@ After a sign-in, a balloon says if something [was put away](SECURITY.md#nothing-
 
 ![Starts by Itself in Control Panel. A list with the alias st of Git, nix-update.service and ~/.bashrc, what each is and when it was put away. Below it, where the selected one belongs, and the buttons Show it and Allow. The check box Put away what isn't declared is on](images/starts-by-itself.png)
 
+#### Default Programs
+
+Windows 2000 had File Types for this, and Windows XP **Set Program Access and Defaults**. The owner [chose](DECISIONS.md) a window with two tabs.
+
+![The tab Programs of Default Programs: a field with an icon for Web browser, E-mail, Pictures, Text, Music, Videos and PDF. Music and Videos say None. Below is the ticked box Ask me when an app wants to change one of these](images/default-programs.png)
+
+![The tab Files and links: a list with Kind, Ending or link and Opens with. Web addresses, E-mail addresses, Claude links and Telegram links are first, and then the kinds of files. Below is Change…](images/default-programs-files.png)
+
+- **Programs** has a field for each of the seven that people look for. It lists the apps that say they can open such things. **Web browser** sets web addresses and web pages together, and its list has real browsers first, and then apps that only take addresses, such as ChatGPT. The other fields set what the chosen app can open. GIMP gets PNG pictures, and WebP pictures stay where they are.
+- **A field shows who gets it now,** also if nobody has chosen. *Several programs* means that there isn't one app for all of it, and *None* that no app is there. An app that is in the profile and not on this computer shows by its ID, with *not installed*.
+- **Files and links** has every kind that an installed app opens or that the profile names. Links are first. **Change…** or a double-click opens the same small window as **Open with** in Explorer. For a link, it has only the apps that know this kind. **No choice of my own** is its first line for a kind that has a line in the profile, and takes that away.
+- **Ask me when an app wants to change one of these** is a [switch of the profile](PROFILES.md#security), and also in Security Settings.
+- **It follows,** while it is open: a new app, one that is gone, and a choice that somebody made elsewhere.
+- An address opens it at one place: `doma:settings/default-apps/web`, or `doma:settings/default-apps/files` for the second tab.
+
 #### Security Settings
 
 Windows 2000 had its Local Security Settings, and Doma has one small window with a line for each piece that protects. All of them are on at first. ([Proposed](DECISIONS.md#filled-in-by-these-docs): the window and its words)
 
-![Security Settings: a line for Protected files that leads to its window, and below that eight boxes, all of them ticked. Use Doma Keys in Firefox, SSH, Git and gh. Ask before a program becomes root, before a new project starts something and before a push with a key in it. Put away what starts by itself. Look for keys in your files and for known holes in packages. Leave out packages that are too new, with a field for the days. Beside each stands whether it counts at once or after an activation, and five have a link to their window](images/security-settings.png)
+![Security Settings: a line for Protected files that leads to its window, and below that nine boxes, all of them ticked. Use Doma Keys in Firefox, SSH, Git and gh. Ask before a program becomes root, before a new project starts something, before an app takes over links or files and before a push with a key in it. Put away what starts by itself. Look for keys in your files and for known holes in packages. Leave out packages that are too new, with a field for the days. Beside each stands whether it counts at once or after an activation, and six have a link to their window](images/security-settings.png)
 
-**Programs that don't have to ask** is one more line below Doma Keys, as long as something is allowed [always](DOMA_KEYS.md#always): *Claude Code may always use a key at GitHub.* Its link leads to **Allowed now**. Without any, the line is gone.
+**Programs that don't have to ask** is one more line below Doma Keys, as long as something is allowed [always](DOMA_KEYS.md#always): *Claude Code may always use a key at GitHub.* Its link leads to **Allowed now**. Without any, the line is gone. With it, the lines scroll, because all of them don't fit on the screen of a small laptop.
 
 - **A box turns one piece off** and says in a sentence what it does. A click counts for the [profile](PROFILES.md#security) at once, without a question, because it is the owner's computer. For some, a program from outside Doma [needs your yes](SECURITY.md#sensitive-settings).
 - **At the right stands when a change counts:** *Counts at once* or *Counts after an activation*. Once something is changed and waits, it says *Not active yet* instead.
-- **A link leads to the window of a piece,** with what it has found: Protected files, Doma Keys, Starts by Itself, Keys in your files and Known holes. Their own boxes change the same line. **Protected files has no box here,** because its switch isn't in `doma.toml`: **Protect these files** in its own window turns it off.
+- **A link leads to the window of a piece,** with what it has found: Protected files, Doma Keys, Default Programs, Starts by Itself, Keys in your files and Known holes. Their own boxes change the same line. **Protected files has no box here,** because its switch isn't in `doma.toml`: **Protect these files** in its own window turns it off.
 - **How old a package has to be** is a number from 1 to 365. It counts when you leave the field, so nobody goes through 1 day on the way to 14. Without the tick the number is grey, and a new tick brings it back as long as Control Panel is open.
 - **The question before a risky paste** isn't in here. It belongs to [Terminal](SECURITY.md#a-paste-into-terminal), in its own settings.
 

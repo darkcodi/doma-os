@@ -322,6 +322,7 @@ pub fn sheet_size(page: &str, look: &Look) -> (f32, f32) {
         "users" => all.users,
         "permissions" => all.permissions,
         "protected-files" => all.protected,
+        "default-apps" => all.default_apps,
         _ => all.git,
     };
     let [across, down] = look.size.panel.sheet;

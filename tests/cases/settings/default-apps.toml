@@ -1,0 +1,88 @@
+# docs/DESIGN.md, "Default Programs": two browsers and an app that can open addresses, too. The choice is in the profile, and the list
+# that other programs go by follows. A new app shows while the window is open.
+schema = 1
+title = "Another browser for everything on the web, and another app for one kind of file"
+fixture = "studio"
+
+[[step]]
+do = "run"
+command = ["bash", "-c", """
+mkdir -p ~/.local/share/applications
+add() {
+  printf '[Desktop Entry]\\nType=Application\\nName=%s\\nExec=true %%u\\nCategories=%s\\nMimeType=%s\\n' "$2" "$3" "$4" > ~/.local/share/applications/$1.desktop
+}
+web='text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;'
+add harbor Harbor 'Network;WebBrowser;' $web
+add lantern Lantern 'Network;WebBrowser;' $web
+add chatter Chatter 'Network;' 'x-scheme-handler/https;x-scheme-handler/chatter;'
+add draw Draw 'Graphics;' 'image/png;'
+"""]
+
+[[step]]
+do = "run"
+command = ["settings", "doma:settings/default-apps"]
+wait-ready = true
+
+[[step]]
+do = "click"
+target = { id = "settings.default-apps.web" }
+
+[[step]]
+do = "click"
+target = { name = "Lantern" }
+
+[[expect]]
+do = "profile"
+key = 'open-with."x-scheme-handler/https"'
+is = "lantern"
+timeout-ms = 10000
+
+[[expect]]
+do = "profile"
+key = 'open-with."text/html"'
+is = "lantern"
+
+[[expect]]
+do = "file"
+path = "~/.config/doma-mimeapps.list"
+contains = "x-scheme-handler/https=lantern.desktop"
+timeout-ms = 10000
+
+[[step]]
+do = "wait"
+target = { id = "settings.default-apps.web" }
+until = { value = "Lantern" }
+timeout-ms = 10000
+
+[[step]]
+do = "click"
+target = { id = "settings.sheet.1" }
+
+[[step]]
+do = "wait"
+target = { id = "settings.default-apps.files.1" }
+until = { name = "Chatter links" }
+timeout-ms = 20000
+
+[[step]]
+do = "run"
+command = ["bash", "-c", """
+printf '[Desktop Entry]\\nType=Application\\nName=Anchor\\nExec=true %u\\nMimeType=x-scheme-handler/anchor;\\n' > ~/.local/share/applications/anchor.desktop
+"""]
+
+[[step]]
+do = "wait"
+target = { id = "settings.default-apps.files.1" }
+until = { name = "Anchor links" }
+timeout-ms = 20000
+
+# Control Panel is a part of Doma, so nobody had to allow the change.
+[[step]]
+do = "run"
+command = ["bash", "-c", "grep -c '\"helper\":\"confirm\"' ~/.local/state/doma/fake-calls.jsonl > ~/asked; true"]
+
+[[expect]]
+do = "file"
+path = "~/asked"
+contains = "0"
+timeout-ms = 10000

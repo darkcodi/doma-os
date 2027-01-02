@@ -137,6 +137,13 @@ pub const PIECES: &[Piece] = &[
         None,
     ),
     piece(
+        "security.default-apps",
+        "Ask before an app takes over links or files",
+        "Nothing changes before you have answered.",
+        Set::Switch(|on| on.default_apps),
+        Some("default-apps"),
+    ),
+    piece(
         "security.keys-in-pushes",
         "Ask before a push with a key in it",
         "Doma looks through each push for keys and passwords.",

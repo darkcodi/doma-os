@@ -83,6 +83,19 @@ pub const ITEMS: &[Item] = &[
         &["clock"],
     ),
     item(
+        ("default-apps", "Default Programs", "default-apps"),
+        Opens::Page("default-apps"),
+        "Which app opens web addresses, e-mail, pictures and every other kind of file.",
+        &[
+            "default apps",
+            "default browser",
+            "file types",
+            "file associations",
+            "protocols",
+            "open with",
+        ],
+    ),
+    item(
         ("devices", "Device Manager", "devices"),
         Opens::App("devices"),
         "What is built in or plugged in, which driver it has, and what is wrong with it.",
@@ -383,6 +396,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
         "Software and changes",
         &[
             "permissions",
+            "default-apps",
             "updates",
             "git",
             "history",

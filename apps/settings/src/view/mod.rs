@@ -4,6 +4,9 @@ pub mod answers;
 pub mod app;
 pub mod appearance;
 pub mod chooser;
+pub mod default_apps;
+#[cfg(test)]
+mod default_apps_tests;
 pub mod git;
 pub mod keyboard;
 #[cfg(test)]

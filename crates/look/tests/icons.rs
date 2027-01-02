@@ -59,7 +59,7 @@ fn there_is_an_icon_for_everything_the_apps_show() {
         browser firefox terminal editor viewer blender gimp libreoffice vlc obs thunderbird inkscape audacity signal \
         steam chromium krita kdenlive vscodium godot freecad keepassxc telegram mpv calibre \
         back forward up folders copy move delete undo views cut paste new-folder save \
-        refresh show-desktop get push diff commit go eject \
+        default-apps refresh show-desktop get push diff commit go eject \
         secured tray-build-hammer tray-build-level tray-wifi-0 tray-wifi-1 tray-wifi-2 tray-wifi-3 tray-wifi-none tray-wifi-connecting badge-no-internet \
         tray-wired tray-wired-off tray-bluetooth tray-muted tray-volume-1 tray-volume-2 tray-volume-3 \
         tray-sun-1 tray-sun-2 tray-sun-3 tray-moon-1 tray-moon-2 tray-moon-3 \

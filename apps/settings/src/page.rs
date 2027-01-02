@@ -409,6 +409,11 @@ impl Latest {
         self.0 == asked
     }
 
+    /// The number of the last question, for one that belongs to it.
+    pub fn asked(&self) -> u64 {
+        self.0
+    }
+
     /// Whatever is still on its way is out of date.
     pub fn forget(&mut self) {
         self.0 += 1;

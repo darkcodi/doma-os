@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod appearance;
+pub mod default_apps;
 pub mod devices;
 pub mod display;
 pub mod git;

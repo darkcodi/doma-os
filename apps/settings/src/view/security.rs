@@ -6,7 +6,7 @@ use crate::pages::security::{MOST_DAYS, Msg, Piece, Security, Set};
 use crate::panel;
 use doma_toolkit::{
     Align, Event, Value, View, What, check_box, column, label, link, number_field, paragraph, row,
-    text,
+    scroll, text,
 };
 
 /// The field with the number.
@@ -16,11 +16,13 @@ pub const ALWAYS: &str = "settings.security.always";
 pub const ALWAYS_OPEN: &str = "settings.security.always.open";
 /// The words below a box begin where its name does.
 const INDENT: f32 = 18.0;
+/// The most that the lines can have on a screen of 1920 x 1080 at 200%.
+const HIGHEST: f32 = 348.0;
 
 pub fn view(page: &Security, desk: &Desk) -> View {
     let always = page.without_a_question();
-    // One more line still has to fit on the screen of a small laptop.
-    let gap = if always.is_some() { 3.0 } else { 6.0 };
+    // All of them still have to fit on the screen of a small laptop.
+    let crowded = always.is_some();
     let mut lines = Vec::new();
     for piece in page.pieces() {
         lines.push(line(page, piece, desk));
@@ -28,7 +30,13 @@ pub fn view(page: &Security, desk: &Desk) -> View {
             lines.extend(always.as_deref().map(without_a_question));
         }
     }
-    column([column(lines).gap(gap)])
+    let lines = column(lines).gap(3.0);
+    if crowded {
+        // One more line doesn't fit there.
+        let list = scroll("settings.security.list", lines.paddings(0.0, 6.0, 0.0, 0.0));
+        return column([list.bar_when_needed().height(HIGHEST)]);
+    }
+    column([lines])
 }
 
 /// It is there only as long as there is somebody who doesn't have to ask.

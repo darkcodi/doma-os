@@ -10,6 +10,7 @@ use crate::folders::Folders;
 use crate::gallery;
 use crate::page::{AnyPage, Cx, Page};
 use crate::pages::app::Properties;
+use crate::pages::default_apps::{DefaultApps, fake::Apps};
 use crate::pages::devices::tests::system::{Computer, Kept};
 use crate::pages::display::Display;
 use crate::pages::keyboard::Keyboard;
@@ -78,6 +79,8 @@ pub struct Screen {
     pub starts: Planted,
     /// What apps may do.
     pub answers: Answers,
+    /// Which apps are installed.
+    pub apps: Apps,
     /// Which files are protected.
     pub protected: Protected,
 }
@@ -112,6 +115,8 @@ impl Screen {
         let own = answers.clone();
         let starts = Planted::as_after_a_start();
         let planted = starts.clone();
+        let installed = Apps::default();
+        let apps = installed.clone();
         let protected = Protected::default();
         let guard = protected.clone();
         let ways = account.ways();
@@ -159,6 +164,7 @@ impl Screen {
             let programs = Arc::new(super::program_tests::MadeUp);
             let properties = Properties::new(answers, faces(), folders.clone());
             pages.push(Box::new(properties.with_programs(programs)));
+            pages.push(Box::new(DefaultApps::new(Arc::new(apps.clone()))));
             pages.push(Box::new(Starts::new(Arc::new(planted.clone()))));
             let apps = super::protected_tests::apps(&folders.home);
             let guard = Arc::new(guard.clone());
@@ -190,6 +196,7 @@ impl Screen {
             account,
             answers,
             starts,
+            apps: installed,
             protected,
         }
     }
@@ -301,7 +308,8 @@ fn home() -> TempDir {
 }
 
 /// The pages that aren't somebody else's in here.
-const PAGES: [&str; 14] = [
+const PAGES: [&str; 15] = [
+    "default-apps",
     "protected-files",
     "permissions",
     "keyboard",

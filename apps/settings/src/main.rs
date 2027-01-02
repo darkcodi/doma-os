@@ -9,8 +9,8 @@ use doma_settings::folders::Folders;
 use doma_settings::gallery;
 use doma_settings::page::AnyPage;
 use doma_settings::pages::{
-    app, devices, display, keyboard, mouse, of_the_profile, permissions, power, protected,
-    security, sound, starts, tailscale, time, tray_icons, users,
+    app, default_apps, devices, display, keyboard, mouse, of_the_profile, permissions, power,
+    protected, security, sound, starts, tailscale, time, tray_icons, users,
 };
 use doma_settings::words::Clock;
 use std::process::ExitCode;
@@ -62,6 +62,8 @@ fn main() -> ExitCode {
             protected::apps_here(),
             folders.clone(),
         )));
+        let live = Arc::new(default_apps::live::Live::from_env());
+        pages.push(Box::new(default_apps::DefaultApps::new(live)));
         pages.push(Box::new(starts::Starts::new(Arc::new(starts::Bus))));
         pages.extend(of_the_profile(&folders, Arc::new(security::Bus)));
         ControlPanel::new(Arc::new(Bus::new()), Clock::from_env(), pages, start, cx)

@@ -1,3 +1,4 @@
+| `default-apps` | The question before an app takes over [a kind of link or file](#which-app-opens-a-file) | At once |
 # Profiles
 
 A profile is the description of a desktop: which apps are installed, which services run, which shortcuts exist, which folders survive a restart. Doma writes it as you click. It is plain [TOML](https://toml.io/) in a Git repository, so you can also read it, compare it and edit it by hand. Yours is in `~/.config/doma`, which is always kept.
@@ -445,16 +446,19 @@ Here the cup for Stay awake is behind the arrow and Telegram’s icon is hidden.
 
 ## Which app opens a file
 
-**Open with** in Explorer can count for once or for always. A choice for always is one line for each kind of file:
+**Open with** in Explorer can count for once or for always, and [Default Programs](DESIGN.md#default-programs) in Control Panel has all of these choices. A choice for always is one line for each kind of file:
 
 ```toml
 [open-with]
 "text/plain" = "terminal"
 "image/png" = "gimp"
 "application/vnd.ms-excel" = "org.gnumeric.gnumeric"
+"x-scheme-handler/https" = "firefox"
 ```
 
 - **The kind is a [MIME type](https://www.iana.org/assignments/media-types/media-types.xhtml),** because file managers and browsers on every Linux go by them. `text/plain` also counts for other files with text in them, such as `.toml`, unless they have a line of their own.
+- **A kind of link is `x-scheme-handler/` and what stands before the colon.** A browser needs `x-scheme-handler/http`, `x-scheme-handler/https`, `text/html` and `application/xhtml+xml`. Default Programs writes all four.
+- **Links and web pages are [sensitive settings](SECURITY.md#sensitive-settings),** because an address can have a sign-in in it. A program from outside Doma can't choose another app for them without your yes. For other files it can.
 - **The app is named by its desktop file,** as in the [Start menu](#the-start-menu).
 - **An app that isn't on this computer is no mistake.** The next one that can open the file takes over there.
 - **Without a choice, web addresses and web pages go to a browser,** Firefox first, and not to another app that says it can open them, such as ChatGPT.
@@ -648,6 +652,7 @@ Doma asks before a few things happen, puts away what would start by itself, and 
 doma-keys = true            # Firefox, SSH, Git and gh get their passwords and keys from Doma Keys
 ask-for-root = true         # Asks before a program becomes root
 new-projects = true         # Asks before a project of somebody else starts something
+default-apps = true         # Asks before an app takes over a kind of link or file
 nothing-by-itself = true    # After a restart, puts away what would start by itself and that you haven't allowed
 keys-in-pushes = true       # Asks before a push takes a key or a password along
 keys-in-files = true        # Looks once a day for keys that every program can read
@@ -665,7 +670,8 @@ known-holes = true          # Looks once a day for known holes in the packages o
 | `known-holes` | The daily look for [known holes](SECURITY.md#known-holes-in-packages) | At once |
 
 - **A box for each** is in Control Panel, in [Security Settings](DESIGN.md#security-settings), with one for [how old a package has to be](#how-old-a-package-has-to-be).
-- **The first five are [sensitive settings](SECURITY.md#sensitive-settings).** A program from outside Doma can't turn them off without your yes.
+- **The first six are [sensitive settings](SECURITY.md#sensitive-settings).** A program from outside Doma can't turn them off without your yes.
+- **Ask me when an app wants to change one of these** in [Default Programs](DESIGN.md#default-programs) writes `default-apps`.
 - **Look once a day** in the windows [Keys in your files](DESIGN.md#keys-in-your-files) and [Known holes](DESIGN.md#known-holes) writes the last two.
 - **[Protected files](SECURITY.md#protected-files) has a file of its own,** [`protected-files.toml`](#which-files-are-protected), because it is about one computer. `on = false` in there turns it off, and so does the box **Protect these files** in [its window](DESIGN.md#protected-files).
 - **What you have answered isn't in here,** and neither is what was found. That is about files and projects of one computer, and stays there. It is in `~/.local/state/doma`, and what may start by itself is where only root can change it.
