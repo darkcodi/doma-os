@@ -1,0 +1,51 @@
+#!/usr/bin/bash
+# PID 1 in the disposable machine. Only this script starts a privileged proof.
+export PATH=/usr/bin:/usr/sbin DOMA_TEST_VM=yes HOME=/root
+exec >/out/words 2>&1
+finish() {
+  echo "$?" > /out/code
+  dmesg > /out/journal
+  sync
+  echo o > /proc/sysrq-trigger
+}
+trap finish EXIT
+set -eu
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mount -t cgroup2 none /sys/fs/cgroup
+mount -t securityfs none /sys/kernel/security
+chmod 1777 /tmp
+proof=$(</work/proof)
+echo "$proof on Linux $(uname -r) with $(</sys/kernel/security/lsm)"
+install -D "/work/$proof" "/opt/proof/$proof"
+cd /opt/proof
+case "$proof" in
+  before)
+    install /work/probe libfirst_access.so
+    install /usr/bin/false false
+    mapfile -t packages </work/packages
+    before=(./before 1000 1000 "$PWD/libfirst_access.so" "$PWD/false")
+    # Pair the first app with the digest of the second. It must fail before launch.
+    wrong=("${packages[@]}")
+    wrong[3]=${packages[5]}
+    if "${before[@]}" "${wrong[@]}" > /tmp/rejected 2>&1; then
+      echo 'The launcher accepted the wrong package.'
+      exit 1
+    fi
+    grep -q 'wrong package' /tmp/rejected || { cat /tmp/rejected; exit 1; }
+    echo "The launcher rejected the wrong package."
+    "${before[@]}" "${packages[@]}"
+    ;;
+  project_files)
+    mount -t bpf none /sys/fs/bpf
+    ./project_files
+    ;;
+  shared_net)
+    modprobe -a veth nfnetlink_queue nft_queue tcp_diag udp_diag
+    install /work/nft nft
+    PATH="$PWD:$PATH" ./shared_net --isolated
+    ;;
+  *) exit 1 ;;
+esac
+echo "$proof passed."

@@ -1,0 +1,76 @@
+//! One privileged permission check per boot, with no desktop, disks or network adapter.
+
+use std::path::{Path, PathBuf};
+
+use clap::{Args, Subcommand};
+
+use crate::Result;
+use crate::machine::{Machine, Shared, output};
+
+#[derive(Debug, Args)]
+pub struct Proof {
+    /// Where Cargo put the built examples
+    examples: PathBuf,
+    #[command(subcommand)]
+    check: Check,
+}
+
+#[derive(Debug, Subcommand)]
+enum Check {
+    /// Two different installed Electron apps, using the same runtime
+    Identity {
+        electron: PathBuf,
+        first_asar: PathBuf,
+        second_asar: PathBuf,
+    },
+    /// Access to projects and permission to open an unexpected file
+    Files,
+    /// Two clients sharing the network and a DNS cache, and then a revocation
+    Network { nft: PathBuf },
+}
+
+impl Proof {
+    pub fn run(self) -> Result<bool> {
+        let shared = Shared::new(None)?;
+        shared.write("start", include_str!("proof.sh"))?;
+        let program = match self.check {
+            Check::Identity {
+                electron,
+                first_asar,
+                second_asar,
+            } => {
+                shared.copy(self.examples.join("libfirst_access.so"), "probe")?;
+                // Hash on the host. The launcher opens the installed files in the
+                // read-only store and checks their bytes independently in the guest.
+                let mut packages = String::new();
+                for file in [electron, first_asar, second_asar] {
+                    let file = file.canonicalize()?;
+                    let name = file.to_str().ok_or("expected a store path")?;
+                    if !file.starts_with(Path::new("/nix/store"))
+                        || name.contains(['\n', '\\'])
+                        || !file.is_file()
+                    {
+                        return Err(format!("not an installed file: {name}").into());
+                    }
+                    let line = output("sha256sum", [&file])?;
+                    let (sum, _) = line.split_once(' ').ok_or("missing digest")?;
+                    packages.push_str(&format!("{name}\n{sum}\n"));
+                }
+                shared.write("packages", &packages)?;
+                "before"
+            }
+            Check::Files => "project_files",
+            Check::Network { nft } => {
+                shared.copy(nft, "nft")?;
+                shared.write("etc/resolv.conf", "")?;
+                shared.write("etc/nsswitch.conf", "")?;
+                "shared_net"
+            }
+        };
+        shared.copy(self.examples.join(program), program)?;
+        shared.write("proof", program)?;
+        let mut machine = Machine::new("lsm=landlock,yama,bpf")?;
+        machine.share(&shared)?;
+        machine.run(shared, 50, false)
+    }
+}

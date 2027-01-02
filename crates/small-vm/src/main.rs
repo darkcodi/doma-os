@@ -30,6 +30,7 @@ mod files;
 mod groups;
 mod machine;
 mod passwords;
+mod proof;
 mod services;
 
 use std::path::PathBuf;
@@ -62,6 +63,8 @@ enum Tests {
     Files(files::Files),
     /// A new password with the real passwd and PAM: apps/lock/tests/real_password.rs
     Passwords(passwords::Passwords),
+    /// One permission check in a disposable machine. See docs/PERMISSIONS_WITHOUT_ROOMS.md
+    Proof(proof::Proof),
 }
 
 #[derive(Debug, Args)]
@@ -84,6 +87,7 @@ fn main() -> ExitCode {
         Tests::Groups(groups) => groups.run(),
         Tests::Files(files) => files.run(),
         Tests::Passwords(passwords) => passwords.run(),
+        Tests::Proof(proof) => proof.run(),
     };
     match done {
         Ok(true) => ExitCode::SUCCESS,
