@@ -517,6 +517,13 @@ fn child_calls(
     } else if push {
         ChildCalls::threads_and_fork(&calls)
     } else if display_only {
+        // GLib's wakeup pipe is private and close-on-exec, like the
+        // paste pipe. Both ends must be nonblocking from creation.
+        calls.push(With(
+            libc::SYS_pipe2,
+            1,
+            (libc::O_CLOEXEC | libc::O_NONBLOCK) as u32,
+        ));
         ChildCalls::threads_and_bare_fork(&calls)
     } else {
         calls.push(With(libc::SYS_clone, 0, libc::SIGCHLD as u32));
@@ -1306,14 +1313,21 @@ mod tests {
             Ok(ends.map(|fd| unsafe { OwnedFd::from_raw_fd(fd) }))
         };
         for display in [None, Some(77)] {
-            for signed in [false, true] {
-                let prepared = calls(display, false, signed)?;
+            for (build, signed) in [(false, false), (true, false), (false, true)] {
+                let prepared = calls(display, build, signed)?;
                 std::thread::spawn(move || {
                     assert!(prepared.install());
                     for flags in [0, O_CLOEXEC, O_NONBLOCK, O_CLOEXEC | O_NONBLOCK] {
                         let result = pipe(flags);
-                        if display.is_some() && (signed || flags == O_CLOEXEC) {
+                        let wakeup = !build && flags == O_CLOEXEC | O_NONBLOCK;
+                        if display.is_some() && (signed || flags == O_CLOEXEC || wakeup) {
                             let [reader, writer] = result.unwrap();
+                            if flags & O_NONBLOCK != 0 {
+                                assert_eq!(
+                                    rustix::io::read(&reader, &mut [0; 1]),
+                                    Err(rustix::io::Errno::AGAIN)
+                                );
+                            }
                             assert_eq!(rustix::io::write(&writer, b"a").unwrap(), 1);
                             assert_eq!(rustix::io::read(&reader, &mut [0; 1]).unwrap(), 1);
                         } else {
