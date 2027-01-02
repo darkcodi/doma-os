@@ -95,23 +95,25 @@ fn main() -> Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
+    // The dispatcher lives throughout the check. Keep its size independent
+    // of the largest optional guest compiled into this binary.
     tokio::task::LocalSet::new().block_on(&runtime, async {
         if capture {
             kernel::install()?;
-            return timeout(Duration::from_secs(20), capture::prove()).await?;
+            return timeout(Duration::from_secs(20), Box::pin(capture::prove())).await?;
         }
         if let Some(side) = pair {
             kernel::install()?;
-            return timeout(Duration::from_secs(10), sign_in::pair(side)).await?;
+            return timeout(Duration::from_secs(10), Box::pin(sign_in::pair(side))).await?;
         }
         #[cfg(feature = "downloaded-proof")]
         if signed {
             kernel::install()?;
-            return timeout(Duration::from_secs(40), claude::prove()).await?;
+            return timeout(Duration::from_secs(40), Box::pin(claude::prove())).await?;
         }
         timeout(
             Duration::from_secs(if cargo { 40 } else { 20 }),
-            kernel::prove(cargo, push),
+            Box::pin(kernel::prove(cargo, push)),
         )
         .await?
     })

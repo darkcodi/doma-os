@@ -245,7 +245,9 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         }
         Ok(vec![[203, 0, 113, 6].into()])
     };
-    let result = broker.run(&live, queue, lookup, exercise).await;
+    // Keep a single copy of the project and push state through the nested
+    // network, clipboard and capture supervision futures.
+    let result = broker.run(&live, queue, lookup, Box::pin(exercise)).await;
     let Some(exit) = child else {
         broker.finish()?;
         anyhow::bail!("No child started: {:?}", result?);
@@ -270,4 +272,16 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         "Verified launch, rejected build peer, offline Doma Build handshake, Wayland sync, sealed keymap, denied and allowed paste, copy, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
     );
     Ok(())
+}
+
+#[test]
+fn combined_guest_keeps_launch_state_off_the_stack() {
+    // Constructing these futures does not run guest setup or any system calls.
+    const LIMIT: usize = 32 * 1024;
+    let launch = size_of_val(&launch(true, true, true));
+    let combined = size_of_val(&prove(true, true));
+    assert!(
+        launch < LIMIT && combined < LIMIT,
+        "launch {launch} bytes, combined {combined} bytes"
+    );
 }

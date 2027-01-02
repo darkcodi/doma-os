@@ -205,7 +205,7 @@ pub async fn prove() -> Result<()> {
     // get NXDOMAIN if the broker enforces the refusal before resolution.
     let lookup = |_: String| async { Ok(vec![[203, 0, 113, 6].into()]) };
     let result = broker
-        .run(&live, Queue::bind(QUEUE).await?, lookup, work)
+        .run(&live, Queue::bind(QUEUE).await?, lookup, Box::pin(work))
         .await;
     let mut killed = false;
     if let Some(pin) = survivor {
