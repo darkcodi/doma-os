@@ -77,8 +77,9 @@ newer. An older client's unsealed temporary file is outside this check.
 
 One app put different texts on the clipboard and in the primary selection.
 A second app received no bytes from either offer. The private screen
-sent **Ctrl+V** to its focused window. The same app could then paste both
-texts from the original offers. A third app still got no bytes. Another
+sent **Ctrl+V** to its focused window. The window received **V** while
+**Ctrl** was down and pasted both texts from the original offers.
+A third app still got no bytes. Another
 connection of the first app could read both of its own texts. Each transfer
 used a separate anonymous pipe. The source received only its write end.
 None of the clients could
@@ -96,9 +97,20 @@ the launch’s clipboard Gate and the [kernel file rules](PROOF_FILES.md)
 together. On both a fresh home and a made-up XDG profile the worker
 read the sealed keymap, got no clipboard bytes under **No**, pasted
 the same offer under **Yes** and copied text back. The shared window
-helper now checks the primary selection as well. The **Ctrl+V** check
-above ran separately from the protected group. A full graphical app
-and a paste gesture in the group still need a check.
+helper now checks the primary selection as well.
+
+The [fresh-home case](../services/room/examples/managed/kernel.rs) now
+also checks **Ctrl+V** inside the group. Only the driver connects to the
+private screen as the guest user. It removes the socket name before
+starting the compositor or either client. With **Clipboard** still set
+to **No**, the focused worker must first get two empty pipes. One
+**Ctrl+V** lets it read both offers. The [compositor](../compositor/src/protocols/paste.rs)
+allows multiple reads for two seconds to accommodate different formats.
+The driver watches for the source to exit early through that deadline.
+The same worker must then get two empty pipes again. Only after that
+does the driver change the answer to **Yes** and require both original
+texts again. This extended guest check and a full graphical app still
+need a run.
 
 To run just the transfer, use the [returned test program](TESTING.md#remote-rust-builds).
 Set `test_program` to the executable reported for `doma_launch_proof`.

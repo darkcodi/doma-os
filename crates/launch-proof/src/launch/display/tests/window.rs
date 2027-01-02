@@ -3,11 +3,12 @@
 use rustix::fs::{OFlags, SealFlags, fcntl_get_seals, fcntl_getfl, fstat};
 use std::{
     fs::File,
-    io::{self, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
-        unix::fs::FileExt,
+        unix::{fs::FileExt, net::UnixStream},
     },
+    time::Duration,
 };
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
@@ -36,6 +37,21 @@ use wayland_protocols::{
 
 const TEXT: &[u8] = b"private clipboard";
 const PRIMARY: &[u8] = b"private primary selection";
+
+/// Only the driver has the connection made before unlinking the screen socket.
+pub fn ctrl_v(mut input: UnixStream) -> io::Result<()> {
+    input.set_read_timeout(Some(Duration::from_secs(5)))?;
+    input.write_all(
+        b"{\"version\":1,\"id\":1,\"steps\":[{\"do\":\"press\",\"keys\":\"Ctrl+V\"}]}\n",
+    )?;
+    let mut line = String::new();
+    BufReader::new(input).read_line(&mut line)?;
+    let reply: serde_json::Value = serde_json::from_str(&line)?;
+    if reply["id"] != 1 || reply["ok"] != true {
+        return Err(io::Error::other(format!("Ctrl+V failed: {reply}")));
+    }
+    Ok(())
+}
 
 pub struct Window {
     queue: wayland_client::EventQueue<Events>,
@@ -127,6 +143,16 @@ impl Window {
         Ok(())
     }
 
+    pub fn paste_after_key(&mut self) -> io::Result<()> {
+        self.queue
+            .roundtrip(&mut self.events)
+            .map_err(io::Error::other)?;
+        if !self.events.ctrl_v {
+            return Err(io::Error::other("The window did not receive Ctrl+V"));
+        }
+        self.paste(true)
+    }
+
     pub fn paste(&mut self, allowed: bool) -> io::Result<()> {
         while self.events.offer.is_none() || self.events.selection.is_none() {
             self.queue
@@ -158,6 +184,8 @@ pub(super) struct Events {
     keymap: bool,
     configured: bool,
     focus: Option<u32>,
+    ctrl: bool,
+    ctrl_v: bool,
     offer: Option<wl_data_offer::WlDataOffer>,
     selection: Option<PrimaryOffer>,
     sent: [bool; 2],
@@ -189,6 +217,15 @@ hear!(xdg_surface::XdgSurface, (), |s, xdg, event| {
 hear!(wl_keyboard::WlKeyboard, (), |s, _keyboard, event| {
     match event {
         wl_keyboard::Event::Enter { serial, .. } => s.focus = Some(serial),
+        wl_keyboard::Event::Key { key, state, .. } => {
+            // Wayland sends Linux key codes for left Control and V.
+            let pressed = state == WEnum::Value(wl_keyboard::KeyState::Pressed);
+            match key {
+                29 => s.ctrl = pressed,
+                47 if s.ctrl && pressed => s.ctrl_v = true,
+                _ => {}
+            }
+        }
         wl_keyboard::Event::Keymap { format, fd, size } => {
             assert_eq!(format, WEnum::Value(wl_keyboard::KeymapFormat::XkbV1));
             let info = fstat(&fd).unwrap();

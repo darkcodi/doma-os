@@ -55,9 +55,9 @@ fn main() -> Result<()> {
         return nested::worker();
     }
     if let [mode] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
-        && matches!(mode.as_str(), "--copy" | "--paste")
+        && matches!(mode.as_str(), "--copy" | "--copy-twice" | "--paste")
     {
-        return display::other(mode == "--copy");
+        return display::other(mode);
     }
     #[cfg(feature = "downloaded-proof")]
     if let [mode, uid, gid, name, version] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()

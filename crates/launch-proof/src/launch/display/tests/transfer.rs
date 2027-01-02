@@ -4,11 +4,7 @@
 use super::window::{Events, Window};
 use super::*;
 use rustix::net::{recvmsg, sendmsg};
-use std::{
-    io::{BufRead, BufReader, Write},
-    os::unix::net::UnixDatagram,
-    sync::Arc,
-};
+use std::{os::unix::net::UnixDatagram, sync::Arc};
 use wayland_client::{Connection, globals::registry_queue_init};
 use wayland_protocols::wp::security_context::v1::client::wp_security_context_manager_v1::WpSecurityContextManagerV1;
 const TEST: &str = "launch::display::tests::transfer::keymap_and_clipboard_under_the_child_filter";
@@ -20,7 +16,7 @@ fn keymap_and_clipboard_under_the_child_filter() -> io::Result<()> {
         return client(&role);
     }
     let folder = tempfile::tempdir()?;
-    let (compositor, display, mut input) = headless(folder.path())?;
+    let (compositor, display, input) = headless(folder.path())?;
     // End even a stalled registry round trip by closing the private display.
     let (send, ready) = std::sync::mpsc::channel();
     let path = folder.path().to_owned();
@@ -50,15 +46,7 @@ fn keymap_and_clipboard_under_the_child_filter() -> io::Result<()> {
     status.set_read_timeout(Some(Duration::from_secs(10)))?;
     assert_eq!(status.recv(&mut byte)?, 1);
     assert_eq!(&byte, b"g");
-    input.set_read_timeout(Some(Duration::from_secs(5)))?;
-    input.write_all(
-        b"{\"version\":1,\"id\":1,\"steps\":[{\"do\":\"press\",\"keys\":\"Ctrl+V\"}]}\n",
-    )?;
-    let mut line = String::new();
-    BufReader::new(input).read_line(&mut line)?;
-    let reply: serde_json::Value = serde_json::from_str(&line)?;
-    assert_eq!(reply["id"], 1);
-    assert_eq!(reply["ok"], true, "{reply}");
+    window::ctrl_v(input)?;
     status.send(b"p")?;
     finished(reader)?;
     // The gesture does not grant another app access. A connection of
@@ -170,7 +158,7 @@ fn client(role: &str) -> io::Result<()> {
         let mut byte = [0];
         assert_eq!(recv(&status, &mut byte, RecvFlags::empty())?.0, 1);
         assert_eq!(&byte, b"p");
-        window.paste(true)
+        window.paste_after_key()
     } else {
         window.paste(role == "paste")
     }

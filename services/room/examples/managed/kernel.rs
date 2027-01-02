@@ -163,7 +163,9 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     let who = group.identity().clone();
     let live = fixture.live(&who, start).await?;
     let runtime = root.path().join("display");
-    let (mut compositor, live) = display::start(&runtime, &group, live).await?;
+    let (mut compositor, pins, input) = display::private(&runtime, OWNER, !xdg).await?;
+    let live = pins.attach(&group, live)?;
+    drop(pins);
     let (live, builds) = builds::start(root.path(), &group, live).await?;
     #[cfg(feature = "push-proof")]
     let (live, agent) = if push {
@@ -172,7 +174,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     } else {
         (live, None)
     };
-    let mut source = display::source(&runtime, OWNER).await?;
+    let mut source = display::offer(&runtime, OWNER, input.is_some()).await?;
     // This process is also the fixture's trusted picker. Pin it before
     // starting the worker. No PID from the wire is ever trusted.
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
@@ -204,6 +206,25 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         ensure!(doma_launch_proof::registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
         if let Some(original) = &original {
             original.check(&home, &app)?;
+        }
+        if let Some(input) = input {
+            ensure!(live.answers().borrow().0.level(Kind::Clipboard) == Level::No);
+            tokio::task::spawn_blocking(move || window::ctrl_v(input)).await??;
+            // The compositor permits multiple formats for two seconds.
+            // Keep the very same source live through that deadline or an
+            // empty read could just mean that the source disappeared.
+            let expires = tokio::time::Instant::now() + Duration::from_secs(2);
+            line.send(b"v").await?;
+            expect(&line, b'v').await?;
+            if let Ok(exit) = tokio::time::timeout_at(expires, source.wait()).await {
+                anyhow::bail!("The clipboard source ended early: {:?}", exit?);
+            }
+            line.send(b"n").await?;
+            expect(&line, b'r').await?;
+            ensure!(live.answers().borrow().0.level(Kind::Clipboard) == Level::No);
+            println!(
+                "One Ctrl+V allowed both selections. Both were refused again after two seconds."
+            );
         }
         // Retry the refused Cargo request and the same paste offer once the
         // supervised launch has both new answers.

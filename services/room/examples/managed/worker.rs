@@ -115,6 +115,16 @@ fn exercise(
     }
     window.paste(false)?;
     send(line, b"r", SendFlags::empty())?;
+    if profile.is_empty() {
+        ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"v");
+        window.paste_after_key().context("paste after Ctrl+V")?;
+        send(line, b"v", SendFlags::empty())?;
+        ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"n");
+        window
+            .paste(false)
+            .context("paste after the gesture expired")?;
+        send(line, b"r", SendFlags::empty())?;
+    }
     ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"p");
     let mut build = builds::request(true)?;
     window.paste(true)?;

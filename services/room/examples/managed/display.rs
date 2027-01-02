@@ -69,6 +69,15 @@ impl Pins {
 }
 
 pub async fn pinned(runtime: &Path, owner: u32) -> Result<(Child, Pins)> {
+    let (child, pins, _) = private(runtime, owner, false).await?;
+    Ok((child, pins))
+}
+
+pub async fn private(
+    runtime: &Path,
+    owner: u32,
+    gesture: bool,
+) -> Result<(Child, Pins, Option<UnixStream>)> {
     let program = Path::new("/run/current-system/sw/bin/doma-compositor").canonicalize()?;
     ensure!(program.starts_with("/nix/store"));
     doma_launch_proof::protected(&program)?;
@@ -76,9 +85,32 @@ pub async fn pinned(runtime: &Path, owner: u32) -> Result<(Child, Pins)> {
     chown(runtime, Some(owner), Some(owner))?;
 
     // Standalone headless mode binds its own direct and desktop sockets
-    // when given a screen listener. Leave that listener unreachable.
-    let screen = UnixListener::bind(runtime.join("screen"))?;
-    fs::remove_file(runtime.join("screen"))?;
+    // when given a screen listener. Only the driver can connect, before
+    // the compositor or any clients start. The screen checks SO_PEERCRED.
+    let path = runtime.join("screen");
+    let screen = UnixListener::bind(&path)?;
+    let input = if gesture {
+        chown(&path, Some(owner), Some(owner))?;
+        let socket = path.clone();
+        Some(
+            std::thread::spawn(move || -> io::Result<_> {
+                use rustix::{
+                    process::{Gid, Uid},
+                    thread,
+                };
+                let (uid, gid) = (Uid::from_raw(owner), Gid::from_raw(owner));
+                thread::set_thread_groups(&[])?;
+                thread::set_thread_res_gid(gid, gid, gid)?;
+                thread::set_thread_res_uid(uid, uid, uid)?;
+                UnixStream::connect(socket)
+            })
+            .join()
+            .unwrap()?,
+        )
+    } else {
+        None
+    };
+    fs::remove_file(path)?;
     let (mut ready, tells) = tokio::net::UnixStream::pair()?;
     let mut command = ordinary(&program, runtime, owner);
     command
@@ -127,12 +159,17 @@ pub async fn pinned(runtime: &Path, owner: u32) -> Result<(Child, Pins)> {
             wayland: node(WAYLAND)?,
             desktop: node(DESKTOP)?,
         },
+        input,
     ))
 }
 
 pub async fn source(runtime: &Path, owner: u32) -> Result<Child> {
+    offer(runtime, owner, false).await
+}
+
+pub async fn offer(runtime: &Path, owner: u32, twice: bool) -> Result<Child> {
     let mut child = ordinary(&std::env::current_exe()?, runtime, owner)
-        .arg("--copy")
+        .arg(if twice { "--copy-twice" } else { "--copy" })
         .stdout(Stdio::piped())
         .spawn()?;
     ensure!(child.stdout.take().unwrap().read_u8().await? == b'r');
@@ -148,7 +185,7 @@ pub async fn paste(runtime: &Path, owner: u32) -> Result<()> {
     Ok(())
 }
 
-pub fn other(copy: bool) -> Result<()> {
+pub fn other(mode: &str) -> Result<()> {
     let uid = rustix::process::geteuid().as_raw();
     #[cfg(feature = "nested-proof")]
     ensure!(uid == OWNER || uid == super::nested::OWNER);
@@ -158,14 +195,17 @@ pub fn other(copy: bool) -> Result<()> {
     ensure!(rustix::process::getgroups()?.is_empty());
     let connection = Connection::from_socket(UnixStream::connect(WAYLAND)?)?;
     let mut window = Window::open(connection, false)?;
-    if copy {
+    if mode == "--paste" {
+        window.paste(true)?;
+    } else {
         window.copy(|| {
             let mut ready = io::stdout().lock();
             ready.write_all(b"r")?;
             ready.flush()
         })?;
-    } else {
-        window.paste(true)?;
+        if mode == "--copy-twice" {
+            window.serve()?;
+        }
     }
     Ok(())
 }
