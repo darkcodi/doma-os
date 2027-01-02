@@ -28,6 +28,8 @@ pub mod sound;
 pub mod stage;
 pub mod store;
 pub mod wayland;
+#[cfg(feature = "workflow-proof")]
+pub mod workflow;
 pub mod x11;
 
 use doma_permissions::{App, Everywhere, Gate, Source};

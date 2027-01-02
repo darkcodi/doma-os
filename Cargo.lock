@@ -3094,6 +3094,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "url",
  "zbus",
 ]
 

@@ -17,6 +17,9 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+workflow-proof = ["doma-room-net/network-proof", "dep:url"]
+
 [dependencies]
 anyhow.workspace = true
 doma-beside.workspace = true
@@ -40,6 +43,7 @@ sha2.workspace = true
 hex.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tracing.workspace = true
+url = { version = "2", optional = true }
 zbus.workspace = true
 
 [dev-dependencies]
