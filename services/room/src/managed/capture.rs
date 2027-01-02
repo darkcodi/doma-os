@@ -8,7 +8,7 @@ use rustix::{
     process::{Gid, Uid},
     thread,
 };
-use std::{cell::Cell, path::PathBuf};
+use std::{cell::Cell, os::fd::OwnedFd, path::PathBuf};
 use tokio::{sync::oneshot, time::timeout};
 
 pub(super) struct Capture {
@@ -16,6 +16,7 @@ pub(super) struct Capture {
     gid: u32,
     server: PathBuf,
     listener: Listener,
+    pub(super) daemon: Option<OwnedFd>,
     active: Cell<bool>,
 }
 
@@ -70,8 +71,20 @@ impl Live {
             gid,
             server: pipewire,
             listener,
+            daemon: None,
             active: Cell::new(false),
         });
+        Ok(self)
+    }
+
+    /// Enable shared buffers only for this supervised private daemon.
+    /// Launch checks the installed image, owner and live pidfd.
+    pub fn with_native_capture(mut self, daemon: OwnedFd) -> Result<Self> {
+        let Some(capture) = self.capture.as_mut() else {
+            anyhow::bail!("Missing capture listener");
+        };
+        ensure!(capture.daemon.is_none() && !capture.active.get());
+        capture.daemon = Some(daemon);
         Ok(self)
     }
 
@@ -147,6 +160,7 @@ mod tests {
             gid: 2001,
             server: home.path().join("pipewire-0"),
             listener: Listener::bind(&path)?,
+            daemon: None,
             active: Cell::new(false),
         };
         let pin = endpoint.listener.try_clone()?;

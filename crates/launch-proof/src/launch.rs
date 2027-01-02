@@ -267,6 +267,7 @@ struct Streams {
     build: bool,
     ssh: bool,
     capture: bool,
+    native: Option<i32>,
 }
 
 fn base_calls() -> Vec<doma_limits::Call> {
@@ -349,6 +350,49 @@ fn child_rules(
                 [libc::AF_UNIX as u32, (libc::SOCK_STREAM | flags) as u32, 0],
             ));
         }
+    }
+    if let Some(fd) = streams.native {
+        if fd < 3
+            || !streams.capture
+            || streams.build
+            || streams.ssh
+            || wayland.is_some()
+            || signed
+            || cargo
+            || push
+            || callback.is_some()
+        {
+            return Err(refused());
+        }
+        // Only the inherited client can receive control data. The kernel
+        // checks its socket cookie and every file, even after FD reuse.
+        calls.extend([
+            With(libc::SYS_sendmsg, 0, fd as u32),
+            With(libc::SYS_recvmsg, 0, fd as u32),
+            FirstThree(
+                libc::SYS_getsockopt,
+                [fd as u32, libc::SOL_SOCKET as u32, libc::SO_ERROR as u32],
+            ),
+            With(libc::SYS_epoll_create1, 0, libc::EPOLL_CLOEXEC as u32),
+            Any(libc::SYS_epoll_ctl),
+            Any(libc::SYS_epoll_wait),
+            With(
+                libc::SYS_eventfd2,
+                1,
+                (libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) as u32,
+            ),
+            With(
+                libc::SYS_eventfd2,
+                1,
+                (libc::EFD_CLOEXEC | libc::EFD_SEMAPHORE) as u32,
+            ),
+            With(
+                libc::SYS_memfd_create,
+                1,
+                libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING | libc::MFD_NOEXEC_SEAL,
+            ),
+            Any(libc::SYS_ftruncate),
+        ]);
     }
     if cargo {
         if !streams.build || signed {
@@ -440,8 +484,9 @@ fn child_calls(
     push: bool,
     callback: Option<i32>,
 ) -> io::Result<ChildCalls> {
+    let native = streams.native.is_some();
     let mut calls = child_rules(wayland, streams, signed, cargo, push, callback)?;
-    if signed {
+    if signed || native {
         ChildCalls::threads_only(&calls)
     } else if push {
         ChildCalls::threads_and_fork(&calls)
@@ -504,6 +549,8 @@ pub struct Channels<'a> {
     pub ssh: Option<&'a std::os::unix::net::UnixListener>,
     #[cfg(feature = "build-proof")]
     pub capture: Option<&'a std::os::unix::net::UnixListener>,
+    #[cfg(feature = "build-proof")]
+    pub capture_daemon: Option<&'a OwnedFd>,
     #[cfg(feature = "build-proof")]
     pub cargo: Option<&'a Tool>,
     #[cfg(feature = "build-proof")]
@@ -614,7 +661,7 @@ pub fn start(
         return Err(refused());
     }
     #[cfg(feature = "build-proof")]
-    let (build, ssh, capture) = {
+    let (build, ssh, capture, native) = {
         if signed != channels.package.is_some() {
             return Err(refused());
         }
@@ -630,6 +677,10 @@ pub fn start(
             .capture
             .map(|fd| service_setting(Service::Capture, fd))
             .transpose()?;
+        let mut native = None;
+        if channels.capture_daemon.is_some() && capture.is_none() {
+            return Err(refused());
+        }
         if signed || build.is_some() || ssh.is_some() || capture.is_some() || nested {
             let projects = channels.projects.ok_or_else(refused)?;
             let wayland = setup.as_ref().map(|setup| setup.socket.as_fd());
@@ -652,19 +703,31 @@ pub fn start(
                     wayland,
                     channels.package,
                 )?;
+                if let Some(daemon) = channels.capture_daemon {
+                    let pid = display::installed(daemon, "pipewire", uid)?;
+                    native = Some(projects.capture_stream(group.identity().group, pid)?);
+                    if display::installed(daemon, "pipewire", uid)? != pid {
+                        return Err(refused());
+                    }
+                }
             }
             #[cfg(feature = "push-proof")]
             if push {
                 projects.guest_ssh_files()?;
             }
         }
-        (build, ssh, capture)
+        (build, ssh, capture, native)
     };
     #[cfg(not(feature = "build-proof"))]
-    let (build, ssh, capture): (Option<CString>, Option<CString>, Option<CString>) = if signed {
+    let (build, ssh, capture, native): (
+        Option<CString>,
+        Option<CString>,
+        Option<CString>,
+        Option<OwnedFd>,
+    ) = if signed {
         return Err(refused());
     } else {
-        (None, None, None)
+        (None, None, None, None)
     };
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
@@ -697,6 +760,9 @@ pub fn start(
     env.extend(build.iter().map(|item| item.as_ptr()));
     env.extend(ssh.iter().map(|item| item.as_ptr()));
     env.extend(capture.iter().map(|item| item.as_ptr()));
+    let native_number = native.as_ref().map(AsRawFd::as_raw_fd);
+    let setting = native_number.map(|fd| CString::new(format!("DOMA_PIPEWIRE_FD={fd}")).unwrap());
+    env.extend(setting.iter().map(|item| item.as_ptr()));
     env.extend(image.runtime.iter().map(|r| r.setting.as_ptr()));
     env.push(std::ptr::null());
     #[cfg(feature = "build-proof")]
@@ -707,6 +773,7 @@ pub fn start(
         build: build.is_some(),
         ssh: ssh.is_some(),
         capture: capture.is_some(),
+        native: native_number,
     };
     #[cfg(feature = "build-proof")]
     let slot = match channels.callback {
@@ -786,6 +853,7 @@ pub fn start(
                     libc::close(server.as_raw_fd()) != 0 || setup.install(&mut child).is_err()
                 })
                 || !install_callback(slot)
+                || native_number.is_some_and(|fd| libc::fcntl(fd, libc::F_SETFD, 0) != 0)
                 || !install_listener()
                 || !calls.install()
             {
@@ -801,6 +869,7 @@ pub fn start(
         })?
     };
     drop(child);
+    drop(native);
     let verified = setup.map_or(Ok(()), |setup| setup.verify(server.as_fd()));
     #[cfg(feature = "nested-proof")]
     let verified = verified.and_then(|()| match notify {
@@ -1203,6 +1272,71 @@ mod tests {
 
     #[test]
     #[cfg(feature = "build-proof")]
+    fn native_capture_needs_an_exclusive_stream_and_only_that_descriptor_gets_messages()
+    -> io::Result<()> {
+        use rustix::net::{RecvFlags, SendFlags, recvmsg, sendmsg};
+        use std::os::unix::net::UnixStream;
+        let (pinned, other) = UnixStream::pair()?;
+        let fd = pinned.as_raw_fd();
+        let native = || Streams {
+            capture: true,
+            native: Some(fd),
+            ..Streams::default()
+        };
+        for invalid in [
+            Streams {
+                capture: false,
+                ..native()
+            },
+            Streams {
+                native: Some(2),
+                ..native()
+            },
+            Streams {
+                build: true,
+                ..native()
+            },
+            Streams {
+                ssh: true,
+                ..native()
+            },
+        ] {
+            assert!(child_calls(None, invalid, false, false, false, None).is_err());
+        }
+        assert!(child_calls(Some(79), native(), false, false, false, None).is_err());
+        assert!(child_calls(None, native(), true, false, false, None).is_err());
+        assert!(child_calls(None, native(), false, false, false, Some(77)).is_err());
+        let prepared = child_calls(None, native(), false, false, false, None)?;
+        std::thread::spawn(move || {
+            assert!(prepared.install());
+            assert!(sendmsg(&pinned, &[], &mut Default::default(), SendFlags::NOSIGNAL).is_ok());
+            assert_eq!(
+                sendmsg(&other, &[], &mut Default::default(), SendFlags::NOSIGNAL).unwrap_err(),
+                rustix::io::Errno::PERM
+            );
+            assert_eq!(
+                recvmsg(
+                    &other,
+                    &mut [],
+                    &mut Default::default(),
+                    RecvFlags::DONTWAIT
+                )
+                .unwrap_err(),
+                rustix::io::Errno::PERM
+            );
+            assert_eq!(rustix::net::sockopt::socket_error(&pinned), Ok(Ok(())));
+            assert_eq!(
+                rustix::net::sockopt::socket_error(&other),
+                Err(rustix::io::Errno::PERM)
+            );
+        })
+        .join()
+        .unwrap();
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(feature = "build-proof")]
     fn capture_gets_only_its_relay_without_control_messages_or_tool_rights() -> io::Result<()> {
         use rustix::net::{RecvFlags, SendFlags, recvmsg, sendmsg};
         use std::os::unix::net::{UnixListener, UnixStream};
@@ -1297,7 +1431,7 @@ mod tests {
                     Streams {
                         build: true,
                         ssh,
-                        capture: false
+                        ..Streams::default()
                     },
                     true,
                     true,
@@ -1322,7 +1456,7 @@ mod tests {
                 Streams {
                     build,
                     ssh,
-                    capture: false,
+                    ..Streams::default()
                 },
                 signed,
                 cargo,
@@ -1372,7 +1506,7 @@ mod tests {
                 Streams {
                     build: true,
                     ssh,
-                    capture: false,
+                    ..Streams::default()
                 },
                 signed,
                 false,

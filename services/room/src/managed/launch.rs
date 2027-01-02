@@ -223,6 +223,10 @@ impl Broker {
                     projects: Some(&mut projects),
                     build: live.build.as_ref(),
                     ssh: live.ssh.as_ref(),
+                    capture_daemon: live
+                        .capture
+                        .as_ref()
+                        .and_then(|endpoint| endpoint.daemon.as_ref()),
                     capture: live
                         .capture
                         .as_ref()

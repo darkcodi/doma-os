@@ -52,7 +52,7 @@ pub struct Display {
     desktop: Node,
 }
 
-fn installed(handle: &OwnedFd, program: &str, owner: u32) -> io::Result<i32> {
+pub(super) fn installed(handle: &OwnedFd, program: &str, owner: u32) -> io::Result<i32> {
     let pid = number(handle.as_fd())?;
     let status = std::fs::read_to_string(format!("/proc/{pid}/status"))?;
     if !status
