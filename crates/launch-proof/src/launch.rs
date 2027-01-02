@@ -101,6 +101,35 @@ pub struct Tool {
 }
 
 impl Tool {
+    /// The guest installs the Cargo launcher and its independent host digest
+    /// before starting any app. Neither path can come from the caller.
+    #[cfg(feature = "build-proof")]
+    pub const GUEST_CARGO: &str = "/opt/proof/bin/cargo";
+
+    #[cfg(feature = "build-proof")]
+    pub fn guest_cargo() -> io::Result<Self> {
+        let path = Path::new(Self::GUEST_CARGO);
+        let sum = Path::new("/opt/proof/cargo.sha256");
+        let info = protected(sum)?;
+        if !info.is_file() || info.len() != 64 || info.mode() & 0o222 != 0 {
+            return Err(refused());
+        }
+        let file = image(path)?;
+        if file.metadata()?.mode() & 0o222 != 0 {
+            return Err(refused());
+        }
+        verify(&file, &std::fs::read_to_string(sum)?)?;
+        Ok(Self {
+            path: path.into(),
+            file,
+        })
+    }
+
+    #[cfg(feature = "build-proof")]
+    pub fn is_guest_cargo(&self) -> bool {
+        self.path == Path::new(Self::GUEST_CARGO)
+    }
+
     pub fn installed(path: &Path) -> io::Result<Self> {
         if !path.starts_with("/nix/store")
             || path.canonicalize()? != path
@@ -165,7 +194,17 @@ pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, 
     }
 }
 
+#[cfg(test)]
 fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCalls> {
+    child_calls(wayland, build, signed, false)
+}
+
+fn child_calls(
+    wayland: Option<i32>,
+    build: bool,
+    signed: bool,
+    cargo: bool,
+) -> io::Result<ChildCalls> {
     // No cross-process access, namespace changes, group changes, io_uring
     // or connections to desktop services.
     let mut calls = [
@@ -228,6 +267,25 @@ fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCal
             ));
         }
     }
+    if cargo {
+        if !build || signed {
+            return Err(refused());
+        }
+        // Only with the verified Cargo tool and its listener. The kernel still
+        // checks every open, both names of a rename and every attribute change.
+        calls.extend([
+            Any(libc::SYS_openat2),
+            Any(libc::SYS_mkdirat),
+            Any(libc::SYS_flock),
+            Any(libc::SYS_fchmod),
+        ]);
+        #[cfg(target_arch = "x86_64")]
+        calls.extend([
+            Any(libc::SYS_mkdir),
+            Any(libc::SYS_rename),
+            Any(libc::SYS_unlink),
+        ]);
+    }
     if signed {
         calls.push(FirstThree(
             libc::SYS_socketpair,
@@ -274,6 +332,8 @@ pub struct Channels<'a> {
     pub projects: Option<&'a mut doma_protected::projects::Projects>,
     #[cfg(feature = "build-proof")]
     pub build: Option<&'a std::os::unix::net::UnixListener>,
+    #[cfg(feature = "build-proof")]
+    pub cargo: Option<&'a Tool>,
     #[cfg(feature = "build-proof")]
     pub package: Option<&'a File>,
 }
@@ -377,7 +437,11 @@ pub fn start(
     env.extend(build.iter().map(|item| item.as_ptr()));
     env.extend(image.runtime.iter().map(|r| r.setting.as_ptr()));
     env.push(std::ptr::null());
-    let calls = calls(wayland, build.is_some(), signed)?;
+    #[cfg(feature = "build-proof")]
+    let cargo = channels.cargo.is_some_and(Tool::is_guest_cargo);
+    #[cfg(not(feature = "build-proof"))]
+    let cargo = false;
+    let calls = child_calls(wayland, build.is_some(), signed, cargo)?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
@@ -572,6 +636,39 @@ mod tests {
         );
         let unnamed = SocketAddr::from_abstract_name([])?;
         assert!(build_setting(&UnixListener::bind_addr(&unnamed)?).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn cargo_file_calls_require_both_the_verified_tool_and_its_listener() -> io::Result<()> {
+        use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+        assert!(child_calls(None, false, false, true).is_err());
+        assert!(child_calls(None, true, true, true).is_err());
+        for (build, signed, cargo) in [
+            (false, false, false),
+            (true, false, false),
+            (true, true, false),
+            (true, false, true),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("new");
+            let prepared = child_calls(None, build, signed, cargo)?;
+            std::thread::spawn(move || {
+                assert!(prepared.install());
+                assert_eq!(std::fs::create_dir(&path).is_ok(), cargo);
+                let opened = openat2(
+                    CWD,
+                    path.parent().unwrap(),
+                    OFlags::DIRECTORY | OFlags::RDONLY,
+                    Mode::empty(),
+                    ResolveFlags::NO_SYMLINKS,
+                );
+                assert_eq!(opened.is_ok(), cargo);
+                assert!(std::os::unix::fs::symlink("elsewhere", path.join("link")).is_err());
+            })
+            .join()
+            .unwrap();
+        }
         Ok(())
     }
 

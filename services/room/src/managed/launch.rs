@@ -128,8 +128,8 @@ impl Broker {
             let request = tool.request();
             if live.gate.may(request.clone()).await == Verdict::Yes {
                 match live.gate.peek(&request) {
-                    Verdict::Yes => allowed.push((tool.file(), false)),
-                    Verdict::Ask => allowed.push((tool.file(), true)),
+                    Verdict::Yes => allowed.push((tool, false)),
+                    Verdict::Ask => allowed.push((tool, true)),
                     _ => {}
                 }
             }
@@ -147,8 +147,8 @@ impl Broker {
             let mut projects = self.projects.lock().unwrap();
             projects.runtime()?;
             projects.executable(program, false)?;
-            for (file, once) in allowed {
-                projects.executable(file, once)?;
+            for &(tool, once) in &allowed {
+                projects.executable(tool.file(), once)?;
             }
             if let Some(profile) = &xdg {
                 projects.profile(
@@ -173,6 +173,9 @@ impl Broker {
                     display: live.display.as_ref(),
                     projects: Some(&mut projects),
                     build: live.build.as_ref(),
+                    cargo: allowed
+                        .iter()
+                        .find_map(|&(tool, _)| tool.is_guest_cargo().then_some(tool)),
                     package: resources,
                 },
             )?
