@@ -8,7 +8,7 @@ use std::{
     os::fd::{BorrowedFd, OwnedFd},
 };
 
-pub(super) struct Detached(OwnedFd);
+pub(super) struct Detached(pub(super) OwnedFd);
 
 impl Detached {
     pub(super) fn new(file: BorrowedFd<'_>) -> io::Result<Self> {

@@ -24,6 +24,33 @@ const PATHS: [(&str, &str); 4] = [
     ("XDG_STATE_HOME", ".local/state"),
 ];
 
+pub(super) const RUNTIME: &std::ffi::CStr = c"/run/doma-launch/runtime";
+
+/// Only an empty root-owned mount point is shared. All ancestors are
+/// protected before creating it and no app can rename or fill it.
+#[cfg(feature = "build-proof")]
+pub(super) fn prepare_runtime() -> io::Result<()> {
+    use std::{fs, os::unix::fs::DirBuilderExt};
+
+    let parent = Path::new(crate::RECORDS);
+    if !crate::protected(parent)?.is_dir() {
+        return Err(refused());
+    }
+    let target = parent.join("runtime");
+    if target.as_os_str().as_encoded_bytes() != RUNTIME.to_bytes() {
+        return Err(refused());
+    }
+    match fs::DirBuilder::new().mode(0o700).create(&target) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    if !crate::protected(&target)?.is_dir() || fs::read_dir(target)?.next().is_some() {
+        return Err(refused());
+    }
+    Ok(())
+}
+
 impl Xdg<'_> {
     /// Recheck all five names against the descriptors selected as the owner.
     /// Never grant a replacement reached by a second lookup.

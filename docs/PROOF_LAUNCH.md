@@ -689,6 +689,16 @@ also create a [nonblocking wakeup pipe](PROOF_FILES.md#descriptors-from-wayland)
 These changes leave the separate rules for signed packages, build and
 SSH clients, capture and sign-in callbacks intact.
 
+For a verified XDG launch with just the display, the [launcher](../crates/launch-proof/src/launch/xdg.rs)
+sets `XDG_RUNTIME_DIR` to `/run/doma-launch/runtime`. Outside the launch
+this is an empty folder owned by root. The [file rules](../crates/protected/src/projects/media/runtime.rs)
+pin the root of a fresh tmpfs for this group before the child starts.
+Only the child's private mount namespace gets that filesystem. Its
+root belongs to the app's user and primary group, with mode `0700`,
+`nodev`, `nosuid` and `noexec`. Children share it for this launch.
+The next launch starts empty. The owner's bus and other session sockets
+stay outside it.
+
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof --lib -- --exact \
   launch::tests::display_threads_inherit_the_filter_and_keep_only_the_bare_fork \

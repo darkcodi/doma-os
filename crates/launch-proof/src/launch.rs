@@ -719,7 +719,7 @@ pub fn start(
         return Err(refused());
     }
     #[cfg(feature = "build-proof")]
-    let (build, ssh, capture, native, pixels) = {
+    let (build, ssh, capture, native, runtime_dir) = {
         if signed != channels.package.is_some() {
             return Err(refused());
         }
@@ -736,6 +736,7 @@ pub fn start(
             .map(|fd| service_setting(Service::Capture, fd))
             .transpose()?;
         let mut native = None;
+        let mut runtime_dir = None;
         let pixels = profile.is_some()
             && setup.is_some()
             && !signed
@@ -777,8 +778,13 @@ pub fn start(
                     channels.package,
                 )?;
                 if pixels {
-                    projects
-                        .display_buffers(group.identity().group, wayland.ok_or_else(refused)?)?;
+                    xdg::prepare_runtime()?;
+                    runtime_dir = Some(mounts::Detached(projects.display_runtime(
+                        group.identity().group,
+                        wayland.ok_or_else(refused)?,
+                        uid,
+                        gid,
+                    )?));
                 }
                 if let Some(daemon) = channels.capture_daemon {
                     let pid = display::installed(daemon, "pipewire", uid)?;
@@ -797,19 +803,19 @@ pub fn start(
                 projects.guest_ssh_files()?;
             }
         }
-        (build, ssh, capture, native, pixels)
+        (build, ssh, capture, native, runtime_dir)
     };
     #[cfg(not(feature = "build-proof"))]
-    let (build, ssh, capture, native, pixels): (
+    let (build, ssh, capture, native, runtime_dir): (
         Option<CString>,
         Option<CString>,
         Option<CString>,
         Option<OwnedFd>,
-        bool,
+        Option<mounts::Detached>,
     ) = if signed {
         return Err(refused());
     } else {
-        (None, None, None, None, false)
+        (None, None, None, None, None)
     };
     let arguments = std::iter::once(image.path.as_os_str())
         .chain(args.iter().map(|s| s.as_os_str()))
@@ -838,6 +844,9 @@ pub fn start(
     if let Some(socket) = &socket {
         env.extend([socket.as_ptr(), c"XDG_SESSION_TYPE=wayland".as_ptr()]);
     }
+    if runtime_dir.is_some() {
+        env.push(c"XDG_RUNTIME_DIR=/run/doma-launch/runtime".as_ptr());
+    }
     env.extend(settings.iter().map(|item| item.as_ptr()));
     env.extend(build.iter().map(|item| item.as_ptr()));
     env.extend(ssh.iter().map(|item| item.as_ptr()));
@@ -856,7 +865,7 @@ pub fn start(
         ssh: ssh.is_some(),
         capture: capture.is_some(),
         native: native_number,
-        pixels,
+        pixels: runtime_dir.is_some(),
     };
     #[cfg(feature = "build-proof")]
     let slot = match channels.callback {
@@ -915,9 +924,11 @@ pub fn start(
                 // Let unshare translate the pinned working directory into
                 // the private mount tree along with the root.
                 || libc::fchdir(directory.as_raw_fd()) != 0
-                || (machine.is_some() || libraries.is_some()) && !mounts::private_mounts()
+                || (machine.is_some() || libraries.is_some() || runtime_dir.is_some())
+                    && !mounts::private_mounts()
                 || libraries.as_ref().is_some_and(|tree| !tree.attach(c"/lib64"))
                 || machine.as_ref().is_some_and(|id| !xdg::bind_machine(id))
+                || runtime_dir.as_ref().is_some_and(|tree| !tree.attach(xdg::RUNTIME))
                 || libc::syscall(libc::SYS_setgroups, 0, std::ptr::null::<u32>()) != 0
                 || libc::syscall(libc::SYS_setresgid, gid, gid, gid) != 0
                 || libc::syscall(libc::SYS_setresuid, uid, uid, uid) != 0

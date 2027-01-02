@@ -6,11 +6,19 @@ use rustix::{
     fs::{MemfdFlags, memfd_create},
     net::{AddressFamily, SocketFlags, SocketType, socket_with},
 };
+mod runtime;
 
 impl Projects {
     /// Only for an XDG launch with the verified display as its sole service.
-    /// The trusted launcher has already pinned the client's socket cookie.
-    pub fn display_buffers(&self, group: u64, client: BorrowedFd<'_>) -> io::Result<()> {
+    /// Grant only the new, detached runtime directory created here. The
+    /// launcher receives the exact mount whose root we pinned for BPF.
+    pub fn display_runtime(
+        &mut self,
+        group: u64,
+        client: BorrowedFd<'_>,
+        uid: u32,
+        gid: u32,
+    ) -> io::Result<OwnedFd> {
         if group != self.group
             || self.maps.groups.get::<_, 1>(&group)? == [0]
             || self.maps.channels.get::<_, 5>(&group)? != [0, stream(client, false)?, 0, 0, 0]
@@ -19,7 +27,10 @@ impl Projects {
         }
         let mem = memfd_create("reference", MemfdFlags::CLOEXEC)?;
         let shmem = self.maps.object(mem.as_fd())?[1];
-        self.maps.pixels.put(&group, &[shmem])
+        let folder = runtime::fresh(uid, gid)?;
+        self.grant(folder.try_clone()?, (READ | CHANGE) as u64)?;
+        self.maps.pixels.put(&group, &[shmem])?;
+        Ok(folder)
     }
 
     /// The launcher supplies the PID from a live, supervised pidfd and
