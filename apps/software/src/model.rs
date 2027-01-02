@@ -7,7 +7,7 @@ pub use crate::work::Going;
 use crate::work::{News, Work, over};
 use doma_bus::types::PendingState;
 use doma_downloads::Download;
-use doma_profile::{Change, Computers, needs_system};
+use doma_profile::{Change, Computers, FileApp, needs_system};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -398,7 +398,9 @@ impl Model {
         let software = &state.setup.software;
         let nixpkgs = software.apps.iter().cloned();
         let flathub = software.flathub.keys().map(|id| format!("{FLATHUB}{id}"));
+        let named = software.files.keys().map(|app| format!("{DOWNLOAD}{app}"));
         let files = state.downloads.iter().map(|download| download.id.clone());
+        let files = named.chain(files);
         for name in nixpkgs.chain(flathub).chain(files) {
             let app = self.app(&name);
             let text = format!("{} {} {name}", app.title, app.summary).to_lowercase();
@@ -432,6 +434,12 @@ impl Model {
         all.find(|download| download.id == id)
     }
 
+    /// How the profile has an app from a file, if it has it.
+    fn named(&self, id: &str) -> Option<&FileApp> {
+        let app = id.strip_prefix(DOWNLOAD)?;
+        self.work.state()?.setup.software.files.get(app)
+    }
+
     fn app(&self, name: &str) -> App {
         if let Some(download) = self.download(name) {
             return App {
@@ -446,6 +454,14 @@ impl Model {
                 icon_file: download.icon.clone(),
                 has_window: Some(true),
                 ..App::default()
+            };
+        }
+        if let Some(named) = self.named(name) {
+            return App {
+                title: named.title.clone(),
+                summary: "An app from a file, as your profile has it".into(),
+                version: named.version.clone(),
+                ..App::unknown(name)
             };
         }
         let shelf = self.shelf.as_ref();
@@ -675,12 +691,16 @@ impl Model {
         let Some(state) = self.work.state() else {
             return Standing::Absent;
         };
+        let pending = self.work.pending(&key(app));
         let here = match app.strip_prefix(FLATHUB) {
             Some(id) => state.setup.software.flathub.contains_key(id),
-            None if app.starts_with(DOWNLOAD) => self.download(app).is_some(),
+            None if app.starts_with(DOWNLOAD) => match pending {
+                Some(_) => self.named(app).is_some(),
+                None => self.download(app).is_some(),
+            },
             None => state.setup.software.apps.iter().any(|name| name == app),
         };
-        match self.work.pending(&key(app)) {
+        match pending {
             Some(pending) => Standing::Going {
                 removing: !here,
                 state: self.work.state_of(pending),
@@ -911,7 +931,8 @@ impl Model {
                 .work
                 .begin(&key(&app), &text, Ask::InstallFromDebian(app), false);
         }
-        if app.starts_with(DOWNLOAD) {
+        if self.download(&app).is_some() {
+            // The service takes it out of the profile, too.
             let ask = Ask::RemoveDownload(app.clone());
             return self.work.begin(&key(&app), "Taking it away", ask, false);
         }
@@ -968,10 +989,30 @@ impl Model {
         let key = key(&app);
         let opposite = match (removing, app.strip_prefix(FLATHUB)) {
             (true, Some(id)) => Ask::InstallFromFlathub(id.into()),
+            (true, None) if app.starts_with(DOWNLOAD) => match self.back_in(&app) {
+                Some(change) => Ask::Apply(vec![change]),
+                None => return,
+            },
             (true, None) => Ask::Apply(vec![Change::AddApp { app, computers }]),
             (false, _) => Ask::Apply(vec![taken_out(&app)]),
         };
         self.work.undo(&key, opposite);
+    }
+
+    /// Names an app from a file in the profile again, as it is here.
+    fn back_in(&self, app: &str) -> Option<Change> {
+        let download = self.download(app)?;
+        let named = FileApp {
+            title: download.title.clone(),
+            version: Some(download.version.clone()).filter(|version| !version.is_empty()),
+            address: download.address.clone()?,
+            sha256: download.sha256.clone(),
+        };
+        Some(Change::Set {
+            key: key(app),
+            value: serde_json::to_value(named).ok()?,
+            computers: Computers::All,
+        })
     }
 }
 
@@ -982,7 +1023,7 @@ const NEEDS_SYSTEM: &str =
 /// The change that takes an app out of the profile.
 fn taken_out(app: &str) -> Change {
     let computers = Computers::All;
-    match app.starts_with(FLATHUB) {
+    match app.starts_with(FLATHUB) || app.starts_with(DOWNLOAD) {
         true => Change::Unset {
             key: key(app),
             computers,
@@ -996,11 +1037,14 @@ fn taken_out(app: &str) -> Change {
 
 /// The key of an app in the list of differences.
 fn key(app: &str) -> String {
-    match (app.strip_prefix(FLATHUB), app.starts_with(DOWNLOAD)) {
-        (Some(id), _) => format!("software.flathub.{id}"),
+    if let Some(id) = app.strip_prefix(FLATHUB) {
+        return format!("software.flathub.{id}");
+    }
+    match app.strip_prefix(DOWNLOAD) {
         // It is in no profile.
-        (_, true) => app.into(),
-        _ => format!("software.apps.{app}"),
+        Some(_) if app.starts_with(DEBIAN) => app.into(),
+        Some(id) => format!("software.files.{id}"),
+        None => format!("software.apps.{app}"),
     }
 }
 

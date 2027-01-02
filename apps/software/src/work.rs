@@ -645,7 +645,8 @@ impl Work {
     fn is_wanted(&self, app: &str) -> bool {
         let mut apps = self.state.iter().flat_map(|state| {
             let software = &state.setup.software;
-            software.apps.iter().chain(software.flathub.keys())
+            let all = software.apps.iter().chain(software.flathub.keys());
+            all.chain(software.files.keys())
         });
         apps.any(|name| name == app)
     }

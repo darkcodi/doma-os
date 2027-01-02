@@ -1264,3 +1264,56 @@ fn a_debian_app_can_be_installed_updated_and_removed_after_the_source_is_gone() 
     assert!(world.doma.asked.contains(&Ask::RemoveDownload(ID.into())));
     assert!(world.doma.downloads.is_empty());
 }
+
+#[test]
+fn an_app_from_a_file_in_the_profile_comes_and_goes_with_it() {
+    const KEY: &str = "converter.0123456789abcdef0123456789abcdef";
+    let mut world = with_other_sources();
+    let named = doma_profile::FileApp {
+        title: "Free Converter".into(),
+        version: Some("2.1".into()),
+        address: "https://example.org/a.AppImage".into(),
+        sha256: "0".repeat(64),
+    };
+    let there = std::mem::take(&mut world.doma.downloads);
+    world.doma.setup.software.files.insert(KEY.into(), named);
+    let waits = |text: &str| doma_bus::types::Pending {
+        difference: doma_profile::Difference {
+            key: format!("software.files.{KEY}"),
+            text: text.into(),
+            activation: doma_profile::Activation::Live,
+            sensitive: false,
+            computers: Vec::new(),
+        },
+        state: PendingState::Building,
+        snapshot: None,
+        error: None,
+        log: None,
+    };
+    world.doma.status.pending = vec![waits("Free Converter installed from a file")];
+    let mut app = World::new(world.doma);
+    app.app.show_only_installed(true);
+    app.settle();
+    app.app.find("free converter");
+    app.settle();
+    assert_eq!(app.app.count(), 1);
+    let row = app.app.row(0).unwrap();
+    assert_eq!(
+        (&*row.title, &*row.label),
+        ("Free Converter", "Downloading")
+    );
+    let detail = app.app.detail().unwrap();
+    assert!(detail.remove.is_some() && detail.open.is_none());
+
+    // Gone from the profile, and still on the disk.
+    let mut doma = app.doma;
+    doma.setup.software.files.clear();
+    doma.downloads = there;
+    doma.status.pending = vec![waits("Free Converter removed")];
+    let mut app = World::new(doma);
+    app.app.show_only_installed(true);
+    app.app.find("free converter");
+    app.settle();
+    assert_eq!(app.app.row(0).unwrap().label, "Being removed");
+    assert!(app.app.detail().unwrap().remove.is_none());
+}
