@@ -264,6 +264,22 @@ impl Broker {
         Ok(probe)
     }
 
+    #[cfg(feature = "nested-proof")]
+    pub fn zygote_maps<'a>(
+        &self,
+        member: std::os::fd::BorrowedFd<'a>,
+        token: doma_protected::projects::Zygote<'_>,
+    ) -> Result<doma_protected::projects::MapProbe<'a>> {
+        ensure!(doma_launch_proof::registered(member)?.as_ref() == Some(self.group.identity()));
+        let maps = self
+            .projects
+            .lock()
+            .unwrap()
+            .zygote_maps(member, self.group.owner(), token)?;
+        ensure!(doma_launch_proof::registered(member)?.as_ref() == Some(self.group.identity()));
+        Ok(maps)
+    }
+
     async fn picks(&self, live: &Live) -> Result<()> {
         loop {
             let (stream, _) = self.picker.accept().await?;

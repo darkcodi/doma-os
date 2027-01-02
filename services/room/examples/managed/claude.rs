@@ -74,6 +74,13 @@ pub async fn prove() -> Result<()> {
             .context("Start the verified XDG app on the private display")?;
         // SAFETY: AsyncFd owns this pidfd until the child is reaped.
         let exit = child.insert(unsafe { AsyncFd::register(exit)? });
+        #[cfg(feature = "nested-proof")]
+        namespace::initial(
+            startup.listener()?.try_clone()?,
+            exit.get_ref(),
+            broker.group().identity(),
+        )
+        .await?;
         tokio::select! {
             _ = exit.readable() => anyhow::bail!("The signed app exited before opening its bundled codec."),
             ready = watch.readable() => ready?.retain_ready(),
@@ -123,7 +130,7 @@ pub async fn prove() -> Result<()> {
         #[cfg(feature = "nested-proof")]
         let exited = tokio::select! {
             result = timeout(Duration::from_secs(3), exit.readable()) => result,
-            result = namespace::serve(&broker, startup.listener()?.try_clone()?, pid) => {
+            result = namespace::serve(&broker, startup.listener()?.try_clone()?, pid, exit.get_ref()) => {
                 result?;
                 anyhow::bail!("The namespace broker ended before its launch.");
             }

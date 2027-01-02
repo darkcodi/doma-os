@@ -1,6 +1,7 @@
 //! A notification is a rendezvous, never a trusted pathname. The BPF
 //! file hooks decide the actual open independently at every step.
 use super::*;
+use doma_protected::projects::{ZYGOTE_FLAGS, Zygote};
 use doma_room::programs::listener::{Held, Listener};
 use rustix::process::Pid;
 use std::sync::Arc;
@@ -37,7 +38,49 @@ fn answer(listener: &Listener, req: Held, allow: bool) {
     listener.answer(req.id, (!allow).then_some(libc::EPERM));
 }
 
-pub(super) async fn serve(broker: &Broker, fd: OwnedFd, parent: i32) -> Result<()> {
+fn exiting(req: Held) -> bool {
+    matches!(
+        req.syscall as libc::c_long,
+        libc::SYS_exit | libc::SYS_exit_group
+    )
+}
+
+fn exec(req: Held) -> bool {
+    matches!(
+        req.syscall as libc::c_long,
+        libc::SYS_execve | libc::SYS_execveat
+    )
+}
+
+fn ordinary(req: Held) -> bool {
+    exiting(req) || exec(req) || req.syscall == libc::SYS_openat as u32
+}
+
+// The original descriptor-based exec must run before the loader can
+// reach fanotify. Every later exec passes the same independent file hook.
+pub(super) async fn initial(fd: OwnedFd, parent: &OwnedFd, who: &Identity) -> Result<()> {
+    let listener = Arc::new(Listener::new(fd));
+    let wait = listener.clone();
+    let req = tokio::task::spawn_blocking(move || wait.next())
+        .await??
+        .context("Lost initial exec")?;
+    let pin = fs::read_to_string(format!("/proc/self/fdinfo/{}", parent.as_raw_fd()))?;
+    ensure!(req.syscall == libc::SYS_execveat as u32 && req.args[4] == libc::AT_EMPTY_PATH as u64);
+    ensure!(pin.lines().any(|line| {
+        line.strip_prefix("Pid:")
+            .is_some_and(|n| n.trim() == req.pid.to_string())
+    }));
+    ensure!(registered(parent.as_fd())?.as_ref() == Some(who) && listener.waits(req.id));
+    answer(&listener, req, true);
+    Ok(())
+}
+
+pub(super) async fn serve(
+    broker: &Broker,
+    fd: OwnedFd,
+    parent: i32,
+    original: &OwnedFd,
+) -> Result<()> {
     let listener = Arc::new(Listener::new(fd));
     let wait = listener.clone();
     let (send, mut queue) = channel(1);
@@ -69,7 +112,7 @@ pub(super) async fn serve(broker: &Broker, fd: OwnedFd, parent: i32) -> Result<(
             break (child, req);
         }
         // Continues only the ordinary open path without adding a file grant.
-        answer(&listener, req, open);
+        answer(&listener, req, ordinary(req));
     };
     // SAFETY: the pidfd stays owned by AsyncFd until deregistration.
     let child = unsafe { AsyncFd::register(child)? };
@@ -80,13 +123,25 @@ pub(super) async fn serve(broker: &Broker, fd: OwnedFd, parent: i32) -> Result<(
     answer(&listener, initial, true);
     let mut dropping = false;
     let mut armed = false;
+    let mut token = None;
     loop {
         let req = tokio::select! {
             biased;
             _ = child.readable() => break,
             req = next(&mut queue) => req?,
         };
-        if req.syscall == libc::SYS_openat as u32 {
+        if req.pid == pid && armed && exiting(req) && req.args[0] == 0 {
+            ensure!(
+                registered(child.get_ref().as_fd())?.as_ref() == Some(broker.group().identity())
+            );
+            ensure!(registered(original.as_fd())?.as_ref() == Some(broker.group().identity()));
+            token = Some(probe.completed(original.as_fd())?);
+            ensure!(listener.waits(req.id));
+            println!("The verified probe entered its second user namespace.");
+            answer(&listener, req, true);
+            continue;
+        }
+        if ordinary(req) {
             answer(&listener, req, true);
             continue;
         }
@@ -119,8 +174,90 @@ pub(super) async fn serve(broker: &Broker, fd: OwnedFd, parent: i32) -> Result<(
         }
     }
     drop(probe);
+    if let Some(mut token) = token {
+        loop {
+            let req = next(&mut queue).await?;
+            if req.syscall == libc::SYS_clone as u32
+                && req.pid == parent as u32
+                && req.args[0] == ZYGOTE_FLAGS as u64
+            {
+                ensure!(registered(original.as_fd())?.as_ref() == Some(broker.group().identity()));
+                ensure!(listener.waits(req.id));
+                token.arm(req.pid)?;
+                ensure!(listener.waits(req.id));
+                answer(&listener, req, true);
+                break;
+            }
+            answer(&listener, req, ordinary(req));
+        }
+        renderer(broker, &listener, &mut queue, parent, token).await?;
+    }
     loop {
         let req = next(&mut queue).await?;
-        answer(&listener, req, req.syscall == libc::SYS_openat as u32);
+        answer(&listener, req, ordinary(req));
+    }
+}
+
+async fn renderer(
+    broker: &Broker,
+    listener: &Listener,
+    queue: &mut Receiver<io::Result<Option<Held>>>,
+    parent: i32,
+    token: Zygote<'_>,
+) -> Result<()> {
+    let (child, initial) = loop {
+        let req = next(queue).await?;
+        if ordinary(req)
+            && listener
+                .inspect(req.id, || helper(&req, parent))
+                .transpose()?
+                .unwrap_or(false)
+        {
+            let task = Pid::from_raw(req.pid as i32).context("Invalid zygote PID")?;
+            let child = pidfd_open(task, PidfdFlags::empty())?;
+            ensure!(listener.waits(req.id));
+            if exec(req) || exiting(req) {
+                // The isolated task cannot enter another image before it
+                // has installed its own maps. An exit needs no map access.
+                answer(listener, req, exiting(req));
+                return Ok(());
+            }
+            break (child, req);
+        }
+        answer(listener, req, ordinary(req));
+    };
+    // SAFETY: AsyncFd owns the pidfd until the map rules have been removed.
+    let pin = unsafe { AsyncFd::register(child)? };
+    let maps = broker.zygote_maps(pin.get_ref().as_fd(), token)?;
+    ensure!(listener.waits(initial.id));
+    println!(
+        "The isolated child is PID 1 with separate user and network namespaces and the original outer credentials and group."
+    );
+    answer(listener, initial, true);
+    loop {
+        let req = tokio::select! {
+            biased;
+            _ = pin.readable() => return Ok(()),
+            req = next(queue) => req?,
+        };
+        if req.pid == initial.pid && (exec(req) || exiting(req)) {
+            if exec(req) {
+                ensure!(listener.waits(req.id));
+                ensure!(
+                    registered(pin.get_ref().as_fd())?.as_ref() == Some(broker.group().identity())
+                );
+                maps.before_exec()
+                    .context("End the isolated child's map access before exec")?;
+                ensure!(listener.waits(req.id));
+                println!(
+                    "The isolated child set both exact ID maps and lost map access before exec."
+                );
+            } else {
+                drop(maps);
+            }
+            answer(listener, req, true);
+            return Ok(());
+        }
+        answer(listener, req, ordinary(req));
     }
 }

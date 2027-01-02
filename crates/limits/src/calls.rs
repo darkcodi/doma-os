@@ -158,7 +158,11 @@ impl ChildCalls {
         rules.push(Call::Any(libc::SYS_capget));
         Self::thread_rules(
             &rules,
-            &[libc::CLONE_NEWUSER | libc::SIGCHLD, Self::GLIBC_FORK],
+            &[
+                libc::CLONE_NEWUSER | libc::SIGCHLD,
+                libc::CLONE_NEWUSER | libc::CLONE_NEWPID | libc::CLONE_NEWNET | libc::SIGCHLD,
+                Self::GLIBC_FORK,
+            ],
             true,
         )
     }
