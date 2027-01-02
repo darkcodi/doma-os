@@ -25,6 +25,7 @@ were built beforehand.
 | Combined check with the original fixed worker | Passed | 4.424 s |
 | Combined check with a verified executable and installed tool | Passed | 5.927 s |
 | Combined check with the private display, fresh home and existing XDG profile | Passed | 8.274 s |
+| Combined check with the profile lock and **Ctrl+V** expiry at `87e414ba6` | Passed | 36.148 s |
 
 ### 1. [Identify the caller before it runs](PROOF_IDENTITY.md)
 
@@ -86,12 +87,17 @@ The first launch gets a fresh home. The second keeps the contents of a
 [made-up private XDG profile](PROOF_WORKFLOWS.md#a-checked-xdg-launch)
 while using the real test home. The worker sees its private machine ID
 at `/etc/machine-id`. The launcher still sees the original ID. The worker
-cannot read or change the other private files.
+cannot read or change the other private files. On first use and on
+reopening the profile, the [profile lock](PROOF_WORKFLOWS.md#one-writer-during-a-change-of-home)
+still prevented the driver from taking a shared lock after the worker
+exited. The driver could take it when the broker finished.
 
 Both launches used the installed Doma compositor on their own headless
-display. The worker read the sealed keymap. A paste returned no bytes
-until the permission service changed **Clipboard** to **Yes**. The worker
-then pasted the same offer and copied text back to an ordinary client.
+display. Each worker read the sealed keymap and initially got no bytes
+from either selection. With **Clipboard** still set to **No**, the
+[fresh-home worker](PROOF_DESKTOP.md#direct-wayland) read both selections
+after **Ctrl+V** and got no bytes again after two seconds. Both workers
+pasted the original offers under **Yes** and copied text back.
 
 The launcher stood in for the picker and called the permission service
 directly. The worker could edit the project only after selection. It saw
@@ -119,9 +125,11 @@ shared Home. Both original files stayed in place unchanged. The guest refused a
 substitute listener, a second connection and a callback after cancellation
 or expiry. Taking back network access from either app killed both groups.
 Named checks without a VM also covered conflicting marks and another
-launch of the same app. The [offline Firefox check](PROOF_WORKFLOWS.md#the-two-firefox-returns)
-passed separately. Firefox and Claude Desktop under these brokers and
-sign-in with a real account remain untested.
+launch of the same app. In a separate offline guest,
+[Firefox 162.0.2 on the managed network](PROOF_WORKFLOWS.md#firefox-on-the-managed-network)
+passed both returns in 12.257 seconds. Only the fixture caller used the
+managed file rules. Firefox under those rules, Claude Desktop and a real
+account remain untested.
 
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room/managed-proof --lib -- --exact \

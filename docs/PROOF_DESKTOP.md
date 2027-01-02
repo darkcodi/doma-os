@@ -99,18 +99,16 @@ read the sealed keymap, got no clipboard bytes under **No**, pasted
 the same offer under **Yes** and copied text back. The shared window
 helper now checks the primary selection as well.
 
-The [fresh-home case](../services/room/examples/managed/kernel.rs) now
-also checks **Ctrl+V** inside the group. Only the driver connects to the
-private screen as the guest user. It removes the socket name before
-starting the compositor or either client. With **Clipboard** still set
-to **No**, the focused worker must first get two empty pipes. One
-**Ctrl+V** lets it read both offers. The [compositor](../compositor/src/protocols/paste.rs)
+The [fresh-home case](../services/room/examples/managed/kernel.rs) passed
+**Ctrl+V** and its expiry inside the group at `87e414ba6`. Only the driver
+connected to the private screen as the guest user. It removed the socket
+name before starting the compositor or either client. With **Clipboard**
+set to **No**, the focused worker got two empty pipes. One **Ctrl+V** let
+it read both offers. The [compositor](../compositor/src/protocols/paste.rs)
 allows multiple reads for two seconds to accommodate different formats.
-The driver watches for the source to exit early through that deadline.
-The same worker must then get two empty pipes again. Only after that
-does the driver change the answer to **Yes** and require both original
-texts again. This extended guest check and a full graphical app still
-need a run.
+The source stayed connected. After those two seconds the same worker
+got two empty pipes again. Changing the answer to **Yes** let it read
+both original texts again. A full graphical app still needs a check.
 
 To run just the transfer, use the [returned test program](TESTING.md#remote-rust-builds).
 Set `test_program` to the executable reported for `doma_launch_proof`.
