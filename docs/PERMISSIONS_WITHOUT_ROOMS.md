@@ -176,9 +176,10 @@ exercise the installed session, a real browser or an owner's account.
 Bind clipboard, screen, microphone and camera checks to the verified app through the compositor, portals and PipeWire. Cover direct device access.
 
 The [verified PipeWire guest](PROOF_DESKTOP.md#capture-in-a-verified-guest)
-passed opposite source permissions, direct connection refusals and both
-revocations. Recording and video frames under the same restrictions
-still need a check.
+recorded a synthetic tone and received an RGB frame under the project
+file policy. Opposite source permissions, direct connection refusals and
+both revocations passed. This path runs without Wayland, build, SSH or
+sign-in channels. Combined launches and physical devices remain open.
 
 Test Firefox sign-in with both an app link and a temporary loopback callback to a verified port. Claude Desktop must sign in, see external edits, build the selected project through Cargo and the selected Doma Build server, and push through Doma Keys without receiving the private SSH key. Keep other projects, denied domains and the microphone blocked for its children too.
 

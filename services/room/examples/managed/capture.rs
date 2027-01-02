@@ -2,6 +2,7 @@
 mod client;
 #[path = "../../src/sound/tests/config.rs"]
 mod config;
+mod stream;
 
 use anyhow::{Context, Result, ensure};
 use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
@@ -92,13 +93,13 @@ use doma_permissions::{Change, Kind};
 use doma_room::managed::Broker;
 use doma_room_net::shared::Queue;
 use rustix::{
-    net::{RecvFlags, SendFlags, recv, send},
+    net::{SendFlags, send},
     process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid},
 };
 use std::{
     io,
     os::{
-        fd::AsFd,
+        fd::{AsFd, FromRawFd, OwnedFd},
         unix::{
             fs::{PermissionsExt, chown},
             net::UnixListener,
@@ -116,7 +117,7 @@ pub async fn prove() -> Result<()> {
             .with_context(|| format!("Checking {source}"))?;
     }
     println!(
-        "Verified workers saw only the allowed PipeWire source. Refused direct connections and both revocations passed."
+        "Verified workers captured a tone and an RGB frame, each seeing only its permitted source. Direct connections failed and both revocations stopped capture."
     );
     Ok(())
 }
@@ -132,6 +133,9 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
         chown(dir, Some(OWNER), Some(OWNER))?;
     }
     let mut children = servers(&runtime, Some(OWNER)).await?;
+    let pid = rustix::process::Pid::from_raw(children[0].id().context("PipeWire exited")? as i32)
+        .context("Invalid PipeWire pid")?;
+    let daemon = pidfd_open(pid, PidfdFlags::empty())?;
     let fixture = Fixture::new(root.path()).await?;
     let digest = std::env::var("DOMA_PROOF_SHA256")?;
     let app = format!("proof.{digest}");
@@ -150,12 +154,11 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
     let listener = UnixListener::bind(&path)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
     chown(&path, Some(OWNER), Some(OWNER))?;
-    let live = fixture.live(&who, start).await?.with_capture(
-        &group,
-        OWNER,
-        runtime.join("pipewire-0"),
-        listener,
-    )?;
+    let live = fixture
+        .live(&who, start)
+        .await?
+        .with_capture(&group, OWNER, runtime.join("pipewire-0"), listener)?
+        .with_native_capture(daemon)?;
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
     let broker = Broker::install(group, portal, home)?;
     let mut child = None;
@@ -167,7 +170,7 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
         let exit = child.insert(unsafe { AsyncFd::register(fd)? });
         tokio::select! {
             result = expect(&line,b'r') => result?,
-            _ = exit.readable() => anyhow::bail!("Worker exited before confirming its registry."),
+            _ = exit.readable() => anyhow::bail!("Worker exited before receiving data."),
         }
         ensure!(registered(exit.get_ref().as_fd())?.as_ref() == Some(&who));
         // Keep the status socket open while the service withdraws this grant.
@@ -201,6 +204,13 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
 pub fn worker(source: &str) -> Result<()> {
     let line = io::stdin();
     let run = || -> Result<()> {
+        let fd = std::env::var("DOMA_PIPEWIRE_FD")?.parse::<i32>()?;
+        // SAFETY: This is the first action in the single-threaded worker.
+        // Its launcher leaves only this extra descriptor open at exec.
+        // Check the number and that it is an open, inherited descriptor.
+        ensure!(fd >= 3 && unsafe { libc::fcntl(fd, libc::F_GETFD) } == 0);
+        // SAFETY: The inherited descriptor has no other owner in this worker.
+        let native = unsafe { OwnedFd::from_raw_fd(fd) };
         let remote =
             PathBuf::from(std::env::var_os("PIPEWIRE_REMOTE").context("No capture socket")?);
         let server = remote
@@ -214,12 +224,14 @@ pub fn worker(source: &str) -> Result<()> {
             direct.kind() == io::ErrorKind::PermissionDenied,
             "Direct access: {direct}"
         );
-        let socket = UnixStream::connect(remote).context("Connecting to the private listener")?;
+        let socket = UnixStream::connect(&remote).context("Connecting to the private listener")?;
         let nodes = client::nodes(&socket)?;
         ensure!(nodes == [source], "Unexpected synthetic sources: {nodes:?}");
-        ensure!(send(&line, b"r", SendFlags::NOSIGNAL)? == 1);
-        recv(&line, &mut [0; 1], RecvFlags::empty())?;
-        anyhow::bail!("Expected the worker to be killed on revocation.")
+        rustix::net::connect(&native, &rustix::net::SocketAddrUnix::new(&remote)?)?;
+        stream::check(native, source, || {
+            ensure!(send(&line, b"r", SendFlags::NOSIGNAL)? == 1);
+            Ok(())
+        })
     };
     let result = run();
     if let Err(error) = &result {
@@ -230,4 +242,24 @@ pub fn worker(source: &str) -> Result<()> {
         );
     }
     result
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "needs installed PipeWire and WirePlumber on a Doma host"]
+async fn native_microphone_and_camera_on_a_private_server() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut children = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        servers(root.path(), None),
+    )
+    .await??;
+    for source in ["tone", "bars"] {
+        let socket = UnixStream::connect(root.path().join("pipewire-0"))?;
+        stream::check(socket.into(), source, || Ok(()))?;
+    }
+    for server in children.iter_mut().rev() {
+        server.kill().await?;
+    }
+    Ok(())
 }

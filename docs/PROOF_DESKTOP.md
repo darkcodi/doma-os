@@ -166,10 +166,24 @@ listener at that path gives no access. The build, SSH and capture
 listeners must all be distinct. A capture listener on its own gives
 no tool permissions or access to the regular PipeWire server.
 
-The verified client can exchange native registry messages with this
-relay. It cannot import descriptors over it. A real stream would need
-separately verified shared buffers and event descriptors. The recording
-check below runs outside the project file policy.
+An ordinary capture listener permits registry messages only. For a
+native stream, the trusted launcher also supplies a live pidfd for its
+private PipeWire daemon. It checks the daemon's installed executable
+and owner, and gives the worker one unconnected client socket. The
+worker connects under the same listener and group checks as before.
+The native path runs alone. It cannot be combined with Wayland, build,
+SSH, a sign-in callback or a signed package in this proof.
+
+Only that descriptor number gets `sendmsg` and `recvmsg`. The kernel
+compares the socket cookie on receipt of control data and refuses
+outgoing control data. The [file checks](../crates/protected/src/projects/kernel/media.rs)
+use the credentials that opened each file and the actual kernel file
+type. The private daemon can supply eventfds and unlinked buffers on
+the kernel's shmem mount. Buffers must be sealed against changes of
+size and seals before receipt and mapping. They can be mapped shared
+for reading and writing, never for execution. There is no new permission
+to open files by name. The client can create local events and its own
+non-executable buffers for PipeWire.
 
 ## Private PipeWire check
 
@@ -201,7 +215,7 @@ after a one-time answer, revocation and service loss. Repeat from a child
 after the parent exits. Stop the project broker and verify no path comes
 back. Try picking a refused file and a read-only project.
 
-Live hardware, video frames, inherited capture sockets after peer exit
+Live hardware, inherited capture sockets after peer exit
 and abrupt broker process death remain untested. The existing room
 recording test also needs a build environment where Bubblewrap can
 change mount propagation.
@@ -212,18 +226,19 @@ The optional [capture case](../services/room/examples/managed/capture.rs)
 starts a private PipeWire server and WirePlumber as the guest user.
 The only devices are a tone, a test pattern and a synthetic speaker.
 
-**Passed on Linux 6.18.71 in 10.586 seconds**, including the Nix shell,
+**Passed on Linux 6.18.71 in 9.970 seconds**, including the Nix shell,
 boot and shutdown. The guest launched the same verified worker twice
 with fresh protected registrations and opposite microphone and camera
-answers. The first saw only the tone and the second only the test
-pattern. Both were refused direct access to the ordinary server.
-With each native connection still open, withdrawing its grant killed
-the worker.
+answers. The first saw only the tone and recorded non-silent audio.
+The second saw only the test pattern and received an RGB frame.
+Both were refused direct access to the ordinary server. With each
+stream open, withdrawing its grant killed the worker.
 
 The [registry reader](../services/room/examples/managed/capture/client.rs)
-waits for the reply to its own synchronization request. It neither
-imports descriptors nor starts a stream. This check cannot establish
-that recording, video frames or real devices work in the managed group.
+waits for the reply to its own synchronization request. A separate
+[native stream](../services/room/examples/managed/capture/stream.rs)
+checks the contents of the negotiated buffers. All data comes from
+the guest's synthetic sources. No physical device is involved.
 
 Build the [managed example and runner](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
 first. With permission for this single identity guest, run it alone.
