@@ -1,6 +1,6 @@
 //! The launcher can die without running Drop. Re-exec before admission so
 //! this process keeps neither the launcher's memory nor its other handles.
-use super::{GROUPS, RECORDS, protected};
+use super::{Events, GROUPS, RECORDS, protected};
 use crate::{number, refused};
 use rustix::{
     event::{PollFd, PollFlags, poll},
@@ -11,7 +11,7 @@ use rustix::{
 };
 use std::{
     fs::{self, File},
-    io::{self, Read, Seek},
+    io::{self, Read},
     net::Shutdown,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
@@ -197,15 +197,9 @@ fn finish(kill: BorrowedFd<'_>, record: BorrowedFd<'_>, launcher: Pid) -> io::Re
         return Err(refused());
     }
     let (folder, registration) = paths(kill, record, launcher)?;
-    let mut events = File::open(folder.join("cgroup.events"))?;
+    let events = Events::open(&folder)?;
     let deadline = Instant::now() + LIMIT;
-    loop {
-        let mut state = String::new();
-        events.rewind()?;
-        events.read_to_string(&mut state)?;
-        if state.lines().any(|line| line == "populated 0") {
-            break;
-        }
+    while !events.empty()? {
         wait(&events, PollFlags::PRI, deadline)?;
     }
     paths(kill, record, launcher)?;

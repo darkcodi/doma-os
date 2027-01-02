@@ -1,6 +1,8 @@
 //! Fresh, nondelegated cgroup and its root-owned registration. The launcher
 //! keeps this handle until the last descendant has ended.
+mod events;
 mod watch;
+pub use events::Events;
 pub use watch::watch_group;
 
 use super::{GROUPS, Identity, RECORDS, protected, registered};
