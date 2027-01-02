@@ -414,6 +414,23 @@ The check looked for private key material in Git's output, the questions
 and the log. It also tried another Unix listener, a separate project,
 the server's key file and two other devices. All were refused.
 
+The extended `--push` check also [waits for the worker to exit](../services/room/examples/managed/push.rs)
+after both pushes. The launcher finds the surviving child in the same
+protected group and holds its pidfd. Only then may the child read and
+change the selected note. Opening the other project's note for reading
+or writing must return a permission error, even though the same account
+can open it both ways outside the group. The child must receive a cached
+answer for the allowed site. A second name already in the guest's cache
+must get a refusal without reaching the resolver.
+
+That account can also see a synthetic microphone on the private PipeWire
+server. The child must get a permission error connecting directly and
+complete a registry query through the relay with no sources visible.
+This checks visibility and access to the socket. The [separate capture
+check](PROOF_DESKTOP.md#capture-in-a-verified-guest) tests recording.
+Withdrawing Internet access must kill the waiting child and leave the
+other project unchanged.
+
 Only this opt-in proof with the approved installed tools, display and pinned
 agent gets the extra file and process operations. Git needs private pipes,
 forks, a thread for progress and the kernel's null device. The file rules
@@ -426,8 +443,8 @@ untested together.
 
 Use the [same single guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
 and `build_env` as above. The runner, Cargo launcher and example must share
-one target folder. The host's installed system must include Git, SSH and
-`sshd`.
+one target folder. The host's installed system must include Git, SSH,
+`sshd`, PipeWire and WirePlumber.
 
 ```sh
 tests/queue.sh cargo build -p doma-small-vm -p doma-build-server --bin doma-small-vm --bin doma-cargo

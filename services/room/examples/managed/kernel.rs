@@ -202,11 +202,14 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     drop(pins);
     let (live, builds) = builds::start(root.path(), &group, live).await?;
     #[cfg(feature = "push-proof")]
-    let (live, agent) = if push {
+    let (live, agent, mut sources) = if push {
+        let (server, listener, sources) = capture::private(root.path()).await?;
+        // Only a registry connection. Git and SSH never need native stream buffers.
+        let live = live.with_capture(&group, OWNER, server, listener)?;
         let (live, agent) = push::Agent::start(root.path(), &group, live)?;
-        (live, Some(agent))
+        (live, Some(agent), Some(sources))
     } else {
-        (live, None)
+        (live, None, None)
     };
     let mut source = display::offer(&runtime, OWNER, input.is_some()).await?;
     // This process is also the fixture's trusted picker. Pin it before
@@ -351,7 +354,16 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
                 .await?;
         }
         builds.check_peer_and_stop().await?;
+        #[cfg(feature = "push-proof")]
+        if push {
+            ensure!(live.answers().borrow().0.level(Kind::Microphone) == Level::No);
+            push::adopt(root.path(), broker.group(), exit, &line).await?;
+        }
         expect(&line, b'y').await?;
+        if push {
+            ensure!(fs::read(home.join("work/note"))? == b"child");
+            ensure!(fs::read(home.join("other/note"))? == b"outside\n");
+        }
         // Cancelling the work must not close stdin and let the worker
         // exit on EOF before the broker kills the group.
         finished = Some(line);
@@ -360,12 +372,15 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     };
     // The offline resolver answers every name. Only the app's gate can
     // refuse one. Check which queries actually crossed that boundary.
-    let names = Rc::new(RefCell::new(Vec::new()));
-    let seen = names.clone();
-    let lookup = move |name: String| {
-        seen.borrow_mut().push(name);
-        async { Ok(vec![[203, 0, 113, 6].into()]) }
-    };
+    let resolver = Rc::new(RefCell::new(Resolver::default()));
+    if push {
+        // Prewarm the guest cache before the worker's first query.
+        let mut server = resolver.borrow_mut();
+        server.answer("deny.example".into());
+        server.queries.clear();
+    }
+    let server = resolver.clone();
+    let lookup = move |name: String| std::future::ready(Ok(server.borrow_mut().answer(name)));
     // Keep a single copy of the project and push state through the nested
     // network, clipboard and capture supervision futures.
     let result = broker.run(&live, queue, lookup, Box::pin(exercise)).await;
@@ -377,14 +392,32 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     let status = waitid(WaitId::PidFd(exit.get_ref().as_fd()), WaitIdOptions::EXITED)?;
     broker.finish()?;
     compositor.kill().await?;
+    #[cfg(feature = "push-proof")]
+    if let Some(sources) = &mut sources {
+        for server in sources.iter_mut().rev() {
+            server.kill().await?;
+        }
+    }
     eprintln!("Managed process status: {status:?}");
-    eprintln!("Names sent to the offline resolver: {:?}", names.borrow());
+    eprintln!(
+        "Names sent to the offline resolver: {:?}",
+        resolver.borrow().queries
+    );
     ensure!(
         result? == End::Revoked
             && finished.is_some()
             && status.and_then(|s| s.terminating_signal()) == Some(libc::SIGKILL)
     );
-    ensure!(names.borrow().as_slice() == ["libc.example", "site.example"]);
+    let resolver = resolver.borrow();
+    if push {
+        ensure!(resolver.queries == ["libc.example", "site.example", "libc.example"]);
+        ensure!(resolver.hits == ["libc.example"]);
+        println!(
+            "After Git, the worker exited. Its child kept only the selected project, received only the allowed cached name and saw no microphone. Revocation killed the child."
+        );
+    } else {
+        ensure!(resolver.queries == ["libc.example", "site.example"]);
+    }
     if let Some(original) = original {
         original.check(&home, &app)?;
         println!(
@@ -395,6 +428,26 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         "Verified launch, rejected build peer, offline Doma Build handshake, Wayland sync, sealed keymap, denied and allowed paste, copy, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
     );
     Ok(())
+}
+
+#[derive(Default)]
+struct Resolver {
+    cache: std::collections::HashMap<String, std::net::IpAddr>,
+    queries: Vec<String>,
+    hits: Vec<String>,
+}
+
+impl Resolver {
+    fn answer(&mut self, name: String) -> Vec<std::net::IpAddr> {
+        self.queries.push(name.clone());
+        if let Some(&ip) = self.cache.get(&name) {
+            self.hits.push(name);
+            return vec![ip];
+        }
+        let ip = [203, 0, 113, 6].into();
+        self.cache.insert(name, ip);
+        vec![ip]
+    }
 }
 
 #[tokio::test]
@@ -409,18 +462,16 @@ async fn denied_name_never_reaches_the_offline_resolver() -> Result<()> {
     let live = fixture
         .live(&who, fixture.start(&who.app, Level::Yes).await?)
         .await?;
-    let ip = [203, 0, 113, 6].into();
+    let mut resolver = Resolver::default();
+    let ip = std::net::IpAddr::from([203, 0, 113, 6]);
+    ensure!(resolver.answer("deny.example".into()) == [ip]);
+    ensure!(resolver.answer("libc.example".into()) == [ip]);
     let network = live.network();
-    ensure!(
-        network
-            .resolve("libc.example", |_| async { Ok(vec![ip]) })
-            .await?
-            == [ip]
-    );
-    let denied = network
-        .resolve("deny.example", |_| async { panic!("reached DNS") })
-        .await;
+    let mut lookup = |name| std::future::ready(Ok(resolver.answer(name)));
+    ensure!(network.resolve("libc.example", &mut lookup).await? == [ip]);
+    let denied = network.resolve("deny.example", &mut lookup).await;
     ensure!(denied.unwrap_err().kind() == io::ErrorKind::PermissionDenied);
+    ensure!(resolver.hits == ["libc.example"]);
     Ok(())
 }
 

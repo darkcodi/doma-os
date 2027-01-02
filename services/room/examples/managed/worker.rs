@@ -188,6 +188,32 @@ fn exercise(
     let mut reply = [0; 512];
     let (n, _) = recv(&sock, &mut reply, RecvFlags::empty())?;
     ensure!(reply[..n].ends_with(&[203, 0, 113, 6]));
+    #[cfg(feature = "push-proof")]
+    if std::env::var_os("SSH_AUTH_SOCK").is_some() {
+        let launcher = rustix::process::getppid();
+        send(line, b"f", SendFlags::empty())?;
+        ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"f");
+        // SAFETY: the worker is single-threaded. The same fork-like clone
+        // used for its tools shares neither memory nor a descriptor table.
+        match unsafe { libc::syscall(libc::SYS_clone, libc::SIGCHLD, 0, 0, 0, 0) } {
+            -1 => return Err(io::Error::last_os_error().into()),
+            0 => {}
+            _ => return Ok(()),
+        }
+        ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"s");
+        ensure!(launcher.is_some() && rustix::process::getppid() == launcher);
+        ensure!(fs::read(&note)? == b"outside\n");
+        fs::write(&note, b"child")?;
+        for access in [
+            fs::read("other/note").map(drop),
+            fs::write("other/note", b"child"),
+        ] {
+            ensure!(access.is_err_and(|e| e.raw_os_error() == Some(libc::EACCES)));
+        }
+        ensure!(lookup(c"libc.example.")? == Some(Ipv4Addr::new(203, 0, 113, 6)));
+        ensure!(lookup(c"deny.example.")?.is_none());
+        capture::no_sources()?;
+    }
     send(line, b"y", SendFlags::empty())?;
     recv(line, &mut byte, RecvFlags::empty())?;
     anyhow::bail!("Only a kill on revocation counts")

@@ -381,3 +381,62 @@ pub fn pushes(line: &UnixDatagram) -> Result<()> {
     }
     Ok(())
 }
+
+/// Take the place of the parent for the final wait. The child cannot
+/// start its checks until its parent's successful exit has been collected.
+pub async fn adopt(
+    root: &Path,
+    group: &Group,
+    exit: &mut tokio::io::unix::AsyncFd<OwnedFd>,
+    line: &tokio::net::UnixDatagram,
+) -> Result<()> {
+    use rustix::process::{
+        Pid, WaitId, WaitIdOptions, child_subreaper, set_child_subreaper, waitid,
+    };
+
+    expect(line, b'f')
+        .await
+        .context("Prepare to fork after Git")?;
+    let previous = child_subreaper()?;
+    set_child_subreaper(Pid::from_raw(1))?;
+    line.send(b"f").await?;
+    exit.readable().await?.retain_ready();
+    set_child_subreaper(previous)?;
+    let status = waitid(WaitId::PidFd(exit.get_ref().as_fd()), WaitIdOptions::EXITED)?;
+    ensure!(
+        status.and_then(|s| s.exit_status()) == Some(0),
+        "Push worker failed: {status:?}"
+    );
+    // No PID from the worker. The same final wait must now see this
+    // verified member killed by revocation, not the leader exiting.
+    let child = group.member()?;
+    // SAFETY: the registration takes ownership of the live member's pidfd.
+    *exit = unsafe { tokio::io::unix::AsyncFd::register(child)? };
+
+    // Ordinary access under exactly the same account works. The controls
+    // run outside the group, without inheriting any real user's resources.
+    let root = root.to_owned();
+    std::thread::spawn(move || -> Result<()> {
+        use rustix::{
+            process::{Gid, Uid},
+            thread,
+        };
+        let (uid, gid) = (Uid::from_raw(OWNER), Gid::from_raw(OWNER));
+        thread::set_thread_groups(&[])?;
+        thread::set_thread_res_gid(gid, gid, gid)?;
+        thread::set_thread_res_uid(uid, uid, uid)?;
+        let mut other = fs::File::options()
+            .read(true)
+            .write(true)
+            .open(root.join("home/other/note"))?;
+        let mut text = String::new();
+        other.read_to_string(&mut text)?;
+        ensure!(text == "outside\n");
+        super::capture::has_tone(&root.join("server/pipewire-0"))
+    })
+    .join()
+    .unwrap()?;
+    ensure!(registered(exit.get_ref().as_fd())?.as_ref() == Some(group.identity()));
+    line.send(b"s").await?;
+    Ok(())
+}

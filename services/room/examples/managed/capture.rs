@@ -125,17 +125,27 @@ pub async fn prove() -> Result<()> {
     Ok(())
 }
 
+pub async fn private(root: &Path) -> Result<(PathBuf, UnixListener, [Child; 2])> {
+    let runtime = root.join("server");
+    fs::create_dir(&runtime)?;
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
+    chown(&runtime, Some(OWNER), Some(OWNER))?;
+    let children = servers(&runtime, Some(OWNER)).await?;
+    let path = root.join("capture");
+    let listener = UnixListener::bind(&path)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    chown(&path, Some(OWNER), Some(OWNER))?;
+    Ok((runtime.join("pipewire-0"), listener, children))
+}
+
 async fn launch(kind: Kind, source: &str) -> Result<()> {
     let root = tempfile::tempdir()?;
     fs::set_permissions(root.path(), fs::Permissions::from_mode(0o711))?;
     let home = root.path().join("home");
-    let runtime = root.path().join("server");
-    for dir in [&home, &runtime] {
-        fs::create_dir(dir)?;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-        chown(dir, Some(OWNER), Some(OWNER))?;
-    }
-    let mut children = servers(&runtime, Some(OWNER)).await?;
+    fs::create_dir(&home)?;
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o700))?;
+    chown(&home, Some(OWNER), Some(OWNER))?;
+    let (server, listener, mut children) = private(root.path()).await?;
     let pid = rustix::process::Pid::from_raw(children[0].id().context("PipeWire exited")? as i32)
         .context("Invalid PipeWire pid")?;
     let daemon = pidfd_open(pid, PidfdFlags::empty())?;
@@ -156,14 +166,10 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
     start.app = fixture.service.app(&app)?;
     let group = Group::create(1, &start.app, OWNER)?;
     let who = group.identity().clone();
-    let path = root.path().join("capture");
-    let listener = UnixListener::bind(&path)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-    chown(&path, Some(OWNER), Some(OWNER))?;
     let live = fixture
         .live(&who, start)
         .await?
-        .with_capture(&group, OWNER, runtime.join("pipewire-0"), listener)?
+        .with_capture(&group, OWNER, server, listener)?
         .with_native_capture(daemon)?;
     let desktop = root.path().join("display");
     let (mut compositor, live) = display::start(&desktop, &group, live).await?;
@@ -239,6 +245,43 @@ async fn launch(kind: Kind, source: &str) -> Result<()> {
     Ok(())
 }
 
+fn connect() -> Result<(PathBuf, UnixStream)> {
+    let remote = PathBuf::from(std::env::var_os("PIPEWIRE_REMOTE").context("No capture socket")?);
+    let server = remote
+        .parent()
+        .context("Missing parent")?
+        .join("server/pipewire-0");
+    let direct = UnixStream::connect(server)
+        .err()
+        .context("The real server was reachable.")?;
+    ensure!(
+        direct.raw_os_error() == Some(libc::EACCES),
+        "Direct access: {direct}"
+    );
+    let socket = UnixStream::connect(&remote).context("Connecting to the private listener")?;
+    Ok((remote, socket))
+}
+
+#[cfg(feature = "push-proof")]
+pub fn no_sources() -> Result<()> {
+    let (_, socket) = connect()?;
+    let nodes = client::nodes(&socket)?;
+    ensure!(nodes.is_empty(), "Unexpected capture sources: {nodes:?}");
+    Ok(())
+}
+
+#[cfg(feature = "push-proof")]
+pub fn has_tone(server: &Path) -> Result<()> {
+    let socket = UnixStream::connect(server)?;
+    socket.set_read_timeout(Some(std::time::Duration::from_secs(3)))?;
+    let nodes = client::nodes(&socket)?;
+    ensure!(
+        nodes.iter().any(|node| node == "tone"),
+        "Missing synthetic microphone: {nodes:?}"
+    );
+    Ok(())
+}
+
 pub fn worker(source: &str, app: &str) -> Result<()> {
     let line = io::stdin();
     let run = || -> Result<()> {
@@ -271,20 +314,7 @@ pub fn worker(source: &str, app: &str) -> Result<()> {
                 .join("display"),
         )?;
         window.paste(false)?;
-        let remote =
-            PathBuf::from(std::env::var_os("PIPEWIRE_REMOTE").context("No capture socket")?);
-        let server = remote
-            .parent()
-            .context("Missing parent")?
-            .join("server/pipewire-0");
-        let direct = UnixStream::connect(server)
-            .err()
-            .context("The real server was reachable.")?;
-        ensure!(
-            direct.kind() == io::ErrorKind::PermissionDenied,
-            "Direct access: {direct}"
-        );
-        let socket = UnixStream::connect(&remote).context("Connecting to the private listener")?;
+        let (remote, socket) = connect()?;
         let nodes = client::nodes(&socket)?;
         ensure!(nodes == [source], "Unexpected synthetic sources: {nodes:?}");
         rustix::net::connect(&native, &rustix::net::SocketAddrUnix::new(&remote)?)?;
