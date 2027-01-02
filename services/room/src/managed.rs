@@ -61,6 +61,7 @@ fn check(who: &Identity, app: &App) -> Result<()> {
             && app.source == Source::of(&who.app)
             && app.decided
             && !app.everything
+            && app.from_before.is_none()
             && !app.files.iter().any(|rule| rule.may == May::EmptyFolder),
         "This app still needs its room."
     );

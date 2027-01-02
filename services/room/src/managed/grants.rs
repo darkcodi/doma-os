@@ -1,7 +1,7 @@
 //! A remembered Yes must let the request that prompted it finish.
 //! Keep the two address lists separate, even if they contain the same text.
 
-use doma_permissions::{Address, App, Kind, Level, Pattern};
+use doma_permissions::{Address, App, Kind, Level, May, Pattern};
 use std::collections::BTreeMap;
 
 pub(super) fn kept(old: &App, new: &App) -> bool {
@@ -10,6 +10,17 @@ pub(super) fn kept(old: &App, new: &App) -> bool {
         .all(|kind| old.level(kind) == new.level(kind) || new.level(kind) == Level::Yes)
         && only_grants(&old.addresses, &new.addresses)
         && only_grants(&old.at_home, &new.at_home)
+        // A fallback Yes no longer names the pinned object. Keep a
+        // picker upgrade, but never substitute a temporary grant.
+        && old.files.iter().all(|past| {
+            past.until_closed || !matches!(past.may, May::Read | May::ReadAndChange)
+                || new.files.iter().any(|now| {
+                    now.path == past.path
+                        && now.is_folder == past.is_folder
+                        && !now.until_closed
+                        && (now.may == past.may || now.may == May::ReadAndChange)
+                })
+        })
 }
 
 // Adding an allow rule cannot turn an earlier Yes into No, even for
@@ -70,4 +81,31 @@ mod tests {
             assert!(!kept(&changed, &app));
         }
     }
+}
+
+#[test]
+fn a_pinned_file_needs_its_own_grant_even_when_the_fallback_is_yes() {
+    use doma_permissions::FileRule;
+    let mut old = App::default();
+    old.levels.insert(Kind::Folders, Level::Yes);
+    old.files.push(FileRule {
+        path: "~/work".into(),
+        may: May::Read,
+        is_folder: true,
+        until_closed: false,
+        last_used: None,
+    });
+    let mut new = old.clone();
+    new.files[0].last_used = Some(2);
+    new.files[0].may = May::ReadAndChange;
+    assert!(kept(&old, &new));
+    assert!(!kept(&new, &old));
+    new.files[0].is_folder = false;
+    assert!(!kept(&old, &new));
+    new.files[0].is_folder = true;
+    new.files[0].until_closed = true;
+    assert!(!kept(&old, &new));
+    new.files.clear();
+    assert!(!old.needs_restart(&new));
+    assert!(!kept(&old, &new));
 }

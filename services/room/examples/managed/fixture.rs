@@ -91,6 +91,22 @@ impl Fixture {
             .await?)
     }
 
+    pub fn remember_project(&self, app: &str) -> Result<()> {
+        self.service.change(
+            app,
+            &[Change::File {
+                file: FileRule {
+                    path: "~/saved".into(),
+                    may: May::Read,
+                    is_folder: true,
+                    last_used: None,
+                    until_closed: false,
+                },
+            }],
+        )?;
+        Ok(())
+    }
+
     pub async fn live(&self, who: &Identity, start: Started) -> Result<Live> {
         Live::new(who, self.proxy().await?, start)
     }

@@ -418,6 +418,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn removing_a_saved_project_stops_even_a_launch_with_folders_allowed() -> Result<()> {
+        use doma_permissions::{Change, Kind};
+        let root = tempfile::tempdir()?;
+        let fixture = Fixture::new(root.path()).await?;
+        let who = Identity {
+            app: "one".into(),
+            group: 101,
+        };
+        fixture.remember_project(&who.app)?;
+        let start = fixture.start(&who.app, Level::No).await?;
+        fixture.service.change(
+            &who.app,
+            &[Change::Level {
+                kind: Kind::Folders,
+                level: Level::Yes,
+            }],
+        )?;
+        let live = fixture.live(&who, start).await?;
+        let mut checked = false;
+        let work = async {
+            let saved = Request::File {
+                path: "~/saved/note".into(),
+                is_folder: false,
+                change: false,
+            };
+            ensure!(live.gate().peek(&saved) == Verdict::Yes);
+            ensure!(live.answers().borrow().0.level(Kind::Folders) == Level::Yes);
+            ensure!(live.gate().has_line("~/saved"));
+            checked = true;
+            fixture.service.change(
+                &who.app,
+                &[Change::RemoveFile {
+                    path: "~/saved".into(),
+                }],
+            )?;
+            std::future::pending().await
+        };
+        let end = timeout(Duration::from_secs(5), live.supervise(work)).await??;
+        ensure!(checked && end == End::Revoked);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn refuses_unrelated_legacy_empty_or_cancelled_answers() -> Result<()> {
         let root = tempfile::tempdir()?;
         let fixture = Fixture::new(root.path()).await?;
@@ -426,11 +469,19 @@ mod tests {
             group: 101,
         };
         let start = fixture.start(&who.app, Level::Yes).await?;
-        for bad in ["wrong app", "legacy", "empty", "cancelled", "missing run"] {
+        for bad in [
+            "wrong app",
+            "legacy",
+            "from before",
+            "empty",
+            "cancelled",
+            "missing run",
+        ] {
             let mut changed = start.clone();
             match bad {
                 "wrong app" => changed.app.app = "two".into(),
                 "legacy" => changed.app.everything = true,
+                "from before" => changed.app.from_before = Some(true),
                 "empty" => changed.app.files.push(FileRule {
                     path: "~/private".into(),
                     may: May::EmptyFolder,
