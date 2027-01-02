@@ -727,7 +727,7 @@ After a sign-in, a balloon says if something [was put away](SECURITY.md#nothing-
 
 #### Default Programs
 
-Windows 2000 had File Types for this, and Windows XP **Set Program Access and Defaults**. The owner [chose](DECISIONS.md) a window with two tabs.
+Windows 2000 had File Types for this, and Windows XP **Set Program Access and Defaults**. The owner [chose](DECISIONS.md) a window with two tabs. Its icon is a window with a white tick in a round green circle.
 
 ![The tab Programs of Default Programs: a field with an icon for Web browser, E-mail, Pictures, Text, Music, Videos and PDF. Music and Videos say None. Below is the ticked box Ask me when an app wants to change one of these](images/default-programs.png)
 
