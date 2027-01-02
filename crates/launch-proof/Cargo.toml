@@ -1,0 +1,21 @@
+[package]
+name = "doma-launch-proof"
+description = "Prototype for starting an app in a protected group before it runs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+doma-permissions.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+doma-limits.workspace = true
+landlock = "0.4"
+libc.workspace = true
+sha2.workspace = true

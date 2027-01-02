@@ -2287,6 +2287,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "doma-launch-proof"
+version = "0.3.0"
+dependencies = [
+ "doma-limits",
+ "doma-permissions",
+ "landlock",
+ "libc",
+ "rustix 1.1.7",
+ "sha2",
+]
+
+[[package]]
 name = "doma-layouts"
 version = "0.3.0"
 dependencies = [
