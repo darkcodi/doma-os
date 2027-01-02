@@ -10,16 +10,19 @@ mod runtime;
 
 impl Projects {
     /// Only for an XDG launch with the verified display as its sole service.
-    /// Grant only the new, detached runtime directory created here. The
-    /// launcher receives the exact mount whose root we pinned for BPF.
+    /// Grant only the new, detached runtime directory created here. Both
+    /// listener pins identify where the compositor creates its per-client
+    /// keymaps. No path grant to that directory follows.
     pub fn display_runtime(
         &mut self,
         group: u64,
         client: BorrowedFd<'_>,
+        nodes: [BorrowedFd<'_>; 2],
         uid: u32,
         gid: u32,
     ) -> io::Result<OwnedFd> {
         if group != self.group
+            || self.keymap_dir.is_some()
             || self.maps.groups.get::<_, 1>(&group)? == [0]
             || self.maps.channels.get::<_, 5>(&group)? != [0, stream(client, false)?, 0, 0, 0]
         {
@@ -29,9 +32,13 @@ impl Projects {
         let shmem = self.maps.object(mem.as_fd())?[1];
         let folder = runtime::fresh(uid, gid)?;
         let private = self.maps.object(folder.as_fd())?[1];
-        if private == shmem {
+        let dir = runtime::keymap_dir(nodes, uid)?;
+        let [parent, tmpfs] = self.maps.object(dir.as_fd())?;
+        if private == shmem || tmpfs == shmem || tmpfs == private {
             return Err(denied());
         }
+        self.keymap_dir = Some(dir);
+        self.maps.keymap_dir.put(&parent, &[tmpfs])?;
         // Hold the mount as long as its superblock identifies the private buffers.
         self.grant(folder.try_clone()?, (READ | CHANGE) as u64)?;
         self.maps.pixels.put(&group, &[shmem, private])?;

@@ -112,6 +112,11 @@ impl Display {
         [self.listener.as_fd(), self.compositor.as_fd()]
     }
 
+    #[cfg(feature = "build-proof")]
+    pub(super) fn nodes(&self) -> [BorrowedFd<'_>; 2] {
+        [self.wayland._pin.as_fd(), self.desktop._pin.as_fd()]
+    }
+
     pub fn clipboard(&self) -> io::Result<UnixStream> {
         Ok(self.connect(&self.desktop)?.into())
     }

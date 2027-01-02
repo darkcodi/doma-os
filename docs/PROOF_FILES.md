@@ -80,13 +80,24 @@ still decides whether to forward a paste through the app's Gate.
   The hook records the compositor's kernel credential object and removes
   it when freed. A session manager that created the listeners does not
   supply these credentials.
-- A keyboard map must have those opening credentials, the kernel filesystem
+- A sealed keyboard map must have those opening credentials, the kernel filesystem
   of a fresh memfd, no links, read/write mode and all four seals against
   writing, shrinking, growing and further seals. Only that received file
   description gains reads and private read-only mappings. A later change
-  to writable or executable fails. An unsealed fallback file fails too.
+  to writable or executable fails. An unsealed memfd fails too.
   This identifies the class of file. The compositor supplies the keyboard
   data and the kernel does not parse it.
+- Older Wayland clients can need a separate keyboard map per client.
+  Only an XDG launch with the display alone can receive one. The same
+  compositor credentials must have opened a regular, non-executable
+  `O_TMPFILE` for reading and writing. It must have no links and come
+  from the exact tmpfs directory pinned using both display sockets.
+  In a session that directory is `/run/user/<uid>`, with both sockets
+  under `doma`. The standalone guest binds `wayland-direct` in the
+  runtime directory itself. This grants no access to that directory.
+  The client can read this description and map it read-only, shared or
+  private. It cannot resize, write or execute the map. The kernel forgets
+  the grant when the last reference to the file description goes away.
 - A clipboard source can receive only the write end of an anonymous pipe.
   The app can read and write the respective ends of its own pipes for paste
   or wakeups. A display-only client must use `O_CLOEXEC` at creation and

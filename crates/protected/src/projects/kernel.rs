@@ -34,6 +34,10 @@ enum Check {
 
 use Check::*;
 
+// The file-description table stores a positive 32-bit TID for an answered
+// open, zero for a sealed keyboard map and -1 for a per-client keyboard map.
+const CLIENT_KEYMAP: i32 = -1;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Channel {
     Create,
@@ -217,6 +221,9 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
         if check == ForgetPeer {
             forget(&mut c, &m.daemon, -8);
         }
+        if check == ForgetInode {
+            forget(&mut c, &m.keymap_dir, -8);
+        }
         c.end(0);
         return c.bytes();
     }
@@ -291,7 +298,9 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                     .look_up(&m.once, -32)
                     .jump_if(0, If::Equal, 0, "not-keymap")
                     .load(1, 0, 0)
+                    .jump_if(1, If::Equal, CLIENT_KEYMAP, "protect-keymap")
                     .jump_if(1, If::Not, 0, "allow")
+                    .here("protect-keymap")
                     .load(1, 6, 16)
                     .jump_if(1, If::Has, libc::PROT_WRITE | libc::PROT_EXEC, "deny")
                     .jump("allow")
@@ -346,6 +355,15 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
             }
             Open | After | Use | Map | ChangeFile => {
                 c.load(9, 6, 0);
+                if check == ChangeFile {
+                    c.store(10, -32, 9)
+                        .look_up(&m.once, -32)
+                        .jump_if(0, If::Equal, 0, "ordinary-truncate")
+                        .load(1, 0, 0)
+                        .jump_if(1, If::Equal, 0, "deny")
+                        .jump_if(1, If::Equal, CLIENT_KEYMAP, "deny")
+                        .here("ordinary-truncate");
+                }
                 if matches!(check, Use | Map) {
                     use_file(&mut c, t, m, check)?;
                 }
@@ -680,8 +698,6 @@ fn receive(c: &mut Code, t: &Types, m: &Maps) -> io::Result<()> {
         .jump_if(0, If::Equal, 0, "deny")
         .load(7, 0, 0)
         .load(3, 9, t.field("file", "f_inode")?)
-        .load(2, 3, t.field("inode", "i_sb")?)
-        .jump_if_both(2, If::Not, 7, "deny")
         .load_quarter(2, 3, t.field("inode", "i_mode")?)
         .and(2, libc::S_IFMT as i32)
         .jump_if(2, If::Not, libc::S_IFREG as i32, "deny")
@@ -689,7 +705,9 @@ fn receive(c: &mut Code, t: &Types, m: &Maps) -> io::Result<()> {
         .jump_if(2, If::Not, 0, "deny")
         .load_half(2, 9, t.field("file", "f_mode")?)
         .and(2, 3)
-        .jump_if(2, If::Not, 3, "deny");
+        .jump_if(2, If::Not, 3, "deny")
+        .load(8, 3, t.field("inode", "i_sb")?)
+        .jump_if_both(8, If::Not, 7, "per-client-keymap");
     // Only after establishing shmem provenance can we follow the embedded
     // inode back to its seals. All four seals are irreversible.
     let offset =
@@ -704,10 +722,36 @@ fn receive(c: &mut Code, t: &Types, m: &Maps) -> io::Result<()> {
         .load_half(1, 10, -48)
         .and(1, seals)
         .jump_if(1, If::Not, seals, "deny")
-        .store(10, -32, 9)
         .set(1, 0)
+        .jump("remember-keymap")
+        .here("per-client-keymap");
+    // Before wl_keyboard version 7 the compositor creates a separate
+    // O_TMPFILE for each client. An ordinary file unlinked later, even
+    // under the same directory and credentials, cannot stand in for it.
+    let flags = libc::O_TMPFILE | libc::O_ACCMODE;
+    c.load_quarter(1, 3, t.field("inode", "i_mode")?)
+        .jump_if(1, If::Has, 0o7111, "deny")
+        .load_half(1, 9, t.field("file", "f_flags")?)
+        .and(1, flags)
+        .jump_if(1, If::Not, libc::O_TMPFILE | libc::O_RDWR, "deny")
+        .look_up(&m.pixels, -16)
+        .jump_if(0, If::Equal, 0, "deny")
+        .load(
+            1,
+            9,
+            t.field("file", "f_path")? + t.field("path", "dentry")?,
+        )
+        .load(1, 1, t.field("dentry", "d_parent")?)
+        .load(1, 1, t.field("dentry", "d_inode")?)
+        .store(10, -8, 1)
+        .look_up(&m.keymap_dir, -8)
+        .jump_if(0, If::Equal, 0, "deny")
+        .load(1, 0, 0)
+        .jump_if_both(1, If::Not, 8, "deny")
+        .set(1, CLIENT_KEYMAP)
+        .here("remember-keymap")
+        .store(10, -32, 9)
         .store(10, -48, 1);
-    // Zero identifies a received keymap. An approved open has a nonzero TID.
     update(c, &m.once, -32, -48);
     Ok(())
 }
@@ -751,8 +795,10 @@ fn use_file(c: &mut Code, t: &Types, m: &Maps, check: Check) -> io::Result<()> {
     c.store(10, -32, 9)
         .look_up(&m.once, -32)
         .jump_if(0, If::Equal, 0, "ordinary")
-        .load(1, 0, 0)
-        .jump_if(1, If::Not, 0, "allow");
+        .load(7, 0, 0)
+        .jump_if(7, If::Equal, CLIENT_KEYMAP, "read-keymap")
+        .jump_if(7, If::Not, 0, "allow")
+        .here("read-keymap");
     if check == Use {
         c.load(1, 6, 8).jump_if(1, If::Not, libc::R_OK, "deny");
     } else {
@@ -760,7 +806,9 @@ fn use_file(c: &mut Code, t: &Types, m: &Maps, check: Check) -> io::Result<()> {
             .jump_if(1, If::Not, libc::PROT_READ, "deny")
             .load(1, 6, 24)
             .and(1, libc::MAP_TYPE)
-            .jump_if(1, If::Not, libc::MAP_PRIVATE, "deny");
+            .jump_if(1, If::Equal, libc::MAP_PRIVATE, "allow")
+            .jump_if(7, If::Not, CLIENT_KEYMAP, "deny")
+            .jump_if(1, If::Not, libc::MAP_SHARED, "deny");
     }
     c.jump("allow").here("ordinary");
     Ok(())

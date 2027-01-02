@@ -92,7 +92,10 @@ fn all_project_checks_assemble_and_guard_both_rename_paths() {
                 "file_open" => assert!(uses(&maps.pending) > 0 && uses(&maps.answers) == 0),
                 "file_post_open" => assert!(uses(&maps.answers) > 0 && uses(&maps.once) > 0),
                 "file_free_security" => assert_eq!(uses(&maps.once), 1),
-                "inode_free_security" => assert_eq!(uses(&maps.rules), 1),
+                "inode_free_security" => {
+                    assert_eq!(uses(&maps.rules), 1);
+                    assert_eq!(uses(&maps.keymap_dir), 1);
+                }
                 "inode_getattr" | "task_getpgid" => assert_eq!(uses(&maps.inspect), 1),
                 "cred_free" => assert_eq!(uses(&maps.compositor), 1),
                 #[cfg(feature = "nested-proof")]
@@ -135,6 +138,7 @@ fn example_maps() -> Maps {
         inspect: Table::example(),
         compositor: Table::example(),
         pixels: Table::example(),
+        keymap_dir: Table::example(),
         media: Table::example(),
         daemon: Table::example(),
         channels: Table::example(),
@@ -1114,6 +1118,77 @@ fn a_graphical_capture_client_cannot_swap_services_or_write_the_keymap() {
     assert!(!run(&mut m, "file_mprotect", &[area, 3, 3]));
     assert!(!run(&mut m, "file_truncate", &[keymap]));
     assert!(run(&mut m, "mmap_file", &[buffer, 3, 3, 1]));
+}
+
+#[test]
+fn the_compositors_private_keyboard_map_is_read_only_until_the_last_close() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
+    let mut m = Machine::default();
+    let (file, node, parent, area, cred) = (0x1000, 0x2000, 0x3000, 0x4000, 0x5000);
+    let (shmem, tmpfs, runtime, pipefs) = (0x6000, 0x7000, 0x8000, 0xa000);
+    let inode = node + 32;
+    m.node(node, parent, libc::S_IFREG | 0o600, 0);
+    m.node(parent, parent, libc::S_IFDIR | 0o700, 2);
+    m.words.extend([
+        (file, inode),
+        (file + 8, node),
+        (file + 16, 3),
+        (file + 24, (libc::O_TMPFILE | libc::O_RDWR) as u64),
+        (file + 32, cred),
+        (inode + 16, tmpfs),
+        (area, file),
+    ]);
+    m.put(maps.groups.number() as u64, 123, &[pipefs]);
+    m.put(maps.compositor.number() as u64, cred, &[shmem]);
+    m.put(maps.keymap_dir.number() as u64, parent + 32, &[tmpfs]);
+    assert!(!run(&mut m, "file_receive", &[file]));
+    m.put(maps.pixels.number() as u64, 123, &[shmem, runtime]);
+    for (at, wrong) in [
+        (file + 16, 1),
+        (file + 24, libc::O_RDWR as u64),
+        (file + 24, libc::O_TMPFILE as u64),
+        (file + 32, cred + 1),
+        (inode, (libc::S_IFREG | 0o100) as u64),
+        (inode, libc::S_IFCHR as u64),
+        (inode + 8, 1),
+        (inode + 16, shmem), // Even a matching parent cannot replace memfd seals.
+        (inode + 16, runtime),
+        (node + 16, node),
+    ] {
+        let before = m.words.insert(at, wrong).unwrap();
+        assert!(!run(&mut m, "file_receive", &[file]));
+        m.words.insert(at, before);
+    }
+    assert!(!run(&mut m, "file_permission", &[file, 4]));
+    assert!(run(&mut m, "file_receive", &[file]));
+    assert!(run(&mut m, "file_permission", &[file, 4]));
+    assert!(!run(&mut m, "file_permission", &[file, 2]));
+    assert!(!run(&mut m, "file_truncate", &[file]));
+    for flags in [libc::MAP_SHARED, libc::MAP_PRIVATE] {
+        assert!(run(&mut m, "mmap_file", &[file, 1, 1, flags as u64]));
+        for protection in [3, 5] {
+            assert!(!run(
+                &mut m,
+                "mmap_file",
+                &[file, protection, protection, flags as u64]
+            ));
+            assert!(!run(
+                &mut m,
+                "file_mprotect",
+                &[area, protection, protection]
+            ));
+        }
+    }
+    assert!(run(&mut m, "file_mprotect", &[area, 1, 1]));
+    assert!(run(&mut m, "file_free_security", &[file]));
+    assert!(!run(&mut m, "file_permission", &[file, 4]));
+    assert!(!run(&mut m, "mmap_file", &[file, 1, 1, 1]));
+    assert!(run(&mut m, "inode_free_security", &[parent + 32]));
+    assert!(!run(&mut m, "file_receive", &[file]));
 }
 
 #[test]

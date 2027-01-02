@@ -45,6 +45,7 @@ struct Maps {
     inspect: Table,
     compositor: Table,
     pixels: Table,
+    keymap_dir: Table,
     media: Table,
     daemon: Table,
     channels: Table,
@@ -66,6 +67,8 @@ impl Maps {
             compositor: Table::hash(8, 8, 1)?,
             // Kernel shmem and this display launch's private tmpfs.
             pixels: Table::hash(8, 16, 1)?,
+            // The compositor's pinned runtime directory inode and its tmpfs.
+            keymap_dir: Table::hash(8, 8, 1)?,
             // Native cookie, shmem mount, event operations and both child fd numbers.
             media: Table::hash(8, 40, 1)?,
             daemon: Table::hash(8, 8, 1)?,
@@ -118,6 +121,7 @@ pub struct Projects {
     pins: PathBuf,
     maps: Arc<Maps>,
     held: HashMap<u64, OwnedFd>,
+    keymap_dir: Option<OwnedFd>,
     listeners: [Option<OwnedFd>; 3],
 }
 
@@ -261,6 +265,7 @@ impl Projects {
             pins,
             maps: Arc::new(maps),
             held: HashMap::new(),
+            keymap_dir: None,
             listeners: [None, None, None],
         })
     }

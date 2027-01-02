@@ -799,6 +799,7 @@ pub fn start(
                     runtime_dir = Some(mounts::Detached(projects.display_runtime(
                         group.identity().group,
                         wayland.ok_or_else(refused)?,
+                        display.ok_or_else(refused)?.nodes(),
                         uid,
                         gid,
                     )?));
