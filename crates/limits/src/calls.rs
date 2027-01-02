@@ -101,6 +101,16 @@ impl ChildCalls {
     /// The glibc pthread flags, with no exit signal or namespace changes.
     /// Replace any other clone rules. Check the entire flags word.
     pub fn threads_only(more: &[Call]) -> io::Result<Self> {
+        Self::threads(more, false)
+    }
+
+    /// Git starts SSH and a thread to read the server's progress messages.
+    /// Allow only a fork with SIGCHLD, with or without glibc's child TID.
+    pub fn threads_and_fork(more: &[Call]) -> io::Result<Self> {
+        Self::threads(more, true)
+    }
+
+    fn threads(more: &[Call], fork: bool) -> io::Result<Self> {
         let mut rules = allowed(more, true)?;
         let flags = libc::CLONE_VM
             | libc::CLONE_FS
@@ -111,15 +121,15 @@ impl ChildCalls {
             | libc::CLONE_SETTLS
             | libc::CLONE_PARENT_SETTID
             | libc::CLONE_CHILD_CLEARTID;
-        rules.insert(
-            libc::SYS_clone,
-            vec![rule(
-                0,
-                SeccompCmpArgLen::Qword,
-                SeccompCmpOp::Eq,
-                flags as u64,
-            )?],
-        );
+        let exact = |flags| rule(0, SeccompCmpArgLen::Qword, SeccompCmpOp::Eq, flags as u64);
+        let mut clones = vec![exact(flags)?];
+        if fork {
+            clones.push(exact(libc::SIGCHLD)?);
+            clones.push(exact(
+                libc::CLONE_CHILD_SETTID | libc::CLONE_CHILD_CLEARTID | libc::SIGCHLD,
+            )?);
+        }
+        rules.insert(libc::SYS_clone, clones);
         // The first filter always refuses clone3. Let its ENOSYS reach
         // libc instead of overriding it with this filter's default EPERM.
         rules.insert(libc::SYS_clone3, Vec::new());

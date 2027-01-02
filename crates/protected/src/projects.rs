@@ -25,6 +25,8 @@ const ASK: i32 = 4;
 const EXECUTE: i32 = 8;
 const STORE: i32 = 16;
 const EXECUTE_ONCE: i32 = 32;
+#[cfg(feature = "push-proof")]
+const NULL: i32 = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -37,6 +39,8 @@ struct Maps {
     inspect: Table,
     compositor: Table,
     channels: Table,
+    #[cfg(feature = "push-proof")]
+    sockfs: Table,
     rules: Table,
     pending: Table,
     answers: Table,
@@ -51,6 +55,8 @@ impl Maps {
             compositor: Table::hash(8, 8, 1)?,
             // Build listener, Wayland client, signed package, SSH agent.
             channels: Table::hash(8, 32, 1)?,
+            #[cfg(feature = "push-proof")]
+            sockfs: Table::hash(8, 8, 1)?,
             rules: Table::hash(8, 8, 4096)?,
             pending: Table::hash(8, 24, 4096)?,
             answers: Table::hash(8, 8, 4096)?,
@@ -348,6 +354,51 @@ impl Projects {
             return Err(denied());
         }
         self.grant(folder.as_fd().try_clone_to_owned()?, READ as u64)
+    }
+
+    /// OpenSSH asks libc who it runs as. Only the disposable guest's three
+    /// invented accounts can be read, never the installed system's list.
+    #[cfg(feature = "push-proof")]
+    pub fn guest_ssh_files(&mut self) -> io::Result<()> {
+        use std::os::unix::fs::FileExt;
+        const ACCOUNTS: &[u8] = include_bytes!("projects/guest-passwd");
+        let file = File::from(openat2(
+            rustix::fs::CWD,
+            "/etc/passwd",
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            Mode::empty(),
+            ResolveFlags::NO_SYMLINKS,
+        )?);
+        let info = fstat(&file)?;
+        let mut contents = [0; ACCOUNTS.len()];
+        if self.listeners[1].is_none()
+            || info.st_uid != 0
+            || info.st_mode & libc::S_IFMT != libc::S_IFREG
+            || info.st_mode & 0o022 != 0
+            || info.st_nlink != 1
+            || info.st_size != ACCOUNTS.len() as i64
+        {
+            return Err(denied());
+        }
+        file.read_exact_at(&mut contents, 0)?;
+        if contents != ACCOUNTS {
+            return Err(denied());
+        }
+        self.grant(file.into(), READ as u64)?;
+        // Git needs a sink for its helper processes. Pin the kernel's null
+        // device, never a device selected by an app or a parent directory.
+        let null = hold(Path::new("/dev/null"))?;
+        let info = fstat(&null)?;
+        if info.st_mode & libc::S_IFMT != libc::S_IFCHR
+            || info.st_rdev != libc::makedev(1, 3)
+            || info.st_uid != 0
+        {
+            return Err(denied());
+        }
+        self.grant(null, NULL as u64)?;
+        let listener = self.listeners[1].as_ref().ok_or_else(denied)?;
+        let sockfs = self.maps.object(listener.as_fd())?[1];
+        self.maps.sockfs.put(&self.group, &[sockfs])
     }
 
     /// Only the trusted launcher, after verifying the app or asking about

@@ -131,6 +131,8 @@ fn example_maps() -> Maps {
         inspect: Table::example(),
         compositor: Table::example(),
         channels: Table::example(),
+        #[cfg(feature = "push-proof")]
+        sockfs: Table::example(),
         rules: Table::example(),
         pending: Table::example(),
         answers: Table::example(),
@@ -358,6 +360,46 @@ fn the_ssh_agent_and_build_listener_are_independent() {
         assert!(!run(&mut m, "socket_sendmsg", &[socket, msg]));
         assert!(!run(&mut m, "socket_recvmsg", &[socket, msg]));
     }
+}
+
+#[cfg(feature = "push-proof")]
+#[test]
+fn only_the_pinned_sink_and_sockfs_streams_get_ordinary_io() {
+    let maps = example_maps();
+    let programs: HashMap<_, _> = kernel::programs(&Types::example(), &maps)
+        .map(|(name, code)| (name, code.unwrap()))
+        .collect();
+    let mut m = Machine::default();
+    let run = |m: &mut Machine, hook: &str, args: &[u64]| m.run(&maps, &programs[hook], args);
+    let (file, node, other, sockfs) = (0x1000, 0x1100, 0x1200, 0x1300);
+    let inode = node + 32;
+    m.put(maps.groups.number() as u64, 123, &[0]);
+    m.node(node, node, libc::S_IFCHR, 1);
+    m.words
+        .extend([(file, inode), (file + 8, node), (file + 16, 3)]);
+    m.put(maps.rules.number() as u64, other, &[NULL as u64]);
+    assert!(!run(&mut m, "file_open", &[file]));
+    m.put(maps.rules.number() as u64, inode, &[NULL as u64]);
+    assert!(run(&mut m, "file_open", &[file]));
+    assert!(!run(&mut m, "file_open", &[file, 1]));
+    assert!(run(&mut m, "file_post_open", &[file]));
+    assert!(run(&mut m, "file_permission", &[file, 2]));
+    for hook in ["file_receive", "mmap_file", "file_truncate", "file_ioctl"] {
+        assert!(!run(&mut m, hook, &[file]));
+    }
+    m.entries.remove(&(maps.rules.number() as u64, inode));
+    m.node(node, node, libc::S_IFSOCK, 1);
+    m.words.insert(inode + 16, sockfs);
+    assert!(!run(&mut m, "file_permission", &[file, 2]));
+    m.put(maps.sockfs.number() as u64, 123, &[sockfs]);
+    for access in [2, 4] {
+        assert!(run(&mut m, "file_permission", &[file, access]));
+        assert!(!run(&mut m, "file_permission", &[file, access, 1]));
+    }
+    assert!(!run(&mut m, "file_receive", &[file]));
+    assert!(!run(&mut m, "file_open", &[file]));
+    m.words.insert(inode + 16, other);
+    assert!(!run(&mut m, "file_permission", &[file, 2]));
 }
 
 #[test]

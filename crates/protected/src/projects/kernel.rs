@@ -222,6 +222,18 @@ fn program(t: &Types, m: &Maps, args: i16, check: Check) -> io::Result<Vec<u8>> 
                 if matches!(check, Use | Map) {
                     use_file(&mut c, t, m, check)?;
                 }
+                #[cfg(feature = "push-proof")]
+                if matches!(check, Open | After | Use) {
+                    // Only the exact pinned sink. No directory walk, mapping,
+                    // ioctl, truncation, execution or change to the device.
+                    c.load(1, 9, t.field("file", "f_inode")?)
+                        .store(10, -8, 1)
+                        .look_up(&m.rules, -8)
+                        .jump_if(0, If::Equal, 0, "not-null")
+                        .load(1, 0, 0)
+                        .jump_if(1, If::Equal, super::NULL, "allow")
+                        .here("not-null");
+                }
                 c.set(8, CHANGE);
                 if check != ChangeFile {
                     c.load_half(1, 9, t.field("file", "f_mode")?)
@@ -425,6 +437,27 @@ fn use_file(c: &mut Code, t: &Types, m: &Maps, check: Check) -> io::Result<()> {
             .jump_if(1, If::Equal, libc::W_OK, "allow")
             .jump("deny")
             .here("opening");
+    }
+    #[cfg(feature = "push-proof")]
+    if check == Use {
+        // SSH uses read/write instead of recv/send. Only established
+        // descriptors on sockfs qualify, never an inode from a project.
+        // Socket creation, connection and control hooks still apply.
+        c.look_up(&m.sockfs, -16)
+            .jump_if(0, If::Equal, 0, "not-socket")
+            .load(8, 0, 0)
+            .jump_if(8, If::Equal, 0, "deny")
+            .load(1, 9, t.field("file", "f_inode")?)
+            .load(2, 1, t.field("inode", "i_sb")?)
+            .jump_if_both(2, If::Not, 8, "not-socket")
+            .load_quarter(2, 1, t.field("inode", "i_mode")?)
+            .and(2, libc::S_IFMT as i32)
+            .jump_if(2, If::Not, libc::S_IFSOCK as i32, "deny")
+            .load(1, 6, 8)
+            .jump_if(1, If::Equal, libc::R_OK, "allow")
+            .jump_if(1, If::Equal, libc::W_OK, "allow")
+            .jump("deny")
+            .here("not-socket");
     }
     c.store(10, -32, 9)
         .look_up(&m.once, -32)

@@ -134,6 +134,16 @@ impl Tool {
         self.path == Path::new(Self::GUEST_CARGO)
     }
 
+    #[cfg(feature = "push-proof")]
+    pub fn is_installed_as(&self, name: &str) -> bool {
+        matches!(name, "git" | "ssh")
+            && self.path.file_name().is_some_and(|file| file == name)
+            && Path::new("/run/current-system/sw/bin")
+                .join(name)
+                .canonicalize()
+                .is_ok_and(|path| path == self.path)
+    }
+
     pub fn installed(path: &Path) -> io::Result<Self> {
         if !path.starts_with("/nix/store")
             || path.canonicalize()? != path
@@ -200,7 +210,7 @@ pub unsafe fn clone_in(group: &Group, child: impl FnOnce()) -> io::Result<(i32, 
 
 #[cfg(test)]
 fn calls(wayland: Option<i32>, build: bool, signed: bool) -> io::Result<ChildCalls> {
-    child_calls(wayland, Streams { build, ssh: false }, signed, false)
+    child_calls(wayland, Streams { build, ssh: false }, signed, false, false)
 }
 
 struct Streams {
@@ -213,6 +223,7 @@ fn child_calls(
     streams: Streams,
     signed: bool,
     cargo: bool,
+    push: bool,
 ) -> io::Result<ChildCalls> {
     // No cross-process access, namespace changes, group changes, io_uring
     // or connections to desktop services.
@@ -294,6 +305,23 @@ fn child_calls(
             Any(libc::SYS_unlink),
         ]);
     }
+    if push {
+        if !cfg!(feature = "push-proof") || !streams.ssh || wayland.is_none() || signed {
+            return Err(refused());
+        }
+        // Git forks ssh and pack-objects with ordinary pipes. The display
+        // hooks still require private pipefs and check the socket itself
+        // before allowing control messages, independent of the fd number.
+        calls.extend([
+            With(libc::SYS_pipe2, 1, 0),
+            Any(libc::SYS_dup),
+            Any(libc::SYS_chdir),
+            Any(libc::SYS_getpeername),
+            With(libc::SYS_getsockopt, 2, libc::SO_ERROR as u32),
+        ]);
+        #[cfg(target_arch = "x86_64")]
+        calls.extend([Any(libc::SYS_dup2), Any(libc::SYS_pipe)]);
+    }
     if signed {
         // Let the sandbox check the saved IDs as well as the real and
         // effective IDs. No call to change any of them is available.
@@ -333,6 +361,8 @@ fn child_calls(
     }
     if signed {
         ChildCalls::threads_only(&calls)
+    } else if push {
+        ChildCalls::threads_and_fork(&calls)
     } else {
         calls.push(With(libc::SYS_clone, 0, libc::SIGCHLD as u32));
         ChildCalls::prepare(&calls)
@@ -367,6 +397,8 @@ pub struct Channels<'a> {
     pub ssh: Option<&'a std::os::unix::net::UnixListener>,
     #[cfg(feature = "build-proof")]
     pub cargo: Option<&'a Tool>,
+    #[cfg(feature = "build-proof")]
+    pub push: Option<[&'a Tool; 2]>,
     #[cfg(feature = "build-proof")]
     pub package: Option<&'a File>,
 }
@@ -442,6 +474,24 @@ pub fn start(
     if signed && (!image.app.starts_with("download.debian.") || !args.is_empty()) {
         return Err(refused());
     }
+    #[cfg(feature = "push-proof")]
+    let push = match channels.push {
+        Some([git, ssh])
+            if git.is_installed_as("git")
+                && ssh.is_installed_as("ssh")
+                && channels.ssh.is_some() =>
+        {
+            true
+        }
+        Some(_) => return Err(refused()),
+        None => false,
+    };
+    #[cfg(not(feature = "push-proof"))]
+    let push = false;
+    #[cfg(all(feature = "build-proof", not(feature = "push-proof")))]
+    if channels.push.is_some() {
+        return Err(refused());
+    }
     #[cfg(feature = "build-proof")]
     let (build, ssh) = {
         if signed != channels.package.is_some() {
@@ -456,13 +506,18 @@ pub fn start(
             .map(|fd| service_setting(Service::Ssh, fd))
             .transpose()?;
         if signed || build.is_some() || ssh.is_some() {
-            channels.projects.ok_or_else(refused)?.channels(
+            let projects = channels.projects.ok_or_else(refused)?;
+            projects.channels(
                 group.identity().group,
                 channels.build.map(AsFd::as_fd),
                 channels.ssh.map(AsFd::as_fd),
                 setup.as_ref().map(|setup| setup.socket.as_fd()),
                 channels.package,
             )?;
+            #[cfg(feature = "push-proof")]
+            if push {
+                projects.guest_ssh_files()?;
+            }
         }
         (build, ssh)
     };
@@ -512,7 +567,7 @@ pub fn start(
         build: build.is_some(),
         ssh: ssh.is_some(),
     };
-    let calls = child_calls(wayland, streams, signed, cargo)?;
+    let calls = child_calls(wayland, streams, signed, cargo, push)?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
     let status = child.as_raw_fd();
@@ -790,8 +845,8 @@ mod tests {
     fn cargo_file_calls_require_both_the_verified_tool_and_its_listener() -> io::Result<()> {
         use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
         for ssh in [false, true] {
-            assert!(child_calls(None, Streams { build: false, ssh }, false, true).is_err());
-            assert!(child_calls(None, Streams { build: true, ssh }, true, true).is_err());
+            assert!(child_calls(None, Streams { build: false, ssh }, false, true, false).is_err());
+            assert!(child_calls(None, Streams { build: true, ssh }, true, true, false).is_err());
         }
         for (build, ssh, signed, cargo) in [
             (false, false, false, false),
@@ -803,7 +858,7 @@ mod tests {
         ] {
             let dir = tempfile::tempdir()?;
             let path = dir.path().join("new");
-            let prepared = child_calls(None, Streams { build, ssh }, signed, cargo)?;
+            let prepared = child_calls(None, Streams { build, ssh }, signed, cargo, false)?;
             std::thread::spawn(move || {
                 assert!(prepared.install());
                 assert_eq!(
@@ -831,6 +886,42 @@ mod tests {
                 );
                 assert_eq!(opened.is_ok(), cargo);
                 assert!(std::os::unix::fs::symlink("elsewhere", path.join("link")).is_err());
+            })
+            .join()
+            .unwrap();
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "push-proof")]
+    #[test]
+    fn git_needs_the_agent_and_display_and_cannot_open_another_channel() -> io::Result<()> {
+        let prepare = |wayland, ssh, signed, push| {
+            child_calls(wayland, Streams { build: true, ssh }, signed, false, push)
+        };
+        assert!(prepare(None, true, false, true).is_err());
+        assert!(prepare(Some(77), false, false, true).is_err());
+        assert!(prepare(Some(77), true, true, true).is_err());
+        for push in [false, true] {
+            let calls = prepare(Some(77), true, false, push)?;
+            std::thread::spawn(move || {
+                assert!(calls.install());
+                let check = || {
+                    assert!(std::os::unix::net::UnixStream::pair().is_err());
+                    assert!(UnixDatagram::unbound().is_err());
+                    // SAFETY: these calls have no pointer arguments and
+                    // must fail before changing the calling thread.
+                    unsafe {
+                        assert_eq!(libc::unshare(libc::CLONE_NEWNET), -1);
+                        assert_eq!(libc::kill(libc::getppid(), 0), -1);
+                    }
+                };
+                check();
+                let thread = std::thread::Builder::new().spawn(check);
+                assert_eq!(thread.is_ok(), push);
+                if let Ok(thread) = thread {
+                    thread.join().unwrap();
+                }
             })
             .join()
             .unwrap();

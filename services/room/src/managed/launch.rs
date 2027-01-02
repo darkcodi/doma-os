@@ -178,6 +178,15 @@ impl Broker {
                 let [_, compositor] = display.processes();
                 projects.display(live.who.group, compositor)?;
             }
+            #[cfg(feature = "push-proof")]
+            let push = live.ssh.as_ref().and_then(|_| {
+                let tool = |name: &str| {
+                    allowed.iter().find_map(|&(tool, once)| {
+                        (!once && tool.is_installed_as(name)).then_some(tool)
+                    })
+                };
+                Some([tool("git")?, tool("ssh")?])
+            });
             launch::start(
                 &self.group,
                 image,
@@ -194,6 +203,10 @@ impl Broker {
                     projects: Some(&mut projects),
                     build: live.build.as_ref(),
                     ssh: live.ssh.as_ref(),
+                    #[cfg(feature = "push-proof")]
+                    push,
+                    #[cfg(not(feature = "push-proof"))]
+                    push: None,
                     cargo: allowed
                         .iter()
                         .find_map(|&(tool, _)| tool.is_guest_cargo().then_some(tool)),
