@@ -57,3 +57,50 @@ async fn only_an_app_that_may_start_cargo_builds() {
     assert!(rest.is_empty());
     questions.none();
 }
+
+#[cfg(feature = "workflow-proof")]
+#[tokio::test]
+async fn knowing_the_build_socket_is_no_proof_of_the_callers_group() {
+    use doma_launch_proof::Identity;
+    use doma_room::builds::serve_managed;
+    let folder = tempfile::tempdir().unwrap();
+    let socket = folder.path().join("build.sock");
+    let who = Identity {
+        app: "claude".into(),
+        group: 7,
+    };
+    let app = App {
+        app: who.app.clone(),
+        ..App::default()
+    };
+    let (answers, now) = watch::channel((app, Everywhere::default()));
+    let (gate, _) = gate(Verdict::Yes, &[]);
+    let desk = || Desk {
+        app: who.app.clone(),
+        name: "Claude Desktop".into(),
+        gate: gate.clone(),
+        now: now.clone(),
+        server: folder.path().join("must-not-run"),
+    };
+    let listen = || UnixListener::bind(&socket).unwrap();
+    let server = serve_managed(listen(), desk(), who.clone()).unwrap();
+    let mut line = UnixStream::connect(&socket).await.unwrap();
+    let mut response = Vec::new();
+    tokio::time::timeout(LONG, line.read_to_end(&mut response))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response, [2]);
+    assert!(gate.looked.lock().unwrap().is_empty());
+    drop(server);
+
+    answers.send_modify(|(app, _)| app.everything = true);
+    let other = UnixListener::bind(folder.path().join("legacy")).unwrap();
+    assert!(serve_managed(other, desk(), who.clone()).is_err());
+    answers.send_modify(|(app, _)| {
+        app.everything = false;
+        app.app = "other".into();
+    });
+    let other = UnixListener::bind(folder.path().join("other")).unwrap();
+    assert!(serve_managed(other, desk(), who.clone()).is_err());
+}

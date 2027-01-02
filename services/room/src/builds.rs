@@ -6,8 +6,9 @@
 
 use crate::{Extras, INSIDE, Room};
 use anyhow::{Context, Result};
+use doma_launch_proof::{Identity, registered};
 use doma_permissions::{App, Everywhere, From, Gate, Kind, Level, Request, Verdict};
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -60,6 +61,21 @@ pub fn open(room: &Room, extras: &mut Extras) -> Result<Builds> {
 }
 
 pub fn serve(listener: UnixListener, desk: Desk) -> Builds {
+    serve_for(listener, desk, None)
+}
+
+/// The launcher owns the socket and supplies a verified launch. A live member
+/// of that same group must be at the other end, even after a delayed answer.
+#[cfg(feature = "workflow-proof")]
+pub fn serve_managed(listener: UnixListener, desk: Desk, who: Identity) -> Result<Builds> {
+    anyhow::ensure!(
+        who.group != 0 && who.app == desk.app && desk.offline(Some(&who)).is_some(),
+        "No answers for this launch."
+    );
+    Ok(serve_for(listener, desk, Some(who)))
+}
+
+fn serve_for(listener: UnixListener, desk: Desk, who: Option<Identity>) -> Builds {
     Builds(tokio::spawn(async move {
         let desk = Arc::new(desk);
         let places = Arc::new(Semaphore::new(MOST));
@@ -72,8 +88,9 @@ pub fn serve(listener: UnixListener, desk: Desk) -> Builds {
                         continue;
                     };
                     let desk = desk.clone();
+                    let who = who.clone();
                     builds.spawn(async move {
-                        if let Err(e) = desk.build(line).await {
+                        if let Err(e) = desk.build(line, who.as_ref()).await {
                             tracing::error!("{} can't use the build server: {e:#}", desk.name);
                         }
                         drop(place);
@@ -87,17 +104,45 @@ pub fn serve(listener: UnixListener, desk: Desk) -> Builds {
 }
 
 impl Desk {
-    async fn build(&self, mut line: UnixStream) -> Result<()> {
+    /// None when this is no longer a copy of the managed app's answers.
+    fn offline(&self, who: Option<&Identity>) -> Option<bool> {
+        let app = &self.now.borrow().0;
+        if let Some(who) = who
+            && (app.app != who.app || app.everything || self.now.has_changed().is_err())
+        {
+            return None;
+        }
+        Some(!goes_everywhere(app))
+    }
+
+    async fn build(&self, mut line: UnixStream, who: Option<&Identity>) -> Result<()> {
+        let caller = who.map(|_| doma_who::other_end(line.as_fd()));
+        let verified = || match &caller {
+            None => true, // The ordinary room has a private socket.
+            Some(Ok(peer)) => {
+                matches!(registered(peer.as_fd()), Ok(Some(ref identity)) if Some(identity) == who)
+            }
+            Some(Err(_)) => false,
+        };
+        if !verified() || self.offline(who).is_none() {
+            return Ok(line.write_all(&[REFUSED]).await?);
+        }
         // The same right as for starting it, so nobody is asked about one command twice.
         let request = Request::Program {
             program: "cargo".into(),
             from: From::YourApps,
             command: "cargo".into(),
         };
-        if self.gate.may(request).await != Verdict::Yes {
+        if self.gate.may(request.clone()).await != Verdict::Yes
+            || !verified()
+            || who.is_some()
+                && matches!(self.gate.peek(&request), Verdict::No | Verdict::EmptyFolder)
+        {
             return Ok(line.write_all(&[REFUSED]).await?);
         }
-        let offline = !goes_everywhere(&self.now.borrow().0);
+        let Some(offline) = self.offline(who) else {
+            return Ok(line.write_all(&[REFUSED]).await?);
+        };
         let line = line.into_std()?;
         line.set_nonblocking(false)?;
         let mut command = tokio::process::Command::new(&self.server);
