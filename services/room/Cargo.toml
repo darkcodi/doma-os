@@ -30,7 +30,7 @@ required-features = ["managed-proof"]
 [dependencies]
 anyhow.workspace = true
 doma-beside.workspace = true
-doma-build-server = { path = "../build-server", optional = true, features = ["managed-proof"] }
+doma-build-server = { path = "../build-server", optional = true }
 doma-bus.workspace = true
 doma-desktop.workspace = true
 doma-debian = { workspace = true, optional = true }

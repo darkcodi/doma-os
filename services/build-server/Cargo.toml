@@ -11,9 +11,6 @@ default-run = "doma-build-server"
 [lints]
 workspace = true
 
-[features]
-managed-proof = []
-
 [[bin]]
 name = "doma-build-server"
 path = "src/main.rs"

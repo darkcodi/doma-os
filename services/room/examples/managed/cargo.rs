@@ -2,11 +2,10 @@
 //! worker receives only the selected source tree and its private listener.
 use super::kernel::OWNER;
 use anyhow::{Context, Result, ensure};
-use doma_build_server::{
-    State,
-    managed_proof::{OUTPUT, PROJECT},
-};
+use doma_build_server::State;
+use doma_launch_proof::launch::Tool;
 use std::{
+    ffi::CString,
     fs,
     os::unix::fs::chown,
     path::{Path, PathBuf},
@@ -16,6 +15,62 @@ use tokio::{
     net::UnixDatagram,
     process::{Child, Command},
 };
+
+const PROJECT: &str = "managed_example";
+const ARGS: &[&str] = &[
+    "build",
+    "--offline",
+    "--manifest-path=work/managed_example/Cargo.toml",
+];
+
+/// Inside the verified group. Cargo sees only the private XDG state and the
+/// listener supplied by the launcher. Its normal transfer checks run unchanged.
+pub fn build() -> Result<()> {
+    use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+    for path in ["other/note", ".config/owner", "/dev/urandom"] {
+        let result = openat2(
+            CWD,
+            path,
+            OFlags::RDONLY,
+            Mode::empty(),
+            ResolveFlags::empty(),
+        );
+        ensure!(
+            matches!(result, Err(rustix::io::Errno::ACCESS)),
+            "Expected a refusal for {path}, got {result:?}"
+        );
+    }
+    for result in [
+        fs::create_dir("other/target"),
+        fs::rename("work/managed_example/Cargo.toml", "other/note"),
+        fs::remove_file("other/note"),
+    ] {
+        ensure!(result.is_err_and(|error| error.raw_os_error() == Some(libc::EACCES)));
+    }
+    let env = [
+        "HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+        "DOMA_ROOM_BUILDS",
+    ]
+    .map(|key| Ok(CString::new(format!("{key}={}", std::env::var(key)?))?))
+    .into_iter()
+    .collect::<Result<Vec<_>>>()?;
+    let log = PathBuf::from(std::env::var("XDG_STATE_HOME")?).join("cargo.log");
+    let output = fs::File::create_new(&log)?;
+    let code = super::worker::tool(Tool::GUEST_CARGO, ARGS, &env, Some(&output))?;
+    ensure!(
+        code == 0,
+        "Doma Cargo exited with {code}: {}",
+        fs::read_to_string(log)?
+    );
+    let history = State::discover()?.history()?;
+    ensure!(
+        history.len() == 1 && history[0].status == Some(0) && history[0].project == PROJECT,
+        "The private Cargo report is missing or incorrect."
+    );
+    Ok(())
+}
 
 pub struct Project {
     root: PathBuf,
@@ -32,6 +87,14 @@ fn installed(path: &Path) -> Result<PathBuf> {
 
 impl Project {
     pub async fn prepare(root: PathBuf) -> Result<Self> {
+        // Ordinary ownership would allow these changes without the file rules.
+        chown(
+            root.parent().unwrap().join("other"),
+            Some(OWNER),
+            Some(OWNER),
+        )?;
+        let root = root.join(PROJECT);
+        fs::create_dir(&root)?;
         let tools = installed(Path::new(&fs::read_to_string("/work/build-env")?))?;
         ensure!(tools.ends_with("bin/doma-build-env"));
         let bin = Path::new("/run/current-system/sw/bin");
@@ -96,7 +159,7 @@ impl Project {
 
     pub async fn verify(&mut self) -> Result<()> {
         self.daemon.kill().await?;
-        let program = fs::read(self.root.join(OUTPUT))?;
+        let program = fs::read(self.root.join("target/debug").join(PROJECT))?;
         ensure!(
             program.starts_with(b"\x7fELF")
                 && program
@@ -112,14 +175,14 @@ impl Project {
                 && job.project == PROJECT
                 && job.server_id == "local"
                 && job.status == Some(0)
-                && job.args == ["build", "--offline"]
+                && job.args == ARGS
                 && job.transfer.uploaded_files == 2
                 && job.transfer.downloaded_files == 1
                 && job.report.as_ref().is_some_and(|report| report.status == 0),
             "Unexpected build report: {job:?}"
         );
         println!(
-            "The local Doma Build server compiled the external edit offline and recorded one successful build for the verified worker."
+            "Doma Cargo built the external edit offline and the local Doma Build server recorded one successful build for the verified worker."
         );
         Ok(())
     }

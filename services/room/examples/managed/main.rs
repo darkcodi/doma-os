@@ -36,10 +36,10 @@ fn main() -> Result<()> {
     }
     if let [mode, grep, denied, record, profile] =
         std::env::args().skip(1).collect::<Vec<_>>().as_slice()
-        && mode == "--worker"
+        && (mode == "--worker" || cfg!(feature = "cargo-proof") && mode == "--cargo-worker")
         && rustix::process::geteuid().as_raw() == kernel::OWNER
     {
-        return worker::run(grep, denied, record, profile);
+        return worker::run(grep, denied, record, profile, mode == "--cargo-worker");
     }
     let signed = cfg!(feature = "downloaded-proof")
         && std::env::args().skip(1).eq(["--isolated", "--claude"]);

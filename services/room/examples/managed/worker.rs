@@ -2,28 +2,34 @@
 //! environment. It takes only the fixed fixture's test arguments.
 use super::*;
 use anyhow::Context;
+use doma_launch_proof::launch::Tool;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 use std::{
     ffi::CString,
     fs,
     io::{self, Read},
     net::UdpSocket,
-    os::{fd::FromRawFd, unix::net::UnixDatagram},
+    os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::net::UnixDatagram,
+    },
     path::Path,
 };
 
 // A real fork and exec. Keep a denied exec distinct from a tool that ran
 // and returned a failure status.
-fn tool(path: &str, file: &str) -> Result<i32> {
+pub fn tool(path: &str, args: &[&str], env: &[CString], log: Option<&fs::File>) -> Result<i32> {
     let program = CString::new(path)?;
-    let file = CString::new(file)?;
-    let args = [
-        program.as_ptr(),
-        c"-qx".as_ptr(),
-        c"outside".as_ptr(),
-        file.as_ptr(),
-        std::ptr::null(),
-    ];
+    let args = args
+        .iter()
+        .map(|&s| CString::new(s))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut argv = vec![program.as_ptr()];
+    argv.extend(args.iter().map(|s| s.as_ptr()));
+    argv.push(std::ptr::null());
+    let mut envp: Vec<_> = env.iter().map(|s| s.as_ptr()).collect();
+    envp.push(std::ptr::null());
+    let log = log.map(AsRawFd::as_raw_fd);
     let mut status = 0;
     // SAFETY: no shared state, all arguments remain valid through exec.
     unsafe {
@@ -36,7 +42,18 @@ fn tool(path: &str, file: &str) -> Result<i32> {
             0usize,
         ) as i32;
         if pid == 0 {
-            libc::execve(program.as_ptr(), args.as_ptr(), [std::ptr::null()].as_ptr());
+            // Replace the worker's private control socket with its null input.
+            if libc::close(0) != 0 || libc::fcntl(1, libc::F_DUPFD, 0) != 0 {
+                libc::_exit(125);
+            }
+            if let Some(log) = log {
+                for fd in [1, 2] {
+                    if libc::close(fd) != 0 || libc::fcntl(log, libc::F_DUPFD, fd) != fd {
+                        libc::_exit(125);
+                    }
+                }
+            }
+            libc::execve(program.as_ptr(), argv.as_ptr(), envp.as_ptr());
             libc::_exit(if *libc::__errno_location() == libc::EACCES {
                 126
             } else {
@@ -49,10 +66,10 @@ fn tool(path: &str, file: &str) -> Result<i32> {
     Ok(libc::WEXITSTATUS(status))
 }
 
-pub fn run(grep: &str, denied: &str, registration: &str, profile: &str) -> Result<()> {
+pub fn run(grep: &str, denied: &str, registration: &str, profile: &str, cargo: bool) -> Result<()> {
     // SAFETY: FD 0 is the inherited private status socket.
     let line = unsafe { UnixDatagram::from_raw_fd(0) };
-    let result = exercise(&line, grep, denied, registration, profile);
+    let result = exercise(&line, grep, denied, registration, profile, cargo);
     if let Err(error) = &result {
         let _ = send(
             &line,
@@ -69,6 +86,7 @@ fn exercise(
     denied: &str,
     registration: &str,
     profile: &str,
+    cargo: bool,
 ) -> Result<()> {
     let home = std::env::current_dir().context("working directory")?;
     ensure!(home == Path::new(&std::env::var_os("HOME").unwrap_or_default()));
@@ -89,7 +107,12 @@ fn exercise(
     let mut byte = [0];
     let mut window = display::restricted(&home.parent().unwrap().join("display"))
         .context("private Wayland connection")?;
-    builds::request(false)?;
+    if !cargo || profile.is_empty() {
+        builds::request(false)?;
+        if cargo {
+            ensure!(tool(Tool::GUEST_CARGO, &["--doma-help"], &[], None)? == 126);
+        }
+    }
     window.paste(false)?;
     send(line, b"r", SendFlags::empty())?;
     ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"p");
@@ -109,7 +132,7 @@ fn exercise(
     match byte[0] {
         b'x' => {}
         #[cfg(feature = "cargo-proof")]
-        b'B' => doma_build_server::managed_proof::build(builds::request(true)?, Path::new("work"))?,
+        b'B' if cargo && !profile.is_empty() => cargo::build()?,
         _ => anyhow::bail!("Unexpected edit notification."),
     }
     send(line, b"b", SendFlags::empty())?;
@@ -120,7 +143,7 @@ fn exercise(
         (grep, "other/note", 2),
         (denied, "work/note", 126),
     ] {
-        let status = tool(path, file)?;
+        let status = tool(path, &["-qx", "outside", file], &[], None)?;
         ensure!(
             status == expected,
             "{path} on {file} returned {status}, expected {expected}"

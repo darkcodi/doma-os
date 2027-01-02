@@ -15,8 +15,6 @@ pub mod folder;
 mod folder_worker;
 mod history;
 mod local;
-#[cfg(feature = "managed-proof")]
-pub mod managed_proof;
 mod ordinary;
 mod preferences;
 mod protocol;

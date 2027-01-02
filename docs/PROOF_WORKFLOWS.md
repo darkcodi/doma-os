@@ -138,31 +138,38 @@ as the test user. The server has its own temporary home, cache, settings
 and history. It accepts only local requests. The guest has no network
 adapter. The host's server selection and history stay outside the guest.
 
-This check passed on Linux 6.18.71 in 11.602 seconds, including the Nix
-development shell, startup and shutdown. During the XDG launch the picker
-granted the project. An outside writer replaced `src/main.rs` by renaming
-a file over it. The [verified worker's test client](../services/build-server/src/managed_proof.rs)
-read that file and `Cargo.toml` and sent both through a new connection to
-the same listener. The installed server and worker ran Cargo offline in
-Bubblewrap. The client checked the returned program against the transfer
-checksum. The launcher found the unique text of the edit in the ELF file
-without executing it. Doma Build recorded one successful local build
-for **Verified worker**, with two source files sent and one program back.
+This check passed on Linux 6.18.71 in 12.371 seconds, including the Nix
+development shell, startup and shutdown. The runner copied the freshly
+built [Doma Cargo launcher](../services/build-server/src/bin/doma-cargo.rs)
+and its SHA-256 into the guest. The trusted launcher checked the root-owned
+executable against that digest before asking about **Other programs**.
+With a fresh home both execution and the first build request were refused.
 
-The client uses the Doma Build protocol for this one project. Running
-the installed `doma-cargo` inside a verified group still needs a check.
-It keeps a local report and cache, reads `/dev/urandom` for report IDs
-and uses file operations such as `openat2` to transfer a project. The
-verified worker still has no access to devices or the owner's cache.
-The guest did not run Claude Desktop or open Build Monitor.
+For the launch with an existing XDG profile, the permission service had a
+Yes for Cargo before launch. The picker granted the project. An outside
+writer replaced `src/main.rs` by renaming a file over it. The verified
+worker started `cargo build --offline` with that project's manifest. Cargo
+kept its report and cache in the app's private XDG folders. It sent two
+source files through a new connection to the same listener. The installed
+server and worker built the project offline in Bubblewrap. Cargo checked
+the returned program against the transfer checksum. The launcher found the
+unique text of the edit in the ELF file without executing it. Doma Build
+recorded one successful local build for **Verified worker**.
+
+Only the launch with the approved Cargo executable and its private listener
+got the additional file operations for the transfer. The kernel still
+refused reads and changes in the other project, the owner's private file
+and access to `/dev/urandom`. Report IDs now use `getrandom`. The guest did
+not run Claude Desktop or open Build Monitor.
 
 Use the [guest instructions](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
 and the same permission for a single guest. Set `build_env` to the
-installed `bin/doma-build-env` in the Nix store. The runner passes only
-its canonical path to the guest.
+installed `bin/doma-build-env` in the Nix store. Keep the three programs
+in the same Cargo target folder.
 
 ```sh
 tests/queue.sh cargo build -p doma-small-vm
+tests/queue.sh cargo build -p doma-build-server --bin doma-cargo
 tests/queue.sh cargo build -p doma-room --features cargo-proof --example managed
 doma_permission_guest managed "$nft" --build-env "$build_env"
 ```
@@ -173,6 +180,7 @@ Use the selected Doma Build server. These checks have private fixtures.
 
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room/managed-proof --lib -- --exact \
+  launch::tests::cargo_file_calls_require_both_the_verified_tool_and_its_listener \
   launch::xdg::tests::a_different_app_directory_or_machine_id_cannot_replace_a_pin \
   managed::launch::tests::an_existing_profile_keeps_its_room
 tests/queue.sh cargo test -p doma-room-files --lib -- --exact \

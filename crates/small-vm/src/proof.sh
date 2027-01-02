@@ -63,6 +63,8 @@ case "$proof" in
       mount -t tracefs none /sys/kernel/tracing
       args+=(--claude)
     elif [ "$proof" = managed ] && [ -f /work/build-env ]; then
+      install -Dm555 /work/cargo /opt/proof/bin/cargo
+      install -m444 /work/cargo.sha256 /opt/proof/cargo.sha256
       args+=(--cargo)
     fi
     PATH="$PWD:$PATH" "./$proof" "${args[@]}"

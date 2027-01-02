@@ -95,6 +95,9 @@ impl Proof {
                         return Err("Expected an installed Doma Build environment.".into());
                     }
                     shared.write("build-env", tools.to_str().ok_or("expected a store path")?)?;
+                    let cargo = self.examples.join("../doma-cargo");
+                    shared.write("cargo.sha256", &digest(&cargo)?)?;
+                    shared.copy(cargo, "cargo")?;
                 }
                 if let Some(runtime) = claude {
                     claude::stage(&shared, &runtime)?;

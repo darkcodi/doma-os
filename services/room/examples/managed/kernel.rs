@@ -49,7 +49,7 @@ async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Result<()> {
 
 pub async fn prove(cargo: bool) -> Result<()> {
     install()?;
-    launch(false, false).await?;
+    launch(false, cargo).await?;
     launch(true, cargo).await
 }
 
@@ -60,10 +60,13 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
     ensure!(image.for_app("another").is_err());
     let grep = std::env::var("DOMA_PROOF_GREP")?;
     let denied = std::env::var("DOMA_PROOF_DENIED")?;
-    let tools = [
+    let mut tools = vec![
         Tool::installed(Path::new(&grep))?,
         Tool::installed(Path::new(&denied))?,
     ];
+    if cargo {
+        tools.push(Tool::guest_cargo()?);
+    }
     let queue = Queue::bind(QUEUE).await?;
     let root = tempfile::tempdir()?;
     if xdg {
@@ -80,7 +83,7 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
     }
     chown(&home, Some(OWNER), Some(OWNER))?;
     #[cfg(feature = "cargo-proof")]
-    let mut project_build = if cargo {
+    let mut project_build = if cargo && xdg {
         Some(cargo::Project::prepare(home.join("work")).await?)
     } else {
         None
@@ -89,18 +92,20 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
         .then(|| profile::Original::prepare(&home, &app))
         .transpose()?;
     let start = fixture.start(&app, Level::Yes).await?;
-    fixture.service.change(
-        &app,
-        &[Change::Program {
-            program: Program {
-                program: "grep".into(),
-                from: From::YourApps,
-                answer: Some(Level::Yes),
-                last_started: None,
-                until_closed: false,
-            },
-        }],
-    )?;
+    let allow = |name: &str| Change::Program {
+        program: Program {
+            program: name.into(),
+            from: From::YourApps,
+            answer: Some(Level::Yes),
+            last_started: None,
+            until_closed: false,
+        },
+    };
+    fixture.service.change(&app, &[allow("grep")])?;
+    if cargo && xdg {
+        // A tool needs a Yes before its inode can be pinned for execution.
+        fixture.service.change(&app, &[allow("cargo")])?;
+    }
     let run = start.run.clone();
     let group = Group::create(1, &start.app, OWNER)?;
     let who = group.identity().clone();
@@ -117,7 +122,7 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
     let mut finished = None;
     let exercise = async {
         let args = [
-            "--worker".into(),
+            if cargo { "--cargo-worker" } else { "--worker" }.into(),
             grep.into(),
             denied.into(),
             broker.group().registration().as_os_str().into(),
@@ -146,15 +151,7 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
         fixture.service.change(
             &app,
             &[
-                Change::Program {
-                    program: Program {
-                        program: "cargo".into(),
-                        from: From::YourApps,
-                        answer: Some(Level::Yes),
-                        last_started: None,
-                        until_closed: false,
-                    },
-                },
+                allow("cargo"),
                 Change::Level {
                     kind: Kind::Clipboard,
                     level: Level::Yes,
@@ -188,7 +185,7 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
         if let Some(build) = &project_build {
             build.edit()?;
         }
-        line.send(if cargo { b"B" } else { b"x" }).await?;
+        line.send(if cargo && xdg { b"B" } else { b"x" }).await?;
         expect(&line, b'b').await?;
         builds.check_peer_and_stop().await?;
         #[cfg(feature = "cargo-proof")]
@@ -230,7 +227,7 @@ async fn launch(xdg: bool, cargo: bool) -> Result<()> {
         );
     }
     println!(
-        "Verified launch, rejected build peer, denied Cargo, offline Doma Build handshake, Wayland sync, sealed keymap, denied and allowed paste, copy, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
+        "Verified launch, rejected build peer, offline Doma Build handshake, Wayland sync, sealed keymap, denied and allowed paste, copy, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
     );
     Ok(())
 }
