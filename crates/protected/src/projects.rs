@@ -6,7 +6,7 @@ mod listener;
 #[cfg(feature = "nested-proof")]
 mod mapping;
 #[cfg(feature = "nested-proof")]
-pub use mapping::MapProbe;
+pub use mapping::{MapProbe, ZYGOTE_FLAGS, Zygote};
 #[cfg(test)]
 mod tests;
 

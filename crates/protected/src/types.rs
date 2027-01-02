@@ -56,7 +56,7 @@ impl Types {
             "msghdr msg_controllen",
             "linux_binprm file",
             "thread_info status",
-            "pt_regs orig_ax",
+            "pt_regs orig_ax di",
             "seccomp mode",
         ] {
             let mut fields = fields.split_whitespace();

@@ -153,14 +153,27 @@ pub(super) fn user_namespace(
         .look_up(groups, -8)
         .jump_if(0, If::Equal, 0, "allow");
     if let Some(next) = next {
+        // A task-specific token can never stand in for a different call.
+        // x86-64 has the first syscall argument in di.
         c.call(Call::ThisTask)
             .copy(1, 0)
             .call(Call::TaskRegisters)
-            .load_half(1, 0, types.field("pt_regs", "orig_ax")?)
-            .jump_if(1, If::Equal, libc::SYS_clone as i32, "first")
-            .jump_if(1, If::Not, libc::SYS_unshare as i32, "deny")
+            .load_half(6, 0, types.field("pt_regs", "orig_ax")?)
+            .load(1, 0, types.field("pt_regs", "di")?)
+            .jump_if(6, If::Equal, libc::SYS_unshare as i32, "unshare")
+            .jump_if(6, If::Not, libc::SYS_clone as i32, "deny")
+            .jump_if(1, If::Equal, libc::CLONE_NEWUSER | libc::SIGCHLD, "first")
+            .jump_if(1, If::Not, super::ZYGOTE_FLAGS, "deny")
+            .jump("token")
+            .here("unshare")
+            .jump_if(1, If::Not, libc::CLONE_NEWUSER, "deny")
+            .here("token")
             .call(Call::ThreadAndProcess)
-            .store(10, -16, 0);
+            .store(10, -16, 0)
+            .look_up(next, -16)
+            .jump_if(0, If::Equal, 0, "deny")
+            .load(1, 0, 0)
+            .jump_if_both(1, If::Not, 6, "deny");
         forget(&mut c, next, -16);
         c.jump_if(0, If::Equal, 0, "allow")
             .jump("deny")

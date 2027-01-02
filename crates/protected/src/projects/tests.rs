@@ -350,13 +350,25 @@ fn only_the_mapping_task_can_write_and_consume_its_unshare() {
     let mut m = Machine::default();
     m.put(maps.groups.number() as u64, 123, &[1]);
     m.put(first.number() as u64, 123, &[1]);
+    m.words.insert(0x9008, libc::CLONE_NEWUSER as u64);
     m.words.insert(0x9000, libc::SYS_unshare as u64);
     assert!(!m.run(&maps, &code, &[0, 0]));
     m.words.insert(0x9000, libc::SYS_clone as u64);
+    m.words.insert(0x9008, ZYGOTE_FLAGS as u64);
+    assert!(!m.run(&maps, &code, &[0, 0]));
+    m.words
+        .insert(0x9008, (libc::CLONE_NEWUSER | libc::SIGCHLD) as u64);
     assert!(m.run(&maps, &code, &[0, 0]));
-    m.put(next.number() as u64, (55 << 32) | 27, &[1]);
+    m.put(
+        next.number() as u64,
+        (55 << 32) | 27,
+        &[libc::SYS_unshare as u64],
+    );
+    assert!(!m.run(&maps, &code, &[0, 0]));
+    m.words.insert(0x9008, ZYGOTE_FLAGS as u64);
     assert!(!m.run(&maps, &code, &[0, 0]));
     m.words.insert(0x9000, libc::SYS_unshare as u64);
+    m.words.insert(0x9008, libc::CLONE_NEWUSER as u64);
     assert!(!m.run(&maps, &code, &[0, 1]));
     assert!(m.run(&maps, &code, &[0, 0]));
     assert!(!m.run(&maps, &code, &[0, 0]));
@@ -381,6 +393,51 @@ fn only_the_mapping_task_can_write_and_consume_its_unshare() {
     }
     m.words.insert(file + 16, 3);
     assert!(!m.run(&maps, &programs["file_open"], &[file]));
+}
+
+#[cfg(feature = "nested-proof")]
+#[test]
+fn only_the_selected_parent_gets_one_isolated_zygote() {
+    let maps = example_maps();
+    let (first, next) = (Table::example(), Table::example());
+    let code =
+        kernel::user_namespace(&maps.groups, &first, Some(&next), &Types::example()).unwrap();
+    let mut m = Machine::default();
+    m.put(maps.groups.number() as u64, 123, &[1]);
+    m.words.extend([
+        (0x9000, libc::SYS_clone as u64),
+        (0x9008, ZYGOTE_FLAGS as u64),
+    ]);
+    let permit = |m: &mut Machine, tid| {
+        m.put(
+            next.number() as u64,
+            (55 << 32) | tid,
+            &[libc::SYS_clone as u64],
+        )
+    };
+    permit(&mut m, 26u64);
+    assert!(!m.run(&maps, &code, &[0, 0]));
+    permit(&mut m, 27);
+    m.words.extend([
+        (0x9000, libc::SYS_unshare as u64),
+        (0x9008, libc::CLONE_NEWUSER as u64),
+    ]);
+    assert!(!m.run(&maps, &code, &[0, 0]));
+    m.words.insert(0x9000, libc::SYS_clone as u64);
+    for difference in [
+        libc::CLONE_NEWNET as u64,
+        libc::CLONE_NEWPID as u64,
+        libc::CLONE_NEWNS as u64,
+        libc::CLONE_NEWCGROUP as u64,
+        1 << 40,
+    ] {
+        m.words.insert(0x9008, ZYGOTE_FLAGS as u64 ^ difference);
+        assert!(!m.run(&maps, &code, &[0, 0]));
+    }
+    m.words.insert(0x9008, ZYGOTE_FLAGS as u64);
+    assert!(!m.run(&maps, &code, &[0, 1]));
+    assert!(m.run(&maps, &code, &[0, 0]));
+    assert!(!m.run(&maps, &code, &[0, 0]));
 }
 
 #[cfg(feature = "nested-proof")]

@@ -8,6 +8,40 @@ use std::os::unix::fs::MetadataExt;
 pub(super) const MAP: i32 = 128;
 pub(super) const PROC: i32 = 256;
 const FILES: [&str; 3] = ["setgroups", "uid_map", "gid_map"];
+pub const ZYGOTE_FLAGS: i32 =
+    libc::CLONE_NEWUSER | libc::CLONE_NEWPID | libc::CLONE_NEWNET | libc::SIGCHLD;
+
+fn task_key(pid: u32) -> u64 {
+    (u64::from(pid) << 32) | u64::from(pid)
+}
+
+/// Only a completed signed probe can produce this one-use token.
+pub struct Zygote<'a> {
+    parent: BorrowedFd<'a>,
+    pid: u32,
+    group: u64,
+    permit: Table,
+    armed: bool,
+}
+
+impl Zygote<'_> {
+    /// Only at a live notification from the original thread.
+    pub fn arm(&mut self, caller: u32) -> io::Result<()> {
+        if self.armed || self.pid != caller || pid(self.parent)? != caller {
+            return Err(denied());
+        }
+        self.permit
+            .put(&task_key(caller), &[libc::SYS_clone as u64])?;
+        self.armed = true;
+        Ok(())
+    }
+}
+
+impl Drop for Zygote<'_> {
+    fn drop(&mut self) {
+        let _ = self.permit.remove(&task_key(self.pid));
+    }
+}
 
 pub struct MapProbe<'a> {
     member: BorrowedFd<'a>,
@@ -16,7 +50,9 @@ pub struct MapProbe<'a> {
     namespace: File,
     rules: Table,
     held: Vec<(u64, OwnedFd)>,
-    permit: Table,
+    group: u64,
+    permit: Option<Table>,
+    signed_probe: bool,
 }
 
 fn pid(member: BorrowedFd<'_>) -> io::Result<u32> {
@@ -40,6 +76,49 @@ impl Projects {
         member: BorrowedFd<'a>,
         owner: u32,
     ) -> io::Result<MapProbe<'a>> {
+        let permit = self.probe.take().ok_or_else(denied)?;
+        self.pin_maps(member, owner, Some(permit))
+    }
+
+    /// Require the kernel to have consumed this exact parent's grant and
+    /// the new process to be PID 1 in its own nested namespaces.
+    pub fn zygote_maps<'a>(
+        &mut self,
+        child: BorrowedFd<'a>,
+        owner: u32,
+        token: Zygote<'_>,
+    ) -> io::Result<MapProbe<'a>> {
+        let task = pid(child)?;
+        if !token.armed
+            || token.group != self.group
+            || pid(token.parent)? != token.pid
+            || !matches!(token.permit.get::<_, 1>(&task_key(token.pid)), Err(e) if e.kind() == io::ErrorKind::NotFound)
+        {
+            return Err(denied());
+        }
+        let parent = PathBuf::from(format!("/proc/{}", token.pid));
+        let dir = PathBuf::from(format!("/proc/{task}"));
+        for name in ["user", "pid", "net", "mnt", "cgroup"] {
+            let path = format!("ns/{name}");
+            let changed =
+                fs::metadata(dir.join(&path))?.ino() != fs::metadata(parent.join(&path))?.ino();
+            if changed != matches!(name, "user" | "pid" | "net") {
+                return Err(denied());
+            }
+        }
+        let status = fs::read_to_string(dir.join("status"))?;
+        if !isolated_child(&status, task, token.pid, owner) || pid(token.parent)? != token.pid {
+            return Err(denied());
+        }
+        self.pin_maps(child, owner, None)
+    }
+
+    fn pin_maps<'a>(
+        &mut self,
+        member: BorrowedFd<'a>,
+        owner: u32,
+        permit: Option<Table>,
+    ) -> io::Result<MapProbe<'a>> {
         let task = pid(member)?;
         let dir = PathBuf::from(format!("/proc/{task}"));
         let namespace = File::open(dir.join("ns/user"))?;
@@ -55,7 +134,11 @@ impl Projects {
             pid: task,
             owner,
             namespace,
-            permit: self.probe.take().ok_or_else(denied)?,
+            group: self.group,
+            signed_probe: permit.is_some()
+                && self.maps.channels.get::<_, 5>(&self.group)?[2]
+                    == kernel::PRIVATE_MESSAGES as u64,
+            permit,
             rules: self.maps.rules.try_clone()?,
             held: Vec::new(),
         };
@@ -74,7 +157,7 @@ impl Projects {
         }
         // Chromium counts the links on self/task with fstatat relative to
         // this directory. The kernel still refuses getdents and all reads.
-        if self.maps.channels.get::<_, 5>(&self.group)?[2] == kernel::PRIVATE_MESSAGES as u64 {
+        if probe.signed_probe {
             let fd = hold(Path::new("/proc"))?;
             if fstatfs(&fd)?.f_type as u64 != libc::PROC_SUPER_MAGIC as u64 {
                 return Err(denied());
@@ -87,6 +170,46 @@ impl Projects {
         }
         probe.check_task()?;
         Ok(probe)
+    }
+}
+
+fn isolated_child(status: &str, child: u32, parent: u32, owner: u32) -> bool {
+    let field = |key: &str| {
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix(key))
+            .map(str::trim)
+    };
+    let child = child.to_string();
+    let owner = owner.to_string();
+    field("PPid:") == Some(parent.to_string().as_str())
+        && field("Tgid:") == Some(&child)
+        && field("NSpid:").is_some_and(|line| line.split_whitespace().eq([child.as_str(), "1"]))
+        && ["Uid:", "Gid:"]
+            .iter()
+            .all(|name| field(name).is_some_and(|v| v.split_whitespace().eq([owner.as_str(); 4])))
+        && field("Groups:") == Some("")
+        && field("Threads:") == Some("1")
+        && field("NoNewPrivs:") == Some("1")
+        && field("Seccomp:") == Some("2")
+}
+
+#[test]
+fn only_namespace_init_with_the_original_owner_and_filters_can_set_maps() {
+    let status = "PPid: 22\nTgid: 55\nNSpid: 55 1\nUid: 77 77 77 77\nGid: 77 77 77 77\nGroups:\nThreads: 1\nNoNewPrivs: 1\nSeccomp: 2";
+    assert!(isolated_child(status, 55, 22, 77));
+    for (was, now) in [
+        ("55 1", "55 2"),
+        ("55 1", "55"),
+        ("PPid: 22", "PPid: 9"),
+        ("Gid: 77", "Gid: 0"),
+        ("Uid: 77", "Uid: 1"),
+        ("Groups:", "Groups: 3"),
+        ("Threads: 1", "Threads: 2"),
+        ("Seccomp: 2", "Seccomp: 0"),
+        ("NoNewPrivs: 1", "NoNewPrivs: 0"),
+    ] {
+        assert!(!isolated_child(&status.replace(was, now), 55, 22, 77));
     }
 }
 
@@ -104,6 +227,52 @@ impl MapProbe<'_> {
     /// Even an open map descriptor must lose its grant before the task
     /// can create its next namespace. Never replenish the clone grant.
     pub fn after_drop(&mut self) -> io::Result<()> {
+        self.finish_maps(true)?;
+        self.permit
+            .as_ref()
+            .ok_or_else(denied)?
+            .put(&task_key(self.pid), &[libc::SYS_unshare as u64])
+    }
+
+    /// The probe is stopped in a successful exit. Check the kernel really
+    /// put it in another user namespace before trusting the parent again.
+    pub fn completed<'a>(&mut self, parent: BorrowedFd<'a>) -> io::Result<Zygote<'a>> {
+        let dir = PathBuf::from(format!("/proc/{}", self.pid));
+        let user = fs::metadata(dir.join("ns/user"))?.ino();
+        if !self.signed_probe
+            || !self.held.is_empty()
+            || user == self.namespace.metadata()?.ino()
+            || user == fs::metadata("/proc/self/ns/user")?.ino()
+            || !fs::read(dir.join("uid_map"))?.is_empty()
+            || !fs::read(dir.join("gid_map"))?.is_empty()
+            || pid(self.member)? != self.pid
+        {
+            return Err(denied());
+        }
+        let permit = self.permit.take().ok_or_else(denied)?;
+        if !matches!(permit.get::<_, 1>(&task_key(self.pid)), Err(e) if e.kind() == io::ErrorKind::NotFound)
+        {
+            return Err(denied());
+        }
+        Ok(Zygote {
+            parent,
+            pid: pid(parent)?,
+            group: self.group,
+            permit,
+            armed: false,
+        })
+    }
+
+    /// End the zygote's write access before the executable is checked.
+    /// No new permission is issued at this step.
+    pub fn before_exec(mut self) -> io::Result<()> {
+        if self.permit.is_some() || self.signed_probe {
+            return Err(denied());
+        }
+        self.finish_maps(false)
+    }
+
+    fn finish_maps(&mut self, dropped: bool) -> io::Result<()> {
         if self.held.len() < FILES.len() {
             return Err(denied());
         }
@@ -131,23 +300,22 @@ impl MapProbe<'_> {
         if read("setgroups")?.trim() != "deny"
             || field("Threads:") != Some("1")
             || field("Groups:") != Some("")
-            || ["CapEff:", "CapPrm:", "CapInh:", "CapAmb:"]
-                .iter()
-                .any(|name| field(name) != Some("0000000000000000"))
+            || dropped
+                && ["CapEff:", "CapPrm:", "CapInh:", "CapAmb:"]
+                    .iter()
+                    .any(|name| field(name) != Some("0000000000000000"))
         {
             return Err(denied());
         }
-        self.check_task()?;
-        let task = u64::from(self.pid);
-        self.permit.put(&((task << 32) | task), &[1])?;
-        Ok(())
+        self.check_task()
     }
 }
 
 impl Drop for MapProbe<'_> {
     fn drop(&mut self) {
-        let task = u64::from(self.pid);
-        let _ = self.permit.remove(&((task << 32) | task));
+        if let Some(permit) = &self.permit {
+            let _ = permit.remove(&task_key(self.pid));
+        }
         for (inode, _) in &self.held {
             let _ = self.rules.remove(inode);
         }
