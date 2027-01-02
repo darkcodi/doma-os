@@ -33,7 +33,7 @@ fn owner(program: &str) -> Command {
 
 // Wait as an ordinary observer. No application or service name belongs to it.
 #[tokio::main(flavor = "current_thread")]
-pub fn ready() -> Result<()> {
+pub async fn ready() -> Result<()> {
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
             && rustix::process::geteuid().as_raw() == OWNER
