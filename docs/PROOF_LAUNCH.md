@@ -50,11 +50,26 @@ again after moving them into place. The broker keeps the tree for the
 group, grants reads and permits execution of the checked image alone.
 The launcher accepts no extra arguments for this package.
 
-An offline test with a disposable copy of Claude Desktop 20.12914.0
-verified the publisher and package and unpacked both files as an ordinary
-user. The privileged handoff, the Debian runtime dependencies, starting
-Claude and signing in remain **untested**. No installed launch uses this
-path.
+The trusted launcher also supplies the exact, canonical output of
+[Doma's usual Linux](../nix/rooms/fhs.nix) in the read-only Nix store.
+Never take it from a link in the owner's home. The
+[runtime check](../crates/launch-proof/src/launch/runtime.rs) accepts
+the x86-64 Debian interpreter and an Electron package with its own
+`libffmpeg.so` beside it. It reads the ELF dependency lists and required
+version names recursively. Other libraries must come from the store.
+Missing or incompatible libraries keep the app in its room.
+
+Only in the child's private mount namespace, the launch puts the pinned
+library directory over the NixOS stub at `/lib64`. Its `LD_LIBRARY_PATH`
+names only that store directory. The kernel still executes the pinned app.
+The loader gets no permission to start as a separate program.
+
+The offline check verified the signed Claude Desktop 20.12914.0 package,
+the executable, `app.asar` and 91 shared objects including the loader.
+It refused a missing or replaced `libffmpeg.so`. This reads metadata
+without running package code. It cannot check every symbol or libraries
+opened later. The privileged handoff and mount, starting Claude and
+signing in remain **untested**. No installed launch uses this path.
 
 ```sh
 tests/queue.sh cargo test -p doma-debian --lib -- --exact \
@@ -63,14 +78,19 @@ tests/queue.sh cargo test -p doma-debian --lib -- --exact \
   fetch::tests::files_appear_only_after_their_size_and_checksum_match
 tests/queue.sh cargo test -p doma-room --features downloaded-proof --lib -- --exact \
   managed::package::tests::a_package_cannot_borrow_another_apps_files
+tests/queue.sh cargo test -p doma-launch-proof --lib -- --exact \
+  launch::runtime::tests::the_interpreter_and_its_search_paths_cannot_come_from_the_user \
+  launch::runtime::tests::an_incompatible_library_keeps_the_app_in_its_room
 ```
 
 For `managed::package::tests::offline_publisher_and_bundled_runtime`, set
 `DOMA_DEB_FIXTURE` to a disposable home with only the copied public
 `.cache/doma/debian/<arch>` directory and the app's original archive at
 `.local/share/doma/downloads/debian.<id>/original/0.deb`. Supply the full
-`DOMA_DEB_ID`, `DOMA_DEB_NAME` and `DOMA_DEB_VERSION`. Run the named
-ignored test as an ordinary user with the [returned test program](TESTING.md#remote-rust-builds).
+`DOMA_DEB_ID`, `DOMA_DEB_NAME` and `DOMA_DEB_VERSION`. For this test only,
+set `DOMA_DEB_RUNTIME` to the canonical `/nix/store/…-doma-usual-linux`
+output. Run the named ignored test as an ordinary user with the
+[returned test program](TESTING.md#remote-rust-builds).
 
 ## What passed
 

@@ -86,9 +86,8 @@ impl Xdg<'_> {
 
 /// Only in the child, before dropping root. Make every mount private before
 /// the first bind, even when the parent's root is shared. Any error aborts exec.
-pub(super) fn bind_machine(source: &CStr) -> bool {
+pub(super) fn private_mounts() -> bool {
     let none = std::ptr::null::<libc::c_char>();
-    let target = c"/etc/machine-id".as_ptr();
     // SAFETY: only raw syscalls with precomputed, live C strings. No allocation
     // or changes to the launcher's own mount namespace.
     unsafe {
@@ -101,14 +100,22 @@ pub(super) fn bind_machine(source: &CStr) -> bool {
                 libc::MS_REC | libc::MS_PRIVATE,
                 none,
             ) == 0
-            && libc::syscall(
-                libc::SYS_mount,
-                source.as_ptr(),
-                target,
-                none,
-                libc::MS_BIND,
-                none,
-            ) == 0
+    }
+}
+
+pub(super) fn bind_machine(source: &CStr) -> bool {
+    let none = std::ptr::null::<libc::c_char>();
+    let target = c"/etc/machine-id".as_ptr();
+    // SAFETY: raw syscalls with live C strings in the private child namespace.
+    unsafe {
+        libc::syscall(
+            libc::SYS_mount,
+            source.as_ptr(),
+            target,
+            none,
+            libc::MS_BIND,
+            none,
+        ) == 0
             && libc::syscall(
                 libc::SYS_mount,
                 none,

@@ -122,10 +122,17 @@ fn contents(root: &Path, name: &str) -> Result<(String, String)> {
 }
 
 impl Broker {
-    /// Only the trusted launcher supplies the exact catalog name and version.
+    /// Only the trusted launcher supplies the exact catalog name, version
+    /// and immutable usual-linux output selected by the system.
     /// Use the returned image with launch_xdg only after the separate profile
     /// checks have passed. The broker keeps the tree for the entire group.
-    pub fn downloaded(&self, name: &str, version: &str, gid: u32) -> Result<&Verified> {
+    pub fn downloaded(
+        &self,
+        name: &str,
+        version: &str,
+        gid: u32,
+        usual_linux: &Path,
+    ) -> Result<&Verified> {
         let uid = self.group.owner();
         let id = &self.group.identity().app;
         ensure!(self.package.get().is_none() && doma_downloads::debian_id(id));
@@ -175,7 +182,7 @@ impl Broker {
         fs::rename(root, &folder)?;
         fs::remove_dir_all(private)?;
         fs::remove_file(deb.file)?;
-        let image = Verified::open(id, &folder.join(name), &runtime)?;
+        let image = Verified::open(id, &folder.join(name), &runtime)?.with_runtime(usual_linux)?;
         let asar = folder.join("resources/app.asar");
         ensure!(protected(&asar)?.is_file());
         verify(File::open(asar)?, &archive)?;
@@ -275,6 +282,14 @@ mod tests {
         let executable = root.join(&name);
         verify(File::open(&executable)?, &runtime)?;
         verify(File::open(root.join("resources/app.asar"))?, &archive)?;
+        let output = PathBuf::from(std::env::var_os("DOMA_DEB_RUNTIME").unwrap());
+        let count = doma_launch_proof::launch::check_runtime(&executable, &output)?;
+        let codec = root.join("libffmpeg.so");
+        fs::rename(&codec, root.join("missing"))?;
+        ensure!(doma_launch_proof::launch::check_runtime(&executable, &output).is_err());
+        symlink(root.join("missing"), codec)?;
+        ensure!(doma_launch_proof::launch::check_runtime(&executable, &output).is_err());
+        eprintln!("Verified {count} shared objects, including the ELF loader");
         eprintln!(
             "Verified {name} {version}, runtime {} bytes, app.asar {} bytes",
             fs::metadata(executable)?.len(),

@@ -1,4 +1,6 @@
 //! The trusted catalog supplies the app ID, path and digest together.
+mod runtime;
+pub use runtime::check_runtime;
 mod xdg;
 pub use xdg::Xdg;
 mod display;
@@ -62,6 +64,7 @@ fn image(path: &Path) -> io::Result<File> {
 }
 
 pub struct Verified {
+    runtime: Option<runtime::Runtime>,
     app: String,
     path: PathBuf,
     file: File,
@@ -76,6 +79,7 @@ impl Verified {
         verify(&file, sha256)?;
         Ok(Self {
             app: app.to_owned(),
+            runtime: None,
             path: path.into(),
             file,
         })
@@ -279,6 +283,7 @@ pub fn start(
         env.extend([socket.as_ptr(), c"XDG_SESSION_TYPE=wayland".as_ptr()]);
     }
     env.extend(settings.iter().map(|item| item.as_ptr()));
+    env.extend(image.runtime.iter().map(|r| r.setting.as_ptr()));
     env.push(std::ptr::null());
     let calls = calls(wayland)?;
     let parent = std::process::id() as i32;
@@ -293,6 +298,8 @@ pub fn start(
     let (_, exit) = unsafe {
         clone_in(group, || {
             if libc::setsid() < 0
+                || (source.is_some() || image.runtime.is_some()) && !xdg::private_mounts()
+                || image.runtime.as_ref().is_some_and(|r| !r.bind())
                 || source.as_deref().is_some_and(|id| !xdg::bind_machine(id))
                 || libc::fchdir(directory.as_raw_fd()) != 0
                 || libc::syscall(libc::SYS_setgroups, 0, std::ptr::null::<u32>()) != 0
