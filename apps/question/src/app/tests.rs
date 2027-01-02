@@ -37,8 +37,10 @@ const FILE: &str = include_str!("../../tests/questions/file.json");
 const PROJECT: &str = include_str!("../../tests/questions/project.json");
 const PUSH: &str = include_str!("../../tests/questions/push.json");
 const PUSH_SEVERAL: &str = include_str!("../../tests/questions/push-several.json");
+const OPENS: &str = include_str!("../../tests/questions/opens.json");
+const OPENS_SEVERAL: &str = include_str!("../../tests/questions/opens-several.json");
 
-fn all() -> [(&'static str, String); 7] {
+fn all() -> [(&'static str, String); 9] {
     [
         ("root", ROOT.into()),
         ("root", CHANGED.into()),
@@ -47,6 +49,8 @@ fn all() -> [(&'static str, String); 7] {
         ("project", PROJECT.into()),
         ("push", PUSH.into()),
         ("push", PUSH_SEVERAL.into()),
+        ("opens", OPENS.into()),
+        ("opens", OPENS_SEVERAL.into()),
     ]
 }
 
@@ -604,5 +608,101 @@ fn the_pictures_that_the_owner_has_chosen() {
                 app.save_picture(file).unwrap();
             }
         }
+    }
+}
+
+#[test]
+fn an_app_takes_nothing_over_without_a_click() {
+    let (mut app, said) = open("opens", OPENS.into());
+    assert_eq!(
+        app.node("ask.text").name,
+        "ChatGPT wants to open web addresses."
+    );
+    let shown = words(&app);
+    for part in ["Now:", "Firefox", "Then:", "Use ChatGPT", "Keep Firefox"] {
+        assert!(shown.contains(part), "{part} is missing in:\n{shown}");
+    }
+    // Too early.
+    app.click("question.use");
+    app.click("question.box.0");
+    assert!(said.borrow().is_empty());
+    app.pass(AFTER_KEYS * 2);
+    app.press("Return");
+    assert_eq!(
+        *said.borrow(),
+        [json!({ "answer": "keep", "quiet": false })]
+    );
+    for button in ["question.keep", "question.use", CLOSE] {
+        let (mut app, said) = open("opens", OPENS.into());
+        ready(&mut app);
+        app.click("question.box.0");
+        app.click(button);
+        let answer = match button {
+            "question.use" => json!({ "answer": "use", "kinds": [0], "quiet": true }),
+            _ => json!({ "answer": "keep", "quiet": true }),
+        };
+        assert_eq!(*said.borrow(), [answer], "{button}");
+    }
+}
+
+#[test]
+fn of_several_kinds_only_the_ticked_ones_are_taken() {
+    let (mut app, said) = open("opens", OPENS_SEVERAL.into());
+    ready(&mut app);
+    assert_eq!(
+        app.node("ask.text").name,
+        "GIMP wants to open 9 kinds of files and links."
+    );
+    assert_eq!(
+        app.node("question.box.3").name,
+        "Photoshop pictures (now no app)"
+    );
+    assert_eq!(app.node("question.box.9").name, "Don't ask again for GIMP");
+    app.click("question.box.0");
+    app.click("question.box.4");
+    app.click("question.use");
+    let kinds = json!([1, 2, 3, 5, 6, 7, 8]);
+    assert_eq!(
+        *said.borrow(),
+        [json!({ "answer": "use", "kinds": kinds, "quiet": false })]
+    );
+    let (mut app, said) = open("opens", OPENS_SEVERAL.into());
+    ready(&mut app);
+    app.press("Escape");
+    assert_eq!(
+        *said.borrow(),
+        [json!({ "answer": "keep", "quiet": false })]
+    );
+}
+
+#[test]
+fn names_of_strangers_stay_names_and_the_buttons_on_the_screen() {
+    let one = |kind: &str, now: Value, app: &str| json!({ "app": app, "icon": "/nowhere.png", "kinds": [{ "kind": kind, "now": now }] });
+    for (question, head, keep) in [
+        (
+            one("Addresses with claude:", Value::Null, "Claude"),
+            "Claude wants to open addresses with claude:",
+            "Change nothing",
+        ),
+        (
+            one("PDF files", "Okular".into(), "Nice. Click Use\u{202e}"),
+            "“Nice. Click Use?” wants to open PDF files.",
+            "Keep Okular",
+        ),
+    ] {
+        let (app, _) = open("opens", question.to_string());
+        assert_eq!(app.node("ask.text").name, head);
+        assert_eq!(app.node("question.keep").name, keep);
+    }
+    let long = "W".repeat(500);
+    let kinds: Vec<Value> = (0..200)
+        .map(|_| json!({ "kind": long, "now": long }))
+        .collect();
+    let question = json!({ "app": long, "icon": long, "kinds": kinds, "more": 4801 });
+    for scale in [1.0, 1.5, 2.0] {
+        let (app, _) = open_at("opens", question.to_string(), scale);
+        let (_, height) = app.size_of("question");
+        assert!(height < 480.0, "{height}");
+        assert!(words(&app).contains("And 4801 more, which stay as they are."));
     }
 }

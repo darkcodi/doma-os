@@ -22,9 +22,10 @@ pub use doma_ask::view::CLOSE;
 /// The list, if there is one.
 pub const LIST: &str = "question.list";
 
-/// `below` stands under the choices. `ready`: its buttons can be used. `beside`: it is in an ordinary window, which has a frame.
+/// `picture` is beside the bold sentence, and `below` stands under the choices. `ready`: its buttons can be used. `beside`: it is in an ordinary window, which has a frame.
 pub fn sheet(
     sheet: &Sheet,
+    picture: &Icon,
     below: &[Part],
     chosen: usize,
     ready: bool,
@@ -65,8 +66,13 @@ pub fn sheet(
             .gap(4.0),
         });
     }
+    let mut before = 0;
     body.extend(below.iter().enumerate().map(|(at, own)| match own {
-        Part::Boxes { head, boxes } => ticks(head, boxes).enabled(ready),
+        Part::Boxes { head, boxes } => {
+            let first = before;
+            before += boxes.len();
+            ticks(head, boxes, first).enabled(ready)
+        }
         _ => part(own).id(format!("question.below.{at}")),
     }));
     let buttons = sheet.buttons.iter().map(|own| {
@@ -74,13 +80,12 @@ pub fn sheet(
             .enabled(ready)
             .when(own.is_default, View::on_return)
     });
-    let picture = Icon::Look(sheet.icon.clone());
     let buttons = buttons.collect();
     match beside {
-        true => ask::inside(&picture, &sheet.head, body, buttons, HEIGHT, ready),
+        true => ask::inside(picture, &sheet.head, body, buttons, HEIGHT, ready),
         false => ask::frame(
             &sheet.title,
-            &picture,
+            picture,
             &sheet.head,
             body,
             buttons,
@@ -90,12 +95,17 @@ pub fn sheet(
     }
 }
 
-fn ticks(head: &str, boxes: &[(String, bool)]) -> View {
+/// `first` is the number of the first box.
+fn ticks(head: &str, boxes: &[(String, bool)], first: usize) -> View {
     let all = boxes.iter().enumerate().map(|(at, (words, on))| {
-        check_box(format!("question.box.{at}"), breakable(words), *on).name(words.as_str())
+        let id = format!("question.box.{}", first + at);
+        check_box(id, breakable(words), *on).name(words.as_str())
     });
     let all = few(column(all).gap(5.0), boxes.len());
-    column([paragraph(head), all]).gap(6.0)
+    match head {
+        "" => all,
+        head => column([paragraph(head), all]).gap(6.0),
+    }
 }
 
 /// As high as its rows, but at most [`ROWS`] of them. Then it scrolls.

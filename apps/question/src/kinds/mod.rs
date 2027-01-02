@@ -2,6 +2,7 @@
 
 mod file;
 mod key;
+mod opens;
 mod project;
 mod push;
 mod root;
@@ -18,6 +19,7 @@ pub fn read(kind: &str, text: &str) -> Result<Box<dyn Kind>, String> {
         "root" => Box::new(root::Root(parse(text)?)),
         "key" => Box::new(key::Key(parse(text)?)),
         "file" => Box::new(file::File::new(parse(text)?)),
+        "opens" => Box::new(parse::<opens::Opens>(text)?),
         "project" => Box::new(parse::<project::Project>(text)?),
         "push" => Box::new(parse::<push::Push>(text)?),
         _ => return Err(format!("there is no kind of question named \"{kind}\"")),

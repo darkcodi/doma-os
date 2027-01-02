@@ -121,7 +121,7 @@ impl Ask {
 }
 
 /// Doma has drawings of its own for well-known apps. The others come from the icon theme, or from the file that the service names.
-fn find_icon(name: &str) -> Option<Icon> {
+pub fn find_icon(name: &str) -> Option<Icon> {
     if !name.starts_with('/') {
         let last = name.rsplit('.').next().unwrap_or(name).to_lowercase();
         if doma_look::icon_names().any(|known| known == last) {

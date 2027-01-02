@@ -6,6 +6,7 @@
 //! | `root` | The guard, as the user `doma-question` | Whether a program may be root |
 //! | `key` | The same | Whether a program may use a key |
 //! | `file` | The same | How far a program may open something that is protected |
+//! | `opens` | The session manager | Whether an app may open kinds of links and files that it doesn't open now |
 //! | `project` | A program of the owner | What a project may start by itself |
 //! | `push` | A program of the owner | Whether a key goes to GitHub |
 //!
@@ -19,7 +20,7 @@
 //!
 //! **A new kind** is a file in `kinds/` and a line in [`kinds::read`].
 //!
-//! The guard closes a window by ending this program. For `project` and `push`, whoever started it does.
+//! The guard closes a window by ending this program. For the others, whoever started it does.
 
 pub mod app;
 pub mod kinds;

@@ -1,0 +1,6 @@
+{
+  "app": "ChatGPT",
+  "icon": "chatgpt",
+  "kinds": [{ "kind": "Web addresses", "now": "Firefox" }],
+  "more": 0
+}

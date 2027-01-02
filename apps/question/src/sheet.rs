@@ -1,5 +1,6 @@
 //! What stands in a window, and what each of its buttons does.
 
+use doma_ask::view::Icon;
 use serde_json::Value;
 
 /// One kind of question. It says what stands in the window, and what a click means.
@@ -7,12 +8,17 @@ pub trait Kind {
     /// Asked again after every click that leaves the window open.
     fn sheet(&self) -> Sheet;
 
+    /// The icon of an app that the question is about, in place of [`Sheet::icon`]. Asked once.
+    fn picture(&self) -> Icon {
+        Icon::Look(self.sheet().icon)
+    }
+
     /// What stands below the choices.
     fn below(&self) -> Vec<Part> {
         Vec::new()
     }
 
-    /// One of its [`Part::Boxes`] has another tick.
+    /// One of its [`Part::Boxes`] has another tick. They are counted through all of them.
     fn tick(&mut self, _at: usize, _on: bool) {}
 
     /// A click on this button of the sheet. `choice` is the one of [`Sheet::choices`] that is chosen.
@@ -79,7 +85,7 @@ pub enum Part {
         heads: [String; 2],
         rows: Vec<[String; 2]>,
     },
-    /// Boxes to tick, of which any number can be. Only in [`Kind::below`], and only once.
+    /// Boxes to tick, of which any number can be. Only in [`Kind::below`]. `head` can be empty.
     Boxes {
         head: String,
         boxes: Vec<(String, bool)>,

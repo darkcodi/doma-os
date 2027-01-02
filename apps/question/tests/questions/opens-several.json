@@ -1,0 +1,16 @@
+{
+  "app": "GIMP",
+  "icon": "gimp",
+  "kinds": [
+    { "kind": "BMP pictures", "now": "Paint" },
+    { "kind": "GIF pictures", "now": "Picture Viewer" },
+    { "kind": "JPEG pictures", "now": "Picture Viewer" },
+    { "kind": "Photoshop pictures", "now": null },
+    { "kind": "PNG pictures", "now": "Picture Viewer" },
+    { "kind": "SVG pictures", "now": "Inkscape" },
+    { "kind": "TIFF pictures", "now": "Picture Viewer" },
+    { "kind": "WEBP pictures", "now": "Picture Viewer" },
+    { "kind": "XCF pictures", "now": null }
+  ],
+  "more": 0
+}

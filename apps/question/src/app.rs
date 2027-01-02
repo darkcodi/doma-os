@@ -3,6 +3,7 @@
 use crate::sheet::{Kind, Reply};
 use crate::view::{self, CLOSE};
 use doma_ask::guard::{AFTER_KEYS, Guard, LOOK_FIRST, Wait};
+use doma_ask::view::Icon;
 use doma_toolkit::*;
 use serde_json::Value;
 use std::io::Write;
@@ -25,6 +26,7 @@ type Tell = Box<dyn FnMut(&Value)>;
 
 pub struct Window {
     kind: Box<dyn Kind>,
+    picture: Icon,
     chosen: usize,
     guard: Guard,
     tell: Tell,
@@ -48,6 +50,7 @@ impl Window {
         let mut guard = Guard::default();
         cx.after(LOOK_FIRST, Msg::Looked(guard.begin()));
         Window {
+            picture: kind.picture(),
             kind,
             chosen: 0,
             guard,
@@ -84,7 +87,15 @@ impl App for Window {
     fn view(&self, window: &str, cx: &ViewCx) -> View {
         let (sheet, ready) = (self.kind.sheet(), self.guard.is_ready());
         let below = self.kind.below();
-        view::sheet(&sheet, &below, self.chosen, ready, window == BESIDE, cx)
+        view::sheet(
+            &sheet,
+            &self.picture,
+            &below,
+            self.chosen,
+            ready,
+            window == BESIDE,
+            cx,
+        )
     }
 
     fn event(&mut self, event: Event, cx: &mut Cx<Msg>) {
