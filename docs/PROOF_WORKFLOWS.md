@@ -85,21 +85,19 @@ sign-in request and its response.
 
 The [combined guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
 passed the [paired check](../services/room/examples/managed/sign_in.rs) on
-Linux 6.18.71. Use the ordinary `managed` command without optional arguments.
-The original run gave each pair a fresh network namespace. Both pairs
-now share [one queue and resolver socket](PROOF_NET.md#successive-launches-on-one-queue)
+Linux 6.18.71. The full `managed` guest at `e1117db94` took 25.390 seconds.
+Both successive pairs used [one queue and resolver socket](PROOF_NET.md#successive-launches-on-one-queue)
 in the same guest network namespace. The launcher verifies the
 same fixture executable for two roles, the caller and a stand-in for
 Firefox. They run as the same user in separate groups. Each has a private
 channel to the launcher. Neither gets the other’s channel.
 
-The paired check now starts both workers in one nonempty Home. The trusted
-launcher opens each verified app’s existing XDG folders and pins a separate
-connection to the same Wayland display. Each worker checks that it can use
-the display, read its own made-up login and write in its own folders.
-Neither may read or change the other login or the owner’s settings. After
-revocation the launcher checks both original files in place and looks for
-copies. The callback and the display must use different descriptors.
+Both workers used the same pinned Wayland display at once over separate
+connections. In one nonempty Home, each read its own made-up login and
+wrote in its own existing XDG folders. Neither could read or change the
+other login or the owner’s settings. After revocation the launcher found
+both original login files unchanged in place and no copy in the shared
+settings folder. The callback and the display used different descriptors.
 
 For the caller, the [launcher](../crates/launch-proof/src/launch/callback.rs)
 reserves one descriptor. After entering the group and dropping root, the

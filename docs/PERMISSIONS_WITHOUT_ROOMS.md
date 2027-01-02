@@ -103,7 +103,8 @@ empty group before the file rules were removed.
 ## When Firefox returns to the app
 
 The [paired brokers](../services/room/src/managed/pair.rs) share one queue
-in a fresh network namespace. Each group has its own socket mark, picker
+and resolver socket across successive pairs in the same network namespace.
+Each group has its own socket mark, picker
 and live answers. Both must belong to the same user. The
 [handoff](../services/room/src/workflow/sign_in.rs) checks both pidfds
 against those exact launches before asking, after the answer and after
@@ -112,12 +113,15 @@ Only Firefox's network gets the temporary exception for the app's listener.
 Losing permission on either side stops both launches.
 
 The [combined guest](PROOF_WORKFLOWS.md#two-verified-workers-on-one-queue)
-passed both returns with two verified fixture workers. It refused a
+passed both returns with two verified fixture workers. Both used the pinned
+display at once. Each could reach only its own existing test login in the
+shared Home. Both original files stayed in place unchanged. The guest refused a
 substitute listener, a second connection and a callback after cancellation
 or expiry. Taking back network access from either app killed both groups.
 Named checks without a VM also covered conflicting marks and another
 launch of the same app. The [offline Firefox check](PROOF_WORKFLOWS.md#the-two-firefox-returns)
-passed separately. Firefox under these brokers remains untested.
+passed separately. Firefox and Claude Desktop under these brokers and
+sign-in with a real account remain untested.
 
 ```sh
 tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room/managed-proof --lib -- --exact \
