@@ -71,6 +71,12 @@ fn main() -> Result<()> {
     {
         return worker::run(grep, denied, record, profile, mode == "--cargo-worker");
     }
+    if let [mode, app, visit] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && mode == "--profile-worker"
+        && rustix::process::geteuid().as_raw() == kernel::OWNER
+    {
+        return profile::first::worker(app, visit);
+    }
     if let [mode, role, caller] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
         && mode == "--return"
         && rustix::process::geteuid().as_raw() == kernel::OWNER

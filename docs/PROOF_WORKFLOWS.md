@@ -13,8 +13,9 @@ existing private directories and machine ID. The app ID stays the same, includin
 for the Secret portal. No password, key or profile is copied. Dropping the
 descriptors leaves both homes as they were.
 
-All four private XDG directories must already exist. Config, cache, data and state are
-pinned separately. A conflicting top-level entry in the owner's corresponding
+For an existing profile, all four private XDG directories must exist.
+Config, cache, data and state are pinned separately. A conflicting
+top-level entry in the owner's corresponding
 directory, another kind of private data such as `~/.mozilla`, an **Empty
 folder** rule or old contents of a substitute folder keep the app in its
 room. So does an error. Each file must be checked separately. A descriptor
@@ -28,10 +29,35 @@ can decrypt its old session. Keep its room until both have been checked and
 the kernel protects its files and the owner's hidden files from other apps.
 Never merge the two profiles to resolve a conflict.
 
+## First launch in a populated Home
+
+Only a trusted launcher that knows the exact image is newly installed and
+uses XDG may request [FirstXdg](../services/room/src/managed/launch.rs).
+Before Start it checks the permission service for **any** earlier record,
+including old answers and apps from before isolation. This one-use check
+binds the image and the launcher's bus connection. The ordinary first-start
+decision and live checks still apply. A missing file never proves an app
+is new.
+
+An [owner thread](../services/room/src/workflow/profile/first.rs) builds
+empty private directories and a random machine ID under the pinned rooms
+folder. After inspection a single rename publishes the profile only if its
+name is still free. Even an empty or broken profile blocks creation. No
+owner file, login or answer is copied or replaced. An interruption can leave
+a hidden staging folder, which no launch adopts. Subsequent starts use
+the ordinary existing-profile checks above.
+
+The [combined guest case](../services/room/examples/managed/profile/first.rs)
+starts the new worker in a Home with settings and two other profiles. It
+checks that the worker can save and reopen a file in each private folder,
+keeps its private machine ID and cannot read or write the owner's settings
+or another app's data. It also checks the service's answers after each run.
+No installed app selects this path.
+
 ## A checked XDG launch
 
 The [broker](../services/room/src/managed/launch.rs) launches the verified
-worker twice in the combined guest, once with a fresh home and once
+worker with a fresh home. The combined guest also tries an old profile
 through `launch_xdg`. Only a trusted launcher can select that entry.
 For a real app it must first verify the exact package, its XDG support and
 its ability to use the old session at the new paths. Nothing in the
@@ -298,6 +324,8 @@ Use the selected Doma Build server. These checks have private fixtures.
 tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room/managed-proof --lib -- --exact \
   launch::tests::cargo_file_calls_require_both_the_verified_tool_and_its_listener \
   launch::xdg::tests::a_different_app_directory_or_machine_id_cannot_replace_a_pin \
+  workflow::profile::first::tests::a_new_profile_persists_without_copying_other_logins \
+  workflow::profile::first::tests::a_link_an_old_answer_or_an_incomplete_profile_blocks_creation \
   managed::launch::tests::an_existing_profile_keeps_its_room
 tests/queue.sh cargo test -p doma-room --features cargo-proof --example managed -- --exact \
   cargo::the_build_listener_stays_until_the_final_report_is_saved

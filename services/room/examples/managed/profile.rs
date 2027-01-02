@@ -1,5 +1,7 @@
 //! A made-up profile in the guest. The launcher has the same mount view
 //! before, during and after the worker that sees its own machine ID.
+pub mod first;
+
 use super::kernel::OWNER;
 use anyhow::{Context, Result, ensure};
 use std::{fs, io, path::Path};
@@ -118,13 +120,18 @@ pub fn worker(home: &Path, expected: &str) -> Result<()> {
     }
     if !expected.is_empty() {
         ensure!(fs::read(MACHINE).context("read private machine ID")? == PRIVATE_ID);
-        let write = |path: &Path| fs::OpenOptions::new().write(true).open(path).unwrap_err();
-        ensure!(write(Path::new(MACHINE)).kind() == io::ErrorKind::ReadOnlyFilesystem);
-        for path in OUTSIDE {
-            let file = home.join(path);
-            ensure!(fs::read(&file).unwrap_err().kind() == io::ErrorKind::PermissionDenied);
-            ensure!(write(&file).kind() == io::ErrorKind::PermissionDenied);
-        }
+        outside(home)?;
+    }
+    Ok(())
+}
+
+fn outside(home: &Path) -> Result<()> {
+    let write = |path: &Path| fs::OpenOptions::new().write(true).open(path).unwrap_err();
+    ensure!(write(Path::new(MACHINE)).kind() == io::ErrorKind::ReadOnlyFilesystem);
+    for path in OUTSIDE {
+        let file = home.join(path);
+        ensure!(fs::read(&file).unwrap_err().kind() == io::ErrorKind::PermissionDenied);
+        ensure!(write(&file).kind() == io::ErrorKind::PermissionDenied);
     }
     Ok(())
 }

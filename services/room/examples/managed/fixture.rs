@@ -77,6 +77,10 @@ impl Fixture {
         });
         self.service.change(name, &[Change::AllowListed])?;
         self.service.change(name, &levels)?;
+        self.reopen(name).await
+    }
+
+    pub async fn reopen(&self, name: &str) -> Result<Started> {
         let start = Start {
             app: name.into(),
             ..Start::default()

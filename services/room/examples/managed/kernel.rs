@@ -107,7 +107,6 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     if cargo {
         tools.push(Tool::guest_cargo()?);
     }
-    let queue = Queue::bind(QUEUE).await?;
     let root = tempfile::tempdir()?;
     if xdg {
         profile::directory(root.path(), Path::new(&grep))?;
@@ -131,6 +130,10 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     let original = xdg
         .then(|| profile::Original::prepare(&home, &app))
         .transpose()?;
+    if xdg && !cargo {
+        Box::pin(profile::first::prove(&fixture, &home, &digest)).await?;
+    }
+    let queue = Queue::bind(QUEUE).await?;
     let start = fixture.start(&app, Level::Yes).await?;
     let allow = |name: &str| Change::Program {
         program: Program {
