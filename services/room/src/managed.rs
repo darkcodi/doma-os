@@ -4,6 +4,7 @@
 mod capture;
 mod desktop;
 mod launch;
+pub use launch::FirstXdg;
 #[cfg(feature = "downloaded-proof")]
 mod package;
 #[cfg(feature = "downloaded-proof")]

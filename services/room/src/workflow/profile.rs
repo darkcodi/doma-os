@@ -1,5 +1,10 @@
 //! Check the app's existing private data in place. No copying into the
 //! owner's dot folders, merging of credentials or change to any answer.
+#[cfg(feature = "managed-proof")]
+mod first;
+#[cfg(feature = "managed-proof")]
+pub(crate) use first::initialize;
+
 use super::{Identity, denied, verified};
 use doma_permissions::{App, May, Source, is_app};
 use rustix::fs::{Dir, FileType, Mode, OFlags, ResolveFlags, fstat, openat2};
@@ -112,7 +117,7 @@ pub fn stage(peer: BorrowedFd<'_>, home: BorrowedFd<'_>, answers: &App) -> io::R
     Ok(staged)
 }
 
-pub(crate) fn prepare(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<Staged> {
+fn check(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<u32> {
     if !is_app(&who.app)
         || who.app.starts_with('.')
         || who.app != answers.app
@@ -129,10 +134,26 @@ pub(crate) fn prepare(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io
     if owned(home, uid)? != FileType::Directory {
         return Err(denied());
     }
+    Ok(uid)
+}
+
+const ROOMS: [&str; 4] = [".local", "share", "doma", "rooms"];
+
+pub(crate) fn prepare(who: &Identity, home: BorrowedFd<'_>, answers: &App) -> io::Result<Staged> {
+    let uid = check(who, home, answers)?;
     let mut room = home.try_clone_to_owned()?;
-    for name in [".local", "share", "doma", "rooms", &who.app] {
+    for name in ROOMS.into_iter().chain([who.app.as_str()]) {
         room = directory(&room, Path::new(name), uid)?;
     }
+    inspect_room(who, home, uid, room)
+}
+
+fn inspect_room(
+    who: &Identity,
+    home: BorrowedFd<'_>,
+    uid: u32,
+    room: OwnedFd,
+) -> io::Result<Staged> {
     let empty = directory(&room, Path::new("empty"), uid)?;
     entries(&empty, |_| Err(denied()))?;
     let private = directory(&room, Path::new("home"), uid)?;

@@ -223,13 +223,15 @@ pub fn machine_id(file: &Path) -> Result<String> {
     {
         return Ok(id.trim().to_owned());
     }
-    let mut bytes = [0; 16];
-    fs::File::open("/dev/urandom")
-        .and_then(|mut random| random.read_exact(&mut bytes))
-        .context("There are no random numbers.")?;
-    let id = hex::encode(bytes);
+    let id = random_id().context("There are no random numbers.")?;
     fs::write(file, &id).with_context(|| format!("{} can't be written.", file.display()))?;
     Ok(id)
+}
+
+pub(crate) fn random_id() -> std::io::Result<String> {
+    let mut bytes = [0; 16];
+    fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(hex::encode(bytes))
 }
 
 /// Variables of the session that say how things look and in which language. No others get into a room.

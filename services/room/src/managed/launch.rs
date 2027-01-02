@@ -14,9 +14,54 @@ use std::{
 };
 use tokio::net::UnixDatagram;
 
+/// A one-use check by the trusted launcher, before asking the permission
+/// service to start this verified image. The catalog must independently
+/// know that the install is new and that the program observes XDG.
+pub struct FirstXdg<'a> {
+    image: &'a Verified,
+    client: zbus::Connection,
+}
+
+impl<'a> FirstXdg<'a> {
+    pub async fn before_start(
+        service: &doma_bus::PermissionsProxy<'_>,
+        app: &str,
+        image: &'a Verified,
+    ) -> Result<Self> {
+        image.for_app(app)?;
+        // App alone returns defaults for both a new app and a saved record
+        // with no choices. Apps includes old, imported and legacy records.
+        let known: Vec<doma_permissions::App> =
+            serde_json::from_str(&tokio::time::timeout(super::LIMIT, service.apps()).await??)?;
+        ensure!(!known.iter().any(|old| old.app == app));
+        let client = service.inner().connection().clone();
+        ensure!(client.unique_name().is_some());
+        Ok(Self { image, client })
+    }
+
+    pub async fn launch(
+        self,
+        broker: &Broker,
+        live: &Live,
+        gid: u32,
+        args: &[OsString],
+        tools: &[Tool],
+    ) -> Result<(OwnedFd, UnixDatagram)> {
+        let client = live.service.inner().connection();
+        ensure!(
+            client.server_guid() == self.client.server_guid()
+                && client.unique_name() == self.client.unique_name()
+        );
+        broker
+            .start(live, self.image, gid, args, tools, Home::NewXdg)
+            .await
+    }
+}
+
 enum Home<'a> {
     Fresh,
     SignIn(&'a launch::Callback),
+    NewXdg,
     XdgSignIn(&'a launch::Callback),
     Xdg(Option<&'a launch::Startup>),
 }
@@ -106,7 +151,7 @@ impl Broker {
 
     /// A dedicated thread drops all root credentials. Never do this on an
     /// executor thread that will later serve a different owner or app.
-    async fn stage(&self, live: &Live, gid: u32) -> Result<Staged> {
+    async fn stage(&self, live: &Live, gid: u32, first: bool) -> Result<Staged> {
         use rustix::{
             process::{Gid, Uid},
             thread,
@@ -122,8 +167,19 @@ impl Broker {
                 thread::set_thread_groups(&[])?;
                 thread::set_thread_res_gid(gid, gid, gid)?;
                 thread::set_thread_res_uid(uid, uid, uid)?;
-                let home = fs::File::open(home)?;
-                profile::prepare(&who, home.as_fd(), &answers)
+                use rustix::fs::{CWD, Mode, OFlags, ResolveFlags, openat2};
+                let home = openat2(
+                    CWD,
+                    home,
+                    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+                    Mode::empty(),
+                    ResolveFlags::NO_SYMLINKS,
+                )?;
+                if first {
+                    profile::initialize(&who, home.as_fd(), &answers)
+                } else {
+                    profile::prepare(&who, home.as_fd(), &answers)
+                }
             };
             let _ = send.send(inspect());
         })?;
@@ -185,7 +241,8 @@ impl Broker {
         }
         let profile = match home {
             Home::Fresh | Home::SignIn(_) => None,
-            Home::Xdg(_) | Home::XdgSignIn(_) => Some(self.stage(live, gid).await?),
+            Home::NewXdg => Some(self.stage(live, gid, true).await?),
+            Home::Xdg(_) | Home::XdgSignIn(_) => Some(self.stage(live, gid, false).await?),
         };
         let xdg = profile.as_ref().map(|profile| Xdg {
             who: &profile.who,
@@ -233,7 +290,7 @@ impl Broker {
                         _ => None,
                     },
                     startup: match home {
-                        Home::Fresh | Home::SignIn(_) | Home::XdgSignIn(_) => None,
+                        Home::Fresh | Home::SignIn(_) | Home::XdgSignIn(_) | Home::NewXdg => None,
                         Home::Xdg(sample) => sample,
                     },
                     display: live.display.as_ref(),
