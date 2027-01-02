@@ -12,6 +12,7 @@ mod mounts;
 mod profile;
 #[cfg(feature = "push-proof")]
 mod push;
+mod sign_in;
 #[path = "../../../../crates/launch-proof/src/launch/display/tests/window.rs"]
 mod window;
 mod worker;
@@ -43,6 +44,15 @@ fn main() -> Result<()> {
     {
         return worker::run(grep, denied, record, profile, mode == "--cargo-worker");
     }
+    if let [mode, role] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
+        && mode == "--return"
+        && rustix::process::geteuid().as_raw() == kernel::OWNER
+    {
+        return sign_in::worker(role);
+    }
+    let pair = ["app", "browser"]
+        .into_iter()
+        .find(|side| std::env::args().skip(1).eq(["--pair", *side]));
     let signed = cfg!(feature = "downloaded-proof")
         && std::env::args().skip(1).eq(["--isolated", "--claude"]);
     let push =
@@ -51,7 +61,7 @@ fn main() -> Result<()> {
         || cfg!(feature = "cargo-proof") && std::env::args().skip(1).eq(["--isolated", "--cargo"]);
     ensure!(
         std::env::var("DOMA_TEST_VM").as_deref() == Ok("yes")
-            && (signed || cargo || std::env::args().skip(1).eq(["--isolated"]))
+            && (signed || cargo || pair.is_some() || std::env::args().skip(1).eq(["--isolated"]))
             && rustix::process::geteuid().is_root(),
         "Run only in an isolated privileged fixture."
     );
@@ -59,11 +69,17 @@ fn main() -> Result<()> {
     unsafe {
         unshare_unsafe(UnshareFlags::NEWNET)?;
     }
-    let _settings = (!signed).then(builds::settings).transpose()?;
+    let _settings = (!signed && pair.is_none())
+        .then(builds::settings)
+        .transpose()?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     tokio::task::LocalSet::new().block_on(&runtime, async {
+        if let Some(side) = pair {
+            kernel::install()?;
+            return timeout(Duration::from_secs(10), sign_in::pair(side)).await?;
+        }
         #[cfg(feature = "downloaded-proof")]
         if signed {
             kernel::install()?;

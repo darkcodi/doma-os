@@ -81,6 +81,38 @@ address only that verified browser launch. The app never gets a browser
 control socket. The app and identity provider still have to validate the
 sign-in request and its response.
 
+## Two verified workers on one queue
+
+The [combined guest](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest)
+passed the [paired check](../services/room/examples/managed/sign_in.rs) on
+Linux 6.18.71. Use the ordinary `managed` command without optional arguments.
+Each pair starts in a fresh network namespace. The launcher verifies the
+same fixture executable for two roles, the caller and a stand-in for
+Firefox. They run as the same user in separate groups. Each has a private
+channel to the launcher. Neither gets the other’s channel.
+
+For the caller, the [launcher](../crates/launch-proof/src/launch/callback.rs)
+reserves one descriptor. After entering the group and dropping root, the
+child setup listens on a kernel-chosen port at `127.0.0.1`. The program
+can call `accept4` only on that descriptor. Neither program can call
+`listen`. The launcher takes a duplicate from the caller’s pidfd. The
+network broker checks the socket cookie and group and holds the listener
+for the grant.
+
+The permission service first refused the link. After a Yes for Firefox
+the fixture returned an app link with a made-up code and state. The HTTP
+request and reply crossed the packet queue on loopback. The check refused
+the wrong handler, a mismatched port and a listener from another group.
+The browser worker could not connect after a cancelled delivery or an
+expired short network grant. During a successful handoff it could reach
+neither a second port nor the same port a second time.
+
+With the connection still open, the fixture took back network access
+from the caller. In a second pair it took access from the browser.
+Both times the launcher reaped both workers after the kernel killed
+them and checked both groups were empty. This check used a fixture
+handler list. It did not run a browser, a real account or a saved session.
+
 ## The two Firefox returns
 
 The [offline browser check](../services/room/src/workflow/sign_in/firefox.rs)

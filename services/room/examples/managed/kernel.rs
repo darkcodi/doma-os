@@ -50,7 +50,19 @@ pub(super) async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Resul
 pub async fn prove(cargo: bool, push: bool) -> Result<()> {
     install()?;
     launch(false, cargo, false).await?;
-    launch(true, cargo, push).await
+    launch(true, cargo, push).await?;
+    if !cargo {
+        // Each pair owns a new network namespace, including its queue and marks.
+        for side in ["app", "browser"] {
+            let status = tokio::process::Command::new(std::env::current_exe()?)
+                .args(["--pair", side])
+                .kill_on_drop(true)
+                .status()
+                .await?;
+            ensure!(status.success(), "Failed while revoking the {side}.");
+        }
+    }
+    Ok(())
 }
 
 async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {

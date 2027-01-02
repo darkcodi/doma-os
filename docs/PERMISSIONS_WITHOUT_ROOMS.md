@@ -111,15 +111,17 @@ Firefox accepts the link. The app's gate decides whether to open it.
 Only Firefox's network gets the temporary exception for the app's listener.
 Losing permission on either side stops both launches.
 
-Named checks without a VM covered conflicting marks, another launch of
-the same app, and revocation on either side during a pending handoff.
-The network guest exercised a two-way callback with test clients.
-The [offline Firefox check](PROOF_WORKFLOWS.md#open-a-link-and-come-back)
-passed separately for both an app link and a loopback return. A browser
-under these paired brokers still needs a check of its own.
+The [combined guest](PROOF_WORKFLOWS.md#two-verified-workers-on-one-queue)
+passed both returns with two verified fixture workers. It refused a
+substitute listener, a second connection and a callback after cancellation
+or expiry. Taking back network access from either app killed both groups.
+Named checks without a VM also covered conflicting marks and another
+launch of the same app. The [offline Firefox check](PROOF_WORKFLOWS.md#the-two-firefox-returns)
+passed separately. Firefox under these brokers remains untested.
 
 ```sh
-tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
+tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room/managed-proof --lib -- --exact \
+  launch::callback::tests::only_the_reserved_listener_can_accept_and_nobody_can_listen \
   managed::pair::tests::the_queue_needs_distinct_marks_and_a_separate_browser \
   workflow::sign_in::tests::a_second_launch_of_either_app_cannot_take_the_handoff
 tests/queue.sh cargo test -p doma-room --features managed-proof --example managed -- --exact \
