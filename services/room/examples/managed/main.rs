@@ -27,6 +27,18 @@ use fixture::Fixture;
 use std::time::Duration;
 use tokio::time::timeout;
 
+const PAIR_LIMIT: Duration = Duration::from_secs(10);
+
+fn guest_limit(cargo: bool) -> Duration {
+    // The nested worker and two successive sign-in pairs share this deadline.
+    // Leave ten seconds of the VM's fifty for boot and shutdown.
+    Duration::from_secs(if cargo || cfg!(feature = "nested-proof") {
+        40
+    } else {
+        20
+    })
+}
+
 fn main() -> Result<()> {
     use rustix::thread::{UnshareFlags, unshare_unsafe};
     if let [mode, source] = std::env::args().skip(1).collect::<Vec<_>>().as_slice()
@@ -104,18 +116,14 @@ fn main() -> Result<()> {
         }
         if let Some(side) = pair {
             kernel::install()?;
-            return timeout(Duration::from_secs(10), Box::pin(sign_in::pair(side))).await?;
+            return timeout(PAIR_LIMIT, Box::pin(sign_in::pair(side))).await?;
         }
         #[cfg(feature = "downloaded-proof")]
         if signed {
             kernel::install()?;
             return timeout(Duration::from_secs(40), Box::pin(claude::prove())).await?;
         }
-        timeout(
-            Duration::from_secs(if cargo { 40 } else { 20 }),
-            Box::pin(kernel::prove(cargo, push)),
-        )
-        .await?
+        timeout(guest_limit(cargo), Box::pin(kernel::prove(cargo, push))).await?
     })
 }
 
@@ -126,6 +134,14 @@ mod tests {
     use doma_permissions::{FileRule, May, Request, Verdict};
 
     struct OldService;
+
+    #[cfg(feature = "nested-proof")]
+    #[test]
+    fn nested_guest_has_time_for_both_pairs_and_the_other_launches() {
+        let limit = guest_limit(false);
+        assert!(limit > PAIR_LIMIT * 2);
+        assert!(limit <= Duration::from_secs(40));
+    }
 
     #[tokio::test]
     async fn revoking_a_selected_tool_stops_the_run() -> Result<()> {
