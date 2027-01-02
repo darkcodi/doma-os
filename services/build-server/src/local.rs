@@ -14,11 +14,11 @@ use crate::{BuildMode, Service};
 use anyhow::{Context, Result, bail, ensure};
 use doma_build_engine::{Cancellation, Event, Report};
 use rustix::event::{PollFd, PollFlags, poll};
-use rustix::net::sockopt::socket_peercred;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
 use std::net::Shutdown;
+use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -62,9 +62,32 @@ impl State {
     }
 }
 
+/// Only the owner may be at the other end. An app that is allowed everything can have PIDs of its own, and then the kernel
+/// reports process 0 for whoever is outside. Rustix takes that for an error, so it can't be asked. Nobody here needs the PID.
 pub(crate) fn owner(socket: &UnixStream) -> Result<()> {
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut length = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: the descriptor is open, and the kernel writes at most `length` bytes into a struct of that size, in which
+    // every value is valid.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut peer).cast(),
+            &raw mut length,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error()).context("Cannot tell who is at the other end");
+    }
     ensure!(
-        socket_peercred(socket)?.uid == rustix::process::getuid(),
+        length as usize == size_of::<libc::ucred>()
+            && peer.uid == rustix::process::getuid().as_raw(),
         "The build server belongs to another user."
     );
     Ok(())
@@ -292,5 +315,110 @@ impl Service {
                 prepare_ms,
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history::Record;
+    use std::io::Read;
+    use std::process::Command;
+
+    /// An app that is allowed everything can have PIDs of its own. It builds, and somebody outside cancels.
+    #[test]
+    fn the_owner_is_the_same_with_other_pids() -> Result<()> {
+        const FOLDER: &str = "DOMA_TEST_OTHER_PIDS";
+        const PATIENCE: Option<Duration> = Some(Duration::from_secs(20));
+        let state_in = |folder: &Path| State::new(folder.join("state"), folder.join("cache"));
+
+        if let Some(folder) = std::env::var_os(FOLDER) {
+            let state = state_in(Path::new(&folder));
+            let mut socket = UnixStream::connect(state.local_path())?;
+            socket.set_read_timeout(PATIENCE)?;
+            owner(&socket)?;
+            let record = Recorder::start(&state, Record::default())?;
+            let id = &record.record.id;
+            let stop = Cancellation::default();
+            let _watch = Watch::start(&state, id, &socket, stop.clone(), Side::Laptop)?;
+            socket.write_all(id.as_bytes())?;
+            // The watch hangs up once it has accepted the one who cancels.
+            assert_eq!(socket.read(&mut [0])?, 0);
+            assert!(stop.cancelled());
+            return Ok(());
+        }
+
+        let args: &[&str] = [
+            &[
+                "--map-current-user",
+                "--mount",
+                "--propagation",
+                "unchanged",
+                "--pid",
+                "--mount-proc",
+                "--kill-child",
+                "--fork",
+            ][..],
+            &["--map-current-user", "--pid", "--kill-child", "--fork"][..],
+        ]
+        .into_iter()
+        .find(|args| {
+            Command::new("unshare")
+                .args(*args)
+                .arg("true")
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+        .unwrap_or(&[]);
+        if args.is_empty() {
+            eprintln!("skipped: no user namespaces here");
+            return Ok(());
+        }
+        let other_pids = || {
+            let mut command = Command::new("unshare");
+            command.args(args);
+            command
+        };
+        let folder = tempfile::tempdir()?;
+        let state = state_in(folder.path());
+        let listener = state.local_listener()?;
+        struct Cleanup(std::process::Child);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let mut app = Cleanup(
+            other_pids()
+                .arg(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "local::tests::the_owner_is_the_same_with_other_pids",
+                ])
+                .env(FOLDER, folder.path())
+                .spawn()?,
+        );
+        let mut ready = [PollFd::new(&listener, PollFlags::IN)];
+        let wait = rustix::event::Timespec {
+            tv_sec: 20,
+            tv_nsec: 0,
+        };
+        assert_eq!(poll(&mut ready, Some(&wait))?, 1, "the app never connected");
+        let (mut socket, _) = listener.accept()?;
+        socket.set_read_timeout(PATIENCE)?;
+        owner(&socket)?;
+        let mut id = [0; 32];
+        let told = socket.read_exact(&mut id);
+        if told.is_ok() {
+            let id = std::str::from_utf8(&id)?;
+            assert!(state.record(id)?.unwrap().status.is_none());
+            assert_eq!(state.running()?.len(), 1);
+            state.cancel(id)?;
+        }
+        assert!(app.0.wait()?.success());
+        told?;
+        Ok(())
     }
 }

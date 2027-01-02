@@ -6,10 +6,9 @@ use crate::state::{State, atomic, millis, private, remove};
 use anyhow::{Context, Result, ensure};
 use doma_build_engine::{Cancellation, Report, Usage};
 use rustix::event::{PollFd, PollFlags, poll};
-use rustix::net::sockopt::socket_peercred;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{Read, Write};
 use std::net::Shutdown;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -72,6 +71,9 @@ pub struct Record {
     pub owner_pid: u32,
     #[doc(hidden)]
     pub owner_start: Option<u64>,
+    #[doc(hidden)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_pid_ns: Option<u64>,
 }
 
 impl Record {
@@ -118,6 +120,23 @@ fn valid_id(id: &str) -> bool {
 fn start_time(pid: u32) -> Option<u64> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     live_start_time(&stat)
+}
+
+fn self_start_time() -> Option<u64> {
+    let stat = fs::read_to_string("/proc/self/stat").ok()?;
+    live_start_time(&stat)
+}
+
+fn pid_namespace() -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(fs::metadata("/proc/self/ns/pid").ok()?.ino())
+}
+
+fn proc_matches_pid_namespace() -> bool {
+    fs::read_link("/proc/self")
+        .ok()
+        .and_then(|link| link.to_str()?.parse::<u32>().ok())
+        == Some(std::process::id())
 }
 
 fn live_start_time(stat: &str) -> Option<u64> {
@@ -189,6 +208,34 @@ impl State {
         Ok(records)
     }
 
+    fn marker_locked(&self, id: &str) -> bool {
+        if !valid_id(id) {
+            return false;
+        }
+        let path = self.history_dir().join("running").join(id);
+        let Ok(file) = open_history(&path) else {
+            return false;
+        };
+        matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
+    }
+
+    /// In the same PID namespace (with `/proc` matching it), `/proc/<pid>/stat` catches a
+    /// launcher already in `PF_EXITING` before it is reaped. Across PID namespaces,
+    /// `/proc/<pid>` belongs to another process or doesn't exist, so the lock held on the
+    /// running marker decides instead.
+    fn owner_alive(&self, record: &Record) -> bool {
+        if record.owner_start.is_none() {
+            return false;
+        }
+        match record.owner_pid_ns {
+            None => record.owner_start == start_time(record.owner_pid),
+            Some(ns) if Some(ns) == pid_namespace() && proc_matches_pid_namespace() => {
+                record.owner_start == start_time(record.owner_pid)
+            }
+            Some(_) => self.marker_locked(&record.id),
+        }
+    }
+
     /// Read just the build that changed. A finished job can leave history between
     /// the monitor receiving a file event and opening the report.
     pub fn record(&self, id: &str) -> Result<Option<Record>> {
@@ -202,7 +249,7 @@ impl State {
         let mut record: Record = serde_json::from_reader(std::io::BufReader::new(file))?;
         ensure!(record.id == id, "The build number doesn't match the report");
         if record.status.is_none() {
-            if record.owner_start.is_none() || record.owner_start != start_time(record.owner_pid) {
+            if !self.owner_alive(&record) {
                 record.status = Some(130);
                 record.stage = "Interrupted".into();
             } else {
@@ -254,7 +301,7 @@ impl State {
             entries.sort_unstable_by_key(|e| std::cmp::Reverse(e.0));
             for (_, path) in entries.into_iter().skip(keep) {
                 let record: Record = serde_json::from_reader(File::open(&path)?)?;
-                if record.status.is_some() || record.owner_start != start_time(record.owner_pid) {
+                if record.status.is_some() || !self.owner_alive(&record) {
                     if let Some(id) = path.file_stem() {
                         remove(&history.join("running").join(id))?;
                     }
@@ -330,9 +377,7 @@ impl Watch {
                             let Ok((incoming, _)) = listener.accept() else {
                                 break;
                             };
-                            if socket_peercred(&incoming)
-                                .is_ok_and(|cred| cred.uid == rustix::process::getuid())
-                            {
+                            if crate::local::owner(&incoming).is_ok() {
                                 break;
                             }
                         }
@@ -418,17 +463,20 @@ impl Recorder {
         record.id = hex::encode(bytes);
         record.started_ms = millis();
         record.owner_pid = std::process::id();
-        record.owner_start = start_time(record.owner_pid);
+        record.owner_start = self_start_time();
+        record.owner_pid_ns = pid_namespace();
         safe_args(&mut record.args);
         let file = history.join(format!("{}.json", record.id));
         let directory = history.join("running");
         private(&directory)?;
         let running = directory.join(&record.id);
         let log = File::create_new(file.with_extension("log"))?;
+        let marker = File::create_new(&running)?;
+        marker.lock()?;
         let mut running = Self {
             record,
             file,
-            _marker: File::create_new(&running)?,
+            _marker: marker,
             running,
             log,
             written: 0,
@@ -671,6 +719,238 @@ mod tests {
         assert_eq!(state.history()?[0].status, Some(130));
         assert_eq!(state.log(&active.id)?, "building");
         assert!(state.cancel(&active.id).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_job_from_another_pid_namespace_stays_live_while_its_marker_is_locked() -> Result<()> {
+        use std::time::{Duration, SystemTime};
+
+        let dir = tempfile::tempdir()?;
+        let state = State::new(dir.path().join("state"), dir.path().join("cache"));
+        let foreign_ns = pid_namespace().unwrap_or(0).wrapping_add(1);
+
+        // Live job from another PID namespace: PID doesn't exist here, but its marker is locked.
+        let mut live = Recorder::start(&state, Record::default())?;
+        let live_id = live.record.id.clone();
+        live.record.owner_pid = u32::MAX;
+        live.record.owner_pid_ns = Some(foreign_ns);
+        live.stage("Building")?;
+        let live_json = state.history_dir().join(format!("{live_id}.json"));
+        File::options()
+            .write(true)
+            .open(&live_json)?
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1))?;
+
+        let read = state.record(&live_id)?.unwrap();
+        assert!(read.status.is_none());
+        assert_eq!(read.stage, "Building");
+        assert_eq!(state.running()?.len(), 1);
+
+        // Lowering the history limit with a newer finished job must retain the live foreign job.
+        let mut newer = Recorder::start(&state, Record::default())?;
+        newer.finish(0)?;
+        let mut settings = state.settings()?;
+        settings.limits.history = 1;
+        state.set_settings(&settings)?;
+        assert!(state.record(&live_id)?.unwrap().status.is_none());
+
+        // Legacy JSON without `owner_pid_ns` still deserializes and uses `/proc/<pid>/stat`.
+        let legacy_id = "c".repeat(32);
+        let legacy_json = state.history_dir().join(format!("{legacy_id}.json"));
+        let legacy_marker = state.history_dir().join("running").join(&legacy_id);
+        let _legacy_file = File::create_new(&legacy_marker)?;
+        let legacy = serde_json::json!({
+            "id": legacy_id,
+            "stage": "Checking",
+            "owner_pid": std::process::id(),
+            "owner_start": self_start_time(),
+        });
+        fs::write(&legacy_json, serde_json::to_vec(&legacy)?)?;
+        let legacy_read = state.record(&legacy_id)?.unwrap();
+        assert_eq!(legacy_read.owner_pid_ns, None);
+        assert!(legacy_read.status.is_none());
+        fs::remove_file(&legacy_json)?;
+        fs::remove_file(&legacy_marker)?;
+
+        // Dead job from another PID namespace: status is None, marker exists but is NOT locked.
+        let dead_id = "d".repeat(32);
+        let dead_json = state.history_dir().join(format!("{dead_id}.json"));
+        let dead_log = state.history_dir().join(format!("{dead_id}.log"));
+        let dead_marker = state.history_dir().join("running").join(&dead_id);
+        File::create_new(&dead_marker)?;
+        File::create_new(&dead_log)?;
+        let dead = Record {
+            id: dead_id.clone(),
+            owner_pid: u32::MAX,
+            owner_start: Some(1),
+            owner_pid_ns: Some(foreign_ns),
+            stage: "Building".into(),
+            usage: Some(Usage::default()),
+            ..Record::default()
+        };
+        fs::write(&dead_json, serde_json::to_vec(&dead)?)?;
+        File::options()
+            .write(true)
+            .open(&dead_json)?
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1))?;
+
+        let interrupted = state.record(&dead_id)?.unwrap();
+        assert_eq!(interrupted.status, Some(130));
+        assert_eq!(interrupted.stage, "Interrupted");
+        assert!(interrupted.usage.is_none());
+        assert_eq!(state.running()?.len(), 1);
+        assert_eq!(state.running()?[0].id, live_id);
+
+        // `trim_history` cleans up the dead foreign job (including its orphan marker) while keeping `live`.
+        state.trim_history()?;
+        assert!(state.record(&dead_id)?.is_none());
+        assert!(!dead_marker.exists());
+        assert!(!dead_log.exists());
+        assert!(state.record(&live_id)?.unwrap().status.is_none());
+        live.finish(0)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_killed_launcher_in_another_pid_namespace_becomes_interrupted() -> Result<()> {
+        use rustix::event::Timespec;
+        use std::process::{Child, Command, Stdio};
+        use std::time::{Duration, SystemTime};
+
+        const FOLDER: &str = "DOMA_TEST_FOREIGN_NS_HISTORY";
+        const PATIENCE: Option<Duration> = Some(Duration::from_secs(20));
+        let state_in = |folder: &Path| State::new(folder.join("state"), folder.join("cache"));
+        let ready_socket = |folder: &Path| folder.join("ready.sock");
+
+        if let Some(folder) = std::env::var_os(FOLDER) {
+            let folder = Path::new(&folder);
+            let state = state_in(folder);
+            let mut record = Recorder::start(
+                &state,
+                Record {
+                    usage: Some(Usage::default()),
+                    ..Record::default()
+                },
+            )?;
+            record.stage("Building")?;
+            let mut socket = UnixStream::connect(ready_socket(folder))?;
+            socket.set_read_timeout(PATIENCE)?;
+            socket.write_all(record.record.id.as_bytes())?;
+            // Wait until killed (or parent closes the socket).
+            let _ = socket.read(&mut [0]);
+            return Ok(());
+        }
+
+        let args: &[&str] = [
+            &[
+                "--map-current-user",
+                "--mount",
+                "--propagation",
+                "unchanged",
+                "--pid",
+                "--mount-proc",
+                "--kill-child",
+                "--fork",
+            ][..],
+            &["--map-current-user", "--pid", "--kill-child", "--fork"][..],
+        ]
+        .into_iter()
+        .find(|args| {
+            Command::new("unshare")
+                .args(*args)
+                .arg("true")
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+        .unwrap_or(&[]);
+        if args.is_empty() {
+            eprintln!("skipped: no user namespaces here");
+            return Ok(());
+        }
+        let other_pids = || {
+            let mut command = Command::new("unshare");
+            command.args(args);
+            command
+        };
+
+        struct Cleanup(Child);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let folder = tempfile::tempdir()?;
+        let state = state_in(folder.path());
+        let listener = UnixListener::bind(ready_socket(folder.path()))?;
+        let mut child = Cleanup(
+            other_pids()
+                .arg(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "history::tests::a_killed_launcher_in_another_pid_namespace_becomes_interrupted",
+                ])
+                .env(FOLDER, folder.path())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()?,
+        );
+        let wait = Timespec {
+            tv_sec: 20,
+            tv_nsec: 0,
+        };
+        let mut ready = [PollFd::new(&listener, PollFlags::IN)];
+        assert_eq!(
+            poll(&mut ready, Some(&wait))?,
+            1,
+            "the child never connected"
+        );
+        let (mut socket, _) = listener.accept()?;
+        socket.set_read_timeout(PATIENCE)?;
+        let mut id = [0u8; 32];
+        socket.read_exact(&mut id)?;
+        let id = std::str::from_utf8(&id)?.to_owned();
+
+        // While the child runs in its own PID namespace, the host must see it as live.
+        let live = state.record(&id)?.unwrap();
+        assert!(live.status.is_none(), "expected live record, got {live:?}");
+        assert_eq!(live.stage, "Building");
+        assert!(live.owner_pid_ns.is_some());
+        assert_ne!(live.owner_pid_ns, pid_namespace());
+        assert_eq!(state.running()?.len(), 1);
+
+        // `trim_history` must retain the live cross-namespace job.
+        let live_json = state.history_dir().join(format!("{id}.json"));
+        File::options()
+            .write(true)
+            .open(&live_json)?
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1))?;
+        let mut newer = Recorder::start(&state, Record::default())?;
+        newer.finish(0)?;
+        let mut settings = state.settings()?;
+        settings.limits.history = 1;
+        state.set_settings(&settings)?;
+        assert!(state.record(&id)?.unwrap().status.is_none());
+
+        // Kill abruptly (`SIGKILL`) and wait until the child's socket closes (all fds closed).
+        child.0.kill()?;
+        let _ = child.0.wait();
+        assert_eq!(socket.read(&mut [0])?, 0);
+
+        // Now the host must see it as Interrupted and exclude it from `running()`.
+        assert!(state.running()?.is_empty());
+        let interrupted = state.record(&id)?.unwrap();
+        assert_eq!(interrupted.status, Some(130));
+        assert_eq!(interrupted.stage, "Interrupted");
+        assert!(interrupted.usage.is_none());
+
+        // And `trim_history` can now clean up the dead record and its orphan marker.
+        state.trim_history()?;
+        assert!(state.record(&id)?.is_none());
+        assert!(!state.history_dir().join("running").join(&id).exists());
         Ok(())
     }
 }
