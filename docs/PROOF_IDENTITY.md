@@ -5,14 +5,17 @@ The [first check](PERMISSIONS_WITHOUT_ROOMS.md) is **open**. The experiment is i
 
 ## What runs
 
-A single-threaded root launcher takes the two executables and their expected
-SHA-256 values from the test operator. It checks ownership along the path, opens
-each file once, compares the digest and executes by that same descriptor.
+A single-threaded root launcher takes one Electron executable, two different
+app archives and three trusted SHA-256 values from the test operator. It checks
+ownership along every path and verifies all three files before either launch.
+It refuses a mismatched digest or two copies of the same app. Each archive's
+digest identifies its test policy. Both launches execute the same verified
+Electron descriptor with the corresponding archive as the sole argument.
 Before `clone3(CLONE_INTO_CGROUP | CLONE_PIDFD)` it creates a group below
 `/sys/fs/cgroup/doma-managed` and records its kernel ID, user and app below
 `/run/doma-launch`. Neither location is delegated to the user.
 
-The child loses root, supplementary groups, inherited descriptors and the
+The child loses root, supplementary groups, unrelated descriptors and the
 launcher's environment. Landlock and a syscall allowlist apply before exec and
 to every descendant. **Other programs** must already allow the proof tool.
 An undecided tool stays blocked. The kernel limits execution to the image,
@@ -20,8 +23,10 @@ the approved tool and their ELF loaders. In-process code and code run through
 a loader have the same limits. The proof permits reading libraries from the
 Nix store and gives no access to the owner's files or session.
 
-A small Rust library in each Electron executable runs before its main function.
-It asks a single service for the microphone, a fixed HTTPS link in Firefox and
+A small Rust library runs in each Electron process before its main function.
+It opens the archive in Electron's argument list and checks its device and
+inode against the descriptor the launcher verified. It closes both descriptors
+and asks a single service for the microphone, a fixed HTTPS link in Firefox and
 control of the browser. The first app must get yes for the microphone and the
 second no. Both may open the link and neither may control Firefox. These are
 permission decisions only. No browser or sound hardware is opened.
@@ -52,17 +57,21 @@ It needs a writable cgroup v2 hierarchy, Landlock ABI 6, seccomp and
 `target/debug/examples/before` and `target/debug/examples/libfirst_access.so`
 as root-owned files in a root-controlled directory. Use canonical paths without
 symlinks or spaces. Supply a disposable non-root test account, an ordinary
-executable such as the real `false` as the denied program, and two actual
-Electron package ELFs with trusted digests. Run the following as root on that
-fixture, with its own installed paths and values.
+executable such as the real `false` as the denied program, the Electron ELF
+and two installed apps, such as Signal's `app.asar` and Electron's
+`default_app.asar`. Run the following as root on that fixture, with its own
+installed paths and digests from a trusted copy outside the test.
 
 ```sh
 /opt/proof/before "$uid" "$gid" /opt/proof/libfirst_access.so "$denied" \
-  "$first" "$first_sha256" "$second" "$second_sha256"
+  "$electron" "$electron_sha256" "$first_asar" "$first_sha256" \
+  "$second_asar" "$second_sha256"
 ```
 
-Success requires exit status zero and the line about two opposite answers.
+First swap just the archive paths, keeping the expected digests in place.
+The launcher must refuse them with `wrong package`. With the correct paths,
+success requires exit status zero and the line about two opposite answers.
 Keep rooms until the privileged experiment and the other checks have passed.
-This proves only early attribution and inheritance for the selected images.
+This checks attribution and inheritance before either app's own code runs.
 Normal Electron startup, runtime questions, protection after a launcher crash,
 and real desktop services still need integration tests.

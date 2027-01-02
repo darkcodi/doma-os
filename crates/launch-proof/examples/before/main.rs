@@ -5,7 +5,7 @@ mod probe;
 mod service;
 
 use doma_permissions::Level;
-use launch::{Result, Setup};
+use launch::{Electron, Package, Result, Setup};
 use rustix::{
     event::{PollFd, PollFlags, poll},
     process::{WaitId, WaitIdOptions, waitid},
@@ -44,8 +44,23 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    let [uid, gid, probe, denied, first, sum_one, second, sum_two] = args.as_slice() else {
-        return Err("usage: before UID GID PROBE DENIED ELF1 SHA256-1 ELF2 SHA256-2".into());
+    let [
+        uid,
+        gid,
+        probe,
+        denied,
+        electron,
+        sum,
+        first,
+        sum_one,
+        second,
+        sum_two,
+    ] = args.as_slice()
+    else {
+        return Err(
+            "usage: before UID GID PROBE DENIED ELECTRON SHA256 ASAR1 SHA256-1 ASAR2 SHA256-2"
+                .into(),
+        );
     };
     // SAFETY: the launcher is the reaper only of its own descendants.
     if unsafe { libc::geteuid() != 0 || libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) < 0 }
@@ -58,14 +73,18 @@ fn main() -> Result<()> {
         probe: probe.into(),
         denied: denied.into(),
         helper: std::env::current_exe()?,
+        electron: Electron::open(Path::new(electron), sum)?,
     };
-    let yes = service::policy("electron.one", Level::Yes);
-    let no = service::policy("electron.two", Level::No);
-    let one = setup.start(1, &yes, Path::new(first), sum_one)?;
-    let two = setup.start(2, &no, Path::new(second), sum_two)?;
+    let yes = Package::open(Path::new(first), sum_one, Level::Yes)?;
+    let no = Package::open(Path::new(second), sum_two, Level::No)?;
+    if yes.policy.app == no.policy.app {
+        return Err("same package twice".into());
+    }
+    let one = setup.start(1, &yes)?;
+    let two = setup.start(2, &no)?;
     let service = service::Service([
-        (one.group.identity().clone(), yes),
-        (two.group.identity().clone(), no),
+        (one.group.identity().clone(), yes.policy),
+        (two.group.identity().clone(), no.policy),
     ]);
     for run in [&one, &two] {
         service.answer(&run.socket, run.group.identity(), b'm')?;

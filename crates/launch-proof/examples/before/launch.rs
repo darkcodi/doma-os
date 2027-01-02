@@ -4,7 +4,7 @@
 use super::service;
 use doma_launch_proof::{group::Group, protected};
 use doma_limits::Call::{Any, With};
-use doma_permissions::App;
+use doma_permissions::{App, Level};
 use landlock::{
     ABI, Access, AccessFs, CompatLevel, Compatible, PathBeneath, Ruleset, RulesetAttr,
     RulesetCreated, RulesetCreatedAttr, Scope,
@@ -36,16 +36,21 @@ pub struct Setup {
     pub probe: PathBuf,
     pub helper: PathBuf,
     pub denied: PathBuf,
+    pub electron: Electron,
 }
 
-/// Root supplies the catalog, including the expected digest. Hash and
-/// execute the same descriptor. No lookup in PATH or user desktop files.
-fn image(path: &Path, sha256: &str) -> Result<File> {
-    let info = protected(path)?;
-    if !info.is_file() || info.mode() & 0o111 == 0 || info.mode() & 0o6000 != 0 {
-        return Err("not a regular executable".into());
-    }
-    let mut file = File::open(path)?;
+pub struct Electron {
+    path: PathBuf,
+    file: File,
+}
+
+pub struct Package {
+    path: PathBuf,
+    file: File,
+    pub policy: App,
+}
+
+fn verify(mut file: impl Read, sha256: &str) -> Result<()> {
     let mut hash = Sha256::new();
     let mut block = [0u8; 65536];
     loop {
@@ -59,10 +64,43 @@ fn image(path: &Path, sha256: &str) -> Result<File> {
     if bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() != sha256 {
         return Err("wrong package".into());
     }
-    Ok(file)
+    Ok(())
 }
 
-fn limits(setup: &Setup, path: &Path, app: &App, image: &File) -> Result<RulesetCreated> {
+impl Electron {
+    pub fn open(path: &Path, sha256: &str) -> Result<Self> {
+        let info = protected(path)?;
+        if !info.is_file() || info.mode() & 0o111 == 0 || info.mode() & 0o6000 != 0 {
+            return Err("not a regular executable".into());
+        }
+        let file = File::open(path)?;
+        verify(&file, sha256)?;
+        Ok(Self {
+            path: path.into(),
+            file,
+        })
+    }
+}
+
+impl Package {
+    pub fn open(path: &Path, sha256: &str, microphone: Level) -> Result<Self> {
+        if !protected(path)?.is_file() || path.extension().is_none_or(|ext| ext != "asar") {
+            return Err("expected an installed Electron package".into());
+        }
+        let file = File::open(path)?;
+        verify(&file, sha256)?;
+        // The trusted fixture assigns answers to package contents. The
+        // shared runtime, command line and process name identify neither app.
+        Ok(Self {
+            path: path.into(),
+            file,
+            policy: service::policy(&format!("electron.{sha256}"), microphone),
+        })
+    }
+}
+
+fn limits(setup: &Setup, package: &Package) -> Result<RulesetCreated> {
+    let app = &package.policy;
     if !service::tool(app, "before") || service::tool(app, "firefox") {
         return Err("Other programs did not allow the proof tool alone".into());
     }
@@ -73,7 +111,8 @@ fn limits(setup: &Setup, path: &Path, app: &App, image: &File) -> Result<Ruleset
         .handle_access(AccessFs::from_all(ABI::V6))?
         .scope(Scope::from_all(ABI::V6))?
         .create()?
-        .add_rule(PathBeneath::new(image, run))?
+        .add_rule(PathBeneath::new(&setup.electron.file, run))?
+        .add_rule(PathBeneath::new(&package.file, read))?
         .add_rule(PathBeneath::new(File::open(&setup.probe)?, read))?
         .add_rule(PathBeneath::new(File::open(&setup.helper)?, run))?;
     // Doma links against the Nix store. No read access to user data, /proc,
@@ -82,7 +121,7 @@ fn limits(setup: &Setup, path: &Path, app: &App, image: &File) -> Result<Ruleset
         File::open("/nix/store")?,
         read | AccessFs::ReadDir,
     ))?;
-    for image in [path, &setup.helper] {
+    for image in [&setup.electron.path, &setup.helper] {
         if let Some(loader) = doma_limits::loader(image)? {
             let loader = loader.canonicalize()?;
             protected(&loader)?;
@@ -133,7 +172,8 @@ fn confine(rules: RulesetCreated) -> Result<()> {
 }
 
 impl Setup {
-    pub fn start(&self, slot: usize, app: &App, path: &Path, sha256: &str) -> Result<Run> {
+    pub fn start(&self, slot: usize, package: &Package) -> Result<Run> {
+        let app = &package.policy;
         if self.uid == 0 || self.gid == 0 || !doma_permissions::is_app(&app.app) {
             return Err("invalid proof user or app".into());
         }
@@ -145,8 +185,8 @@ impl Setup {
         if protected(&self.denied)?.mode() & 0o111 == 0 {
             return Err("the negative witness must be executable".into());
         }
-        let image = image(path, sha256)?;
-        let rules = limits(self, path, app, &image)?;
+        let image = &self.electron.file;
+        let rules = limits(self, package)?;
         let group = Group::create(slot, app, self.uid)?;
         let folder = File::open(group.folder())?;
         let null = File::options().read(true).write(true).open("/dev/null")?;
@@ -162,8 +202,9 @@ impl Setup {
         ];
         let mut env: Vec<_> = environment.iter().map(|s| s.as_ptr()).collect();
         env.push(std::ptr::null());
-        let program = CString::new(path.as_os_str().as_encoded_bytes())?;
-        let argv = [program.as_ptr(), c"--version".as_ptr(), std::ptr::null()];
+        let program = CString::new(self.electron.path.as_os_str().as_encoded_bytes())?;
+        let archive = CString::new(package.path.as_os_str().as_encoded_bytes())?;
+        let argv = [program.as_ptr(), archive.as_ptr(), std::ptr::null()];
         let mut exit = -1i32;
         // SAFETY: no other threads. A fork-like clone3 with separate memory
         // and descriptor table. The child only returns through exec or _exit.
@@ -178,11 +219,11 @@ impl Setup {
                 return Err(io::Error::last_os_error().into());
             }
             if pid == 0 {
-                let service = super::probe::SERVICE;
-                if image.as_raw_fd() == service
-                    || null.as_raw_fd() == service
-                    || null.as_raw_fd() < 3
-                    || client.as_raw_fd() == service
+                use super::probe::{PACKAGE, SERVICE};
+                if [image, &null, &package.file]
+                    .iter()
+                    .any(|file| matches!(file.as_raw_fd(), 0..=2 | SERVICE | PACKAGE))
+                    || matches!(client.as_raw_fd(), 0..=2 | SERVICE | PACKAGE)
                     || libc::setsid() < 0
                     || libc::chdir(c"/".as_ptr()) < 0
                     || libc::setgroups(0, std::ptr::null()) < 0
@@ -195,7 +236,8 @@ impl Setup {
                         libc::CLOSE_RANGE_CLOEXEC,
                     ) < 0
                     || (0..=2).any(|fd| libc::dup2(null.as_raw_fd(), fd) != fd)
-                    || libc::dup2(client.as_raw_fd(), service) != service
+                    || libc::dup2(client.as_raw_fd(), SERVICE) != SERVICE
+                    || libc::dup2(package.file.as_raw_fd(), PACKAGE) != PACKAGE
                     || confine(rules).is_err()
                 {
                     libc::_exit(120);
@@ -222,6 +264,18 @@ impl Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_cannot_take_the_other_packages_answer() {
+        let first = b"first archive";
+        let second = b"second archive";
+        let first_digest = "3d191299420f1e0a81f3fcf887c431c4a0149faf240f1481262a8aaff34e0f40";
+        let second_digest = "cb7469f44122ba751d137a8fef6a36b8e56c6b524a35d7abfa7677955a252a4d";
+        verify(&first[..], first_digest).unwrap();
+        verify(&second[..], second_digest).unwrap();
+        assert!(verify(&second[..], first_digest).is_err());
+        assert!(verify(&first[..], second_digest).is_err());
+    }
 
     #[test]
     fn the_kernel_refuses_unlisted_exec_and_interference() {

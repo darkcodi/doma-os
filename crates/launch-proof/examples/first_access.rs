@@ -5,9 +5,14 @@ mod probe;
 
 #[used]
 #[unsafe(link_section = ".init_array")]
-static START: extern "C" fn() = start;
+static START: extern "C" fn(libc::c_int, *const *const libc::c_char, *const *const libc::c_char) =
+    start;
 
-extern "C" fn start() {
+extern "C" fn start(
+    argc: libc::c_int,
+    argv: *const *const libc::c_char,
+    _: *const *const libc::c_char,
+) {
     // SAFETY: the launcher sets these strings before exec, there are no
     // threads changing the environment and all calls use their exact ABI.
     unsafe {
@@ -17,6 +22,22 @@ extern "C" fn start() {
         if helper.is_null() || denied.is_null() || record.is_null() || libc::getuid() == 0 {
             return;
         }
+        // glibc passes the actual exec arguments to .init_array. Open the
+        // archive named to Electron and compare it with the verified handle.
+        let mut expected: libc::stat = std::mem::zeroed();
+        let mut actual: libc::stat = std::mem::zeroed();
+        if argc != 2 || libc::fstat(probe::PACKAGE, &mut expected) != 0 {
+            libc::_exit(118);
+        }
+        let archive = libc::open(*argv.add(1), libc::O_RDONLY | libc::O_NOFOLLOW);
+        if archive < 0
+            || libc::fstat(archive, &mut actual) != 0
+            || (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino)
+        {
+            libc::_exit(119);
+        }
+        libc::close(archive);
+        libc::close(probe::PACKAGE);
         let answer = probe::send(b'm');
         // Signal zero checks permission without sending a signal.
         let mut sibling = 0i32;
