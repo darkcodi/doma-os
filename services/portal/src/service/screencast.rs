@@ -313,13 +313,16 @@ impl ScreenCast {
     async fn pick(
         &self,
         bus: &zbus::Connection,
-        room: Option<&str>,
+        caller: &rooms::Caller,
         app: &str,
         window: &str,
         wish: &Wish,
     ) -> Result<(Vec<String>, bool), Reply> {
+        let room = caller.app();
         let level = match room {
-            Some(room) => Some(rooms::level(bus, room, doma_permissions::Kind::Screen).await),
+            Some(room) => Some(
+                rooms::level(bus, room, doma_permissions::Kind::Screen, caller.managed()).await,
+            ),
             None => None,
         };
         match level {
@@ -389,10 +392,13 @@ impl ScreenCast {
         else {
             return ended();
         };
-        let room = self.portal.room(bus, session.as_str()).await;
-        let picked = self.pick(bus, room.as_deref(), app, window, &wish).await;
+        let Ok(caller) = self.portal.caller(bus, session.as_str(), app).await else {
+            return ended();
+        };
+        let app = caller.app().unwrap_or(app);
+        let picked = self.pick(bus, &caller, app, window, &wish).await;
         // Something was recorded, or an old no stands in the way. After a no in the window, everybody knows.
-        if let Some(room) = &room {
+        if let Some(room) = caller.app() {
             rooms::used(bus, room, doma_permissions::Request::Screen).await;
         }
         let (sources, remembers) = match picked {
@@ -436,12 +442,20 @@ impl ScreenCast {
                 }
             }
         }
+        if !caller.live() {
+            return ended();
+        }
         match lock(&self.sessions).get_mut(session) {
             Some(shared) => {
                 shared.casts = casts;
                 shared.indicator = indicator;
-                shared._watch = room.map(|room| {
-                    let ends = ends_with_the_right(bus.clone(), room, over.clone());
+                shared._watch = caller.app().map(|room| {
+                    let ends = ends_with_the_right(
+                        bus.clone(),
+                        room.to_owned(),
+                        over.clone(),
+                        caller.managed(),
+                    );
                     Indicator(tokio::spawn(ends).abort_handle())
                 });
                 shared.told = Some(told);
@@ -463,7 +477,7 @@ impl ScreenCast {
 }
 
 /// Ends a recording as soon as the owner doesn't want this app to see the screen any more.
-async fn ends_with_the_right(bus: zbus::Connection, app: String, over: Arc<Notify>) {
+async fn ends_with_the_right(bus: zbus::Connection, app: String, over: Arc<Notify>, managed: bool) {
     use futures_util::StreamExt;
     let watched = async {
         let service = doma_bus::PermissionsProxy::new(&bus).await?;
@@ -471,14 +485,26 @@ async fn ends_with_the_right(bus: zbus::Connection, app: String, over: Arc<Notif
     };
     let mut changes = match watched.await {
         Ok(changes) => changes,
+        Err(_) if managed => return over.notify_one(),
         Err(error) => return tracing::warn!("Only the taskbar can end this recording: {error}"),
     };
+    let refused = || async {
+        rooms::level(&bus, &app, doma_permissions::Kind::Screen, managed).await == Level::No
+    };
+    if managed && refused().await {
+        return over.notify_one();
+    }
     while let Some(change) = changes.next().await {
-        if change.args().is_ok_and(|change| change.app == app)
-            && rooms::level(&bus, &app, doma_permissions::Kind::Screen).await == Level::No
+        if change
+            .args()
+            .is_ok_and(|change| change.app == app || change.app.is_empty())
+            && refused().await
         {
             return over.notify_one();
         }
+    }
+    if managed {
+        over.notify_one();
     }
 }
 
@@ -616,6 +642,11 @@ impl ScreenCast {
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
+        if doma_launch_proof::active()
+            && !rooms::same_connection(handle.as_str(), session_handle.as_str())
+        {
+            return Err(rooms::denied());
+        }
         let work = self.begin(bus, &session_handle, app_id, parent_window);
         Ok(self.portal.answer(bus, handle, work).await)
     }

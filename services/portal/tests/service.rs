@@ -549,6 +549,21 @@ async fn a_file_from_a_dialog_is_allowed_before_the_app_hears_of_it() {
     assert!(heard.try_recv().is_err(), "nothing was chosen");
 }
 
+#[tokio::test]
+async fn no_picker_path_leaves_before_the_permission_service_confirms_it() {
+    let desk = Desk::in_rooms(&["300x200"]).await;
+    let app = connect(&desk.address).await;
+    desk.owner.says(Answer::Files {
+        files: vec!["/home/ana/project".into()],
+        filter: None,
+        choices: vec![],
+    });
+    let body = (handle("request", &app, "gone"), "", "", "", Given::new());
+    let reply = desk.call("FileChooser", "OpenFile", &body).await.unwrap();
+    assert_eq!(reply.0, 2);
+    assert!(reply.1.is_empty());
+}
+
 /// What an app gets that asks for its key, and the answer of the portal.
 async fn key_for(desk: &Desk, app: &Connection, token: &str) -> (u32, Vec<u8>) {
     use std::io::Read;

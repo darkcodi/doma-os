@@ -41,12 +41,13 @@ impl Access {
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
+        let caller = self.0.caller(bus, handle.as_str(), app_id).await?;
         let icon: Option<String> = options::get(&options, "icon");
         // The icon is xdg-desktop-portal's own, and says which of its portals asks.
         if let Some(icon) = icon
             .as_deref()
             .filter(|icon| [CAMERA, SCREENSHOT].contains(icon))
-            && let Some(app) = self.0.room(bus, handle.as_str()).await
+            && let Some(app) = caller.app()
         {
             // An error is the one answer that xdg-desktop-portal doesn't remember.
             let no = |why: String| fdo::Error::Failed(why);
@@ -61,8 +62,8 @@ impl Access {
                 return Ok((0, HashMap::new()));
             }
             let work = async {
-                match rooms::ask(bus, &app, &doma_permissions::Request::Camera).await {
-                    Verdict::Yes => (0, HashMap::new()),
+                match rooms::ask(bus, app, &doma_permissions::Request::Camera).await {
+                    Verdict::Yes if caller.live() => (0, HashMap::new()),
                     _ => declined(),
                 }
             };

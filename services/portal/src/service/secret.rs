@@ -56,7 +56,8 @@ impl Secret {
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
-        let Some(app) = self.0.room(bus, handle.as_str()).await else {
+        let crate::rooms::Caller::Room(app) = self.0.caller(bus, handle.as_str(), _app_id).await?
+        else {
             return Ok(ended());
         };
         let keys = self.0.keys.clone();

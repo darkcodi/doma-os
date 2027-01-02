@@ -1,5 +1,6 @@
 //! `org.freedesktop.impl.portal.FileChooser`: opening and saving.
 
+use doma_launch_proof::picker::Access;
 use std::collections::HashMap;
 
 use zbus::{OwnedObjectPath, fdo, message::Header};
@@ -81,22 +82,40 @@ impl FileChooser {
         bus: &zbus::Connection,
         handle: OwnedObjectPath,
         (mut request, filters): (FilesRequest, Vec<RawFilter>),
+        writable: bool,
     ) -> Reply {
         let opens = matches!(request.purpose, Purpose::Open { .. });
         let folders = matches!(request.purpose, Purpose::Open { folders: true, .. });
-        let room = self.0.room(bus, handle.as_str()).await;
+        let Ok(caller) = self
+            .0
+            .caller(bus, handle.as_str(), &request.asking.id)
+            .await
+        else {
+            return ended();
+        };
+        let read_only = caller.managed() && opens && !writable;
+        let access = if read_only {
+            Access::Read
+        } else {
+            Access::Change
+        };
+        if let Some(app) = caller.app() {
+            request.asking = asking(app, &request.asking.window);
+        }
         let handle_name = handle.clone();
-        request.room = room.is_some();
+        request.room = caller.app().is_some();
         let work = async {
             let answer = self.0.ask(Request::Files(request)).await;
             if let Some(Answer::Files { files, .. }) = &answer {
-                rooms::picked(bus, handle_name.as_str(), files).await;
+                if !rooms::chosen(bus, &caller, files, folders, access).await {
+                    return ended();
+                }
+                if !rooms::picked(bus, handle_name.as_str(), files, &caller).await || !caller.live()
+                {
+                    return ended();
+                }
             }
-            // Before the app hears of them, or it would open them too early.
-            if let (Some(app), Some(Answer::Files { files, .. })) = (&room, &answer) {
-                rooms::chosen(bus, app, files, folders).await;
-            }
-            reply(answer, &filters, opens)
+            reply(answer, &filters, opens && !read_only)
         };
         self.0.answer(bus, handle, work).await
     }
@@ -121,7 +140,9 @@ impl FileChooser {
             folders: options::is_on(&options, "directory"),
         };
         let request = request(app_id, parent_window, title, &options, purpose);
-        Ok(self.ask(bus, handle, request).await)
+        Ok(self
+            .ask(bus, handle, request, options::is_on(&options, "writable"))
+            .await)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -140,7 +161,7 @@ impl FileChooser {
         let purpose = Purpose::Save { name };
         let (mut request, filters) = request(app_id, parent_window, title, &options, purpose);
         request.folder = folder.or(request.folder);
-        Ok(self.ask(bus, handle, (request, filters)).await)
+        Ok(self.ask(bus, handle, (request, filters), true).await)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -159,7 +180,7 @@ impl FileChooser {
             names: options::names(&options, "files"),
         };
         let request = request(app_id, parent_window, title, &options, purpose);
-        Ok(self.ask(bus, handle, request).await)
+        Ok(self.ask(bus, handle, request, true).await)
     }
 }
 

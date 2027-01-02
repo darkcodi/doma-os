@@ -138,9 +138,17 @@ impl Portal {
         self
     }
 
-    /// The app in a room that has made this request.
-    pub(crate) async fn room(&self, bus: &zbus::Connection, handle: &str) -> Option<String> {
-        rooms::behind(bus, handle, &self.rooms).await
+    pub(crate) async fn caller(
+        &self,
+        bus: &zbus::Connection,
+        handle: &str,
+        app: &str,
+    ) -> fdo::Result<rooms::Caller> {
+        let caller = rooms::behind(bus, handle, &self.rooms).await?;
+        if !caller.matches(app) {
+            return Err(rooms::denied());
+        }
+        Ok(caller)
     }
 
     /// Asks about the screen. An app in a room that has heard no three times in a row doesn't get another question for a while, but a no.
@@ -231,9 +239,20 @@ pub(crate) async fn only_the_frontend(
     };
     let sender = header.sender().ok_or_else(denied)?;
     let name = BusName::try_from(FRONTEND).map_err(|_| denied())?;
-    let frontend = fdo::DBusProxy::new(bus).await?.get_name_owner(name).await;
+    let daemon = fdo::DBusProxy::new(bus).await?;
+    let frontend = daemon.get_name_owner(name).await;
     match frontend {
-        Ok(frontend) if frontend.as_str() == sender.as_str() => Ok(()),
+        Ok(frontend) if frontend.as_str() == sender.as_str() => {
+            if doma_launch_proof::active()
+                && rooms::verified(&daemon, sender.clone().into())
+                    .await?
+                    .1
+                    .is_some()
+            {
+                return Err(denied());
+            }
+            Ok(())
+        }
         _ => Err(denied()),
     }
 }

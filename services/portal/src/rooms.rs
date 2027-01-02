@@ -4,11 +4,23 @@
 //! another way, which no app can change either: the name of a request has the connection of the app in it, the bus knows the process
 //! behind that, and the kernel the group that the process is in. The session manager has named that group after the app.
 
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    os::fd::{AsFd, OwnedFd},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use doma_bus::PermissionsProxy;
+use doma_launch_proof::{
+    Identity,
+    picker::{self, Access},
+};
 use doma_permissions::{App, Change, FileRule, Kind, Level, May, Request, Verdict};
-use zbus::{fdo::DBusProxy, names::BusName};
+use zbus::{
+    fdo::{self, DBusProxy},
+    names::BusName,
+};
 
 /// So long the answer to an app waits until the permission service has heard of it.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -56,39 +68,121 @@ fn unescape(name: &str) -> Option<String> {
 fn sender(handle: &str) -> Option<String> {
     let rest = handle.strip_prefix("/org/freedesktop/portal/desktop/")?;
     let mut parts = rest.split('/');
-    let sender = parts.nth(1)?.replace('_', ".");
-    parts.next()?;
+    if !matches!(parts.next()?, "session" | "request") {
+        return None;
+    }
+    let sender = parts.next()?.replace('_', ".");
+    if parts.next()?.is_empty() || parts.next().is_some() {
+        return None;
+    }
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
     sender.split('.').all(digits).then(|| format!(":{sender}"))
 }
 
-/// The app in a room that has made this request. `None` for everybody else.
+pub(crate) enum Caller {
+    Outside,
+    Room(String),
+    Managed(Identity, OwnedFd),
+}
+
+impl Caller {
+    pub fn app(&self) -> Option<&str> {
+        match self {
+            Self::Outside => None,
+            Self::Room(app) => Some(app),
+            Self::Managed(who, _) => Some(&who.app),
+        }
+    }
+
+    pub fn managed(&self) -> bool {
+        matches!(self, Self::Managed(..))
+    }
+
+    pub fn live(&self) -> bool {
+        match self {
+            Self::Managed(who, fd) => {
+                matches!(doma_launch_proof::registered(fd.as_fd()), Ok(Some(now)) if now == *who)
+            }
+            _ => true,
+        }
+    }
+
+    /// Never let the desktop ID in the request pick a different owner for
+    /// a permission stored by the frontend.
+    pub fn matches(&self, app: &str) -> bool {
+        !self.managed() || app.is_empty() || self.app() == Some(app)
+    }
+}
+
+pub(crate) fn denied() -> fdo::Error {
+    fdo::Error::AccessDenied("The caller couldn't be verified.".into())
+}
+
+/// The unique bus connection and its original kernel handle must agree.
+/// A numeric PID alone may have been reused while the frontend waited.
+pub(crate) async fn verified(
+    bus: &DBusProxy<'_>,
+    name: BusName<'_>,
+) -> fdo::Result<(u32, Option<Caller>)> {
+    let credentials = bus.get_connection_credentials(name).await?;
+    let pid = credentials.process_id().ok_or_else(denied)?;
+    let held = OwnedFd::from(credentials.into_process_fd().ok_or_else(denied)?);
+    let verified = doma_launch_proof::registered(held.as_fd()).map_err(|_| denied())?;
+    Ok((pid, verified.map(|who| Caller::Managed(who, held))))
+}
+
+pub(crate) fn same_connection(request: &str, session: &str) -> bool {
+    sender(request).is_some_and(|who| sender(session).as_ref() == Some(&who))
+}
+
 pub(crate) async fn behind(
     bus: &zbus::Connection,
     handle: &str,
     finder: &Finder,
-) -> Option<String> {
-    let sender = sender(handle)?;
-    let name = BusName::try_from(sender).ok()?;
-    let bus = DBusProxy::new(bus).await.ok()?;
-    let pid = bus.get_connection_unix_process_id(name).await.ok()?;
-    finder(pid)
+) -> fdo::Result<Caller> {
+    let name = sender(handle).and_then(|n| BusName::try_from(n).ok());
+    let pid = if doma_launch_proof::active() {
+        let (pid, managed) =
+            verified(&DBusProxy::new(bus).await?, name.ok_or_else(denied)?).await?;
+        if let Some(managed) = managed {
+            return Ok(managed);
+        }
+        pid
+    } else {
+        let Some(name) = name else {
+            return Ok(Caller::Outside);
+        };
+        DBusProxy::new(bus)
+            .await?
+            .get_connection_unix_process_id(name)
+            .await?
+    };
+    Ok(finder(pid).map_or(Caller::Outside, Caller::Room))
 }
 
-/// The owner has picked these for the app. It may read and change them from now on, as after **File › Open** everywhere.
-///
-/// If the permission service can't be told, the app gets the files anyway. Then its room asks once more when it opens them.
+/// No path goes back to a managed caller before the permission service
+/// agrees and the group-specific launcher has installed every grant.
 pub(crate) async fn chosen(
     bus: &zbus::Connection,
-    app: &str,
-    files: &[std::path::PathBuf],
+    caller: &Caller,
+    files: &[PathBuf],
     folders: bool,
-) {
+    access: Access,
+) -> bool {
+    let Some(app) = caller.app() else {
+        return true;
+    };
+    if files.is_empty() || !caller.live() {
+        return false;
+    }
     let home = std::env::var_os("HOME").unwrap_or_default();
-    let rules: Vec<FileRule> = files
+    let Some(rules) = files
         .iter()
-        .filter_map(|path| rule(path, Path::new(&home), folders))
-        .collect();
+        .map(|path| rule(path, Path::new(&home), folders, access))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return false;
+    };
     let told = async {
         let text = serde_json::to_string(&rules).map_err(|error| error.to_string())?;
         let service = PermissionsProxy::new(bus)
@@ -101,15 +195,42 @@ pub(crate) async fn chosen(
     };
     match tokio::time::timeout(PATIENCE, told).await {
         Ok(Ok(())) => {}
-        Ok(Err(why)) => tracing::warn!(app, "The app may have to ask again for its files: {why}"),
-        Err(_) => tracing::warn!(app, "The permission service didn't answer in time"),
+        Ok(Err(why)) => {
+            tracing::warn!(app, "The selection was refused: {why}");
+            return false;
+        }
+        Err(_) => return false,
     }
+    let Caller::Managed(who, _) = caller else {
+        return true;
+    };
+    if !caller.live() {
+        return false;
+    }
+    let (who, files) = (who.clone(), files.to_owned());
+    let install = tokio::task::spawn_blocking(move || picker::confirm(&who, files, access));
+    matches!(
+        tokio::time::timeout(PATIENCE, install).await,
+        Ok(Ok(Ok(())))
+    ) && caller.live()
 }
 
 /// The owner has picked these for whoever has made this request. Some of them can be protected, and then this program may open just those until
 /// it ends. Without the guard, nothing is different, and a protected file says no.
-pub(crate) async fn picked(bus: &zbus::Connection, handle: &str, files: &[std::path::PathBuf]) {
+pub(crate) async fn picked(
+    bus: &zbus::Connection,
+    handle: &str,
+    files: &[PathBuf],
+    caller: &Caller,
+) -> bool {
     let told = async {
+        if let Caller::Managed(_, held) = caller {
+            if !caller.live() {
+                return None;
+            }
+            let guard = doma_guard::files::Files::system().await.ok()?;
+            return Some(guard.picked(files, held).await);
+        }
         let sender = sender(handle)?;
         let name = BusName::try_from(sender).ok()?;
         let known = DBusProxy::new(bus).await.ok()?;
@@ -125,6 +246,7 @@ pub(crate) async fn picked(bus: &zbus::Connection, handle: &str, files: &[std::p
         Some(guard.picked(files, held).await)
     };
     match tokio::time::timeout(PATIENCE, told).await {
+        Ok(Some(Ok(()))) => return true,
         Ok(Some(Err(why))) => {
             tracing::warn!(
                 "The guard of protected files doesn't know everything that was picked: {why}"
@@ -133,10 +255,14 @@ pub(crate) async fn picked(bus: &zbus::Connection, handle: &str, files: &[std::p
         Ok(_) => {}
         Err(_) => tracing::warn!("The guard of protected files didn't answer in time"),
     }
+    !caller.managed()
 }
 
 /// `None` for a name that isn't text. The room asks for such a file when the app opens it.
-fn rule(path: &Path, home: &Path, is_folder: bool) -> Option<FileRule> {
+fn rule(path: &Path, home: &Path, is_folder: bool, access: Access) -> Option<FileRule> {
+    if !path.is_absolute() {
+        return None;
+    }
     let path = match path.strip_prefix(home) {
         Ok(rest) if home.is_absolute() && rest.as_os_str().is_empty() => "~".to_owned(),
         Ok(rest) if home.is_absolute() => format!("~/{}", rest.to_str()?),
@@ -144,7 +270,11 @@ fn rule(path: &Path, home: &Path, is_folder: bool) -> Option<FileRule> {
     };
     Some(FileRule {
         path,
-        may: May::ReadAndChange,
+        may: if access == Access::Read {
+            May::Read
+        } else {
+            May::ReadAndChange
+        },
         is_folder,
         last_used: None,
         until_closed: false,
@@ -152,7 +282,7 @@ fn rule(path: &Path, home: &Path, is_folder: bool) -> Option<FileRule> {
 }
 
 /// What the owner has decided about this kind for the app. Without the permission service, everything is a question.
-pub(crate) async fn level(bus: &zbus::Connection, app: &str, kind: Kind) -> Level {
+pub(crate) async fn level(bus: &zbus::Connection, app: &str, kind: Kind, managed: bool) -> Level {
     let read = async {
         let service = PermissionsProxy::new(bus).await.ok()?;
         let text = tokio::time::timeout(PATIENCE, service.app(app))
@@ -160,7 +290,11 @@ pub(crate) async fn level(bus: &zbus::Connection, app: &str, kind: Kind) -> Leve
             .ok()?;
         serde_json::from_str::<App>(&text.ok()?).ok()
     };
-    read.await.map_or(Level::Ask, |app| app.level(kind))
+    match read.await {
+        Some(found) if !managed || (found.app == app && !found.everything) => found.level(kind),
+        _ if managed => Level::No,
+        _ => Level::Ask,
+    }
 }
 
 /// The owner has ticked **Always allow … to record the screen**. The permission service lets the portal write this one thing.
@@ -264,6 +398,8 @@ mod tests {
             "request/org_x/a",
             "request//a",
             "request/1_/a",
+            "request/1_42/a/b",
+            "other/1_42/a",
             "",
         ] {
             assert_eq!(at(wrong), None, "{wrong}");
@@ -271,8 +407,46 @@ mod tests {
     }
 
     #[test]
+    fn a_desktop_name_or_session_from_another_app_cannot_replace_a_verified_caller() {
+        let who = Identity {
+            app: "one".into(),
+            group: 8,
+        };
+        let invalid = std::fs::File::open("/dev/null").unwrap();
+        let caller = Caller::Managed(who, invalid.into());
+        assert!(!caller.live());
+        assert!(caller.matches(""));
+        assert!(caller.matches("one"));
+        assert!(!caller.matches("two"));
+        let request = "/org/freedesktop/portal/desktop/request/1_42/a";
+        assert!(same_connection(
+            request,
+            "/org/freedesktop/portal/desktop/session/1_42/b"
+        ));
+        assert!(!same_connection(
+            request,
+            "/org/freedesktop/portal/desktop/session/1_43/b"
+        ));
+        let home = Path::new("/home/ana");
+        let file = Path::new("/home/ana/a");
+        assert_eq!(
+            rule(file, home, false, Access::Read).unwrap().may,
+            May::Read
+        );
+        assert!(rule(Path::new("relative"), home, false, Access::Read).is_none());
+    }
+
+    #[test]
     fn a_file_below_home_is_written_without_it() {
-        let at = |path: &str| rule(Path::new(path), Path::new("/home/ana"), false).map(|r| r.path);
+        let at = |path: &str| {
+            rule(
+                Path::new(path),
+                Path::new("/home/ana"),
+                false,
+                Access::Change,
+            )
+            .map(|r| r.path)
+        };
         assert_eq!(at("/home/ana/a b.png").as_deref(), Some("~/a b.png"));
         assert_eq!(at("/home/ana").as_deref(), Some("~"));
         assert_eq!(at("/home/anabel/x").as_deref(), Some("/home/anabel/x"));

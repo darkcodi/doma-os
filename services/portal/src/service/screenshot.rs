@@ -285,15 +285,16 @@ impl Screenshot {
     async fn work(
         &self,
         bus: &zbus::Connection,
-        room: Option<&str>,
+        caller: &rooms::Caller,
         app: &str,
         window: &str,
         options: &Options,
     ) -> Reply {
+        let room = caller.app();
         let level = match room {
             Some(room) => {
                 rooms::used(bus, room, doma_permissions::Request::Screen).await;
-                Some(rooms::level(bus, room, Kind::Screen).await)
+                Some(rooms::level(bus, room, Kind::Screen, caller.managed()).await)
             }
             None => None,
         };
@@ -343,7 +344,10 @@ impl Screenshot {
         };
         let places = self.0.places.clone();
         // Drawing, copying and packing take a moment. Nobody else should wait for that.
-        let room = room.map(str::to_owned);
+        if !caller.live() {
+            return ended();
+        }
+        let room = room.filter(|_| !caller.managed()).map(str::to_owned);
         let taken = tokio::task::spawn_blocking(move || {
             let mut screen = places.screen()?;
             let picture = take(&mut screen, source.as_deref())?;
@@ -357,10 +361,24 @@ impl Screenshot {
             }
         });
         match taken.await {
-            Ok(Ok(path)) => (
-                0,
-                HashMap::from([("uri".to_owned(), value(uri::of(&path)))]),
-            ),
+            Ok(Ok(path)) => {
+                if caller.managed()
+                    && !rooms::chosen(
+                        bus,
+                        caller,
+                        std::slice::from_ref(&path),
+                        false,
+                        doma_launch_proof::picker::Access::Read,
+                    )
+                    .await
+                {
+                    return ended();
+                }
+                (
+                    0,
+                    HashMap::from([("uri".to_owned(), value(uri::of(&path)))]),
+                )
+            }
             Ok(Err(error)) => {
                 tracing::warn!("There is no screenshot: {error}");
                 ended()
@@ -385,8 +403,9 @@ impl Screenshot {
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> fdo::Result<Reply> {
         only_the_frontend(&header, bus).await?;
-        let room = self.0.room(bus, handle.as_str()).await;
-        let work = self.work(bus, room.as_deref(), app_id, parent_window, &options);
+        let caller = self.0.caller(bus, handle.as_str(), app_id).await?;
+        let app_id = caller.app().unwrap_or(app_id);
+        let work = self.work(bus, &caller, app_id, parent_window, &options);
         let reply = self.0.answer(bus, handle, work).await;
         if reply.0 == 0
             && (options::get::<u32>(&options, "target") == Some(WINDOW)
