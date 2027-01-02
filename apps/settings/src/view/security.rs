@@ -17,7 +17,7 @@ pub const ALWAYS_OPEN: &str = "settings.security.always.open";
 /// The words below a box begin where its name does.
 const INDENT: f32 = 18.0;
 /// The most that the lines can have on a screen of 1920 x 1080 at 200%.
-const HIGHEST: f32 = 348.0;
+const HIGHEST: f32 = 379.0;
 
 pub fn view(page: &Security, desk: &Desk) -> View {
     let always = page.without_a_question();
@@ -30,7 +30,7 @@ pub fn view(page: &Security, desk: &Desk) -> View {
             lines.extend(always.as_deref().map(without_a_question));
         }
     }
-    let lines = column(lines).gap(3.0);
+    let lines = column(lines).gap(5.0);
     if crowded {
         // One more line doesn't fit there.
         let list = scroll("settings.security.list", lines.paddings(0.0, 6.0, 0.0, 0.0));
@@ -46,7 +46,7 @@ fn without_a_question(who: &str) -> View {
     let about = label(ALWAYS, who).soft().cut_end();
     column([
         beside(name, None),
-        beside(about, window).margins(1.0, 0.0, 0.0, INDENT),
+        beside(about, window).margins(0.0, 0.0, 0.0, INDENT),
     ])
     .rigid()
 }
@@ -90,7 +90,7 @@ fn line(page: &Security, piece: &Piece, desk: &Desk) -> View {
     let window = window.map(|item| link(format!("{}.open", piece.id()), item.name));
     column([
         beside(name, counts),
-        beside(about, window).margins(1.0, 0.0, 0.0, INDENT),
+        beside(about, window).margins(0.0, 0.0, 0.0, INDENT),
     ])
     .rigid()
 }

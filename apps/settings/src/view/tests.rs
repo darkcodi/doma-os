@@ -29,7 +29,7 @@ use crate::testing::{Fake, NOW, PROFILE};
 use crate::words::Clock;
 use doma_bus::types::{Cleared, Repository, Uncommitted};
 use doma_lock::person::Person;
-use doma_look::LookPlace;
+use doma_look::{Look, LookPlace};
 use doma_permission_windows::fake::Fake as Answers;
 use doma_platform::power::{FakePower, FakePowerControl};
 use doma_platform::region::{FakeRegion, Region as _};
@@ -257,23 +257,51 @@ impl Screen {
     pub fn pictures(&mut self, name: &str) {
         for scale in [1.0, 2.0, 1.5] {
             self.app.set_scale(scale);
-            self.picture(&format!("{name}-{scale}"));
+            self.picture_within(&format!("{name}-{scale}"), room(scale));
         }
     }
 
-    /// Checks that nothing was forgotten to be drawn, and keeps a picture if somebody wants to look.
+    /// Checks that nothing was forgotten to be drawn, and keeps a picture if somebody wants to look. Whoever looks at one scale
+    /// only gets the least room that there is at any.
     pub fn picture(&mut self, name: &str) {
+        self.picture_within(name, room(2.0));
+    }
+
+    fn picture_within(&mut self, name: &str, room: f32) {
         let window = self.app.active_window().to_owned();
         let (_, largest) = self.app.repaint(&window);
         assert!(largest <= 2, "{name} is out of date by {largest}");
-        // The laptop of 1920 × 1080 has this much room at 200%, between the taskbar and the title.
         let (_, height) = self.app.size_of(&window);
-        assert!(window == MAIN || height <= 473.0, "{name} is {height} high");
+        assert!(
+            window == MAIN || height <= room,
+            "{name} is {height} high, and {room} are there"
+        );
         if let Some(folder) = std::env::var_os("DOMA_PICTURES") {
             let path = PathBuf::from(folder).join(format!("{name}.png"));
             self.app.save_picture(path).unwrap();
         }
     }
+}
+
+/// How high a page can be between its title and the taskbar, on the lowest usual display for which the compositor chooses this
+/// scale by itself. It leaves at least 960 × 540 (`scale` in `compositor/src/backend/drm/layout.rs`), so 1600 × 900 gets 150% at
+/// most, and nothing below 1920 × 1080 gets 200%.
+pub fn room(scale: f32) -> f32 {
+    let pixels = match scale {
+        ..=1.25 => 720.0,
+        ..=1.5 => 900.0,
+        _ => 1080.0,
+    };
+    let size = &Look::built_in().size;
+    let frame = 2.0 * size.window.frame + size.window.title + size.window.title_below;
+    let around = ((size.taskbar.height + frame) * scale).ceil();
+    ((pixels - around) / scale).floor()
+}
+
+#[test]
+fn a_laptop_at_200_percent_has_the_least_room() {
+    let rooms = [1.0, 1.25, 1.5, 1.75, 2.0].map(room);
+    assert_eq!(rooms, [653.0, 508.0, 532.0, 549.0, 473.0]);
 }
 
 /// The clock of the harness, so that times read as in the approved pictures.

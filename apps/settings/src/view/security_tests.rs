@@ -1,6 +1,6 @@
 //! Clicks through Security Settings, and looks at the profile that comes out.
 
-use super::tests::Screen;
+use super::tests::{Screen, room};
 use crate::app::{APP, ControlPanel};
 use crate::page::AnyPage;
 use crate::pages::security::{PIECES, Piece, Security, Set};
@@ -239,7 +239,7 @@ fn programs_that_dont_have_to_ask_have_a_line_as_long_as_there_are_some() {
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
             app.set_scale(scale);
             let (_, height) = app.size_of("security");
-            assert!(height <= 473.0, "{height} at {scale}");
+            assert!(height <= room(scale), "{height} at {scale}");
         }
     }
     app.click("settings.security.always.open");

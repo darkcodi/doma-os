@@ -748,6 +748,7 @@ Windows 2000 had its Local Security Settings, and Doma has one small window with
 
 **Programs that don't have to ask** is one more line below Doma Keys, as long as something is allowed [always](DOMA_KEYS.md#always): *Claude Code may always use a key at GitHub.* Its link leads to **Allowed now**. Without any, the line is gone. With it, the lines scroll, because all of them don't fit on the screen of a small laptop.
 
+- **Each sentence is right below its box,** and the space is between the lines, so that you see what belongs together.
 - **A box turns one piece off** and says in a sentence what it does. A click counts for the [profile](PROFILES.md#security) at once, without a question, because it is the owner's computer. For some, a program from outside Doma [needs your yes](SECURITY.md#sensitive-settings).
 - **At the right stands when a change counts:** *Counts at once* or *Counts after an activation*. Once something is changed and waits, it says *Not active yet* instead.
 - **A link leads to the window of a piece,** with what it has found: Protected files, Doma Keys, Default Programs, Starts by Itself, Keys in your files and Known holes. Their own boxes change the same line. **Protected files has no box here,** because its switch isn't in `doma.toml`: **Protect these files** in its own window turns it off.

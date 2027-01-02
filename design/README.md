@@ -68,7 +68,7 @@ It works in one window: Back, Forward, Up, menu bar File, Edit, View, Tools, Hel
 Control Panel has the same bars, side pane and status bar as Explorer.
 - **Classic View** opens with large icons under five headings in small bold letters. Each group starts a new row. The icons wrap as the window narrows and the whole list scrolls together.
 - **Small icons**, **List** and **Details** show the items by name. Changing the view keeps the selection.
-- **The window of a page** is a property sheet: only the button to close in its title, tabs, the page on the raised sheet, and "Close" at the lower right. It is never higher than 473, so that it fits on 1920 × 1080 at a scale of 200%.
+- **The window of a page** is a property sheet: only the button to close in its title, tabs, the page on the raised sheet, and "Close" at the lower right. At a scale of 200% it is never higher than 473, so that it fits on 1920 × 1080.
 
 ## Icons: one hand
 Seen from the front, turned a little to the left where that helps, light from the upper left. A fine outline of one pixel: a dark tone of the object's own color at the top and left, black or nearly black at the bottom and right. Fills in two to four tones or a short soft gradient, a white glint along the lit edges. Palette: folder yellow #FFF3B0 #FFDC73 #E8B13C #9C6E12; paper white, #E3ECF7, lines #7F93B5; beige machines #F2EFE6 #D8D3C4 #A39D8B; screens #0A246A to #5AA0E8; blue #2F62B8, green #3E9B46, red #C8372D, gold #F0B429, steel #8FA3B8. Crisp on the pixel grid: horizontal and vertical lines on whole pixels (shape-rendering="crispEdges" where it helps), slants drawn as clean steps or smooth shapes, never blurred. No thick cartoon outline, no isometric boxes, no flat modern glyphs, no emoji.
