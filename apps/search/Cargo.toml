@@ -25,6 +25,7 @@ doma-numbers.workspace = true
 doma-profile.workspace = true
 doma-screens = { workspace = true, default-features = false }
 doma-settings = { path = "../settings" }
+doma-taskbar = { path = "../taskbar" }
 doma-toolkit.workspace = true
 doma-units.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

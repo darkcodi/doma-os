@@ -23,6 +23,7 @@ use crate::outside::{Hands, Work};
 use doma_desktop::{ToCompositor, ToProgram, Topic};
 use doma_platform::awake;
 use doma_protected_windows::picker::Done;
+use doma_taskbar::open_with;
 use doma_taskbar::pictures::{self, Pictures};
 use doma_toolkit::*;
 use field::{Said, own_form};
@@ -766,7 +767,9 @@ impl<W: World> ExplorerApp<W> {
                     .icon(icon.unwrap_or("explorer"))
             }
             Show::Choose(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 330.0),
-            Show::OpenWith(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 360.0),
+            Show::OpenWith(_) => {
+                WindowSpec::dialog(key, title, parent.unwrap_or_default(), open_with::WIDE)
+            }
             Show::Right(_) => WindowSpec::dialog(key, title, parent.unwrap_or_default(), 340.0),
             Show::Pick(_) => {
                 let wide = doma_protected_windows::picker::WIDE;
@@ -1006,7 +1009,7 @@ impl<W: World> App for ExplorerApp<W> {
                     }
                 }
             }
-            What::Typed(typed) if id == dialogs::OPENERS => {
+            What::Typed(typed) if id == open_with::LIST => {
                 let Some(Show::OpenWith(question)) =
                     self.files.window(window).map(|window| &window.what)
                 else {
@@ -1069,7 +1072,7 @@ impl<W: World> App for ExplorerApp<W> {
                 }
             }
             What::Open(_) if id == "choose.tree" => self.files.click(window, "choose.go"),
-            What::Open(row) if id == dialogs::OPENERS => {
+            What::Open(row) if id == open_with::LIST => {
                 self.select(window, &Selection::one(row));
                 self.files.click(window, "open-with.ok");
             }

@@ -1,26 +1,16 @@
 //! Which apps are installed, from their desktop files.
 //!
 //! The format is the [Desktop Entry Specification](https://specifications.freedesktop.org/desktop-entry-spec/latest/). A
-//! thread reads the folders, and again when the kernel says that something in them has changed. On NixOS that is a link: a
-//! new system is put in place by pointing `/run/current-system` elsewhere, so the links on the way are watched, too. Only they
-//! are, and not the folders they are in: others write into `/run`, `/etc` and the home folder all day long.
+//! thread reads the folders, and again when something in them has changed, see [`doma_taskbar::follow`].
 
 use crate::apps::{App, Picture};
-use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
-use rustix::fs::inotify::{self, CreateFlags, Reader, WatchFlags};
-use rustix::io::Errno;
-use std::collections::{BTreeMap, HashMap};
+use doma_taskbar::follow::{Follow, Followed};
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::mem::MaybeUninit;
-use std::os::fd::OwnedFd;
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 
-/// Installing an app writes many files. This long without a change is the end of it.
-const QUIET: i64 = 300_000_000;
 /// No desktop file is longer than this.
 const LONGEST: u64 = 1 << 20;
 
@@ -295,7 +285,7 @@ fn list(folder: &Path, depth: u32, files: &mut Vec<PathBuf>) {
 /// Follows the installed apps for as long as it exists.
 #[derive(Debug)]
 pub struct Installed {
-    end: Arc<OwnedFd>,
+    _follow: Follow,
 }
 
 impl Installed {
@@ -304,164 +294,20 @@ impl Installed {
         places: Places,
         tell: impl Fn(Vec<App>) + Send + 'static,
     ) -> io::Result<Installed> {
-        let end = Arc::new(eventfd(0, EventfdFlags::CLOEXEC)?);
-        let ended = Arc::clone(&end);
-        std::thread::Builder::new()
-            .name("apps".into())
-            .stack_size(256 * 1024)
-            .spawn(move || {
-                let mut told = None;
-                loop {
-                    // Watch first and read then, so that nothing falls in between.
-                    let watch = Watch::new(&places)
-                        .inspect_err(|e| tracing::warn!("changes to apps can't be followed: {e}"));
-                    let apps = places.read();
-                    if told.as_ref() != Some(&apps) {
-                        tell(apps.clone());
-                        told = Some(apps);
-                    }
-                    match watch.and_then(|watch| watch.wait(&ended)) {
-                        Ok(true) => {}
-                        Ok(false) | Err(_) => return,
-                    }
-                }
-            })?;
-        Ok(Installed { end })
-    }
-}
-
-impl Drop for Installed {
-    fn drop(&mut self) {
-        let _ = rustix::io::write(&self.end, &1u64.to_ne_bytes());
-    }
-}
-
-struct Watch {
-    inotify: OwnedFd,
-    /// Folders in which something is missing on the way to the apps, and its names. Whatever else happens there is no news.
-    missing: HashMap<i32, Vec<OsString>>,
-}
-
-impl Watch {
-    fn new(places: &Places) -> io::Result<Watch> {
-        let mut watch = Watch {
-            inotify: inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?,
-            missing: HashMap::new(),
+        let folders = places.data.iter().map(|data| data.join("applications"));
+        let followed = Followed {
+            folders: folders.collect(),
+            ..Followed::default()
         };
-        for data in &places.data {
-            watch.follow(&data.join("applications"));
-        }
-        Ok(watch)
-    }
-
-    /// Watches a folder, and every link on the way that could lead to another one.
-    fn follow(&mut self, path: &Path) {
-        let mut at = PathBuf::new();
-        // Links lead to links. After this many it is a circle.
-        let mut left = 40;
-        let mut ahead: Vec<OsString> = path
-            .components()
-            .rev()
-            .map(|c| c.as_os_str().to_owned())
-            .collect();
-        while let Some(name) = ahead.pop() {
-            let next = match Path::new(&name).components().next() {
-                Some(Component::ParentDir) => {
-                    at.pop();
-                    continue;
-                }
-                Some(Component::CurDir) | None => continue,
-                _ => at.join(&name),
-            };
-            let found = fs::symlink_metadata(&next).or_else(|_| {
-                self.wait_for(&at, name);
-                // It may have come just now.
-                fs::symlink_metadata(&next)
-            });
-            match found {
-                Ok(meta) if meta.file_type().is_symlink() => {
-                    self.link(&next);
-                    left -= 1;
-                    let Some(target) = fs::read_link(&next).ok().filter(|_| left > 0) else {
-                        return;
-                    };
-                    if target.is_absolute() {
-                        at = PathBuf::new();
-                    }
-                    let steps = target.components().rev();
-                    ahead.extend(steps.map(|c| c.as_os_str().to_owned()));
-                }
-                Ok(_) => at = next,
-                // It isn't there yet. Its folder will say when it comes.
-                Err(_) => return,
+        let mut told = None;
+        let follow = Follow::start(followed, move || {
+            let apps = places.read();
+            if told.as_ref() != Some(&apps) {
+                tell(apps.clone());
+                told = Some(apps);
             }
-        }
-        let files = WatchFlags::CREATE
-            | WatchFlags::DELETE
-            | WatchFlags::MOVED_FROM
-            | WatchFlags::MOVED_TO
-            | WatchFlags::CLOSE_WRITE;
-        self.add(&at, files);
-    }
-
-    /// Watches the link itself. When another one takes its place, this one is gone.
-    fn link(&self, link: &Path) {
-        let gone = WatchFlags::ATTRIB | WatchFlags::DELETE_SELF | WatchFlags::MOVE_SELF;
-        self.add(link, gone | WatchFlags::DONT_FOLLOW);
-    }
-
-    /// Watches a folder until something with this name is there.
-    fn wait_for(&mut self, folder: &Path, name: OsString) {
-        if let Some(watch) = self.add(folder, WatchFlags::CREATE | WatchFlags::MOVED_TO) {
-            self.missing.entry(watch).or_default().push(name);
-        }
-    }
-
-    fn add(&self, path: &Path, what: WatchFlags) -> Option<i32> {
-        // The store never changes.
-        if path.starts_with("/nix/store") {
-            return None;
-        }
-        inotify::add_watch(&self.inotify, path, what | WatchFlags::MASK_ADD).ok()
-    }
-
-    /// Sleeps until something has changed and settled again. `false` at the end.
-    fn wait(&self, end: &OwnedFd) -> io::Result<bool> {
-        let quiet = Timespec {
-            tv_sec: 0,
-            tv_nsec: QUIET as _,
-        };
-        let mut changed = false;
-        loop {
-            let mut both = [
-                PollFd::new(&self.inotify, PollFlags::IN),
-                PollFd::new(end, PollFlags::IN),
-            ];
-            match poll(&mut both, changed.then_some(&quiet)) {
-                Ok(0) => return Ok(true),
-                Ok(_) | Err(Errno::INTR) => {}
-                Err(e) => return Err(e.into()),
-            }
-            if !both[1].revents().is_empty() {
-                return Ok(false);
-            }
-            changed |= self.has_news();
-        }
-    }
-
-    /// Whether anything that happened since the last time can have changed the apps.
-    fn has_news(&self) -> bool {
-        let mut news = false;
-        let mut buffer = [MaybeUninit::uninit(); 4096];
-        let mut reader = Reader::new(&self.inotify, &mut buffer);
-        while let Ok(event) = reader.next() {
-            let name = event.file_name().map(|name| name.to_bytes());
-            news |= match (self.missing.get(&event.wd()), name) {
-                (Some(missing), Some(name)) => missing.iter().any(|one| one.as_bytes() == name),
-                _ => true,
-            };
-        }
-        news
+        })?;
+        Ok(Installed { _follow: follow })
     }
 }
 
@@ -629,34 +475,6 @@ Exec=firefox --new-window
         assert_eq!(next().len(), 3);
         drop(installed);
         assert!(apps.recv_timeout(Duration::from_secs(20)).is_err());
-    }
-
-    /// Other programs write beside the links and beside what is missing all the time, as into `/run`.
-    #[test]
-    fn what_others_write_on_the_way_is_no_news() {
-        let root = tempfile::tempdir().unwrap();
-        let at = |path: &str| root.path().join(path);
-        write(root.path(), "one/share/applications/a.desktop", FIREFOX);
-        std::os::unix::fs::symlink(at("one"), at("current")).unwrap();
-        let places = places(&[&at("current/share"), &at("own")], "");
-        let watch = Watch::new(&places).unwrap();
-        write(root.path(), "answer", "");
-        fs::rename(at("answer"), at("other")).unwrap();
-        fs::remove_file(at("other")).unwrap();
-        assert!(!watch.has_news());
-
-        // The kernel says it before the call returns, so nothing here has to wait.
-        fs::create_dir(at("own")).unwrap();
-        assert!(watch.has_news(), "what was missing");
-        let watch = Watch::new(&places).unwrap();
-        fs::remove_file(at("current")).unwrap();
-        assert!(watch.has_news(), "the link is gone");
-        let watch = Watch::new(&places).unwrap();
-        std::os::unix::fs::symlink(at("one"), at("current")).unwrap();
-        assert!(watch.has_news(), "the link is back");
-        let watch = Watch::new(&places).unwrap();
-        write(root.path(), "one/share/applications/b.desktop", FIREFOX);
-        assert!(watch.has_news(), "another app");
     }
 
     #[test]

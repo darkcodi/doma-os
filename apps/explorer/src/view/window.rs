@@ -31,16 +31,7 @@ pub struct Extra<'a> {
     pub split: Option<f32>,
 }
 
-/// The icon of an app: one of the look, or its own once that has been read.
-pub fn app_icon(name: &AppIcon, size: f32, pictures: &Pictures) -> View {
-    match name {
-        AppIcon::Look(name) => icon(name.as_str(), size),
-        AppIcon::File(path) => match pictures.get(path) {
-            Some(picture) => image(picture, Fit::Whole).size(size, size).rigid(),
-            None => icon("app", size),
-        },
-    }
-}
+pub use doma_taskbar::open_with::app_icon;
 
 pub fn menu_item(item: Item, pictures: &Pictures) -> MenuItem {
     if item.is_line() {

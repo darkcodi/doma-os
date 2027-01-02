@@ -82,6 +82,11 @@ impl Places {
         }
     }
 
+    /// Folders with `applications/`, `icons/` and `mime/` in them, the most important first.
+    pub fn data(&self) -> &[PathBuf] {
+        &self.data
+    }
+
     /// Everything that has a desktop file. Reads the disk, so it belongs beside the interface.
     pub fn read(&self) -> Catalog {
         let mut missing = Vec::new();
@@ -324,7 +329,7 @@ impl Places {
 }
 
 /// The icon for a kind of file.
-fn icon_for(mime: &str) -> &'static str {
+pub fn icon_for(mime: &str) -> &'static str {
     let (kind, more) = mime.split_once('/').unwrap_or((mime, ""));
     match (kind, more) {
         ("text", _) | (_, "json" | "toml" | "xml" | "yaml" | "x-shellscript") => "text",

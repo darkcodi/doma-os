@@ -4,19 +4,11 @@ use super::*;
 use crate::words;
 use doma_profile::{Change, Computers};
 pub use doma_taskbar::model::apps::Icon as AppIcon;
+pub use doma_taskbar::open_with::Program as Opener;
 
 /// Nobody opens more files than this with one click.
 const MOST: usize = 200;
 const KEY: &str = "open-with";
-
-/// An app that can open files.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Opener {
-    /// The name of its desktop file without the ending.
-    pub id: String,
-    pub name: String,
-    pub icon: AppIcon,
-}
 
 /// The apps for some files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

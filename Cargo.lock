@@ -3132,6 +3132,7 @@ dependencies = [
  "doma-profile",
  "doma-screens",
  "doma-settings",
+ "doma-taskbar",
  "doma-toolkit",
  "doma-units",
  "futures-util",

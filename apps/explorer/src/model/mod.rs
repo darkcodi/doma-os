@@ -307,7 +307,7 @@ impl Explorer {
                 .unwrap_or_default(),
             Show::Properties(properties) => self.title_of_properties(properties),
             Show::Choose(choose) => choose.title(),
-            Show::OpenWith(_) => "Open With".into(),
+            Show::OpenWith(_) => doma_taskbar::open_with::TITLE.into(),
             Show::Right(right) if right.changes.is_some() => "Change".into(),
             Show::Right(_) => "Add".into(),
             Show::Pick(_) => doma_protected_windows::picker::TITLE.into(),
