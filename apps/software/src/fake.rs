@@ -406,6 +406,8 @@ impl FakeDoma {
                     size: 9000,
                     icon: None,
                     added: 0,
+                    address: None,
+                    instead_of: None,
                 });
                 Ok(self.over("apps", Some(id)))
             }

@@ -98,6 +98,8 @@ impl Downloads {
             size,
             icon: None,
             added: 0,
+            address: None,
+            instead_of: None,
         };
         let replace = self.is_debian(app.id);
         // An open room may still read files from the old version. Only lock at the switch, never while downloading.
@@ -107,7 +109,7 @@ impl Downloads {
 }
 
 /// The same lock as `doma-room` in services/room/src/run.rs, held only while the two versions change places.
-fn closed(runtime: &Path, id: &str) -> Result<File, Error> {
+pub(crate) fn closed(runtime: &Path, id: &str) -> Result<File, Error> {
     let rooms = runtime.join("doma/rooms");
     fs::DirBuilder::new()
         .recursive(true)

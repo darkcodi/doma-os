@@ -1115,6 +1115,8 @@ fn with_other_sources() -> World {
         size: 80_000_000,
         icon: None,
         added: 0,
+        address: None,
+        instead_of: None,
     }];
     let mut world = World::new(doma);
     world.shelf.apps.push(doma_software::shelf::App {

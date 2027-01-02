@@ -88,6 +88,12 @@ pub enum Error {
     Gone,
     #[error("the app is still open. Close it and try again")]
     Open,
+    #[error("it is another app")]
+    AnotherApp,
+    #[error("another version of this app is installed")]
+    AnotherVersion,
+    #[error("its checksum is another one")]
+    Changed,
 }
 
 impl From<std::io::Error> for Error {
@@ -165,6 +171,48 @@ pub struct Download {
     /// Seconds since 1970.
     #[serde(default)]
     pub added: i64,
+    /// Where the profile says that the file is. Only an app that came with the profile, or was put into it here, has one. One
+    /// without it is the owner's own business, and nobody takes it away because of the profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The SHA-256 that the profile named when the owner chose this file instead, and only for this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instead_of: Option<String>,
+}
+
+/// Whose place an app takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot<'a> {
+    /// It is a new app, with an ID from its own name and checksum.
+    New,
+    /// That of this app, which has to be there and to have the same name.
+    Replace(&'a str),
+    /// The profile says which ID it has, whether it is there or not.
+    Named(&'a str),
+}
+
+/// What to install, and how. See [`Downloads::install`].
+#[derive(Debug, Clone, Copy)]
+pub struct Install<'a> {
+    pub file: &'a Path,
+    pub spot: Spot<'a>,
+    /// Anything else isn't even unpacked.
+    pub sha256: Option<&'a str>,
+    /// For [`Download::address`] and [`Download::instead_of`].
+    pub address: Option<&'a str>,
+    pub instead_of: Option<&'a str>,
+    /// `$XDG_RUNTIME_DIR`, which says whether an app is open.
+    pub runtime: &'a Path,
+}
+
+/// What a file is, without keeping anything of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    pub found: Found,
+    pub size: u64,
+    pub sha256: String,
+    /// The app that is here under the same name.
+    pub installed: Option<Download>,
 }
 
 /// How far it is.
@@ -221,6 +269,8 @@ pub struct Downloads {
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The beginning of the name of a folder that isn't complete yet, or that is on its way out.
 const UNFINISHED: &str = ".new-";
+/// The same for a file that somebody only looks at. Nobody locks those, so they have a folder elsewhere.
+pub const SCRATCH: &str = ".files-";
 const ABOUT: &str = "download.json";
 /// What [`Found`] says, for writing the entry once more.
 const FOUND: &str = "found.json";
@@ -308,38 +358,101 @@ impl Downloads {
         tell: &mut dyn FnMut(Progress),
         is_stopped: &dyn Fn() -> bool,
     ) -> Result<Download, Error> {
-        let kind = kind_of(file).ok_or_else(|| match file.exists() {
-            true => Error::Unknown,
-            false => Error::Gone,
-        })?;
+        let install = Install {
+            file,
+            spot: Spot::New,
+            sha256: None,
+            address: None,
+            instead_of: None,
+            // Nothing is replaced, so nobody looks there.
+            runtime: Path::new(""),
+        };
+        self.install(install, program, tell, is_stopped)
+    }
+
+    /// Installs a file, or has it take the place of an app, which then keeps its ID, its home and what it may do. Until the last
+    /// step everything is as before, and a program that ends in the middle changes nothing. See also [`Downloads::add`].
+    pub fn install(
+        &self,
+        wish: Install<'_>,
+        program: &Path,
+        tell: &mut dyn FnMut(Progress),
+        is_stopped: &dyn Fn() -> bool,
+    ) -> Result<Download, Error> {
+        let name = wish.file.file_name().ok_or(Error::Unknown)?;
+        if !wish.file.exists() {
+            return Err(Error::Gone);
+        }
+        // Before the copy, which takes long for a film.
+        if wish.sha256.is_none() {
+            kind_of(wish.file).ok_or(Error::Unknown)?;
+        }
         let _lock = self.lock(is_stopped)?;
         let new = tempfile::Builder::new()
             .prefix(UNFINISHED)
             .tempdir_in(&self.folder)?;
-        let name = file.file_name().ok_or(Error::Unknown)?;
         let original = new.path().join("original").join(name);
         fs::create_dir(new.path().join("original"))?;
         // From here on, only the copy counts. The file itself can change at any moment.
-        let size = fs::copy(file, &original)?;
+        let size = fs::copy(wish.file, &original)?;
         fs::set_permissions(
             &original,
             std::os::unix::fs::PermissionsExt::from_mode(0o400),
         )?;
         let sha256 = hash(&original, is_stopped)?;
+        if wish.sha256.is_some_and(|wanted| wanted != sha256) {
+            return Err(Error::Changed);
+        }
+        let kind = kind_of(&original).ok_or(Error::Unknown)?;
 
-        // Even identical bytes opened from a file don't inherit the permissions of an app from a signed repository.
-        if let Some(there) = self
-            .list()
-            .into_iter()
-            .find(|there| there.sha256 == sha256 && !self.is_debian(&there.id))
-        {
-            self.write_entry(&there, None)?;
-            return Ok(there);
+        let there = match wish.spot {
+            Spot::New => {
+                // Even identical bytes opened from a file don't inherit the permissions of an app from a signed repository.
+                let mut all = self.list().into_iter();
+                all.find(|there| there.sha256 == sha256 && !self.is_debian(&there.id))
+            }
+            Spot::Replace(id) | Spot::Named(id) => {
+                // A signed repository says which versions that one gets.
+                if self.is_debian(id) || self.of(id).is_none() {
+                    return Err(Error::AnotherApp);
+                }
+                self.find(id)
+            }
+        };
+        if matches!(wish.spot, Spot::Replace(_)) && there.is_none() {
+            return Err(Error::Gone);
+        }
+        if let Some(there) = there.as_ref().filter(|there| there.sha256 == sha256) {
+            let noted = Download {
+                // Opening the file once more doesn't take the app out of the profile.
+                address: wish.address.map(String::from).or(there.address.clone()),
+                instead_of: wish.instead_of.map(String::from),
+                ..there.clone()
+            };
+            if noted != *there {
+                let folder = self.of(&there.id).ok_or(Error::Damaged)?;
+                let text = serde_json::to_string_pretty(&noted).map_err(|_| Error::Damaged)?;
+                write_whole(&folder, ABOUT, &text)?;
+            }
+            self.write_entry(&noted, None)?;
+            return Ok(noted);
         }
         let files = new.path().join("files");
         fs::create_dir(&files)?;
         let found = helper::run(&original, &files, program, tell, is_stopped, false)?;
-        let id = id_of(&found.package, &sha256);
+        let id = match wish.spot {
+            Spot::New => id_of(&found.package, &sha256),
+            Spot::Replace(id) | Spot::Named(id) => id.to_owned(),
+        };
+        if let (Spot::Replace(_), Some(there)) = (wish.spot, &there)
+            && self.name_of(there) != plain_name(&found.package)
+        {
+            return Err(Error::AnotherApp);
+        }
+        // An update has kept the digits of this file, which was the first one.
+        if wish.spot == Spot::New && self.find(&id).is_some() {
+            return Err(Error::AnotherVersion);
+        }
         let download = Download {
             id,
             kind,
@@ -351,8 +464,62 @@ impl Downloads {
             size,
             icon: None,
             added: 0,
+            address: wish.address.map(String::from),
+            instead_of: wish.instead_of.map(String::from),
         };
-        self.publish(new, download, found, false, is_stopped)
+        // Also one that nobody can read any more.
+        let replace = self.of(&download.id).is_some_and(|folder| folder.exists());
+        // An open app may still read files of the version before.
+        let _closed = replace
+            .then(|| debian::closed(wish.runtime, &download.id))
+            .transpose()?;
+        self.publish(new, download, found, replace, is_stopped)
+    }
+
+    /// What is in a file, and which app here it would take the place of. Runs nothing of it, and needs room in `scratch` for a moment.
+    pub fn look(
+        &self,
+        file: &Path,
+        scratch: &Path,
+        program: &Path,
+        tell: &mut dyn FnMut(Progress),
+        is_stopped: &dyn Fn() -> bool,
+    ) -> Result<Look, Error> {
+        let size = fs::metadata(file).map_err(|_| Error::Gone)?.len();
+        // Before the hash, which takes long for a film.
+        kind_of(file).ok_or(Error::Unknown)?;
+        let sha256 = hash(file, is_stopped)?;
+        let files = tempfile::Builder::new()
+            .prefix(SCRATCH)
+            .tempdir_in(scratch)?;
+        let found = helper::run(file, files.path(), program, tell, is_stopped, false)?;
+        let name = plain_name(&found.package);
+        let same_name = self.list().into_iter().filter(|there| {
+            !self.is_debian(&there.id) && (there.sha256 == sha256 || self.name_of(there) == name)
+        });
+        // Two of them can be here from before. The very same file counts first, then the newest.
+        let installed = same_name.max_by_key(|there| (there.sha256 == sha256, there.added));
+        Ok(Look {
+            found,
+            size,
+            sha256,
+            installed,
+        })
+    }
+
+    /// The name of its package, as in its ID. An update can have changed it since.
+    fn name_of(&self, download: &Download) -> String {
+        let found = self.of(&download.id).map(|folder| folder.join(FOUND));
+        let text = found.and_then(|path| fs::read(path).ok());
+        let found = text.and_then(|text| serde_json::from_slice::<Found>(&text).ok());
+        plain_name(&found.unwrap_or_default().package)
+    }
+
+    /// The apps that came as a file of their own, and not from a repository.
+    pub fn from_files(&self) -> Vec<Download> {
+        let mut all = self.list();
+        all.retain(|one| !self.is_debian(&one.id));
+        all
     }
 
     /// Nothing is published until the app is complete. When changing versions, keep the previous folder until even the
@@ -421,6 +588,13 @@ impl Downloads {
 
     /// Writes the entry for the Start menu, also if somebody has deleted it.
     fn write_entry(&self, download: &Download, found: Option<&Found>) -> Result<(), Error> {
+        let entry = self.entry_of(download, found)?;
+        let name = format!("{}.desktop", download.id);
+        write_whole(&self.applications(), &name, &entry)?;
+        self.write_mimeinfo_cache()
+    }
+
+    fn entry_of(&self, download: &Download, found: Option<&Found>) -> Result<String, Error> {
         let folder = self.of(&download.id).ok_or(Error::Damaged)?;
         let read: Found;
         let found = match found {
@@ -463,7 +637,7 @@ impl Downloads {
             .collect();
         let links = entry::kinds(found.links.as_deref().unwrap_or_default());
         let icon = download.icon.as_deref().map(text).unwrap_or_default();
-        let entry = entry::download_desktop_file(
+        Ok(entry::download_desktop_file(
             &download.id,
             &download.title,
             &download.comment,
@@ -477,14 +651,7 @@ impl Downloads {
                 ("X-Doma-Root", &text(&self.system())),
                 ("X-Doma-App-Dir", &text(&folder)),
             ],
-        );
-        write_whole(
-            &self.applications(),
-            &format!("{}.desktop", download.id),
-            &entry,
-        )?;
-        self.write_mimeinfo_cache()?;
-        Ok(())
+        ))
     }
 
     /// The `mimeinfo.cache` for all visible desktop files in `applications/`. `None` if none name any MIME type.
@@ -556,13 +723,15 @@ impl Downloads {
         found.links.is_none().then_some(found)
     }
 
-    /// Whether an existing `.desktop` file still uses the old in-room `Exec=` instead of `doma-room open` + `X-Doma-Exec`.
+    /// Whether an existing `.desktop` file isn't the one that its app has now. It can be from an older Doma, which wrote the in-room `Exec=`
+    /// instead of `doma-room open` + `X-Doma-Exec`. Or the power failed just after another version had taken its place.
     fn needs_room_entry(&self, download: &Download) -> bool {
         let path = self.applications().join(format!("{}.desktop", download.id));
         let Ok(text) = fs::read_to_string(path) else {
             return false;
         };
-        !entry::is_room_entry(&text, &download.id)
+        self.entry_of(download, None)
+            .is_ok_and(|entry| entry != text)
     }
 
     /// Lets apps from before open their own links, migrates old `.desktop` files to host-runnable `Exec=` + `X-Doma-Exec=`,
@@ -604,16 +773,32 @@ impl Downloads {
 
     /// Takes an app away, with the copy of its file and with the home folder of its room.
     pub fn remove(&self, id: &str) -> Result<(), Error> {
-        let folder = self.of(id).ok_or(Error::Gone)?;
         let _lock = self.lock_soon()?;
+        self.take(id)?;
+        remove_room(&self.folder, id)
+    }
+
+    /// Takes an app away that the profile no longer names. Its home stays, as with every other app of the profile, because the
+    /// next version of the profile can bring it back. `runtime` is as in [`Install`].
+    pub fn take_out(&self, id: &str, runtime: &Path) -> Result<(), Error> {
+        let _lock = self.lock_soon()?;
+        // Nobody may put an app in between that isn't from the profile.
+        if self.find(id).is_none_or(|there| there.address.is_none()) {
+            return Ok(());
+        }
+        let _closed = debian::closed(runtime, id)?;
+        self.take(id)
+    }
+
+    fn take(&self, id: &str) -> Result<(), Error> {
+        let folder = self.of(id).ok_or(Error::Gone)?;
         remove_if_there(fs::remove_file(
             self.applications().join(format!("{id}.desktop")),
         ))?;
         self.write_mimeinfo_cache()?;
         let gone = self.folder.join(format!("{UNFINISHED}{id}"));
         remove_if_there(fs::rename(&folder, &gone))?;
-        remove_if_there(fs::remove_dir_all(&gone))?;
-        remove_room(&self.folder, id)
+        remove_if_there(fs::remove_dir_all(&gone))
     }
 }
 

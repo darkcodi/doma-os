@@ -474,29 +474,6 @@ pub(crate) fn room_exec(id: &str) -> String {
     format!("Exec=doma-room open {id} %U")
 }
 
-/// Whether this desktop file starts the app through `doma-room open` and keeps the inner command in `X-Doma-Exec`.
-pub(crate) fn is_room_entry(text: &str, id: &str) -> bool {
-    let expected = room_exec(id);
-    let mut inside = false;
-    let mut has_exec = false;
-    let mut has_inner = false;
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            inside = line == "[Desktop Entry]";
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        if line == expected {
-            has_exec = true;
-        } else if line.starts_with("X-Doma-Exec=") {
-            has_inner = true;
-        }
-    }
-    has_exec && has_inner
-}
-
 /// The MIME types named in `[Desktop Entry]`, unless the entry is hidden.
 pub(crate) fn mime_types(text: &str) -> Vec<String> {
     let mut inside = false;
