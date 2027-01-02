@@ -9,11 +9,44 @@ use tokio::sync::mpsc::{Receiver, channel};
 
 mod setup;
 
-async fn next(queue: &mut Receiver<io::Result<Option<Held>>>) -> Result<Held> {
-    match queue.recv().await.context("Lost the seccomp listener")?? {
+type Requests = Option<Receiver<io::Result<Option<Held>>>>;
+
+async fn next(queue: &mut Requests) -> Result<Held> {
+    let Some(receiver) = queue else {
+        return std::future::pending().await;
+    };
+    match receiver
+        .recv()
+        .await
+        .context("Lost the seccomp listener")??
+    {
         Some(request) => Ok(request),
-        None => std::future::pending().await,
+        None => {
+            // All filtered tasks are gone. A pidfd becoming readable can
+            // cancel this wait. Remember EOF across the next select so a
+            // clean shutdown cannot be mistaken for a broken listener.
+            *queue = None;
+            std::future::pending().await
+        }
     }
+}
+
+#[tokio::test]
+async fn normal_listener_eof_survives_a_cancelled_pidfd_wait() {
+    let (send, recv) = channel(1);
+    let mut queue = Some(recv);
+    send.send(Ok(None)).await.unwrap();
+    drop(send);
+    for _ in 0..2 {
+        tokio::select! {
+            biased;
+            event = next(&mut queue) => panic!("Unexpected listener event: {event:?}"),
+            () = std::future::ready(()) => {}
+        }
+    }
+    let (send, recv) = channel(1);
+    drop(send);
+    assert!(next(&mut Some(recv)).await.is_err());
 }
 
 fn helper(request: &Held, parent: i32) -> Result<bool> {
@@ -96,7 +129,8 @@ pub(super) async fn serve(
 ) -> Result<()> {
     let listener = Arc::new(Listener::new(fd));
     let wait = listener.clone();
-    let (send, mut queue) = channel(1);
+    let (send, recv) = channel(1);
+    let mut queue = Some(recv);
     // The launcher's deadline and group shutdown release the kernel wait.
     tokio::task::spawn_blocking(move || {
         loop {
@@ -215,7 +249,7 @@ pub(super) async fn serve(
 async fn renderer(
     broker: &Broker,
     listener: &Listener,
-    queue: &mut Receiver<io::Result<Option<Held>>>,
+    queue: &mut Requests,
     parent: i32,
     token: Zygote<'_>,
 ) -> Result<()> {

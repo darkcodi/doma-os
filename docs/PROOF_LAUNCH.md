@@ -532,6 +532,30 @@ tests/queue.sh cargo test -p doma-room --features downloaded-proof,nested-proof 
   claude::namespace::setup::the_setup_cannot_move_streams_or_change_another_process_setting
 ```
 
+### The isolated child after exec
+
+A separate 45.775-second check at `ab04c79a9` saw the isolated child's
+exec succeed once. The child then died with `SIGTRAP`. The last two
+observed calls were `pkey_alloc` with `EPERM` and `openat` with `EACCES`.
+The trace did not identify the file or the cause of the trap.
+
+In Chromium 156, [sandbox initialization](https://github.com/chromium/chromium/blob/156.0.8078.159/sandbox/policy/linux/sandbox_linux.cc#L178-L192)
+requires a directory descriptor for `/proc` before the child can
+[send its boot message](https://github.com/chromium/chromium/blob/156.0.8078.159/content/zygote/zygote_main_linux.cc#L148-L183).
+The launcher now pins that directory independently. Only after revoking
+the map and null-device grants does it allow the verified thread to
+open the directory read-only. The kernel still denies listing it and
+opening anything below it. The broker ends this grant at the next exec,
+exit or end of supervision.
+
+A diagnostic timed out before loader observation in 48.227 seconds.
+The next guest reached the map checks in 42.456 seconds but lost the
+listener report during shutdown. The broker now remembers normal
+end-of-stream across a cancelled wait for the child. Named checks cover
+both that race and a broken listener, and the file policy before, during
+and after the grant. **The child's use of the directory and successful
+startup remain unverified.**
+
 ## The private display
 
 The [fixture](../services/room/examples/managed/display.rs) starts the
