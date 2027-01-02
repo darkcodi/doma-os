@@ -584,6 +584,41 @@ async fn key_for(desk: &Desk, app: &Connection, token: &str) -> (u32, Vec<u8>) {
 }
 
 #[tokio::test]
+async fn a_key_request_cannot_reuse_an_open_dialogs_handle() {
+    let (asked, heard) = mpsc::channel();
+    let desk = Desk::made(&["300x200"], |portal| {
+        portal
+            .with_rooms(Arc::new(|_| Some("org.example.Room".into())))
+            .with_keys(Arc::new(move |_| {
+                asked.send(()).unwrap();
+                Ok(vec![0; 64].into())
+            }))
+    })
+    .await;
+    desk.frontend.request_name(FRONTEND).await.unwrap();
+    let app = connect(&desk.address).await;
+    let pending = handle("request", &app, "held");
+    let body = (&pending, "", "", "A picture", Given::new());
+    let dialog = desk.call("FileChooser", "OpenFile", &body);
+    let close = async {
+        in_time(desk.owner.came.notified()).await;
+        assert_eq!(key_for(&desk, &app, "held").await, (2, Vec::new()));
+        assert!(
+            heard.try_recv().is_err(),
+            "the second request reached Doma Keys"
+        );
+        let request = "org.freedesktop.impl.portal.Request";
+        desk.frontend
+            .call_method(Some(NAME), &pending, Some(request), "Close", &())
+            .await
+            .unwrap();
+    };
+    let (reply, ()) = tokio::join!(dialog, close);
+    assert_eq!(reply.unwrap().0, 2);
+    in_time(desk.owner.dropped.notified()).await;
+}
+
+#[tokio::test]
 async fn an_app_in_a_room_gets_a_key_of_its_own_and_nobody_else_gets_one() {
     use doma_keys::{Client, Core, Role, State, fake::Fake};
     let folder = tempfile::tempdir().unwrap();

@@ -38,12 +38,19 @@ impl Portal {
         let closed = Arc::new(Notify::new());
         let request = Request::new(closed.clone());
         let server = bus.object_server();
-        if let Err(error) = server.at(&handle, request).await {
-            tracing::warn!("A question can't be taken back: {error}");
+        // Only the request that registered this handle may use it or remove it.
+        match server.at(&handle, request).await {
+            Ok(None) => {}
+            Ok(Some(_)) => return ended(),
+            Err(error) => {
+                tracing::warn!("A question can't be taken back: {error}");
+                return ended();
+            }
         }
         let reply = tokio::select! {
-            reply = work => reply,
+            biased;
             () = closed.notified() => ended(),
+            reply = work => reply,
         };
         if let Err(error) = server.remove::<Request, _>(&handle).await {
             tracing::debug!("A question was gone already: {error}");
