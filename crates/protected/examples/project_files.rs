@@ -4,7 +4,7 @@
 mod display;
 
 use doma_permissions::{Asking, Gate, Request, Verdict};
-use doma_protected::projects::{Access, Listener, Projects};
+use doma_protected::projects::{Access, Listener, Projects, ReadFolder};
 use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use std::fs::{self, File};
 use std::io;
@@ -153,14 +153,20 @@ async fn run(policy: &mut Projects, group: &Path, home: &Path) -> io::Result<()>
     let yes = Answer(Verdict::Yes);
     policy.pick(&yes, home, &home.join("work"), Access::Change)?;
     policy.pick(&yes, home, &home.join("read"), Access::Read)?;
-    let ask = Listener::watch(policy, &home.join("ask"))?;
-    let lost = Listener::watch(policy, &home.join("lost"))?;
+    let ask_folder = ReadFolder::open(home, &home.join("ask"), OWNER)?;
+    let ask = Listener::watch(policy, &ask_folder)?;
+    let lost_folder = ReadFolder::open(home, &home.join("lost"), OWNER)?;
+    let lost = Listener::watch(policy, &lost_folder)?;
     let child = display::without(group, home)?;
     let patience = Duration::from_millis(100);
-    ask.answer(policy, &yes, home, patience).await?;
-    ask.answer(policy, &Answer(Verdict::No), home, patience)
+    ask.next().await?.answer(&yes, patience).await?;
+    ask.next()
+        .await?
+        .answer(&Answer(Verdict::No), patience)
         .await?;
-    ask.answer(policy, &Answer(Verdict::Ask), home, patience)
+    ask.next()
+        .await?
+        .answer(&Answer(Verdict::Ask), patience)
         .await?;
     lost.ready().await?;
     drop(lost); // Close the listener with the kernel still waiting on its first event.

@@ -125,3 +125,74 @@ impl Fixture {
         Ok(())
     }
 }
+
+// The guest has a real permission service. Stand in only for its window.
+type Click = tokio::sync::oneshot::Sender<doma_permissions::Answer>;
+struct Window(tokio::sync::mpsc::Sender<(doma_permissions::Question, Click)>);
+
+#[zbus::interface(name = "os.doma.Ask1")]
+impl Window {
+    async fn ask(&self, question: String) -> zbus::fdo::Result<String> {
+        let gone = || zbus::fdo::Error::Failed("The file question ended.".into());
+        let question = serde_json::from_str(&question).map_err(|_| gone())?;
+        let (click, clicked) = tokio::sync::oneshot::channel();
+        self.0.send((question, click)).await.map_err(|_| gone())?;
+        serde_json::to_string(&clicked.await.map_err(|_| gone())?).map_err(|_| gone())
+    }
+}
+
+impl Fixture {
+    pub async fn reads(
+        &self,
+        app: &str,
+        line: &tokio::net::UnixDatagram,
+        picker: impl Future<Output = Result<()>>,
+    ) -> Result<()> {
+        use anyhow::{Context, ensure};
+        use doma_bus::ASK;
+        use doma_permissions::{Answer, Request};
+
+        let (send, mut questions) = tokio::sync::mpsc::channel(1);
+        self.client
+            .object_server()
+            .at(ASK.path, Window(send))
+            .await?;
+        self.client.request_name(ASK.bus).await?;
+        let check = async {
+            let mut picker = Some(picker);
+            for (leaf, allow) in [("poem", true), ("letter", false)] {
+                let (question, click) = questions.recv().await.context("Missing file question")?;
+                ensure!(
+                    question.app == app
+                        && question.request
+                            == Request::File {
+                                path: format!("~/Inbox/{leaf}"),
+                                is_folder: false,
+                                change: false,
+                            },
+                    "Unexpected question: {question:?}"
+                );
+                if allow {
+                    // This other open must finish before the first answer.
+                    let other = self.service.places.home.join("Inbox/letter");
+                    ensure!(tokio::fs::read(other).await? == b"letter");
+                } else {
+                    // Keep the second question open through a real picker grant.
+                    picker.take().unwrap().await?;
+                }
+                click
+                    .send(Answer {
+                        allow,
+                        once: true,
+                        ..Answer::default()
+                    })
+                    .map_err(|_| anyhow::anyhow!("The file question expired."))?;
+            }
+            super::kernel::expect(line, b'q').await
+        };
+        tokio::select! {
+            _ = self.service.clone().conduct() => anyhow::bail!("The question service ended."),
+            result = check => result,
+        }
+    }
+}

@@ -178,7 +178,26 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     // This process is also the fixture's trusted picker. Pin it before
     // starting the worker. No PID from the wire is ever trusted.
     let portal = pidfd_open(getpid(), PidfdFlags::empty())?;
-    let broker = Broker::install(group, portal, home.clone())?;
+    let mut broker = Broker::install(group, portal, home.clone())?;
+    let reads = !xdg && !cargo;
+    if reads {
+        let inbox = home.join("Inbox");
+        fs::create_dir(&inbox)?;
+        chown(&inbox, Some(OWNER), Some(OWNER))?;
+        for leaf in ["poem", "letter", ".hidden"] {
+            let file = inbox.join(leaf);
+            fs::write(&file, leaf)?;
+            chown(file, Some(OWNER), Some(OWNER))?;
+        }
+        broker.watch_reads(&inbox)?;
+        fixture.service.change(
+            &app,
+            &[Change::Level {
+                kind: Kind::Folders,
+                level: Level::Ask,
+            }],
+        )?;
+    }
     let mut child = None;
     let mut finished = None;
     let exercise = async {
@@ -254,12 +273,23 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         expect(&line, b'c').await?;
         ensure!(source.wait().await?.success());
         display::paste(&runtime, OWNER).await?;
-        fixture.choose(&run).await?;
-        let project = home.join("work");
-        tokio::task::spawn_blocking(move || {
-            picker::confirm(&who, vec![project], picker::Access::Change)
-        })
-        .await??;
+        let picker = async {
+            fixture.choose(&run).await?;
+            let project = home.join("work");
+            tokio::task::spawn_blocking(move || {
+                picker::confirm(&who, vec![project], picker::Access::Change)
+            })
+            .await??;
+            Ok(())
+        };
+        if reads {
+            Box::pin(fixture.reads(&app, &line, picker)).await?;
+            println!(
+                "The first read resumed once. Its sibling was refused. An unrelated open and the picker finished while questions waited."
+            );
+        } else {
+            picker.await?;
+        }
         line.send(b"g").await?;
         expect(&line, b'e').await?;
         ensure!(fs::read(home.join("work/note"))? == b"y");

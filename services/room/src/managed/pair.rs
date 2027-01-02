@@ -105,11 +105,8 @@ impl Broker {
         let _browser = other.register_network(browser, routes)?;
         let result = live
             .supervise_sign_in(browser, async |handoff| {
-                tokio::select! {
-                    result = self.picks(live) => result,
-                    result = other.picks(browser) => result,
-                    result = work(handoff) => result,
-                }
+                self.with_files(live, other.with_files(browser, work(handoff)))
+                    .await
             })
             .await;
         running.stop()?;

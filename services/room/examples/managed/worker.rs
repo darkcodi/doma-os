@@ -133,6 +133,13 @@ fn exercise(
             .map(|_| ())
             .map_err(Into::into)
     })?;
+    if !cargo && profile.is_empty() {
+        ensure!(fs::read("Inbox/poem").context("unexpected read")? == b"poem");
+        for file in ["Inbox/letter", "Inbox/.hidden"] {
+            ensure!(fs::read(file).unwrap_err().kind() == io::ErrorKind::PermissionDenied);
+        }
+        send(line, b"q", SendFlags::empty())?;
+    }
     ensure!(recv(line, &mut byte, RecvFlags::empty())?.0 == 1 && byte == *b"g");
     fs::write(&note, b"y")?;
     ensure!(fs::read("other/note").unwrap_err().kind() == io::ErrorKind::PermissionDenied);

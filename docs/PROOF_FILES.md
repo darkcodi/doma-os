@@ -32,6 +32,14 @@ creation of child groups, and close inherited file descriptors.
   for a matching answer even if the fanotify listener disappeared. The
   one-time grant lasts until that file description is freed. The service
   handles duplicate questions and any remembered answers.
+- In the [supervised launcher](../services/room/src/managed/reads.rs), only
+  the trusted launcher can call `Broker::watch_reads` before admission. It
+  pins a visible, owner-controlled directory below Home without following
+  links or crossing mounts. No directory is watched by default. Each mark
+  lasts only through supervision. Pending questions use the live Gate with
+  a five-second deadline. The listener continues handling other opens and
+  the picker can grant a project while the owner decides. A hidden file,
+  a moved folder or a changed name cannot use the answer.
 - This is an experiment with ordinary files. The broker still needs integration
   with the installed launch and picker services, a strategy for recovering
   pinned state after a crash, and rules for the app's executable, libraries
@@ -132,7 +140,9 @@ Closing a second listener with a request pending denied both that read and
 the next one. The parent checked the final contents and removed the pins
 after the child exited. The questions used fixed answers in this check.
 The [combined check](PERMISSIONS_WITHOUT_ROOMS.md#check-one-launch-from-start-to-revocation)
-uses the permission service for the project selection.
+uses the permission service for the project selection and two unexpected
+reads. A stand-in for the question window allows one file and refuses its
+sibling. An unrelated read and the picker must finish while questions wait.
 
 In the same guest the parent [stood in for the compositor](../crates/protected/examples/project_files/display.rs)
 on a private Unix connection. The first child received neither the sealed

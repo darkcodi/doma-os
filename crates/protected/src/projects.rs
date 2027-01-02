@@ -11,7 +11,7 @@ pub use mapping::{MapProbe, ZYGOTE_FLAGS, Zygote};
 #[cfg(test)]
 mod tests;
 
-pub use listener::Listener;
+pub use listener::{Listener, ReadFolder};
 
 use crate::load::{self, Table};
 use crate::types::Types;
@@ -23,6 +23,7 @@ use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const READ: i32 = 1;
 const CHANGE: i32 = 2;
@@ -112,7 +113,7 @@ pub struct Projects {
     probe: Option<Table>,
     group: u64,
     pins: PathBuf,
-    maps: Maps,
+    maps: Arc<Maps>,
     held: HashMap<u64, OwnedFd>,
     listeners: [Option<OwnedFd>; 3],
 }
@@ -252,7 +253,7 @@ impl Projects {
             probe: None,
             group: cgroup,
             pins,
-            maps,
+            maps: Arc::new(maps),
             held: HashMap::new(),
             listeners: [None, None, None],
         })

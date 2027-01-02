@@ -36,6 +36,7 @@ const LIMIT: Duration = Duration::from_secs(5);
 mod grants;
 mod marks;
 mod pair;
+mod reads;
 
 /// The service already authenticated this launcher's connection at Start.
 /// A run ID supplied on a client socket must never be used here.
@@ -220,6 +221,7 @@ pub struct Broker {
     browser: bool,
     _mark: OwnedFd,
     projects: Arc<Mutex<Projects>>,
+    reads: Vec<doma_protected::projects::ReadFolder>,
     picker: UnixListener,
     _bound: Bound,
     portal: OwnedFd,
@@ -263,6 +265,7 @@ impl Broker {
             browser,
             _mark: link,
             projects,
+            reads: Vec::new(),
             picker,
             _bound: bound,
             portal,
@@ -384,14 +387,7 @@ impl Broker {
         ensure!(self.group.identity() == &live.who);
         let mut running = pair::Running::new([(self, live)]);
         let _registration = self.register_network(live, routes)?;
-        let result = live
-            .supervise(async {
-                tokio::select! {
-                    result = self.picks(live) => result,
-                    result = work => result,
-                }
-            })
-            .await;
+        let result = live.supervise(self.with_files(live, work)).await;
         // Stop even children which have outlived the original process.
         running.stop()?;
         live.answers.tell_used().await;
