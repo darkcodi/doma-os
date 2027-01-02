@@ -2,16 +2,18 @@
 use super::*;
 use doma_launch_proof::launch::{Tool, Verified};
 use doma_launch_proof::{group::Group, picker};
-use doma_permissions::{Change, From, Kind, Program};
+use doma_permissions::{Address, Change, From, Kind, Program};
 use doma_room::managed::Broker;
 use doma_room_net::{netlink, shared::Queue};
 use rustix::process::{PidfdFlags, WaitId, WaitIdOptions, getpid, pidfd_open, waitid};
+use std::cell::RefCell;
 use std::fs;
 use std::io::{self, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::{PermissionsExt, chown};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::rc::Rc;
 
 pub const OWNER: u32 = 65534;
 pub(super) const QUEUE: u16 = 1043;
@@ -54,6 +56,17 @@ pub(super) async fn expect(line: &tokio::net::UnixDatagram, wanted: u8) -> Resul
 }
 
 pub async fn prove(cargo: bool, push: bool) -> Result<()> {
+    // In this guest libc defaults to DNS on loopback. Do not run with
+    // another name service or an independent source of host addresses.
+    for path in [
+        "/run/nscd/socket",
+        "/var/run/nscd/socket",
+        "/etc/nsswitch.conf",
+        "/etc/resolv.conf",
+        "/etc/hosts",
+    ] {
+        ensure!(!fs::exists(path)?, "Unexpected resolver input: {path}");
+    }
     install()?;
     unrelated_owner().await?;
     launch(false, cargo, false).await?;
@@ -91,6 +104,21 @@ async fn unrelated_owner() -> Result<()> {
     );
     println!("An unrelated process of the same owner reached loopback with the queue unbound.");
     Ok(())
+}
+
+async fn start(fixture: &Fixture, app: &str) -> Result<doma_permissions::Started> {
+    fixture.service.change(
+        app,
+        &[Change::Address {
+            address: Address {
+                address: "deny.example".into(),
+                allow: false,
+                last_used: None,
+                until_closed: false,
+            },
+        }],
+    )?;
+    fixture.start(app, Level::Yes).await
 }
 
 async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
@@ -134,7 +162,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         Box::pin(profile::first::prove(&fixture, &home, &digest)).await?;
     }
     let queue = Queue::bind(QUEUE).await?;
-    let start = fixture.start(&app, Level::Yes).await?;
+    let start = start(&fixture, &app).await?;
     let allow = |name: &str| Change::Program {
         program: Program {
             program: name.into(),
@@ -318,11 +346,13 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
         fixture.revoke(&app)?;
         std::future::pending().await
     };
-    let lookup = |name: String| async move {
-        if name != "site.example" {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        Ok(vec![[203, 0, 113, 6].into()])
+    // The offline resolver answers every name. Only the app's gate can
+    // refuse one. Check which queries actually crossed that boundary.
+    let names = Rc::new(RefCell::new(Vec::new()));
+    let seen = names.clone();
+    let lookup = move |name: String| {
+        seen.borrow_mut().push(name);
+        async { Ok(vec![[203, 0, 113, 6].into()]) }
     };
     // Keep a single copy of the project and push state through the nested
     // network, clipboard and capture supervision futures.
@@ -341,6 +371,7 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
             && finished.is_some()
             && status.and_then(|s| s.terminating_signal()) == Some(libc::SIGKILL)
     );
+    ensure!(names.borrow().as_slice() == ["libc.example", "site.example"]);
     if let Some(original) = original {
         original.check(&home, &app)?;
         println!(
@@ -350,6 +381,30 @@ async fn launch(xdg: bool, cargo: bool, push: bool) -> Result<()> {
     println!(
         "Verified launch, rejected build peer, offline Doma Build handshake, Wayland sync, sealed keymap, denied and allowed paste, copy, external edit, inherited grep permissions, denied tool, DNS and revocation passed."
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn denied_name_never_reaches_the_offline_resolver() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let fixture = Fixture::new(root.path()).await?;
+    let who = doma_launch_proof::Identity {
+        app: "one".into(),
+        group: 101,
+    };
+    let live = fixture.live(&who, start(&fixture, &who.app).await?).await?;
+    let ip = [203, 0, 113, 6].into();
+    let network = live.network();
+    ensure!(
+        network
+            .resolve("libc.example", |_| async { Ok(vec![ip]) })
+            .await?
+            == [ip]
+    );
+    let denied = network
+        .resolve("deny.example", |_| async { panic!("reached DNS") })
+        .await;
+    ensure!(denied.unwrap_err().kind() == io::ErrorKind::PermissionDenied);
     Ok(())
 }
 

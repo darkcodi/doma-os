@@ -5,10 +5,10 @@ use anyhow::Context;
 use doma_launch_proof::launch::Tool;
 use rustix::net::{RecvFlags, SendFlags, recv, send};
 use std::{
-    ffi::CString,
+    ffi::{CStr, CString},
     fs,
     io::{self, Read},
-    net::UdpSocket,
+    net::{Ipv4Addr, UdpSocket},
     os::{
         fd::{AsRawFd, FromRawFd},
         unix::net::UnixDatagram,
@@ -171,6 +171,8 @@ fn exercise(
         );
     }
 
+    ensure!(lookup(c"libc.example.")? == Some(Ipv4Addr::new(203, 0, 113, 6)));
+    ensure!(lookup(c"deny.example.")?.is_none());
     let sock = UdpSocket::bind("127.0.0.1:0")?;
     sock.connect("127.0.0.1:53")?;
     let query = b"\x12\x34\x01\0\0\x01\0\0\0\0\0\0\x04site\x07example\0\0\x01\0\x01";
@@ -181,4 +183,28 @@ fn exercise(
     send(line, b"y", SendFlags::empty())?;
     recv(line, &mut byte, RecvFlags::empty())?;
     anyhow::bail!("Only a kill on revocation counts")
+}
+
+// Ask libc for one family. Paired A and AAAA queries can require sendmmsg,
+// which the worker cannot use. A timeout must never count as a refusal.
+fn lookup(name: &CStr) -> Result<Option<Ipv4Addr>> {
+    // SAFETY: zero is valid for every unused field in the hints.
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = libc::AF_INET;
+    hints.ai_socktype = libc::SOCK_STREAM;
+    let mut head = std::ptr::null_mut();
+    // SAFETY: the name and hints outlive the call and head is writable.
+    let code = unsafe { libc::getaddrinfo(name.as_ptr(), std::ptr::null(), &hints, &mut head) };
+    if code == libc::EAI_NONAME {
+        return Ok(None);
+    }
+    ensure!(code == 0, "getaddrinfo({name:?}) returned {code}");
+    // SAFETY: success with AF_INET returns a nonempty list of IPv4
+    // addresses. Copy the first one before freeing the list exactly once.
+    let ip = unsafe {
+        let address = (*(*head).ai_addr.cast::<libc::sockaddr_in>()).sin_addr;
+        libc::freeaddrinfo(head);
+        Ipv4Addr::from(address.s_addr.to_ne_bytes())
+    };
+    Ok(Some(ip))
 }

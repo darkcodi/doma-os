@@ -22,6 +22,8 @@ tests/queue.sh cargo build -p doma-room-net --features network-proof --example s
 tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
   managed::marks::tests::broker_restart_and_exhaustion_never_recycle_a_mark \
   managed::pair::tests::the_queue_needs_distinct_marks_and_a_separate_browser
+tests/queue.sh cargo test -p doma-room --features managed-proof --example managed -- --exact \
+  kernel::denied_name_never_reaches_the_offline_resolver
 ```
 
 The [privileged checks](PERMISSIONS_WITHOUT_ROOMS.md) describe how to run the guest with the owner's permission. Run the built `shared_net --isolated` as root **only on a disposable test machine** with a writable cgroup v2 hierarchy, BPF cgroup socket hooks, network and mount namespaces, `pidfd_getfd`, veth, IPv6, nftables with NFQUEUE, and INET_DIAG with cgroup IDs and SOCK_DESTROY for TCP and UDP. Put the system's `nft` in its trusted path. A missing facility or a timeout is a failure.
@@ -44,6 +46,13 @@ the output chain. The rule matches that ancestor of a socket’s group.
 It stays in place when a launch ends or the broker loses its queue.
 Unrelated processes of the same user keep their own network.
 The guest requires `nft_socket`. There is no fallback if the rule fails.
+
+The [worker](../services/room/examples/managed/worker.rs) checks both
+libc’s IPv4 `getaddrinfo` and a direct UDP query. The guest has no nscd
+socket, hosts file or resolver configuration. Libc defaults to loopback.
+The offline resolver must see `libc.example` and `site.example` only.
+Libc must report `EAI_NONAME` for `deny.example` before that name gets
+to the resolver. A timeout fails the check.
 
 The [launcher](../services/room/src/managed/marks.rs) allocates each
 socket mark once per boot. It locks a root-owned file under
