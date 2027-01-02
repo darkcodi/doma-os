@@ -184,6 +184,36 @@ The test used made-up data. Restoring a real sign-in after a restart is
 **untested**. Keep the room until that works and the
 [checks for other writers](#one-writer-during-a-change-of-home) hold.
 
+### An installed GTK app on a private screen
+
+**Startup failed. Keep galculator in its room.** On Linux 6.18.71 the
+first runs of galculator 2.1.4 reported `EPERM` from GLib at
+`pthread_create`, then when creating its wakeup pipe. The [display
+filter](PROOF_LAUNCH.md#the-private-display) now supports both operations.
+At `31d29ea5f` the app exited with `SIGSEGV` before the first window.
+The kernel reported a fault in `libc.so.6`. The private pipe yielded no
+recognized error. The cause is unknown and reopening remains untested.
+
+The [galculator guest](../services/room/examples/managed/galculator.rs)
+uses the unmodified ELF from the read-only Nix store. The runner checks
+the package path on the host and the launcher checks its digest in the
+guest. Only this test chooses the image. It supplies no arguments, tools
+or extra settings to the app. All listed permissions are **No**.
+
+For each visit the private compositor must show a focused window whose
+process matches the launcher's original pidfd and protected group. The
+guest presses **Ctrl+M** to toggle the menu bar and **Ctrl+Q** to quit.
+The second visit must save the opposite value in the private XDG settings.
+The owner's settings, another app's data and both machine IDs must stay
+unchanged.
+
+Follow the [single guest instructions](PERMISSIONS_WITHOUT_ROOMS.md#running-one-check-in-a-guest).
+Set `galculator` to the installed `bin/galculator` in the Nix store.
+
+```sh
+doma_permission_guest managed "$nft" --galculator "$galculator"
+```
+
 ## Open a link and come back
 
 [The sign-in check](../services/room/src/workflow/sign_in.rs) takes a live

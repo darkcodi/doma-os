@@ -282,10 +282,12 @@ Only the signed runtime on a verified display can now request all four
 combinations of `O_CLOEXEC` and `O_NONBLOCK` at `pipe2` creation. Packet,
 notification and unknown flags are refused. This check governs creation.
 It does not change the existing `fcntl` rules for an open descriptor.
-Other display clients still need `O_CLOEXEC` alone. The kernel file rules
-refuse filesystem FIFOs and transfers through unrelated sockets.
+An [ordinary display client](#the-private-display) needs `O_CLOEXEC`
+and may include `O_NONBLOCK`. The kernel file rules refuse filesystem
+FIFOs and transfers through unrelated sockets.
 
-The [signed guest diagnostic](../crates/launch-proof/src/launch/startup.rs)
+The [diagnostic](../crates/launch-proof/src/launch/startup.rs) for the
+signed guest and the [GTK guest](PROOF_WORKFLOWS.md#an-installed-gtk-app-on-a-private-screen)
 uses a private nonblocking pipe for standard error. Only the launcher
 makes the pair. It reads at most 8 KiB once and can report a fixed
 category. The app's words never leave the pipe reader or decide access.
@@ -296,8 +298,8 @@ The next guest took 43.333 seconds. The kernel reported a successful
 (x86-64 syscall 435). There was no recognized fatal message. The check
 did not establish what the app was trying to start or why it exited.
 
-For the signed image only, the [child filters](../crates/limits/src/calls.rs)
-now return `ENOSYS` for every `clone3`. This lets glibc use `clone`,
+For the signed image the [child filters](../crates/limits/src/calls.rs)
+return `ENOSYS` for every `clone3`. This lets glibc use `clone`,
 whose flags the filter can check directly. Outside the one-use guest check,
 only the exact flags for a POSIX thread pass. The signed process cannot
 fork, change namespaces or choose a group there.
@@ -676,6 +678,22 @@ what caused the trap. The child's use of the `/proc` directory and successful
 startup remain unverified. The diagnostic changed no policy.
 
 ## The private display
+
+A verified app with only the display can start a POSIX thread. The
+[filter](../crates/limits/src/calls.rs) returns `ENOSYS` for `clone3`
+and checks the full flags word of `clone`. It accepts only the exact
+thread flags and the existing bare `SIGCHLD` fork. Threads inherit the
+same restrictions. Named tests refused glibc's extra fork flags, namespace
+changes, unexpected high bits and signals to another thread. The app can
+also create a [nonblocking wakeup pipe](PROOF_FILES.md#descriptors-from-wayland).
+These changes leave the separate rules for signed packages, build and
+SSH clients, capture and sign-in callbacks intact.
+
+```sh
+tests/queue.sh cargo test -p doma-launch-proof --lib -- --exact \
+  launch::tests::display_threads_inherit_the_filter_and_keep_only_the_bare_fork \
+  launch::tests::only_signed_display_clients_get_ordinary_pipe_flags
+```
 
 The [fixture](../services/room/examples/managed/display.rs) starts the
 installed Doma compositor headlessly as the test user, with an empty

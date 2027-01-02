@@ -88,7 +88,9 @@ still decides whether to forward a paste through the app's Gate.
   This identifies the class of file. The compositor supplies the keyboard
   data and the kernel does not parse it.
 - A clipboard source can receive only the write end of an anonymous pipe.
-  The app can read and write the respective ends of its own pipes for paste.
+  The app can read and write the respective ends of its own pipes for paste
+  or wakeups. A display-only client must use `O_CLOEXEC` at creation and
+  may also set `O_NONBLOCK`. Packet and notification pipes stay blocked.
   The kernel compares the filesystem with a fresh pipe. A named FIFO,
   including one inside a writable project, cannot take its place.
 
