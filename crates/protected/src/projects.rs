@@ -221,6 +221,44 @@ impl Projects {
         )
     }
 
+    /// The launcher has inspected this app's four private XDG trees under
+    /// the owner's credentials. No picker answer can name a room. These
+    /// grants cannot authorize execution or follow a renamed replacement.
+    pub fn profile(
+        &mut self,
+        group: u64,
+        owner: u32,
+        roots: &[OwnedFd; 4],
+        machine: BorrowedFd<'_>,
+    ) -> io::Result<()> {
+        if group != self.group || owner == 0 {
+            return Err(denied());
+        }
+        let id = fstat(machine)?;
+        if id.st_uid != owner
+            || id.st_mode & libc::S_IFMT != libc::S_IFREG
+            || id.st_nlink != 1
+            || id.st_mode & 0o6022 != 0
+            || !matches!(id.st_size, 32 | 33)
+        {
+            return Err(denied());
+        }
+        for root in roots {
+            let info = fstat(root)?;
+            if info.st_uid != owner
+                || info.st_mode & libc::S_IFMT != libc::S_IFDIR
+                || info.st_mode & 0o6022 != 0
+            {
+                return Err(denied());
+            }
+        }
+        self.grant(machine.try_clone_to_owned()?, READ as u64)?;
+        for root in roots {
+            self.grant(root.try_clone()?, (READ | CHANGE) as u64)?;
+        }
+        Ok(())
+    }
+
     fn grant(&mut self, file: OwnedFd, rule: u64) -> io::Result<()> {
         let inode = self.maps.inode(file.as_fd())?;
         self.maps.rules.put(&inode, &[rule])?;

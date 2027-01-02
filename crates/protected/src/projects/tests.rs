@@ -40,6 +40,8 @@ fn picker_requires_current_authority() {
         ".config",
         ".config/doma",
         ".local/share/doma/rooms",
+        ".local/share/doma/rooms/one/home/.config",
+        ".local/share/doma/rooms/other/machine-id",
         "../bob",
     ] {
         assert!(request(&home.join(path), home, true, Access::Change).is_err());

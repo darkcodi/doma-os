@@ -1,4 +1,7 @@
 //! The trusted catalog supplies the app ID, path and digest together.
+mod xdg;
+pub use xdg::Xdg;
+
 use super::{group::Group, protected, refused};
 use doma_limits::{
     Call::{Any, With},
@@ -211,11 +214,15 @@ pub fn start(
     gid: u32,
     home: &Path,
     args: &[OsString],
+    profile: Option<Xdg<'_>>,
 ) -> io::Result<(OwnedFd, UnixDatagram)> {
     let uid = group.owner();
     let file = image.for_app(&group.identity().app)?;
     let directory = File::open(home)?;
     if gid == 0
+        || gid == u32::MAX
+        || uid == 0
+        || uid == u32::MAX
         || !home.is_absolute()
         || directory.metadata()?.uid() != uid
         || home.canonicalize()? != home
@@ -230,8 +237,16 @@ pub fn start(
         .collect::<Result<Vec<_>, _>>()?;
     let mut argv: Vec<_> = arguments.iter().map(|s| s.as_ptr()).collect();
     argv.push(std::ptr::null());
+    let settings = profile
+        .as_ref()
+        .map(|p| p.settings(group, home, &directory))
+        .transpose()?
+        .unwrap_or_default();
+    let source = profile.as_ref().map(Xdg::source);
     let home = CString::new([b"HOME=".as_slice(), home.as_os_str().as_encoded_bytes()].concat())?;
-    let env = [home.as_ptr(), c"LC_ALL=C".as_ptr(), std::ptr::null()];
+    let mut env = vec![home.as_ptr(), c"LC_ALL=C".as_ptr()];
+    env.extend(settings.iter().map(|item| item.as_ptr()));
+    env.push(std::ptr::null());
     let calls = calls()?;
     let parent = std::process::id() as i32;
     let normal = null.as_raw_fd();
@@ -245,6 +260,7 @@ pub fn start(
     let (_, exit) = unsafe {
         clone_in(group, || {
             if libc::setsid() < 0
+                || source.as_deref().is_some_and(|id| !xdg::bind_machine(id))
                 || libc::fchdir(directory.as_raw_fd()) != 0
                 || libc::syscall(libc::SYS_setgroups, 0, std::ptr::null::<u32>()) != 0
                 || libc::syscall(libc::SYS_setresgid, gid, gid, gid) != 0

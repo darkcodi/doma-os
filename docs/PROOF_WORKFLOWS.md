@@ -28,6 +28,33 @@ can decrypt its old session. Keep its room until both have been checked and
 the kernel protects its files and the owner's hidden files from other apps.
 Never merge the two profiles to resolve a conflict.
 
+## A checked XDG launch
+
+The [broker](../services/room/src/managed/launch.rs) still uses a fresh home
+for the combined guest. Its separate `launch_xdg` entry is for a trusted
+launcher that has already verified the exact package, its XDG support and
+its ability to use the old session at the new paths. Nothing in the
+installed session selects this entry. An app cannot request it through its
+arguments, environment or picker.
+
+Before the first process starts, a dedicated thread drops to the owner's
+credentials and inspects the private directories without reading file
+contents. The [file rules](../crates/protected/src/projects.rs) grant the
+verified group changes only to those held profile roots and read access to
+the held machine ID. The ordinary picker still excludes the rooms folder.
+At launch the [child setup](../crates/launch-proof/src/launch/xdg.rs)
+rechecks the identity and all five inodes. It keeps the real `HOME` and
+sets the four XDG paths to the existing directories under
+`~/.local/share/doma/rooms/<app>/home`.
+
+The child first unshares its mount namespace and makes every mount private.
+Only the pinned machine ID can be mounted over the protected regular file
+`/etc/machine-id`. The child makes that bind read-only before dropping
+privileges. A failed mount prevents execution. The privileged setup and
+sign-in after a restart are **untested**. There must also be no concurrent
+writer to that private profile during inspection. Keep the room whenever
+any of these conditions cannot be established.
+
 ## Open a link and come back
 
 [The sign-in check](../services/room/src/workflow/sign_in.rs) takes a live
@@ -82,6 +109,9 @@ remains responsible for signing and for refusing a push.
 Use the selected Doma Build server. These checks have private fixtures.
 
 ```sh
+tests/queue.sh cargo test -p doma-launch-proof -p doma-room --features doma-room/managed-proof --lib -- --exact \
+  launch::xdg::tests::a_different_app_directory_or_machine_id_cannot_replace_a_pin \
+  managed::launch::tests::an_existing_profile_keeps_its_room
 tests/queue.sh cargo test -p doma-room-files --lib -- --exact \
   calls::tests::a_no_stops_even_an_open_listing \
   calls::tests::only_the_chosen_project_sees_an_external_save

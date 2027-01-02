@@ -1,11 +1,23 @@
-//! A disposable home with visible fixture projects only. Existing app
-//! profiles and private room state still require the migration checks.
+//! One launch path. The authorized guest uses a fresh home. Only the trusted
+//! catalog can attest that a particular installed image keeps all its state
+//! under XDG and accepts a changed profile path.
 use super::{Broker, Live};
+use crate::workflow::profile::{self, Staged};
 use anyhow::{Result, ensure};
-use doma_launch_proof::launch::{self, Tool, Verified};
+use doma_launch_proof::launch::{self, Tool, Verified, Xdg};
 use doma_permissions::Verdict;
-use std::{ffi::OsString, fs, os::fd::OwnedFd, path::Path};
+use std::{
+    ffi::OsString,
+    fs,
+    os::fd::{AsFd, OwnedFd},
+    path::Path,
+};
 use tokio::net::UnixDatagram;
+
+enum Home {
+    Fresh,
+    Xdg,
+}
 
 fn fresh(home: &Path) -> Result<()> {
     for entry in fs::read_dir(home)? {
@@ -18,9 +30,7 @@ fn fresh(home: &Path) -> Result<()> {
 }
 
 impl Broker {
-    /// Call once, inside `run` after subscription. Only the trusted session
-    /// selects installed tools. A refusal leaves that executable blocked,
-    /// independent of the app's file rights or its permission to open links.
+    /// The dispatcher and supervised guest use only this entry.
     pub async fn launch(
         &self,
         live: &Live,
@@ -29,9 +39,71 @@ impl Broker {
         args: &[OsString],
         tools: &[Tool],
     ) -> Result<(OwnedFd, UnixDatagram)> {
-        ensure!(self.group.identity() == &live.who);
+        self.start(live, image, gid, args, tools, Home::Fresh).await
+    }
+
+    /// A trusted launcher has established XDG support for this exact image.
+    /// Never select this from app arguments, an environment flag or the picker.
+    pub async fn launch_xdg(
+        &self,
+        live: &Live,
+        image: &Verified,
+        gid: u32,
+        args: &[OsString],
+        tools: &[Tool],
+    ) -> Result<(OwnedFd, UnixDatagram)> {
+        self.start(live, image, gid, args, tools, Home::Xdg).await
+    }
+
+    /// A dedicated thread drops all root credentials. Never do this on an
+    /// executor thread that will later serve a different owner or app.
+    async fn stage(&self, live: &Live, gid: u32) -> Result<Staged> {
+        use rustix::{
+            process::{Gid, Uid},
+            thread,
+        };
+        let uid = Uid::from_raw(self.group.owner());
+        let gid = Gid::from_raw(gid);
+        let home = self.home.clone();
+        let who = self.group.identity().clone();
+        let answers = live.answers().borrow().0.clone();
+        let (send, receive) = tokio::sync::oneshot::channel();
+        std::thread::Builder::new().spawn(move || {
+            let inspect = || -> std::io::Result<_> {
+                thread::set_thread_groups(&[])?;
+                thread::set_thread_res_gid(gid, gid, gid)?;
+                thread::set_thread_res_uid(uid, uid, uid)?;
+                let home = fs::File::open(home)?;
+                profile::prepare(&who, home.as_fd(), &answers)
+            };
+            let _ = send.send(inspect());
+        })?;
+        let staged = receive.await??;
+        ensure!(staged.who == live.who && self.group.identity() == &staged.who);
+        Ok(staged)
+    }
+
+    /// Call once, inside run after subscription. A refusal leaves that
+    /// executable blocked, independent of the app's file or link rights.
+    async fn start(
+        &self,
+        live: &Live,
+        image: &Verified,
+        gid: u32,
+        args: &[OsString],
+        tools: &[Tool],
+        home: Home,
+    ) -> Result<(OwnedFd, UnixDatagram)> {
+        ensure!(
+            self.group.identity() == &live.who
+                && gid != 0
+                && gid != u32::MAX
+                && self.group.owner() != u32::MAX
+        );
         let program = image.for_app(&live.who.app)?;
-        fresh(&self.home)?;
+        if let Home::Fresh = home {
+            fresh(&self.home)?;
+        }
         let mut allowed = Vec::new();
         for tool in tools {
             let request = tool.request();
@@ -43,6 +115,15 @@ impl Broker {
                 }
             }
         }
+        let profile = match home {
+            Home::Fresh => None,
+            Home::Xdg => Some(self.stage(live, gid).await?),
+        };
+        let xdg = profile.as_ref().map(|profile| Xdg {
+            who: &profile.who,
+            machine: profile.machine.as_fd(),
+            roots: &profile.roots,
+        });
         {
             let mut projects = self.projects.lock().unwrap();
             projects.runtime()?;
@@ -50,8 +131,16 @@ impl Broker {
             for (file, once) in allowed {
                 projects.executable(file, once)?;
             }
+            if let Some(profile) = &xdg {
+                projects.profile(
+                    profile.who.group,
+                    self.group.owner(),
+                    profile.roots,
+                    profile.machine,
+                )?;
+            }
         }
-        let (exit, line) = launch::start(&self.group, image, gid, &self.home, args)?;
+        let (exit, line) = launch::start(&self.group, image, gid, &self.home, args, xdg)?;
         line.set_nonblocking(true)?;
         Ok((exit, UnixDatagram::from_std(line)?))
     }
