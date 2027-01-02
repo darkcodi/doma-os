@@ -195,6 +195,18 @@ impl Links {
             });
         };
         if !self.everything {
+            // A handler can also be named explicitly with gtk-launch. A grant to
+            // open a web link must not let an app address Firefox's internals.
+            if crate::keys::BROWSERS.contains(&app.as_str())
+                && let Some(scheme) = kinds
+                    .first()
+                    .and_then(|k| k.strip_prefix("x-scheme-handler/"))
+                && !matches!(scheme, "http" | "https")
+            {
+                return Err(format!(
+                    "Links that begin with \"{scheme}:\" can't be opened."
+                ));
+            }
             // That it opens there says little: a folder does without a question, because most apps never look into it. And an app can put
             // a file of its own over one of the owner's in its view, but the other app gets that of the owner.
             if let Some(shown) = file.as_ref().filter(|shown| self.is_the_owners(shown)) {
@@ -232,7 +244,7 @@ impl Links {
                     target: names::short(&what, 2000),
                 };
                 let verdict = self.gate.may(request).await;
-                if !matches!(verdict, Verdict::Yes | Verdict::EmptyFolder) {
+                if verdict != Verdict::Yes {
                     return Err(format!("{} may not open {}.", self.name, about.name));
                 }
             }

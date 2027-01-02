@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Only these get it, whatever another app says that it is called. The names are those of `doma_permissions::App::app`.
-const BROWSERS: &[&str] = &[
+pub(crate) const BROWSERS: &[&str] = &[
     "firefox",
     "firefox-devedition",
     "firefox-esr",

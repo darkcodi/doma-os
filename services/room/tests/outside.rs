@@ -20,6 +20,7 @@ impl Apps for TestApps {
     fn find(&self, kind: &str) -> Option<String> {
         let app = match kind {
             "x-scheme-handler/https" => "firefox",
+            "x-scheme-handler/claude" => "download.claude",
             "x-scheme-handler/self" => "film",
             "x-scheme-handler/ssh" => "terminal",
             "image/png" => "viewer",
@@ -32,6 +33,7 @@ impl Apps for TestApps {
     fn about(&self, id: &str) -> Option<About> {
         let name = match id {
             "firefox" => "Firefox",
+            "download.claude" => "Claude Desktop",
             "film" => "Film",
             "terminal" => "Terminal",
             "viewer" => "Picture Viewer",
@@ -726,4 +728,65 @@ async fn an_app_with_everything_routes_openers_without_prompting() {
     // Dropping `Outside` stops the listener task cleanly.
     drop(state);
     tokio::task::yield_now().await;
+}
+
+#[tokio::test]
+async fn sign_in_opens_only_the_web_link_and_the_return_to_the_app() {
+    let home = tempfile::tempdir().unwrap();
+    let opened = Opened::default();
+    let route = |app: &str, target: &str| {
+        let (gate, _) = gate(Verdict::No, &[(target, Verdict::Yes)]);
+        Arc::new(Links {
+            app: app.into(),
+            name: app.into(),
+            gate,
+            apps: Arc::new(TestApps),
+            open: Arc::new({
+                let opened = opened.clone();
+                move |app, files, token| {
+                    opened.lock().unwrap().push((app, files, token));
+                    Box::pin(std::future::ready(Ok(())))
+                }
+            }),
+            places: vec![],
+            home: home.path().into(),
+            own_home: home.path().join(app),
+            copies: home.path().join("copies"),
+            copied: Default::default(),
+            everything: false,
+        })
+    };
+    let app = route("download.claude", "firefox");
+    let browser = route("firefox", "download.claude");
+    let start = "https://account.example/start?redirect_uri=claude%3A%2F%2Fauth";
+    let end = "claude://auth?code=fixture";
+    app.clone()
+        .open("", "/", start, "", None, None)
+        .await
+        .unwrap();
+    for wrong in [
+        "--remote",
+        "chrome://browser/content/",
+        "resource://gre/",
+        "moz-extension://id/",
+    ] {
+        assert!(
+            app.clone()
+                .open("firefox.desktop", "/", wrong, "", None, None)
+                .await
+                .is_err()
+        );
+    }
+    browser.open("", "/", end, "", None, None).await.unwrap();
+    assert_eq!(
+        *opened.lock().unwrap(),
+        [
+            ("firefox".to_owned(), vec![start.to_owned()], String::new()),
+            (
+                "download.claude".to_owned(),
+                vec![end.to_owned()],
+                String::new()
+            ),
+        ]
+    );
 }
