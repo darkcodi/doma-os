@@ -64,16 +64,43 @@ fn classify(bytes: &[u8]) -> Option<String> {
         .lines()
         .find(|line| line.contains("GLib-ERROR") || line.contains("GLib-GIO-ERROR"))
     {
+        // GLib's POSIX errors name the operation in a "during" clause.
+        // Match above the general thread category, without printing the
+        // function, source path or the thread's caller-selected name.
+        let lower = fatal.to_ascii_lowercase();
         let category = [
+            ("pthread_create", "pthread_create"),
+            (
+                "pthread_attr_setinheritsched",
+                "pthread_attr_setinheritsched",
+            ),
+            ("pthread_attr_setstacksize", "pthread_attr_setstacksize"),
+            ("pthread_getaffinity_np", "pthread_getaffinity_np"),
+            ("pthread_setname_np", "pthread_setname_np"),
+            ("pthread_sigmask", "pthread_sigmask"),
+            ("pthread_", "POSIX thread setup"),
+            ("gthread-posix.c", "POSIX thread setup"),
             ("creating thread", "thread creation"),
-            ("GWakeup", "wakeup"),
-            ("Failed to create pipe", "pipe creation"),
-            ("Settings schema", "settings schema"),
-            ("No GSettings schemas", "settings schemas"),
+            ("creating pipes for gwakeup", "wakeup pipe creation"),
+            (
+                "set pipes non-blocking for gwakeup",
+                "nonblocking wakeup pipes",
+            ),
+            ("gwakeup", "wakeup"),
+            ("failed to create pipe", "pipe creation"),
+            ("settings schema", "settings schema"),
+            ("unable to duplicate fd", "descriptor duplication"),
+            ("failed to create xdg_runtime_dir", "runtime directory"),
+            ("getpwuid_r()", "user lookup"),
+            ("getauxval", "auxiliary vector"),
+            ("pidfd_open", "pidfd lookup"),
+            ("poll(2)", "poll"),
+            ("unable to create socket", "socket creation"),
+            ("error setting fd nonblocking", "nonblocking descriptor"),
             ("failed to allocate", "allocation"),
         ]
         .into_iter()
-        .find_map(|(marker, label)| fatal.contains(marker).then_some(label))
+        .find_map(|(marker, label)| lower.contains(marker).then_some(label))
         .unwrap_or("other fatal error");
         return Some(format!("GLib {category}{}", reason(fatal)));
     }
@@ -152,7 +179,11 @@ mod tests {
             ),
             (
                 "GLib-ERROR **: Creating pipes for GWakeup: Permission denied",
-                Some("GLib wakeup (EACCES)"),
+                Some("GLib wakeup pipe creation (EACCES)"),
+            ),
+            (
+                "GLib-ERROR **: file private: line 9 (private): error 'Operation not permitted' during 'pthread_create'",
+                Some("GLib pthread_create (EPERM)"),
             ),
             ("GLib-GIO-ERROR **: private", Some("GLib other fatal error")),
             ("Check failed: pipe() private text", Some("pipe setup")),
