@@ -1,0 +1,101 @@
+# Sign-in and a project across a change of home
+
+The last [checks before removing rooms](PERMISSIONS_WITHOUT_ROOMS.md) are
+**open**. The feature `workflow-proof` of `doma-room` enables the checks below.
+It never selects how an app starts.
+
+## Keep the old profile
+
+After [identifying the launch](PROOF_IDENTITY.md), hold the app stopped. Use
+the owner's rights, an open descriptor for Home and the permission service's
+answers. [Profile staging](../services/room/src/workflow/profile.rs) pins the
+existing private home and machine ID. The app ID stays the same, including
+for the Secret portal. No password, key or profile is copied. Dropping the
+descriptors leaves both homes as they were.
+
+Only the room's existing XDG config, cache, data and state directories are
+candidates. A conflicting top-level entry in the owner's corresponding
+directory, another kind of private data such as `~/.mozilla`, an **Empty
+folder** rule or old contents of a substitute folder keep the app in its
+room. So does an error. Each file must be checked separately. A descriptor
+for one file gives no right to its neighbours. Links, extra mounts and
+multiply linked files fail this check. An earlier app already using the
+owner's home stays on that path during the experiment.
+
+Staging cannot prove that an app observes XDG settings or that a new launch
+can decrypt its old session. Keep its room until both have been checked and
+the kernel protects its files and the owner's hidden files from other apps.
+Never merge the two profiles to resolve a conflict.
+
+## Open a link and come back
+
+[The sign-in check](../services/room/src/workflow/sign_in.rs) takes a live
+caller and Firefox from the launcher. It accepts one HTTPS link with a
+single `redirect_uri`. An app link must have that app as its handler. A
+loopback redirect must match the numeric address and port of the passed
+listener. The [network broker](PROOF_NET.md) checks its kernel cookie and
+owner group and limits the exception to Firefox for at most two minutes.
+A failed or cancelled handoff withdraws it. The delivery function must
+address only that verified browser launch. The app never gets a browser
+control socket. The app and identity provider still have to validate the
+sign-in request and its response.
+
+## Build and push
+
+The trusted launcher holds [one build socket](../services/room/src/builds.rs)
+per launch with `serve_managed`. It checks the peer pidfd and its group
+before and after asking about Cargo. Doma Build uses the owner's selected
+server. A denied address keeps dependency downloads off. Keep the socket
+private and prevent descriptor transfer between apps. A project reaches the
+app only after the [picker and kernel checks](PROOF_FILES.md). Doma Keys
+remains responsible for signing and for refusing a push.
+
+## Repeat the narrow checks
+
+Use the selected Doma Build server. These checks have private fixtures.
+
+```sh
+tests/queue.sh cargo test -p doma-room-files --lib -- --exact \
+  calls::tests::a_no_stops_even_an_open_listing \
+  calls::tests::only_the_chosen_project_sees_an_external_save
+tests/queue.sh cargo test -p doma-room -p doma-room-net --features doma-room/workflow-proof \
+  --lib --test builds --test outside -- --exact \
+  workflow::profile::tests::sign_in_stays_private_and_conflicts_keep_the_room \
+  workflow::sign_in::tests::sign_in_returns_only_to_the_registered_app_or_its_exact_listener \
+  sign_in_opens_only_the_web_link_and_the_return_to_the_app \
+  shared::tests::callback_requires_the_exact_listener_and_expires \
+  shared::tests::cancelled_sign_in_closes_only_its_own_callback \
+  shared::tests::cache_and_names_belong_to_the_group \
+  knowing_the_build_socket_is_no_proof_of_the_callers_group \
+  only_an_app_that_may_start_cargo_builds \
+  builds::tests::only_an_app_that_may_go_everywhere_has_something_downloaded
+tests/queue.sh cargo test -p doma-keys-service --test ssh -- --exact \
+  an_agent_that_pushes_is_one_question_with_everything_in_it \
+  a_no_ends_the_push_and_says_which_key_it_was
+```
+
+The file tests exercise the FUSE handlers without a mount. The link test
+uses a stand-in for each app. The SSH tests use real Git, SSH, a loopback
+repository and Doma's agent with a disposable key. The build broker test
+checks the handoff. To exercise Cargo itself, use the single ignored test
+`an_app_builds_in_its_room_with_the_local_build_server` in
+[room.rs](../services/build-server/tests/room.rs). It needs Bubblewrap, the
+built worker and a toolchain. If the server cannot nest Bubblewrap, request
+the test program [with --no-run](TESTING.md#remote-rust-builds). Bind the
+returned target directory at `/target` in the isolated test root so that
+both compiled-in program paths resolve. Success requires the expected
+program output, a local binary and one successful build report.
+
+## What still has to work together
+
+Use an isolated session with disposable accounts, separate profiles and a
+private Git server. Exercise both returns from an actual Firefox sign-in.
+Try the other app's port, a second port and an expired callback. None may
+connect. Restart Claude Desktop and check the existing sign-in. Have
+another editor replace a file in the chosen project. Build the new contents
+through Cargo, verify the app and server in Build Monitor and check the
+pushed commit in the private repository. Verify that no private SSH key
+reaches Claude or a child. Reject another push and check the remote ref is
+unchanged. From a surviving child, try another project, a denied domain
+with cached DNS and the microphone. All three must still be refused.
+A skipped check or a stand-in cannot establish this result.
