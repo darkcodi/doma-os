@@ -104,6 +104,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn losing_either_permission_cancels_the_handoff_and_both_networks() -> Result<()> {
+        use std::sync::Arc;
+        for revoked in ["one", "firefox"] {
+            let root = tempfile::tempdir()?;
+            let fixture = Fixture::new(root.path()).await?;
+            let one = Identity {
+                app: "one".into(),
+                group: 101,
+            };
+            let two = Identity {
+                app: "firefox".into(),
+                group: 102,
+            };
+            let caller = fixture
+                .live(&one, fixture.start(&one.app, Level::Yes).await?)
+                .await?;
+            let browser = fixture
+                .live(&two, fixture.start(&two.app, Level::Yes).await?)
+                .await?;
+            let (waiting, mut cancelled) = tokio::sync::oneshot::channel::<()>();
+            let handoff = caller.supervise_sign_in(&browser, async |handoff| {
+                let _waiting = waiting;
+                ensure!(handoff.caller == &one && handoff.browser == &two);
+                ensure!(std::ptr::eq(handoff.network, browser.network()));
+                ensure!(std::ptr::eq(handoff.gate, Arc::as_ref(&caller.gate())));
+                fixture.revoke(revoked)?;
+                std::future::pending().await
+            });
+            ensure!(timeout(Duration::from_secs(5), handoff).await?? == End::Revoked);
+            ensure!(cancelled.try_recv() == Err(tokio::sync::oneshot::error::TryRecvError::Closed));
+            for run in [&caller, &browser] {
+                ensure!(
+                    run.network()
+                        .resolve("site.example", |_| async {
+                            panic!("a cancelled handoff reached DNS")
+                        })
+                        .await
+                        .is_err()
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn chosen_is_live_only_for_its_app_and_revoking_stops_lookup() -> Result<()> {
         let root = tempfile::tempdir()?;
         let fixture = Fixture::new(root.path()).await?;

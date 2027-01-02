@@ -83,6 +83,30 @@ project and resolved a test name through NFQUEUE. The permission change
 ended the worker. The kernel reported an empty group before the file
 rules were removed.
 
+## When Firefox returns to the app
+
+The [paired brokers](../services/room/src/managed/pair.rs) share one queue
+in a fresh network namespace. Each group has its own socket mark, picker
+and live answers. Both must belong to the same user. The
+[handoff](../services/room/src/workflow/sign_in.rs) checks both pidfds
+against those exact launches before asking, after the answer and after
+Firefox accepts the link. The app's gate decides whether to open it.
+Only Firefox's network gets the temporary exception for the app's listener.
+Losing permission on either side stops both launches.
+
+Named checks without a VM covered conflicting marks, another launch of
+the same app, and revocation on either side during a pending handoff.
+The network guest exercised a two-way callback with test clients.
+The paired brokers still need a check together with a real browser.
+
+```sh
+tests/queue.sh cargo test -p doma-room --features managed-proof --lib -- --exact \
+  managed::pair::tests::the_queue_needs_distinct_marks_and_a_separate_browser \
+  workflow::sign_in::tests::a_second_launch_of_either_app_cannot_take_the_handoff
+tests/queue.sh cargo test -p doma-room --features managed-proof --example managed -- --exact \
+  tests::losing_either_permission_cancels_the_handoff_and_both_networks
+```
+
 ## Running one check in a guest
 
 Follow [the rules for VM tests](../AGENTS.md#rules-of-the-owner).

@@ -25,6 +25,8 @@ use tokio::time::timeout;
 
 const LIMIT: Duration = Duration::from_secs(5);
 
+mod pair;
+
 /// The service already authenticated this launcher's connection at Start.
 /// A run ID supplied on a client socket must never be used here.
 pub struct Live {
@@ -118,12 +120,14 @@ impl Live {
     }
 
     pub async fn supervise(&self, work: impl Future<Output = Result<()>>) -> Result<End> {
-        let result = self.watch(work).await;
+        let result = self
+            .watch(async { work.await.map(|()| End::Finished) })
+            .await;
         self.network.stop();
         result
     }
 
-    async fn watch(&self, work: impl Future<Output = Result<()>>) -> Result<End> {
+    async fn watch(&self, work: impl Future<Output = Result<End>>) -> Result<End> {
         let mut owners = self.service.inner().receive_owner_changed().await?;
         let mut changes = self.service.receive_permissions_changed().await?;
         let now = self.answers.answers();
@@ -149,7 +153,7 @@ impl Live {
                         self.refresh().await?;
                     }
                 }
-                done = &mut work => return done.map(|()| End::Finished),
+                done = &mut work => return done,
             }
         }
     }
@@ -191,6 +195,7 @@ impl Live {
 /// its portal's pidfd separately, never through a picker connection.
 pub struct Broker {
     group: Group,
+    mark: u32,
     _mark: OwnedFd,
     projects: Arc<Mutex<Projects>>,
     picker: UnixListener,
@@ -210,6 +215,10 @@ const MARK: u32 = 1;
 
 impl Broker {
     pub fn install(group: Group, portal: OwnedFd, home: PathBuf) -> Result<Self> {
+        Self::marked(group, portal, home, MARK)
+    }
+
+    fn marked(group: Group, portal: OwnedFd, home: PathBuf, mark: u32) -> Result<Self> {
         picker::verify_portal(portal.as_fd(), group.owner())?;
         ensure!(home.is_absolute());
         ensure!(
@@ -217,7 +226,7 @@ impl Broker {
                 .lines()
                 .any(|line| line == "populated 0")
         );
-        let link = mark::attach(&File::open(group.folder())?, MARK)?;
+        let link = mark::attach(&File::open(group.folder())?, mark)?;
         let id = group.identity().group;
         let path = picker::socket(id);
         let picker = UnixListener::bind(&path)?;
@@ -226,6 +235,7 @@ impl Broker {
         let projects = Arc::new(Mutex::new(Projects::start(id)?));
         Ok(Self {
             group,
+            mark,
             _mark: link,
             projects,
             picker,
@@ -291,7 +301,7 @@ impl Broker {
         R: Future<Output = io::Result<Vec<IpAddr>>> + 'static,
     {
         ensure!(self.group.identity() == &live.who);
-        let apps = [(MARK, live.network.clone())];
+        let apps = [(self.mark, live.network.clone())];
         let result = live
             .supervise(async {
                 tokio::select! {

@@ -2,8 +2,8 @@
 //! that launch only. There is no browser command line or control connection.
 use super::{Identity, denied, verified};
 use crate::keys::BROWSERS;
-use crate::outside::{kinds::Apps, links::Links};
-use doma_permissions::{Request, Verdict};
+use crate::outside::kinds::Apps;
+use doma_permissions::{Gate, Request, Verdict};
 use doma_room_net::shared::Network;
 use std::io;
 use std::net::TcpListener;
@@ -67,60 +67,105 @@ fn check(
     Ok(())
 }
 
-/// On the network broker's LocalSet. The trusted launcher supplies both pidfds,
-/// the app's gate, Firefox's live network and a delivery function bound to the
-/// verified browser. The app can supply only the address and listener.
-pub async fn open(
-    peer: BorrowedFd<'_>,
-    firefox: BorrowedFd<'_>,
-    links: &Links,
-    network: &Network,
-    address: &str,
-    listener: Option<&TcpListener>,
-    deliver: impl AsyncFnOnce(&Identity, &str) -> io::Result<()>,
-) -> io::Result<()> {
-    let caller = verified(peer)?;
-    let browser = verified(firefox)?;
-    if links.everything
-        || caller.app != links.app
-        || caller.group == browser.group
-        || !BROWSERS.contains(&browser.app.as_str())
-        || network.group() != browser.group
+/// The trusted launcher supplies the two expected launches and their
+/// separate rights. Only the address and listener come from the app.
+#[non_exhaustive]
+pub struct Handoff<'a> {
+    pub caller: &'a Identity,
+    pub browser: &'a Identity,
+    pub gate: &'a dyn Gate,
+    pub network: &'a Network,
+}
+
+fn bound(expected: [&Identity; 2], actual: [&Identity; 2]) -> io::Result<()> {
+    if actual != expected
+        || actual[0].group == actual[1].group
+        || !BROWSERS.contains(&actual[1].app.as_str())
     {
         return Err(denied());
-    }
-    check(links.apps.as_ref(), &caller.app, address, listener)?;
-    let request = Request::Open {
-        with: browser.app.clone(),
-        name: "Firefox".into(),
-        target: address.into(),
-    };
-    if links.gate.may(request).await != Verdict::Yes
-        || verified(peer)? != caller
-        || verified(firefox)? != browser
-    {
-        return Err(denied());
-    }
-    check(links.apps.as_ref(), &caller.app, address, listener)?;
-    let pending = listener
-        .map(|socket| network.pending_callback(caller.group, socket, Duration::from_secs(120)))
-        .transpose()?;
-    tokio::time::timeout(Duration::from_secs(5), deliver(&browser, address))
-        .await
-        .map_err(|_| io::ErrorKind::TimedOut)??;
-    if verified(peer)? != caller || verified(firefox)? != browser {
-        return Err(denied());
-    }
-    if let Some(pending) = pending {
-        pending.opened();
     }
     Ok(())
+}
+
+impl Handoff<'_> {
+    /// Deliver only to the browser selected by the launcher. Verify both
+    /// original pidfds again after every wait, including browser acceptance.
+    pub async fn open(
+        &self,
+        peer: BorrowedFd<'_>,
+        firefox: BorrowedFd<'_>,
+        apps: &dyn Apps,
+        address: &str,
+        listener: Option<&TcpListener>,
+        deliver: impl AsyncFnOnce(&Identity, &str) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let current = || {
+            bound(
+                [self.caller, self.browser],
+                [&verified(peer)?, &verified(firefox)?],
+            )
+        };
+        current()?;
+        if self.network.group() != self.browser.group {
+            return Err(denied());
+        }
+        check(apps, &self.caller.app, address, listener)?;
+        let request = Request::Open {
+            with: self.browser.app.clone(),
+            name: "Firefox".into(),
+            target: address.into(),
+        };
+        if self.gate.may(request).await != Verdict::Yes {
+            return Err(denied());
+        }
+        current()?;
+        check(apps, &self.caller.app, address, listener)?;
+        let pending = listener
+            .map(|socket| {
+                self.network
+                    .pending_callback(self.caller.group, socket, Duration::from_secs(120))
+            })
+            .transpose()?;
+        tokio::time::timeout(Duration::from_secs(5), deliver(self.browser, address))
+            .await
+            .map_err(|_| io::ErrorKind::TimedOut)??;
+        current()?;
+        if let Some(pending) = pending {
+            pending.opened();
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::outside::kinds::About;
+
+    #[test]
+    fn a_second_launch_of_either_app_cannot_take_the_handoff() {
+        let caller = Identity {
+            app: "one".into(),
+            group: 41,
+        };
+        let firefox = Identity {
+            app: "firefox".into(),
+            group: 42,
+        };
+        let expected = [&caller, &firefox];
+        assert!(bound(expected, expected).is_ok());
+        let other = Identity {
+            group: 43,
+            ..caller.clone()
+        };
+        assert!(bound(expected, [&other, &firefox]).is_err());
+        let other = Identity {
+            group: 44,
+            ..firefox.clone()
+        };
+        assert!(bound(expected, [&caller, &other]).is_err());
+        assert!(bound(expected, [&firefox, &caller]).is_err());
+    }
 
     struct Installed;
     impl Apps for Installed {
